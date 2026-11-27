@@ -23,3 +23,61 @@ No roster row names fabric-h2 until a probe from develop-qzapp reads
 the forward back; until then the row's dependency is not relied on. Its
 degraded mode is none documented: the relay binds loopback on
 develop-qzapp and does not reach a second host (ADR-033 §7).
+
+### Amendment 2026-11-28 — Gate 2: messages between sessions leave the relay
+
+What changed: §1's "messages between sessions" row named the relay as
+what every message depends on. Every account is now in `carrier-only`
+(agent-fabric ADR-064 rule 11 and ADR-033 §2, amended the same day): in
+that mode no relay transport is built, and a message depends on the
+sender's and the addressee's own carrier and daemon units. The row now
+says so; its failure is one account's, held by every sender's outbox
+until the account returns (drill A), and its degraded mode is still the
+human relay, whose trigger ADR-033 rule 7 now names as the sender's own
+transport of record. The daily state copy carries the journal
+(`secretstore/statecopy.py`, `EPISODIC`), not the carrier's outbox,
+spool or ledger, which the row says.
+
+The relay's description and its 6-hourly copy moved from that row to
+the control-plane row, which said "the same relay": control still rides
+the relay under `control_carrier` `dual` until gate 3, its state stream
+on the relay alone. The control row's failure and degraded-mode cells
+are unchanged.
+
+Two rows are new, the single points the cutover plan's §3 names as
+coming with the move: the InterWeave roster, whose rows the
+coordinator's key countersigns (`carrier/roster.py`; a roster that does
+not verify leaves a carrier with no recipient and no inbound,
+`carrier/engine.py` `refresh_roster`), and the pinned InterWeave release
+(`runtime/interweave/release.json`). Both read "none documented": the
+install's rollback (ADR-064 rule 14) exists in code but no live check
+has read it back (ADR-034 rule 3). ADR-034 rule 1 wants the inventory
+amended in the pull request that moves the dependency.
+
+Why: gate 2 of the cutover plan
+(`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
+carries no GZCoord"). Its evidence: the fleet's `carrier-record` soak,
+0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); the
+carrier-outage drill A and the relay-stop drill B, with W12's read-back
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, filed on #708), where
+five of the six GZCoord functions were exercised; and the sixth on
+2026-11-27: the relay stopped from 07:03:59Z to 07:06:03Z with
+python-dev-02 and python-dev-03 in `carrier-only`, a DECISION from
+python-dev-02 (01a21bd1-d8dd) replayed with carrier `interweave` and
+`sender_verified` true, and `fabric-pr arm 716 --dry-run
+--authorization` passing the journal, verified-sender, head and
+presence-over-control steps, refused only at the role check, as it
+should be. That last check's evidence is the coordinator's runtime
+state, not in the tree. The switch: python-dev-02 and python-dev-03
+in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
+0 stranded; every other account but the coordinator's moved between
+09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+Control stays `dual` on the relay until gate 3 (agent-fabric ADR-029 rule 18).
+
+The owner's word, 2026-11-27, in the coordinator's session: "1 do last
+check 2 arm when green the 3 do the switch", after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
+
+ADR-033, ADR-064, ADR-041 rule 7 and ADR-030 rule 3 are amended the same
+day.
