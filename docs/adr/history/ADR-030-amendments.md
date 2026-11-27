@@ -30,3 +30,53 @@ are down still do. With `control_carrier` naming InterWeave alone the check
 never touched the relay (since e494899a), which the old sentence also
 missed; a send's own address is still asked by the relay alone under
 `dual`, outside the transport mode `carrier-only` (ADR-029 rule 18). ADR-029 rule 18 (A 2026-11-22) has the mechanism.
+
+### Amendment 2026-11-28 — Gate 2: presence in carrier-only asks no relay
+
+What changed: rule 3 said a relay that refuses the token skips the
+presence check. That holds only where the check posts to the relay. In
+`carrier-only` `send.py` `main` looks for no token and hands the
+presence child an empty one; `control/presence.py` `ask_presence` then
+posts nothing to the relay and asks the account's own agentd alone,
+over control's second carrier, raising when `control_carrier` names no
+second carrier. `send.py` `asked_presence` reads that failure as
+"unavailable" (only a 401 or 403 from the relay is a skip), so the send
+stops with exit 4 unless `--force`. With every account in
+`carrier-only`, that is the fleet's path. Drill B exercised presence
+with the relay stopped: `gzcoord-send`'s check passed for the
+coordinator's two REQUESTs, then sent from `carrier-record`, and the
+`carrier-only` pair's REPLYs were sent
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, W12's read-back).
+
+§6's first bullet said a message to a login with no session waits in
+the relay. Under `carrier-only` it waits in the addressee's carrier
+spool: the receiving carrier runs without a session, journals, spools
+and receipts, and the inbox shows the spool at the next watch.
+
+Why: gate 2 of the cutover plan
+(`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
+carries no GZCoord"). Its evidence: the fleet's `carrier-record` soak,
+0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); the
+carrier-outage drill A and the relay-stop drill B, with W12's read-back
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, filed on #708), where
+five of the six GZCoord functions were exercised; and the sixth on
+2026-11-27: the relay stopped from 07:03:59Z to 07:06:03Z with
+python-dev-02 and python-dev-03 in `carrier-only`, a DECISION from
+python-dev-02 (01a21bd1-d8dd) replayed with carrier `interweave` and
+`sender_verified` true, and `fabric-pr arm 716 --dry-run
+--authorization` passing the journal, verified-sender, head and
+presence-over-control steps, refused only at the role check, as it
+should be. That last check's evidence is the coordinator's runtime
+state, not in the tree. The switch: python-dev-02 and python-dev-03
+in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
+0 stranded; every other account but the coordinator's moved between
+09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
+
+The owner's word, 2026-11-27, in the coordinator's session: "1 do last
+check 2 arm when green the 3 do the switch", after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
+
+ADR-033, ADR-064, ADR-041 rule 7 and ADR-069 §1 are amended the same
+day.

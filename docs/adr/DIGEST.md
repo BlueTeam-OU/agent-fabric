@@ -772,6 +772,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-09-27 — HELLO and GOODBYE are retired from GZCOORD/1; a parser rejects
   them (§5 rule 7).
 - A 2026-11-22 — under dual, a relay that is down no longer leaves presence unknown (§6; ADR-029 r18).
+- A 2026-11-28 — gate 2: in `carrier-only` presence asks the account's own agentd alone, no relay token; the token skip holds only where the relay is asked; a message waits in the carrier's spool (rule 3, §6).
 - Keywords: presence, online, HELLO, GOODBYE, announcement, process table,
   send, --force, exit 4, fabric-ctl presence, planning, re-send.
 
