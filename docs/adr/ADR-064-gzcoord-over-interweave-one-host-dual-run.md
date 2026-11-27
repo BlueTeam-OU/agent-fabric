@@ -69,12 +69,14 @@ relay, one host first:
   to remote hosts, the first likely edge-hosting, and InterWeave is how
   they stay reached. Until a second host opens under §5 rule 1, no profile
   listens beyond `127.0.0.1`.
-- **Dual run.** Every message goes by both carriers. ADR-041's journal
-  collapses the two copies by `MESSAGE-ID`, the carrier being provenance,
-  and ADR-033 rule 7's fallback order is unchanged. The record is the
+- **The dual run, ended.** In `relay-record` and `carrier-record` every
+  message goes by both carriers, and ADR-041's journal collapses the two
+  copies by `MESSAGE-ID`, the carrier being provenance. The record is the
   account's mode's (A 2026-11-18): the relay in `relay-record`, InterWeave
-  in `carrier-record`, the owner's word for it given on a measured parity
-  report and the drills, as an amendment of ADR-033 (rule 11).
+  in `carrier-record`, InterWeave alone in `carrier-only`. Every account
+  is in `carrier-only` (A 2026-11-28), so the dual run has ended and the
+  relay carries no GZCoord message; ADR-033 rule 7's fallback stands with
+  its trigger the sender's own carrier (rule 11).
 - **The fabric's own automated client.** One long-lived carrier process
   per agent account, InterWeave ADR-0055 decision 1's shape, holding its
   profile's `gzcoord` endpoint lease over the data socket under the
@@ -248,9 +250,12 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
    The names, the framing, the receipt and the adapter channel are
    `communication/gzcoord/docs/CARRIER-CONTRACT.md` (A 2026-10-24).
    With the journal off (ADR-041 rule 10) the route is the mode's primary
-   with no mirror: the relay alone in `relay-record`; the carrier, with its
-   bypass line and the outbox keeping the text, in `carrier-record` and
-   `carrier-only`, where a journal-off receive is refused (A 2026-11-16).
+   with no mirror: the carrier, with its bypass line and the outbox
+   keeping the text, in `carrier-record` and `carrier-only`, where a
+   journal-off receive is refused (A 2026-11-16) and the human relay is
+   the break-glass; the relay alone in `relay-record`, which since every
+   account moved to `carrier-only` an account is in only with no mode
+   file or when moved back to it (A 2026-11-28).
 9. A delivery carries the address the roster maps its PeerId to. A message
    whose `FROM` differs from it is shown with the mismatch, never as from
    its `FROM`. When the relay's copy was shown first, the InterWeave
@@ -261,11 +266,19 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     `message_id`, port — appears as GZCoord metadata (ADR-033 rule 1).
     Where a message needs one, as a reference, it is body text.
 11. The transport of record moves account by account under the
-    account's mode (§7): the relay in `relay-record`, InterWeave in
-    `carrier-record`, the relay its mirror both ways; ADR-033 rule 7's
-    fallback stands. The owner gave that word, amending ADR-033,
-    on the drills and on a parity report with no InterWeave miss
-    (A 2026-11-18). A word is given on a parity report in `docs/live-checks/`,
+    account's mode (§7): the relay in `relay-record`; InterWeave in
+    `carrier-record`, the relay its mirror both ways (A 2026-11-18);
+    InterWeave alone in `carrier-only`, where no relay transport is built,
+    so nothing of the send, the inbox, the watch or the replay calls the
+    relay, and the backfill is a no-op; a REQUEST's job intake runs
+    `fabric-ctl` and is control's (ADR-029 rule 18). Every account is in
+    `carrier-only` (A 2026-11-28), its word given on the fleet's
+    `carrier-record` soak, the carrier-outage drill, and two accounts in
+    `carrier-only` through two relay stops, an hour that exercised five
+    GZCoord functions and a shorter one that exercised the sixth,
+    `fabric-pr arm --authorization`; an account with no mode file reads the default,
+    `relay-record`, until that default moves. ADR-033 rule 7's fallback
+    stands, its trigger the sender's own carrier. A word is given on a parity report in `docs/live-checks/`,
     computed from an arrival log each inbox keeps beside its journal:
     one line per copy received, (`MESSAGE-ID`, addressee, carrier, time,
     rule 9's verdict), written before the journal collapses the copy.
@@ -370,7 +383,9 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     that no unit was running. The same check is the control plane's read
     of every account's InterWeave state, run after any restart of those
     units. An account the check cannot confirm is reported as off the
-    InterWeave channel, and the relay carries for it alone (rule 11).
+    InterWeave channel. In `carrier-only` nothing carries for it
+    meanwhile, and each sender's carrier retries its deliveries until
+    their receipts (rule 7) (A 2026-11-28).
     One case is the account's own (A 2026-11-18): its login may start its
     own carrier and daemon units when both are down, by a local command
     that needs no operator's signature. The command refuses and touches
@@ -406,10 +421,12 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
 
 ## 6. Consequences
 
-- Every message is posted twice and every account runs two more user
-  units, a daemon and a carrier. Every recipient answers with a receipt,
-  so a broadcast costs two direct messages per roster member; the relay keeps its single point of
-  failure until the switch, but stops being the only one.
+- Every account runs two more user units, a daemon and a carrier. Every
+  recipient answers with a receipt, so a broadcast costs two direct
+  messages per roster member. In `relay-record` and `carrier-record`
+  every message is also posted twice; in `carrier-only`, every account's
+  mode, it is posted once and the relay is no point of failure for it
+  (A 2026-11-28).
 - The fleet gets its first authenticated sender (rule 9), which the
   relay cannot give (ADR-033 §6, §7).
 - The roster becomes provisioning's input: a new login on the host needs
@@ -446,7 +463,10 @@ coordinator's account last. The fleet gives up the relay's global seq,
 keyword alerts on others' traffic and the whole-channel record. Each
 gate's word amends the records the plan's §4 names for it (rules 7, 8,
 11 and 14 here, ADR-033 and ADR-041 among them) when it is given, not
-before. The mapping in §5 rules 6 to 10 belongs to
+before. Gates 1 and 2 are passed (A 2026-11-28): every account is in
+`carrier-only`. What follows is code: the plan's W15 takes the relay
+out of the send and inbox paths and changes the default mode; the
+relay's retirement is gate 3. The mapping in §5 rules 6 to 10 belongs to
 GZCoord's own repository, which the owner asked for (§1;
 `docs/split/agent-fabric-coord.md`). Until that repository exists, it
 is in this series. When it is created, the mapping moves there with
@@ -502,3 +522,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-11-18 | An account starts its own carrier | rule 14: its login starts its own carrier and daemon units when both are down but enabled and the pinned programs are installed, unsigned, under the account's install/start/stop lock, and only while no mark of a failed or interrupted self-start stands, with the same check; install, update, restart and stop stay control-plane actions |
 | 2026-11-26 | A pair that did not answer is started again before a rollback | rule 14: both running units that fail the check, the login resolved, are stopped and started once before the programs are put back; a rollback onto programs the pin refuses is reported not carrying; the signed start, its pair not both running, waits up to 75 s for TIME_WAIT on its own port, the self-start never (#715) |
 | 2026-11-27 | The second host's firewall admission is provisioned | rule 1: the registry's `interweave_admit` (`any`, or the coordinator's address) says who is admitted on the roster's range; `fabric-host <host> persist` makes it and keeps it, and fails rather than leave the host open |
+| 2026-11-28 | Gate 2: every account in carrier-only, the dual run ends | §2 dual run; §5 rule 8: `relay-record`'s route only for an account with no mode file; §5 rule 11: InterWeave alone in `carrier-only`, every account's mode; §5 rule 14: an account off the channel is carried by no one, its senders retry; §6 first bullet; §7 |

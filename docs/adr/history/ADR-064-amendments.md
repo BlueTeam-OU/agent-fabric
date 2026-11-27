@@ -603,3 +603,67 @@ outside probe fail. Over-admitting is not, so the step never opens
 wider than the field says. The whole range is admitted, not only the
 placed profiles' ports, as #597 chose. TCP only: every carrier listener
 measured is TCP.
+
+### Amendment 2026-11-28 — Gate 2: every account in carrier-only, the dual run ends
+
+What changed: §2's dual run said every message goes by both carriers;
+that holds in `relay-record` and `carrier-record` only. In
+`carrier-only` `open_transport` builds no relay transport, so the send,
+the inbox, the watch and the replay call no relay, and the backfill is a
+no-op (`backfill.py`, W9). Every account is now in `carrier-only`, so
+the dual run has ended and the relay carries no GZCoord message. An
+account with no `transport-mode.json` reads `mode.DEFAULT`,
+`relay-record`, until the default changes (the plan's §6: W15 changes
+it last; a code change, not this amendment).
+
+Rule 8: the journal-off route is unchanged in code (`open_transport`:
+a send follows the mode's primary with no mirror; a receive is refused
+in the carrier modes and the error names the human relay as the
+break-glass). The rule now says so, and that the relay-alone route is
+read only by an account with no mode file.
+
+Rule 11 names `carrier-only` and records gate 2's word. Rule 14 said an
+account the check cannot confirm is off the InterWeave channel "and the
+relay carries for it alone": under `carrier-only` nothing does; each
+sender's outbox keeps the delivery and retries it, 1 s doubling to
+5 min, never given up without its operator (`carrier/record.py`
+`backoff`), so it arrives when the account is back (drill A). §6's first
+bullet and §7 say the same.
+
+Not changed: rule 14's sentence that the agent reports a failed
+self-start to the coordinator over the relay where its mode still has
+one is a duty of the agent, not something `control/carrier_selfstart.py`
+does; under `carrier-only` it says so in its own session. Rules 7 and
+9 still describe the relay mirror's copy beside the carrier's; they hold
+for an account in `relay-record` or `carrier-record`, and are left for
+W15. Install, start, stop and the read of an account's InterWeave
+state stay on the relay under control's `dual` (ADR-029 rule 18);
+control does not leave the relay at gate 2.
+
+Why: gate 2 of the cutover plan
+(`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
+carries no GZCoord"). Its evidence: the fleet's `carrier-record` soak,
+0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); the
+carrier-outage drill A and the relay-stop drill B, with W12's read-back
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, filed on #708), where
+five of the six GZCoord functions were exercised; and the sixth on
+2026-11-27: the relay stopped from 07:03:59Z to 07:06:03Z with
+python-dev-02 and python-dev-03 in `carrier-only`, a DECISION from
+python-dev-02 (01a21bd1-d8dd) replayed with carrier `interweave` and
+`sender_verified` true, and `fabric-pr arm 716 --dry-run
+--authorization` passing the journal, verified-sender, head and
+presence-over-control steps, refused only at the role check, as it
+should be. That last check's evidence is the coordinator's runtime
+state, not in the tree. The switch: python-dev-02 and python-dev-03
+in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
+0 stranded; every other account but the coordinator's moved between
+09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
+
+The owner's word, 2026-11-27, in the coordinator's session: "1 do last
+check 2 arm when green the 3 do the switch", after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
+
+ADR-033 is amended the same day (the relay carries control only), with
+ADR-041 rule 7, ADR-030 rule 3 and ADR-069 §1.
