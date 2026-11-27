@@ -71,3 +71,67 @@ the relay altogether.
 
 Accepted by the owner, 2026-11-18, in the coordinator's session (gate
 1's word). ADR-064 §2, rules 7 and 11 are amended the same day.
+
+### Amendment 2026-11-28 — Gate 2: the relay carries control only
+
+What changed: §2 said an account in `carrier-record` has InterWeave as
+its record and one in `relay-record` the relay's; it now names the third
+mode, `carrier-only`, in which nothing in the send or inbox path calls
+the relay (`transport/__init__.py` `open_transport` builds no relay
+transport), and says every account is in it, so the relay carries
+control only. An account with no `transport-mode.json` still reads
+`mode.DEFAULT`, `relay-record`, until that default changes, a code
+change after this one.
+
+Rule 5 said the hosting session's start brings the relay up when it is
+not answering. `inbox.py` `main` calls `start_relay` only outside
+`carrier-only`, so once the hosting account is in `carrier-only` its
+session start no longer does; the unit, which `bootstrap.py`
+`Bootstrap.relay` enables and starts and which restarts on failure
+(`Restart=on-failure`), is what keeps it up. An operator's stop holds
+(`inbox_parts/relay.py` `_stopped_by_operator`; a clean stop is not a
+failure).
+
+Rule 7's trigger was "when the relay is down". Under a carrier mode the
+relay being down stops no message; what stops a send is the sender's own
+carrier not accepting it, which `gzcoord-send` answers with exit 3 (its
+contract in `send.py`). An addressee whose carrier is down is not a
+trigger: the sender's outbox retries to the receipt, 1 s doubling to
+5 min, never given up without its operator (`carrier/record.py`
+`backoff`), as drill A showed. The procedure itself is unchanged; §2's
+fourth bullet now points to rule 7's trigger.
+
+§6's first bullet said a relay outage leaves no session receiving and
+the control plane answering nothing; under `carrier-only` messages do
+not depend on it, and under `dual` the control ops also ride InterWeave
+(drill B's W12 read-back: presence 30 of 30 with the relay down). The
+state stream is still read from the relay (the fleet deck's dots read
+idle during drill B), which is gate 3's. §7 and §8 say the same.
+
+Why: gate 2 of the cutover plan
+(`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
+carries no GZCoord"). Its evidence: the fleet's `carrier-record` soak,
+0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); the
+carrier-outage drill A and the relay-stop drill B, with W12's read-back
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, filed on #708), where
+five of the six GZCoord functions were exercised; and the sixth on
+2026-11-27: the relay stopped from 07:03:59Z to 07:06:03Z with
+python-dev-02 and python-dev-03 in `carrier-only`, a DECISION from
+python-dev-02 (01a21bd1-d8dd) replayed with carrier `interweave` and
+`sender_verified` true, and `fabric-pr arm 716 --dry-run
+--authorization` passing the journal, verified-sender, head and
+presence-over-control steps, refused only at the role check, as it
+should be. That last check's evidence is the coordinator's runtime
+state, not in the tree. The switch: python-dev-02 and python-dev-03
+in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
+0 stranded; every other account but the coordinator's moved between
+09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
+
+The owner's word, 2026-11-27, in the coordinator's session: "1 do last
+check 2 arm when green the 3 do the switch", after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
+
+ADR-064 (§2, rules 8, 11 and 14), ADR-041 rule 7, ADR-030 rule 3 and
+ADR-069 §1 are amended the same day.

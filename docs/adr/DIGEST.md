@@ -852,6 +852,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-13 — a persona marked as AI is not a human-style identity (§5 rule 3).
 - A 2026-10-28 — a second host is reached over InterWeave (§7).
 - A 2026-11-18 — gate 1: an account in `carrier-record` has InterWeave as its record, the relay as its mirror; control stays on the relay (§2, §7, §8).
+- A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit, not a `carrier-only` session start, keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
 - Keywords: transport, relay, Claude-Bridge, claude-bridge,
   gzcoord-relay, human relay, fallback, Telegram, adapter contract,
   channel, gzapp:gzcoord, bridge token, central, single point of failure.
