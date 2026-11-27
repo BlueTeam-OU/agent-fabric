@@ -96,8 +96,14 @@ a message for the agent and two per send, and no prompt tokens.
    `gzcoord-inbox --replay`, from a row addressed to that login. A row
    that a carrier other than the relay brought counts only with
    `sender_verified` true and that sender the message's `FROM`. A row
-   the relay brought is judged as the relay's record always was, its
-   sender a claim, while the relay carries GZCoord (ADR-064 §7).
+   the relay brought, or one whose replay names no carrier, is still
+   judged as the relay's record always was, its sender a claim equal to
+   `FROM`. The relay carries no GZCoord since every account is in
+   `carrier-only` (ADR-064 rule 11), whose inbox builds no relay
+   transport, so no new row in such an account's journal is the relay's; but
+   the relay-row half stands in `fabric-pr arm` until the relay's
+   removal from the send and inbox paths (the cutover plan's W15) takes
+   it out (A 2026-11-28).
 8. Nothing from the journal enters a session's context automatically, and
    nothing in it is promoted to curated memory without the drain.
 9. An agent's past messages are imported by the agent itself, through the
@@ -175,3 +181,4 @@ The body above reads current; each change's full note is in [history/ADR-041-ame
 | 2026-10-09 | A resume that reads working events needs rules 2 and 8 amended first | §7: the resume shape stays a direction; reading working events into a session needs rules 2 and 8 amended first |
 | 2026-11-14 | A grant to arm may be read from the arming login's own journal | §5 rule 7: a row addressed to that login; a carrier's row only with its verified sender as `FROM`, a relay's row as before |
 | 2026-11-16 | journal off, receiving is refused in a carrier mode | §5 rule 10: in `carrier-record` and `carrier-only` a journal-off receive is refused; the send keeps its audit lines (D7, #623) |
+| 2026-11-28 | Gate 2: a relay-brought grant row ends with W15 | §5 rule 7: the relay carries no GZCoord, so no new row is the relay's; the relay-row half, and a row naming no carrier, stand in `fabric-pr arm` until W15 removes them |

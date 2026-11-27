@@ -1059,6 +1059,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-09 — reading working events needs rules 2 and 8 amended (§7).
 - A 2026-11-14 — arm takes a grant from the arming login's own journal: a carrier's row only with its verified sender as `FROM`, a relay's row as before (rule 7).
 - A 2026-11-16 — journal off: a carrier mode refuses a receive; the send keeps its audit lines (rule 10).
+- A 2026-11-28 — gate 2: the relay carries no GZCoord, so no new grant row is the relay's; arm's relay-row half, and a row naming no carrier, stand until W15 removes them (rule 7).
 - Keywords: episodic, history, journal, GZCoord, carrier, transport,
   relay, InterWeave, fabric-history, backfill.
 

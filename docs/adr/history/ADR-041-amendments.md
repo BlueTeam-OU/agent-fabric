@@ -81,3 +81,50 @@ raises `ModeError`); this amendment brings the rule to it.
 
 Accepted by the owner, 2026-11-15 (D7, in the coordinator's session).
 ADR-064 rule 8 is amended the same day for the route.
+
+### Amendment 2026-11-28 — Gate 2: a relay-brought grant row ends with W15
+
+What changed: rule 7 judged a relay-brought grant row as the relay's
+record always was "while the relay carries GZCoord". The relay carries
+none now: every account is in `carrier-only`, whose inbox builds no
+relay transport (`transport/__init__.py` `open_transport`), so no new
+row in such a journal is the relay's. The relay-row half does not go
+with gate 2, though: `tools/fabric/github/arm.py` `verify_grant` still
+takes a row whose `carrier` is `RELAY_CARRIER` (`claude-bridge`), and a
+replay naming no carrier defaults to it, judging the sender only as a
+claim equal to `FROM`. The cutover plan's W15 removes that branch, with
+`tests/test_arm_cli.py` refusing a relay row; the rule now says the
+half stands until then.
+
+The record and the code disagreed before this amendment too: "while the
+relay carries GZCoord" was a condition the code never checked; a relay
+row is accepted whatever any account's mode is. The amendment states
+what the code does.
+
+Why: gate 2 of the cutover plan
+(`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
+carries no GZCoord"). Its evidence: the fleet's `carrier-record` soak,
+0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); the
+carrier-outage drill A and the relay-stop drill B, with W12's read-back
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, filed on #708), where
+five of the six GZCoord functions were exercised; and the sixth on
+2026-11-27: the relay stopped from 07:03:59Z to 07:06:03Z with
+python-dev-02 and python-dev-03 in `carrier-only`, a DECISION from
+python-dev-02 (01a21bd1-d8dd) replayed with carrier `interweave` and
+`sender_verified` true, and `fabric-pr arm 716 --dry-run
+--authorization` passing the journal, verified-sender, head and
+presence-over-control steps, refused only at the role check, as it
+should be. That last check's evidence is the coordinator's runtime
+state, not in the tree. The switch: python-dev-02 and python-dev-03
+in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
+0 stranded; every other account but the coordinator's moved between
+09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
+
+The owner's word, 2026-11-27, in the coordinator's session: "1 do last
+check 2 arm when green the 3 do the switch", after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
+
+ADR-033, ADR-064, ADR-030 rule 3 and ADR-069 §1 are amended the same
+day.
