@@ -11,6 +11,10 @@ The owner gave gate 1's word on 2026-11-18; ADR-033 and ADR-064 are amended for 
 the owner shortened D8's soak at both rungs (§7), and #638 merged: `carrier-only` needs no relay
 token or relay section, and the one-command mode override is built (§6). On 2026-11-19 the
 fleet's one-day `carrier-record` soak, gate 2's first item, was read and filed (§8 item 2).
+Gate 2 passed on the owner's word of 2026-11-27: every account is in `carrier-only` (the
+coordinator's on 2026-11-28), and ADR-033, ADR-064, ADR-041 rule 7, ADR-030 rule 3 and ADR-069 §1
+were amended 2026-11-28 (§4). W15 and the default mode are next; control stays on the relay
+until gate 3.
 
 A plan for the owner's review, drafted for fabric-coordinator. It decides nothing: every step
 that changes what carries a message waits for the owner's word and the record named beside it
@@ -125,7 +129,7 @@ carrier's `interweave/inbox.jsonl` (`carrier/arrivals.py` `Spool`), "outbox" is 
 |---|---|---|---|
 | `inbox.py` `main` `--replay`; `inbox_parts/records.py` `replay` | a relay seq, or a MESSAGE-ID the journal does not hold: `primary.newest(500)`, with the relay's `sender` | the journal row by MESSAGE-ID: text, `sender`, `sender_verified`, `carrier` | yes for a MESSAGE-ID (#581, W3): `inbox.py` `main` asks `records.journal_record` first, in every configuration, and `replay_journal_row` prints it (`--json` adds `carrier`, `sender_verified`, `state`); only a relay seq still needs the relay |
 | `inbox.py` `main` `--history`; `records.history` | the relay's newest 500, one line per message addressed here, by seq | the journal's list | yes (#581, W3): `history_journal` where no relay answers or none is configured, `history_journal_only` after the relay's list for what a carrier alone brought; `fabric-history` lists the journal too |
-| `tools/fabric/github/arm.py` `verify_grant` (`--authorization`, `--waiver`) | runs `gzcoord-inbox --replay <ref> --json`. A row a carrier other than the relay brought counts only with `sender_verified` true and that sender equal to `FROM`; a relay-brought row is judged as before, the relay's `sender` equal to `FROM` (a claim) | the journal row, whose sender the carrier verified by PeerId (agent-fabric ADR-064 rule 9) | yes, on this pull request (W4, #604); ADR-041 rule 7 was amended for it on 2026-11-14 (§4). The relay-brought branch goes at gate 2 |
+| `tools/fabric/github/arm.py` `verify_grant` (`--authorization`, `--waiver`) | runs `gzcoord-inbox --replay <ref> --json`. A row a carrier other than the relay brought counts only with `sender_verified` true and that sender equal to `FROM`; a relay-brought row is judged as before, the relay's `sender` equal to `FROM` (a claim) | the journal row, whose sender the carrier verified by PeerId (agent-fabric ADR-064 rule 9) | yes, on this pull request (W4, #604); ADR-041 rule 7 was amended for it on 2026-11-14 (§4). The relay-brought branch goes with W15, after gate 2 |
 | `tools/fabric/jobsparts/records.py` `fetch_message` (`fabric-jobs add --request`) | the same `--replay --json` | the same journal read | yes: it runs `gzcoord-inbox --replay`, so it takes the journal-first answer (#581) |
 | `tools/fabric/episodic_import.py` `Importer`, `main`; `tools/fabric/relay.py` `pages`, `call`; `bootstrap.py` `Bootstrap.journal_import` | backfills a journal from the relay's whole channel | nothing: a carrier keeps no past, and an agent's journal starts at its birth | n/a; `journal_import` still runs at bootstrap, best effort, one "!" line without a relay (`carrier_step.py` says so) |
 | `tools/fabric/relay_catchup.py` `catch_up` | put a new account's relay cursor at the newest message | nothing: a new login receives what is sent after its roster row is admitted | done (#587, W14): `provisioning/store_step.py` `secrets_step` no longer calls it, and `provisioning/carrier_step.py` installs and starts the units (steps 7c to 7e); the module and its tests left the tree with python-dev's supply 1d128b22, folded by fabric-coordinator's j829, and its fence entries with them (lint.py `CONTRIBUTOR_SUPPLY`; python-dev's `excluding` and `supplies` and devex-tooling's `excluding` in policies/authority.json) |
@@ -225,7 +229,21 @@ request, with W4: `fabric-pr arm` may read a grant from the arming login's journ
 ADR-064 §7 then names the path. ADR-029 §2 gained the mode's action op, `interweave-mode`,
 on the same pull request (A 2026-11-14), since #584 had built it.
 
-**Gate 2: the relay carries no GZCoord.** Evidence: every account in `carrier-record` for the
+**Gate 2: the relay carries no GZCoord.** Passed: the owner's word of 2026-11-27 ("1 do last
+check 2 arm when green the 3 do the switch"), on the evidence below. Filed: the fleet's
+`carrier-record` soak, 0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); drill A,
+drill B and W12's read-back (`docs/live-checks/2026-11-26-gate-2-drills.md`, on #708), where the
+pair's relay stop ran an hour at night and five of the six functions were exercised. The sixth,
+`fabric-pr arm --authorization`, was run on 2026-11-27 with the relay stopped from 07:03:59Z to
+07:06:03Z and python-dev-02 and python-dev-03 in `carrier-only`: python-dev-02's DECISION
+`01a21bd1-d8dd` replayed with carrier `interweave` and `sender_verified` true, and `fabric-pr arm
+716 --dry-run --authorization` passed the journal, verified-sender, head and presence-over-control
+steps and refused only at the role check, as it must while fabric-coordinator has one holder. That
+check's evidence is the coordinator's runtime state, not in the tree. The switch: the pair in
+`carrier-only` from 2026-11-27T07:03:45Z, soak passed with 0 stranded; every other account but the
+coordinator's from 09:14:43Z to 09:21:02Z that day; the coordinator's on 2026-11-28; the committed
+default (`mode.DEFAULT`) is a code change after that. Control stays `dual` on the relay until
+gate 3. The records were amended 2026-11-28 (below). What was asked: every account in `carrier-record` for the
 agreed soak (D8) with no stranded delivery; a carrier-outage drill (one account's units stopped
 for 30 minutes: senders' outboxes hold, everything arrives once on its return, shown once, judged by `gzcoord-carrier parity --carrier-drill` (#620)); two
 accounts in `carrier-only` through a relay stop of a working hour with every GZCoord function
@@ -236,7 +254,7 @@ token nor a relay section; the job intake still does, since it runs `fabric-ctl 
 and `ctl.py` asks the token under control's `dual`. Records:
 ADR-033 amended again (the relay carries control only; rule 7's trigger; rule 5's "the hosting
 session's start brings it up"), ADR-064 (rules 8, 11 and 14, whose "the relay carries for it
-alone" goes; the dual run ends), ADR-041 rule 7 (its relay-row half goes), ADR-030 rule 3's wording, and ADR-069 §1
+alone" goes; the dual run ends), ADR-041 rule 7 (its relay-row half ends with W15, which removes `verify_grant`'s relay branch), ADR-030 rule 3's wording, and ADR-069 §1
 (the "messages between sessions" row is rewritten and the two new rows of §3 added: ADR-034
 rule 1 wants that in the same pull request).
 
@@ -275,7 +293,7 @@ devex-tooling's `tools/fabric/github/`; **FC** is fabric-coordinator: `tools/fab
 | W1 | Land #573; do its real-carrier read-back; file the 2026-11-12 drill | PD (python-dev-03); FC for the record | the PR's suite; the read-back's three facts (shown once, on the relay after return, a `gzcoord-backfill.jsonl` line) in a live check | **Done.** #573 merged (2026-11-13); the drill's record filed (#612); the read-back filed from the 2026-11-15 drill (j879) | - |
 | W2 | **Done, 2026-11-18.** The two drills (filed: gate 1 items 2 and 3) and the fresh parity report (item 4, `docs/live-checks/2026-11-18-interweave-parity.md`); the misses and duplicates traced (`docs/live-checks/2026-11-17-interweave-misses-and-duplicates-traced.md`) | FC runs and files; PD reads `carrier/engine.py` `send_due` and `Adapter.post` for the causes | the report's "what it lacks" section is empty; each miss has a cause a reviewer can find in the computed file | S, mostly operations | W1 |
 | W3 | **Done, #581.** Journal-first `--replay` and `--history`: a MESSAGE-ID is answered from the journal in every mode; `--json` gains `carrier` and `sender_verified`; a relay seq is still answered from the relay while one is configured | PD (`inbox.py` `main`, `inbox_parts/records.py`; reads through `episodic.open_readonly`, so no supply-tier file changes) | a test with the relay refusing every connection: a row journaled by the carrier alone replays with exit 0, one not addressed exits 2; `jobsparts/records.py` `fetch_message` adds the job | M | - |
-| W4 | **Done, on this PR, #604.** `verify_grant`: a journal row a carrier other than the relay brought counts only with `sender_verified` true and that sender equal to `FROM`; a relay-brought row is judged as the relay's record always was, until the relay stops carrying GZCoord at gate 2 | DX (`tools/fabric/github/arm.py`); FC for ADR-041 rule 7 (amended 2026-11-14) | `tests/test_arm_cli.py`: a grant the carrier alone delivered arms with the relay down; an unverified sender on such a row is refused | S | W3, D4 |
+| W4 | **Done, on this PR, #604.** `verify_grant`: a journal row a carrier other than the relay brought counts only with `sender_verified` true and that sender equal to `FROM`; a relay-brought row is judged as the relay's record always was, until W15 removes that branch (gate 2 is passed, ADR-041 rule 7 amended 2026-11-28) | DX (`tools/fabric/github/arm.py`); FC for ADR-041 rule 7 (amended 2026-11-14) | `tests/test_arm_cli.py`: a grant the carrier alone delivered arms with the relay down; an unverified sender on such a row is refused | S | W3, D4 |
 | W5 | **Done, #584** (the mode is read, set and shown; the transports that honour it are W6 to W8). The transport mode: `relay-record` (today), `carrier-record`, `carrier-only`; read by `open_transport`; set by a signed action and shown by the `interweave` read and `_table_carrier` (§6) | PD (`gzcoord/transport/`, `control/`); FC supplies ADR-029's op row (done on #604) | default unchanged with no state file; `fabric-ctl all interweave` prints each account's mode; a running watch takes a changed mode within a minute; `carrier-only` is refused while any placed account reports `relay-record` | M | D2, D10 |
 | W6 | **Done, #613.** The carrier as a `Primary`: `CarrierTransport.receive` waits (a `wait` op on the adapter socket), `newest` reads the journal, `explain` and `never_delivered` answer for the carrier; `TransportMux` takes the relay as a mirror both ways | PD (`gzcoord/transport/`, `carrier/server.py`, `carrier/engine.py` `handle_request`); FC for `CARRIER-CONTRACT.md` §6 | `tests/test_gzcoord_transport.py`: in `carrier-record` a relay that refuses every call changes neither the exit status nor what is shown; an idle watch arm makes a bounded number of adapter calls; a message is shown once whichever copy lands first, and the relay's copy is acknowledged | L | W5 |
 | W7 | **Done, #613** (the Stop hook's carrier probe is on #612). The watch under a carrier primary: no relay-down exit while the carrier answers; exit 5 and its marker mean the carrier; the Stop hook probes the carrier | PD (`inbox.py`, `inbox_parts/watchlock.py`); PD-supply (`runtime/claude-code/hooks/watch-on-stop.py`) | a relay stopped for 30 minutes ends no watch on a `carrier-record` account; a stopped carrier ends it with a line naming `fabric-ctl <login> interweave` | M | W6 |
