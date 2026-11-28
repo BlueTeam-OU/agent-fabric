@@ -132,3 +132,28 @@ have completed eventual remaining steps".
 
 ADR-033, ADR-064, ADR-030 rule 3 and ADR-069 §1 are amended the same
 day.
+
+### Amendment 2026-11-28 — W15: the import from the relay is deleted
+
+What changed: rule 9 said an agent's past messages are imported by the
+agent itself, through the carrier as itself, and §8 that the import is
+`episodic.py gzcoord-import`, run once per account by bootstrap's last
+step and retried there until it had read every channel to its end. The
+carrier that import read was the relay's channel. With W15 it is
+deleted: `tools/fabric/episodic_import.py` and
+`tests/test_episodic_import.py` are gone, `episodic.py` has no
+`gzcoord-import` command, and `bootstrap.py` no `journal_import` step
+(this plan's gate-2 pull request, #728, folding python-dev-04's
+supply). InterWeave's carrier keeps no past to import from, so a
+journal grows only by what the agent's own carrier delivers and the
+agent sends, and an agent born since starts its journal at its birth.
+Rule 9 is put in the past tense with its conditions as they were, §8
+says the import and its step are deleted, and the References mark the
+deleted files so.
+
+Why: the plan's W15 (`docs/proposals/gzcoord-interweave-only-cutover.md`
+§5) asked for `Bootstrap.journal_import` and `episodic_import.py` to be
+deleted with an amendment of rule 9; the fold deleted them, and the
+record follows. No new decision: the records follow what merged, under
+the owner's word of 2026-11-26, "Interweave must become the only
+transport as soon as you have completed eventual remaining steps".

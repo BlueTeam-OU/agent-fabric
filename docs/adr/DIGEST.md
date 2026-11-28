@@ -1062,6 +1062,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-14 — arm takes a grant from the arming login's own journal: a carrier's row only with its verified sender as `FROM`, a relay's row as before (rule 7).
 - A 2026-11-16 — journal off: a carrier mode refuses a receive; the send keeps its audit lines (rule 10).
 - A 2026-11-28 — gate 2: the relay carries no GZCoord, so no new grant row is the relay's; arm's relay-row half is gone since W15-B (#719): a relay row, or one naming no carrier, is refused (rule 7).
+- A 2026-11-28 — W15: the import from the relay, `episodic.py gzcoord-import`, and bootstrap's import step are deleted; the carrier keeps no past, so a journal grows only by its own carrier's deliveries and the agent's sends (rule 9, §8).
 - Keywords: episodic, history, journal, GZCoord, carrier, transport,
   relay, InterWeave, fabric-history, backfill.
 
