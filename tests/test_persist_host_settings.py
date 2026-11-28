@@ -563,6 +563,28 @@ class FabricHostRegistryShape(unittest.TestCase):
             # A refusal of the registry is exit 1 and says "unreadable"; a usage error is exit 2 and never says it.
             self.assertNotIn("unreadable", said, argv)
 
+    def test_an_unreadable_registry_is_left_to_hostexec_on_the_subcommands_that_exec_it(self):
+        for argv in (["h1", "run", "--bogus"], ["h1", "run", "--help"], ["h1", "check"], ["h1", "moveto", "la"],
+                     ["h1", "rename", "a", "b", "c"], ["h1", "drain", "la"]):
+            with tempfile.TemporaryDirectory() as t, tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err, \
+                    unittest.mock.patch.object(fabric_host, "resolve_registry", lambda t=t: os.path.join(t, "absent.json")), \
+                    unittest.mock.patch.object(fabric_host, "run_hostexec", lambda argv: 99), \
+                    unittest.mock.patch.object(fabric_host, "check", lambda host, registry: 98), \
+                    unittest.mock.patch.object(os, "isatty", lambda fd: False), \
+                    unittest.mock.patch.dict(os.environ, {}), \
+                    unittest.mock.patch.object(sys, "stdout", out), unittest.mock.patch.object(sys, "stderr", err):
+                rc = fabric_host.main(argv)
+                err.seek(0)
+                said = err.read()
+            self.assertEqual((rc, said), (98 if argv[1] == "check" else 99, ""), argv)
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryFile("w+") as err, \
+                unittest.mock.patch.object(fabric_host, "resolve_registry", lambda: os.path.join(t, "absent.json")), \
+                unittest.mock.patch.dict(os.environ, {}), unittest.mock.patch.object(sys, "stderr", err):
+            rc = fabric_host.main(["list"])
+            err.seek(0)
+            self.assertEqual(rc, 1, "positive control: list, which uses the registry, refuses the same absent file")
+            self.assertIn("unreadable", err.read())
+
     def test_a_present_null_is_a_wrong_type_not_an_absent_key(self):
         for doc in ({"hosts": None, "placement": {}}, {"hosts": {}, "placement": None}):
             rc, out, err = self.run_main(doc, ["list"])

@@ -30,7 +30,8 @@ Contract (ADR-040 Wave 9; ported from the bash fabric-host, which this keeps):
             roots cannot give is a refusal (exit 1), never the checkout's own
             file. It is exported, so hostexec, which keeps its own default,
             reads the same registry when this runs it.
-  exit      2 for a usage error; 1 for an unresolvable registry or one of the wrong shape (hosts, placement), a host that
+  exit      2 for a usage error; 1 for an unresolvable registry or one of the wrong shape (hosts, placement) (a registry file that
+            cannot be read is hostexec's own refusal, exit 2, on the subcommands that exec it: check, run, moveto, rename, drain), a host that
             does not answer or answers under another name; otherwise the
             command's (run, moveto, rename and drain exec hostexec; persist runs its two steps as children and
             exits with the worse status; on a host with no placements it skips the accounts step, says so on stderr, and
@@ -83,11 +84,16 @@ def resolve_registry() -> str:
     return path
 
 
-def load_registry(path: str) -> dict:
+def load_registry(path: str, *, leave_unreadable_to_hostexec: bool = False) -> dict:
+    """The registry, its shape checked. With leave_unreadable_to_hostexec a file that cannot be read or parsed gives {} instead of a
+    refusal: the subcommands that exec hostexec keep its words and its exit 2 for that (and for its own --help and argv errors, which
+    it only reaches after reading the file); only a registry it would read leniently, of the wrong shape, is refused here."""
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
     except (OSError, ValueError) as e:
+        if leave_unreadable_to_hostexec:
+            return {}
         raise Refused(f"the hosts registry {path} is unreadable ({e.__class__.__name__})", 1) from None
     if not isinstance(doc, dict):
         raise Refused(f"the hosts registry {path} is not an object", 1)
@@ -169,9 +175,10 @@ def main(argv: list[str]) -> int:
     try:
         registry = resolve_registry()
         os.environ["AGENT_FABRIC_HOSTS_REGISTRY"] = registry
-        # Every subcommand that goes on to use the registry reads it here, after its own usage checks and before it runs anything:
-        # hostexec reads the same file more leniently, and a registry of the wrong shape must be refused in one line; a usage error
-        # (exit 2, the synopsis) is still told before a registry the caller never got to use.
+        # list, ssh-pin and persist use the registry, so an unreadable one is their refusal (exit 1). The subcommands that exec hostexec
+        # (check, run, moveto, rename, drain) only have its shape checked, below each one's own usage checks: hostexec reads the same
+        # file more leniently, and a registry of the wrong shape is refused in one line; an unreadable file and hostexec's own argv
+        # and --help handling stay hostexec's, as before.
         if argv[0] == "list":
             sys.stdout.write(list_text(load_registry(registry)))
             return 0
@@ -186,20 +193,20 @@ def main(argv: list[str]) -> int:
             return 2
         sub, rest = rest[0], rest[1:]
         if sub == "check":
-            load_registry(registry)
+            load_registry(registry, leave_unreadable_to_hostexec=True)
             return check(host, registry)
         if sub == "run":
-            load_registry(registry)
+            load_registry(registry, leave_unreadable_to_hostexec=True)
             return run_hostexec([host, *rest])
         if sub == "moveto":
             if not rest:
                 raise Refused("moveto needs the login")
-            load_registry(registry)
+            load_registry(registry, leave_unreadable_to_hostexec=True)
             return run_hostexec([host, "--tty", "--", "moveto", rest[0], *rest[1:]])
         if sub == "rename":
             if len(rest) < 3:
                 raise Refused("rename needs <login> <old> <new>")
-            load_registry(registry)
+            load_registry(registry, leave_unreadable_to_hostexec=True)
             return run_hostexec([host, "--", FABRIC_PYTHON, "-I", "@fabric/tools/fabric/provisioning/rename_working_copy.py", *rest])
         if sub == "persist":
             reg = load_registry(registry)
@@ -222,7 +229,7 @@ def main(argv: list[str]) -> int:
                 raise Refused("drain needs the login")
             if os.isatty(1):
                 raise Refused("drain writes a tar to stdout; redirect it (> drain.tar) or pipe it to assemble.py --bundle -")
-            load_registry(registry)
+            load_registry(registry, leave_unreadable_to_hostexec=True)
             return run_hostexec([host, "--as", rest[0], "--", "python3", "@fabric/tools/fabric/harvest_memory.py", "--bundle", "-", *rest[1:]])
         raise Refused(f"unknown subcommand {sub} ({USAGE_SUBCOMMANDS})")
     except Refused as e:
