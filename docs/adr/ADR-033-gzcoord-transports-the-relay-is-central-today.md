@@ -216,5 +216,5 @@ The body above reads current; each change's full note is in [history/ADR-033-ame
 | 2026-10-13 | a persona marked as AI is not a human-style identity (ADR-056) | §5 rule 3 |
 | 2026-10-28 | A second host is reached over InterWeave, not by the relay | §7 first and second bullets |
 | 2026-11-18 | The data plane's first gate: an account in `carrier-record` has InterWeave as its record, the relay as its mirror | §2 third bullet, §7 second bullet, §8 |
-| 2026-11-28 | Gate 2: the relay carries control only | §2 third bullet: every account in `carrier-only`; §2 fourth bullet; §5 rule 5: the session start brings the relay up outside `carrier-only` only, the unit keeps it up; §5 rule 7: the trigger is the sender's own transport of record; §6 first bullet; §7 second bullet; §8 |
+| 2026-11-28 | Gate 2: the relay carries control only | §2 third bullet: every account in `carrier-only`; §2 fourth bullet; §5 rule 5: the unit keeps the relay up; §5 rule 7: the trigger is the sender's own transport of record; §6 first bullet; §7 second bullet; §8 |
 | 2026-11-28 | W15: one transport, the mode picks none | §2 third bullet: the modes name stages, InterWeave alone in every mode; §5 rule 5: no session start brings the relay up; §5 rule 7: the trigger is the account's own carrier in every mode; §6 first bullet; §8 (#723) |

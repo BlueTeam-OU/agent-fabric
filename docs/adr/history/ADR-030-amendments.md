@@ -35,11 +35,13 @@ missed; a send's own address is still asked by the relay alone under
 
 What changed: rule 3 said a relay that refuses the token skips the
 presence check. That holds only where the check posts to the relay. In
-`carrier-only` `send.py` `main` looks for no token and hands the
-presence child an empty one; `control/presence.py` `ask_presence` then
-posts nothing to the relay and asks the account's own agentd alone,
+`carrier-only` `control/presence.py` `ask_presence` posts nothing to
+the relay and asks the account's own agentd alone,
 over control's second carrier, raising when `control_carrier` names no
-second carrier. `send.py` `asked_presence` reads that failure as
+second carrier. `send.py` `main` hands the child the account's relay
+token for every addressed send and, in `carrier-only`, says nothing of
+one it cannot read (since W15-A, #723; #638 had it look for none
+there), so the token is not used. `send.py` `asked_presence` reads that failure as
 "unavailable" (only a 401 or 403 from the relay is a skip), so the send
 stops with exit 4 unless `--force`. With every account in
 `carrier-only`, that is the fleet's path. Drill B exercised presence

@@ -772,7 +772,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-09-27 — HELLO and GOODBYE are retired from GZCOORD/1; a parser rejects
   them (§5 rule 7).
 - A 2026-11-22 — under dual, a relay that is down no longer leaves presence unknown (§6; ADR-029 r18).
-- A 2026-11-28 — gate 2: in `carrier-only` presence asks the account's own agentd alone, no relay token; the token skip holds only where the relay is asked; a message waits in the carrier's spool (rule 3, §6).
+- A 2026-11-28 — gate 2: in `carrier-only` presence asks the account's own agentd alone, the relay token unused; the token skip holds only where the relay is asked; a message waits in the carrier's spool (rule 3, §6).
 - Keywords: presence, online, HELLO, GOODBYE, announcement, process table,
   send, --force, exit 4, fabric-ctl presence, planning, re-send.
 
@@ -853,7 +853,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-13 — a persona marked as AI is not a human-style identity (§5 rule 3).
 - A 2026-10-28 — a second host is reached over InterWeave (§7).
 - A 2026-11-18 — gate 1: an account in `carrier-record` has InterWeave as its record, the relay as its mirror; control stays on the relay (§2, §7, §8).
-- A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit, not a `carrier-only` session start, keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
+- A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
 - A 2026-11-28 — W15: one transport, the mode picks none: InterWeave alone carries GZCoord in every mode since #723; no session start brings the relay up, the unit alone keeps it; rule 7's trigger is the account's own carrier (§2, §5 rules 5 and 7, §6, §8).
 - Keywords: transport, relay, Claude-Bridge, claude-bridge,
   gzcoord-relay, human relay, fallback, Telegram, adapter contract,

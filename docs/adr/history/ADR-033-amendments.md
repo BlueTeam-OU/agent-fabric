@@ -84,10 +84,10 @@ control only. An account with no `transport-mode.json` reads
 no mode builds a relay transport in the send or inbox paths.
 
 Rule 5 said the hosting session's start brings the relay up when it is
-not answering. Until W15-A `inbox.py` `main` called `start_relay`
-(`inbox_parts/relay.py`, deleted by #723) only outside `carrier-only`,
-so once the hosting account was in `carrier-only` its session start no
-longer did; the unit, which `bootstrap.py`
+not answering. `inbox.py` `main` called `start_relay`
+(`inbox_parts/relay.py`) only outside `carrier-only`, and W15-A (#723)
+deleted it with its module before the hosting account moved, so no session start
+brings the relay up; the unit, which `bootstrap.py`
 `Bootstrap.relay` enables and starts and which restarts on failure
 (`Restart=on-failure`), is what keeps it up. An operator's stop holds: a clean stop is not a
 failure, and no session start overrides it.
