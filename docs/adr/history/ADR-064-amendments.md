@@ -612,15 +612,16 @@ that holds in `relay-record` and `carrier-record` only. In
 the inbox, the watch and the replay call no relay, and the backfill is a
 no-op (`backfill.py`, W9). Every account is now in `carrier-only`, so
 the dual run has ended and the relay carries no GZCoord message. An
-account with no `transport-mode.json` reads `mode.DEFAULT`,
-`relay-record`, until the default changes (the plan's §6: W15 changes
-it last; a code change, not this amendment).
+account with no `transport-mode.json` reads `mode.DEFAULT`, which W15-A
+(#723) made `carrier-only` (it was `relay-record` when this amendment
+was drafted), and since W15 no mode builds a relay transport.
 
-Rule 8: the journal-off route is unchanged in code (`open_transport`:
-a send follows the mode's primary with no mirror; a receive is refused
-in the carrier modes and the error names the human relay as the
-break-glass). The rule now says so, and that the relay-alone route is
-read only by an account with no mode file.
+Rule 8: the journal-off route, at drafting, followed the mode's primary
+with no mirror, a receive refused in the carrier modes with the human
+relay named as the break-glass. Since W15-A (#723) `open_transport`
+builds the carrier alone in every mode: a journal-off send goes by it, a
+receive is refused. The rule says so, and that the relay-alone route no
+longer exists for any mode file to name.
 
 Rule 11 names `carrier-only` and records gate 2's word. Rule 14 said an
 account the check cannot confirm is off the InterWeave channel "and the
@@ -634,9 +635,9 @@ Not changed: rule 14's sentence that the agent reports a failed
 self-start to the coordinator over the relay where its mode still has
 one is a duty of the agent, not something `control/carrier_selfstart.py`
 does; under `carrier-only` it says so in its own session. Rules 7 and
-9 still describe the relay mirror's copy beside the carrier's; they hold
-for an account in `relay-record` or `carrier-record`, and are left for
-W15. Install, start, stop and the read of an account's InterWeave
+9 still describe the relay mirror's copy beside the carrier's; they
+described the relay mirror's copy beside the carrier's, which W15-A
+(#723) removed; the rules' text is left for a later amendment. Install, start, stop and the read of an account's InterWeave
 state stay on the relay under control's `dual` (ADR-029 rule 18);
 control does not leave the relay at gate 2.
 

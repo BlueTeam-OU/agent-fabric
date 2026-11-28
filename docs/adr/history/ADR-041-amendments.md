@@ -88,13 +88,13 @@ What changed: rule 7 judged a relay-brought grant row as the relay's
 record always was "while the relay carries GZCoord". The relay carries
 none now: every account is in `carrier-only`, whose inbox builds no
 relay transport (`transport/__init__.py` `open_transport`), so no new
-row in such a journal is the relay's. The relay-row half does not go
-with gate 2, though: `tools/fabric/github/arm.py` `verify_grant` still
-takes a row whose `carrier` is `RELAY_CARRIER` (`claude-bridge`), and a
-replay naming no carrier defaults to it, judging the sender only as a
-claim equal to `FROM`. The cutover plan's W15 removes that branch, with
-`tests/test_arm_cli.py` refusing a relay row; the rule now says the
-half stands until then.
+row in such a journal is the relay's. The relay-row half did not go
+with gate 2 itself: `tools/fabric/github/arm.py` `verify_grant` took a
+row whose `carrier` was `RELAY_CARRIER` (`claude-bridge`), and a replay
+naming no carrier defaulted to it, judging the sender only as a claim
+equal to `FROM`. W15-B (#719) removed that branch: a relay row, and one
+naming no carrier, is refused, and W15-A (#723) took the relay out of
+the send and inbox paths; the rule says so.
 
 The record and the code disagreed before this amendment too: "while the
 relay carries GZCoord" was a condition the code never checked; a relay

@@ -79,9 +79,10 @@ its record and one in `relay-record` the relay's; it now names the third
 mode, `carrier-only`, in which nothing in the send or inbox path calls
 the relay (`transport/__init__.py` `open_transport` builds no relay
 transport), and says every account is in it, so the relay carries
-control only. An account with no `transport-mode.json` still reads
-`mode.DEFAULT`, `relay-record`, until that default changes, a code
-change after this one.
+control only. An account with no `transport-mode.json` reads
+`mode.DEFAULT`, `carrier-only` since W15 (#723); it was `relay-record`
+when this amendment was drafted, and since W15 no mode builds a relay
+transport in the send or inbox paths.
 
 Rule 5 said the hosting session's start brings the relay up when it is
 not answering. `inbox.py` `main` calls `start_relay` only outside

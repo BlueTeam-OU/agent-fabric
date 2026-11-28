@@ -1060,7 +1060,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-09 — reading working events needs rules 2 and 8 amended (§7).
 - A 2026-11-14 — arm takes a grant from the arming login's own journal: a carrier's row only with its verified sender as `FROM`, a relay's row as before (rule 7).
 - A 2026-11-16 — journal off: a carrier mode refuses a receive; the send keeps its audit lines (rule 10).
-- A 2026-11-28 — gate 2: the relay carries no GZCoord, so no new grant row is the relay's; arm's relay-row half, and a row naming no carrier, stand until W15 removes them (rule 7).
+- A 2026-11-28 — gate 2: the relay carries no GZCoord, so no new grant row is the relay's; arm's relay-row half is gone since W15-B (#719): a relay row, or one naming no carrier, is refused (rule 7).
 - Keywords: episodic, history, journal, GZCoord, carrier, transport,
   relay, InterWeave, fabric-history, backfill.
 
@@ -1559,7 +1559,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-18 — the account's own login starts its own carrier when both units are down but enabled and the pin is installed and no failed self-start's mark stands, unsigned, under the account's lock; install/update/restart/stop stay control actions (rule 14).
 - A 2026-11-26 — a failed check of two running units is answered by one stop and start before a rollback; a rollback onto programs the pin refuses reads not carrying; the signed start waits up to 75 s for TIME_WAIT on its port (rule 14).
 - A 2026-11-27 — persist opens the second host's firewall on the roster's range for `interweave_admit` (`any` or an address) (rule 1).
-- A 2026-11-28 — gate 2: every account in `carrier-only`, InterWeave alone, the dual run ended; journal-off `relay-record` only without a mode file; an account off the channel is carried by no one, its senders' outboxes retry (§2, §6, §7, rules 8, 11, 14).
+- A 2026-11-28 — gate 2: every account in `carrier-only`, InterWeave alone, the dual run ended; default `carrier-only` since W15-A (#723), no mode builds a relay transport; an account off the channel is carried by no one, its senders' outboxes retry (§2, §6, §7, rules 8, 11, 14).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)

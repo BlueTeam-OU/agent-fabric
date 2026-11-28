@@ -56,8 +56,8 @@ the terminal that started it.
   path calls the relay but a REQUEST's job intake, which runs `fabric-ctl`
   and so is control's. Every account's mode is `carrier-only`
   (A 2026-11-28), so the relay carries control only; an account with no
-  mode file still reads the default, `relay-record`, until that default
-  moves (ADR-064 rule 11).
+  mode file reads the default, `carrier-only` (W15, agent-fabric#723),
+  and since W15 no mode builds a relay transport (ADR-064 rule 11).
 - **The human relay is the fallback.** When a message cannot leave by
   its sender's transport of record (rule 7), a person carries it between
   terminals and is the adapter;
