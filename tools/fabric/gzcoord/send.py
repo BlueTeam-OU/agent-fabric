@@ -228,10 +228,11 @@ def record_sent(ledger: str, entry: dict, keep: int = 5000) -> None:
     """Append, then trim the oldest past keep+1000. A trim drops the oldest
     entries, so the ledger no longer speaks for the time before what it
     keeps: its first line then says from when it does,
-    {"trimmed_before": <the oldest kept entry's at>} — the journal's
-    backfill reads it, or it would refuse this account's own trimmed-away
-    sends as another's (episodic_import.py, review of #84). It has no id,
-    so a reader looking for entries passes over it.
+    {"trimmed_before": <the oldest kept entry's at>}, a note for whoever
+    reads the ledger that an absent id before that time says nothing. No
+    code reads it since the journal's import from the relay went with W15
+    (it was the reader, review of #84); it has no id, so a reader looking
+    for entries passes over it.
 
     Under identity.agent_lock, the append and the trim both: two sends at
     once could each read the ledger and the later rewrite drop the earlier

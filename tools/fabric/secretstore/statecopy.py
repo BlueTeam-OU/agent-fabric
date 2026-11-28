@@ -86,17 +86,23 @@ HARNESS_MEMORY = "memory"
 ROOTS = ("state", "claude")
 
 
-def _read_regular(path: str) -> bytes | None:
+def _read_regular(path: str, dir_fd: int | None = None) -> bytes | None:
     """The file's bytes, None when it is absent or not a regular file. Opened
     without following a link: a link in a listed place is not this login's
     state to copy, and following it could put any file the login can read
-    into a store that is pushed."""
+    into a store that is pushed. With `dir_fd` the file is its basename in
+    that directory, and `path` names it in errors."""
+    at = os.path.basename(path) if dir_fd is not None else path
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(at, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     except FileNotFoundError:
         return None
     except OSError:
-        return None if os.path.islink(path) else _unreadable(path)
+        try:
+            linked = stat.S_ISLNK(os.lstat(at, dir_fd=dir_fd).st_mode)
+        except OSError:
+            linked = False
+        return None if linked else _unreadable(path)
     with os.fdopen(fd, "rb") as fh:
         if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
             return None
@@ -104,6 +110,44 @@ def _read_regular(path: str) -> bytes | None:
             return fh.read(MAX_BYTES + 1)
         except OSError:
             return _unreadable(path)
+
+
+def _read_listed(state_dir: str, name: str, skipped: list) -> bytes | None:
+    """A STATE_FILES entry's bytes; one that is not a regular file, or that sits
+    below a directory that is a link or no directory at all, is named in skipped
+    (that entry, once) and None. Each directory below state_dir is opened
+    O_NOFOLLOW and the next name read relative to it: checking the components
+    by path first and opening the joined path after would leave a window in
+    which a directory is swapped for a link."""
+    *dirs, leaf = name.split("/")
+    fds: list[int] = []
+    try:
+        here = state_dir
+        for part in dirs:
+            here = os.path.join(here, part)
+            at = part if fds else here
+            try:
+                fds.append(os.open(at, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1] if fds else None))
+            except FileNotFoundError:
+                return None
+            except OSError:
+                try:
+                    real_dir = stat.S_ISDIR(os.lstat(at, dir_fd=fds[-1] if fds else None).st_mode)
+                except OSError:
+                    real_dir = False
+                if real_dir:
+                    _unreadable(here)
+                if here not in skipped:
+                    skipped.append(here)
+                return None
+        path = os.path.join(here, leaf)
+        data = _read_regular(path, dir_fd=fds[-1] if fds else None)
+        if data is None and os.path.lexists(path):
+            skipped.append(path)
+        return data
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def _unreadable(path: str):
@@ -173,12 +217,9 @@ def collect(state_dir: str, claude_dir: str) -> tuple[dict[str, bytes], list[str
     files: dict[str, bytes] = {}
     skipped: list[str] = []
     for name in STATE_FILES:
-        path = os.path.join(state_dir, name)
-        data = _read_regular(path)
+        data = _read_listed(state_dir, name, skipped)
         if data is not None:
             files[f"state/{name}"] = data
-        elif os.path.lexists(path):
-            skipped.append(path)
     for tree in STATE_TREES:
         _walk(os.path.join(state_dir, tree), f"state/{tree}", files, skipped)
     db = _episodic(os.path.join(state_dir, EPISODIC), skipped)
