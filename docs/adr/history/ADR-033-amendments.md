@@ -139,3 +139,37 @@ have completed eventual remaining steps".
 
 ADR-064 (§2, rules 8, 11 and 14), ADR-041 rule 7, ADR-030 rule 3 and
 ADR-069 §1 are amended the same day.
+
+### Amendment 2026-11-28 — W15: one transport, the mode picks none
+
+What changed: since W15-A (#723, merged 2026-11-28 16:59Z)
+`transport/__init__.py` `open_transport` builds the carrier alone in
+every mode. §2's third bullet said the record is the account's mode's,
+the relay in `relay-record` and a mirror in `carrier-record`; it now
+says that was so while the fleet moved, and that the modes name those
+stages: InterWeave alone carries GZCoord messages in every mode and
+with no mode file, and what still asks the relay is control's (the
+presence ask outside `carrier-only`, `control/presence.py`
+`ask_presence`, and the job intake). Rule 7's trigger names the account's own carrier in
+every mode, not the relay in `relay-record`. §6's first bullet and §8
+no longer name an account the relay carries messages for.
+
+Rule 5 said a session's start on the hosting account brings the relay
+up outside `carrier-only`. #723 deleted `inbox_parts/relay.py`, and
+with it `start_relay`: no inbox path starts or probes the relay in any
+mode, and the unit (`Restart=on-failure`, enabled and started by
+`bootstrap.py` `Bootstrap.relay`) alone keeps it up. "Holds against the
+session start" goes from the operator's-stop sentence: no session start
+brings the relay up.
+
+The way back from InterWeave alone is a revert of #723, not a mode
+move; the relay still runs, for control, until gate 3.
+
+Why: the plan's W15 (`docs/proposals/gzcoord-interweave-only-cutover.md`
+§5) merged; gate 2's amendment of the same day still described the
+modes as choosing a transport. No new decision: the records follow
+what merged, under the owner's word of 2026-11-26, "Interweave must
+become the only transport as soon as you have completed eventual
+remaining steps".
+
+ADR-064 (§2, rules 7, 9, 11 and 14, §6) is amended the same day.

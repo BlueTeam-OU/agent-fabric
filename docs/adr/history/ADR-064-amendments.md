@@ -634,9 +634,7 @@ bullet and §7 say the same.
 Not changed: rule 14's sentence that the agent reports a failed
 self-start to the coordinator over the relay where its mode still has
 one is a duty of the agent, not something `control/carrier_selfstart.py`
-does; under `carrier-only` it says so in its own session. Rules 7 and
-9 still describe the relay mirror's copy beside the carrier's, which
-W15-A (#723) removed; the rules' text is left for a later amendment. Install, start, stop and the read of an account's InterWeave
+does; under `carrier-only` it says so in its own session. Install, start, stop and the read of an account's InterWeave
 state stay on the relay under control's `dual` (ADR-029 rule 18);
 control does not leave the relay at gate 2.
 
@@ -671,3 +669,51 @@ have completed eventual remaining steps".
 
 ADR-033 is amended the same day (the relay carries control only), with
 ADR-041 rule 7, ADR-030 rule 3 and ADR-069 §1.
+
+### Amendment 2026-11-28 — W15: one transport, the mode picks none
+
+What changed: since W15-A (#723, merged 2026-11-28 16:59Z)
+`transport/__init__.py` `open_transport` builds the carrier
+(`CarrierPrimary`) alone in every mode, and `transport/relay.py` and
+`backfill.py` are deleted. The modes now name the stages the fleet
+passed through and choose no transport. The rules still described the
+dual run's two copies:
+
+- §2's dual run is in the past tense: what `relay-record` and
+  `carrier-record` did until W15.
+- Rule 7: the journal row was reported by "both adapters", the first to
+  accept setting its provenance. `send.py` reports the carrier's
+  outcome alone (`gzcoord-out-final ... --carrier`), a failed row
+  naming the carrier that failed; no relay mirror's copy is posted.
+- Rule 9: the re-show of a mismatched InterWeave copy after the relay's
+  copy was shown. `carrier/ledger.py` `decide` re-shows only when the
+  ledger's first final line is the relay's, which no inbox writes since
+  W15, so the rule holds for a ledger line from before it.
+- Rule 11: what the mode file still governs. `mode.py`'s contract and
+  its readers: `control/presence.py` `ask_presence` (whether
+  the relay is also asked), `carrier/position.py` `for_mode` (the
+  position report in `carrier-only`), `watch-on-stop.py`
+  `carrier_leads` (the Stop hook's probe), `send.py` (whether to say the
+  presence child's relay token could not be used), and `control/transport_mode.py`, the
+  signed action that writes and reads it. None of them builds a
+  transport. The parity report reads one carrier
+  (`carrier/parity.py`), and `gzcoord-carrier parity` has no
+  `--relay-drill` (`carrier/main.py`): the rule's relay-outage drill
+  and backfill-log property were judged before W15 and are judged by
+  no report now.
+- Rule 14 and §6's first bullet: "in `carrier-only`" becomes "in every
+  mode"; rule 14's failed self-start is said in the agent's own session,
+  since no mode has a relay to report it over, and the carrier-drill's
+  "relay mirror's copy beside it is normal" is put before W15.
+
+The way back from InterWeave alone is no longer a mode move, since no
+mode builds a relay transport: it is a revert of #723, and the relay,
+which still runs for control until gate 3, is there to return to.
+
+Why: the plan's W15 (`docs/proposals/gzcoord-interweave-only-cutover.md`
+§5) merged as #719 (W15-B, 2026-11-27 21:03Z) and #723 (W15-A); gate
+2's amendment of the same day left rules 7 and 9 as they were. No new decision: the records follow what merged,
+under the owner's word of 2026-11-26, "Interweave must become the only
+transport as soon as you have completed eventual remaining steps".
+
+ADR-033 is amended the same day for the same change.
