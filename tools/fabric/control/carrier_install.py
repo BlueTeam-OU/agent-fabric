@@ -1359,6 +1359,80 @@ def _config_differs(path: str, text: str) -> bool:
         return True
 
 
+def _rerender_running(root: str, home: str, profile: str, run: Callable[..., Any], lease: Callable[..., Any],
+                      states: dict[str, str | None], both: list[str], left: str) -> tuple[dict | None, bool, str | None]:
+    """(a reply that ends the step, whether the pair was re-rendered, the systemctl problem of the restart). For a pair whose units
+    both run."""
+    # A roster change (a new agent's row) must reach a running pair: its daemon allowlisted the peers of the roster it was rendered
+    # from and refuses the rest as UnauthorizedPeer (language-culture-ru, 2026-10-26). The render is read first and the pair
+    # restarted only when the file differs, so a start that changes nothing still changes nothing.
+    r, bad_reply = _render(root, home, run, lease, [], left)
+    if bad_reply:
+        return {**bad_reply, "units": states}, False, None
+    if r.returncode != 0:
+        return {**_render_refusal(r, left), "units": states}, False, None
+    path = config_path(home, profile)
+    if not _config_differs(path, r.stdout):
+        return None, False, None
+    # The restart frees the daemon's port for a moment: without the host's reservation an outgoing connection can take it (EADDRINUSE).
+    try:
+        low, high = roster_port_range(root)
+    except InstallError as e:
+        return _failed(None, f"{e}; {left}") | {"units": states}, False, None
+    bad = reserved_ports_problem(low, high)
+    if bad:
+        return _refused(f"{bad}; {left}") | {"units": states}, False, None
+    try:
+        roster.write_config(path, r.stdout)
+    except OSError as e:
+        return _failed(None, f"{path} could not be written ({_oneline(e)}); {left}") | {"units": states}, False, None
+    problem = None
+    for u in both:
+        problem = _systemctl(["restart", u], run, home)
+        if problem:
+            break
+    return None, True, problem
+
+
+def rerender_running(root: str, home: str, state: str, run: Callable[..., Any] = subprocess.run,
+                     sleep: Callable[[float], None] = time.sleep, lease: Callable[..., Any] = hold_lease) -> dict:
+    """The roster step of a fabric upgrade: a pair whose units both run gets the config.yaml the checkout's roster renders, and both
+    restart, only when the file differs. {"status": "re-rendered" | "unchanged" | "not-running" | "failed" | "refused", "reason"?, "units"?}.
+    Not running is left alone: the next start renders. Reuses the start's step so the two cannot disagree."""
+    try:
+        profile = roster_profile(root)
+    except InstallError as e:
+        return {"status": "failed", "reason": str(e)}
+    fd, busy = _lock(state)
+    if fd is None:
+        return {"status": "failed", "reason": f"{(busy or {}).get('reason') or LOCK_BUSY}; the roster was not re-rendered"}
+    try:
+        daemon, client = unit_names(profile)
+        both = [daemon, client]
+        try:
+            states, running = running_units(profile, run, home)
+        except ChannelUnknown as e:
+            return {"status": "failed", "reason": f"{e}; the roster was not re-rendered"}
+        if any(states[u] is None for u in both):
+            return {"status": "failed", "reason": "whether the carrier units run is not known (the user manager gave no state); the roster was not re-rendered", "units": states}
+        if len(running) != len(both):
+            return {"status": "not-running", "units": states}
+        early, rerendered, problem = _rerender_running(root, home, profile, run, lease, states, both,
+                                                       "both units still run on the previous config.yaml")
+        if early:
+            return early
+        if not rerendered:
+            return {"status": "unchanged", "units": states}
+        if problem:
+            return {"status": "failed", "reason": problem, "units": states}
+        c = channel_check(profile, both, {}, root, run, home, sleep, pinned=False, status_polls=STARTUP_STATUS_POLLS)
+        if c["status"] != "passed":
+            return {"status": "failed", "reason": f"re-rendered and restarted, but the check failed: {_channel_text(c)}", "units": c["units"]}
+        return {"status": "re-rendered", "units": c["units"]}
+    finally:
+        os.close(fd)
+
+
 def carrier_start(request: Any, root: str | None = None, home: str | None = None, state: str | None = None,
                   run: Callable[..., Any] = subprocess.run, machine: str | None = None,
                   sleep: Callable[[float], None] = time.sleep, login: str | None = None,
@@ -1449,35 +1523,10 @@ def _start(build: dict, profile: str, root: str, home: str, run: Callable[..., A
             if problem:
                 break
     else:
-        # A roster change (a new agent's row) must reach a running pair: its daemon allowlisted the peers of the roster it was rendered
-        # from and refuses the rest as UnauthorizedPeer (language-culture-ru, 2026-10-26). The render is read first and the pair
-        # restarted only when the file differs, so a start that changes nothing still changes nothing.
         left = "both units still run on the previous config.yaml"
-        r, bad_reply = _render(root, home, run, lease, [], left)
-        if bad_reply:
-            return {**bad_reply, "units": states}
-        if r.returncode != 0:
-            return {**_render_refusal(r, left), "units": states}
-        path = config_path(home, profile)
-        problem = None
-        if _config_differs(path, r.stdout):
-            # The restart frees the daemon's port for a moment: without the host's reservation an outgoing connection can take it (EADDRINUSE).
-            try:
-                low, high = roster_port_range(root)
-            except InstallError as e:
-                return _failed(None, f"{e}; {left}") | {"units": states}
-            bad = reserved_ports_problem(low, high)
-            if bad:
-                return _refused(f"{bad}; {left}") | {"units": states}
-            try:
-                roster.write_config(path, r.stdout)
-            except OSError as e:
-                return _failed(None, f"{path} could not be written ({_oneline(e)}); {left}") | {"units": states}
-            rerendered = True
-            for u in both:
-                problem = _systemctl(["restart", u], run, home)
-                if problem:
-                    break
+        early, rerendered, problem = _rerender_running(root, home, profile, run, lease, states, both, left)
+        if early:
+            return early
     check = ({"status": "failed", "reason": problem, "units": {}} if problem
              else channel_check(profile, both, build, root, run, home, sleep, status_polls=STARTUP_STATUS_POLLS))
     if check["status"] == "passed":

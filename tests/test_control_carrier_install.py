@@ -2401,6 +2401,44 @@ class StartStop(StartStopHarness):
         self.assertTrue(self.start()["already_running"], "the second start finds the file current")
         self.assertEqual(self.systemd.restarted, [])
 
+    def rerender(self, **kw):
+        opts = dict(root=self.root, home=self.home, state=self.state, run=self.systemd, sleep=lambda s: None, lease=self.lease)
+        opts.update(kw)
+        return iw.rerender_running(**opts)
+
+    def test_an_upgrades_roster_step_re_renders_and_restarts_a_running_pair_only_when_the_roster_changed(self):
+        self.assertEqual(self.start()["status"], "started")
+        self.systemd.restarted.clear()
+        r = self.rerender()
+        self.assertEqual(r["status"], "unchanged")
+        self.assertEqual(self.systemd.restarted, [], "an unchanged roster restarts nothing")
+        self.systemd.roster_text = "config with a new peer\n"
+        r = self.rerender()
+        self.assertEqual((r["status"], sorted(r["units"])), ("re-rendered", [CLIENT_UNIT, DAEMON_UNIT]))
+        with open(self.config()) as fh:
+            self.assertEqual(fh.read(), "config with a new peer\n")
+        self.assertEqual(self.systemd.restarted, [DAEMON_UNIT, CLIENT_UNIT])
+        self.systemd.restarted.clear()
+        self.assertEqual(self.rerender()["status"], "unchanged", "the second run finds the file current")
+        self.assertEqual(self.systemd.restarted, [])
+
+    def test_the_roster_step_leaves_a_pair_that_does_not_run_to_the_next_start(self):
+        self.systemd.roster_text = "config with a new peer\n"
+        r = self.rerender()
+        self.assertEqual(r["status"], "not-running")
+        self.assertFalse(os.path.exists(self.config()), "nothing rendered for units nobody started")
+        self.assertEqual((self.systemd.rendered, self.systemd.restarted, self.systemd.enabled), ([], [], []))
+
+    def test_the_roster_step_says_failed_for_a_render_that_broke_and_leaves_file_and_units_alone(self):
+        self.assertEqual(self.start()["status"], "started")
+        self.systemd.restarted.clear()
+        self.systemd.roster_text = "changed\n"
+        self.systemd.render_rc, self.systemd.render_err = 2, "gzcoord-carrier: no valid row\n"
+        r = self.rerender()
+        self.assertEqual(r["status"], "refused")
+        self.assertIn("still run on the previous config.yaml", r["reason"])
+        self.assertEqual(self.systemd.restarted, [])
+
     def test_with_both_units_running_a_missing_config_is_written_and_the_pair_restarted(self):
         self.assertEqual(self.start()["status"], "started")
         self.systemd.restarted.clear()
