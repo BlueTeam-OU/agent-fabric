@@ -465,10 +465,11 @@ keyword alerts on others' traffic and the whole-channel record. Each
 gate's word amends the records the plan's §4 names for it (rules 7, 8,
 11 and 14 here, ADR-033 and ADR-041 among them) when it is given, not
 before. Gates 1 and 2 are passed (A 2026-11-28): every account is in
-`carrier-only`. What follows is code: the plan's W15 takes the relay
-out of the send and inbox paths and changed the default mode to
-`carrier-only` (W15-A, agent-fabric#723; W15-B, #719, took the relay
-row out of `fabric-pr arm`); the relay's retirement is gate 3. The mapping in §5 rules 6 to 10 belongs to
+`carrier-only`, the coordinator's last. The plan's W15 took the relay
+out of the send and inbox paths and made `carrier-only` the default
+(W15-A, #723), and the relay row out of `fabric-pr arm` (W15-B, #719),
+both merged before the coordinator's account moved; the relay's
+retirement is gate 3. The mapping in §5 rules 6 to 10 belongs to
 GZCoord's own repository, which the owner asked for (§1;
 `docs/split/agent-fabric-coord.md`). Until that repository exists, it
 is in this series. When it is created, the mapping moves there with

@@ -80,18 +80,17 @@ mode, `carrier-only`, in which nothing in the send or inbox path calls
 the relay (`transport/__init__.py` `open_transport` builds no relay
 transport), and says every account is in it, so the relay carries
 control only. An account with no `transport-mode.json` reads
-`mode.DEFAULT`, `carrier-only` since W15 (#723); it was `relay-record`
-when this amendment was drafted, and since W15 no mode builds a relay
-transport in the send or inbox paths.
+`mode.DEFAULT`, which W15-A (#723) made `carrier-only`, and since W15-A
+no mode builds a relay transport in the send or inbox paths.
 
 Rule 5 said the hosting session's start brings the relay up when it is
-not answering. `inbox.py` `main` calls `start_relay` only outside
-`carrier-only`, so once the hosting account is in `carrier-only` its
-session start no longer does; the unit, which `bootstrap.py`
+not answering. Until W15-A `inbox.py` `main` called `start_relay`
+(`inbox_parts/relay.py`, deleted by #723) only outside `carrier-only`,
+so once the hosting account was in `carrier-only` its session start no
+longer did; the unit, which `bootstrap.py`
 `Bootstrap.relay` enables and starts and which restarts on failure
-(`Restart=on-failure`), is what keeps it up. An operator's stop holds
-(`inbox_parts/relay.py` `_stopped_by_operator`; a clean stop is not a
-failure).
+(`Restart=on-failure`), is what keeps it up. An operator's stop holds: a clean stop is not a
+failure, and no session start overrides it.
 
 Rule 7's trigger was "when the relay is down". Under a carrier mode the
 relay being down stops no message; what stops a send is the sender's own
@@ -126,7 +125,11 @@ should be. That last check's evidence is the coordinator's runtime
 state, not in the tree. The switch: python-dev-02 and python-dev-03
 in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
 0 stranded; every other account but the coordinator's moved between
-09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+09:14:43Z and 09:21:02Z that day. W15-B (#719) merged at 21:03Z that
+day and W15-A (#723) at 16:59Z on 2026-11-28; the coordinator's
+account moved last, at 21:45Z on 2026-11-28, once
+accountant-ee-blueteam-ou, registered by #726, read `carrier-only`:
+31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded.
 Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
 
 The owner's word, 2026-11-27, in the coordinator's session: "1 do last

@@ -11,10 +11,11 @@ The owner gave gate 1's word on 2026-11-18; ADR-033 and ADR-064 are amended for 
 the owner shortened D8's soak at both rungs (§7), and #638 merged: `carrier-only` needs no relay
 token or relay section, and the one-command mode override is built (§6). On 2026-11-19 the
 fleet's one-day `carrier-record` soak, gate 2's first item, was read and filed (§8 item 2).
-Gate 2 passed on the owner's word of 2026-11-27: every account is in `carrier-only` (the
-coordinator's on 2026-11-28), and ADR-033, ADR-064, ADR-041 rule 7, ADR-030 rule 3 and ADR-069 §1
-were amended 2026-11-28 (§4). W15 (#719, #723) has merged and the default mode is `carrier-only`; control stays on the relay
-until gate 3.
+Gate 2 passed on the owner's word of 2026-11-27: every account is in `carrier-only`, 31 in all, the
+coordinator's last at 21:45Z on 2026-11-28, and ADR-033, ADR-064, ADR-041 rule 7, ADR-030 rule 3 and
+ADR-069 §1 were amended 2026-11-28 (§4). W15-B (#719) merged on 2026-11-27 and W15-A (#723) on
+2026-11-28, both before the coordinator's account moved, and the default mode is `carrier-only`;
+control stays on the relay until gate 3.
 
 A plan for the owner's review, drafted for fabric-coordinator. It decides nothing: every step
 that changes what carries a message waits for the owner's word and the record named beside it
@@ -230,7 +231,8 @@ ADR-064 §7 then names the path. ADR-029 §2 gained the mode's action op, `inter
 on the same pull request (A 2026-11-14), since #584 had built it.
 
 **Gate 2: the relay carries no GZCoord.** Passed: the owner's word of 2026-11-27 ("1 do last
-check 2 arm when green the 3 do the switch"), on the evidence below. Filed: the fleet's
+check 2 arm when green the 3 do the switch"), after the word of 2026-11-26 ("Interweave must become
+the only transport as soon as you have completed eventual remaining steps"), on the evidence below. Filed: the fleet's
 `carrier-record` soak, 0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); drill A,
 drill B and W12's read-back (`docs/live-checks/2026-11-26-gate-2-drills.md`, on #708), where the
 pair's relay stop ran an hour at night and five of the six functions were exercised. The sixth,
@@ -241,8 +243,10 @@ pair's relay stop ran an hour at night and five of the six functions were exerci
 steps and refused only at the role check, as it must while fabric-coordinator has one holder. That
 check's evidence is the coordinator's runtime state, not in the tree. The switch: the pair in
 `carrier-only` from 2026-11-27T07:03:45Z, soak passed with 0 stranded; every other account but the
-coordinator's from 09:14:43Z to 09:21:02Z that day; the coordinator's on 2026-11-28; the committed
-default (`mode.DEFAULT`) became `carrier-only` with W15-A (#723). Control stays `dual` on the relay until
+coordinator's from 09:14:43Z to 09:21:02Z that day; W15-B (#719) merged at 21:03Z that day and W15-A
+(#723), which made the committed default (`mode.DEFAULT`) `carrier-only`, at 16:59Z on 2026-11-28;
+the coordinator's account last, at 21:45Z on 2026-11-28, once accountant-ee-blueteam-ou, registered by
+#726, read `carrier-only`: 31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded. Control stays `dual` on the relay until
 gate 3. The records were amended 2026-11-28 (below). What was asked: every account in `carrier-record` for the
 agreed soak (D8) with no stranded delivery; a carrier-outage drill (one account's units stopped
 for 30 minutes: senders' outboxes hold, everything arrives once on its return, shown once, judged by `gzcoord-carrier parity --carrier-drill` (#620)); two

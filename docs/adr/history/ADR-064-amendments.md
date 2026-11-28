@@ -609,14 +609,14 @@ measured is TCP.
 What changed: §2's dual run said every message goes by both carriers;
 that holds in `relay-record` and `carrier-record` only. In
 `carrier-only` `open_transport` builds no relay transport, so the send,
-the inbox, the watch and the replay call no relay, and the backfill is a
-no-op (`backfill.py`, W9). Every account is now in `carrier-only`, so
+the inbox, the watch and the replay call no relay, and the backfill, a no-op there
+(W9), was deleted with W15-A (#723). Every account is now in `carrier-only`, so
 the dual run has ended and the relay carries no GZCoord message. An
 account with no `transport-mode.json` reads `mode.DEFAULT`, which W15-A
-(#723) made `carrier-only` (it was `relay-record` when this amendment
-was drafted), and since W15 no mode builds a relay transport.
+(#723) made `carrier-only`, and since W15-A no mode builds a relay
+transport.
 
-Rule 8: the journal-off route, at drafting, followed the mode's primary
+Rule 8: until W15-A the journal-off route followed the mode's primary
 with no mirror, a receive refused in the carrier modes with the human
 relay named as the break-glass. Since W15-A (#723) `open_transport`
 builds the carrier alone in every mode: a journal-off send goes by it, a
@@ -635,9 +635,8 @@ Not changed: rule 14's sentence that the agent reports a failed
 self-start to the coordinator over the relay where its mode still has
 one is a duty of the agent, not something `control/carrier_selfstart.py`
 does; under `carrier-only` it says so in its own session. Rules 7 and
-9 still describe the relay mirror's copy beside the carrier's; they
-described the relay mirror's copy beside the carrier's, which W15-A
-(#723) removed; the rules' text is left for a later amendment. Install, start, stop and the read of an account's InterWeave
+9 still describe the relay mirror's copy beside the carrier's, which
+W15-A (#723) removed; the rules' text is left for a later amendment. Install, start, stop and the read of an account's InterWeave
 state stay on the relay under control's `dual` (ADR-029 rule 18);
 control does not leave the relay at gate 2.
 
@@ -658,7 +657,11 @@ should be. That last check's evidence is the coordinator's runtime
 state, not in the tree. The switch: python-dev-02 and python-dev-03
 in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
 0 stranded; every other account but the coordinator's moved between
-09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+09:14:43Z and 09:21:02Z that day. W15-B (#719) merged at 21:03Z that
+day and W15-A (#723) at 16:59Z on 2026-11-28; the coordinator's
+account moved last, at 21:45Z on 2026-11-28, once
+accountant-ee-blueteam-ou, registered by #726, read `carrier-only`:
+31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded.
 Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
 
 The owner's word, 2026-11-27, in the coordinator's session: "1 do last
