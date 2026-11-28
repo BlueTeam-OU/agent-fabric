@@ -49,15 +49,17 @@ the terminal that started it.
   of its past. Every session on the host is a client of it; every
   managed project's integration joins the same channel, the client's channel (`projects/clients.json`);
   the control plane rides it on `fabric:control` (ADR-029). Hosting it is
-  fabric-coordinator's duty. For GZCoord messages the record is the
-  account's mode's (ADR-064 rules 7 and 11): the relay in `relay-record`;
-  InterWeave in `carrier-record`, the relay its mirror both ways;
-  InterWeave alone in `carrier-only`, where nothing in the send or inbox
-  path calls the relay but a REQUEST's job intake, which runs `fabric-ctl`
-  and so is control's. Every account's mode is `carrier-only`
-  (A 2026-11-28), so the relay carries control only; an account with no
-  mode file reads the default, `carrier-only` (W15, agent-fabric#723),
-  and since W15 no mode builds a relay transport (ADR-064 rule 11).
+  fabric-coordinator's duty. For GZCoord messages the record was the
+  account's mode's while the fleet moved (ADR-064 rules 7 and 11): the
+  relay in `relay-record`; InterWeave in `carrier-record`, the relay its
+  mirror both ways; InterWeave alone in `carrier-only`. Every account's
+  mode is `carrier-only` (A 2026-11-28), so the relay carries control
+  only. Since W15 (#723) the modes name those stages, not transports: in
+  every mode, and with no mode file, whose default is `carrier-only`,
+  InterWeave alone carries the account's GZCoord messages. What still
+  asks the relay is control's: the presence ask before an addressed
+  send, outside `carrier-only`, and a REQUEST's job intake, which runs
+  `fabric-ctl` (A 2026-11-28).
 - **The human relay is the fallback.** When a message cannot leave by
   its sender's transport of record (rule 7), a person carries it between
   terminals and is the adapter;
@@ -117,20 +119,19 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
    runtime — venv, token, database, log — lives in the workspace's
    `projects/.gzcoord/`, inside no repository. It binds `127.0.0.1` and
    keeps authentication on. `bootstrap.sh` enables and starts the unit,
-   which restarts on failure; an operator's stop holds against the unit
-   and the session start, not against a bootstrap run. A session's start
-   on the hosting account brings the relay up when it is not answering,
-   unless that account is in `carrier-only`, whose inbox path neither
-   starts nor probes the relay; there the unit alone keeps it up
-   (A 2026-11-28). A client account never hosts.
+   which restarts on failure; an operator's stop holds against the unit,
+   not against a bootstrap run. No session start
+   brings the relay up: since W15 no inbox path starts or probes it, in
+   any mode, and the unit alone keeps it up (A 2026-11-28). A client
+   account never hosts.
 6. The relay token reaches every account as `CLAUDE_BRIDGE_AUTH_TOKEN`
    from the account's own store (`fabric-secrets sync`, ADR-038)
    (A 2026-09-30);
    it is never committed.
 7. When a message cannot leave by its sender's transport of record (the
-   relay in `relay-record`; in `carrier-record` and `carrier-only` the
-   account's own carrier, whose refusal or absence `gzcoord-send` answers
-   with exit 3), it goes by the human relay (A 2026-11-28): composed and
+   account's own carrier, in every mode since W15, whose refusal or
+   absence `gzcoord-send` answers with exit 3), it goes by the human
+   relay (A 2026-11-28): composed and
    validated in a file, printed in a fenced block, lines of 72 columns or
    fewer, a minted `MESSAGE-ID`; on receipt normalised
    (`gzmsg normalize`), validated, and the addressee checked before
@@ -144,10 +145,10 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
 ## 6. Consequences
 
 - **One relay is a single point of failure for what it still carries.**
-  When its process, its account's user manager or its host is down, an
-  account in `relay-record` receives nothing and what control reads only
-  from the relay, its state stream, goes stale; an account in
-  `carrier-only` sends and receives without it (A 2026-11-28), and
+  When its process, its account's user manager or its host is down,
+  what control reads only from the relay, its state stream, goes stale;
+  every account sends and receives GZCoord messages without it, in any
+  mode since W15 (A 2026-11-28), and
   under `control_carrier` `dual` the control ops also ride InterWeave
   (ADR-029 rule 18), but for the carrier's own read, install, start and
   stop, which stay on the relay (ADR-064 rule 14). The human relay and the sudo fallbacks (ADR-029)
@@ -183,10 +184,8 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
 
 Accepted. Telegram is retired, the relay is central and carries
 control, the human relay is the fallback. Every account is in
-`carrier-only`, whose GZCoord messages InterWeave alone carries; the
-relay is the record of an account in `relay-record` and the mirror of
-one in `carrier-record`, modes no account's mode file names
-(A 2026-11-28).
+`carrier-only`, and since W15 InterWeave alone carries GZCoord messages
+in every mode: no mode puts one on the relay (A 2026-11-28).
 
 ## References
 
@@ -217,4 +216,5 @@ The body above reads current; each change's full note is in [history/ADR-033-ame
 | 2026-10-13 | a persona marked as AI is not a human-style identity (ADR-056) | §5 rule 3 |
 | 2026-10-28 | A second host is reached over InterWeave, not by the relay | §7 first and second bullets |
 | 2026-11-18 | The data plane's first gate: an account in `carrier-record` has InterWeave as its record, the relay as its mirror | §2 third bullet, §7 second bullet, §8 |
-| 2026-11-28 | Gate 2: the relay carries control only | §2 third bullet: every account in `carrier-only`; §2 fourth bullet; §5 rule 5: the session start brings the relay up outside `carrier-only` only, the unit keeps it up; §5 rule 7: the trigger is the sender's own transport of record; §6 first bullet; §7 second bullet; §8 |
+| 2026-11-28 | Gate 2: the relay carries control only | §2 third bullet: every account in `carrier-only`; §2 fourth bullet; §5 rule 5: the unit keeps the relay up; §5 rule 7: the trigger is the sender's own transport of record; §6 first bullet; §7 second bullet; §8 |
+| 2026-11-28 | W15: one transport, the mode picks none | §2 third bullet: the modes name stages, InterWeave alone in every mode; §5 rule 5: no session start brings the relay up; §5 rule 7: the trigger is the account's own carrier in every mode; §6 first bullet; §8 (#723) |

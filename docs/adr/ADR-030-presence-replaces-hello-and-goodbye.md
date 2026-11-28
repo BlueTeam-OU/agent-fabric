@@ -89,8 +89,8 @@ something asked once, when it matters.
    which sends and says so. Outside the transport mode `carrier-only`,
    where the check also posts to the relay, a relay that refuses the
    token skips the check with a line saying so, and the post reports the
-   refusal. In `carrier-only`, every account's mode, no token is looked
-   for: the check is asked of the account's own agentd alone, over
+   refusal. In `carrier-only`, every account's mode, the token is not
+   used, and one that cannot be read is not said: the check is asked of the account's own agentd alone, over
    control's second carrier (ADR-029 rule 18), and without one it could
    not be made, so the send stops as above (A 2026-11-28). A
    `TO-ROLE` passes when any holder is running. A broadcast is not
@@ -170,4 +170,4 @@ The body above reads current; each change's full note is in [history/ADR-030-ame
 |---|---|---|
 | 2026-09-27 | HELLO and GOODBYE retired | §5 rule 7: the types are retired from GZCOORD/1 and a parser rejects them; §3's rejected alternative says why a new major version was not needed |
 | 2026-11-22 | A relay that is down no longer leaves presence unknown under dual | §6 third bullet: under `control_carrier` `dual` the check also goes through the account's own agentd and InterWeave (ADR-029 rule 18, #586, j832) |
-| 2026-11-28 | Gate 2: presence in carrier-only asks no relay | §5 rule 3: the token skip holds only where the relay is asked; in `carrier-only` the account's own agentd alone answers, and no second carrier stops the send; §6 first bullet: the message waits in the carrier's spool |
+| 2026-11-28 | Gate 2: presence in carrier-only asks no relay | §5 rule 3: the token skip holds only where the relay is asked; in `carrier-only` the token is not used, the account's own agentd alone answers, and no second carrier stops the send; §6 first bullet: the message waits in the carrier's spool |

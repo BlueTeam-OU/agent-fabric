@@ -35,8 +35,10 @@ says so; its failure is one account's, held by every sender's outbox
 until the account returns (drill A), and its degraded mode is still the
 human relay, whose trigger ADR-033 rule 7 now names as the sender's own
 transport of record. The daily state copy carries the journal
-(`secretstore/statecopy.py`, `EPISODIC`), not the carrier's outbox,
-spool or ledger, which the row says.
+(`secretstore/statecopy.py`, `EPISODIC`) and, since W15's state-copy
+change (1648d988a), the carrier's outbox (`STATE_FILES`:
+`deliveries.jsonl`, `delivered.jsonl`), not its spool or ledger, whose
+arrivals the journal holds; the row says so.
 
 The relay's description and its 6-hourly copy moved from that row to
 the control-plane row, which said "the same relay": control still rides
@@ -71,7 +73,11 @@ should be. That last check's evidence is the coordinator's runtime
 state, not in the tree. The switch: python-dev-02 and python-dev-03
 in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
 0 stranded; every other account but the coordinator's moved between
-09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+09:14:43Z and 09:21:02Z that day. W15-B (#719) merged at 21:03Z that
+day and W15-A (#723) at 16:59Z on 2026-11-28; the coordinator's
+account moved last, at 21:45Z on 2026-11-28, once
+accountant-ee-blueteam-ou, registered by #726, read `carrier-only`:
+31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded.
 Control stays `dual` on the relay until gate 3 (agent-fabric ADR-029 rule 18).
 
 The owner's word, 2026-11-27, in the coordinator's session: "1 do last

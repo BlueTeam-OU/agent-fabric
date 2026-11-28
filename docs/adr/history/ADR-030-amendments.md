@@ -35,11 +35,13 @@ missed; a send's own address is still asked by the relay alone under
 
 What changed: rule 3 said a relay that refuses the token skips the
 presence check. That holds only where the check posts to the relay. In
-`carrier-only` `send.py` `main` looks for no token and hands the
-presence child an empty one; `control/presence.py` `ask_presence` then
-posts nothing to the relay and asks the account's own agentd alone,
+`carrier-only` `control/presence.py` `ask_presence` posts nothing to
+the relay and asks the account's own agentd alone,
 over control's second carrier, raising when `control_carrier` names no
-second carrier. `send.py` `asked_presence` reads that failure as
+second carrier. `send.py` `main` hands the child the account's relay
+token for every addressed send and, in `carrier-only`, says nothing of
+one it cannot read (since W15-A, #723; #638 had it look for none
+there), so the token is not used. `send.py` `asked_presence` reads that failure as
 "unavailable" (only a 401 or 403 from the relay is a skip), so the send
 stops with exit 4 unless `--force`. With every account in
 `carrier-only`, that is the fleet's path. Drill B exercised presence
@@ -70,7 +72,11 @@ should be. That last check's evidence is the coordinator's runtime
 state, not in the tree. The switch: python-dev-02 and python-dev-03
 in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
 0 stranded; every other account but the coordinator's moved between
-09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+09:14:43Z and 09:21:02Z that day. W15-B (#719) merged at 21:03Z that
+day and W15-A (#723) at 16:59Z on 2026-11-28; the coordinator's
+account moved last, at 21:45Z on 2026-11-28, once
+accountant-ee-blueteam-ou, registered by #726, read `carrier-only`:
+31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded.
 Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
 
 The owner's word, 2026-11-27, in the coordinator's session: "1 do last

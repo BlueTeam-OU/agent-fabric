@@ -11,10 +11,11 @@ The owner gave gate 1's word on 2026-11-18; ADR-033 and ADR-064 are amended for 
 the owner shortened D8's soak at both rungs (§7), and #638 merged: `carrier-only` needs no relay
 token or relay section, and the one-command mode override is built (§6). On 2026-11-19 the
 fleet's one-day `carrier-record` soak, gate 2's first item, was read and filed (§8 item 2).
-Gate 2 passed on the owner's word of 2026-11-27: every account is in `carrier-only` (the
-coordinator's on 2026-11-28), and ADR-033, ADR-064, ADR-041 rule 7, ADR-030 rule 3 and ADR-069 §1
-were amended 2026-11-28 (§4). W15 (#719, #723) has merged and the default mode is `carrier-only`; control stays on the relay
-until gate 3.
+Gate 2 passed on the owner's word of 2026-11-27: every account is in `carrier-only`, 31 in all, the
+coordinator's last at 21:45Z on 2026-11-28, and ADR-033, ADR-064, ADR-041 rule 7, ADR-030 rule 3 and
+ADR-069 §1 were amended 2026-11-28 (§4). W15-B (#719) merged on 2026-11-27 and W15-A (#723) on
+2026-11-28, both before the coordinator's account moved, and the default mode is `carrier-only`;
+control stays on the relay until gate 3.
 
 A plan for the owner's review, drafted for fabric-coordinator. It decides nothing: every step
 that changes what carries a message waits for the owner's word and the record named beside it
@@ -31,23 +32,32 @@ claim about the code names its file and function; a path with no function is the
 
 ## 1. Where the fleet stands
 
-- **Every message goes by both carriers, and in `relay-record` the relay is the record.**
-  `tools/fabric/gzcoord/transport/__init__.py` `open_transport` builds the mux from the mode
-  (#613, W6): in `relay-record` `RelayTransport` is the primary and `CarrierTransport` a mirror;
-  in `carrier-record` `CarrierPrimary` leads with the relay as a `RelayMirror`; in `carrier-only`
-  the carrier is alone. With the journal off a send goes to the mode's primary with no mirror,
-  and a receive is refused in both carrier modes (#623, ADR-064 rule 8).
-- **The transport mode exists and picks the mux** (#584 W5, #613 W6).
+**Since W15 (2026-11-28).** The bullets below are the fleet as the plan found it, before W15.
+Since W15-A (#723) `tools/fabric/gzcoord/transport/__init__.py` `open_transport` builds the
+carrier (`CarrierPrimary`) alone in every mode; `transport/relay.py`, `backfill.py` and
+`inbox_parts/relay.py` are deleted; the default with no `transport-mode.json` is `carrier-only`;
+and a mode picks no transport. Since W15-B (#719) `tools/fabric/github/arm.py` `verify_grant`
+refuses a grant row whose carrier is empty or whose `sender_verified` is not true. Every account
+is in `carrier-only` (§4, gate 2).
+
+- **Every message went by both carriers, and in `relay-record` the relay was the record.**
+  `open_transport` built the mux from the mode (#613, W6): in `relay-record` `RelayTransport` was
+  the primary and `CarrierTransport` a mirror; in `carrier-record` `CarrierPrimary` led with the
+  relay as a `RelayMirror`; in `carrier-only` the carrier was alone. With the journal off a send
+  went to the mode's primary with no mirror, and a receive was refused in both carrier modes
+  (#623, ADR-064 rule 8); since W15-A a journal-off send goes by the carrier in every mode.
+- **The transport mode existed and picked the mux** (#584 W5, #613 W6) until W15-A.
   `tools/fabric/gzcoord/transport/mode.py` holds `MODES` (`relay-record`, `carrier-record`,
-  `carrier-only`), the default `relay-record` for an account with no `transport-mode.json`, and
-  `Watcher`. `open_transport` reads it, builds each mode's own mux (W6 to W8, #613) and carries
-  the mode on it as `.mode`. The signed action
+  `carrier-only`) and the default for an account with no `transport-mode.json`, `relay-record`
+  until W15-A made it `carrier-only`; it held `Watcher`, which W15-A removed. `open_transport`
+  read it, built each mode's own mux (W6 to W8, #613) and carried the mode on it as `.mode`;
+  since W15-A it reads no mode. The signed action
   is `interweave-mode` (`tools/fabric/control/transport_mode.py` `MODE_OP`, served by
   `control/ctl.py` and `control/agentd.py`); the `interweave` read carries the mode
   (`control/ops/__init__.py`, `transport_mode.section`) and `ctl.py` `_table_carrier` prints it.
   `fabric-ctl` refuses `carrier-only` while a placed account is not past `relay-record`
-  (`_carrier_only_blockers`). A running watch learns of a change through `mode.Watcher`
-  (`inbox.py` `main`, every `MODE_POLL_S`, 5 s). The word `both` that `fabric-ctl all interweave`
+  (`_carrier_only_blockers`). A running watch learned of a change through `mode.Watcher`
+  (`inbox.py` `main`, every `MODE_POLL_S`, 5 s) until W15-A, since when no watch reads the mode. The word `both` that `fabric-ctl all interweave`
   prints is still the `units` column: the daemon unit and the client unit are both active. What
   changes what is sent remains the carrier's presence (`tools/fabric/gzcoord/carrier/adapter.py`
   `Adapter.present`, "The switch is the carrier itself"). §6 says what each mode must do.
@@ -230,7 +240,8 @@ ADR-064 §7 then names the path. ADR-029 §2 gained the mode's action op, `inter
 on the same pull request (A 2026-11-14), since #584 had built it.
 
 **Gate 2: the relay carries no GZCoord.** Passed: the owner's word of 2026-11-27 ("1 do last
-check 2 arm when green the 3 do the switch"), on the evidence below. Filed: the fleet's
+check 2 arm when green the 3 do the switch"), after the word of 2026-11-26 ("Interweave must become
+the only transport as soon as you have completed eventual remaining steps"), on the evidence below. Filed: the fleet's
 `carrier-record` soak, 0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); drill A,
 drill B and W12's read-back (`docs/live-checks/2026-11-26-gate-2-drills.md`, on #708), where the
 pair's relay stop ran an hour at night and five of the six functions were exercised. The sixth,
@@ -241,8 +252,10 @@ pair's relay stop ran an hour at night and five of the six functions were exerci
 steps and refused only at the role check, as it must while fabric-coordinator has one holder. That
 check's evidence is the coordinator's runtime state, not in the tree. The switch: the pair in
 `carrier-only` from 2026-11-27T07:03:45Z, soak passed with 0 stranded; every other account but the
-coordinator's from 09:14:43Z to 09:21:02Z that day; the coordinator's on 2026-11-28; the committed
-default (`mode.DEFAULT`) became `carrier-only` with W15-A (#723). Control stays `dual` on the relay until
+coordinator's from 09:14:43Z to 09:21:02Z that day; W15-B (#719) merged at 21:03Z that day and W15-A
+(#723), which made the committed default (`mode.DEFAULT`) `carrier-only`, at 16:59Z on 2026-11-28;
+the coordinator's account last, at 21:45Z on 2026-11-28, once accountant-ee-blueteam-ou, registered by
+#726, read `carrier-only`: 31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded. Control stays `dual` on the relay until
 gate 3. The records were amended 2026-11-28 (below). What was asked: every account in `carrier-record` for the
 agreed soak (D8) with no stranded delivery; a carrier-outage drill (one account's units stopped
 for 30 minutes: senders' outboxes hold, everything arrives once on its return, shown once, judged by `gzcoord-carrier parity --carrier-drill` (#620)); two
@@ -294,11 +307,11 @@ devex-tooling's `tools/fabric/github/`; **FC** is fabric-coordinator: `tools/fab
 | W2 | **Done, 2026-11-18.** The two drills (filed: gate 1 items 2 and 3) and the fresh parity report (item 4, `docs/live-checks/2026-11-18-interweave-parity.md`); the misses and duplicates traced (`docs/live-checks/2026-11-17-interweave-misses-and-duplicates-traced.md`) | FC runs and files; PD reads `carrier/engine.py` `send_due` and `Adapter.post` for the causes | the report's "what it lacks" section is empty; each miss has a cause a reviewer can find in the computed file | S, mostly operations | W1 |
 | W3 | **Done, #581.** Journal-first `--replay` and `--history`: a MESSAGE-ID is answered from the journal in every mode; `--json` gains `carrier` and `sender_verified`; a relay seq is still answered from the relay while one is configured | PD (`inbox.py` `main`, `inbox_parts/records.py`; reads through `episodic.open_readonly`, so no supply-tier file changes) | a test with the relay refusing every connection: a row journaled by the carrier alone replays with exit 0, one not addressed exits 2; `jobsparts/records.py` `fetch_message` adds the job | M | - |
 | W4 | **Done, on this PR, #604.** `verify_grant`: a journal row a carrier other than the relay brought counts only with `sender_verified` true and that sender equal to `FROM`; a relay-brought row was judged as the relay's record always was, until W15-B (#719) removed that branch (ADR-041 rule 7 amended 2026-11-28) | DX (`tools/fabric/github/arm.py`); FC for ADR-041 rule 7 (amended 2026-11-14) | `tests/test_arm_cli.py`: a grant the carrier alone delivered arms with the relay down; an unverified sender on such a row is refused | S | W3, D4 |
-| W5 | **Done, #584** (the mode is read, set and shown; the transports that honour it are W6 to W8). The transport mode: `relay-record` (today), `carrier-record`, `carrier-only`; read by `open_transport`; set by a signed action and shown by the `interweave` read and `_table_carrier` (§6) | PD (`gzcoord/transport/`, `control/`); FC supplies ADR-029's op row (done on #604) | default unchanged with no state file; `fabric-ctl all interweave` prints each account's mode; a running watch takes a changed mode within a minute; `carrier-only` is refused while any placed account reports `relay-record` | M | D2, D10 |
+| W5 | **Done, #584** (the mode is read, set and shown; the transports that honour it are W6 to W8). The transport mode: `relay-record` (the default until W15-A), `carrier-record`, `carrier-only`; read by `open_transport` until W15-A (#723), since when it picks no transport; set by a signed action and shown by the `interweave` read and `_table_carrier` (§6) | PD (`gzcoord/transport/`, `control/`); FC supplies ADR-029's op row (done on #604) | default unchanged with no state file (until W15-A made it `carrier-only`); `fabric-ctl all interweave` prints each account's mode; a running watch takes a changed mode within a minute; `carrier-only` is refused while any placed account reports `relay-record` | M | D2, D10 |
 | W6 | **Done, #613.** The carrier as a `Primary`: `CarrierTransport.receive` waits (a `wait` op on the adapter socket), `newest` reads the journal, `explain` and `never_delivered` answer for the carrier; `TransportMux` takes the relay as a mirror both ways | PD (`gzcoord/transport/`, `carrier/server.py`, `carrier/engine.py` `handle_request`); FC for `CARRIER-CONTRACT.md` §6 | `tests/test_gzcoord_transport.py`: in `carrier-record` a relay that refuses every call changes neither the exit status nor what is shown; an idle watch arm makes a bounded number of adapter calls; a message is shown once whichever copy lands first, and the relay's copy is acknowledged | L | W5 |
 | W7 | **Done, #613** (the Stop hook's carrier probe is on #612). The watch under a carrier primary: no relay-down exit while the carrier answers; exit 5 and its marker mean the carrier; the Stop hook probes the carrier | PD (`inbox.py`, `inbox_parts/watchlock.py`); PD-supply (`runtime/claude-code/hooks/watch-on-stop.py`) | a relay stopped for 30 minutes ends no watch on a `carrier-record` account; a stopped carrier ends it with a line naming `fabric-ctl <login> interweave` | M | W6 |
 | W8 | **Done, #613.** `gzcoord-send` under a carrier primary: exit 0 only when the carrier accepted; no seq on stdout; a carrier that is absent is exit 3, "not sent", the pending row marked failed; a `TO` no roster row carries is said | PD (`send.py`); FC for the stdout contract, `i18n/en-US.json` and the skills; each locale's holder for its dictionary | `tests/test_gzcoord_carrier_send.py` covers the four outcomes of `Adapter.post`; `tests/test_gzcoord_i18n.py` passes in every locale; W7's and W8's carrier lines are the dictionary's (`watch.carrier-*`, `transport.carrier-*`, `send.carrier-*`, j891), their translations each locale holder's | M | W6 |
-| W9 | **Done, #611.** The backfill reads the mode: on in `relay-record` and `carrier-record`, a no-op in `carrier-only` | PD (`gzcoord/backfill.py`) | a test per mode; no relay call in `carrier-only` | S | W1, W5 |
+| W9 | **Done, #611; the backfill deleted with W15-A, #723.** The backfill read the mode: on in `relay-record` and `carrier-record`, a no-op in `carrier-only` | PD (`gzcoord/backfill.py`, deleted) | a test per mode; no relay call in `carrier-only` | S | W1, W5 |
 | W10 | **Done, #585** (the two-host read-back with a throwaway login is not run). Addresses across hosts: `Carrier.recipients` and `Carrier.finish` use the roster row's host | PD (`carrier/engine.py`) | `tests/test_gzcoord_carrier_engine.py`: a `TO` on another host is queued to its row; an arrival from it is `ok` and journaled under its own host; then one message each way with the throwaway login of ADR-069 rule 2 | S to M | - |
 | W11 | TO-ROLE at arrival: a test of a role bound after the message arrived, and the behaviour the owner chose (D6: decided at arrival; the presence check refuses a role with no running holder unless forced). Done (#623), both routes; a record the relay serves again is judged again | PD, done | the test states the chosen behaviour | S | - |
 | W17 | Journal-off under a carrier primary (D7): a `GZCOORD_JOURNAL=off` send in `carrier-record` or `carrier-only` goes through the carrier with its bypass line, the outbox keeping the text; a journal-off receive in either carrier mode is refused; the human relay is the break-glass. **Done**: code #623 (`open_transport`), ADR-064 rule 8 and ADR-041 rule 10 amended 2026-11-16 | PD (`transport/__init__.py`, `send.py`), FC (the two records) | a test per mode: the send's route and its bypass line; a journal-off receive refused in both | S | - |
@@ -306,29 +319,34 @@ devex-tooling's `tools/fabric/github/`; **FC** is fabric-coordinator: `tools/fab
 | W12 | **Done, #586** (the relay-stopped read-back is gate 2's). Presence and the other public ops off the relay's outage: control's dual run switched on (`runtime/control/config.json`), and `presence.ask_presence` and `queue.ask_holder` handed to the account's own agentd socket | PD (`control/presence.py`, `control/queue.py`, `control_link.Server`); FC for the switch and ADR-029 | with the relay stopped, an addressed send from one staged account to another is checked and sent without `--force` | M to L | D1 |
 | W13 | **Done, #609** (in `carrier-only`, `status.inbox_state` and the status op's `_inbox` read `gzcoord/carrier/position.py`; `drift.inbox` and the `interweave` read are unchanged; the live read-back with the relay stopped is not run). Read position and health without the relay's cursor: `drift.inbox`, `status.inbox_state` and the `interweave` read show the spool's unseen count and the outbox's oldest outstanding and blocked deliveries | PD | `fabric-status` on a `carrier-only` account prints them with the relay stopped; a lagging relay cursor is no longer reported for it | M | W5 |
 | W14 | **Done, #587** (`store_step.py` no longer calls `relay_catchup.py`; the live read-back is not run: python-dev-03's j158 on the scratch login fabric-probe, waiting on the owner's root run of its relay cut). A new login without the relay: the roster row, the install and the start become provisioning steps, and `relay_catchup.py` leaves them. `Bootstrap.journal_import` stays until W15: it is best effort and never fails a bootstrap, so a dead relay costs one `!` line (decided 2026-11-17, j849) | PD (`provisioning/store_step.py`, `new_agent.py`); PD-supply (`bootstrap.py`, `relay_catchup.py`); FC countersigns rows | a scratch login provisioned on a host with the relay stopped sends and receives | M | - |
-| W15 | Removal, after gate 2: `RelayTransport` out of the send and inbox paths, `integration_config` no longer asks for a relay in any mode (#638 did it for `carrier-only`), the backfill, the acknowledgement log and the relay half of `parity.py` deleted, a one-carrier health report in its place, the state copy takes the outbox, `Bootstrap.journal_import` and `episodic_import.py` deleted with an amendment of ADR-041 rule 9 (the import that reads the relay), `transport-calls.json` loses `drift.py`, and `verify_grant`'s relay-row branch (`RELAY_CARRIER`) goes; a failed send's journal row names the transport that failed (today it names the default, `claude-bridge`, whichever failed: harmless while only accepted rows are the relay's evidence) | PD, PD-supply (`relay.py`, `episodic_import.py`, `bootstrap.py`), DX (`tools/fabric/github/arm.py`), FC (the 15 integration files, the skills, the manuals, `transport-calls.json`) | `grep` finds no `/api/` call under `tools/fabric/gzcoord/`; `tests/test_arm_cli.py` refuses a grant row whose carrier is the relay; `tools/fabric/transport_calls.py` is clean with the shorter policy; the suite is green with no relay fixture in the GZCoord tests | L | gate 2 |
+| W15 | **Partly done.** Merged: W15-B (#719, 2026-11-27): `verify_grant`'s relay-row branch is gone, and a grant row whose carrier is empty or whose `sender_verified` is not true is refused. W15-A (#723, 2026-11-28): `RelayTransport` (`transport/relay.py`), the backfill (`backfill.py`) and the inbox's relay half (`inbox_parts/relay.py`) deleted, with the relay acknowledgement; `open_transport` builds the carrier alone in every mode and the default mode is `carrier-only`; the inbox reads no relay section, and the send one only for the presence child's relay token; `parity.py` is the one-carrier health report; a failed send's journal row names the carrier that failed (`send.py`, `--carrier`); `grep` finds no `/api/` call under `tools/fabric/gzcoord/`. On this plan's pull request, not yet on main: the state copy takes the outbox (1648d988a), and `Bootstrap.journal_import` and `episodic_import.py` are deleted (deaaec3ea). Not done: ADR-041 rule 9's amendment (the import that read the relay); `transport-calls.json` still lists `drift.py`; the integration files keep their relay section, which `integration_config` still reads for control and for the presence child's relay token; the skills and manuals not read again for W15; a suite with no relay fixture in the GZCoord tests not checked. What was asked: `RelayTransport` out of the send and inbox paths, `integration_config` no longer asking for a relay in any mode, the backfill, the acknowledgement log and the relay half of `parity.py` deleted, a one-carrier health report in its place, the state copy taking the outbox, `Bootstrap.journal_import` and `episodic_import.py` deleted with an amendment of ADR-041 rule 9, `transport-calls.json` losing `drift.py`, `verify_grant`'s relay-row branch (`RELAY_CARRIER`) gone, and a failed send's journal row naming the transport that failed | PD, PD-supply (`relay.py`, `episodic_import.py`, `bootstrap.py`), DX (`tools/fabric/github/arm.py`), FC (the 15 integration files, the skills, the manuals, `transport-calls.json`) | `grep` finds no `/api/` call under `tools/fabric/gzcoord/`; `tests/test_arm_cli.py` refuses a grant row whose carrier is the relay; `tools/fabric/transport_calls.py` is clean with the shorter policy; the suite is green with no relay fixture in the GZCoord tests | L | gate 2 |
 | W16 | The relay retired (gate 3): control on InterWeave alone, the state stream replaced, the relay unit, its token, its backup timer and `secret_relay.py` removed | PD, FC | sized when gate 3 is asked for | L | gate 3 |
 
-W1 to W14, W17 and W18 are done; gate 1's evidence is filed (items 1 to 4). What is left is the
-`send.py` fix of §8 item 1, then the gates. W15 and W16 follow gate 2 and gate 3. The staged switches of §6 are operations, not code:
-fabric-coordinator's, on the owner's word.
+W1 to W14, W17 and W18 are done; gate 1's evidence is filed (items 1 to 4), and so is gate 2's.
+The `send.py` fix of §8 item 1 merged (#651), gates 1 and 2 passed, and W15 followed gate 2: what
+of it merged and what is not done is its row. W16 follows gate 3. The staged switches of §6 were
+operations, not code: fabric-coordinator's, on the owner's word.
 
 ## 6. The switch, staged, and its way back
 
-**Three modes, per account.** `relay-record` is today. In `carrier-record` the carrier is the
+**Three modes, per account.** `relay-record` was the start. In `carrier-record` the carrier was the
 primary (its answer is the exit status, the watch waits on it, replay reads the journal) and the
-relay is a mirror both ways. In `carrier-only` nothing in the send or inbox path calls the relay.
+relay a mirror both ways. In `carrier-only` no GZCoord message goes to or comes from the relay.
+Since W15-A (#723) that holds in every mode: the modes name the stages below and pick no transport;
+the presence ask before an addressed send, control's, still asks the relay outside `carrier-only`.
 
 **Where the mode lives.** Recommended (D10): the account's state directory, written by a signed
 control action as `interweave-start` and `interweave-stop` are today, read back by the
 `interweave` op, with an environment override for one command that says so on stderr every
-time. The default with no state file is a constant (`mode.DEFAULT`, read through
-`open_transport`), which W15 changes last. W5 built the state file, the signed action
+time. The default with no state file is a constant (`mode.DEFAULT`), which W15-A (#723) changed
+last, to `carrier-only`, before the coordinator's account moved; `open_transport` no longer reads it. W5 built the state file, the signed action
 `interweave-mode` and the read. #638 (merged 2026-11-18) built the override:
 `GZCOORD_TRANSPORT_MODE` (`transport/mode.py`, `effective`) names the mode for one command, says
 so on stderr, wins over the state file (a damaged one too), and is refused when it names no mode
-(exit 2 for a send, 7 for the inbox). Send, inbox, replay, the watch and the presence child honour
-it; the signed action, the fleet's reads and the backfill still report the account's file.
+(exit 2 for a send, 7 for the inbox). Send, inbox, replay, the watch and the presence child honoured
+it; the signed action, the fleet's reads and the backfill reported the account's file. Since W15-A
+the presence child honours it, an addressed send validating it for that child (exit 2), and the
+inbox, the replay and the watch read no mode.
 
 **A mode moves only over a carrier started since #613.** A carrier daemon older than #613
 (merged 2026-11-14) answers the watch's `wait` op with "unknown op", and a `carrier-record`
@@ -348,11 +366,17 @@ the relay alone and exits 0 (`Adapter.post` answers `absent` or `failed`, and `s
 2. Every account to `carrier-record`, the coordinator's last. From here no send succeeds
    without the carrier, and the relay stays complete through the mirror and the backfill (once §8
    item 1's fix merges; no account moves before it).
-3. Gate 2. Two accounts to `carrier-only`, then every account, then the default.
+3. Gate 2. Two accounts to `carrier-only`, then every account, then the default. As it ran: the
+   pair on 2026-11-27, every other account but the coordinator's the same morning, the default
+   with W15-A (#723) at 16:59Z on 2026-11-28, and the coordinator's account last, at 21:45Z.
 
-**The way back** is the same action with the earlier mode, one account or all. It takes effect
-at the next send; a running watch builds its transport once (`inbox.py` `main`), so W5's
-`mode.Watcher` ends the arm within `MODE_POLL_S` (5 s) of a changed mode. What keeps it safe:
+**The way back** from InterWeave alone is, since W15-A, a revert of #723: no mode builds a relay
+transport, so the action below moves no message, and the relay, which still runs for control until
+gate 3, is what a revert returns to. Before W15-A the way back was the same action with the earlier
+mode, one account or all. It took effect
+at the next send; a running watch built its transport once (`inbox.py` `main`), so W5's
+`mode.Watcher` ended the arm within `MODE_POLL_S` (5 s) of a changed mode. What kept that way
+back safe, before W15-A; the last bullet still holds:
 
 - In `carrier-record` the relay has every message (mirror plus backfill), so a step back to
   `relay-record` loses nothing. This holds once the `send.py` fix of §8 item 1 merges: until
@@ -377,7 +401,7 @@ at the next send; a running watch builds its transport once (`inbox.py` `main`),
   #638) moves one command, not the account: it is a probe, not a way back.
 - The relay, its token and its 6-hourly copy stay as they are until gate 3.
 
-Step back at once on: a delivery outstanding past an agreed age in any outbox, a `blocked` code
+Before W15-A, the step back was due at once on: a delivery outstanding past an agreed age in any outbox, a `blocked` code
 other than `NotInRoster`, a roster that fails to verify on any account, or an account the
 `interweave` read reports off the channel.
 
@@ -437,7 +461,7 @@ recommended:
   answer as given. Two things are fabric-coordinator's, not the owner's: the verified sender
   must be the message's `FROM`, as arm already required of the relay's sender (in W4's row from
   2026-11-13); and a row the relay brought is judged as before, its sender a claim, so that
-  accounts still in `relay-record` can arm (made explicit on 2026-11-14, when W4 was folded). That second half ends at gate 2 (§4, W15).
+  accounts still in `relay-record` can arm (made explicit on 2026-11-14, when W4 was folded). That second half ended with W15-B (#719), after gate 2's evidence and before the coordinator's account moved (§4, W15).
   ADR-041 rule 7 is amended on this pull request, with W4.
 - D5: give up all three. The owner has not yet named the retention period for the relay's
   last database copy.
@@ -457,8 +481,8 @@ in this order (gate 1's word was given on 2026-11-18, on items 1 to 4 of §4):
    each leave a hole in the relay's record, and the way back in §6 is not lossless
    (REQUEST 01a1ed4e-82ec to python-dev). Done: #651 merged on 2026-11-18, and since then the
    ledger keeps an `id` only for a send the relay answered 2xx.
-2. **The gates**, each on the owner's word and the records in §4; W15 after gate 2, W16 after
-   gate 3. D8's soak follows gate 1's word, not before it: the word moves python-dev-02 and
+2. **The gates**, each on the owner's word and the records in §4; W15 after gate 2 (merged as
+   #719 and #723; its row says what is not done), W16 after gate 3. D8's soak follows gate 1's word, not before it: the word moves python-dev-02 and
    python-dev-03 to `carrier-record` (§6 step 1) and they soak two hours; then every account
    moves, the coordinator's last, and the fleet soaks one day, which is gate 2's first item.
    Gate 2's word repeats both at `carrier-only`: two hours on the pair, then one day on every

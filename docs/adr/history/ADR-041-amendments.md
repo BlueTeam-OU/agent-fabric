@@ -97,9 +97,9 @@ naming no carrier, is refused, and W15-A (#723) took the relay out of
 the send and inbox paths; the rule says so.
 
 The record and the code disagreed before this amendment too: "while the
-relay carries GZCoord" was a condition the code never checked; a relay
-row is accepted whatever any account's mode is. The amendment states
-what the code does.
+relay carries GZCoord" was a condition the code never checked; until
+W15-B a relay row was accepted whatever any account's mode was. The
+amendment states what the code does.
 
 Why: gate 2 of the cutover plan
 (`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
@@ -118,7 +118,11 @@ should be. That last check's evidence is the coordinator's runtime
 state, not in the tree. The switch: python-dev-02 and python-dev-03
 in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
 0 stranded; every other account but the coordinator's moved between
-09:14:43Z and 09:21:02Z that day; the coordinator's on 2026-11-28.
+09:14:43Z and 09:21:02Z that day. W15-B (#719) merged at 21:03Z that
+day and W15-A (#723) at 16:59Z on 2026-11-28; the coordinator's
+account moved last, at 21:45Z on 2026-11-28, once
+accountant-ee-blueteam-ou, registered by #726, read `carrier-only`:
+31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded.
 Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
 
 The owner's word, 2026-11-27, in the coordinator's session: "1 do last
