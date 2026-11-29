@@ -102,7 +102,7 @@ def doc(rows: list[dict], lo: int = 47100, hi: int = 47199) -> R.Roster:
 
 
 def refused_for(rows: list[dict], keys: Keys, hosts: dict | None = None) -> dict[str, str]:
-    good, bad = R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(rows), hosts or {}), keys)
+    good, bad = R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(rows), hosts), keys)
     return {b.login: b.reason for b in bad}
 
 
@@ -301,7 +301,9 @@ def main() -> int:
                   and [g["login"] for g in R.valid_rows(hdoc([named, nh_a]), keys)[0]] == ["alpha"])
             for why_case, bad_hosts in (("no host without ssh", {"h1": {"ssh": "op@h1", "interweave_address": "10.9.0.1"}}),
                                         ("two hosts without ssh", dict(hosts, h1={"interweave_address": "10.9.0.1"})),
-                                        ("a host entry that is not an object", dict(hosts, h1="op@h1"))):
+                                        ("a host entry that is not an object", dict(hosts, h1="op@h1")),
+                                        ("a registry that was read and holds no host", {}),
+                                        ("a host entry with no ssh field", {"coord": {"ssh": None}, "h1": {"interweave_address": "10.9.0.1"}})):
                 got = refusal(lambda: R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), (nh_a, hb1), bad_hosts), keys))
                 check(f"{why_case} in the registry is a RosterError, never a guess of the coordinator", got != "", got)
             check("positive control: one host without ssh reads", R.coordinator_host(mix) == "coord" and R.coordinator_host(doc([nh_a])) is None)

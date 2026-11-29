@@ -44,8 +44,9 @@ CONTRACT
                                the profile's config.yaml rendered from the
                                roster for THIS agent; to stdout, or atomically
                                to PATH (0600). Refuses when this agent has no
-                               valid roster row, or its row names a host other
-                               than its identity address's
+                               valid roster row, or its row is on another host than
+                               its identity address's (a row without host is on the
+                               coordinator's host)
           roster-row           in the login's account (ADR-064 rule 3): refuses unless
                                the transportctl in ~/.local/bin (where the release's
                                install.sh puts it, never a PATH lookup) reports the version
@@ -72,7 +73,7 @@ CONTRACT
   stdout  `status`'s JSON; `render-config`'s YAML; `roster-row`'s JSON; `self-start`'s reply as one JSON line
   stderr  every other line, prefixed `gzcoord-carrier:`; no secret, no body
   exit    0 done (run: stopped by SIGTERM/SIGINT; self-start: started); 1 usage; 2 refused to run
-          (journal off, own row names a host other than the identity address's,
+          (journal off, own row is on another host than the identity address's,
           another carrier already holds the record or the socket, no XDG_RUNTIME_DIR); 3 the carrier is not
           reachable (status, abandon); 4 roster-row, roster-admit: the agent's key is not committed on
           origin/main yet (commit identities/keys/ and merge it, new-agent step 5; waiting converges, no
@@ -365,7 +366,7 @@ def cmd_roster_admit(args: list[str]) -> int:
                                        f"{ADMIT_LOCK_WAIT:g} s: nothing admitted")
                     time.sleep(0.1)
             # force: the row being admitted may be the first to name a host
-            r = roster.with_hosts(roster.load(path), hosts_registry_path(), force="host" in row_in)
+            r = roster.with_hosts(roster.load(path), hosts_registry_path(), force=isinstance(row_in, dict) and roster.HOST_KEY in row_in)
             with open(path, encoding="utf-8") as fh:
                 doc = json.load(fh)
             out = admit.admit_row(doc=doc, rost=r, keys=roster.GitMainKeys(paths.operator_root()), row_in=row_in,

@@ -389,6 +389,21 @@ def main() -> int:
                 R.GitMainKeys, M.hosts_registry_path = keep[0], keep[1]
                 for k, v in keep[2].items():
                     os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            json.dump(5, open(rj_h, "w"))
+            R.GitMainKeys, M.hosts_registry_path = (lambda _root: keys), (lambda: regp)
+            os.environ["GZCOORD_CARRIER_ROSTER"] = rp1
+            sys.stderr, saved = open(os.devnull, "w"), sys.stderr
+            try:
+                status_n = M.main(["roster-admit", rj_h, "--port", "47104"])
+            except Exception as e:  # noqa: BLE001 - a traceback is the failure this case pins
+                status_n = type(e).__name__
+            finally:
+                sys.stderr.close()
+                sys.stderr = saved
+                R.GitMainKeys, M.hosts_registry_path = keep[0], keep[1]
+                for k, v in keep[2].items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            check("roster-admit of a row file that is not an object is a refusal (exit 2), not a traceback", status_n == 2, str(status_n))
             check("roster-admit admits a row with a host, reading the hosts registry; naming the coordinator's host exits 2, file unchanged",
                   status_h == 0 and admitted["rows"][-1].get("host") == "h2" and admitted["rows"][:-1] == out["rows"]
                   and status_c == 2 and json.load(open(rp1)) == admitted, f"{status_h} {status_c}")

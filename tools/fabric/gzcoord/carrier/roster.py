@@ -70,7 +70,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
@@ -242,8 +242,9 @@ class Roster:
     port_range: tuple[int, int]
     rows: tuple[dict, ...]
     # runtime/hosts/registry.json "hosts", read only when a row names a host (with_hosts);
-    # empty otherwise, so a roster with no host in it never depends on that file.
-    hosts: Mapping[str, object] = field(default_factory=dict)
+    # None otherwise, so a roster with no host in it never depends on that file. A registry that was read and holds no
+    # host is {}, not None: coordinator_host refuses it rather than treat it as "no registry".
+    hosts: Mapping[str, object] | None = None
 
 
 def load_hosts(path: str) -> dict:
@@ -268,12 +269,15 @@ def with_hosts(roster: Roster, registry_path: str, *, force: bool = False) -> Ro
 def coordinator_host(roster: Roster) -> str | None:
     """The coordinator's host: the registry's one host with no `ssh` (null), where every
     row without `host` lives. None when no registry was read (no row names a host)."""
-    if not roster.hosts:
+    if roster.hosts is None:
         return None
     # A non-object entry is malformed, not "a host with no ssh": counting it would make a typo the coordinator.
     if not all(isinstance(rec, dict) for rec in roster.hosts.values()):
         raise RosterError("the hosts registry has an entry that is not an object")
-    local = sorted(h for h, rec in roster.hosts.items() if rec.get("ssh") is None)
+    # The schema requires `ssh`: a missing key is malformed, never "no ssh".
+    if any("ssh" not in rec for rec in roster.hosts.values()):
+        raise RosterError("the hosts registry has an entry without an ssh field")
+    local = sorted(h for h, rec in roster.hosts.items() if rec["ssh"] is None)
     if len(local) != 1:
         raise RosterError(f"the hosts registry must have exactly one host with no ssh (the coordinator's), found {len(local)}"
                           + (f": {', '.join(local)}" if local else ""))
@@ -283,7 +287,7 @@ def coordinator_host(roster: Roster) -> str | None:
 def host_address(roster: Roster, host: str) -> tuple[str | None, str]:
     """(multiaddr protocol 'ip4'|'ip6', literal address) of a host, or (None, why).
     A name is refused: it would be resolved, and a dial would follow whatever it resolved to."""
-    rec = roster.hosts.get(host)
+    rec = (roster.hosts or {}).get(host)
     if not isinstance(rec, dict):
         return None, f"host {host!r} is not in the hosts registry"
     addr = rec.get(ADDRESS_KEY)

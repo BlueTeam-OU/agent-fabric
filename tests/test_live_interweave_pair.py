@@ -34,7 +34,7 @@ HOSTS = {"h1": {"ssh": None}, "h2": {"ssh": "op@h2", "interweave_address": "192.
 
 
 def roster(rows: list[dict], hosts: dict | None = None) -> R.Roster:
-    return R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(rows), hosts or {})
+    return R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(rows), hosts)
 
 
 class WholeRosterRender(unittest.TestCase):

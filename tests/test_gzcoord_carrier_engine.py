@@ -116,7 +116,7 @@ class Node:
             raise roster.RosterError("does not verify")
         if getattr(self, "roster_breaks", False):
             raise OSError("git could not run")
-        return roster.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(self.rows), getattr(self, "hosts", {})), self.rows
+        return roster.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(self.rows), getattr(self, "hosts", None)), self.rows
 
     def _journal(self, text: str, ts: str, sender: str) -> str:
         if self.journal_fail[0]:
