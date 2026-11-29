@@ -36,6 +36,13 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             registry it cannot read is a refusal). known_hosts is
             `fabric-ssh-hosts known-hosts`, written whole to
             $XDG_STATE_HOME/fabric-deck/known_hosts (0600) at every entry.
+            An account with no passwd entry here is asked of the registry
+            (`fabric-host placement`): placed on another host, it is entered
+            by ssh only, through that host's pinned sshd; --via sudo, a named
+            clone and a host with no pinned sshd are each one refusal line,
+            and --print says the path as `~/projects` (its home is not here)
+            with `via: ssh`. A registry that cannot be read is a refusal;
+            placed nowhere, or no fabric-host to ask: no such account.
             --attach (FleetDeck part 2, agent-fabric-harness.service): no
             shell and no refresh; the terminal of the account's harness
             pane, held by its own FleetDeck server (a user unit), drawn here
@@ -124,6 +131,7 @@ usage: moveto <account>             open a shell as <account>, in its workspace
        moveto <account> --via ssh   …through the pinned sshd (ADR-048: the account's forced command enters it;
                                    the workspace only, no clone) instead of sudo; --via sudo is the break-glass.
                                    Without --via: ssh when the account's host has a pinned sshd, else sudo
+                                   An account placed on another host (no passwd entry here) is entered by ssh only, never sudo
        moveto --list                accounts with a clone or the agent-fabric checkout: account, role, what ~/projects holds
        moveto <account> --list      that account's clones
 
@@ -287,7 +295,18 @@ class PinUnknown(Exception):
     """fabric-host has no ssh-pin: a checkout older than this moveto. It cannot say, which is not "no pin"."""
 
 
-def ssh_pin(account: str) -> tuple[str, int] | None:
+# What a refusal on the ssh path may point to: sudo, for an account of this host only. For one placed elsewhere sudo is
+# refused too, and advising it would send the person to a second refusal.
+def way_out(sudo_ok: bool) -> str:
+    return "; --via sudo does not need it" if sudo_ok else ""
+
+
+# The login pattern of projects/schemas (propertyNames of the registry's placement). A name that lacks it is never an
+# account: reached through the registry alone it would land in ssh's option parser (`-oProxyCommand=...@host`).
+LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]*")
+
+
+def ssh_pin(account: str, sudo_ok: bool = True) -> tuple[str, int] | None:
     """(address, port) of the pinned sshd of the host `account` is placed on, or None when the registry has none
     (`fabric-host ssh-pin`, which reads the registry as every fabric tool does). A registry that cannot be read is an
     error, said: the default is sudo only where the registry says there is no pin, not where it could not be asked;
@@ -298,13 +317,13 @@ def ssh_pin(account: str) -> tuple[str, int] | None:
     except FileNotFoundError:
         return None    # no fabric-host on this PATH: a machine with no registry to ask, which has only ever had sudo
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Refused(f"cannot ask fabric-host which way to enter {account} ({exc.__class__.__name__}); --via sudo does not need it") from None
+        raise Refused(f"cannot ask fabric-host which way to enter {account} ({exc.__class__.__name__}){way_out(sudo_ok)}") from None
     words = r.stdout.split()
     if r.returncode == 2:
         raise PinUnknown
     if r.returncode != 0:
         why = display_safe((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:160])
-        raise Refused(f"cannot read the registry's ssh pin for {account} ({why}); --via sudo does not need it")
+        raise Refused(f"cannot read the registry's ssh pin for {account} ({why}){way_out(sudo_ok)}")
     if words == ["sudo"]:
         return None
     if len(words) == 3 and words[0] == "ssh" and words[2].isdigit():
@@ -312,17 +331,44 @@ def ssh_pin(account: str) -> tuple[str, int] | None:
     raise Refused(f"fabric-host ssh-pin answered something moveto cannot read: {display_safe(r.stdout.strip()[:80])}")
 
 
-def known_hosts_file() -> str:
+def placed_elsewhere(account: str) -> str | None:
+    """The host `account` is placed on when that is another host than this one (`fabric-host placement`), else None.
+    Asked only of a name with no local passwd entry: a local account never needs the registry here. A registry that
+    cannot be read is said, never taken for "placed nowhere". No fabric-host on the PATH is a machine with no registry
+    to ask: the account does not exist. One that cannot answer (usage status 2, or words this moveto does not know:
+    an older checkout) is said in the refusal, since "no such account" would claim more than was asked."""
+    cannot_say = Refused(f"no such account: {account} (this fabric-host cannot say whether it is placed on another host)")
+    try:
+        r = subprocess.run(["fabric-host", "placement", account], capture_output=True, text=True, timeout=TIMEOUT_S,
+                           stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return None
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Refused(f"no such account: {account} here, and cannot ask fabric-host whether it is placed on another host ({exc.__class__.__name__})") from None
+    words = r.stdout.split()
+    if r.returncode == 2:
+        raise cannot_say
+    if r.returncode != 0:
+        why = display_safe((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:160])
+        raise Refused(f"no such account: {account} here, and cannot read the registry's placement for it ({why})")
+    if words in (["local"], ["none"]):
+        return None
+    if len(words) == 2 and words[0] == "remote":
+        return words[1]
+    raise cannot_say
+
+
+def known_hosts_file(sudo_ok: bool = True) -> str:
     """The generated known_hosts, replaced whole at every entry from `fabric-ssh-hosts known-hosts`; its path.
     Under the state directory, private to this account: replaced at the next entry, not removed after this one."""
     try:
         r = subprocess.run(["fabric-ssh-hosts", "known-hosts"], capture_output=True, text=True, timeout=TIMEOUT_S,
                            stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Refused(f"cannot run fabric-ssh-hosts known-hosts ({exc.__class__.__name__}); --via sudo does not need it") from None
+        raise Refused(f"cannot run fabric-ssh-hosts known-hosts ({exc.__class__.__name__}){way_out(sudo_ok)}") from None
     if r.returncode != 0 or not r.stdout.strip():
         why = display_safe((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:160])
-        raise Refused(f"no known_hosts from the registry ({why}); --via sudo does not need it")
+        raise Refused(f"no known_hosts from the registry ({why}){way_out(sudo_ok)}")
     state = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
     directory = os.path.join(state, "fabric-deck")
     os.makedirs(directory, mode=0o700, exist_ok=True)
@@ -347,12 +393,13 @@ def ssh_argv(account: str, mode: str, pin: tuple[str, int], known_hosts: str, ke
             f"{account}@{address}", "--", SSH_WORDS.get(mode) or mode or "shell"]
 
 
-def enter_over_ssh(account: str, target: str, print_only: bool, mode: str, pin: tuple[str, int]) -> int:
+def enter_over_ssh(account: str, target: str, print_only: bool, mode: str, pin: tuple[str, int], local: bool = True) -> int:
     """Enter `account` through its pinned sshd: the forced command (enter-ssh) runs enter in the workspace, so a named
     clone cannot be asked for, and nothing here needs sudo. Same words on --print as the sudo path, plus `via: ssh`."""
     if target:
         die("over ssh the account is entered in its workspace only (enter-ssh runs enter there); a named clone needs --via sudo")
-    path = f"{home_of(account)}/{PROJECTS_SUBDIR}"
+    # A remote account's home is on its own host and unknown here: the forced command enters ~/projects there.
+    path = f"{home_of(account)}/{PROJECTS_SUBDIR}" if local else f"~/{PROJECTS_SUBDIR}"
     if print_only:
         print(display_safe(path))
         print(f"title: {display_safe(account)}")
@@ -362,8 +409,8 @@ def enter_over_ssh(account: str, target: str, print_only: bool, mode: str, pin: 
         return 0
     key = os.path.expanduser(SSH_KEY)
     if not os.path.isfile(key):
-        die(f"no operator key at {SSH_KEY} (ADR-048 §5 rule 3: the owner makes it with ssh-keygen); --via sudo does not need it")
-    argv = ssh_argv(account, mode, pin, known_hosts_file(), key)
+        die(f"no operator key at {SSH_KEY} (ADR-048 §5 rule 3: the owner makes it with ssh-keygen){way_out(local)}")
+    argv = ssh_argv(account, mode, pin, known_hosts_file(local), key)
     print(f"moveto: {account} over ssh  (exit returns here)", file=sys.stderr, flush=True)
     sys.stdout.flush()
     # Set here, spawned with restore_signals off: ssh inherits the caller's SIGPIPE as the exec used to pass it on.
@@ -570,26 +617,41 @@ def moveto(argv: list[str]) -> int:
 
     if mode == "--attach" and target:
         die("--attach draws the account's harness pane, which has no directory; a clone cannot go with it")
+    remote = None
+    # getent first, so a local passwd entry of the same name as a remote placement wins and the registry is never
+    # asked about a local account. Accepted by fabric-coordinator (j195): a login is one agent, so both existing
+    # is a defect elsewhere, not a case to resolve here.
     if command(["getent", "passwd", account])[0] != 0:
-        die(f"no such account: {account}")
+        remote = placed_elsewhere(account) if LOGIN_NAME.fullmatch(account) else None
+        if remote is None:
+            die(f"no such account: {account}")
+        # An account on another host has no passwd entry, home or sudo here: the pinned sshd of its own host is the only door.
+        if via == "sudo":
+            die(f"{account} is placed on {display_safe(remote)}, another host: it is entered by ssh only (--via sudo is this host's)")
+        if target:
+            die(f"{account} is placed on {display_safe(remote)}, another host: it is entered by ssh in its workspace only, never in a named clone")
     pin = None
     if account == me():
         if via == "ssh":
             die("--via ssh enters another account; this one is entered directly (leave --via out)")
-    elif via != "sudo" and not (via == "" and target):
+    elif remote is not None or (via != "sudo" and not (via == "" and target)):
         # A named clone is sudo's to enter: enter-ssh enters the workspace only. Asked for with --via ssh it is refused below.
         try:
-            pin = ssh_pin(account)
+            pin = ssh_pin(account, sudo_ok=remote is None)
         except PinUnknown:
+            if remote is not None:
+                die(f"{account} is placed on {display_safe(remote)}, another host, and this fabric-host has no ssh-pin (an older checkout) to say how to enter it")
             if via == "ssh":
                 die("this fabric-host has no ssh-pin (an older checkout), so --via ssh cannot be served; --via sudo enters without it")
             # sudo is what an older checkout has always meant; said, so a mis-deployment is not mistaken for "no pin".
             print("moveto: this fabric-host has no ssh-pin (an older checkout); entering through sudo", file=sys.stderr)
+    if remote is not None and pin is None:
+        die(f"{account} is placed on {display_safe(remote)}, which has no pinned sshd in the registry (hosts.<host>.sshd with host_keys), or no fabric-host to read it")
     if via == "ssh" and pin is None:
         die(f"no pinned sshd for {account}'s host in the registry (hosts.<host>.sshd with host_keys), or no fabric-host to read it; "
             "--via sudo enters without it")
     if pin is not None:
-        return enter_over_ssh(account, target, print_only, mode, pin)
+        return enter_over_ssh(account, target, print_only, mode, pin, local=remote is None)
     if account != me() and command(["sudo", "-n", "-u", account, "true"])[0] != 0:
         die(f"cannot become '{account}' without a password. Role accounts are not in the `qubes` group and have no "
             "sudo; run this from an account that does.")
