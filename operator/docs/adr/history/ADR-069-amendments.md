@@ -120,6 +120,7 @@ the registry for every record, so removing fabric-h2's `operator_key`
 should withdraw that trust at the next pull. That is read from the
 code; no live check has exercised it, so the row does not list it as a
 degraded mode. The same day the row for every account was brought up
-to date: two hosts are registered, and all 31 logins are on
-develop-qzapp.
+to date: two hosts are registered, and all 31 placed logins are on
+develop-qzapp; `op`, fabric-h2's operator, is the one login there and
+is not in `placement`.
 

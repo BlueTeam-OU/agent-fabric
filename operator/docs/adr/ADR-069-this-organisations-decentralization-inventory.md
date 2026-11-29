@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-11-11, the answer to the classification's question (docs/split/move-plan.md §5, ADR-045 A 2026-11-11): the records are split, and ADR-034's own ratification, owner, 2026-09-29, "Accept", carries to the rule and the table moved here
 **Decision Makers:** the owner; drafted by fabric-coordinator
-**Scope:** the inventory of what this organisation's fabric depends on today (one host carrying every login, one relay, one signing key per host operator, one service) and the duty to keep it current; the criterion it is measured against stays in ADR-034
+**Scope:** the inventory of what this organisation's fabric depends on today (one host carrying every placed login, one relay, one signing key per host operator, one service) and the duty to keep it current; the criterion it is measured against stays in ADR-034
 **Pillar:** P5
 **Class:** organisational
 

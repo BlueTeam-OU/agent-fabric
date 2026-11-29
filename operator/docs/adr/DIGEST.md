@@ -30,7 +30,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 ### ADR-069 — This organisation's decentralization inventory (Accepted)
 
 - The inventory of what this organisation's fabric depends on — one host and
-  its logins, the relay and its copy, the signing key, secrets, the
+  its logins, the relay and its copy, the signing keys, secrets, the
   observer, providers, knowledge, undrained memory, the owner — with each
   failure's cost and degraded mode or "none" (§1).
 - Kept current: a change that adds, removes or moves a dependency amends
