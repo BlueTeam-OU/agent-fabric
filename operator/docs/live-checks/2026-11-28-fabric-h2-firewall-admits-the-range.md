@@ -39,7 +39,7 @@ installed there.
    open, live or permanent. `ip_local_reserved_ports` was empty, and
    nothing listened on 471xx.
 2. **The step.** Output, exit 0:
-   - `ip_local_reserved_ports: 47100-47199 added, now 47100-47199`
+   - `net.ipv4.ip_local_reserved_ports: 47100-47199 added, now 47100-47199`
    - `/etc/sysctl.d/90-agent-fabric-interweave.conf: written`
    - `firewall: 47100-47199/tcp admitted in zone public, live and permanent (from any)`
 
