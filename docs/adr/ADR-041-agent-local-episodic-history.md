@@ -96,14 +96,23 @@ a message for the agent and two per send, and no prompt tokens.
    `gzcoord-inbox --replay`, from a row addressed to that login. A row
    that a carrier other than the relay brought counts only with
    `sender_verified` true and that sender the message's `FROM`. A row
-   the relay brought is judged as the relay's record always was, its
-   sender a claim, while the relay carries GZCoord (ADR-064 §7).
+   the relay brought, or one whose replay names no carrier, was judged
+   as the relay's record always was, its sender a claim equal to
+   `FROM`. The relay carries no GZCoord since every account is in
+   `carrier-only` (ADR-064 rule 11), and since W15 no inbox builds a
+   relay transport, so no new row in any journal is the relay's; the
+   relay-row half is gone from `fabric-pr arm` (`verify_grant`, W15-B,
+   agent-fabric#719): such a row, and one naming no carrier, is refused
+   (A 2026-11-28).
 8. Nothing from the journal enters a session's context automatically, and
    nothing in it is promoted to curated memory without the drain.
-9. An agent's past messages are imported by the agent itself, through the
-   carrier as itself; a TO-ROLE message is imported only where the
-   agent's own role history shows it held that role then, and a broadcast
-   only from the agent's birth.
+9. An agent's past messages were imported by the agent itself, from the
+   relay's channel as itself; a TO-ROLE message only where the agent's
+   own role history showed it held that role then, and a broadcast only
+   from the agent's birth. The import and its bootstrap step are deleted
+   with W15 (A 2026-11-28): the carrier keeps no past to import, so a
+   journal grows only by what the agent's own carrier delivers and the
+   agent sends, and an agent born since starts its journal at its birth.
 10. Rules 3 and 4 have one exception, a break-glass: `GZCOORD_JOURNAL=off`
    sends and receives without the journal, for an operator whose journal
    cannot be written; in a carrier mode it sends only, and a receive is
@@ -148,17 +157,18 @@ the case this is for.
 
 ## 8. Decision Status
 
-Accepted and in force. Rule 9's import is `episodic.py gzcoord-import`,
-run once per account by bootstrap's last step and retried there until it
-has read every channel to its end.
+Accepted and in force. Rule 9's import, `episodic.py gzcoord-import`,
+which bootstrap's last step ran once per account, is deleted with W15,
+and with it that step (A 2026-11-28).
 
 ## References
 
 - `tools/fabric/episodic.py`, `tests/test_episodic.py`,
   `docs/live-checks/2026-10-01-episodic-journal.md`.
-- `tools/fabric/episodic_import.py`, `tests/test_episodic_import.py`,
-  `docs/live-checks/2026-10-02-episodic-import.md`; the bootstrap step in
-  `tools/fabric/bootstrap.py`.
+- `docs/live-checks/2026-10-02-episodic-import.md`; the import it
+  checked, `tools/fabric/episodic_import.py` with
+  `tests/test_episodic_import.py` and bootstrap's `journal_import` step,
+  deleted with W15 (A 2026-11-28).
 - ADR-003 (per-agent state), ADR-013 (the memory model), ADR-033 (GZCoord's
   transports), ADR-034 (decentralization), ADR-036 (cost per verified
   result), ADR-039 (the agent id), ADR-040 (Python).
@@ -175,3 +185,5 @@ The body above reads current; each change's full note is in [history/ADR-041-ame
 | 2026-10-09 | A resume that reads working events needs rules 2 and 8 amended first | §7: the resume shape stays a direction; reading working events into a session needs rules 2 and 8 amended first |
 | 2026-11-14 | A grant to arm may be read from the arming login's own journal | §5 rule 7: a row addressed to that login; a carrier's row only with its verified sender as `FROM`, a relay's row as before |
 | 2026-11-16 | journal off, receiving is refused in a carrier mode | §5 rule 10: in `carrier-record` and `carrier-only` a journal-off receive is refused; the send keeps its audit lines (D7, #623) |
+| 2026-11-28 | Gate 2: a relay-brought grant row ends with W15 | §5 rule 7: the relay carries no GZCoord, so no new row is the relay's; the relay-row half, and a row naming no carrier, are refused by `fabric-pr arm` since W15-B (#719) |
+| 2026-11-28 | W15: the import from the relay is deleted | §5 rule 9: past tense, the carrier keeps no past to import; §8: `episodic.py gzcoord-import` and bootstrap's import step are deleted; References: the deleted files marked so |

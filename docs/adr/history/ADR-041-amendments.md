@@ -81,3 +81,79 @@ raises `ModeError`); this amendment brings the rule to it.
 
 Accepted by the owner, 2026-11-15 (D7, in the coordinator's session).
 ADR-064 rule 8 is amended the same day for the route.
+
+### Amendment 2026-11-28 — Gate 2: a relay-brought grant row ends with W15
+
+What changed: rule 7 judged a relay-brought grant row as the relay's
+record always was "while the relay carries GZCoord". The relay carries
+none now: every account is in `carrier-only`, whose inbox builds no
+relay transport (`transport/__init__.py` `open_transport`), so no new
+row in such a journal is the relay's. The relay-row half did not go
+with gate 2 itself: `tools/fabric/github/arm.py` `verify_grant` took a
+row whose `carrier` was `RELAY_CARRIER` (`claude-bridge`), and a replay
+naming no carrier defaulted to it, judging the sender only as a claim
+equal to `FROM`. W15-B (#719) removed that branch: a relay row, and one
+naming no carrier, is refused, and W15-A (#723) took the relay out of
+the send and inbox paths; the rule says so.
+
+The record and the code disagreed before this amendment too: "while the
+relay carries GZCoord" was a condition the code never checked; until
+W15-B a relay row was accepted whatever any account's mode was. The
+amendment states what the code does.
+
+Why: gate 2 of the cutover plan
+(`docs/proposals/gzcoord-interweave-only-cutover.md` §4, "the relay
+carries no GZCoord"). Its evidence: the fleet's `carrier-record` soak,
+0 stranded (`docs/live-checks/2026-11-19-carrier-record-soak.md`); the
+carrier-outage drill A and the relay-stop drill B, with W12's read-back
+(`docs/live-checks/2026-11-26-gate-2-drills.md`, filed on #708), where
+five of the six GZCoord functions were exercised; and the sixth on
+2026-11-27: the relay stopped from 07:03:59Z to 07:06:03Z with
+python-dev-02 and python-dev-03 in `carrier-only`, a DECISION from
+python-dev-02 (01a21bd1-d8dd) replayed with carrier `interweave` and
+`sender_verified` true, and `fabric-pr arm 716 --dry-run
+--authorization` passing the journal, verified-sender, head and
+presence-over-control steps, refused only at the role check, as it
+should be. That last check's evidence is the coordinator's runtime
+state, not in the tree. The switch: python-dev-02 and python-dev-03
+in `carrier-only` from 07:03:45Z on 2026-11-27, their soak passed with
+0 stranded; every other account but the coordinator's moved between
+09:14:43Z and 09:21:02Z that day. W15-B (#719) merged at 21:03Z that
+day and W15-A (#723) at 16:59Z on 2026-11-28; the coordinator's
+account moved last, at 21:45Z on 2026-11-28, once
+accountant-ee-blueteam-ou, registered by #726, read `carrier-only`:
+31 accounts, read back 31 of 31 in `carrier-only`, 0 stranded.
+Control stays `dual` on the relay until gate 3 (ADR-029 rule 18).
+
+The owner's word, 2026-11-27, in the coordinator's session: "1 do last
+check 2 arm when green the 3 do the switch", after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
+
+ADR-033, ADR-064, ADR-030 rule 3 and ADR-069 §1 are amended the same
+day.
+
+### Amendment 2026-11-28 — W15: the import from the relay is deleted
+
+What changed: rule 9 said an agent's past messages are imported by the
+agent itself, through the carrier as itself, and §8 that the import is
+`episodic.py gzcoord-import`, run once per account by bootstrap's last
+step and retried there until it had read every channel to its end. The
+carrier that import read was the relay's channel. With W15 it is
+deleted: `tools/fabric/episodic_import.py` and
+`tests/test_episodic_import.py` are gone, `episodic.py` has no
+`gzcoord-import` command, and `bootstrap.py` no `journal_import` step
+(the cutover plan's gate-2 pull request, #728, folding
+python-dev-04's supply). InterWeave's carrier keeps no past to import from, so a
+journal grows only by what the agent's own carrier delivers and the
+agent sends, and an agent born since starts its journal at its birth.
+Rule 9 is put in the past tense with its conditions as they were, §8
+says the import and its step are deleted, and the References mark the
+deleted files so.
+
+Why: the plan's W15 (`docs/proposals/gzcoord-interweave-only-cutover.md`
+§5) asked for `Bootstrap.journal_import` and `episodic_import.py` to be
+deleted with an amendment of rule 9; the fold deleted them, and the
+record follows. No new decision: the records follow what merged, under
+the owner's word of 2026-11-26, "Interweave must become the only
+transport as soon as you have completed eventual remaining steps".
