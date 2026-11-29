@@ -57,8 +57,9 @@ denied though it never runs the file, a rephrase. A write beside commands that a
 k.sh`, `find . -name k.sh | grep k`) stays allowed with its body dropped. The file under another name (`mv k.sh j.sh &&
 bash j.sh`) and a program that runs a file and is no runner (`awk -f`) are not followed. A body kept that way is
 mostly prose (a PR body beside `gh … --body-file $S/b.md`), whose apostrophes pair across lines into long quoted
-spans: such a span holds a quoted space, and a word with one beside no expansion of unsure end names no tool, never a
-kill however its letters spell (command_names; j1103, where one held ux-designer-01 at an ask for five hours).
+spans: such a span holds a quoted space, and a word with one before its first expansion names no tool, never a kill
+however its letters spell (command_names; j1103, where one held ux-designer-01 at an ask for five hours). After an
+expansion a blank proves nothing, since a field split can move it out of the name (`kill$IFS" " -1`).
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
@@ -254,16 +255,16 @@ def command_names(word: str) -> list[str]:
     is the one name, as it was."""
     if os.path.basename(word) in TOOL_NAMES or ("$" not in word and SUBST not in word):
         return [word]
-    # A blank left once the expansions are out was quoted, and bash looks a command up by every character of its name,
-    # so such a word runs no tool whatever the expansions hold. Without this the spelling fallback below read prose as
-    # a kill: a quoted heredoc's body kept for judging (a `gh … --body-file $S/b.md` after it may run the file) held
-    # `LOCAL-IPC's … the form's`, a 259-character span across three lines whose letters spell kill in order, and the
-    # held-pid ask stopped ux-designer-01 for five hours (j1103). Only where every expansion left is one whose end is
-    # sure (a lifted substitution, `$name`, a special parameter): a blank inside `${x:-${y} }` or an unlifted
-    # `$(echo p; (true))` is the expansion's, and either can make the word pkill. A space or tab only: shlex leaves a
+    # A blank in the word's text before its first expansion was quoted, and it stays in the command's name: bash splits
+    # a word into fields only at an unquoted expansion, so nothing before the first one can be cut off, and bash looks
+    # a command up by every character of its name. Such a word runs no tool. Without this the spelling fallback below
+    # read prose as a kill: a quoted heredoc's body kept for judging (a `gh … --body-file $S/b.md` after it may run the
+    # file) held `LOCAL-IPC's … the form's`, a 259-character span across three lines whose letters spell kill in order,
+    # and the held-pid ask stopped ux-designer-01 for five hours (j1103). Only before the first expansion: after one, a
+    # field split can move the blank out of the name (`kill$IFS" " -1` runs kill with `" "` as an operand; review 1 of
+    # #735, F1), and a blank inside `${x:-${y} }` is the expansion's own. A space or tab only: shlex leaves a
     # backslash-newline as a bare newline in the word, which bash drops (`"$x"ki\` NL `ll` is kill).
-    literal = re.sub(re.escape(SUBST) + r"\d+_|\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9#?!$*@-])", "", word)
-    if "$" not in literal and "`" not in literal and re.search(r"[ \t]", literal):
+    if re.search(r"[ \t]", re.split(r"[$`]|" + re.escape(SUBST), word, maxsplit=1)[0]):
         return [word]
     # A tool name that ENDS the word with any expansion before it, whatever their number or length (review of #297,
     # P-1: four glued variables, or a 64-character word, were taken as written): "$p""$q""$r""$s"kill is kill.

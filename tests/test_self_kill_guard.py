@@ -625,7 +625,8 @@ def main() -> int:
     # after it keeps the body judged (the file may be run), and shlex reads one quoted span from `LOCAL-IPC's` on to
     # `form's`, across three lines and the lifted backticks, as a command word whose letters spell k…i…l…l:
     # command_names took it for kill and the next span, holding a `$(…)`, for a held pid, an ask that held the session
-    # five hours. A blank in a command word was quoted, so the word names no tool.
+    # five hours. A blank before a command word's first expansion was quoted and stays in its name, so the word names
+    # no tool.
     # Mutation: drop command_names's blank test and the three quoted cases and the spelled span ask or read as kill.
     prose = ("3. Why `bound` after an unknown add reads no list (LOCAL-IPC's check order: `unchanged` is decided"
              " before `bound`).\n5. The reason for keeping the key after an unknown add: the add may have landed.\n"
@@ -639,11 +640,20 @@ def main() -> int:
     span = "LOCAL-IPCs check order: x$y\nkeeping it is all"
     check("j1103: …a quoted span spelling kill names no tool", g.command_names(span) == [span], g.command_names(span))
     # The blanks that are not the word's own still ask: an expansion's (nested `${…}`, a `$( … )` lift() leaves) and
-    # a backslash-newline, which shlex leaves as a bare newline. Mutation: count \s, or skip the `$` test, and one passes.
+    # a backslash-newline, which shlex leaves as a bare newline. Mutation: count \s, or look for the blank in the whole
+    # word rather than before its first expansion, and one passes.
     for cmd in ('"${x:-${y} }"kill $PPID', '"$(echo p; (true))"kill $PPID', '"$x"ki\\\nll $PPID',
                 'k"$x\nil"l $PPID'):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"j1103: …a blank that is no literal one still asks: {cmd!r}", d is not None and d[0] == "ask", d)
+    # A blank after an expansion proves nothing: a field split moves it out of the name, and bash runs kill with `" "`
+    # as an operand (review 1 of #735, F1). The base denied the -1 and 0 forms and asked the pid ones.
+    # Mutation: look for the blank in the whole word (the first fix) and all four pass.
+    for cmd, want in (('kill$IFS" " -1', "deny"), ('kill$IFS" " 0', "deny"), ('kill$IFS" " $PPID', "ask"),
+                      ('x=" "; kill$x" " $PPID', "ask")):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …a blank after an expansion still kills: {cmd!r}", d is not None and d[0] == want, d)
+    # These hold the scope of the change, not its hunk: a bare `kill` is named before the blank rule runs.
     # First: the prose leaves a double quote open to its end, where bash too would read a later kill as text.
     real = "kill $(cat pid)\n" + prose
     for label, cmd in (("unquoted <<EOF", f"cat > $S/b.md <<EOF\n{real}\nEOF\n{gh}"),
