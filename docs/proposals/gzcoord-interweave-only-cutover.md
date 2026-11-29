@@ -371,7 +371,7 @@ the relay alone and exits 0 (`Adapter.post` answers `absent` or `failed`, and `s
    with W15-A (#723) at 16:59Z on 2026-11-28, and the coordinator's account last, at 21:45Z.
 
 **The way back** from InterWeave alone is, since W15-A, a revert of #723 and then the action below
-on each account, `fabric-ctl <login> interweave-mode --mode carrier-record` (or `relay-record`): no
+on each account, `fabric-ctl <login> interweave-mode --mode carrier-record`, never further (the step back from `carrier-only` stops there, below): no
 mode builds a relay transport since #723, and before it `open_transport` built the carrier alone in
 `carrier-only`, the mode every account's file holds, so a revert alone moves no message to the
 relay. An account with no mode file reads `relay-record`, the default before #723, once it is

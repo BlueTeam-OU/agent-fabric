@@ -150,10 +150,11 @@ says that was so while the fleet moved, and that the modes name those
 stages: InterWeave alone carries GZCoord messages in every mode and
 with no mode file, and what still asks the relay is control's (the
 presence ask outside `carrier-only`, `control/presence.py`
-`ask_presence`, and the job intake) and two readers outside
+`ask_presence`, and the job intake) and three readers outside
 `carrier-only`: `status.py` `inbox_state`, which reads the relay
 channel's cursor when `carrier/position.py` `for_mode` gives no
-position, and the Stop hook, which probes the relay unless
+position, the control status op's `_inbox` (`control/ops`), which
+reads the same cursor under the same condition, and the Stop hook, which probes the relay unless
 `watch-on-stop.py` `carrier_leads` reads a carrier mode.
 
 Rule 7 on main said "When the relay is down"; gate 2's amendment above
@@ -173,7 +174,8 @@ inbox path starts or probes the relay in any mode.
 
 The way back from InterWeave alone is no mode move alone: it is a
 revert of #723, then each account moved with `fabric-ctl <login>
-interweave-mode --mode carrier-record` (or `relay-record`). Before #723
+interweave-mode --mode carrier-record`, and no further: from
+`carrier-only` the step back stops at `carrier-record` (the plan's §6). Before #723
 `open_transport` built the carrier alone in `carrier-only`, the mode
 every account's file now holds, so a revert alone puts no message on the
 relay; an account with no mode file reads `relay-record`, the default

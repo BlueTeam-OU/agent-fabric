@@ -718,7 +718,8 @@ dual run's two copies:
 The way back from InterWeave alone is no longer a mode move alone,
 since no mode builds a relay transport: it is a revert of #723, then
 each account moved with `fabric-ctl <login> interweave-mode --mode
-carrier-record` (or `relay-record`). Before #723 `open_transport` built
+carrier-record`, and no further: from `carrier-only` the step back
+stops at `carrier-record` (the plan's §6). Before #723 `open_transport` built
 the carrier alone in `carrier-only`, the mode every account's file now
 holds, so a revert alone puts no message on the relay; an account with
 no mode file reads `relay-record`, the default before #723, once it is
