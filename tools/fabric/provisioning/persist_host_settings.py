@@ -48,7 +48,8 @@ $AGENT_FABRIC_JOURNALD_D/90-agent-fabric-journal.conf (Storage=persistent, Split
 (root:systemd-journal 2755: the group is the directory's owner, no account is added to it by this step; whether the host has
 put members in it is not checked), and restarts systemd-journald when it wrote or made something or when journald has not opened
 persistent storage for this machine-id (<dir>/<machine-id> absent: a restart that failed last time is retried, not forgotten),
-then reads that directory back. No group is given to any account.
+then asks it to flush (`journalctl --flush`: a restart alone leaves it on /run, measured on fabric-h2 with systemd 257) and reads that
+directory back. No group is given to any account.
 Where the root does not persist (a Qubes AppVM, whose /etc is volatile and whose journal works) one line says it is left alone.
 The cause is the likely one, not measured on the host from here: the step reads back that its file and directory are as written.
 
@@ -371,20 +372,23 @@ def _journal(env: Mapping[str, str]) -> int:
     if not (changed or made) and os.path.isdir(opened):
         print(f"journal: {path} and {jdir} already as they should be")
         return 0
-    try:
-        r = subprocess.run(["systemctl", "restart", "systemd-journald"], env={"PATH": env.get("PATH") or DEFAULT_PATH, "LC_ALL": "C"},
-                           capture_output=True, text=True, timeout=FIREWALL_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        _say(f"journal: systemd-journald could not be restarted ({e.__class__.__name__}): the setting is live only after a restart")
-        return 1
-    if r.returncode != 0:
-        detail = (r.stderr or r.stdout).strip().splitlines()
-        _say(f"journal: systemctl restart systemd-journald exited {r.returncode}" + (f": {detail[0]}" if detail else ""))
-        return 1
+    child_env = {"PATH": env.get("PATH") or DEFAULT_PATH, "LC_ALL": "C"}
+    # A restart alone leaves journald on /run/log/journal (systemd 257, AlmaLinux 10, fabric-h2): it opens /var/log/journal only
+    # on a flush request, which the boot-time systemd-journal-flush.service sends and a restart does not.
+    for argv in (["systemctl", "restart", "systemd-journald"], ["journalctl", "--flush"]):
+        try:
+            r = subprocess.run(argv, env=child_env, capture_output=True, text=True, timeout=FIREWALL_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            _say(f"journal: {' '.join(argv[:2])} could not be run ({e.__class__.__name__}): the setting is live only after a restart and a flush")
+            return 1
+        if r.returncode != 0:
+            detail = (r.stderr or r.stdout).strip().splitlines()
+            _say(f"journal: {' '.join(argv)} exited {r.returncode}" + (f": {detail[0]}" if detail else ""))
+            return 1
     if not os.path.isdir(opened):
-        _say(f"journal: systemd-journald restarted and did not open {opened}: accounts still have no journal of their own")
+        _say(f"journal: systemd-journald restarted and flushed and did not open {opened}: accounts still have no journal of their own")
         return 1
-    print(f"journal: {'written ' + path + ', ' if changed else ''}{'made ' + jdir + ', ' if made else ''}systemd-journald restarted, {opened} opened")
+    print(f"journal: {'written ' + path + ', ' if changed else ''}{'made ' + jdir + ', ' if made else ''}systemd-journald restarted and flushed, {opened} opened")
     return 0
 
 

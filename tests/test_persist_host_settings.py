@@ -97,12 +97,16 @@ class Case(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def fake_systemctl(self, status):
+    def fake_systemctl(self, status, flush_status=0):
         path = os.path.join(self.fakebin, "systemctl")
         with open(path, "w") as fh:
-            # A restart that works is journald opening <dir>/<machine-id>; a failing one opens nothing.
-            fh.write(f'#!/bin/sh\necho "$*" >> {self.systemctl_log}\n[ {status} = 0 ] || {{ echo "Failed to restart" >&2; exit {status}; }}\n'
-                     f'[ -e {self.t}/no-open ] || mkdir -p {self.jdir}/0123456789abcdef0123456789abcdef\n')
+            fh.write(f'#!/bin/sh\necho "$*" >> {self.systemctl_log}\n[ {status} = 0 ] || {{ echo "Failed to restart" >&2; exit {status}; }}\n')
+        os.chmod(path, 0o755)
+        # systemd 257: a restart alone leaves journald on /run; <dir>/<machine-id> opens only on a flush request (fabric-h2, j198).
+        path = os.path.join(self.fakebin, "journalctl")
+        with open(path, "w") as fh:
+            fh.write(f'#!/bin/sh\necho "journalctl $*" >> {self.systemctl_log}\n[ {flush_status} = 0 ] || {{ echo "Failed to flush" >&2; exit {flush_status}; }}\n'
+                     f'[ "$*" = "--flush" ] && [ ! -e {self.t}/no-open ] && mkdir -p {self.jdir}/0123456789abcdef0123456789abcdef\nexit 0\n')
         os.chmod(path, 0o755)
 
     def restarts(self):
@@ -537,8 +541,8 @@ class Journal(Case):
         self.assertIn("\nStorage=persistent\n", body)
         self.assertIn("\nSplitMode=uid\n", body)
         self.assertEqual(stat.S_IMODE(os.stat(self.jdir).st_mode), 0o2755)
-        self.assertEqual(self.restarts(), ["restart systemd-journald"])
-        self.assertIn("restarted, ", out.split("journal:")[1])
+        self.assertEqual(self.restarts(), ["restart systemd-journald", "journalctl --flush"])
+        self.assertIn("restarted and flushed, ", out.split("journal:")[1])
         self.assertEqual(os.listdir(self.journald_d), [phs.JOURNAL_CONF_NAME], "no temporary file is left")
 
     def test_a_second_run_changes_nothing_and_does_not_restart_journald(self):
@@ -546,11 +550,18 @@ class Journal(Case):
         rc, out, err = self.go("almalinux")
         self.assertEqual((rc, err), (0, ""))
         self.assertIn("already as they should be", out)
-        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(len(self.restarts()), 2)
         shutil.rmtree(self.jdir)
         self.go("almalinux")
-        self.assertEqual(len(self.restarts()), 2, "positive control: a missing directory is made and journald restarted")
+        self.assertEqual(len(self.restarts()), 4, "positive control: a missing directory is made and journald restarted")
         self.assertTrue(os.path.isdir(self.jdir))
+
+    def test_a_restart_without_a_flush_does_not_open_the_storage_and_is_a_failure(self):
+        self.fake_systemctl(0, flush_status=1)
+        rc, out, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("journalctl --flush exited 1: Failed to flush", err)
+        self.assertFalse(os.path.exists(os.path.join(self.jdir, "0123456789abcdef0123456789abcdef")))
 
     def test_a_changed_drop_in_is_replaced_and_restarts(self):
         self.go("almalinux")
@@ -559,7 +570,7 @@ class Journal(Case):
         self.go("almalinux")
         with open(self.conf) as fh:
             self.assertIn("Storage=persistent", fh.read())
-        self.assertEqual(len(self.restarts()), 2)
+        self.assertEqual(len(self.restarts()), 4)
 
     def test_a_volatile_root_is_left_alone(self):
         rc, out, err = self.go("fedora-qubes")
@@ -577,10 +588,10 @@ class Journal(Case):
         self.assertEqual((rc, len(self.restarts())), (1, 2), "the file and directory are there, journald never opened its storage: asked again, not a pass")
         self.fake_systemctl(0)
         rc, out, err = self.go("almalinux")
-        self.assertEqual((rc, err, len(self.restarts())), (0, "", 3))
+        self.assertEqual((rc, err, len(self.restarts())), (0, "", 4))
         self.assertIn("opened", out)
         self.assertEqual(self.go("almalinux")[0], 0)
-        self.assertEqual(len(self.restarts()), 3, "positive control: once opened, a run restarts nothing")
+        self.assertEqual(len(self.restarts()), 4, "positive control: once opened, a run restarts nothing")
 
     def test_a_restart_that_opens_no_storage_is_a_failure(self):
         open(os.path.join(self.t, "no-open"), "w").close()
@@ -606,7 +617,7 @@ class Journal(Case):
             fh.write("0123456789abcdef0123456789abcdef\n")
         rc, _, err = self.go("almalinux", path="/nonexistent")
         self.assertEqual(rc, 1)
-        self.assertIn("could not be restarted", err)
+        self.assertIn("systemctl restart could not be run", err)
         self.assertEqual(self.go("almalinux")[0], 0, "positive control")
 
     def test_a_machine_id_that_is_not_32_hex_digits_is_a_failure_even_when_it_names_an_existing_directory(self):
