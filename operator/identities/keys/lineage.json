@@ -196,5 +196,11 @@
     "fingerprint": "A367C7F71187C167FD318FE0AF523446C0B67ECD",
     "login": "op",
     "parent": "019bbe31-2fff-7a2f-9849-96bdf286e011"
+  },
+  "01a226fd-4593-705a-8cbe-9a897157efea": {
+    "born": "2026-11-29T11:07:42.355Z",
+    "fingerprint": "54E70195830027509DDCEC3611AFA3C67DEF2251",
+    "login": "fabric-probe-h2",
+    "parent": "019bbe31-2fff-7a2f-9849-96bdf286e011"
   }
 }
