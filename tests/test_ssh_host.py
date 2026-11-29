@@ -314,27 +314,42 @@ class Apply(Fixture):
             self.apply(proof=seen.append)
         self.assertGreaterEqual(seen[0], stamps[0])
 
-    def test_a_second_signal_during_the_rollback_is_held_until_it_is_done(self):
-        """sshd's -t is the stand-in's chance to send TERM to its parent, once, during the rollback."""
-        self.old_state()
-        self.stage_it()
-        marker = os.path.join(self.tmp, "sent")
+    def signalling_sshd(self) -> None:
+        """sshd whose second -t (the rollback's) sends TERM to its parent, once."""
+        n = os.path.join(self.tmp, "t_count")
         self.script("sshd", f'echo "sshd $*" >> {self.calls}\n'
-                    f'case "$1" in -t) if [ -f {self.tmp}/armed ] && [ ! -f {marker} ]; then : > {marker}; kill -TERM $PPID; fi; exit 0;;\n'
+                    f'case "$1" in -t) c=$(cat {n} 2>/dev/null || echo 0); echo $((c+1)) > {n}; [ "$c" -eq 1 ] && kill -TERM $PPID; exit 0;;\n'
                     f'-T) cat {self.tmp}/T_out;; esac\n')
 
-        def refuse(since: float) -> None:
-            self.write(self.tmp, "armed", "")      # from here on, the next sshd -t (the rollback's) signals us
-            raise sh.Refused("no fresh login")
+    def with_term_handler(self, proof):
         old = signal.signal(signal.SIGTERM, lambda n, f: (_ for _ in ()).throw(KeyboardInterrupt()))
         try:
-            with self.assertRaises(KeyboardInterrupt):
-                self.apply(proof=refuse)
+            self.apply(proof=proof)
         finally:
             signal.signal(signal.SIGTERM, old)
-        self.assertTrue(os.path.exists(marker))
+
+    @staticmethod
+    def refuse(since: float) -> None:
+        raise sh.Refused("no fresh login")
+
+    def test_a_second_signal_during_the_rollback_does_not_stop_it(self):
+        self.old_state()
+        self.stage_it()
+        self.signalling_sshd()
+        with self.assertRaisesRegex(sh.Refused, "the old configuration is back"):
+            self.with_term_handler(self.refuse)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "t_count")))
         self.assertEqual(self.read(self.etc, "authorized_keys", "op"), f"{OLD}\n")
         self.assertEqual(sum("systemctl restart" in c for c in self.sshd_calls()), 2)
+
+    def test_a_second_signal_does_not_hide_a_rollback_that_failed(self):
+        """The signal is delivered when the hold ends; the operator must still hear RollbackFailed (exit 3)."""
+        self.old_state()
+        self.stage_it()
+        self.signalling_sshd()
+        self.write(self.tmp, "restart_rc", "1")     # the restart onto the old configuration fails too
+        with self.assertRaises(sh.RollbackFailed):
+            self.with_term_handler(self.refuse)
 
     def test_an_interrupt_or_a_signal_during_the_proof_puts_the_old_config_back(self):
         for label, raiser in (("ctrl-c", KeyboardInterrupt), ("term", None)):
