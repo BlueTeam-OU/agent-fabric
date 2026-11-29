@@ -52,6 +52,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -152,6 +153,7 @@ class Plan:
     dropin: str
     deck_lines: dict[str, str]
     coordinator_line: str
+    coordinator_addr: str
 
     @property
     def allow(self) -> list[str]:
@@ -202,7 +204,7 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
         "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100", ""])
     return Plan(user, str(listen), sshd["port"], placed, dropin,
                 {n: f'command="{libexec}/enter-ssh",restrict,pty {deck_key}\n' for n in placed},
-                f'from="{coord}",restrict {coordinator_key}\n')
+                f'from="{coord}",restrict {coordinator_key}\n', str(coord))
 
 
 # ---- apply: staging -> /etc/ssh, with the old files kept ----------------------------------------------------------
@@ -217,8 +219,12 @@ def _entries(directory: str) -> dict[str, str]:
     for n in names:
         if n.startswith("."):
             continue
-        with open(os.path.join(directory, n), encoding="utf-8") as fh:
-            out[n] = fh.read()
+        path = os.path.join(directory, n)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                out[n] = fh.read()
+        except UnicodeDecodeError:
+            raise Refused(f"{path} is not UTF-8") from None
     return out
 
 
@@ -280,14 +286,17 @@ def effective(tools: Tools, plan_allow: list[str], address: str, port: int) -> N
         k, _, v = ln.partition(" ")
         got.setdefault(k, []).append(v)
     want = {"passwordauthentication": ["no"], "authorizedkeysfile": ["/etc/ssh/authorized_keys/%u"],
-            "permitrootlogin": ["no"], "pubkeyauthentication": ["yes"]}
+            "permitrootlogin": ["no"], "pubkeyauthentication": ["yes"], "kbdinteractiveauthentication": ["no"],
+            "authenticationmethods": ["publickey"], "disableforwarding": ["yes"]}
     for k, v in want.items():
         if got.get(k) != v:
             raise Refused(f"sshd would run with {k} {got.get(k)}, not {v[0]}: an earlier sshd_config file wins over the drop-in")
     if sorted(got.get("allowusers", [])) != sorted(plan_allow):
         raise Refused(f"sshd would run with AllowUsers {got.get('allowusers')}, not {' '.join(plan_allow)}")
-    if f"{address}:{port}" not in got.get("listenaddress", []):
-        raise Refused(f"sshd would listen on {got.get('listenaddress')}, not {address}:{port}")
+    # Exactly ours: sshd ADDS a ListenAddress or Port of another file to ours, so membership would let a wildcard through.
+    listen = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
+    if got.get("listenaddress") != [listen]:
+        raise Refused(f"sshd would listen on {got.get('listenaddress')}, not only {listen}")
 
 
 def banner(address: str, port: int, *, tries: int = 10, sleep: Callable[[float], None] = time.sleep) -> None:
@@ -350,23 +359,43 @@ def apply(stage: str, etc: str, tools: Tools, *, libexec: str = LIBEXEC,
         must([tools.sshd, "-t"], what="sshd -t")
         effective(tools, allowed, a[0], int(p[0]))
         restarted = True
-        restarted_at = time.time() - 1      # a login before the restart was judged by the old configuration
         restart(tools)
+        # Taken after the restart returns: a login the OLD sshd accepted (the coordinator's, with its key in the
+        # operator's own ~/.ssh) has the same user, address and fingerprint and would pass for the proof.
+        restarted_at = time.time()
         banner(a[0], int(p[0]), sleep=sleep)
         if proof is not None:
             proof(restarted_at)
-    except (Refused, OSError) as exc:
-        err = exc if isinstance(exc, Refused) else Refused(f"{exc.filename or ''}: {exc.strerror}")
-        try:
-            put_back(etc, kept)
-            if tools.restorecon:
-                must([tools.restorecon, "-R", *touched], what="restorecon")
-            must([tools.sshd, "-t"], what="sshd -t on the restored configuration")
-            if restarted:
-                restart(tools)
-        except (Refused, OSError) as back:
-            raise RollbackFailed(f"{err}; and putting the old configuration back failed: {back}") from back
+    except BaseException as exc:    # an interrupt or a signal during the proof wait too: unproved is not kept
+        err = exc if isinstance(exc, Refused) else Refused(
+            f"{exc.filename or ''}: {exc.strerror}" if isinstance(exc, OSError) else "interrupted")
+        failures = rollback(etc, kept, touched, tools, restarted)
+        if failures:
+            raise RollbackFailed(f"{err}; and putting the old configuration back failed: {'; '.join(failures)}") from exc
+        if not isinstance(exc, (Refused, OSError)):
+            raise
         raise Refused(f"{err}; the old configuration is back{' and sshd restarted on it' if restarted else ''}") from exc
+
+
+def rollback(etc: str, kept: Kept, touched: list[str], tools: Tools, restarted: bool) -> list[str]:
+    """Every step is tried whatever the one before it did: sshd runs the new configuration in memory once restarted,
+    and what it reads must be put back AND it must be told, so a failed restorecon never skips the restart."""
+    failures: list[str] = []
+
+    def step(fn: Callable[[], object]) -> None:
+        try:
+            fn()
+        except (Refused, OSError) as exc:
+            failures.append(str(exc))
+    step(lambda: put_back(etc, kept))
+    # restorecon fails on a path that is gone, and a first install's rollback removes both of these.
+    here = [t for t in touched if os.path.lexists(t)]
+    if tools.restorecon and here:
+        step(lambda: must([tools.restorecon, "-R", *here], what="restorecon"))
+    step(lambda: must([tools.sshd, "-t"], what="sshd -t on the restored configuration"))
+    if restarted:
+        step(lambda: restart(tools))
+    return failures
 
 
 # ---- the proof: a fresh login by the coordinator's key ------------------------------------------------------------
@@ -382,7 +411,7 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
                   clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                   journal: Callable[[float], str] | None = None) -> Callable[[float], None]:
     def read(t: float) -> str:
-        return must([tools.journalctl, "-u", "sshd.service", f"--since=@{int(t)}", "-o", "cat", "--no-pager"], what="journalctl")
+        return must([tools.journalctl, "-u", "sshd.service", f"--since=@{t:.3f}", "-o", "cat", "--no-pager"], what="journalctl")
     get = journal or read
 
     def wait(since: float) -> None:
@@ -401,6 +430,46 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
 
 
 # ---- provision ----------------------------------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class StagingBefore:
+    dirs_existed: dict[str, bool]
+    files: dict[str, tuple[str, int] | None]     # None: the file was absent
+
+
+def snapshot_staging(dirs: list[str], files: dict[str, tuple[str, int]]) -> StagingBefore:
+    """The staging as it was: every file provision may write or remove, and which directories it may create."""
+    paths = set(files)
+    for d in dirs[1:]:
+        if os.path.isdir(d):
+            paths.update(os.path.join(d, n) for n in os.listdir(d) if not n.startswith("."))
+    kept: dict[str, tuple[str, int] | None] = {}
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                kept[path] = (fh.read(), os.stat(path).st_mode & 0o777)
+        except FileNotFoundError:
+            kept[path] = None
+        except UnicodeDecodeError:
+            raise Refused(f"{path} is not UTF-8") from None
+    return StagingBefore({d: os.path.isdir(d) for d in dirs}, kept)
+
+
+def restore_staging(before: StagingBefore) -> None:
+    try:
+        for path, entry in before.files.items():
+            if entry is None:
+                if os.path.lexists(path):
+                    os.unlink(path)
+            else:
+                put(path, entry[0], entry[1])
+        # A directory provision made is removed again, deepest first; one that gained a file of its own stays.
+        for d in sorted((d for d, existed in before.dirs_existed.items() if not existed), key=len, reverse=True):
+            if os.path.isdir(d) and not os.listdir(d):
+                os.rmdir(d)
+    except OSError as exc:
+        raise RollbackFailed(f"putting the previous staging back failed: {exc.filename}: {exc.strerror}") from exc
+
 
 def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str, *, say: Callable[[str], None] = print,
               stage: str = STAGE, etc: str = ETC, libexec: str = LIBEXEC, enter: str = ENTER,
@@ -447,8 +516,20 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
             say(f"would install {os.path.join(etc, 'authorized_keys', n)} (0644) from the staging")
         say(f"would install {os.path.join(etc, 'sshd_config.d', DROPIN)} (0600) from the staging; sshd listens on {pl.address}:{pl.port}, "
             f"AllowUsers {' '.join(pl.allow)}")
+        for n in ("enter-ssh", "enter-ssh.conf"):
+            say(f"would install {os.path.join(libexec, n)} from the staging")
+        planned = {*pl.logins, pl.operator}
+        try:
+            say("would remove from the staging: " + (", ".join(
+                sorted(os.path.join(d, n) for d, ok in ((os.path.join(stage, "authorized_keys"), set(pl.logins)),
+                                                         (os.path.join(stage, "coordinator_keys"), {pl.operator}))
+                       for n in _entries(d) if n not in ok)) or "nothing"))
+        except OSError:
+            say(f"would remove from the staging: (not readable by this account)")
         try:
             state = keep(etc)
+            say("would remove from " + os.path.join(etc, "authorized_keys") + ": "
+                + (", ".join(sorted(n for n in (state.keys or {}) if n not in planned)) or "nothing"))
             say("currently: " + ("a drop-in of ours is installed" if state.dropin is not None else "no drop-in of ours")
                 + "; authorized_keys directory " + ("holds " + ", ".join(sorted(state.keys)) if state.keys else "absent or empty"))
         except PermissionError:
@@ -465,18 +546,26 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
         raise Refused("run as root (sudo); --dry-run needs none")
     if problems:
         raise Refused(problems[0])
-    for d in (stage, os.path.join(stage, "authorized_keys"), os.path.join(stage, "coordinator_keys")):
-        os.makedirs(d, mode=0o755 if d != stage else 0o700, exist_ok=True)
-    for path, (text, mode) in files.items():
-        put(path, text, mode)
-    # A login no longer placed loses its staged file, as in the Qubes staging.
-    for d, keep_names in ((os.path.join(stage, "authorized_keys"), set(pl.logins)), (os.path.join(stage, "coordinator_keys"), {pl.operator})):
-        for n in os.listdir(d):
-            if n not in keep_names and not n.startswith("."):
-                os.unlink(os.path.join(d, n))
-    fp = fingerprint(tools, args.coordinator_key)
-    proof = proof_factory(tools, operator=pl.operator, coord_addr=args.coordinator_from, fp=fp, timeout_s=args.proof_timeout, sleep=sleep)
-    apply(stage, etc, tools, libexec=libexec, proof=proof, sleep=sleep)
+    dirs = [stage, os.path.join(stage, "authorized_keys"), os.path.join(stage, "coordinator_keys")]
+    before = snapshot_staging(dirs, files)
+    try:
+        for d in dirs:
+            os.makedirs(d, mode=0o755 if d != stage else 0o700, exist_ok=True)
+        for path, (text, mode) in files.items():
+            put(path, text, mode)
+        # A login no longer placed loses its staged file, as in the Qubes staging.
+        for d, keep_names in ((dirs[1], set(pl.logins)), (dirs[2], {pl.operator})):
+            for n in os.listdir(d):
+                if n not in keep_names and not n.startswith("."):
+                    os.unlink(os.path.join(d, n))
+        fp = fingerprint(tools, args.coordinator_key)
+        proof = proof_factory(tools, operator=pl.operator, coord_addr=pl.coordinator_addr, fp=fp, timeout_s=args.proof_timeout, sleep=sleep)
+        apply(stage, etc, tools, libexec=libexec, proof=proof, sleep=sleep)
+    except BaseException:
+        # A rejected configuration must not wait in the staging: restore.sh, run by the next ssh_add_login.py,
+        # would apply it with no proof at all.
+        restore_staging(before)
+        raise
     say("ssh_host: done. Pin, if it has changed, runtime/hosts/registry.json hosts."
         f"{host}.sshd: the host keys were not touched.")
     return 0
@@ -499,6 +588,13 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
     except SystemExit as exc:
         return 2 if exc.code else 0
     tools = Tools()
+
+    def interrupted(signum: int, frame: object) -> None:
+        raise KeyboardInterrupt
+
+    # A dropped terminal or a TERM during the proof wait must take the rollback path as Ctrl-C does.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupted)
     try:
         if args.cmd == "apply":
             apply(args.stage, ETC, tools, libexec=env.get("AGENT_FABRIC_SSH_LIBEXEC") or LIBEXEC)
@@ -515,6 +611,9 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
         return provision(args, tools, registry, host)
     except Refused as exc:
         print(f"ssh_host: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("ssh_host: interrupted; whatever was applied has been put back", file=sys.stderr)
         return 1
     except RollbackFailed as exc:
         print(f"ssh_host: ROLLBACK FAILED, sshd's state is unknown: {exc}", file=sys.stderr)

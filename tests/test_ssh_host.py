@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import io
 import os
+import signal
 import socket
 import sys
 import tempfile
@@ -29,7 +30,8 @@ LIBEXEC = "/usr/local/libexec/agent-fabric"
 REGISTRY = {"hosts": {"h2": {"ssh": "op@192.168.200.79", "operator": "op", "sshd": {"address": "192.168.200.79", "port": 22, "host_keys": []}},
                       "home": {"ssh": None, "sshd": {"address": "127.0.0.1", "port": 22}}},
             "placement": {"probe-h2": "h2", "far": "home"}}
-T_OUT = "passwordauthentication no\nauthorizedkeysfile /etc/ssh/authorized_keys/%u\npermitrootlogin no\npubkeyauthentication yes\n"
+T_OUT = ("passwordauthentication no\nauthorizedkeysfile /etc/ssh/authorized_keys/%u\npermitrootlogin no\npubkeyauthentication yes\n"
+       "kbdinteractiveauthentication no\nauthenticationmethods publickey\ndisableforwarding yes\n")
 
 
 def plan(**kw) -> sh.Plan:
@@ -268,6 +270,85 @@ class Apply(Fixture):
             self.apply()
         self.assertEqual(os.listdir(self.etc), [])
 
+    def restorecon_tools(self) -> None:
+        """restorecon as the real one behaves on a path that is gone: it fails."""
+        self.script("restorecon", f'echo "restorecon $*" >> {self.calls}\nfor a in "$@"; do case "$a" in -*) ;; *) [ -e "$a" ] || exit 255;; esac; done\n')
+        self.tools = sh.Tools(sshd=self.tools.sshd, systemctl=self.tools.systemctl, restorecon=f"{self.bin}/restorecon")
+
+    def test_a_first_install_rolls_back_through_selinux_and_still_restarts_sshd(self):
+        """Nothing existed before: the rollback removes both paths, restorecon on them would fail, and sshd must be
+        restarted all the same or it runs the new configuration with its keys directory gone."""
+        self.restorecon_tools()
+        self.stage_it()
+        with self.assertRaisesRegex(sh.Refused, "the old configuration is back and sshd restarted on it"):
+            self.apply(proof=lambda since: (_ for _ in ()).throw(sh.Refused("no fresh login")))
+        self.assertEqual(sum("systemctl restart" in c for c in self.sshd_calls()), 2)
+        self.assertFalse(os.path.exists(os.path.join(self.etc, "authorized_keys")))
+
+    def test_a_rollback_step_that_fails_does_not_skip_the_restart(self):
+        self.old_state()
+        self.stage_it()
+        # fine on the way in, failing on the way back
+        self.script("restorecon", f'n=$(cat {self.tmp}/n 2>/dev/null || echo 0); echo $((n+1)) > {self.tmp}/n; [ "$n" -ge 1 ] && exit 1; exit 0\n')
+        self.tools = sh.Tools(sshd=self.tools.sshd, systemctl=self.tools.systemctl, restorecon=f"{self.bin}/restorecon")
+        with self.assertRaises(sh.RollbackFailed):
+            self.apply(proof=lambda since: (_ for _ in ()).throw(sh.Refused("no")))
+        self.assertEqual(sum("systemctl restart" in c for c in self.sshd_calls()), 2)
+
+    def test_the_proof_window_opens_after_the_restart_not_before(self):
+        self.stage_it()
+        seen: list[float] = []
+        t0 = __import__("time").time()
+        self.apply(proof=seen.append)
+        self.assertGreaterEqual(seen[0], t0)
+
+    def test_an_interrupt_or_a_signal_during_the_proof_puts_the_old_config_back(self):
+        for label, raiser in (("ctrl-c", KeyboardInterrupt), ("term", None)):
+            with self.subTest(label):
+                self.old_state()
+                self.stage_it()
+
+                def wait(since: float, raiser=raiser) -> None:
+                    if raiser:
+                        raise raiser()
+                    os.kill(os.getpid(), signal.SIGTERM)
+                old = signal.signal(signal.SIGTERM, lambda n, f: (_ for _ in ()).throw(KeyboardInterrupt()))
+                try:
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.apply(proof=wait)
+                finally:
+                    signal.signal(signal.SIGTERM, old)
+                self.assertEqual(self.read(self.etc, "authorized_keys", "op"), f"{OLD}\n")
+                self.assertEqual(self.read(self.etc, "sshd_config.d", sh.DROPIN), "# the old drop-in\nAllowUsers op\n")
+
+    def test_an_extra_or_wildcard_listen_address_from_another_file_is_refused(self):
+        for extra in ("listenaddress 0.0.0.0:22\n", "listenaddress [::]:22\n", "listenaddress 127.0.0.1:2222\n"):
+            with self.subTest(extra):
+                self.old_state()
+                self.stage_it()
+                self.write(self.tmp, "T_out", self.read(self.tmp, "T_out") + extra)
+                with self.assertRaisesRegex(sh.Refused, "not only"):
+                    self.apply()
+                self.assertFalse(any("restart" in c for c in self.sshd_calls()))
+                os.unlink(self.calls)
+
+    def test_each_hardening_setting_overridden_elsewhere_is_refused(self):
+        for k in ("kbdinteractiveauthentication no", "authenticationmethods publickey", "disableforwarding yes"):
+            with self.subTest(k):
+                self.old_state()
+                self.stage_it()
+                self.write(self.tmp, "T_out", self.read(self.tmp, "T_out").replace(k, k.split()[0] + " other"))
+                with self.assertRaises(sh.Refused):
+                    self.apply()
+
+    def test_a_key_file_that_is_not_utf8_is_a_refusal_not_a_traceback(self):
+        self.stage_it()
+        os.makedirs(os.path.join(self.etc, "authorized_keys"))
+        with open(os.path.join(self.etc, "authorized_keys", "x"), "wb") as fh:
+            fh.write(b"\xff\xfe")
+        with self.assertRaisesRegex(sh.Refused, "not UTF-8"):
+            self.apply()
+
     def test_nothing_staged_is_refused(self):
         with self.assertRaisesRegex(sh.Refused, "nothing staged"):
             self.apply()
@@ -384,11 +465,70 @@ class Provision(Fixture):
         # ssh_add_login.py's own reader of the staging: the operator's file is not among the ones it compares
         self.assertEqual(sal.operator_key(self.stage, self.libexec, os.getuid()), DECK)
 
-    def test_a_real_run_whose_proof_fails_leaves_the_old_config_and_reports_exit_1_through_main(self):
+    def test_a_real_run_whose_proof_fails_leaves_the_old_config_and_the_old_staging(self):
         self.old_state()
+        prior = self.write(os.path.join(self.stage, "authorized_keys"), "probe-h2", "OLD STAGED LINE\n")
+        self.write(self.stage, sh.DROPIN, "ListenAddress 127.0.0.1\nPort 1\nAllowUsers op probe-h2\n")
         with self.assertRaises(sh.Refused):
             self.real_run(lambda since: (_ for _ in ()).throw(sh.Refused("no fresh login")))
         self.assertEqual(self.read(self.etc, "authorized_keys", "op"), f"{OLD}\n")
+        # restore.sh, run by the next ssh_add_login.py, must not find the rejected configuration waiting
+        self.assertEqual(self.read(prior), "OLD STAGED LINE\n")
+        self.assertEqual(self.read(self.stage, sh.DROPIN), "ListenAddress 127.0.0.1\nPort 1\nAllowUsers op probe-h2\n")
+        self.assertFalse(os.path.exists(os.path.join(self.stage, "coordinator_keys", "op")))
+        self.assertFalse(os.path.exists(os.path.join(self.stage, "restore.sh")))
+
+    def test_a_first_run_whose_proof_fails_leaves_no_staging_at_all(self):
+        os.rmdir(self.stage)
+        with self.assertRaises(sh.Refused):
+            self.real_run(lambda since: (_ for _ in ()).throw(sh.Refused("no fresh login")))
+        self.assertFalse(os.path.exists(self.stage))
+        self.assertFalse(os.path.exists(os.path.join(self.etc, "authorized_keys")))
+
+    def test_dry_run_names_the_libexec_installs_and_every_removal(self):
+        self.write(os.path.join(self.stage, "authorized_keys"), "gone-login", "x\n")
+        self.write(os.path.join(self.etc, "authorized_keys"), "stale", f"{OLD}\n")
+        rc, out = self.provision(True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"would install {LIBEXEC}/enter-ssh from the staging", out)
+        self.assertIn(f"would install {LIBEXEC}/enter-ssh.conf from the staging", out)
+        self.assertIn(f"would remove from the staging: {self.stage}/authorized_keys/gone-login", out)
+        self.assertIn(f"would remove from {self.etc}/authorized_keys: stale", out)
+
+
+class MainContract(Fixture):
+    """The documented exit codes of main: 0, 1 a refusal or an interrupt, 2 usage, 3 a rollback that failed."""
+
+    def main(self, *argv: str) -> int:
+        with redirect_stderr(io.StringIO()):
+            return sh.main(list(argv), {})
+
+    def test_usage_is_2(self):
+        self.assertEqual(self.main(), 2)
+        self.assertEqual(self.main("provision"), 2)
+
+    def test_a_refusal_is_1_and_nothing_staged_is_one(self):
+        self.assertEqual(self.main("apply", "--stage", self.stage), 1)
+
+    def test_an_interrupted_apply_is_1_and_a_failed_rollback_is_3(self):
+        with mock.patch.object(sh, "apply", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.main("apply", "--stage", self.stage), 1)
+        with mock.patch.object(sh, "apply", side_effect=sh.RollbackFailed("x")):
+            self.assertEqual(self.main("apply", "--stage", self.stage), 3)
+        with mock.patch.object(sh, "apply", return_value=None):
+            self.assertEqual(self.main("apply", "--stage", self.stage), 0)
+
+
+class DefaultStage(unittest.TestCase):
+    def test_per_platform(self):
+        self.assertEqual(sal.default_stage({"AGENT_FABRIC_PLATFORM": "fedora-qubes"}), "/rw/config/agent-fabric-ssh")
+        self.assertEqual(sal.default_stage({"AGENT_FABRIC_PLATFORM": "almalinux"}), "/etc/agent-fabric-ssh")
+        self.assertEqual(sal.default_stage({"AGENT_FABRIC_PLATFORM": "debian"}), "/etc/agent-fabric-ssh")
+        # a distribution detect() has no profile for, on Qubes: the markers decide, "" is not "off Qubes"
+        with mock.patch.object(sal.host_platform, "qubes_marker", return_value=True):
+            self.assertEqual(sal.default_stage({}), "/rw/config/agent-fabric-ssh")
+        with mock.patch.object(sal.host_platform, "qubes_marker", return_value=False):
+            self.assertEqual(sal.default_stage({}), "/etc/agent-fabric-ssh")
 
 
 if __name__ == "__main__":

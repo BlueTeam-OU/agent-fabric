@@ -70,7 +70,12 @@ OFF_QUBES_STAGE = "/etc/agent-fabric-ssh"
 
 
 def default_stage(environ: Mapping[str, str] | None = None) -> str:
-    return QUBES_STAGE if host_platform.detect(environ).endswith("-qubes") else OFF_QUBES_STAGE
+    """Where the staging is, decided by the Qubes markers and not by the distribution profile: detect() answers ""
+    for a distribution it has no profile for (AlmaLinux on Qubes among them), and "" must not read as "off Qubes"."""
+    env = os.environ if environ is None else environ
+    named = env.get("AGENT_FABRIC_PLATFORM")
+    qubes = named.endswith("-qubes") if named else host_platform.qubes_marker(env)
+    return QUBES_STAGE if qubes else OFF_QUBES_STAGE
 
 
 RESTORE_TIMEOUT_S = 120

@@ -141,13 +141,20 @@ def _os_release(path: str) -> tuple[str, str]:
     return values["ID"], values["ID_LIKE"]
 
 
+def qubes_marker(environ: Mapping[str, str] | None = None, qubes_dir: str = "/usr/share/qubes",
+                 qubes_release: str = "/etc/qubes-release") -> bool:
+    """Whether the machine is a Qubes qube, from the markers alone, whatever distribution it is."""
+    env = os.environ if environ is None else environ
+    return bool(os.path.isdir(qubes_dir) or env.get("QUBES_ENV_SOURCED") or os.access(qubes_release, os.R_OK))
+
+
 def detect(environ: Mapping[str, str] | None = None, *, os_release: str = "/etc/os-release",
            qubes_dir: str = "/usr/share/qubes", qubes_release: str = "/etc/qubes-release") -> str:
     env = os.environ if environ is None else environ
     if env.get("AGENT_FABRIC_PLATFORM"):
         return env["AGENT_FABRIC_PLATFORM"]
     ident, like = _os_release(os_release)
-    qubes = "-qubes" if (os.path.isdir(qubes_dir) or env.get("QUBES_ENV_SOURCED") or os.access(qubes_release, os.R_OK)) else ""
+    qubes = "-qubes" if qubes_marker(env, qubes_dir, qubes_release) else ""
     text = f"{ident} {like}"
     if text.startswith("fedora"):
         return "fedora" + qubes
