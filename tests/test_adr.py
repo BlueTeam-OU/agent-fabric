@@ -587,6 +587,28 @@ def case_a_source_is_never_edited(tmp: str) -> None:
     assert len(f) == 1 and "a verbatim source, which is never edited" in f[0], f
 
 
+def case_the_operator_layout_cases_take_a_fixture_that_already_has_operator(tmp: str) -> None:
+    """A live record may name Evidence under operator/ (the engine root resolves it), and fixture()
+    copies it, so operator/ exists before a layout case makes it. Every such case must still run."""
+    global fixture
+    real = fixture
+
+    def _seeded_fixture(t: str) -> str:
+        root = real(t)
+        os.makedirs(os.path.join(root, "operator", "docs", "live-checks"), exist_ok=True)
+        open(os.path.join(root, "operator", "docs", "live-checks", "x.md"), "w").close()
+        return root
+    fixture = _seeded_fixture
+    try:
+        for i, case in enumerate((case_range_check_from_the_operator_subdirectory_still_judges_docs_adr,
+                                  case_range_check_from_the_operator_subdirectory_judges_operator_records)):
+            sub = os.path.join(tmp, f"seeded-{i}")
+            os.makedirs(sub)
+            case(sub)
+    finally:
+        fixture = real
+
+
 def _rev(root: str) -> str:
     return subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, env=git_env()).stdout.strip()
 
@@ -641,7 +663,7 @@ def case_staged_and_range_check_judge_the_stored_layout_whatever_operator_is_exp
 
 def case_range_check_from_the_operator_subdirectory_still_judges_docs_adr(tmp: str) -> None:
     root = fixture(tmp)
-    os.makedirs(os.path.join(root, "operator"))
+    os.makedirs(os.path.join(root, "operator"), exist_ok=True)   # see _seeded_fixture
     open(os.path.join(root, "operator", ".keep"), "w").close()
     base = commit_base(root)
     edit(root, ONE, "Cheaper, but it keeps", "Cheaper, yet it keeps")

@@ -656,3 +656,6 @@ keeps a repeated or failed message from becoming a repeated restart.
 of two restarts a day bounds a session that comes back deaf. The code
 is python-dev-03's j192 (REQUEST 01a21df3), merged as #722 on
 2026-11-28.
+The Evidence added with this amendment, the 2026-11-27 read-back, is the
+state before #722, and its addendum says its "not built" is superseded.
+The automatic restart has not been read back live yet.
