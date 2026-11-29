@@ -145,6 +145,25 @@ class DirectoryCases(unittest.TestCase):
         d = cc.Directory(lambda: [{"login": "x", "peer_id": "P", "host": "h2"}], "h", lambda: {"h2/x"})
         self.assertEqual(d.address_of("P"), "h2/x")
 
+    def test_a_hostless_row_read_off_the_coordinators_host_is_the_coordinators(self):
+        # j195: fabric-h2 read the coordinator's own hostless row as fabric-h2/user, which no host places, and dropped its control.
+        ros = roster.Roster("p", "e", (1, 2), (), {"co": {"ssh": None}, "h2": {"ssh": "x"}})
+        rows = [{"login": "user", "peer_id": "P"}, {"login": "pr", "peer_id": "Q", "host": "h2"}]
+        d = cc.Directory(lambda: rows, "h2", lambda: {"co/user", "h2/pr"}, roster_of=lambda: ros)
+        self.assertEqual(d.address_of("P"), "co/user")
+        self.assertEqual(d.peer_of("co/user"), "P")
+        self.assertEqual(d.address_of("Q"), "h2/pr")
+
+    def test_the_default_directory_maps_by_the_roster_it_verified(self):
+        # The wiring: agentd builds its Directory with default_directory, and a hostless row must follow the roster's rule there too.
+        from gzcoord.carrier import main as carrier_main
+        ros = roster.Roster("p", "e", (1, 2), (), {"co": {"ssh": None}, "h2": {"ssh": "x"}})
+        real = carrier_main.verified_roster
+        carrier_main.verified_roster = lambda: (ros, [{"login": "user", "peer_id": "P"}])
+        self.addCleanup(setattr, carrier_main, "verified_roster", real)
+        d = cc.default_directory("h2", lambda: {"co/user"})
+        self.assertEqual(d.address_of("P"), "co/user")
+
     def test_a_roster_that_does_not_verify_admits_nobody_and_says_so_once(self):
         logs = []
 
