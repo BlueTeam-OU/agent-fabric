@@ -285,7 +285,22 @@ class WorkerStep(unittest.TestCase):
         w.home = f"/home/{LOGIN}"
         return w
 
-    def step(self, w, registry, here="here-host"):
+    @staticmethod
+    def lstat(staged, error=None):
+        """The worker lstats the staging path as the invoking account; the host the suite runs on never has it."""
+        real = os.lstat
+
+        def fake(path, *a, **kw):
+            if path == sal.DEFAULT_STAGE:
+                if error:
+                    raise error
+                if not staged:
+                    raise FileNotFoundError(path)
+                return real("/")
+            return real(path, *a, **kw)
+        return mock.patch.object(os, "lstat", fake)
+
+    def step(self, w, registry, here="here-host", staged=True, stat_error=None):
         calls, err = [], io.StringIO()
         with tempfile.TemporaryDirectory(prefix="ssh-add-login.") as d:
             reg = os.path.join(d, "registry.json")
@@ -297,6 +312,7 @@ class WorkerStep(unittest.TestCase):
                 calls.append(list(argv))
                 return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
             with mock.patch.dict(os.environ, {"AGENT_FABRIC_HOSTS_REGISTRY": reg}), mock.patch.object(subprocess, "run", fake), \
+                    self.lstat(staged, stat_error), \
                     mock.patch.object(worker.hs, "host_check", return_value=f"{here}\naccount: present\n"), redirect_stderr(err):
                 try:
                     worker.operator_ssh(w)
@@ -312,6 +328,29 @@ class WorkerStep(unittest.TestCase):
         self.assertEqual(calls, [["sudo", "-n", worker.PY, "-I", script, LOGIN]])
         self.assertIsNone(stopped)
         self.assertIn(f"9b. ssh: {LOGIN} is in AllowUsers", err)
+
+    def test_a_pin_without_the_staging_is_said_and_skipped_with_the_line_to_run_later(self):
+        pinned = {"hosts": {"here-host": {"sshd": {"address": "127.0.0.1", "port": 22, "host_keys": []}}}}
+        script = os.path.join(HERE, "tools", "fabric", "provisioning", "ssh_add_login.py")
+        calls, err, stopped = self.step(self.worker(), pinned, staged=False)
+        self.assertEqual(calls, [], "the script never runs")
+        self.assertIsNone(stopped)
+        self.assertIn("has no ADR-048 staging", err)
+        self.assertIn(f"{script} {LOGIN}", err)
+        self.assertNotIn("is in AllowUsers", err)
+
+    def test_a_staging_parent_that_is_not_a_directory_is_absent_too(self):
+        pinned = {"hosts": {"here-host": {"sshd": {"address": "127.0.0.1", "port": 22, "host_keys": []}}}}
+        calls, err, stopped = self.step(self.worker(), pinned, stat_error=NotADirectoryError("/rw"))
+        self.assertEqual((calls, stopped), ([], None))
+        self.assertIn("has no ADR-048 staging", err)
+
+    def test_a_stat_that_fails_for_another_reason_is_unknown_and_the_script_decides(self):
+        pinned = {"hosts": {"here-host": {"sshd": {"address": "127.0.0.1", "port": 22, "host_keys": []}}}}
+        for exc in (PermissionError("x"), OSError("y")):
+            calls, err, stopped = self.step(self.worker(), pinned, stat_error=exc)
+            self.assertEqual(len(calls), 1, exc)
+            self.assertNotIn("no ADR-048 staging", err)
 
     def test_no_pin_for_this_host_runs_nothing_and_says_so_whatever_another_host_pins(self):
         for reg in ({"hosts": {"here-host": {"sshd": None}}}, {"hosts": {"here-host": {}}},
@@ -337,6 +376,7 @@ class WorkerStep(unittest.TestCase):
                 json.dump(pinned, fh)
             with mock.patch.dict(os.environ, {"AGENT_FABRIC_HOSTS_REGISTRY": reg}), \
                     mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="", stderr="")), \
+                    self.lstat(True), \
                     mock.patch.object(worker.hs, "host_check", return_value="here-host\n"), redirect_stderr(err):
                 with self.assertRaises(worker.Stop):
                     worker.operator_ssh(w)
