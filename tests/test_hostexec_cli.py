@@ -81,6 +81,12 @@ def main() -> int:
                       'exec /usr/bin/getent "$@"\n')
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_")) and k != "GIT_DIR"}
+        # The persist case below runs the real persist_host_settings.py (the fake sudo execs it): its journal step gets scratch
+        # places and a recording systemctl, never this host's journald. The runtime dir the account-side stub reads is scratch too.
+        runuser = os.path.join(sandbox, "runuser")
+        env.update(AGENT_FABRIC_RUN_USER=runuser, AGENT_FABRIC_JOURNALD_D=os.path.join(sandbox, "journald.conf.d"),
+                   AGENT_FABRIC_JOURNAL_DIR=os.path.join(sandbox, "journal"), AGENT_FABRIC_MACHINE_ID=os.path.join(sandbox, "machine-id"))
+        put("systemctl", f'#!/usr/bin/env bash\necho "$*" >> "{os.path.join(sandbox, "systemctl.log")}"\nexit 1\n')
         env.update(PATH=f"{bin_}:/usr/bin:/bin", AGENT_FABRIC_HOSTS_REGISTRY=registry,
                    SUDO=os.path.join(bin_, "sudo"), SSH=os.path.join(bin_, "ssh"))
 
@@ -134,13 +140,12 @@ def main() -> int:
         check("--as reaches the worker: sudo -u, HOME and cwd the account's",
               out.rstrip("\n") == f"{far_home}|{far_home}" and "sudo-as zz-far-login" in log(sudolog), out)
         # The account-side stub sees /run/user/<uid>, private to the account, through the test's own directory.
-        runuser = os.path.join(sandbox, "runuser")
-        env["AGENT_FABRIC_RUN_USER"] = runuser
         show = 'echo "xdg=${XDG_RUNTIME_DIR-unset} dbus=${DBUS_SESSION_BUS_ADDRESS-unset}"'
-        rc, out = run(HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", show, merge=True)
-        check("--as without the runtime dir: both unset, and a line on stderr says so",
-              out.splitlines()[-1] == "xdg=unset dbus=unset" and "no linger" in out and f"{runuser}/{os.getuid()}" in out and rc == 0,
-              out)
+        r = subprocess.run([HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", show], env=env, capture_output=True, text=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        check("--as without the runtime dir: both unset on stdout, and the one line is on stderr",
+              r.stdout == "xdg=unset dbus=unset\n" and r.returncode == 0 and "no linger" in r.stderr
+              and f"{runuser}/{os.getuid()}" in r.stderr and "no linger" not in r.stdout, f"{r.stdout!r} {r.stderr!r}")
         rt = os.path.join(runuser, str(os.getuid()))
         os.makedirs(rt)
         rc, out = run(HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", show, merge=True)

@@ -54,9 +54,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__
 # The account-side stub: checks the account's checkout from inside its own
 # shell (its home is 700, invisible to the operator) and enters the cwd.
 # Its arguments are the command, never re-parsed.
-# The user runtime dir is the account's own (0700), so only its own shell can see whether it exists: linger makes it, and
-# `env -i` dropped XDG_RUNTIME_DIR, which gzcoord-carrier and every `systemctl --user` refuse to run without. A missing one is
-# said and left unset, never invented. DBUS_SESSION_BUS_ADDRESS only when the bus socket is there.
+# Linger makes /run/user/<uid>, and `env -i` dropped XDG_RUNTIME_DIR, which gzcoord-carrier and every `systemctl --user` refuse to run without. A missing one is
+# said and left unset, never invented. DBUS_SESSION_BUS_ADDRESS only when the bus socket is there; the directory inside is the
+# account's own (0700), which is why this runs in the account's shell and not the operator's.
 ACCOUNT_STUB = '''rt="$4/$(id -u)"
 if [ -d "$rt" ]; then export XDG_RUNTIME_DIR="$rt"; [ -S "$rt/bus" ] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$rt/bus"
 else echo "worker: $(id -un) has no $rt on $(hostname -s) (no linger): XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS left unset" >&2; fi

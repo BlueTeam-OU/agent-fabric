@@ -45,8 +45,10 @@ Storage=auto keeps the journal on /run only where /var/log/journal is absent, an
 (SplitMode=uid, the default, named anyway) are written to user-<uid>.journal with a read ACL for that uid only where journald can
 set it on persistent storage, which is the state Fedora is in. So, on a platform whose root persists, this step writes
 $AGENT_FABRIC_JOURNALD_D/90-agent-fabric-journal.conf (Storage=persistent, SplitMode=uid), makes the journal directory
-(root:systemd-journal 2755: the group exists only to own the directory, nobody is added to it, so no account reads another's
-log), and, only when it wrote or made something, restarts systemd-journald so it is live. No group is given to any account.
+(root:systemd-journal 2755: the group is the directory's owner, no account is added to it by this step; whether the host has
+put members in it is not checked), and restarts systemd-journald when it wrote or made something or when journald has not opened
+persistent storage for this machine-id (<dir>/<machine-id> absent: a restart that failed last time is retried, not forgotten),
+then reads that directory back. No group is given to any account.
 Where the root does not persist (a Qubes AppVM, whose /etc is volatile and whose journal works) one line says it is left alone.
 The cause is the likely one, not measured on the host from here: the step reads back that its file and directory are as written.
 
@@ -54,7 +56,7 @@ CONTRACT
   argv    none; any is a usage line on stderr, exit 2
   env     AGENT_FABRIC_PROC_ROOT (/proc), AGENT_FABRIC_RC_LOCAL_D (/rw/config/rc.local.d),
           AGENT_FABRIC_SYSCTL_D (/etc/sysctl.d), AGENT_FABRIC_JOURNALD_D (/etc/systemd/journald.conf.d),
-          AGENT_FABRIC_JOURNAL_DIR (/var/log/journal), AGENT_FABRIC_PLATFORM (host_platform), AGENT_FABRIC_HOSTS_REGISTRY, PATH
+          AGENT_FABRIC_JOURNAL_DIR (/var/log/journal), AGENT_FABRIC_MACHINE_ID (/etc/machine-id), AGENT_FABRIC_PLATFORM (host_platform), AGENT_FABRIC_HOSTS_REGISTRY, PATH
           (firewall-cmd, systemctl; the only variable a child gets besides LC_ALL=C)
   stdout  one line per setting: what was found and what was done
   stderr  every failure, as `persist-host-settings: <why>`
@@ -353,7 +355,17 @@ def _journal(env: Mapping[str, str]) -> int:
     if not os.path.isdir(jdir) or not os.path.isfile(path):
         _say(f"journal: {path} or {jdir} is not there after the write")
         return 1
-    if not (changed or made):
+    try:
+        with open(env.get("AGENT_FABRIC_MACHINE_ID") or "/etc/machine-id", encoding="ascii") as fh:
+            machine = fh.read().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        _say(f"journal: the machine id cannot be read ({e.__class__.__name__}): whether journald opened its storage is unknown")
+        return 1
+    opened = os.path.join(jdir, machine)
+    if not machine or "/" in machine:
+        _say("journal: the machine id is empty or malformed: whether journald opened its storage is unknown")
+        return 1
+    if not (changed or made) and os.path.isdir(opened):
         print(f"journal: {path} and {jdir} already as they should be")
         return 0
     try:
@@ -366,8 +378,10 @@ def _journal(env: Mapping[str, str]) -> int:
         detail = (r.stderr or r.stdout).strip().splitlines()
         _say(f"journal: systemctl restart systemd-journald exited {r.returncode}" + (f": {detail[0]}" if detail else ""))
         return 1
-    print(f"journal: {path} written, {jdir} made, systemd-journald restarted" if (changed and made) else
-          f"journal: {'written ' + path if changed else 'made ' + jdir}, systemd-journald restarted")
+    if not os.path.isdir(opened):
+        _say(f"journal: systemd-journald restarted and did not open {opened}: accounts still have no journal of their own")
+        return 1
+    print(f"journal: {'written ' + path + ', ' if changed else ''}{'made ' + jdir + ', ' if made else ''}systemd-journald restarted, {opened} opened")
     return 0
 
 
