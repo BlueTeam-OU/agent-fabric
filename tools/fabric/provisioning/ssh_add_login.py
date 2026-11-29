@@ -15,7 +15,7 @@ nothing and restarts sshd once more.
 WHAT IT TRUSTS, and refuses to go on without (each is a refusal, exit 1, one
 `ssh-add-login: <why>` line, and nothing written before it but the empty lock
   file .ssh-add-login.lock in the staging, which flock needs):
-  the staging  AGENT_FABRIC_SSH_STAGE (/rw/config/agent-fabric-ssh) is a
+  the staging  AGENT_FABRIC_SSH_STAGE (default_stage(): /rw/config/agent-fabric-ssh on Qubes, /etc/agent-fabric-ssh off it) is a
                directory, and its drop-in, its authorized_keys directory and
                files, and restore.sh are each root-owned, not a symlink and
                not writable by group or others — a file an account could write
@@ -53,15 +53,26 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from provisioning import host_platform  # noqa: E402
 
 LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 # The key shapes ssh-operator.sh accepts, and nothing else.
 KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) AAAA[A-Za-z0-9+/]+=*")
 GECOS_PREFIX = "agent-fabric "
 UID_MIN = 1000
-# The worker's step 9b lstats this path and skips only when it does not exist; one name for both.
-DEFAULT_STAGE = "/rw/config/agent-fabric-ssh"
+# The worker's step 9b lstats default_stage() and skips only when it does not exist; one function for both. Qubes
+# keeps the staging where /rw persists; a platform whose /etc persists (fabric-h2, ssh_host.py) keeps it there.
+QUBES_STAGE = "/rw/config/agent-fabric-ssh"
+OFF_QUBES_STAGE = "/etc/agent-fabric-ssh"
+
+
+def default_stage(environ: Mapping[str, str] | None = None) -> str:
+    return QUBES_STAGE if host_platform.detect(environ).endswith("-qubes") else OFF_QUBES_STAGE
+
+
 RESTORE_TIMEOUT_S = 120
 
 
@@ -222,7 +233,7 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
             entry = pwd.getpwnam(login)
         except KeyError:
             entry = None
-        add_login(login, env.get("AGENT_FABRIC_SSH_STAGE") or DEFAULT_STAGE,
+        add_login(login, env.get("AGENT_FABRIC_SSH_STAGE") or default_stage(env),
                   env.get("AGENT_FABRIC_SSH_LIBEXEC") or "/usr/local/libexec/agent-fabric", entry=entry)
     except Refused as exc:
         print(f"ssh-add-login: {exc}", file=sys.stderr)
