@@ -303,9 +303,14 @@ def main() -> int:
                                         ("two hosts without ssh", dict(hosts, h1={"interweave_address": "10.9.0.1"})),
                                         ("a host entry that is not an object", dict(hosts, h1="op@h1")),
                                         ("a registry that was read and holds no host", {}),
-                                        ("a host entry with no ssh field", {"coord": {"ssh": None}, "h1": {"interweave_address": "10.9.0.1"}})):
+                                        # the misspelt entry is the ONLY one that could count as "no ssh": with a real null entry beside
+                                        # it the count would be 2 and raise anyway, which would hide the missing-key check
+                                        ("a host entry with no ssh field", {"coord": {"ssh": "op@coord", "interweave_address": "10.9.0.9"},
+                                                                            "h1": {"interweave_address": "10.9.0.1"}})):
                 got = refusal(lambda: R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), (nh_a, hb1), bad_hosts), keys))
                 check(f"{why_case} in the registry is a RosterError, never a guess of the coordinator", got != "", got)
+            check("... and the missing ssh is named as such, not counted among the hosts without one",
+                  "without an ssh field" in refusal(lambda: R.coordinator_host(R.Roster("g", "g", (1, 2), (), {"h1": {"interweave_address": "10.9.0.1"}}))))
             check("positive control: one host without ssh reads", R.coordinator_host(mix) == "coord" and R.coordinator_host(doc([nh_a])) is None)
             try:
                 R.render_config(hall, good, a.agent_id, own_host="h2")
