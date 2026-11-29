@@ -22,8 +22,8 @@ Per account, on the account's host: `id -u <login>`, then
 `sudo -n -u <login> env XDG_RUNTIME_DIR=/run/user/<uid>
 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus systemctl --user
 is-active|start|stop <unit>`, each one hostexec call with an argument list and
-a timeout. `fabric-host run --as` is not used: its clean environment has no
-user bus. The result is always read back with is-active, never taken from
+a timeout. `fabric-host run --as` is not used: it exports the runtime dir and
+bus only where they exist (j196), and this call must name them either way. The result is always read back with is-active, never taken from
 `start`'s or `stop`'s exit status alone.
 
 Rows (--json: one line each; otherwise a table):
