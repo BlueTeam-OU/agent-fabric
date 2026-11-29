@@ -144,7 +144,7 @@ bash_size_findings = bash_shape_findings
 def host_registry_findings(root: str) -> list[str]:
     """runtime/hosts/registry.json: a host id is its short hostname, so ids
     are unique by construction and an ssh destination reaches one host;
-    exactly one host is the one this registry is read on (ssh null); a
+    exactly one host is the coordinator's (ssh null), the one hostexec reaches directly; a
     placement names a known host. Placement is where an account is, never
     who it is — the schema forbids anything else in a host entry."""
     findings: list[str] = []
@@ -164,7 +164,7 @@ def host_registry_findings(root: str) -> list[str]:
     hosts = reg.get("hosts") or {}
     local = [h for h, e in hosts.items() if e.get("ssh") is None]
     if len(local) != 1:
-        findings.append(f"{where}: exactly one host has ssh null (the one this registry is read on); found {len(local)}: {', '.join(sorted(local)) or 'none'}")
+        findings.append(f"{where}: exactly one host has ssh null (the coordinator's host); found {len(local)}: {', '.join(sorted(local)) or 'none'}")
     seen: dict[str, str] = {}
     for hid, e in sorted(hosts.items()):
         dest = e.get("ssh")
