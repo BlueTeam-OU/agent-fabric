@@ -387,14 +387,18 @@ def signals_held():
     try:
         yield
     finally:
+        # Taken off the process while still blocked: lifting the mask would run a Python handler for each one held,
+        # and the second would raise after run_held has returned. Dropped, they never reach a handler.
+        while signal.sigtimedwait(held, 0) is not None:
+            pass
         signal.pthread_sigmask(signal.SIG_SETMASK, old)
 
 
 def run_held(fn: Callable[[], object]):
     """fn under signals_held, its outcome decided before a held signal can be delivered: CPython runs the pending
     handler inside pthread_sigmask when the mask is lifted, and a KeyboardInterrupt raised there would replace
-    the rollback's own result (a RollbackFailed above all) with "interrupted". The late signal is dropped: the
-    rollback is what the operator needs to hear about."""
+    the rollback's own result (a RollbackFailed above all) with "interrupted". signals_held drops what was held:
+    the rollback is what the operator needs to hear about."""
     outcome: tuple[str, object] | None = None
     try:
         with signals_held():

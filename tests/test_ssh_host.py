@@ -318,15 +318,20 @@ class Apply(Fixture):
         """sshd whose second -t (the rollback's) sends TERM to its parent, once."""
         n = os.path.join(self.tmp, "t_count")
         self.script("sshd", f'echo "sshd $*" >> {self.calls}\n'
-                    f'case "$1" in -t) c=$(cat {n} 2>/dev/null || echo 0); echo $((c+1)) > {n}; [ "$c" -eq 1 ] && kill -TERM $PPID; exit 0;;\n'
+                    f'case "$1" in -t) c=$(cat {n} 2>/dev/null || echo 0); echo $((c+1)) > {n}; '
+                    f'if [ "$c" -eq 1 ]; then : > {self.tmp}/sent; kill -INT $PPID; kill -TERM $PPID; kill -HUP $PPID; fi; exit 0;;\n'
                     f'-T) cat {self.tmp}/T_out;; esac\n')
 
     def with_term_handler(self, proof):
-        old = signal.signal(signal.SIGTERM, lambda n, f: (_ for _ in ()).throw(KeyboardInterrupt()))
+        def interrupted(n, f):
+            raise KeyboardInterrupt
+        old = [signal.signal(sig, interrupted) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)]
         try:
             self.apply(proof=proof)
         finally:
-            signal.signal(signal.SIGTERM, old)
+            for sig, h in zip((signal.SIGINT, signal.SIGTERM, signal.SIGHUP), old):
+                signal.signal(sig, h)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "sent")), "the stand-in never signalled")
 
     @staticmethod
     def refuse(since: float) -> None:
@@ -338,7 +343,6 @@ class Apply(Fixture):
         self.signalling_sshd()
         with self.assertRaisesRegex(sh.Refused, "the old configuration is back"):
             self.with_term_handler(self.refuse)
-        self.assertTrue(os.path.exists(os.path.join(self.tmp, "t_count")))
         self.assertEqual(self.read(self.etc, "authorized_keys", "op"), f"{OLD}\n")
         self.assertEqual(sum("systemctl restart" in c for c in self.sshd_calls()), 2)
 
