@@ -53,7 +53,7 @@ sys.path.insert(0, TOOLS)
 import project_clone as pc  # noqa: E402
 import python_pin  # noqa: E402
 import roots  # noqa: E402
-from provisioning import carrier_step, host_platform, host_steps as hs, launch_record as lr, verify as vf, worker_args as wa  # noqa: E402
+from provisioning import carrier_step, host_platform, host_steps as hs, launch_record as lr, ssh_add_login as sal, verify as vf, worker_args as wa  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(TOOLS))
 PY = "/usr/local/bin/fabric-python"
@@ -673,7 +673,14 @@ def operator_ssh(w: Worker) -> None:
     joins AllowUsers and gets its root-owned keys file from the staging ssh-operator.sh made (ssh_add_login.py has what
     it trusts), with no reboot. A host without the pin has no sshd staged; that is said, not made up. The pin is read
     from THIS host's checkout, which a far host may not have updated yet: then the step says it is skipped and
-    `sudo fabric-python -I tools/fabric/provisioning/ssh_add_login.py <login>` is the line to run once it has."""
+    `sudo fabric-python -I tools/fabric/provisioning/ssh_add_login.py <login>` is the line to run once it has.
+
+    The pin alone does not mean the staging exists. ADR-048 pins an sshd for a host the coordinator reaches as that
+    host's operator with no forced command (fabric-h2, AlmaLinux, no /rw), and only the Qubes deck's ssh-operator.sh
+    (ADR-048 §5 rule 6) makes the staging under /rw/config. So the step also looks (lstat, as the invoking
+    account: the staging's parents are searchable) for the staging path: only "does not exist" is said and skipped
+    (the same line to run later). Anything else — a directory, a file, a symlink, or a stat that fails for another
+    reason — goes to the script, whose refusal stops the run: an unknown is never read as "absent"."""
     here = hs.host_check(w.a.login).split("\n", 1)[0]
     path = roots.hosts_registry(engine=w.root)
     try:
@@ -686,6 +693,14 @@ def operator_ssh(w: Worker) -> None:
               f"(once it is: sudo {PY} -I {os.path.join(w.root, 'tools', 'fabric', 'provisioning', 'ssh_add_login.py')} {w.a.login})")
         return
     script = os.path.join(w.root, "tools", "fabric", "provisioning", "ssh_add_login.py")
+    try:
+        os.lstat(sal.DEFAULT_STAGE)
+    except (FileNotFoundError, NotADirectoryError):
+        w.say(f"9b. ssh: {here} pins an sshd but has no ADR-048 staging ({sal.DEFAULT_STAGE}); the operator's ssh is not set "
+              f"up for {w.a.login} (once the staging exists: sudo {PY} -I {script} {w.a.login})")
+        return
+    except OSError:
+        pass    # unknown, not absent: the script judges the staging as root and refuses by name
     w.must([*w.sudo, "-n", PY, "-I", script, w.a.login], describe=f"{script} {w.a.login} (the operator's ssh)")
     if not w.a.dry:
         w.say(f"9b. ssh: {w.a.login} is in AllowUsers with its keys file, sshd restarted")
