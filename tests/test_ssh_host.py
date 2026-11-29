@@ -47,7 +47,13 @@ class Listener:
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(8)
         self.port = self.sock.getsockname()[1]
-        threading.Thread(target=self._serve, daemon=True).start()
+        # A thread born with every signal blocked: a process-directed signal then has only the main thread to land in,
+        # as in the tool itself, which has no other thread.
+        old = signal.pthread_sigmask(signal.SIG_BLOCK, set(signal.valid_signals()) - {signal.SIGKILL, signal.SIGSTOP})
+        try:
+            threading.Thread(target=self._serve, daemon=True).start()
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
 
     def _serve(self) -> None:
         while True:
@@ -298,9 +304,37 @@ class Apply(Fixture):
     def test_the_proof_window_opens_after_the_restart_not_before(self):
         self.stage_it()
         seen: list[float] = []
-        t0 = __import__("time").time()
-        self.apply(proof=seen.append)
-        self.assertGreaterEqual(seen[0], t0)
+        stamps: list[float] = []
+        real = sh.restart
+
+        def restart_then_stamp(tools):
+            real(tools)
+            stamps.append(__import__("time").time())
+        with mock.patch.object(sh, "restart", restart_then_stamp):
+            self.apply(proof=seen.append)
+        self.assertGreaterEqual(seen[0], stamps[0])
+
+    def test_a_second_signal_during_the_rollback_is_held_until_it_is_done(self):
+        """sshd's -t is the stand-in's chance to send TERM to its parent, once, during the rollback."""
+        self.old_state()
+        self.stage_it()
+        marker = os.path.join(self.tmp, "sent")
+        self.script("sshd", f'echo "sshd $*" >> {self.calls}\n'
+                    f'case "$1" in -t) if [ -f {self.tmp}/armed ] && [ ! -f {marker} ]; then : > {marker}; kill -TERM $PPID; fi; exit 0;;\n'
+                    f'-T) cat {self.tmp}/T_out;; esac\n')
+
+        def refuse(since: float) -> None:
+            self.write(self.tmp, "armed", "")      # from here on, the next sshd -t (the rollback's) signals us
+            raise sh.Refused("no fresh login")
+        old = signal.signal(signal.SIGTERM, lambda n, f: (_ for _ in ()).throw(KeyboardInterrupt()))
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.apply(proof=refuse)
+        finally:
+            signal.signal(signal.SIGTERM, old)
+        self.assertTrue(os.path.exists(marker))
+        self.assertEqual(self.read(self.etc, "authorized_keys", "op"), f"{OLD}\n")
+        self.assertEqual(sum("systemctl restart" in c for c in self.sshd_calls()), 2)
 
     def test_an_interrupt_or_a_signal_during_the_proof_puts_the_old_config_back(self):
         for label, raiser in (("ctrl-c", KeyboardInterrupt), ("term", None)):
@@ -440,7 +474,7 @@ class Provision(Fixture):
     def real_run(self, proof):
         # The sandbox is not root: chown is a no-op for the files it just made, and sshd's address is the listener's.
         reg = {**REGISTRY, "hosts": {"h2": {**REGISTRY["hosts"]["h2"], "sshd": {"address": "192.168.200.79", "port": self.listener.port}}}}
-        ssh_keygen = self.script("ssh-keygen", 'echo "256 SHA256:abcd comment (ED25519)"\n')
+        self.script("ssh-keygen", 'echo "256 SHA256:abcd comment (ED25519)"\n')
         self.tools = sh.Tools(sshd=self.tools.sshd, systemctl=self.tools.systemctl, ssh_keygen=f"{self.bin}/ssh-keygen", restorecon=None)
         self.T_listen(self.listener.port, "op probe-h2")
         self.write(self.tmp, "T_out", self.read(self.tmp, "T_out").replace("127.0.0.1:", "192.168.200.79:"))

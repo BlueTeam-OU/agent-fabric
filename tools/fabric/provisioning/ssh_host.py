@@ -45,6 +45,7 @@ CONTRACT
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import ipaddress
 import json
@@ -369,12 +370,25 @@ def apply(stage: str, etc: str, tools: Tools, *, libexec: str = LIBEXEC,
     except BaseException as exc:    # an interrupt or a signal during the proof wait too: unproved is not kept
         err = exc if isinstance(exc, Refused) else Refused(
             f"{exc.filename or ''}: {exc.strerror}" if isinstance(exc, OSError) else "interrupted")
-        failures = rollback(etc, kept, touched, tools, restarted)
+        with signals_held():
+            failures = rollback(etc, kept, touched, tools, restarted)
         if failures:
             raise RollbackFailed(f"{err}; and putting the old configuration back failed: {'; '.join(failures)}") from exc
         if not isinstance(exc, (Refused, OSError)):
             raise
         raise Refused(f"{err}; the old configuration is back{' and sshd restarted on it' if restarted else ''}") from exc
+
+
+@contextlib.contextmanager
+def signals_held():
+    """A second Ctrl-C, TERM or HUP while the old configuration is being put back would stop it partway and leave
+    sshd on the new one while main says "put back". Delivered, if it came, once the rollback is done."""
+    held = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+    old = signal.pthread_sigmask(signal.SIG_BLOCK, held)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, old)
 
 
 def rollback(etc: str, kept: Kept, touched: list[str], tools: Tools, restarted: bool) -> list[str]:
@@ -564,7 +578,8 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
     except BaseException:
         # A rejected configuration must not wait in the staging: restore.sh, run by the next ssh_add_login.py,
         # would apply it with no proof at all.
-        restore_staging(before)
+        with signals_held():
+            restore_staging(before)
         raise
     say("ssh_host: done. Pin, if it has changed, runtime/hosts/registry.json hosts."
         f"{host}.sshd: the host keys were not touched.")
