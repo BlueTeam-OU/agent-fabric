@@ -14,7 +14,7 @@ carrier on one host.
 | profile name (every account) | `gzcoord` |
 | endpoint id leased by the carrier | `gzcoord` |
 | client kind presented in the IPC `hello` | `automated-client` |
-| roster port range | 47100-47199: a row without `host` listens on loopback, a row with one on the wildcard address. A peer is dialled at loopback exactly when its row host (§4: its `host`, else the dialling agent's own host) is the dialling agent's own host, the host part of its identity address; otherwise at its host's address. The same rule decides recipients (§4), senders (§5) and the dial (`roster.row_host`) |
+| roster port range | 47100-47199: a row without `host` listens on loopback, a row with one on the wildcard address. A peer is dialled at loopback exactly when its row host (§4: its `host`, else the coordinator's host) is the dialling agent's own host, the host part of its identity address; otherwise at its host's address, except that a profile rendered on another host gives a peer on the coordinator's host no static-bootstrap entry, only its allowlist place: only the coordinator's host dials, and the return rides the connection it opened (ADR-064 rule 1, A 2026-11-29). The same rule decides recipients (§4), senders (§5) and the dial (`roster.row_host`) |
 | message media type | `application/vnd.agentfabric.gzcoord.v1` |
 | compressed message | same, plus `;ce=deflate` (zlib; the only codec) |
 | chunk media type | `application/vnd.agentfabric.gzcoord-chunk.v1` |
@@ -64,9 +64,11 @@ member is ignored.
 
 - Recipients: `TO <host>/<login>` is the valid roster member, other than
   this agent, with that login whose host is the address's host: the row's
-  `host`, or this carrier's own host (the host part of this agent's
-  address) for a row that names none (rows signed before `host` existed
-  are all on one host). The same login on another host is not carried.
+  `host`, or the coordinator's host for a row that names none: the hosts
+  registry's one entry with no `ssh`, the same entry on every host that
+  reads the registry. A row on any other host names it, and a row naming
+  the coordinator's host is refused (ADR-064 rule 2, A 2026-11-29). The
+  same login on another host is not carried.
   `TO-ROLE` and `BROADCAST` are every other valid roster member. An
   address with no valid row is not carried (relay alone).
 - One delivery per (MESSAGE-ID, recipient), its transport `message_id`s
@@ -90,7 +92,7 @@ member is ignored.
 
 A delivery event carries the source PeerId. The carrier maps it through the
 valid roster to `<row host>/<login>`, the row host being its `host` or, for
-a row that names none, this carrier's own host (§4); a PeerId absent from
+a row that names none, the coordinator's host (§4); a PeerId absent from
 the roster is dropped and counted, never admitted. For an
 admitted-by-roster message:
 
