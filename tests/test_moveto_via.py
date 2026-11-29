@@ -239,6 +239,9 @@ def main() -> int:
         check("remote and an fabric-host with no ssh-pin: one refusal, and no false `entering through sudo`",
               rc == 1 and out.count("\n") == 1 and "no ssh-pin" in out and "entering through sudo" not in out
               and not ssh_calls(calls) and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        put("fabric-host", '#!/bin/sh\n[ "$1" = placement ] && { echo "remote fabric-h2"; exit 0; }\necho "boom" >&2\nexit 1\n')
+        rc, out, calls = mv("far", "--print")
+        check("remote and an ssh-pin that fails: refused, sudo not offered", rc == 1 and "cannot read the registry's ssh pin" in out and "--via sudo" not in out, (rc, out))
         registry_says("remote fabric-h2", pin="sudo")
         rc, out, calls = mv("far", "--print")
         check("placed on a host with no pinned sshd: refused, never sudo", rc == 1 and "no pinned sshd" in out and not any(c[0] == "sudo" for c in calls), (rc, out))
