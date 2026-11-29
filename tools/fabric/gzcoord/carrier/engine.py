@@ -149,7 +149,7 @@ class Carrier:
             if own is None:
                 raise roster.RosterError("this agent has no valid row in the roster")
             # a roster re-signed after start can disagree with the identity address; startup checks it once, this is every later swap
-            roster.check_own_host(own, self.host)
+            roster.check_own_host(own, r, self.host)
         except Exception as e:  # noqa: BLE001 — whatever stops the roster verifying, the answer is the same: nothing is carried
             log(f"the roster does not verify, carrying nothing: {type(e).__name__}: {e}")
             r = getattr(self, "roster", None)
@@ -162,7 +162,7 @@ class Carrier:
     # -- the adapters' calls ---------------------------------------------
     def row_host(self, row: dict) -> str:
         """The one rule of roster.row_host, which render_config's dial uses too."""
-        return roster.row_host(row, self.host)
+        return roster.row_host(row, self.roster, self.host)
 
     def recipients(self, meta: dict) -> list[str]:
         """Logins of the roster members a message goes to (rule 6)."""
