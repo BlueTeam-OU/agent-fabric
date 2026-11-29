@@ -481,8 +481,7 @@ with Doppler (ADR-038 §5 rule 8).
       idleness is `unknown`: a restart would discard what it waits on;
     - says in its message what it did and the reply `restart` gave;
     - restarts nothing under `--no-restart` or `--dry-run`.
-    Not built until python-dev-03's j192 lands; until then the alarm
-    only reports.
+    Built by python-dev-03's j192 (#722).
 
 ## 6. Consequences
 

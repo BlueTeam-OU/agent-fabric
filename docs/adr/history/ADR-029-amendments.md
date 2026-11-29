@@ -654,5 +654,5 @@ it was asking about. The ledger is written before the restart, which
 keeps a repeated or failed message from becoming a repeated restart.
 #718 settled the message repeating every five minutes, and the cap
 of two restarts a day bounds a session that comes back deaf. The code
-is python-dev-03's j192 (REQUEST 01a21df3); until it lands the alarm
-only reports.
+is python-dev-03's j192 (REQUEST 01a21df3), merged as #722 on
+2026-11-28.
