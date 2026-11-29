@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,6 +52,9 @@ USAGE_SUBCOMMANDS = "list | check | run | moveto | rename | persist | drain | ss
 CHECK_TIMEOUT_S = 300
 # One persist step on one host: the account step takes the snapshot lock (30 s) and one loginctl (60 s) per login.
 PERSIST_TIMEOUT_S = 1800
+
+
+LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]*")   # propertyNames of the registry's placement (projects/schemas)
 
 
 class Refused(Exception):
@@ -128,7 +132,9 @@ def placement_of(reg: dict, login: str, here: str) -> str:
     saying nothing about a login is not a guess at another host. A host the registry does not list is still remote:
     it is not `here`, and its missing sshd entry is for the caller to refuse."""
     host = (reg.get("placement") or {}).get(login)
-    if not isinstance(host, str) or not host:
+    # A login the schema would not admit is no placement: moveto puts the name in an ssh destination, where a
+    # leading `-` is an option. The registry is not validated here, so the pattern is held at the reader too.
+    if not isinstance(host, str) or not host or not LOGIN_NAME.fullmatch(login):
         return "none"
     return "local" if host == here else f"remote {host}"
 

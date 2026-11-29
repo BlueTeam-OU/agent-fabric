@@ -225,6 +225,20 @@ def main() -> int:
             check(f"{' '.join(argv)}: a named clone is refused in one line, nothing run",
                   rc == 1 and out.count("\n") == 1 and "placed on fabric-h2, another host" in out and "workspace only" in out and not ssh_calls(calls)
                   and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        registry_says("remote fabric-h2")
+        rc, out, calls = mv("-oProxyCommand=touch /nonexistent/x; exit 1; ", "--wait")
+        check("a name the login pattern refuses is no account even where the registry places it: never reaches ssh's option parser",
+              rc == 1 and "no such account" in out and not ssh_calls(calls) and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        os.rename(key, key + ".away")
+        rc, out, calls = mv("far", "--wait")
+        check("no operator key for a remote login: refused, and sudo is not offered as the way out (it is refused for it)",
+              rc == 1 and "no operator key" in out and "--via sudo" not in out and not ssh_calls(calls), (rc, out))
+        os.rename(key + ".away", key)
+        put("fabric-host", f'#!/bin/sh\nprintf "fabric-host\\t%s\\n" "$*" >> "{log}"\n[ "$1" = placement ] && {{ echo "remote fabric-h2"; exit 0; }}\nexit 2\n')
+        rc, out, calls = mv("far", "--print")
+        check("remote and an fabric-host with no ssh-pin: one refusal, and no false `entering through sudo`",
+              rc == 1 and out.count("\n") == 1 and "no ssh-pin" in out and "entering through sudo" not in out
+              and not ssh_calls(calls) and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
         registry_says("remote fabric-h2", pin="sudo")
         rc, out, calls = mv("far", "--print")
         check("placed on a host with no pinned sshd: refused, never sudo", rc == 1 and "no pinned sshd" in out and not any(c[0] == "sudo" for c in calls), (rc, out))
