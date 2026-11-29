@@ -29,7 +29,8 @@ def row(login: str, port: int, **more) -> dict:
     return {"agent_id": f"id-{login}", "login": login, "peer_id": f"peer-{login}", "port": port, **more}
 
 
-HOSTS = {"h2": {"interweave_address": "192.0.2.7"}}
+# h1 is the coordinator's host (no ssh): the hostless rows, alpha among them, are on it
+HOSTS = {"h1": {"ssh": None}, "h2": {"ssh": "op@h2", "interweave_address": "192.0.2.7"}}
 
 
 def roster(rows: list[dict], hosts: dict | None = None) -> R.Roster:
