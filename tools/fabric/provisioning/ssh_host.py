@@ -381,7 +381,7 @@ def apply(stage: str, etc: str, tools: Tools, *, libexec: str = LIBEXEC,
 @contextlib.contextmanager
 def signals_held():
     """A second Ctrl-C, TERM or HUP while the old configuration is being put back would stop it partway and leave
-    sshd on the new one while main says "put back". Delivered, if it came, once the rollback is done."""
+    sshd on the new one while main says "put back". Dropped once the rollback is done: its outcome is what the operator hears."""
     held = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
     old = signal.pthread_sigmask(signal.SIG_BLOCK, held)
     try:

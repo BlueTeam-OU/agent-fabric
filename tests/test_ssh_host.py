@@ -315,7 +315,7 @@ class Apply(Fixture):
         self.assertGreaterEqual(seen[0], stamps[0])
 
     def signalling_sshd(self) -> None:
-        """sshd whose second -t (the rollback's) sends TERM to its parent, once."""
+        """sshd whose second -t (the rollback's) sends INT, TERM and HUP to its parent, once."""
         n = os.path.join(self.tmp, "t_count")
         self.script("sshd", f'echo "sshd $*" >> {self.calls}\n'
                     f'case "$1" in -t) c=$(cat {n} 2>/dev/null || echo 0); echo $((c+1)) > {n}; '
@@ -347,7 +347,7 @@ class Apply(Fixture):
         self.assertEqual(sum("systemctl restart" in c for c in self.sshd_calls()), 2)
 
     def test_a_second_signal_does_not_hide_a_rollback_that_failed(self):
-        """The signal is delivered when the hold ends; the operator must still hear RollbackFailed (exit 3)."""
+        """The signals are dropped when the hold ends; the operator must still hear RollbackFailed (exit 3)."""
         self.old_state()
         self.stage_it()
         self.signalling_sshd()
