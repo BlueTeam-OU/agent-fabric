@@ -8,7 +8,8 @@ it. No reboot, no new key, no registry read.
     ssh_add_login.py <login>        as root, via sudo, on the host the account is on
 
 Run by the new-agent worker (step 9b) for a login it has just made, on a host
-whose registry entry pins an sshd. Idempotent: the same login again changes
+whose registry entry pins an sshd and whose staging exists (the worker says and skips a host whose staging path is
+absent). Idempotent: the same login again changes
 nothing and restarts sshd once more.
 
 WHAT IT TRUSTS, and refuses to go on without (each is a refusal, exit 1, one

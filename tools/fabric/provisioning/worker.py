@@ -677,9 +677,10 @@ def operator_ssh(w: Worker) -> None:
 
     The pin alone does not mean the staging exists. ADR-048 pins an sshd for a host the coordinator reaches as that
     host's operator with no forced command (fabric-h2, AlmaLinux, no /rw), and only the Qubes deck's ssh-operator.sh
-    (ADR-048 §5 rule 6) makes the staging under /rw/config. So the step also asks, as root, whether the staging
-    directory is there: absent, it is said and skipped (the same line to run later); present, the script runs and
-    its refusal stops the run. Root asks because /rw/config is not readable by the invoking account."""
+    (ADR-048 §5 rule 6) makes the staging under /rw/config. So the step also looks (lstat, as the invoking
+    account: the staging's parents are searchable) for the staging path: only "does not exist" is said and skipped
+    (the same line to run later). Anything else — a directory, a file, a symlink, or a stat that fails for another
+    reason — goes to the script, whose refusal stops the run: an unknown is never read as "absent"."""
     here = hs.host_check(w.a.login).split("\n", 1)[0]
     path = roots.hosts_registry(engine=w.root)
     try:
@@ -692,10 +693,14 @@ def operator_ssh(w: Worker) -> None:
               f"(once it is: sudo {PY} -I {os.path.join(w.root, 'tools', 'fabric', 'provisioning', 'ssh_add_login.py')} {w.a.login})")
         return
     script = os.path.join(w.root, "tools", "fabric", "provisioning", "ssh_add_login.py")
-    if not w.sudo_test("-d", sal.DEFAULT_STAGE):
+    try:
+        os.lstat(sal.DEFAULT_STAGE)
+    except (FileNotFoundError, NotADirectoryError):
         w.say(f"9b. ssh: {here} pins an sshd but has no ADR-048 staging ({sal.DEFAULT_STAGE}); the operator's ssh is not set "
               f"up for {w.a.login} (once the staging exists: sudo {PY} -I {script} {w.a.login})")
         return
+    except OSError:
+        pass    # unknown, not absent: the script judges the staging as root and refuses by name
     w.must([*w.sudo, "-n", PY, "-I", script, w.a.login], describe=f"{script} {w.a.login} (the operator's ssh)")
     if not w.a.dry:
         w.say(f"9b. ssh: {w.a.login} is in AllowUsers with its keys file, sshd restarted")

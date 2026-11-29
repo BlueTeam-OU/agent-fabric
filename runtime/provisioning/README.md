@@ -118,7 +118,7 @@ fabric-coordinator to `gzcoord-carrier roster-admit` and merge: the run then end
 after every other step, and its re-run starts the units; exit 3 too when its key is not yet on origin/main (`roster-row` refuses with its own status 4, `gzcoord-carrier roster-row`'s "no committed key": commit and merge `identities/keys/`; no row file
 is written then) or the account has no user manager yet, `loginctl enable-linger`), and agentd and the carrier's units started in the account's user manager; the toolchain each
 project's lockfile declares (pnpm under `~/.local`, `pnpm install`,
-`npm ci`, a venv); on a host whose registry entry pins an `sshd`, the
+`npm ci`, a venv); on a host whose registry entry pins an `sshd` and has the ADR-048 staging (else said and skipped), the
 account joined to the operator's ssh (9b, `provisioning/ssh_add_login.py`:
 `AllowUsers` and its root-owned keys file, from the staging
 `ssh-operator.sh` made, no reboot; ADR-048); then verification (`fabric-secrets status`, `gh`, SSH
