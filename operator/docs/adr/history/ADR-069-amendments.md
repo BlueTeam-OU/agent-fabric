@@ -36,7 +36,7 @@ until the account returns (drill A), and its degraded mode is still the
 human relay, whose trigger ADR-033 rule 7 now names as the sender's own
 transport of record. The daily state copy carries the journal
 (`secretstore/statecopy.py`, `EPISODIC`) and, since W15's state-copy
-change (1648d988a), the carrier's outbox (`STATE_FILES`:
+change (the cutover plan's gate-2 pull request, #728), the carrier's outbox (`STATE_FILES`:
 `deliveries.jsonl`, `delivered.jsonl`), not its spool or ledger, whose
 arrivals the journal holds; the row says so.
 

@@ -701,14 +701,29 @@ dual run's two copies:
   `--relay-drill` (`carrier/main.py`): the rule's relay-outage drill
   and backfill-log property were judged before W15 and are judged by
   no report now.
-- Rule 14 and §6's first bullet: "in `carrier-only`" becomes "in every
-  mode"; rule 14's failed self-start is said in the agent's own session,
-  since no mode has a relay to report it over, and the carrier-drill's
-  "relay mirror's copy beside it is normal" is put before W15.
+- Rule 14 on main said an account off the InterWeave channel is one
+  "the relay carries for it alone (rule 11)", and that a failed
+  self-start is reported "to the coordinator over the relay where its
+  mode still has one; under `carrier-only` it says so in its own
+  session". It now says nothing else carries for such an account in any
+  mode since W15, each sender's carrier retrying to the receipt, and that
+  the failure is said in the agent's own session, since no mode has a
+  relay to report it over. The carrier-drill's "relay mirror's copy
+  beside it is normal" is put before W15.
+- §6's first bullet on main said "Every message is posted twice" and
+  that the relay keeps its single point of failure until the switch; it
+  now says a message is posted once, by the carrier, in every mode since
+  W15, and the relay is no point of failure for it.
 
-The way back from InterWeave alone is no longer a mode move, since no
-mode builds a relay transport: it is a revert of #723, and the relay,
-which still runs for control until gate 3, is there to return to.
+The way back from InterWeave alone is no longer a mode move alone,
+since no mode builds a relay transport: it is a revert of #723, then
+each account moved with `fabric-ctl <login> interweave-mode --mode
+carrier-record` (or `relay-record`). Before #723 `open_transport` built
+the carrier alone in `carrier-only`, the mode every account's file now
+holds, so a revert alone puts no message on the relay; an account with
+no mode file reads `relay-record`, the default before #723, once it is
+reverted. The relay, which still runs for control until gate 3, is
+there to return to.
 
 Why: the plan's W15 (`docs/proposals/gzcoord-interweave-only-cutover.md`
 §5) merged as #719 (W15-B, 2026-11-27 21:03Z) and #723 (W15-A); gate

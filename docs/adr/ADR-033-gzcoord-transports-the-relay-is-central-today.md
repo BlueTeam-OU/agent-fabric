@@ -57,9 +57,13 @@ the terminal that started it.
   only. Since W15 (#723) the modes name those stages, not transports: in
   every mode, and with no mode file, whose default is `carrier-only`,
   InterWeave alone carries the account's GZCoord messages. What still
-  asks the relay is control's: the presence ask before an addressed
+  asks the relay is control's, the presence ask before an addressed
   send, outside `carrier-only`, and a REQUEST's job intake, which runs
-  `fabric-ctl` (A 2026-11-28).
+  `fabric-ctl`; and two readers outside `carrier-only`: `fabric-status`'s
+  inbox line (`status.py` `inbox_state`), which reads the relay
+  channel's cursor, and the Stop hook (`watch-on-stop.py`), which
+  probes the relay in `relay-record` or when the mode cannot be read
+  (A 2026-11-28).
 - **The human relay is the fallback.** When a message cannot leave by
   its sender's transport of record (rule 7), a person carries it between
   terminals and is the adapter;

@@ -1,15 +1,18 @@
 # 2026-11-27/28 — the fleet moved to carrier-only, the coordinator last
 
 Gate 2 of `docs/proposals/gzcoord-interweave-only-cutover.md` (§4)
-ends with every account in `carrier-only`. The owner's word was given
-on 2026-11-26 in the coordinator's session: "Interweave must become the
-only transport as soon as you have completed eventual remaining steps".
+ends with every account in `carrier-only`. Gate 2 passed on the owner's
+word of 2026-11-27, in the coordinator's session: "1 do last check 2
+arm when green the 3 do the switch", given after the word of
+2026-11-26: "Interweave must become the only transport as soon as you
+have completed eventual remaining steps".
 The order followed the shortened D8 soak: two accounts first for two
 hours, then the fleet, then the coordinator a day later. Run and filed
 by fabric-coordinator on develop-qzapp (job j918). This record is the
-read-back. The gate is the owner's word, which the drills record
-([2026-11-26-gate-2-drills.md](2026-11-26-gate-2-drills.md)) and the
-amendments cite.
+read-back. The gate is the owner's word, which the amendments of
+2026-11-28 cite; the drills
+([2026-11-26-gate-2-drills.md](2026-11-26-gate-2-drills.md)) are its
+evidence.
 
 ## The moves
 
