@@ -190,5 +190,11 @@
     "fingerprint": "04BD360E848FF022C0AA9EC1EA965D28389EB5ED",
     "login": "accountant-ee-blueteam-ou",
     "parent": "019bbe31-2fff-7a2f-9849-96bdf286e011"
+  },
+  "01a22669-2548-7963-b348-e7b680d2f946": {
+    "born": "2026-11-29T08:25:54.760Z",
+    "fingerprint": "A367C7F71187C167FD318FE0AF523446C0B67ECD",
+    "login": "op",
+    "parent": "019bbe31-2fff-7a2f-9849-96bdf286e011"
   }
 }
