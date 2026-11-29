@@ -2411,6 +2411,8 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     alone = not carrier_cfg.uses_relay(cfg)
     # The carrier's own read, alone: asked over the carrier, and an account the send never reached or that does not answer by hostexec (ADR-064 rule 14).
     carrier_read = alone and not args.get("via") and args["op"] == CARRIER_NAME
+    own_last = _operator_last(args, expected, me, alone)
+    asked = [e for e in expected if e not in own_last]
     if alone and not args.get("via") and args["op"] in link.CARRIER_ACTION_OPS:
         return _relay_only_by_hostexec(args, expected, me=me, cfg=cfg, new_id=agentd.new_id, registry=registry, out=out, err=err)
     if not tok and not args.get("via") and not alone:   # the second carrier alone posts and reads nothing at the relay
@@ -2421,7 +2423,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     # capped; how long this command waits for replies is --timeout, which for
     # a queued fleet upgrade is far longer — the last account replies long
     # after every account accepted.
-    request = build_request(args, id=rid, from_=me["address"], to="*" if everyone else [e["address"] for e in expected], cfg=cfg)
+    request = build_request(args, id=rid, from_=me["address"], to="*" if everyone and not own_last else [e["address"] for e in asked], cfg=cfg)
     # One command, one version: the coordinator's pin travels in the signed
     # request. Left to each account, an account that had not pulled the pin
     # bump would read its own older pin and answer `current` (review of #34).
@@ -2454,7 +2456,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     if arrivals is not None:
         # What was asked of whom and when, for the control parity computation (gzcoord/carrier/control_parity.py): replies alone
         # cannot show an account that never answered. `sent-alone`: the relay carries no copy, so its absence is no miss.
-        arrivals.add("relay", request, "sent-alone" if alone else "sent", me["address"], to=[e["address"] for e in expected],
+        arrivals.add("relay", request, "sent-alone" if alone else "sent", me["address"], to=[e["address"] for e in asked],
                      timeout_s=args["timeout"])
     # The relay is the record, so its post comes first and is never held behind the second carrier: a hand-off that
     # waits on a silent child for ttl_s would put the relay copy on the wire already expired.
@@ -2468,7 +2470,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             relay_error = e
     else:
         relay_up = False
-    session, early, attempted, maybe_handed = (_second_carrier(request, expected, args, err, relay_alone=not alone) if dual else (None, [], set(), False))
+    session, early, attempted, maybe_handed = (_second_carrier(request, asked, args, err, relay_alone=not alone) if dual and asked else (None, [], set(), False))
     if arrivals is not None and session is None:
         # No session at all, and nothing handed over: the accounts' replies on the second carrier reach no waiter, which is no
         # miss of the carrier's own (alone, this run says nothing was sent). A hand-off that failed after it was made may have
@@ -2484,7 +2486,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     if carrier_read and not attempted and session is not None:
         session.close()   # nothing was sent by it: the accounts are asked by hostexec below, with no wait for a silence
         session = None
-    if alone and not attempted and not carrier_read:
+    if alone and asked and not attempted and not carrier_read:
         # No send is known to have gone, and there is no relay copy to wait for: the whole --timeout would be a silence.
         if session is not None:
             session.close()
@@ -2506,7 +2508,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         relay_up = False
     replies: list[dict] = []
     parts: dict[str, dict] = {}
-    want = {e["address"] for e in expected}   # no reply yet
+    want = {e["address"] for e in asked}   # no reply yet
 
     def short() -> int:
         """A memory reply is complete only when every part it announced arrived."""
@@ -2622,6 +2624,17 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         session.close()
     by_hostexec: set[str] = set()
     fallback_rc = 0
+    if own_last:
+        # After the collection: the account's daemon restarts under the channel that collects (see _operator_last).
+        got, fallback_rc = _each_by_hostexec(
+            args, own_last, me=me, cfg=cfg, new_id=agentd.new_id, registry=registry, err=err,
+            announce=f"fabric-ctl: control_carrier is {carrier_cfg.SECOND_ONLY}: {', '.join(e['login'] for e in own_last)} is this command's own account, "
+                     f"and its {args['op']} {args['piece']} runs last, through hostexec to bin/fabric-op (its daemon restarts under the carrier this command collects by)")
+        for r in got or []:
+            r["latency_ms"] = int((now() - t0) * 1000)
+            replies.append(r)
+            by_hostexec.add(r["from"])
+        want |= {e["address"] for e in own_last} - {r["from"] for r in replies}
     if carrier_read and want:
         late = [e for e in expected if e["address"] in want]
         # Three groups, each told what it was given: asked and waited on for `deadline - t0` s; certainly never sent to (the send's
@@ -2773,6 +2786,17 @@ def _each_by_hostexec(args: dict, targets: list[dict], *, me: dict, cfg: dict, n
         if o.detail or o.reply is None:
             err(f"fabric-ctl: {target['login']}: {o.detail}")
     return replies, rc
+
+
+def _operator_last(args: dict, expected: list[dict], me: dict, alone: bool) -> list[dict]:
+    """The targets whose `upgrade fabric` never rides the carrier: with InterWeave alone, the account this command runs as. A roster change
+    restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; sends
+    on it are never retried (control_link.py), so a restart in the middle loses the replies still to come. It runs by hostexec once
+    the others have answered. Every other account answers after its own daemon passed the check, so the carrier stays safe for them.
+    Under relay and dual the relay's copy survives the restart, and nothing changes."""
+    if not (alone and not args.get("via") and args["op"] == "upgrade" and args.get("piece") == "fabric"):
+        return []
+    return [e for e in expected if e["address"] == me["address"]]
 
 
 def _relay_only_by_hostexec(args: dict, expected: list[dict], *, me: dict, cfg: dict, new_id: Callable[[], str], registry: str | None,

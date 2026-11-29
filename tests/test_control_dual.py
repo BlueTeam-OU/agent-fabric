@@ -139,6 +139,26 @@ class Harness(Scratch):
         except FileNotFoundError:
             return False
 
+    def own_account_placed(self) -> None:
+        """The operator's own account is a placed agent too: `all` reaches it (as the fleet's does), and it answers by its agentd."""
+        with open(self.registry, "w", encoding="utf-8") as fh:
+            json.dump({"hosts": {"h": {"operator": "op"}}, "placement": {"alice": "h", "bob": "h", "op": "h"}}, fh)
+        self.patch_origin = mock.patch.object(ctl, "origin_main", return_value="a" * 40)
+        self.patch_origin.start()
+        self.addCleanup(self.patch_origin.stop)
+
+    def upgraded(self, request: dict, login: str) -> dict:
+        return {"v": 1, "kind": "reply", "id": f"rp-{login}", "in_reply_to": request["id"], "from": f"h/{login}", "op": "upgrade",
+                "ts": "2026-11-12T12:00:00.000Z", "ok": True, "data": {"upgrade": {"status": "upgraded", "piece": "fabric", "roster": "re-rendered"}}}
+
+    def hostexec_after_collection(self, calls: list, collected: list):
+        from control import breakglass
+
+        def via(request, target, **kw):
+            calls.append((request, target["address"], list(collected)))
+            return breakglass.Outcome("reply", self.upgraded(request, target["address"].split("/")[1]), exit=0)
+        return via
+
     def request_of(self, login: str) -> dict:
         self.assertTrue(until(lambda: self.nodes[login].requests), self.nodes["op"].logs + self.nodes[login].logs)
         return self.nodes[login].requests[0][0]
@@ -213,6 +233,17 @@ class Dual(Harness):
         self.assertEqual(self.finish(box), 0, self.err)
         row = self.rows()[0]
         self.assertEqual((row["agentd"], row["carrier"], row["relay_copy"]), ({"pid": 1}, "interweave", "differs"))
+
+    def test_upgrade_fabric_under_dual_is_one_request_to_everyone_and_the_operators_own_account_is_not_moved_to_hostexec(self):
+        # j277/j278's control: the relay's copy survives the operator's daemon restarting, so nothing is routed differently.
+        self.own_account_placed()
+        self.boot("alice")
+        with mock.patch("control.breakglass.via_hostexec", side_effect=AssertionError("hostexec")):
+            box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "3")
+            req = self.request_of("alice")
+            self.assertEqual(req["to"], "*")
+            self.finish(box)
+        self.assertFalse(any("runs last" in e for e in self.err), self.err)
 
     def test_the_relay_down_mid_run_the_answer_still_comes_by_the_other_carrier(self):
         self.boot("alice")
@@ -465,6 +496,63 @@ class Interweave(Harness):
     def setUp(self) -> None:
         super().setUp()
         self.relay.down = True
+
+    def test_the_operators_own_upgrade_fabric_runs_last_by_hostexec_and_the_others_are_collected_on_the_carrier(self):
+        # j277/j278: a roster change restarts the account's carrier daemon, and the operator's is the one the replies come back through.
+        self.own_account_placed()
+        self.boot("alice", "bob")
+        calls: list = []
+        collected: list = []
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection(calls, collected)):
+            box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "20")
+            for login in ("alice", "bob"):
+                req = self.request_of(login)
+                self.assertEqual(req["to"], ["h/alice", "h/bob"], "the operator's own account is not in the carrier's request, and `*` would include it")
+                collected.append(login)
+                self.nodes[login].carrier.reply(req, self.upgraded(req, login))
+            self.assertEqual(self.finish(box), 0, self.err)
+        self.assertEqual([(a, c) for _, a, c in calls], [("h/op", ["alice", "bob"])], "once, and only after both others had answered")
+        self.assertEqual(calls[0][0]["to"], ["h/op"])
+        self.assertTrue(calls[0][0].get("sig") or calls[0][0].get("signature"), "signed: fabric-op refuses an unsigned action")
+        self.assertEqual(sorted(r["account"] for r in self.rows()), ["alice", "bob", "op"])
+        self.assertEqual({r["status"] for r in self.rows()}, {"ok"})
+        self.assertTrue(any("runs last" in e and "bin/fabric-op" in e for e in self.err), self.err)
+        self.assertEqual(self.relay.calls, [])
+
+    def test_an_operators_own_upgrade_that_hostexec_refused_is_a_missing_row_and_a_failed_run_never_a_pass(self):
+        from control import breakglass
+        self.own_account_placed()
+        self.boot("alice")
+        with mock.patch.object(breakglass, "via_hostexec", lambda *a, **k: breakglass.Outcome("refused", detail="no", exit=3)):
+            box = self.run_ctl("alice", "op", "upgrade", "fabric", "--json", "--timeout", "20")
+            req = self.request_of("alice")
+            self.nodes["alice"].carrier.reply(req, self.upgraded(req, "alice"))
+            rc = self.finish(box)
+        self.assertNotEqual(rc, 0, self.err)
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "ok", "op": "no answer"})
+
+    def test_an_operators_own_upgrade_that_timed_out_is_a_failed_run_though_hostexec_exits_clean(self):
+        from control import breakglass
+        self.own_account_placed()
+        self.boot("alice")
+        with mock.patch.object(breakglass, "via_hostexec", lambda *a, **k: breakglass.Outcome("no-answer", detail="no answer in 20 s")):
+            box = self.run_ctl("alice", "op", "upgrade", "fabric", "--json", "--timeout", "20")
+            req = self.request_of("alice")
+            self.nodes["alice"].carrier.reply(req, self.upgraded(req, "alice"))
+            rc = self.finish(box)
+        self.assertEqual(rc, 1, self.err)
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "ok", "op": "no answer"})
+
+    def test_a_ping_to_everyone_is_one_request_to_everyone_and_asks_hostexec_for_nothing(self):
+        # The positive control of the routing above: only `upgrade fabric` leaves the carrier for the operator's own account.
+        self.own_account_placed()
+        self.boot("alice")
+        with mock.patch("control.breakglass.via_hostexec", side_effect=AssertionError("hostexec")):
+            box = self.run_ctl("all", "ping", "--json", "--timeout", "3")
+            req = self.request_of("alice")
+            self.assertEqual(req["to"], "*")
+            self.answer("alice", req, relay=False)
+            self.finish(box)
 
     def test_a_status_round_trip_goes_by_the_carrier_alone_with_the_relay_refusing_every_connection(self):
         self.boot("alice")
