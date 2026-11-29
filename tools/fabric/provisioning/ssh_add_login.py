@@ -8,7 +8,8 @@ it. No reboot, no new key, no registry read.
     ssh_add_login.py <login>        as root, via sudo, on the host the account is on
 
 Run by the new-agent worker (step 9b) for a login it has just made, on a host
-whose registry entry pins an sshd. Idempotent: the same login again changes
+whose registry entry pins an sshd and whose staging exists (the worker says and skips a host whose staging path is
+absent). Idempotent: the same login again changes
 nothing and restarts sshd once more.
 
 WHAT IT TRUSTS, and refuses to go on without (each is a refusal, exit 1, one
@@ -59,6 +60,8 @@ LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) AAAA[A-Za-z0-9+/]+=*")
 GECOS_PREFIX = "agent-fabric "
 UID_MIN = 1000
+# The worker's step 9b lstats this path and skips only when it does not exist; one name for both.
+DEFAULT_STAGE = "/rw/config/agent-fabric-ssh"
 RESTORE_TIMEOUT_S = 120
 
 
@@ -219,7 +222,7 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
             entry = pwd.getpwnam(login)
         except KeyError:
             entry = None
-        add_login(login, env.get("AGENT_FABRIC_SSH_STAGE") or "/rw/config/agent-fabric-ssh",
+        add_login(login, env.get("AGENT_FABRIC_SSH_STAGE") or DEFAULT_STAGE,
                   env.get("AGENT_FABRIC_SSH_LIBEXEC") or "/usr/local/libexec/agent-fabric", entry=entry)
     except Refused as exc:
         print(f"ssh-add-login: {exc}", file=sys.stderr)

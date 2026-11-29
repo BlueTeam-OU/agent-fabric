@@ -87,3 +87,96 @@ have completed eventual remaining steps".
 
 ADR-033, ADR-064, ADR-041 rule 7 and ADR-030 rule 3 are amended the same
 day.
+
+### Amendment 2026-11-28 — SPIKE-004's limits accepted for fabric-h2's first account
+
+Rule 2 said the 2026-11-14 word did not answer SPIKE-004's deferred
+limits for a public listener, and that no roster row names fabric-h2
+until a probe from develop-qzapp reads the forward back. ADR-064 rule 1
+asks this record to say how those limits are consumed or, on the
+owner's word, accepted.
+
+The question put to the owner, 2026-11-28, in the coordinator's session
+(j860), named the four limits SPIKE-004's phase-B closing record
+(InterWeave `architecture/roadmap/SPIKES.md`, the same text at the
+pinned v0.4.0 and on main) carries by name: hole-punch success rates
+against the NAT population in the wild, a public VM, a carrier's CGNAT,
+and operationally independent relay and probe services. It also named
+the fifth that the record leaves open for the owner: interface change
+on real hardware.
+
+The question said which of them are live here. fabric-h2 enables no
+relay, DCUtR, AutoNAT or Kademlia, and develop-qzapp dials it directly,
+so the first, third and fourth are not relied on. A public listener is
+live, and so is interface change: develop-qzapp travels, and only it
+redials, with backoff from 30 s to 5 min. The two-host check measures
+interface change.
+
+The owner chose "Accept, scoped": "All five as known limits for
+fabric-h2, only for the throwaway two-host-check account; agents move
+later on your word on the parity report." Nothing has consumed any of
+the five, because both live checks were TCP connects with no InterWeave
+daemon.
+
+The forward was read back by the coordinator from develop-qzapp
+(`docs/live-checks/2026-11-27-fabric-h2-public-forward.md`). So was the
+VM's firewall admitting the whole range
+(`docs/live-checks/2026-11-28-fabric-h2-firewall-admits-the-range.md`).
+Both probes left through 2.35.202.83 while the VPN to 192.168.200.0/24
+was up, a split tunnel, so the #597 review's hairpin case did not arise.
+A dial from inside the provider's LAN is not measured.
+
+InterWeave ADR-0055 decision 5b, whose limits ADR-064 rule 1 accepts for
+fabric-h2, covers a private overlay. Its Revisit conditions name "a
+second host reached across the open Internet" separately. That record
+is InterWeave's, so the point goes to its architect-cto and this record
+does not restate it.
+
+### Amendment 2026-11-29 — fabric-h2's operator holds a signing key of its own
+
+The owner's word of 2026-11-24, asked in the coordinator's session
+(j956), against the coordinator's recommendation: mint an
+`operator_key` for `op`, fabric-h2's operator. Before it, the
+signed-actions row had one key, the coordinator's, and nothing on
+fabric-h2 could order a control action.
+
+`op` was enrolled as an agent of its own on 2026-11-29 (agent
+01a22669-2548-7963-b348-e7b680d2f946, its key certified by the
+coordinator, merged with #730), with its own store. That store's only
+GitHub credential is a deploy key with write access to that one
+repository. The fleet's shared SSH key and GH_TOKEN were not given to
+it, which keeps them off fabric-h2 but does not bound what op's signing
+key can order (below). Deploy keys were disabled at the enterprise, and the owner enabled
+them that day for this. `fabric-ctl keygen` ran as `op` on fabric-h2:
+the private half is in op's store, and the public half is fabric-h2's
+`operator_key` in the hosts registry. A signature by the stored key
+verifies against the committed key, and an unrelated key's does not
+(`docs/live-checks/2026-11-29-fabric-h2-operator-key.md`).
+
+`agentd.accept` takes an action from any registered operator whose
+signature verifies against that operator's key, and nothing after it
+scopes the action by the sender's host. So the key on fabric-h2 can
+order every op in `sign.py` `ACTION_OPS`, on every account the control
+plane reaches. That includes `jobs-add`, which puts work on agents that
+do hold the shared credentials, and `hold`, `restart` and the carrier's
+`-stop` and `-mode`. The row now says so. `agentd.operator_keys` re-reads
+the registry for every record, so removing fabric-h2's `operator_key`
+should withdraw that trust at the next pull. That is read from the
+code; no live check has exercised it, so the row does not list it as a
+degraded mode. The same day the row for every account was brought up
+to date: two hosts are registered, and all 31 placed logins are on
+develop-qzapp; `op`, fabric-h2's operator, is the one login there and
+is not in `placement`.
+
+### Amendment 2026-11-29 — fabric-h2 carries its first placed agent, a throwaway
+
+`fabric-probe-h2` (agent 01a226fd-4593-705a-8cbe-9a897157efea, role
+python-dev, no Claude account) was provisioned on fabric-h2 by
+`new_agent.py` on 2026-11-29 and placed there in the hosts registry
+(BlueTeam-OU/agent-fabric#733). It is the throwaway account of the
+two-host check rule 2 names, and no work runs on it. So the every-account
+row no longer says every login is on develop-qzapp: 31 of the 32 placed
+logins are, and this one is on fabric-h2. Its loss costs the check, not
+the fleet. The Scope line says the same. The review of #733 found the
+row stale (F4), under rule 1's duty to amend the table in the pull
+request that moves a dependency.

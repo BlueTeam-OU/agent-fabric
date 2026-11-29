@@ -580,10 +580,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-30 — job's worktree first; AGENT_FABRIC_ROOT set (r12).
 - A 2026-11-27 — exit 5 (relay gave up) is re-run; others read (r2).
 - A 2026-11-27 — a consuming inbox read is never piped; a guard refuses it (r3).
+- A 2026-11-27 — launch sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`;
+  pressure reap off; deaf idle restart is ADR-029 r20 (r13).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
-  gave up, exit 5, deaf.
+  gave up, exit 5, deaf, pressure reap, bg shell, reap.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
@@ -750,11 +752,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-25 — `state`, a public op: each account answers its newest state record from its own disk; `states` and the queue's readers ask it under the second carrier alone or `FABRIC_STATE_READ=op` (§2, r4, r16).
 - A 2026-11-26 — the owner's word on the rule-18 control parity report; the relay stays the transport of record under dual; InterWeave becomes it with `control_carrier` naming it alone, after gate 3's read-backs (§2, r18, §8).
 - A 2026-11-26 — `interweave-install` 4639 s, `interweave-start` 1695 s: the stop and start before a rollback, the TIME_WAIT wait (rule 12, ADR-064 rule 14).
+- A 2026-11-27 — `deaf` and `restart` rows; the deaf alarm restarts a deaf idle session, ledger first, once per episode, twice a day at most, never at a prompt (§2, r20).
 - A 2026-11-29 — `upgrade fabric` re-renders and restarts a running pair whose config the roster change makes stale; under InterWeave alone the operator's own upgrade runs last, by local hostexec (rule 18).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
-  state op, FABRIC_STATE_READ, transport of record,
+  state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
   control parity.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
@@ -1564,6 +1567,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-27 — persist opens the second host's firewall on the roster's range for `interweave_admit` (`any` or an address) (rule 1).
 - A 2026-11-28 — gate 2: every account in `carrier-only`, InterWeave alone, the dual run ended; default `carrier-only` since W15-A (#723), no mode builds a relay transport; an account off the channel is carried by no one, its senders' outboxes retry (§2, §6, §7, rules 8, 11, 14).
 - A 2026-11-28 — W15: one transport, the mode picks none: since #723 the carrier alone in every mode, the modes name past stages; the mode file is read by presence, the position report, the Stop hook and the send's token line; no relay-outage drill is judged (§2, §6, rules 7, 9, 11, 14).
+- A 2026-11-29 — a row without `host` is on the coordinator's host (the registry's one with no `ssh`); other hosts' rows name theirs; a second host allowlists the coordinator's peers without a bootstrap dial; rule 2 now names `host` (rule 2).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)

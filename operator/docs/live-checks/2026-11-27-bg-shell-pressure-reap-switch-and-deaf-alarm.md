@@ -83,3 +83,14 @@ by the user timer `agent-fabric-deaf-alarm` on this account every 5 minutes.
   outright, or a give-up the session declines to run again. None has been
   observed since the switch landed. An automatic restart waits for one, and then
   for an idle gate like `harness-restart`'s.
+
+## Addendum 2026-11-29: the second decision is superseded
+
+The bullet above, "Re-arming a deaf session stays the coordinator's
+manual act … Automating it is not built", records the state before
+#722. #722 (python-dev-03's j192, merged 2026-11-28) built the automatic
+restart that the bullet waited for, gated on an idle read from the
+session's own transcript. That gate is ADR-029 rule 20. This record is
+the evidence for the pressure-reap switch (ADR-022 rule 13) and for why
+a restart needs an idle gate. It is not a read-back of the restart
+itself, and no restart has been read back live yet.

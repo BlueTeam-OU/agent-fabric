@@ -733,3 +733,47 @@ under the owner's word of 2026-11-26, "Interweave must become the only
 transport as soon as you have completed eventual remaining steps".
 
 ADR-033 is amended the same day for the same change.
+
+### Amendment 2026-11-29 — A row without `host` is on the coordinator's host; a second host renders no dial for it
+
+What changed, in two parts.
+
+The record catches up with main. Rule 2 named a row's fields as login,
+PeerId, endpoint and port, countersigned over those, with a static
+bootstrap of loopback addresses only. Since the second host's work
+(rule 1, A 2026-11-11 to 2026-11-14) the roster code has taken an
+optional `host`: `canonical_row` signs it when a row has it, a peer on
+another host is dialled at that host's `interweave_address` in
+`runtime/hosts/registry.json`, an account whose own row names a host
+listens on the wildcard of that address's family, and an own row naming
+a host other than the identity address's is refused
+(`tools/fabric/gzcoord/carrier/roster.py`). Rule 2 now says so.
+
+The decision. On main a row without `host` is on the host of the
+agent that reads it (`row_host`'s fallback to the dialling agent's own
+host). That holds while every account is on one host. Rendered on
+fabric-h2 it puts every develop-qzapp row on fabric-h2: the bootstrap
+dials loopback ports where nothing listens, and the engine addresses
+those agents as `fabric-h2/<login>`, so a message to
+`develop-qzapp/<login>` finds no recipient and a message from one carries
+the wrong `FROM`. A row without `host` is now on the coordinator's host,
+the hosts registry's one entry with no `ssh` (the host the coordinator
+runs on, by the registry's own description); a row on any other host
+names it, and a row naming the coordinator's host is refused. One rule
+decides the dial, the recipients and the `FROM` alike, as before. A
+profile rendered on a second host allowlists every peer on the
+coordinator's host but gives it no static-bootstrap entry: rule 1 has
+only the coordinator's host dial, and the return rides the connection
+it opened. Whether InterWeave keeps that connection usable both ways is
+the two-host check's first measurement (ADR-069 rule 2).
+
+Why: the owner, 2026-11-24, in the coordinator's session (j956),
+deferred the roster's `host` to fabric-h2's first row and kept
+develop-qzapp's rows hostless, for three reasons: a row with `host` is
+countersigned over it and `admit_row` can neither add it nor re-sign an
+existing row, so a host on develop-qzapp's rows would re-sign all of
+them; an own row with a host listens on the wildcard, which rule 1
+forbids on the first host; and develop-qzapp has no address fabric-h2
+can dial. The renderer and engine change, with `roster-admit` taking a
+row's host, is python-dev's (fabric-coordinator's job j1072); fabric-h2's
+first row is signed and admitted after it lands.

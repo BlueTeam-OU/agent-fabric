@@ -116,7 +116,7 @@ class Node:
             raise roster.RosterError("does not verify")
         if getattr(self, "roster_breaks", False):
             raise OSError("git could not run")
-        return roster.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(self.rows)), self.rows
+        return roster.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(self.rows), getattr(self, "hosts", None)), self.rows
 
     def _journal(self, text: str, ts: str, sender: str) -> str:
         if self.journal_fail[0]:
@@ -208,6 +208,50 @@ def cross_host() -> None:
                   until(lambda: "X-1" in z.journal_senders) and z.journal_senders["X-1"] == "h/alpha"
                   and a.journal_senders.get("X-3") == "h2/zeta"
                   and [x["verdict"] for x in a.arrivals() if x["mid"] == "X-3"] == ["ok"], str((a.journal_senders, a.arrivals())))
+        finally:
+            for n in nodes:
+                n.stop()
+
+
+def coordinator_host() -> None:
+    """ADR-064 rule 2 (A 2026-11-29): a row without host is on the coordinator's host, the registry's one without ssh.
+    alpha's row names none (so alpha is on "coord"), zeta's row names h2; the one rule serves recipients and FROM on both."""
+    with tempfile.TemporaryDirectory(prefix="gz-eng-coord-") as d:
+        clock = Clock()
+        rows = mkrows(["alpha", "zeta"])
+        rows[1]["host"] = "h2"
+        hosts = {"coord": {"ssh": None}, "h2": {"ssh": "op@h2", "interweave_address": "10.9.0.2"}}
+        a = Node(d, "alpha", 0, "dev", rows, clock, host="coord")
+        z = Node(d, "zeta", 1, "dev", rows, clock, host="h2")
+        nodes = [a, z]
+        for n in nodes:
+            n.hosts = hosts
+            n.carrier.refresh_roster()  # the carrier read the roster at construction, before the registry was attached
+        a.daemon.routes = {pid(0): a.daemon, pid(1): z.daemon}
+        z.daemon.routes = dict(a.daemon.routes)
+        try:
+            for n in nodes:
+                n.start()
+            until(lambda: all(n.carrier.session is not None for n in nodes))
+            res = z.carrier.handle_request({"op": "send", "message_id": "C-1", "text": msg("C-1", "h2/zeta", to="coord/alpha")})
+            check("on h2, a TO coord/alpha is carried to the hostless row", res["carried"] == 1 and res["queued"] == 1, str(res))
+            res = z.carrier.handle_request({"op": "send", "message_id": "C-2", "text": msg("C-2", "h2/zeta", to="h2/alpha")})
+            check("... and the hostless row is not on h2 (positive control: h2/alpha carries nothing)",
+                  res["carried"] == 0 and res["queued"] == 0, str(res))
+            res = a.carrier.handle_request({"op": "send", "message_id": "C-3", "text": msg("C-3", "coord/alpha", to="h2/zeta")})
+            check("on the coordinator's host, a TO h2/zeta is carried to the h2 row", res["carried"] == 1 and res["queued"] == 1, str(res))
+            res = a.carrier.handle_request({"op": "send", "message_id": "C-4", "text": msg("C-4", "coord/alpha", to="coord/zeta")})
+            check("... and the h2 row is not on the coordinator's host", res["carried"] == 0 and res["queued"] == 0, str(res))
+            check("FROM: the hostless row's arrival is journaled as coord/alpha on h2, the h2 row's as h2/zeta on coord",
+                  until(lambda: "C-1" in a.journal_senders and "C-3" in z.journal_senders)
+                  and a.journal_senders["C-1"] == "h2/zeta" and z.journal_senders["C-3"] == "coord/alpha",
+                  str((a.journal_senders, z.journal_senders)))
+            own = rows[1]
+            own.pop("host")
+            z.carrier.refresh_roster()
+            check("a roster re-signed so that h2's own row names no host carries nothing (rule 3: it would be on the coordinator's host)",
+                  z.carrier.rows == [], str(z.carrier.rows))
+            own["host"] = "h2"
         finally:
             for n in nodes:
                 n.stop()
@@ -595,6 +639,7 @@ def main() -> int:
             for n in nodes:
                 n.stop()
     cross_host()
+    coordinator_host()
     journal_roundtrip()
     print(f"\ntest_gzcoord_carrier_engine: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0

@@ -193,13 +193,15 @@ def make_row(*, rost: roster.Roster, keys: roster.KeySource, agent_id: str, logi
 
 
 ROW_IN_KEYS = roster.ROW_KEYS - {"port", "countersignature"}
+# `host` is optional, as in the roster: it is countersigned with the rest (roster.canonical_row), so a row is
+# admitted with it or without it and never re-signed afterwards.
 
 
 def admit_row(*, doc: dict, rost: roster.Roster, keys: roster.KeySource, row_in: dict, port: int,
               environ: dict[str, str] | None = None) -> dict:
     env = dict(os.environ if environ is None else environ)
-    if not isinstance(row_in, dict) or set(row_in) != ROW_IN_KEYS or not all(isinstance(v, str) for v in row_in.values()):
-        raise AdmitError("the row must have exactly: " + ", ".join(sorted(ROW_IN_KEYS)) + ", all text")
+    if not isinstance(row_in, dict) or set(row_in) - {roster.HOST_KEY} != ROW_IN_KEYS or not all(isinstance(v, str) for v in row_in.values()):
+        raise AdmitError("the row must have exactly: " + ", ".join(sorted(ROW_IN_KEYS)) + " (and optionally host), all text")
     if type(port) is not int:
         raise AdmitError(f"port {port!r} is not an integer")
     for field, value in (("agent_id", row_in["agent_id"]), ("login", row_in["login"]),

@@ -334,7 +334,25 @@ def main() -> int:
         ("an env assignment, then a plain command", 'env TAG=1 grep -n \'post-review\' "$f"'),
         ("sudo -u with a value, then a plain command", 'sudo -u test grep -n \'post-review\' "$f"'),
         ("a second find -exec of grep", "find . -exec true \\; -exec grep -l 'post-review' \"$f\" {} +"),
+        # j880: a login whose name begins with the command's is not the command. Each of these was refused while the
+        # trigger was a substring check. Mutation: COMMAND_WORD.search(cmd) made `COMMAND in cmd` refuses all three.
+        ("a login named fabric-probe beside a substitution",
+         "ssh -o BatchMode=yes $(python3 -c 'print(1)') 'id fabric-probe'"),
+        ("fabric-probe-h2 in a double-quoted subject, an expanded path",
+         'gzcoord-compose INFO --subject "fabric-probe-h2 renamed" -o $S/msg.txt'),
+        ("fabric-probe beside a command word from a variable", 'id fabric-probe; $D/check.sh'),
     ]
+    # The trigger (`fabric-pr` not followed by a word character or `-`) still holds the invariant for the command's own name, wherever a word ends.
+    unnameable += [
+        ("bin/fabric-pr beside a command word from a variable", 'x=1; $D/run gate bin/fabric-pr'),
+        ("fabric-pr followed by a dot beside an expansion", 'echo fabric-pr. ; $c 1'),
+        # Review 1 of #733, F5: the shell cuts the text before the name, so no left edge is asked for.
+        # Mutation: COMMAND_WORD given back its lookbehind `(?<![\w-])` passes these.
+        ("an ANSI-C escape letter glued before the name", "c=$'\\tfabric-pr'; $c \"$1\""),
+        ("a word character glued before the name", 'c=xfabric-pr; ${c#x} "$1"'),
+    ]
+    # The right edge is what keeps a longer name passing. Mutation: dropping `-` from the lookahead refuses this.
+    allowed += [("a login with a hyphen suffix beside an expansion", 'id fabric-pr-x; $D/check.sh')]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
