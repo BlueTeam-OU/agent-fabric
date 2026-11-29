@@ -606,6 +606,9 @@ def moveto(argv: list[str]) -> int:
     if mode == "--attach" and target:
         die("--attach draws the account's harness pane, which has no directory; a clone cannot go with it")
     remote = None
+    # getent first, so a local passwd entry of the same name as a remote placement wins and the registry is never
+    # asked about a local account. Accepted by fabric-coordinator (j195): a login is one agent, so both existing
+    # is a defect elsewhere, not a case to resolve here.
     if command(["getent", "passwd", account])[0] != 0:
         remote = placed_elsewhere(account)
         if remote is None:
