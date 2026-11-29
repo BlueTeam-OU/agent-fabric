@@ -58,6 +58,8 @@ CONTRACT
                                will, adds the port, countersigns it and replaces the
                                roster file atomically; refuses a collision on agent id,
                                login, PeerId or port, and a port outside the range
+                               ROW.json may carry `host` (a row on a second host; it is
+                               countersigned with the row); never the coordinator's own
   env     XDG_RUNTIME_DIR (required: the data socket and the adapter socket
           live under it), GZCOORD_JOURNAL=off (the carrier refuses to run: it
           receives, and a journal-off receive is refused, ADR-064 rule 8), AGENT_FABRIC_ROOT /
