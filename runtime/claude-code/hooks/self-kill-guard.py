@@ -55,12 +55,7 @@ of the written file's name (`k` run from PATH). The decision is the command's wh
 these (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`, `ls /tmp`, `mkdir -p /tmp/x`, `cat > cat`) is
 denied though it never runs the file, a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat
 k.sh`, `find . -name k.sh | grep k`) stays allowed with its body dropped. The file under another name (`mv k.sh j.sh &&
-bash j.sh`) and a program that runs a file and is no runner (`awk -f`) are not followed. A body kept that way is
-mostly prose (a PR body beside `gh … --body-file $S/b.md`), whose apostrophes pair across lines into long quoted
-spans: such a span holds a quoted space, and a word with one in the last path component before its first expansion,
-outside a glob, names no tool, never a kill however its letters spell (command_names; j1103, where one held
-ux-designer-01 at an ask for five hours). Anywhere else a blank proves nothing: a field split after an expansion
-(`kill$IFS" " -1`), a directory (`"/tmp/a b/../../bin/kill"$y`) or a glob bracket (`/bin/[k" "]ill$y`) still runs kill.
+bash j.sh`) and a program that runs a file and is no runner (`awk -f`) are not followed.
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
@@ -255,20 +250,6 @@ def command_names(word: str) -> list[str]:
     variable named skill reads as kill), and a false deny costs a rephrase. A word that names no tool any way it is cut
     is the one name, as it was."""
     if os.path.basename(word) in TOOL_NAMES or ("$" not in word and SUBST not in word):
-        return [word]
-    # A quoted blank in the last path component of the word's text before its first expansion, outside any glob, is in
-    # the name bash runs: bash splits a word into fields only at an unquoted expansion, so nothing before the first one
-    # is cut off, a directory is only the way to the name, and bash looks the name up by every character. Such a word
-    # runs no tool. Without this the spelling fallback below read prose as a kill: a quoted heredoc's body kept for
-    # judging (a `gh … --body-file $S/b.md` after it may run the file) held `LOCAL-IPC's … the form's`, a 259-character
-    # span across three lines whose letters spell kill in order, and the held-pid ask stopped ux-designer-01 for five
-    # hours (j1103). Each limit is a way bash still runs a tool: after an expansion a field split moves the blank out of
-    # the name (`kill$IFS" " -1`, review 1 of #735, F1); in a directory it names only the way (`"/tmp/a b/../../bin/kill"$y
-    # -1`), and in a glob bracket it is one choice of a character (`/bin/[k" "]ill$y -1`; review 2, F2). A blank inside
-    # `${x:-${y} }` is the expansion's own. A space or tab only: shlex leaves a backslash-newline as a bare newline in
-    # the word, which bash drops (`"$x"ki\` NL `ll` is kill).
-    name = re.split(r"[$`]|" + re.escape(SUBST), word, maxsplit=1)[0].rpartition("/")[2]
-    if re.search(r"[ \t]", name) and not re.search(r"[*?[]", name):
         return [word]
     # A tool name that ENDS the word with any expansion before it, whatever their number or length (review of #297,
     # P-1: four glued variables, or a 64-character word, were taken as written): "$p""$q""$r""$s"kill is kill.
