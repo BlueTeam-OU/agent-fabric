@@ -560,6 +560,23 @@ class Interweave(Harness):
         self.assertEqual(len(asked), 1)
         self.assertEqual(len(asked[0]), 2, "both rows were printed before the restart was asked")
 
+    def test_a_refused_agentd_restart_is_the_runs_exit_status_though_every_row_was_ok(self):
+        from control import breakglass
+
+        def via(request, target, **kw):
+            reply = self.upgraded(request, "op")
+            reply["data"]["upgrade"]["restart_daemon"] = True
+            return breakglass.Outcome("reply", reply, exit=0)
+        self.own_account_placed()
+        self.boot("alice")
+        with mock.patch.object(breakglass, "via_hostexec", via), mock.patch.object(ctl, "_restart_own_agentd", lambda err: 3):
+            box = self.run_ctl("alice", "op", "upgrade", "fabric", "--json", "--timeout", "20")
+            req = self.request_of("alice")
+            self.nodes["alice"].carrier.reply(req, self.upgraded(req, "alice"))
+            rc = self.finish(box)
+        self.assertEqual(rc, 3, self.err)
+        self.assertEqual({r["status"] for r in self.rows()}, {"ok"})
+
     def test_an_operators_own_upgrade_that_did_not_change_the_unit_restarts_nothing(self):
         rc, asked = self.own_upgrade(False)
         self.assertEqual((rc, asked), (0, []))
@@ -578,6 +595,7 @@ class Interweave(Harness):
         said.clear()
         self.assertEqual(ctl._restart_own_agentd(said.append, run=lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", "")), 0, "positive control")
         self.assertIn("queued", said[0])
+        self.assertNotIn("unit changed", said[0], "restart_daemon is also true when only the code moved")
         said.clear()
 
         def broken(argv, **kw):

@@ -2637,7 +2637,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             by_hostexec.add(r["from"])
         want |= {e["address"] for e in own_last} - {r["from"] for r in replies}
         # fabric-op answers and exits: it never restarts the agentd, which the carrier route does after the reply (agentd's
-        # `restart_daemon`), so a bootstrap that installed a new unit leaves the restart to this command, once the rows are out.
+        # `restart_daemon`, set when the checkout moved or a new unit was installed), so that restart is this command's, once the rows are out.
         restart_agentd = any(dig(r, "data", "upgrade", "restart_daemon") is True for r in replies if r["from"] in {e["address"] for e in own_last})
     if carrier_read and want:
         late = [e for e in expected if e["address"] in want]
@@ -2802,22 +2802,22 @@ def _restart_own_agentd(err: Callable[[str], None], run: Callable[..., Any] = su
     try:
         r = run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
-        err(f"fabric-ctl: the control agent's unit changed and its restart could not be asked ({str(e)[:160]}): run systemctl --user restart {units.UNIT}")
+        err(f"fabric-ctl: the upgrade asked the control agent to restart (restart_daemon) and that could not be asked ({str(e)[:160]}): run systemctl --user restart {units.UNIT}")
         return 3
     if r.returncode != 0:
         why = (r.stderr or "").strip().splitlines()[-1:] or [f"exit {r.returncode}"]
-        err(f"fabric-ctl: the control agent's unit changed and its restart was refused ({why[0][:160]}): run systemctl --user restart {units.UNIT}")
+        err(f"fabric-ctl: the upgrade asked the control agent to restart (restart_daemon) and it was refused ({why[0][:160]}): run systemctl --user restart {units.UNIT}")
         return 3
-    err(f"fabric-ctl: the control agent's unit changed: its restart is queued ({units.UNIT})")
+    err(f"fabric-ctl: the upgrade asked the control agent to restart (restart_daemon): queued ({units.UNIT})")
     return 0
 
 
 def _operator_last(args: dict, expected: list[dict], me: dict, alone: bool) -> list[dict]:
-    """The targets whose `upgrade fabric` never rides the carrier: with InterWeave alone, the account this command runs as. A roster change
+    """The targets whose `upgrade fabric` never rides the carrier: with the second carrier alone, the account this command runs as. A roster change
     restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; sends
     on it are never retried (control_link.py), so a restart in the middle loses the replies still to come. It runs by hostexec once
     the others have answered. The others' replies leave by their own agentd after their own daemon passed its check; that they survive
-    that daemon's restart is not measured here (a roster-changing run under InterWeave alone would show it).
+    that daemon's restart is not measured here (a roster-changing run with the second carrier alone would show it).
     Under relay and dual the relay's copy survives the restart, and nothing changes."""
     if not (alone and not args.get("via") and args["op"] == "upgrade" and args.get("piece") == "fabric"):
         return []
