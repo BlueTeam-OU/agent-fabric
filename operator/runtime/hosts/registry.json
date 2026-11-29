@@ -24,6 +24,7 @@
       "operator": "op",
       "fabric": "~/projects/agent-fabric",
       "interweave_address": "195.69.140.18",
+      "interweave_admit": "any",
       "sshd": {
         "address": "192.168.200.79",
         "port": 22,
@@ -65,6 +66,7 @@
     "legal-expert-ee-eu": "develop-qzapp",
     "legal-expert-ch": "develop-qzapp",
     "legal-expert-ge": "develop-qzapp",
-    "ux-designer-01": "develop-qzapp"
+    "ux-designer-01": "develop-qzapp",
+    "accountant-ee-blueteam-ou": "develop-qzapp"
   }
 }
