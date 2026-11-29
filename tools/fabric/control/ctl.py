@@ -1651,7 +1651,10 @@ def _table_upgrade(rs: list) -> list[str]:
         # per account to know whether every auto-mode list was refreshed.
         first = nullish(dig(u, "reason"), dig(u, "note"))
         settings = dig(u, "settings")
-        parts = [x for x in (first, f"settings {S(settings)}" if T(settings) else None) if T(x)]
+        # upgrade's reply says "roster": "re-rendered" on success and puts no word in reason or note; without it here an
+        # operator cannot tell a re-render that ran from one that did not (#727 live check, j279).
+        roster = dig(u, "roster")
+        parts = [x for x in (first, f"settings {S(settings)}" if T(settings) else None, f"roster {S(roster)}" if T(roster) else None) if T(x)]
         why = "; ".join(S(x) for x in parts)
         lines.append(trim_end(f"{pad_end(r['account'], 22)} {pad_end(S(nullish(dig(u, 'status'), 'no status')), 10)} {pad_end(ft, 22)} {pad_end(S(nullish(dig(u, 'session'), '-')), 26)} {why}"))
     return lines
