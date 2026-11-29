@@ -1566,6 +1566,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-27 — persist opens the second host's firewall on the roster's range for `interweave_admit` (`any` or an address) (rule 1).
 - A 2026-11-28 — gate 2: every account in `carrier-only`, InterWeave alone, the dual run ended; default `carrier-only` since W15-A (#723), no mode builds a relay transport; an account off the channel is carried by no one, its senders' outboxes retry (§2, §6, §7, rules 8, 11, 14).
 - A 2026-11-28 — W15: one transport, the mode picks none: since #723 the carrier alone in every mode, the modes name past stages; the mode file is read by presence, the position report, the Stop hook and the send's token line; no relay-outage drill is judged (§2, §6, rules 7, 9, 11, 14).
+- A 2026-11-29 — a row without `host` is on the coordinator's host (the registry's one with no `ssh`); other hosts' rows name theirs; a second host allowlists the coordinator's peers without a bootstrap dial; rule 2 now names `host` (rule 2).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
