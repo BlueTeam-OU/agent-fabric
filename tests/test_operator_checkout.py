@@ -460,7 +460,8 @@ class UpgradeFabricPin(unittest.TestCase):
             fh.write(f"echo ran >> {record}\n")
         git(f.engine, "update-index", "--assume-unchanged", "--", ".") if False else None
         req = {"id": "r", "from": "h/user", "op": "upgrade", "args": {"piece": "fabric", "commit": target}}
-        with env():
+        # The roster step reads a checkout's roster and the user manager; these cases are about the pin, and a real manager is never theirs to ask.
+        with env(), mock.patch.object(U, "rerender_roster", lambda *a, **k: None):
             return U.upgrade_fabric(req, root=f.engine, sessions=[], env={"PATH": os.environ["PATH"], "HOME": f.base, **GIT_ENV})
 
     def test_the_move_is_to_the_pin_not_to_the_commit_the_coordinator_sent(self):

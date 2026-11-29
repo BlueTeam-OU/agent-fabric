@@ -12,6 +12,8 @@
                                                                    fallback; the drain is fabric-ctl <login> memory (docs/adr/ADR-029-the-control-plane-a-control-agent-per-account.md)
   fabric-host ssh-pin <login>                       how to enter that account: `ssh <address> <port>` when its host's registry entry has a pinned
                                                     sshd, else `sudo` (moveto's default for --via, ADR-048)
+  fabric-host placement <login>                     where that account lives, relative to this host: `local`, `remote <host>` (placed on
+                                                    another host: entered by ssh only) or `none` (placed nowhere)
 
 Every subcommand is the same operation on every host: the local one is
 reached directly (today's sudo and filesystem access, unchanged), any
@@ -38,17 +40,21 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 HX = os.path.join(ROOT, "runtime", "hostexec", "hostexec")
-USAGE_SUBCOMMANDS = "list | check | run | moveto | rename | persist | drain | ssh-pin"
+USAGE_SUBCOMMANDS = "list | check | run | moveto | rename | persist | drain | ssh-pin | placement"
 # The bash had no bound on `check`; a host that answers nothing for this long is unreachable. The kernel's own TCP connect
 # limit (about two minutes) ends an attempt on a host that is down earlier; this bounds one that connects and then says nothing.
 CHECK_TIMEOUT_S = 300
 # One persist step on one host: the account step takes the snapshot lock (30 s) and one loginctl (60 s) per login.
 PERSIST_TIMEOUT_S = 1800
+
+
+LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]*")   # propertyNames of the registry's placement (projects/schemas)
 
 
 class Refused(Exception):
@@ -121,6 +127,18 @@ def ssh_pin(reg: dict, login: str) -> str:
     return "sudo"
 
 
+def placement_of(reg: dict, login: str, here: str) -> str:
+    """`local`, `remote <host>` or `none`. A placement that is not a host name is `none`, as in ssh_pin: the registry
+    saying nothing about a login is not a guess at another host. A host the registry does not list is still remote:
+    it is not `here`, and its missing sshd entry is for the caller to refuse."""
+    host = (reg.get("placement") or {}).get(login)
+    # A login the schema would not admit is no placement: moveto puts the name in an ssh destination, where a
+    # leading `-` is an option. The registry is not validated here, so the pattern is held at the reader too.
+    if not isinstance(host, str) or not host or not LOGIN_NAME.fullmatch(login):
+        return "none"
+    return "local" if host == here else f"remote {host}"
+
+
 def run_hostexec(argv: list[str]) -> int:
     """Replace this process by hostexec; the registry it reads is exported."""
     import hostworker
@@ -164,6 +182,13 @@ def main(argv: list[str]) -> int:
             if len(argv) != 2:
                 raise Refused("ssh-pin needs the login, and only that")
             print(ssh_pin(load_registry(registry), argv[1]))
+            return 0
+        if argv[0] == "placement":
+            if len(argv) != 2:
+                raise Refused("placement needs the login, and only that")
+            sys.path.insert(0, os.path.join(ROOT, "runtime"))
+            import identity
+            print(placement_of(load_registry(registry), argv[1], identity.current_host()))
             return 0
         host, rest = argv[0], argv[1:]
         if not rest:
