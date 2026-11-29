@@ -272,8 +272,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       is not in the tree.
     - **Not built: the store's recovery copy.**
       `fabric-secrets store recovery-copy` refuses on AlmaLinux:
-      `paperkey is not installed (…)`. Until paperkey is built on the host,
-      the key behind its `operator_key` has no copy anywhere else. A lost
+      `paperkey is not installed (…)`. Until paperkey is built on the host
+      (the coordinator's j1166, step 8), the key behind its `operator_key` has no copy anywhere else. A lost
       host means `fabric-ctl keygen --force` on its rebuild, then a new
       registry commit.
     - Live check: `2026-11-29-fabric-h2-operator-key.md` (steps 6, 7, and
@@ -409,8 +409,10 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 ## 9. The Fleet Deck
 
 20. **A tab for each account on the host. Not built end to end.** The
-    owner installs the deck, as root (`fleet-deck/install` in the herdr
-    checkout), once step 14 is built. It lists the placed logins of every
+    owner installs the deck from a terminal, as the owner, no sudo:
+    `cd ~/projects/herdr && git pull --ff-only && fleet-deck/install`,
+    once step 14 is built (the deck enters an account on another host by
+    ssh, so before it a tab lists the account and cannot enter it). It lists the placed logins of every
     host (agent-fabric-fleetdeck#65, merged, not installed on
     develop-qzapp; the install waits on j1154).
     Entering an account on another host needs two more halves:

@@ -276,7 +276,7 @@ What a run on another host also shows:
   (`operator/docs/live-checks/2026-11-29-fabric-h2-account-journal.md`).
 - **The account's journal.** On AlmaLinux an account reads its own
   journal once `fabric-host <host> persist` has run: it flushes journald
-  since #740 (read from the code; the live check below ran before it, with
+  since #740 (read from the code; the live check above ran before it, with
   one `journalctl --flush` as root by hand, which an older checkout still
   needs; `runtime/hosts/README.md` steps 18 and 19).
 - **The signing key needs a terminal.** Step 11 imports the fleet's GPG

@@ -54,7 +54,7 @@ UTC+4.
 ## What it does not show
 
 - persist on a host that has no `/var/log/journal` ending with the
-  journal open by itself. That waits on python-dev-03's fix.
+  journal open by itself. #740 does it since; not yet run on a host.
 - A reboot of fabric-h2: the flush is at boot there anyway, so the
   journal should stay persistent. Not measured.
 - linger: persist printed no linger line in this run. The placement's
