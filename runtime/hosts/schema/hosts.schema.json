@@ -50,7 +50,7 @@
               "null"
             ],
             "pattern": "^[A-Za-z0-9._-]+@[A-Za-z0-9._:\\[\\]-]+$|^[A-Za-z0-9._:\\[\\]-]+$",
-            "description": "An ssh destination for the operator account ([user@]host), or null: the host this registry is read on, reached directly."
+            "description": "An ssh destination for the operator account ([user@]host), or null: the coordinator's host, the one entry the coordinator reaches directly. The registry is one committed file, so on every host that reads it this null entry names the coordinator's host, never the reader's own (ADR-064 rule 2, A 2026-11-29)."
           },
           "sshd": {
             "type": [
