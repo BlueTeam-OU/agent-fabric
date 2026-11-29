@@ -594,7 +594,7 @@ def _rev(root: str) -> str:
 def _moved_fixture(tmp: str) -> str:
     """A fixture repository whose records sit under operator/docs/adr, as in the checkout."""
     root = fixture(tmp)
-    os.makedirs(os.path.join(root, "operator", "docs"))
+    os.makedirs(os.path.join(root, "operator", "docs"), exist_ok=True)   # a record whose Evidence names operator/docs made it already
     shutil.move(os.path.join(root, "docs", "adr"), os.path.join(root, "operator", "docs", "adr"))
     return root
 
