@@ -414,7 +414,21 @@ with Doppler (ADR-038 §5 rule 8).
       relay, and the four relay-only ops above through `fabric-op`
       (rule 19), over SSH to a second host included. Until then a read
       to an account whose InterWeave leg is down is answered by the
-      relay alone; under InterWeave alone it would go unanswered.
+      relay alone; under InterWeave alone it would go unanswered;
+    - `upgrade fabric` re-renders a running pair's `config.yaml` when the
+      render of the new checkout differs from it, and restarts that pair
+      (`control/upgrade.py` `rerender_roster`), because a daemon trusts
+      only the peers its config was rendered from. A roster row merged
+      since the pair started reaches it at the next upgrade, not by hand
+      (A 2026-11-29);
+    - under InterWeave alone, the `upgrade fabric` of the account
+      `fabric-ctl` runs as never rides the carrier. It runs by local
+      hostexec, after every other account's reply is collected, because
+      that account's daemon carries those replies and a restart for new
+      code would drop the ones still on the way (`control/ctl.py`
+      `_operator_last`). Every other account's `upgrade fabric` stays on
+      the carrier, and under the relay and `dual` nothing changes
+      (A 2026-11-29).
 19. An action reaches an account with no relay only through
     `bin/fabric-op` (`tools/fabric/control/breakglass.py`), the
     break-glass path (A 2026-10-30). The operator runs `fabric-ctl
@@ -578,3 +592,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-11-25 | Each account answers its newest state record | §2 table: `state`, a fifth public op; §5 rule 4: public, the record being the state channel's; rule 16: kept on the account's disk and asked by the readers under the second carrier alone or `FABRIC_STATE_READ=op`; built in #640 |
 | 2026-11-26 | The owner's word on control parity is given | §2: the second-carrier bullet; §5 rule 18: its last bullet, the owner's word on the rule-18 parity report; the relay stays the record under `dual`, InterWeave becomes it with `control_carrier` naming it alone after gate 3's read-backs; §8; Evidence: `2026-11-26-control-parity-rule-18.md` (j1071) |
 | 2026-11-26 | The InterWeave install and start budgets count the retry before a rollback | §2 table: the `interweave-install` row names the stop and start; §5 rule 12: `interweave-install` 4639 s (own 3379 s), `interweave-start` 1695 s (#715, ADR-064 rule 14) |
+| 2026-11-29 | upgrade fabric carries a roster change to running carriers; under InterWeave alone the operator's own runs last | §5 rule 18: two bullets, the re-render of a running pair's config and the operator's own `upgrade fabric` by local hostexec after collection under InterWeave alone |
