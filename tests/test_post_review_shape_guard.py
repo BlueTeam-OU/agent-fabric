@@ -342,7 +342,7 @@ def main() -> int:
          'gzcoord-compose INFO --subject "fabric-probe-h2 renamed" -o $S/msg.txt'),
         ("fabric-probe beside a command word from a variable", 'id fabric-probe; $D/check.sh'),
     ]
-    # The whole-word trigger still holds the invariant for the command's own name, wherever a word ends.
+    # The trigger (`fabric-pr` not followed by a word character or `-`) still holds the invariant for the command's own name, wherever a word ends.
     unnameable += [
         ("bin/fabric-pr beside a command word from a variable", 'x=1; $D/run gate bin/fabric-pr'),
         ("fabric-pr followed by a dot beside an expansion", 'echo fabric-pr. ; $c 1'),

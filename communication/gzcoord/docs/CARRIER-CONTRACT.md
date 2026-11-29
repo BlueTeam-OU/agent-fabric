@@ -12,9 +12,9 @@ amended on 2026-11-29: such a row is on the coordinator's host. The code it
 is built against lands with BlueTeam-OU/agent-fabric#729. Until then
 `roster.row_host` and `check_own_host` still read a hostless row as on the
 reading carrier's own host, and every peer gets a static-bootstrap entry.
-That agrees with the rule while every account is on the coordinator's
-host, which holds until fabric-h2's first roster row is admitted, and that
-row waits on #729.
+That agrees with the rule while every roster row is an account's on the
+coordinator's host, which holds until fabric-h2's first roster row is
+admitted, and that row waits on #729.
 
 ## 1. Names
 
