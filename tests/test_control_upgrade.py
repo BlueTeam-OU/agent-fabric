@@ -420,6 +420,15 @@ def git(cwd: str, *a: str) -> str:
     return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True, check=True, env=env, timeout=60).stdout.strip()
 
 
+def no_pair(cmd, **kw):
+    """The default harness for an upgrade: git and bash are real, the user manager says no unit runs, anything else is a test that forgot a fake."""
+    if cmd[0] in ("git", "bash"):
+        return U.default_run(cmd, **kw)
+    if cmd[0] == "systemctl" and cmd[2] == "show":
+        return subprocess.CompletedProcess(cmd, 0, "inactive\n", "")
+    raise AssertionError(f"unexpected command {cmd}")
+
+
 class FabricFx:
     def __init__(self, tc: unittest.TestCase, bootstrap_fails=False, unit_changed=False) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="upgrade-fabric-")
@@ -433,6 +442,8 @@ class FabricFx:
         os.makedirs(os.path.join(self.seed, "runtime", "interweave"))
         with open(os.path.join(self.seed, "runtime", "interweave", "client"), "w") as fh:
             fh.write("#!/bin/sh\n# the client unit's program\n")
+        with open(os.path.join(self.seed, "runtime", "interweave", "roster.json"), "w") as fh:
+            fh.write('{"profile": "fleet"}')
         unit = 'echo "  *  agent-fabric-agentd: unit changed; restart left to the caller"\n' if unit_changed else ""
         body = (unit + 'echo "  *  settings"\necho "bootstrap: the agent files could not be written" >&2\nexit 1\n' if bootstrap_fails else
                 f"printf 'defer=%s provider=%s\\n' \"${{AGENT_FABRIC_DEFER_AGENTD_RESTART:-}}\" \"${{AGENT_FABRIC_LAUNCH_PROVIDER:-}}\" >> \"{self.record}\"\n" + unit)
@@ -465,7 +476,8 @@ class FabricFx:
         return git(self.root, "rev-parse", "HEAD")
 
     def opts(self, **over):
-        return {"root": self.root, "home": self.base, "sessions": [], "env": self.env, "directory": os.path.join(self.base, "state"), **over}
+        return {"root": self.root, "home": self.base, "sessions": [], "env": self.env, "directory": os.path.join(self.base, "state"),
+                "run": no_pair, **over}
 
 
 def freq(commit: str) -> dict:
@@ -597,7 +609,7 @@ class UpgradeFabric(unittest.TestCase):
             if cmd[0] == "bash":
                 entered.set()
                 gate.wait(10)
-            return U.default_run(cmd, **kw)
+            return no_pair(cmd, **kw)
         out: list[dict] = []
         t = threading.Thread(target=lambda: out.append(U.upgrade(freq(target), **f.opts(run=run))))
         t.start()
@@ -649,6 +661,11 @@ class UpgradeFabric(unittest.TestCase):
 
 ENGINE = {"tools/fabric/gzcoord/carrier/engine.py": "x = 1\n", "runtime/interweave/roster.json": '{"profile": "fleet"}'}
 CLIENT = "interweave-client@fleet.service"
+
+
+def acts(calls):
+    """What an upgrade did to the units or the carrier: every call but the reads of unit state."""
+    return [c for c in calls if not (c[0] == "systemctl" and c[2] == "show")]
 
 
 class CarrierRestart(unittest.TestCase):
@@ -715,6 +732,7 @@ class CarrierRestart(unittest.TestCase):
         r = self.go(f, run, f.advance("two", ENGINE))
         self.assertEqual(r["status"], "failed")
         self.assertRegex(r["reason"], r"carrier: failed \(whether .* runs is not known")
+        self.assertRegex(r["reason"], r"roster: failed \(whether the carrier units run is not known", "the roster step names it too, not not-running")
 
     def test_a_range_that_touches_the_engine_restarts_the_client_unit_alone_and_reads_it_back_with_status(self):
         f, calls, run = self.fx()
@@ -729,12 +747,12 @@ class CarrierRestart(unittest.TestCase):
         r = self.go(f, run, f.advance("two", {"tools/fabric/other.py": "x", "tools/fabric/gzcoord_notes.md": "y"}))
         self.assertEqual(r["status"], "upgraded")
         self.assertNotIn("carrier", r)
-        self.assertEqual(calls, [])
+        self.assertEqual(acts(calls), [])
 
     def test_a_current_checkout_has_no_range_and_restarts_nothing(self):
         f, calls, run = self.fx()
         r = self.go(f, run, f.head())
-        self.assertEqual((r["status"], calls), ("current", []))
+        self.assertEqual((r["status"], acts(calls)), ("current", []))
 
     def test_a_restart_the_manager_refuses_is_the_upgrades_failure_in_its_answer(self):
         f, calls, run = self.fx(restart_rc=1)
@@ -771,13 +789,53 @@ class CarrierRestart(unittest.TestCase):
         r = self.go(f, run, f.advance("two", ENGINE))
         self.assertEqual(r["status"], "failed")
         self.assertRegex(r["reason"], r"carrier: unknown: git diff .*fatal: bad revision; the carrier was not restarted")
-        self.assertEqual(calls, [])
+        self.assertEqual(acts(calls), [])
 
     def test_a_failed_bootstrap_and_a_failed_restart_are_both_in_the_reason(self):
         f = FabricFx(self, bootstrap_fails=True)
         _, _, run = self.fx(restart_rc=1)
         r = self.go(f, run, f.advance("two", ENGINE))
         self.assertRegex(r["reason"], r"^bootstrap: .*; carrier: failed \(restarting")
+
+
+class RosterStep(unittest.TestCase):
+    """`upgrade fabric` ends with the roster step (j277): a roster row that arrived with the commit reaches a running pair."""
+
+    def go(self, outcome):
+        from control import carrier_install
+        f = FabricFx(self)
+        seen = []
+
+        def step(root, home, state, **kw):
+            seen.append((root, home))
+            return outcome
+        with mock.patch.object(carrier_install, "rerender_running", step):
+            r = U.upgrade_fabric(freq(f.advance("two")), **f.opts())
+        return r, seen, f
+
+    def test_a_re_rendered_pair_is_said_in_the_reply_and_is_not_a_failure(self):
+        r, seen, f = self.go({"status": "re-rendered", "units": {}})
+        self.assertEqual((r["status"], r["roster"]), ("upgraded", "re-rendered"))
+        self.assertEqual(seen, [(f.root, f.base)])
+
+    def test_an_unchanged_or_stopped_pair_says_nothing(self):
+        for status in ("unchanged", "not-running"):
+            r, _, _ = self.go({"status": status, "units": {}})
+            self.assertEqual(r["status"], "upgraded", status)
+            self.assertNotIn("roster", r, status)
+
+    def test_a_roster_step_that_failed_is_the_upgrades_failure_in_its_answer(self):
+        r, _, _ = self.go({"status": "failed", "reason": "restarting x exited 1"})
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["roster"], "failed (restarting x exited 1)")
+        self.assertEqual(r["reason"], "roster: failed (restarting x exited 1)")
+
+    def test_a_current_checkout_runs_the_step_too(self):
+        from control import carrier_install
+        f = FabricFx(self)
+        with mock.patch.object(carrier_install, "rerender_running", lambda *a, **k: {"status": "re-rendered", "units": {}}):
+            r = U.upgrade_fabric(freq(f.head()), **f.opts())
+        self.assertEqual((r["status"], r["roster"]), ("current", "re-rendered"))
 
 
 class PortAdditions(unittest.TestCase):

@@ -12,6 +12,9 @@ moveto <account> --list        # that account's clones
 moveto <account> --print       # resolve only — print path and title, spawn nothing
 moveto <account> --via ssh     # through the account's pinned sshd (ADR-048), instead of sudo
 moveto <account> --via sudo    # the break-glass; sudo is also the default until the host's sshd is pinned
+                               # (never for an account placed on another host: it has no passwd entry here and is
+                               # entered by ssh only, in its workspace; --via sudo and a clone are refused for it,
+                               # --print says `~/projects` and `via: ssh`)
 moveto <account> [<clone>] --resume  # …and bring its last session back first (fabric-resume)
 moveto <account> [<clone>] --wait    # "<account> - Enter to activate"; Enter does --resume
 moveto <account> [<clone>] --watch   # …and show its status first (fabric-watch), until q
