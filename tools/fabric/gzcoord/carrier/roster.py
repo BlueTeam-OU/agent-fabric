@@ -44,13 +44,19 @@ as the account stays at 127.0.0.1; a peer on another host is at that host's
 `interweave_address` in runtime/hosts/registry.json (a literal IP).
 ONE rule says which host an agent is on, for this dial and for the engine's
 recipients and FROM mapping alike (row_host): the row's `host`, and for a row
-without one the host part of the dialling agent's own identity address
-(`own_host`, passed in by the caller). So a same-machine fleet only partly
-re-signed with `host` never depends on the overlay. An account whose own row
-names a host other than its identity address's is refused (check_own_host):
-two answers to "where am I" are never guessed between. A row
-naming a host the registry lacks, or one without an address, is refused like
-any other bad row.
+without one the coordinator's host (ADR-064 rule 2, A 2026-11-29): the one
+registry host with no `ssh` (coordinator_host; zero or several is a
+RosterError, never a guess). A roster in which no row names a host reads no
+registry, has no coordinator to name, and a hostless row is then on the
+dialling agent's own host (`own_host`, passed in by the caller), as before:
+every row is on the one host. A row naming the coordinator's host is refused
+(valid_rows): there is one spelling of it, no host. An account whose own row
+is on another host than its identity address's is refused (check_own_host),
+a hostless one included: two answers to "where am I" are never guessed
+between. Rendered on a second host, a peer on the coordinator's host stays
+allowlisted and gets no bootstrap entry: it has no `interweave_address` and
+cannot be dialled from there. A row naming a host the registry lacks, or one
+without an address, is refused like any other bad row.
 It refuses when the account's own row is not valid: an account whose key
 is not in the roster has no profile to render.
 """
@@ -251,11 +257,27 @@ def load_hosts(path: str) -> dict:
     return hosts
 
 
-def with_hosts(roster: Roster, registry_path: str) -> Roster:
-    """The roster with the hosts registry attached iff some row names a host."""
-    if not any(isinstance(r, dict) and HOST_KEY in r for r in roster.rows):
+def with_hosts(roster: Roster, registry_path: str, *, force: bool = False) -> Roster:
+    """The roster with the hosts registry attached iff some row names a host (or force:
+    roster-admit, where the row about to be added is the one that names it)."""
+    if not force and not any(isinstance(r, dict) and HOST_KEY in r for r in roster.rows):
         return roster
     return replace(roster, hosts=load_hosts(registry_path))
+
+
+def coordinator_host(roster: Roster) -> str | None:
+    """The coordinator's host: the registry's one host with no `ssh` (null), where every
+    row without `host` lives. None when no registry was read (no row names a host)."""
+    if not roster.hosts:
+        return None
+    # A non-object entry is malformed, not "a host with no ssh": counting it would make a typo the coordinator.
+    if not all(isinstance(rec, dict) for rec in roster.hosts.values()):
+        raise RosterError("the hosts registry has an entry that is not an object")
+    local = sorted(h for h, rec in roster.hosts.items() if rec.get("ssh") is None)
+    if len(local) != 1:
+        raise RosterError(f"the hosts registry must have exactly one host with no ssh (the coordinator's), found {len(local)}"
+                          + (f": {', '.join(local)}" if local else ""))
+    return local[0]
 
 
 def host_address(roster: Roster, host: str) -> tuple[str | None, str]:
@@ -302,6 +324,7 @@ def valid_rows(roster: Roster, keys: KeySource) -> tuple[list[dict], list[Refusa
     lineage = keys.lineage()
     roots = [a for a, r in lineage.items() if isinstance(r, dict) and not r.get("parent")]
     refused: dict[int, str] = {}
+    coordinator = coordinator_host(roster)
 
     def refuse(i: int, why: str) -> None:
         refused.setdefault(i, why)
@@ -321,6 +344,8 @@ def valid_rows(roster: Roster, keys: KeySource) -> tuple[list[dict], list[Refusa
             refuse(i, "the PeerId is not a libp2p Ed25519 PeerId")
         elif HOST_KEY in row and not HOST_RE.fullmatch(row[HOST_KEY]):
             refuse(i, "the host is not a hosts registry id")
+        elif HOST_KEY in row and row[HOST_KEY] == coordinator:
+            refuse(i, "the coordinator's host has one spelling, no host: the row must not name it")
         elif HOST_KEY in row and host_address(roster, row[HOST_KEY])[0] is None:
             refuse(i, host_address(roster, row[HOST_KEY])[1])
     # A collision refuses every row in it: which of two rows claiming one
@@ -368,37 +393,44 @@ def valid_rows(roster: Roster, keys: KeySource) -> tuple[list[dict], list[Refusa
     return good, bad
 
 
-def row_host(row: dict, own_host: str) -> str:
-    """The host a roster row's agent lives on: the row's own, else the dialling agent's
-    (rows signed before `host` existed are all on the one host; ADR-064 rule 2)."""
-    return row.get(HOST_KEY, own_host)
+def row_host(row: dict, roster: Roster, own_host: str) -> str:
+    """The host a roster row's agent lives on: the row's own, else the coordinator's
+    (rows signed before `host` existed are the coordinator's host's; ADR-064 rule 2),
+    else, in a roster that names no host at all, the dialling agent's own."""
+    return row[HOST_KEY] if HOST_KEY in row else (coordinator_host(roster) or own_host)
 
 
-def check_own_host(row: dict, own_host: str) -> None:
-    """Refuse an own row naming a host other than the identity address's: the engine would
-    address messages from one host while the config dials as if on the other."""
-    if HOST_KEY in row and row[HOST_KEY] != own_host:
-        raise RosterError(f"this agent's roster row names host {row[HOST_KEY]!r} but its identity address is on "
-                          f"{own_host!r}: the row and the address must agree")
+def check_own_host(row: dict, roster: Roster, own_host: str) -> None:
+    """Refuse an own row on another host than the identity address's: the engine would
+    address messages from one host while the config dials as if on the other. A hostless
+    row is on the coordinator's host, so on any other host it must name its own."""
+    on = row_host(row, roster, own_host)
+    if on != own_host:
+        how = f"names host {row[HOST_KEY]!r}" if HOST_KEY in row else f"has no host, so it is on the coordinator's host {on!r}"
+        raise RosterError(f"this agent's roster row {how} but its identity address is on {own_host!r}: "
+                          f"the row and the address must agree (a row on a second host names it)")
 
 
 def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: str) -> str:
     me = next((r for r in good if r["agent_id"] == agent_id), None)
     if me is None:
         raise RosterError("this agent has no valid row in the roster: nothing to render")
-    check_own_host(me, own_host)
+    check_own_host(me, roster, own_host)
+    coordinator = coordinator_host(roster)
     others = sorted((r for r in good if r["agent_id"] != agent_id), key=lambda r: r["port"])
     allowed = json.dumps([r["peer_id"] for r in others])
-    def where(r: dict) -> str:
-        # only a row naming a host gets here: a hostless one is on own_host and dialled on loopback
-        proto, addr = host_address(roster, r[HOST_KEY])
+    def where(r: dict, host: str) -> str:
+        proto, addr = host_address(roster, host)
         if proto is None:  # valid_rows refused such a row; a caller that hands one in gets a refusal, not 127.0.0.1
             raise RosterError(addr)
         return f"/{proto}/{addr}/tcp/{r['port']}"
-    def dial(r: dict) -> str:
-        if row_host(r, own_host) == own_host:
+    def dial(r: dict) -> str | None:
+        on = row_host(r, roster, own_host)
+        if on == own_host:
             return f"/ip4/{LOOPBACK}/tcp/{r['port']}"
-        return where(r)
+        if on == coordinator:
+            return None  # the coordinator's host has no interweave_address: from here it dials us, never the reverse
+        return where(r, on)
 
     def listen() -> str:
         if HOST_KEY not in me:
@@ -407,7 +439,7 @@ def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: 
         if proto is None:
             raise RosterError(addr)
         return f"/{proto}/{'0.0.0.0' if proto == 'ip4' else '::'}/tcp/{me['port']}"
-    boot = json.dumps([f"{dial(r)}/p2p/{r['peer_id']}" for r in others])
+    boot = json.dumps([f"{d}/p2p/{r['peer_id']}" for r in others if (d := dial(r)) is not None])
     return (
         "# Rendered from runtime/interweave/roster.json by agent-fabric; never hand-edited\n"
         "schema_version: 2\n"

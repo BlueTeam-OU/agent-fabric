@@ -88,6 +88,15 @@ def row(agent: Agent, root: Agent, seed: str, port: int, *, signer: Agent | None
     return r
 
 
+def refusal(call) -> str:
+    """The RosterError message `call` raises, "" when it raises nothing."""
+    try:
+        call()
+    except R.RosterError as e:
+        return str(e)
+    return ""
+
+
 def doc(rows: list[dict], lo: int = 47100, hi: int = 47199) -> R.Roster:
     return R.Roster("gzcoord", "gzcoord", (lo, hi), tuple(rows))
 
@@ -221,8 +230,11 @@ def main() -> int:
                   R.canonical_row(ra) == json.dumps({k: ra[k] for k in R.SIGNED_KEYS}, sort_keys=True, separators=(",", ":")).encode()
                   and b'"host"' not in R.canonical_row(ra)
                   and b'"host":"h1"' in R.canonical_row(dict(ra, host="h1")))
-            hosts = {"h1": {"interweave_address": "10.9.0.1"}, "h2": {"interweave_address": "10.9.0.2"},
-                     "h6": {"interweave_address": "fd00::6"}, "noaddr": {}, "named": {"interweave_address": "h1.example"}}
+            # "coord" is the coordinator's host (no ssh): where a row without `host` lives (ADR-064 rule 2, A 2026-11-29)
+            hosts = {"coord": {"ssh": None}, "h1": {"ssh": "op@h1", "interweave_address": "10.9.0.1"},
+                     "h2": {"ssh": "op@h2", "interweave_address": "10.9.0.2"},
+                     "h6": {"ssh": "op@h6", "interweave_address": "fd00::6"}, "noaddr": {"ssh": "op@na"},
+                     "named": {"ssh": "op@nm", "interweave_address": "h1.example"}}
 
             def hdoc(rows: list[dict]) -> R.Roster:
                 return R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(rows), hosts)
@@ -242,25 +254,57 @@ def main() -> int:
                   json.dumps([peer_id("b"), peer_id("c")]) in cfg_ha and cfg_ha.count("allowed_peers") == 1)
             nohost = row(c, root, "c", 47103)
             good_m, _ = R.valid_rows(hdoc([ha, nohost]), keys)
-            cfg_m_a, cfg_m_c = (R.render_config(hdoc([ha, nohost]), good_m, x.agent_id, own_host=h) for x, h in ((a, "h1"), (c, "h2")))
-            check("a row with no host listens on loopback and is bootstrapped there; a hosted peer is dialled at its address",
-                  'addresses: ["/ip4/127.0.0.1/tcp/47103"]' in cfg_m_c and f"/ip4/10.9.0.1/tcp/47101/p2p/{peer_id('a')}" in cfg_m_c
-                  and f"/ip4/127.0.0.1/tcp/47103/p2p/{peer_id('c')}" in cfg_m_a)
-            # one notion of "same host" (j121): A's row names none and A's identity address is on h1,
-            # B and C are on h1 whose overlay address is 10.9.0.1 -> A dials both on loopback, not the overlay
+            cfg_m_c = R.render_config(hdoc([ha, nohost]), good_m, c.agent_id, own_host="coord")
+            cfg_m_a = R.render_config(hdoc([ha, nohost]), good_m, a.agent_id, own_host="h1")
+            check("a row with no host listens on loopback and dials a hosted peer at its address",
+                  'addresses: ["/ip4/127.0.0.1/tcp/47103"]' in cfg_m_c and f"/ip4/10.9.0.1/tcp/47101/p2p/{peer_id('a')}" in cfg_m_c)
+            check("rule 4: rendered on a second host, a peer on the coordinator's host is allowlisted and has NO bootstrap entry",
+                  json.dumps([peer_id("c")]) in cfg_m_a and "peers: []" in cfg_m_a, cfg_m_a)
+            # one notion of "same host" (j121): B and C name h1 (overlay address 10.9.0.1); A names none, so A is on the
+            # coordinator's host and dials them at the overlay address, while B dials C on loopback
             nh_a = row(a, root, "a", 47101)
             hb1, hc1 = row(b, root, "b", 47102, host="h1"), row(c, root, "c", 47103, host="h1")
             doc_abc = hdoc([nh_a, hb1, hc1])
             good_abc, _ = R.valid_rows(doc_abc, keys)
-            cfg_abc = R.render_config(doc_abc, good_abc, a.agent_id, own_host="h1")
-            check("a hostless own row on h1 dials hosted peers on h1 on loopback, never at the overlay address",
-                  len(good_abc) == 3 and f"/ip4/127.0.0.1/tcp/47102/p2p/{peer_id('b')}" in cfg_abc
-                  and f"/ip4/127.0.0.1/tcp/47103/p2p/{peer_id('c')}" in cfg_abc and "10.9.0.1" not in cfg_abc, cfg_abc)
-            cfg_abc_elsewhere = R.render_config(doc_abc, good_abc, a.agent_id, own_host="h2")
-            check("positive control: the same rows from an account on h2 dial h1 at its overlay address",
-                  f"/ip4/10.9.0.1/tcp/47102/p2p/{peer_id('b')}" in cfg_abc_elsewhere)
-            check("row_host is the one rule: the row's host, else the caller's",
-                  R.row_host(hb1, "h2") == "h1" and R.row_host(nh_a, "h2") == "h2")
+            cfg_abc = R.render_config(doc_abc, good_abc, b.agent_id, own_host="h1")
+            check("a row on h1 dials the other row on h1 on loopback, never at the overlay address; the hostless peer gets no entry",
+                  len(good_abc) == 3 and f"/ip4/127.0.0.1/tcp/47103/p2p/{peer_id('c')}" in cfg_abc and "10.9.0.1" not in cfg_abc
+                  and f"p2p/{peer_id('a')}" not in cfg_abc.split("peers:")[1], cfg_abc)
+            cfg_abc_coord = R.render_config(doc_abc, good_abc, a.agent_id, own_host="coord")
+            check("positive control: the hostless row, on the coordinator's host, dials h1 at its overlay address",
+                  f"/ip4/10.9.0.1/tcp/47102/p2p/{peer_id('b')}" in cfg_abc_coord and f"/ip4/10.9.0.1/tcp/47103/p2p/{peer_id('c')}" in cfg_abc_coord)
+            check("row_host is the one rule: the row's host, else the coordinator's, else (no registry) the caller's",
+                  R.row_host(hb1, doc_abc, "h2") == "h1" and R.row_host(nh_a, doc_abc, "h2") == "coord"
+                  and R.row_host(nh_a, doc([nh_a]), "h2") == "h2")
+            # --- the coordinator's host (ADR-064 rule 2, A 2026-11-29): the mixed roster, both ways round
+            mix = hdoc([nh_a, row(b, root, "b", 47102, host="h2"), row(c, root, "c", 47103)])
+            good_mix, bad_mix = R.valid_rows(mix, keys)
+            cfg_mc = R.render_config(mix, good_mix, a.agent_id, own_host="coord")
+            cfg_mh = R.render_config(mix, good_mix, b.agent_id, own_host="h2")
+            check("mixed roster on the coordinator's host: the h2 peer is dialled at its overlay address, the hostless one on loopback",
+                  len(good_mix) == 3 and not bad_mix and f"/ip4/10.9.0.2/tcp/47102/p2p/{peer_id('b')}" in cfg_mc
+                  and f"/ip4/127.0.0.1/tcp/47103/p2p/{peer_id('c')}" in cfg_mc and "127.0.0.1/tcp/47102" not in cfg_mc, cfg_mc)
+            check("the same roster rendered for the h2 row: both peers allowlisted, no bootstrap entry, the wildcard listen",
+                  json.dumps([peer_id("a"), peer_id("c")]) in cfg_mh and "peers: []" in cfg_mh
+                  and 'addresses: ["/ip4/0.0.0.0/tcp/47102"]' in cfg_mh and "127.0.0.1" not in cfg_mh, cfg_mh)
+            check("a hostless row renders on the coordinator's host as it always did: loopback listen",
+                  'addresses: ["/ip4/127.0.0.1/tcp/47101"]' in cfg_mc)
+            check("check_own_host: a hostless own row is refused on any host but the coordinator's, naming both",
+                  all(("'coord'" in m and "'h2'" in m) for m in [refusal(lambda: R.check_own_host(nh_a, mix, "h2"))])
+                  and refusal(lambda: R.check_own_host(nh_a, mix, "coord")) == ""
+                  and refusal(lambda: R.render_config(mix, good_mix, a.agent_id, own_host="h2")) != "")
+            check("check_own_host: a row naming another host than the address's is refused, the matching one passes",
+                  refusal(lambda: R.check_own_host(mix.rows[1], mix, "h1")) != "" and refusal(lambda: R.check_own_host(mix.rows[1], mix, "h2")) == "")
+            named = row(b, root, "b", 47102, host="coord")
+            check("a row naming the coordinator's host is refused (one spelling: no host), the others still count",
+                  "coordinator" in refused_for([named, rb], keys, hosts).get("beta", "")
+                  and [g["login"] for g in R.valid_rows(hdoc([named, nh_a]), keys)[0]] == ["alpha"])
+            for why_case, bad_hosts in (("no host without ssh", {"h1": {"ssh": "op@h1", "interweave_address": "10.9.0.1"}}),
+                                        ("two hosts without ssh", dict(hosts, h1={"interweave_address": "10.9.0.1"})),
+                                        ("a host entry that is not an object", dict(hosts, h1="op@h1"))):
+                got = refusal(lambda: R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), (nh_a, hb1), bad_hosts), keys))
+                check(f"{why_case} in the registry is a RosterError, never a guess of the coordinator", got != "", got)
+            check("positive control: one host without ssh reads", R.coordinator_host(mix) == "coord" and R.coordinator_host(doc([nh_a])) is None)
             try:
                 R.render_config(hall, good, a.agent_id, own_host="h2")
                 mismatch = ""
@@ -272,11 +316,11 @@ def main() -> int:
             good6, _ = R.valid_rows(hdoc([h6, rb]), keys)
             cfg6 = R.render_config(hdoc([h6, rb]), good6, a.agent_id, own_host="h6")
             check("an IPv6 host listens on :: and is dialled as an /ip6/ multiaddr",
-                  'addresses: ["/ip6/::/tcp/47101"]' in cfg6 and f"/ip4/127.0.0.1/tcp/47102/p2p/{peer_id('b')}" in cfg6
-                  and f"/ip6/fd00::6/tcp/47101/p2p/{peer_id('a')}" in R.render_config(hdoc([h6, rb]), good6, b.agent_id, own_host="h2"))
+                  'addresses: ["/ip6/::/tcp/47101"]' in cfg6
+                  and f"/ip6/fd00::6/tcp/47101/p2p/{peer_id('a')}" in R.render_config(hdoc([h6, rb]), good6, b.agent_id, own_host="coord"))
             inj = "fe80::1%x\"] } }\ntrust:\n  policy: allow-all\n#"
             for bad_addr in (inj, "fe80::1%eth0", "0.0.0.0", "::", "224.0.0.1", "::ffff:10.9.0.1", "255.255.255.255", "240.0.0.1"):
-                hosts["evil"] = {"interweave_address": bad_addr}
+                hosts["evil"] = {"ssh": "op@evil", "interweave_address": bad_addr}
                 g, bd = R.valid_rows(hdoc([row(a, root, "a", 47101, host="evil"), rb]), keys)
                 check(f"an interweave_address of {bad_addr[:14]!r} is refused in one line, the rest still count",
                       [x["login"] for x in g] == ["beta"] and len(bd) == 1 and "\n" not in bd[0].reason, str(bd))

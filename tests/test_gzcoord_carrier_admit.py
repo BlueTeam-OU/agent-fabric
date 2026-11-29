@@ -145,6 +145,28 @@ def main() -> int:
             good, bad = R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(out2["rows"])), keys)
             check("a second admitted row counts beside the first", len(good) == 2 and not bad, str(bad))
 
+            # a row with a host (ADR-064 rule 2, A 2026-11-29): admitted with it, countersigned over it, nothing re-signed
+            hosts_reg = {"coord": {"ssh": None}, "h2": {"ssh": "op@h2", "interweave_address": "10.9.0.2"}}
+            hrost = R.Roster("gzcoord", "gzcoord", (47100, 47199), rost1.rows, hosts_reg)
+            out_h = admit(dict(rb, host="h2"), 47102, hrost, out)
+            new_row = out_h["rows"][-1]
+            good_h, bad_h = R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(out_h["rows"]), hosts_reg), keys)
+            check("roster-admit with a host: the row keeps it and counts; the existing rows are the same bytes (never re-signed)",
+                  new_row["host"] == "h2" and len(good_h) == 2 and not bad_h and out_h["rows"][:-1] == list(rost1.rows), str(bad_h))
+            check("... and its countersignature covers the host: the same row with another host does not count",
+                  [b.login for b in R.valid_rows(R.Roster("gzcoord", "gzcoord", (47100, 47199), tuple(out_h["rows"][:-1] + [dict(new_row, host="coord")]), hosts_reg), keys)[1]] == ["beta"]
+                  and R.canonical_row(new_row) != R.canonical_row({k: v for k, v in new_row.items() if k != "host"}))
+            for why_case, hrow, hr in (("naming the coordinator's host", dict(rb, host="coord"), hrost),
+                                       ("naming a host the registry lacks", dict(rb, host="nowhere"), hrost),
+                                       ("with a host and no registry attached", dict(rb, host="h2"), rost1),
+                                       ("with a non-text host", dict(rb, host=7), hrost)):
+                try:
+                    admit(hrow, 47102, hr, out)
+                    got = "admitted"
+                except (A.AdmitError, R.RosterError) as e:
+                    got = type(e).__name__
+                check(f"roster-admit {why_case} is refused, nothing admitted", got != "admitted", got)
+
             # existing transport key: untouched, init not run
             reset()
             keyfile = A.identity_key_path("gzcoord", env_of(a, "a"))
@@ -344,6 +366,32 @@ def main() -> int:
                   got == {"admit-no-key": 4, "admit-other": 2, "row-no-key": 4, "row-other": 2}, str(got))
             check("the usage text names status 4", "4 roster-row, roster-admit" in (M.__doc__ or ""))
             check("the roster file is untouched by the refused admits", json.load(open(rp0)) == out)
+
+            # the command itself: the first row to name a host is admitted through roster-admit, reading the hosts registry
+            regp = os.path.join(d, "hosts-registry.json")
+            json.dump({"hosts": hosts_reg}, open(regp, "w"))
+            rp1 = os.path.join(rd0, "roster-h.json")
+            json.dump(out, open(rp1, "w"))
+            rj_h = os.path.join(d, "hostrow.json")
+            json.dump(dict(rb, host="h2"), open(rj_h, "w"))
+            keep = (R.GitMainKeys, M.hosts_registry_path, {k: os.environ.get(k) for k in ("GZCOORD_CARRIER_ROSTER", "GNUPGHOME")})
+            R.GitMainKeys, M.hosts_registry_path = (lambda _root: keys), (lambda: regp)
+            os.environ.update({"GZCOORD_CARRIER_ROSTER": rp1, "GNUPGHOME": root.home})
+            sys.stderr, saved = open(os.devnull, "w"), sys.stderr
+            try:
+                status_h = M.main(["roster-admit", rj_h, "--port", "47102"])
+                admitted = json.load(open(rp1))
+                json.dump(dict(rb, host="coord"), open(rj_h, "w"))
+                status_c = M.main(["roster-admit", rj_h, "--port", "47103"])
+            finally:
+                sys.stderr.close()
+                sys.stderr = saved
+                R.GitMainKeys, M.hosts_registry_path = keep[0], keep[1]
+                for k, v in keep[2].items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            check("roster-admit admits a row with a host, reading the hosts registry; naming the coordinator's host exits 2, file unchanged",
+                  status_h == 0 and admitted["rows"][-1].get("host") == "h2" and admitted["rows"][:-1] == out["rows"]
+                  and status_c == 2 and json.load(open(rp1)) == admitted, f"{status_h} {status_c}")
 
             # one admit at a time: a second waits on the roster directory's lock
             rd = os.path.join(d, "locked")

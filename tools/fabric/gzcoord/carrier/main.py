@@ -236,7 +236,7 @@ def cmd_run(profile: str | None = None) -> int:
     own = next((row for row in good if row["agent_id"] == me.agent_id), None)
     if own is not None:
         try:
-            roster.check_own_host(own, host)
+            roster.check_own_host(own, r, host)
         except roster.RosterError as e:
             return _refuse(str(e))
     data_socket = os.path.join(rd, "interweave", f"{r.profile}.sock")
@@ -362,7 +362,8 @@ def cmd_roster_admit(args: list[str]) -> int:
                         return _refuse(f"another roster-admit has held {os.path.dirname(os.path.abspath(path))} for "
                                        f"{ADMIT_LOCK_WAIT:g} s: nothing admitted")
                     time.sleep(0.1)
-            r = roster.load(path)
+            # force: the row being admitted may be the first to name a host
+            r = roster.with_hosts(roster.load(path), hosts_registry_path(), force="host" in row_in)
             with open(path, encoding="utf-8") as fh:
                 doc = json.load(fh)
             out = admit.admit_row(doc=doc, rost=r, keys=roster.GitMainKeys(paths.operator_root()), row_in=row_in,
