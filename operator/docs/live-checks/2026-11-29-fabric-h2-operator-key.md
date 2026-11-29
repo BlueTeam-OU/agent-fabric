@@ -72,6 +72,9 @@ develop-qzapp are the same diff. op's checkout was then reset to clean.
 - No control daemon has yet accepted an action signed by `op`. The
   daemons trust the key once they pull the registry commit, and no
   action has been sent.
-- `op`'s store has no recovery copy yet (`fabric-secrets store
-  recovery-copy` as `op`), and the coordinator has not run `store
-  backup` for it.
+- `op`'s store has no recovery copy. `fabric-secrets store
+  recovery-copy` as `op` refused: "paperkey is not installed (…
+  almalinux, which has no package: build it by hand)". Until paperkey
+  is built on fabric-h2, the key behind fabric-h2's `operator_key` has
+  no copy outside that host. A lost host means `keygen --force` on a
+  rebuilt one and a new registry commit.
