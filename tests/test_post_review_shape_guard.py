@@ -346,7 +346,13 @@ def main() -> int:
     unnameable += [
         ("bin/fabric-pr beside a command word from a variable", 'x=1; $D/run gate bin/fabric-pr'),
         ("fabric-pr followed by a dot beside an expansion", 'echo fabric-pr. ; $c 1'),
+        # Review 1 of #733, F5: the shell cuts the text before the name, so no left edge is asked for.
+        # Mutation: COMMAND_WORD given back its lookbehind `(?<![\w-])` passes these.
+        ("an ANSI-C escape letter glued before the name", "c=$'\\tfabric-pr'; $c \"$1\""),
+        ("a word character glued before the name", 'c=xfabric-pr; ${c#x} "$1"'),
     ]
+    # The right edge is what keeps a longer name passing. Mutation: dropping `-` from the lookahead refuses this.
+    allowed += [("a login with a hyphen suffix beside an expansion", 'id fabric-pr-x; $D/check.sh')]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
