@@ -653,6 +653,16 @@ def main() -> int:
                       ('x=" "; kill$x" " $PPID', "ask")):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"j1103: …a blank after an expansion still kills: {cmd!r}", d is not None and d[0] == want, d)
+    # A blank in a directory names only the way to the tool, and one in a glob bracket is a choice of a character: bash
+    # runs /bin/kill from each (review 2 of #735, F2). Mutation: test the blank before the first expansion without
+    # taking its last path component, or without the glob test, and the cases of that shape pass.
+    for cmd, want in (('"/tmp/a b/../../bin/kill"$y -1', "deny"), ('"a b/../kill"$y 0', "deny"),
+                      ('"/tmp/a b/../../bin/kill"$y $PPID', "ask"), ('/bin/[k" "]ill$y -1', "deny"),
+                      ('/bin/*[" "k]ill$y 0', "deny"), ('/bin/[k" "]ill$y $PPID', "ask")):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …a blank off the name still kills: {cmd!r}", d is not None and d[0] == want, d)
+    for cmd in ('"ki ll"$y -1', '/bin/"ki ll"$y -1'):
+        check(f"j1103: …a blank in the name itself runs nothing: {cmd!r}", g.decision(cmd, CLAUDE, shell=False) is None)
     # These hold the scope of the change, not its hunk: a bare `kill` is named before the blank rule runs.
     # First: the prose leaves a double quote open to its end, where bash too would read a later kill as text.
     real = "kill $(cat pid)\n" + prose
