@@ -223,7 +223,7 @@ def main() -> int:
         for argv in (["far", "agent-fabric", "--print"], ["far", "agent-fabric", "--via", "ssh"]):
             rc, out, calls = mv(*argv)
             check(f"{' '.join(argv)}: a named clone is refused in one line, nothing run",
-                  rc == 1 and out.count("\n") == 1 and "workspace only" in out and not ssh_calls(calls)
+                  rc == 1 and out.count("\n") == 1 and "placed on fabric-h2, another host" in out and "workspace only" in out and not ssh_calls(calls)
                   and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
         registry_says("remote fabric-h2", pin="sudo")
         rc, out, calls = mv("far", "--print")

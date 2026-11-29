@@ -614,7 +614,7 @@ def moveto(argv: list[str]) -> int:
         if via == "sudo":
             die(f"{account} is placed on {display_safe(remote)}, another host: it is entered by ssh only (--via sudo is this host's)")
         if target:
-            die(f"{account} is placed on {display_safe(remote)}, another host: it is entered in its workspace only, a named clone needs sudo there")
+            die(f"{account} is placed on {display_safe(remote)}, another host: it is entered by ssh in its workspace only, never in a named clone")
     pin = None
     if account == me():
         if via == "ssh":
