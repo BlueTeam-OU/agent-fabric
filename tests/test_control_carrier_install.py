@@ -191,6 +191,7 @@ class Systemd:
         self.after_restart: dict[str, str] = {}        # unit -> the state it is in once restarted (default active)
         self.status_rcs: list[int] = [0]               # one per `status` call; the last repeats
         self.status_calls = 0
+        self.show_rc = 0                               # the exit of `show --property=ActiveState`: the manager answering with an error
         self.hang: str | None = None                   # "show" | "restart" | "status": that command times out
         self.on_restart = None                         # called with the unit, to change something else
         self.calls: list[list[str]] = []
@@ -228,6 +229,8 @@ class Systemd:
         if verb == "show":
             if self.hang == "show":
                 raise subprocess.TimeoutExpired(argv, kw["timeout"])
+            if self.show_rc and argv[3] == "--property=ActiveState":
+                return subprocess.CompletedProcess(argv, self.show_rc, "", "Failed to connect to bus")
             if argv[3].startswith("--property=SubState"):
                 return done(0, self.props)
             if argv[3] == "--property=MainPID":
@@ -1982,6 +1985,8 @@ class UnitSystemd(Systemd):
             self.restarted.append(argv[3])
             if self.on_restart:
                 self.on_restart(argv[3])
+            if self.restart_rc.get(argv[3]):
+                return subprocess.CompletedProcess(argv, self.restart_rc[argv[3]], "", "Job failed\n")
             self.states[argv[3]] = "active"
             return subprocess.CompletedProcess(argv, 0, "", "")
         if name == "systemctl" and argv[2] in ("enable", "disable"):
@@ -2428,6 +2433,41 @@ class StartStop(StartStopHarness):
         self.assertEqual(r["status"], "not-running")
         self.assertFalse(os.path.exists(self.config()), "nothing rendered for units nobody started")
         self.assertEqual((self.systemd.rendered, self.systemd.restarted, self.systemd.enabled), ([], [], []))
+
+    def test_the_roster_step_does_not_take_a_manager_that_errors_for_a_pair_that_does_not_run(self):
+        self.systemd.roster_text = "config with a new peer\n"
+        self.systemd.show_rc = 1
+        r = self.rerender()
+        self.assertEqual(r["status"], "failed")
+        self.assertIn("not known", r["reason"])
+        self.assertEqual((self.systemd.rendered, self.systemd.restarted, self.systemd.enabled), ([], [], []))
+        self.systemd.show_rc = 0
+        self.systemd.states.clear()
+        self.assertEqual(self.rerender()["status"], "not-running", "positive control: the same roster with the manager answering")
+
+    def test_a_pair_with_one_unit_running_is_not_rendered_restarted_or_started(self):
+        self.systemd.roster_text = "config with a new peer\n"
+        for running, stopped in ((DAEMON_UNIT, CLIENT_UNIT), (CLIENT_UNIT, DAEMON_UNIT)):
+            self.systemd.states.clear()
+            self.systemd.states[running] = "active"
+            r = self.rerender()
+            self.assertEqual(r["status"], "not-running", running)
+            self.assertEqual((self.systemd.rendered, self.systemd.restarted, self.systemd.enabled), ([], [], []), running)
+            self.assertNotEqual(self.systemd.states.get(stopped), "active", stopped)
+
+    def test_a_restart_that_failed_puts_the_previous_config_back_so_the_next_run_renders_again(self):
+        self.assertEqual(self.start()["status"], "started")
+        with open(self.config()) as fh:
+            was = fh.read()
+        self.systemd.roster_text = "config with a new peer\n"
+        self.systemd.restart_rc[CLIENT_UNIT] = 1
+        r = self.rerender()
+        self.assertEqual(r["status"], "failed")
+        self.assertIn("is back as it was", r["reason"])
+        with open(self.config()) as fh:
+            self.assertEqual(fh.read(), was)
+        self.systemd.restart_rc.clear()
+        self.assertEqual(self.rerender()["status"], "re-rendered", "the next run is not told the file is current")
 
     def test_the_roster_step_says_failed_for_a_render_that_broke_and_leaves_file_and_units_alone(self):
         self.assertEqual(self.start()["status"], "started")

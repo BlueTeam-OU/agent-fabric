@@ -732,6 +732,7 @@ class CarrierRestart(unittest.TestCase):
         r = self.go(f, run, f.advance("two", ENGINE))
         self.assertEqual(r["status"], "failed")
         self.assertRegex(r["reason"], r"carrier: failed \(whether .* runs is not known")
+        self.assertRegex(r["reason"], r"roster: failed \(whether the carrier units run is not known", "the roster step names it too, not not-running")
 
     def test_a_range_that_touches_the_engine_restarts_the_client_unit_alone_and_reads_it_back_with_status(self):
         f, calls, run = self.fx()

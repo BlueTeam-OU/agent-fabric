@@ -234,6 +234,10 @@ CARRIER_INSTALL_BUDGET_S = (LEASE_WAIT_S + LEASE_GRACE_S + DOWNLOAD_TIMEOUT_S + 
 # A restart of the client unit alone (an upgrade moved the engine it runs): the unit states, the restart, the check with the start's patience
 # (the restarted carrier verifies the roster before it opens its socket, as a started one does), and the lock's open.
 CARRIER_RESTART_BUDGET_S = (3 * SYSTEMCTL_TIMEOUT_S + CHECK_BUDGET_S + (STARTUP_STATUS_POLLS - CHECK_POLLS) * (STATUS_TIMEOUT_S + POLL_S) + 20)
+# The roster step of `upgrade fabric` (a running pair whose roster changed): the unit states and the two restarts, the render behind the host's
+# render lease (the wait and its grace, as a start has them), the check with the start's patience, and the lock's open.
+CARRIER_RERENDER_BUDGET_S = (4 * SYSTEMCTL_TIMEOUT_S + RENDER_LEASE_WAIT_S + LEASE_GRACE_S + RENDER_TIMEOUT_S + CHECK_BUDGET_S
+                             + (STARTUP_STATUS_POLLS - CHECK_POLLS) * (STATUS_TIMEOUT_S + POLL_S) + 20)
 # The read: the installed programs' versions, the units' states, and one look of the check (which asks the states and the
 # daemon's version again).
 CARRIER_READ_BUDGET_S = (2 * VERSION_TIMEOUT_S + 2 * SYSTEMCTL_TIMEOUT_S
@@ -1359,6 +1363,31 @@ def _config_differs(path: str, text: str) -> bool:
         return True
 
 
+def _read_config(path: str) -> str | None | bool:
+    """The file's text; None when it is absent; False when it cannot be read (what it held is not known)."""
+    try:
+        with open(path, encoding="utf-8", errors="strict") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _put_back_config(path: str, before: str | None | bool) -> str:
+    """What the reason adds after a restart failed: the previous file is back, or the file could not be put back."""
+    if before is False:
+        return f"; {path} could not be read before it was replaced, so it stays as rendered"
+    try:
+        if before is None:
+            os.unlink(path)
+        else:
+            roster.write_config(path, before)
+    except OSError as e:
+        return f"; {path} could not be put back ({_oneline(e)}) and holds the new render"
+    return f"; {path} is back as it was, so the next run renders again"
+
+
 def _rerender_running(root: str, home: str, profile: str, run: Callable[..., Any], lease: Callable[..., Any],
                       states: dict[str, str | None], both: list[str], left: str) -> tuple[dict | None, bool, str | None]:
     """(a reply that ends the step, whether the pair was re-rendered, the systemctl problem of the restart). For a pair whose units
@@ -1382,6 +1411,7 @@ def _rerender_running(root: str, home: str, profile: str, run: Callable[..., Any
     bad = reserved_ports_problem(low, high)
     if bad:
         return _refused(f"{bad}; {left}") | {"units": states}, False, None
+    before = _read_config(path)
     try:
         roster.write_config(path, r.stdout)
     except OSError as e:
@@ -1391,6 +1421,9 @@ def _rerender_running(root: str, home: str, profile: str, run: Callable[..., Any
         problem = _systemctl(["restart", u], run, home)
         if problem:
             break
+    if problem:
+        # A file that already equals the render would read "unchanged" for ever, leaving a daemon that never restarted on the old allowlist.
+        problem += _put_back_config(path, before)
     return None, True, problem
 
 
