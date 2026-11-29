@@ -124,7 +124,8 @@ project's lockfile declares (pnpm under `~/.local`, `pnpm install`,
 `npm ci`, a venv); on a host whose registry entry pins an `sshd` (said and skipped where the staging path is absent; any other staging goes to the script, whose refusal stops the run), the
 account joined to the operator's ssh (9b, `provisioning/ssh_add_login.py`:
 `AllowUsers` and its root-owned keys file, from the staging
-`ssh-operator.sh` made, no reboot; ADR-048); then verification (`fabric-secrets status`, `gh`, SSH
+`ssh-operator.sh` made, or, off Qubes, `ssh_host.py provision` made under `/etc/agent-fabric-ssh` — a host the coordinator
+reaches over ssh, fabric-h2 — no reboot; ADR-048, A 2026-11-11); then verification (`fabric-secrets status`, `gh`, SSH
 to every origin, the git identity, `launch --print` on both providers)
 and the short list of what only a person at a terminal can do: the GPG
 secret key (a passphrase prompt; on a terminal new-agent does it itself

@@ -291,7 +291,7 @@ class WorkerStep(unittest.TestCase):
         real = os.lstat
 
         def fake(path, *a, **kw):
-            if path == sal.DEFAULT_STAGE:
+            if path == sal.default_stage():
                 if error:
                     raise error
                 if not staged:
