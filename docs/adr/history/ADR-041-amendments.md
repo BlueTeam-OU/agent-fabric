@@ -143,8 +143,8 @@ carrier that import read was the relay's channel. With W15 it is
 deleted: `tools/fabric/episodic_import.py` and
 `tests/test_episodic_import.py` are gone, `episodic.py` has no
 `gzcoord-import` command, and `bootstrap.py` no `journal_import` step
-(this plan's gate-2 pull request, #728, folding python-dev-04's
-supply). InterWeave's carrier keeps no past to import from, so a
+(the cutover plan's gate-2 pull request, #728, folding
+python-dev-04's supply). InterWeave's carrier keeps no past to import from, so a
 journal grows only by what the agent's own carrier delivers and the
 agent sends, and an agent born since starts its journal at its birth.
 Rule 9 is put in the past tense with its conditions as they were, §8

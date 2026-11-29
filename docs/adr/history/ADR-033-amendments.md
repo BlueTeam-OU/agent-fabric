@@ -154,17 +154,22 @@ presence ask outside `carrier-only`, `control/presence.py`
 `carrier-only`: `status.py` `inbox_state`, which reads the relay
 channel's cursor when `carrier/position.py` `for_mode` gives no
 position, and the Stop hook, which probes the relay unless
-`watch-on-stop.py` `carrier_leads` reads a carrier mode. Rule 7's trigger names the account's own carrier in
-every mode, not the relay in `relay-record`. §6's first bullet and §8
-no longer name an account the relay carries messages for.
+`watch-on-stop.py` `carrier_leads` reads a carrier mode.
+
+Rule 7 on main said "When the relay is down"; gate 2's amendment above
+makes the trigger the sender's own transport of record, and this one
+names it: the account's own carrier, in every mode. §6's first bullet
+on main said that with the relay down "no session receives anything";
+it now says every account sends and receives GZCoord messages without
+it, in any mode since W15. §8 on main named the relay the record of an
+account in `relay-record` and the mirror of one in `carrier-record`; it
+now says no mode puts a GZCoord message on the relay.
 
 Rule 5 on main said "The hosting session's start brings it up when it
 is not answering"; gate 2's amendment above says why no session start
-does. This one adds the reason that holds in every mode: #723 deleted
-`inbox_parts/relay.py`, and with it `start_relay`, so no inbox path
-starts or probes the relay in any mode, and the unit
-(`Restart=on-failure`, enabled and started by `bootstrap.py`
-`Bootstrap.relay`) alone keeps it up.
+does now: #723 deleted `start_relay` with `inbox_parts/relay.py`. This
+one adds that it holds in every mode, not only in `carrier-only`: no
+inbox path starts or probes the relay in any mode.
 
 The way back from InterWeave alone is no mode move alone: it is a
 revert of #723, then each account moved with `fabric-ctl <login>
