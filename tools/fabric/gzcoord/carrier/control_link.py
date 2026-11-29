@@ -186,8 +186,12 @@ class Directory:
     whose address no host places, maps nothing: nobody is admitted on a guess."""
 
     def __init__(self, rows: Callable[[], list[dict]], host: str, placed: Callable[[], set[str]],
-                 stamp: Callable[[], Any] = lambda: None, log: Callable[[str], None] = say) -> None:
+                 stamp: Callable[[], Any] = lambda: None, log: Callable[[str], None] = say,
+                 roster_of: Callable[[], roster_mod.Roster | None] = lambda: None) -> None:
+        # `roster_of` is the roster `rows` came from, asked after `rows` so one verification serves both: a row's host
+        # is roster.row_host's rule, never a copy of it here (a hostless row is the coordinator's host's, not the reader's).
         self._rows, self._host, self._placed, self._stamp, self._log = rows, host, placed, stamp, log
+        self._roster_of = roster_of
         self._lock = threading.Lock()
         self._seen: Any = object()
         self._by_peer: dict[str, str] = {}
@@ -202,13 +206,14 @@ class Directory:
             try:
                 rows = self._rows()
                 placed = self._placed()
+                ros = self._roster_of() or roster_mod.Roster("", "", (0, 0), tuple(rows))
+                for r in rows:
+                    address = f"{roster_mod.row_host(r, ros, self._host)}/{r['login']}"
+                    if address in placed and isinstance(r.get("peer_id"), str):
+                        by_peer[r["peer_id"]] = address
             except Exception as e:  # noqa: BLE001 — whatever stops the roster verifying, the answer is the same: nothing is mapped
                 self._log(f"the roster does not verify, admitting nobody: {type(e).__name__}: {e}")
-                rows, placed = [], set()
-            for r in rows:
-                address = f"{r.get('host') or self._host}/{r['login']}"
-                if address in placed and isinstance(r.get("peer_id"), str):
-                    by_peer[r["peer_id"]] = address
+                by_peer = {}
             self._by_peer = by_peer
             self._by_address = {a: p for p, a in by_peer.items()}
             self._seen = stamp
@@ -1197,8 +1202,12 @@ class Running:
 def default_directory(host: str, placed: Callable[[], set[str]], log: Callable[[str], None] = say) -> Directory:
     from gzcoord.carrier import main as carrier_main
 
+    verified: list[roster_mod.Roster] = []
+
     def rows() -> list[dict]:
-        return carrier_main.verified_roster()[1]
+        ros, good = carrier_main.verified_roster()
+        verified[:] = [ros]
+        return good
 
     def stamp() -> tuple:
         out = []
@@ -1209,7 +1218,7 @@ def default_directory(host: str, placed: Callable[[], set[str]], log: Callable[[
             except OSError:
                 out.append(None)
         return tuple(out)
-    return Directory(rows, host, placed, stamp, log)
+    return Directory(rows, host, placed, stamp, log, lambda: verified[0] if verified else None)
 
 
 def start_for_agentd(*, me: str, on_request: Callable[[dict, str], None], placed: Callable[[], set[str]],
