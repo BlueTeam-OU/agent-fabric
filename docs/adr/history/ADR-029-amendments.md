@@ -659,3 +659,40 @@ is python-dev-03's j192 (REQUEST 01a21df3), merged as #722 on
 The Evidence added with this amendment, the 2026-11-27 read-back, is the
 state before #722, and its addendum says its "not built" is superseded.
 The automatic restart has not been read back live yet.
+
+### Amendment 2026-11-29 — upgrade fabric carries a roster change to running carriers; under InterWeave alone the operator's own runs last
+
+Two bullets join rule 18. Both are built by python-dev-01's #727 (j277,
+j278).
+
+The re-render. The two-host read-back of 2026-11-29
+(`docs/live-checks/2026-11-29-two-host-read-back-data.md`) admitted
+fabric-h2's first roster row, and every develop-qzapp daemon kept its
+old config. The coordinator's reached the new peer only after a hand
+`gzcoord-carrier render-config --write` and a restart. Before that, a
+control send to it was refused as `peer-untrusted`. A row that no
+running daemon trusts until someone restarts it by hand is a row that
+does not exist for the fleet. So `upgrade fabric`, which every merge is
+distributed by, now renders each running pair's config from the new
+checkout and restarts the pair only when the render differs.
+
+The operator's own upgrade. Under InterWeave alone, `fabric-ctl all
+upgrade fabric` collects every account's reply through the daemon of
+the account it runs as. That account's own upgrade restarts that
+daemon, for new code or for the re-render above, and the replies still
+on the way would be lost. So `fabric-ctl` runs that one account's
+upgrade by local hostexec, after the collection. The options weighed,
+in fabric-coordinator's REQUEST 01a22637 to python-dev-01:
+- Every account by hostexec was rejected: on a second host it puts a
+  routine upgrade on SSH, which the owner keeps for break-glass.
+- An agentd hold until its own reply leaves was rejected: it does not
+  cover the daemon restarting while other accounts' replies still pass
+  through it.
+- Carrying it anyway was rejected: it would leave a breach of
+  `control_link.py`'s rule that an action that takes the channel down
+  is never carried by it, switched on silently when `control_carrier`
+  flips.
+Under the relay and `dual` the relay's copy survives the restart, so
+nothing changes there. Not measured: whether every other account's
+reply survives its own daemon's restart under InterWeave alone. Gate 3
+reads that back before `control_carrier` names InterWeave alone.
