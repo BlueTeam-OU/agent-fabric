@@ -38,8 +38,8 @@ NO_ACCOUNT_CHOICE = ("new-agent: name the Claude account it starts on: --claude-
 
 
 HELP = """\
-tools/fabric/new_agent.py — give a role its own account on this
-host: everything the control plane can do without a person at a
+tools/fabric/new_agent.py — give a role its own account on a
+registered host (the one --host names, else the one the registry places it on, else this one): everything the control plane can do without a person at a
 terminal, in order, idempotently, then the short list of what only a
 person can do. Run by a fabric-coordinator holder from its own login
 (the account steps go through sudo; the secrets step is the
@@ -101,13 +101,14 @@ the new account's config. Each of those is one line here, checked
 before it is done, so the second account costs what the first did.
 
 WHAT IT DOES, in order (each step is skipped when already true):
-  0. the host: what this AppVM must already have and what it can hold.
-     A Qubes AppVM keeps only /home and /usr/local across a reboot; a
-     package is the TemplateVM's (dnf there, not here). So: the rpm
+  0. the host: what it must already have and what it can hold. The
      tools the fabric and the projects use (git, gh, node, npm,
      python3, jq, gpg) are audited and a missing one is named with its
-     package for the template; the account's own tools go under its
-     ~/.local. What
+     package. A Qubes AppVM keeps only /home and /usr/local across a
+     reboot, so there the package is the TemplateVM's (dnf there, not
+     here); off Qubes it is the host's own, and a tool with no package
+     on the platform is named "install by hand" (paperkey on
+     AlmaLinux). The account's own tools go under its ~/.local. What
      a PROJECT needs of the host beyond that is the project's own
      integration/provisioning/host-check.sh, run in finish. [worker: prepare]
   1. the Linux account (useradd), home 700, the shared-cache group, and the

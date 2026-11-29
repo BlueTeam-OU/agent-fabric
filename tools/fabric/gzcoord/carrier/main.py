@@ -44,8 +44,9 @@ CONTRACT
                                the profile's config.yaml rendered from the
                                roster for THIS agent; to stdout, or atomically
                                to PATH (0600). Refuses when this agent has no
-                               valid roster row, or its row names a host other
-                               than its identity address's
+                               valid roster row, or its row is on another host than
+                               its identity address's (a row without host is on the
+                               coordinator's host)
           roster-row           in the login's account (ADR-064 rule 3): refuses unless
                                the transportctl in ~/.local/bin (where the release's
                                install.sh puts it, never a PATH lookup) reports the version
@@ -58,6 +59,8 @@ CONTRACT
                                will, adds the port, countersigns it and replaces the
                                roster file atomically; refuses a collision on agent id,
                                login, PeerId or port, and a port outside the range
+                               ROW.json may carry `host` (a row on a second host; it is
+                               countersigned with the row); never the coordinator's own
   env     XDG_RUNTIME_DIR (required: the data socket and the adapter socket
           live under it), GZCOORD_JOURNAL=off (the carrier refuses to run: it
           receives, and a journal-off receive is refused, ADR-064 rule 8), AGENT_FABRIC_ROOT /
@@ -70,7 +73,7 @@ CONTRACT
   stdout  `status`'s JSON; `render-config`'s YAML; `roster-row`'s JSON; `self-start`'s reply as one JSON line
   stderr  every other line, prefixed `gzcoord-carrier:`; no secret, no body
   exit    0 done (run: stopped by SIGTERM/SIGINT; self-start: started); 1 usage; 2 refused to run
-          (journal off, own row names a host other than the identity address's,
+          (journal off, own row is on another host than the identity address's,
           another carrier already holds the record or the socket, no XDG_RUNTIME_DIR); 3 the carrier is not
           reachable (status, abandon); 4 roster-row, roster-admit: the agent's key is not committed on
           origin/main yet (commit identities/keys/ and merge it, new-agent step 5; waiting converges, no
@@ -236,7 +239,7 @@ def cmd_run(profile: str | None = None) -> int:
     own = next((row for row in good if row["agent_id"] == me.agent_id), None)
     if own is not None:
         try:
-            roster.check_own_host(own, host)
+            roster.check_own_host(own, r, host)
         except roster.RosterError as e:
             return _refuse(str(e))
     data_socket = os.path.join(rd, "interweave", f"{r.profile}.sock")
@@ -362,7 +365,8 @@ def cmd_roster_admit(args: list[str]) -> int:
                         return _refuse(f"another roster-admit has held {os.path.dirname(os.path.abspath(path))} for "
                                        f"{ADMIT_LOCK_WAIT:g} s: nothing admitted")
                     time.sleep(0.1)
-            r = roster.load(path)
+            # force: the row being admitted may be the first to name a host
+            r = roster.with_hosts(roster.load(path), hosts_registry_path(), force=isinstance(row_in, dict) and roster.HOST_KEY in row_in)
             with open(path, encoding="utf-8") as fh:
                 doc = json.load(fh)
             out = admit.admit_row(doc=doc, rost=r, keys=roster.GitMainKeys(paths.operator_root()), row_in=row_in,

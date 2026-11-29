@@ -192,16 +192,26 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
    over, not rotated.
 2. The roster (`runtime/interweave/roster.json`) is the only source of a
    login's PeerId, endpoint and port. A row is keyed by agent id
-   (ADR-039) and carries its login, PeerId, endpoint and port; it counts
+   (ADR-039) and carries its login, PeerId, endpoint and port, and a
+   `host` when its agent is on a second host (rule 1); it counts
    only when signed by that login's ADR-038 signing subkey over what
    `transportctl identity show` prints, and countersigned by the
    coordinator's key over the whole row: agent id, login, PeerId,
-   endpoint and port. A row that fails either signature renders nothing.
-   The roster allocates the ports, from a range it states. A
-   profile's `config.yaml` is rendered from it, never hand-edited: its
-   allowlist is every other valid roster PeerId and nothing else, its
-   static bootstrap their loopback addresses, its connectivity server
-   roles off.
+   endpoint, port and its `host` if it has one. A row that fails either
+   signature renders nothing.
+   A row with no `host` is on the coordinator's host (A 2026-11-29), the
+   registry's one host with no `ssh`, which is why the rows signed
+   before `host` existed stay valid unchanged; a row on any other host
+   names it, and a row naming the coordinator's host is refused. The same rule
+   says which host an agent is on for the static bootstrap, for a
+   message's recipients and for its `FROM`. The roster allocates the
+   ports, from a range it states. A profile's `config.yaml` is rendered
+   from it, never hand-edited: its allowlist is every other valid roster
+   PeerId and nothing else, its static bootstrap each peer on its own
+   host at loopback and each peer on a second host at that host's
+   `interweave_address`, and no entry at all for a peer on the
+   coordinator's host when it is rendered on a second host, which
+   cannot dial back (rule 1); its connectivity server roles off.
 3. A transport key is minted in its own account by `transportctl identity
    init` and never leaves that account; the roster records the PeerId the
    command prints and nothing secret. A re-keyed login's old PeerId is
@@ -537,3 +547,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-11-27 | The second host's firewall admission is provisioned | rule 1: the registry's `interweave_admit` (`any`, or the coordinator's address) says who is admitted on the roster's range; `fabric-host <host> persist` makes it and keeps it, and fails rather than leave the host open |
 | 2026-11-28 | Gate 2: every account in carrier-only, the dual run ends | §2 dual run; §5 rule 8: `relay-record`'s journal-off route named by no account, the default `carrier-only` (W15, #723); §5 rule 11: InterWeave alone in `carrier-only`, every account's mode; §5 rule 14: an account off the channel is carried by no one, its senders retry; §6 first bullet; §7 |
 | 2026-11-28 | W15: one transport, the mode picks none | §2 dual run: past; §5 rule 7: the carrier alone reports to the journal row; rule 9: the re-show after a relay copy holds only for a ledger line from before W15; rule 11: the modes name stages, the mode file's readers, no relay-outage drill judged; rule 14 and §6 first bullet: in every mode (#723) |
+| 2026-11-29 | A row without `host` is on the coordinator's host; a second host renders no dial for it | §5 rule 2 |

@@ -88,6 +88,50 @@ have completed eventual remaining steps".
 ADR-033, ADR-064, ADR-041 rule 7 and ADR-030 rule 3 are amended the same
 day.
 
+### Amendment 2026-11-28 — SPIKE-004's limits accepted for fabric-h2's first account
+
+Rule 2 said the 2026-11-14 word did not answer SPIKE-004's deferred
+limits for a public listener, and that no roster row names fabric-h2
+until a probe from develop-qzapp reads the forward back. ADR-064 rule 1
+asks this record to say how those limits are consumed or, on the
+owner's word, accepted.
+
+The question put to the owner, 2026-11-28, in the coordinator's session
+(j860), named the four limits SPIKE-004's phase-B closing record
+(InterWeave `architecture/roadmap/SPIKES.md`, the same text at the
+pinned v0.4.0 and on main) carries by name: hole-punch success rates
+against the NAT population in the wild, a public VM, a carrier's CGNAT,
+and operationally independent relay and probe services. It also named
+the fifth that the record leaves open for the owner: interface change
+on real hardware.
+
+The question said which of them are live here. fabric-h2 enables no
+relay, DCUtR, AutoNAT or Kademlia, and develop-qzapp dials it directly,
+so the first, third and fourth are not relied on. A public listener is
+live, and so is interface change: develop-qzapp travels, and only it
+redials, with backoff from 30 s to 5 min. The two-host check measures
+interface change.
+
+The owner chose "Accept, scoped": "All five as known limits for
+fabric-h2, only for the throwaway two-host-check account; agents move
+later on your word on the parity report." Nothing has consumed any of
+the five, because both live checks were TCP connects with no InterWeave
+daemon.
+
+The forward was read back by the coordinator from develop-qzapp
+(`docs/live-checks/2026-11-27-fabric-h2-public-forward.md`). So was the
+VM's firewall admitting the whole range
+(`docs/live-checks/2026-11-28-fabric-h2-firewall-admits-the-range.md`).
+Both probes left through 2.35.202.83 while the VPN to 192.168.200.0/24
+was up, a split tunnel, so the #597 review's hairpin case did not arise.
+A dial from inside the provider's LAN is not measured.
+
+InterWeave ADR-0055 decision 5b, whose limits ADR-064 rule 1 accepts for
+fabric-h2, covers a private overlay. Its Revisit conditions name "a
+second host reached across the open Internet" separately. That record
+is InterWeave's, so the point goes to its architect-cto and this record
+does not restate it.
+
 ### Amendment 2026-11-29 — fabric-h2's operator holds a signing key of its own
 
 The owner's word of 2026-11-24, asked in the coordinator's session
@@ -124,3 +168,43 @@ to date: two hosts are registered, and all 31 placed logins are on
 develop-qzapp; `op`, fabric-h2's operator, is the one login there and
 is not in `placement`.
 
+### Amendment 2026-11-29 — fabric-h2 carries its first placed agent, a throwaway
+
+`fabric-probe-h2` (agent 01a226fd-4593-705a-8cbe-9a897157efea, role
+python-dev, no Claude account) was provisioned on fabric-h2 by
+`new_agent.py` on 2026-11-29 and placed there in the hosts registry
+(BlueTeam-OU/agent-fabric#733). It is the throwaway account of the
+two-host check rule 2 names, and no work runs on it. So the every-account
+row no longer says every login is on develop-qzapp: 31 of the 32 placed
+logins are, and this one is on fabric-h2. Its loss costs the check, not
+the fleet. The Scope line says the same. The review of #733 found the
+row stale (F4), under rule 1's duty to amend the table in the pull
+request that moves a dependency.
+
+### Amendment 2026-11-29 — fabric-h2's throwaway carries the fleet's shared credentials
+
+The note of 2026-11-29 on op's signing key says the fleet's shared SSH
+key and GH_TOKEN were not given to op, "which keeps them off
+fabric-h2". That held for op and stopped holding the same day:
+`fabric-probe-h2`, provisioned on fabric-h2 by `new_agent.py`
+(BlueTeam-OU/agent-fabric#733), got a store like any develop-qzapp
+login's. Read on fabric-h2 the same evening, by name and fingerprint,
+never by value:
+
+- `~/.ssh/id_ed25519.pub` has the fingerprint of the coordinator's own
+  key, the fleet's SSH key;
+- `~/.config/agent-fabric/secrets.env` exports `GH_TOKEN`,
+  `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and
+  `CLAUDE_BRIDGE_AUTH_TOKEN`. By design (`store_provision.py`), `share`
+  copies the parent's own value of `SHARED_NAMES`: `GH_TOKEN`,
+  `CLAUDE_BRIDGE_AUTH_TOKEN` and the SSH key pair, so those are the
+  fleet's. The two API keys are `KEY_NAMES`, issued to the probe as
+  its own. The values were not compared;
+- `sshd -T` says `passwordauthentication yes`; sshd is reached from the
+  LAN only (A 2026-11-14), and ADR-048's off-Qubes staging, which would
+  turn passwords off, is not built.
+
+So the secrets row now says the credentials are on fabric-h2, and that
+a copy taken there has no degraded mode. Removing them from the
+throwaway's store, or turning passwords off, is the owner's to decide;
+this amendment records the state, not a remedy.

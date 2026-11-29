@@ -706,6 +706,18 @@ def restart_carrier(root: str, home: str, env: dict[str, str], from_: str, to: s
     return f"{out['status']}{detail}"
 
 
+def rerender_roster(root: str, home: str, env: dict[str, str], run: Callable[..., Any], sleep: Callable[[float], None]) -> str | None:
+    """None when no pair runs or the render is what config.yaml holds; else "re-rendered" or the failure, one line. Runs on every upgrade,
+    moved or not: a pair left stale by an earlier upgrade (or by a failed step here) is repaired by the next, and a render that changes
+    nothing restarts nothing. The roster arrives with the commit, and a daemon trusts only the peers its config.yaml was rendered from."""
+    from control import carrier_install   # carrier_install imports this module
+    out = carrier_install.rerender_running(root, home, state_dir(home, env), run=run, sleep=sleep)
+    if out["status"] in ("unchanged", "not-running"):
+        return None
+    detail = f" ({out['reason']})" if out.get("reason") else ""
+    return f"{out['status']}{detail}"
+
+
 def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None = None, run: Callable[..., Any] = default_run,
                    pgrep: Callable[[list[str]], str] | None = None, sessions: list[int] | None = None, proc: str = "/proc",
                    env: dict[str, str] | None = None, sleep: Callable[[float], None] = time.sleep, **_unused: Any) -> dict:
@@ -834,8 +846,12 @@ def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None =
     carrier = restart_carrier(root, home, env, from_, to, run, sleep) if moved else None
     if carrier and not carrier.startswith(("restarted", "not-running")):
         reason = f"{reason}; carrier: {carrier}" if reason else f"carrier: {carrier}"
+    roster_step = rerender_roster(root, home, env, run, sleep)
+    if roster_step and roster_step != "re-rendered":
+        reason = f"{reason}; roster: {roster_step}" if reason else f"roster: {roster_step}"
     return {
         "status": "failed" if reason else "current" if not moved else "upgraded", "piece": "fabric", "from": from_, "to": to,
+        **({"roster": roster_step} if roster_step else {}),
         **({"provider": provider} if provider else {}), **({"reason": reason} if reason else {}),
         **({"carrier": carrier} if carrier else {}),
         **({"operator": "; ".join(operator_notes)} if operator_notes else {}),

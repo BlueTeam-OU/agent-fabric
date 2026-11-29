@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-11-11, the answer to the classification's question (docs/split/move-plan.md §5, ADR-045 A 2026-11-11): the records are split, and ADR-034's own ratification, owner, 2026-09-29, "Accept", carries to the rule and the table moved here
 **Decision Makers:** the owner; drafted by fabric-coordinator
-**Scope:** the inventory of what this organisation's fabric depends on today (one host carrying every placed login, one relay, one signing key per host operator, one service) and the duty to keep it current; the criterion it is measured against stays in ADR-034
+**Scope:** the inventory of what this organisation's fabric depends on today (one host carrying every placed login but one throwaway on a second host, one relay, one signing key per host operator, one service) and the duty to keep it current; the criterion it is measured against stays in ADR-034
 **Pillar:** P5
 **Class:** organisational
 
@@ -18,11 +18,11 @@ What depends on one thing, read from the tree:
 
 | what | depends on | if it fails | degraded mode today |
 |---|---|---|---|
-| every account | one host: `runtime/hosts/registry.json` names two hosts, `develop-qzapp` and `fabric-h2`, and places every login (31) on `develop-qzapp` | every session and control agent stops; `/home` persists, so identity, bindings and unpushed work survive a reboot of that host, not its loss | none documented beyond the reboot (the Qubes account snapshot, ADR-029 §5 rule 11) |
+| every account | one host: `runtime/hosts/registry.json` names two hosts, `develop-qzapp` and `fabric-h2`, and places 31 of its 32 logins on `develop-qzapp`; the 32nd, `fabric-probe-h2`, is a throwaway on `fabric-h2` for the two-host check (rule 2), no working agent | every session and control agent stops; `/home` persists, so identity, bindings and unpushed work survive a reboot of that host, not its loss | none documented beyond the reboot (the Qubes account snapshot, ADR-029 §5 rule 11) |
 | messages between sessions | each account's own InterWeave carrier and daemon units, every account in the transport mode `carrier-only` (ADR-064 §5 rule 11, ADR-033 §2); no central process carries them, and the history is each agent's own journal (ADR-041) | an account whose carrier is down cannot send (`gzcoord-send` exit 3) or receive; every sender's outbox holds its deliveries and retries them until their receipts, and the carrier-outage drill saw them delivered once after its return (`docs/live-checks/2026-11-26-gate-2-drills.md`, drill A). The journal and the carrier's outbox are in the login's daily state copy, its spool and ledger not, so a lost account's undelivered sends are kept as far as the last good copy | the human relay (ADR-033 §5 rule 7) |
 | the control plane | one relay process on the operator's account, loopback only, one SQLite database, channel `fabric:control` (ADR-029, ADR-033); the database is copied to Proton Drive, encrypted and signed, on a timer scheduled every 6 h, and a restore was read back (`docs/live-checks/2026-10-27-relay-backup-restore.md`); while the timer's runs succeed, a loss takes the records since the last good copy (6 h, up to 15 min of delay and the run's time; a failed run is only in the journal) | no account answers; with the relay up and the control agents down, presence reads as unknown and `gzcoord-send` refuses without `--force` (ADR-030) | sudo fallbacks: `bin/fabric-usage`, `bin/fabric-host <host> drain` (ADR-029) |
 | signed actions | one key per host operator, each in that operator's own store (`FABRIC_CONTROL_SIGNING_KEY`): develop-qzapp's coordinator and fabric-h2's `op`; the registry carries each public half (`operator_key`), and every control daemon accepts an action signed by any of them | a lost key: that operator orders nothing, the other still can; a stolen key: its holder can order any of the 18 actions in `tools/fabric/control/sign.py` `ACTION_OPS` on any account, among them `jobs-add` and `pool-add` (work onto any agent's list, including agents that hold the shared credentials), `hold` and `restart`, the carrier's `-stop` and `-mode` (an account cut off from messaging), `upgrade`, `tools-install` and `clone`; so fabric-h2, a host behind a public forward, now holds a key with fleet-wide reach | `fabric-ctl keygen --force` on that operator's host makes a new key; the registry commit carries the public half |
-| secrets | each login's own store, a private GitHub repository (ADR-038) | no sync, no rotation, no account move; the tools read the file the last sync wrote, which a failed read does not change | none needed while nothing must change |
+| secrets | each login's own store, a private GitHub repository (ADR-038); the store of `fabric-probe-h2`, on `fabric-h2`, holds the fleet's shared values (the credentials among `store_provision.py` `SHARED_NAMES`: the SSH key pair, `GH_TOKEN`, `CLAUDE_BRIDGE_AUTH_TOKEN`), so they are on fabric-h2 too; its two API keys are its own | no sync, no rotation, no account move; the tools read the file the last sync wrote, which a failed read does not change; a copy of those shared values taken on fabric-h2 is a copy of credentials every develop-qzapp account uses, while fabric-h2's sshd still accepts passwords (from the LAN, A 2026-11-14) | none needed while nothing must change; none for a copy taken |
 | the usage windows | one observer login's sign-ins (ADR-031) | the windows are unread | none |
 | model inference | two providers, `anthropic` and `openrouter` (`routing/capabilities.json`); on the plain path, the Claude accounts the templates name (ADR-031) | one path lost reduces capacity; a login is moved to another account by `fabric-accounts assign` or launched on the other provider | routing by capability class (ADR-005) |
 | knowledge | git: the fabric's corpus and each project's `.agent-fabric/` on GitHub and in every clone (ADR-013) | an unreachable GitHub stops pushes and merges, not reading | every clone is a full copy |
@@ -59,12 +59,19 @@ The criterion makes the direction testable for any deployment; the inventory is 
    puts InterWeave's handshake and parser within reach of the internet
    before InterWeave ADR-0034 §7's release gate has closed on the
    pinned release, as a known limit for fabric-h2 over the whole range;
-   admission is the roster's PeerIds. That word does not answer
-   SPIKE-004's deferred limits for a public listener, which ADR-064
-   rule 1 still requires consumed or accepted before the milestone
-   opens.
-   No roster row names fabric-h2 until a probe from develop-qzapp has
-   read the forward back. For its first
+   admission is the roster's PeerIds. SPIKE-004's deferred limits are
+   accepted on the owner's word as known limits for fabric-h2 (A 2026-11-28),
+   for its first account only: hole-punch rates in the wild, a carrier's
+   CGNAT and operationally independent relay and probe services, which
+   nothing here relies on; a public listener, which InterWeave has never
+   run; and interface change on real hardware, which the two-host check
+   measures, since develop-qzapp travels and only it redials. A probe
+   from develop-qzapp has read the forward back and the VM's firewall
+   admitting the range, from outside the provider's network with the
+   VPN up; a dial from inside the provider's LAN is not measured
+   (`docs/live-checks/2026-11-27-fabric-h2-public-forward.md`,
+   `docs/live-checks/2026-11-28-fabric-h2-firewall-admits-the-range.md`).
+   For its first
    account, a throwaway login for the two-host check, the owner waived
    ADR-034 §7 step 3's held bound and the control parity report; an agent
    moves there only on the owner's word on that report.
@@ -98,4 +105,7 @@ The body above reads current; each change's full note is in [history/ADR-069-ame
 |---|---|---|
 | 2026-11-14 | fabric-h2's InterWeave range is a public forward from any source | §1 a row for InterWeave between hosts; §5 rule 2: the address, the forward and the owner's acceptance of the exposure |
 | 2026-11-28 | Gate 2: messages between sessions leave the relay | §1: the messages row is each account's carrier, every account in `carrier-only`; the control row carries the relay's description and its copy; two new rows, the InterWeave roster and the pinned InterWeave release |
+| 2026-11-28 | SPIKE-004's limits accepted for fabric-h2's first account | §5 rule 2: the owner's acceptance of the five limits, scoped to the two-host check's account; the forward and the firewall read back |
 | 2026-11-29 | fabric-h2's operator holds a signing key of its own | §1: the signed-actions row names two keys, one per host operator, and every action a stolen one can order; the every-account row names both hosts; Scope |
+| 2026-11-29 | fabric-h2 carries its first placed agent, a throwaway | §1: the every-account row counts 31 logins on develop-qzapp and the throwaway on fabric-h2; Scope |
+| 2026-11-29 | fabric-h2's throwaway carries the fleet's shared credentials | §1: the secrets row says the fleet's shared credentials (the SSH key pair, `GH_TOKEN`, `CLAUDE_BRIDGE_AUTH_TOKEN`) are on fabric-h2, in fabric-probe-h2's store beside its own API keys, and that its sshd still accepts passwords |

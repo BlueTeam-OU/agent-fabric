@@ -76,8 +76,8 @@ can run it, and a word whose letters the shell picks can be anything,
 $c`, `"${c}" post-review 1`, `e$c`, `/bin/${c} -c '…'`. The invariant: when
 the walk meets a command word it cannot name statically, the command is
 refused if it also holds text that could be post-review's input or its
-words — `post-review` or `fabric-pr` anywhere (quoted, a heredoc, a comment
-too), or a `<` (a redirection, a here-string, a heredoc). Without that text
+words — `post-review`, or `fabric-pr` as COMMAND_WORD reads it (not the
+start of a longer name), anywhere (quoted, a heredoc, a comment too), or a `<` (a redirection, a here-string, a heredoc). Without that text
 the unnameable word is passed (`"$PY" -m pytest`, `$EDITOR notes.md`), so
 the refusal stays rare; with it, there is a post-review the walk cannot
 rule out, and a refusal costs a rephrase. A command word the walk cannot
@@ -91,7 +91,7 @@ name is
     review on #637 each found a spelling past a rule that said where the last
     part begins: `${c/z/z}`, `$c/`, `{fabric-pr,x,o/n}`, `$'/x/\x66…'`). The
     cost: `"$R"/bin/fabric-pr` and `$ROOT/bin/fabric-pr` are unnamed too, and
-    are refused whenever the line holds `fabric-pr` (post-review text or a `<`
+    are refused whenever the line holds `fabric-pr` as COMMAND_WORD reads it (post-review text or a `<`
     is not needed); `cd "$R" && bin/fabric-pr` or the bare name is the way
     through. `[` and `[[` alone are the test builtin, not a glob;
   - the command word position itself is not trusted to the walk's reading of
@@ -148,8 +148,8 @@ when the line also names post-review.
 COST. One pass over the text, no recursion and no backtracking: each
 character is looked at a bounded number of times, so the 5 s the settings
 give the hook covers any command a session sends (review of #451, F3, F6,
-F7). Nothing is scanned unless `post-review`, `fabric-pr` or a `<` occurs in the
-text, and no table is read unless `post-review` does: the command's name is
+F7). Nothing is scanned unless `post-review`, `fabric-pr` (COMMAND_WORD) or a `<`
+occurs in the text, and no table is read unless `post-review` does: the command's name is
 not looked for before canonical() is asked.
 
 Output: one deny decision on stdout, or nothing. Exit 0 always: a payload it
@@ -168,6 +168,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 # The command and verb this guard is about, compared with what canonical() reads, never with the words as spelled.
 COMMAND, VERB = "fabric-pr", "post-review"
+# The command's name as the trigger reads it: `fabric-pr` not followed by a word character or `-`, so a longer name
+# that begins with it (the login `fabric-probe`, j880) is not the command. A substring check refused every call that
+# held that login beside an expansion, `$S/msg.txt` or a `$(…)`. Only the end is a word edge: the text before the name
+# is the shell's to cut (`$'\tfabric-pr'` word-splits to the name itself; review 1 of #733, F5), so anything may stand
+# there. Spelling `fabric-pr` out of a longer word (`${c%obe}`) is the deliberate hiding SCOPE leaves out.
+COMMAND_WORD = re.compile(r"fabric-pr(?![\w-])")
 # Greedy over classes that exclude `<`, so a match never backtracks: linear on any input (the lazy form was not).
 # The command's words come before the `<`; whether they are `fabric-pr post-review` is canonical()'s to say.
 BARE = re.compile(r"([^;&|$`()<>\n]*)(?:<[^;&|$`()<>\n]*)?")
@@ -616,7 +622,7 @@ def refusal(cmd: str) -> str:
     """"" when the command passes, else the key of CAUSES it is refused for."""
     named = VERB in cmd
     # The trigger (header, COMMAND WORDS THE WALK CANNOT NAME): either word, or any text a command could read as input.
-    if not (named or COMMAND in cmd or "<" in cmd):
+    if not (named or COMMAND_WORD.search(cmd) or "<" in cmd):
         return ""
     canonical = canonical_module() if named else None
     if named and bare(cmd.strip(), canonical):

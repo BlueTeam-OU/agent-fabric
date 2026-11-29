@@ -115,7 +115,7 @@ def main() -> int:
             # j121: the own row's host and the identity address's host are one answer, or the carrier does not start
             reg = os.path.join(d, "hosts.json")
             with open(reg, "w") as fh:
-                json.dump({"hosts": {"zz": {"interweave_address": "10.9.0.9"}}}, fh)
+                json.dump({"hosts": {"coord": {"ssh": None}, "zz": {"ssh": "op@zz", "interweave_address": "10.9.0.9"}}}, fh)  # coord: where hostless rows live
 
             def host_ros(host: str) -> str:
                 path = os.path.join(d, f"host-{host}.json")
@@ -130,7 +130,7 @@ def main() -> int:
                       rm.returncode == 2 and "'zz'" in rm.stderr and "identity address is on" in rm.stderr, rm.stderr)
             id_host = cmd("render-config", **hv).stderr.split("identity address is on '")[1].split("'")[0]
             with open(reg, "w") as fh:
-                json.dump({"hosts": {id_host: {"interweave_address": "10.9.0.9"}}}, fh)
+                json.dump({"hosts": {"coord": {"ssh": None}, id_host: {"ssh": "op@id", "interweave_address": "10.9.0.9"}}}, fh)
             rok = cmd("render-config", GZCOORD_CARRIER_ROSTER=host_ros(id_host), AGENT_FABRIC_HOSTS_REGISTRY=reg)
             check("positive control: the same row naming the identity address's host renders (exit 0)",
                   rok.returncode == 0 and "0.0.0.0/tcp/47101" in rok.stdout, rok.stderr)
