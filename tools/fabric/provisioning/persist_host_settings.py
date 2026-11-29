@@ -70,6 +70,7 @@ import grp
 import ipaddress
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -328,6 +329,7 @@ Storage=persistent
 SplitMode=uid
 """
 JOURNAL_GROUP = "systemd-journal"
+MACHINE_ID = re.compile(r"[0-9a-f]{32}")
 
 
 def _journal_gid() -> int:
@@ -361,10 +363,11 @@ def _journal(env: Mapping[str, str]) -> int:
     except (OSError, UnicodeDecodeError) as e:
         _say(f"journal: the machine id cannot be read ({e.__class__.__name__}): whether journald opened its storage is unknown")
         return 1
-    opened = os.path.join(jdir, machine)
-    if not machine or "/" in machine:
+    # machine-id(5) is 32 lowercase hex digits; a looser test let "." or ".." name an existing directory as "journald's storage".
+    if not MACHINE_ID.fullmatch(machine):
         _say("journal: the machine id is empty or malformed: whether journald opened its storage is unknown")
         return 1
+    opened = os.path.join(jdir, machine)
     if not (changed or made) and os.path.isdir(opened):
         print(f"journal: {path} and {jdir} already as they should be")
         return 0

@@ -609,6 +609,15 @@ class Journal(Case):
         self.assertIn("could not be restarted", err)
         self.assertEqual(self.go("almalinux")[0], 0, "positive control")
 
+    def test_a_machine_id_that_is_not_32_hex_digits_is_a_failure_even_when_it_names_an_existing_directory(self):
+        self.assertEqual(self.go("almalinux")[0], 0, "positive control: the journal is set up, so '.' and '..' would be existing directories")
+        for text in (".", "..", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef0", "0123456789abcdef0123456789abcdeg"):
+            with open(self.machine_id, "w") as fh:
+                fh.write(text + "\n")
+            rc, _, err = self.go("almalinux")
+            self.assertEqual(rc, 1, repr(text))
+            self.assertIn("malformed", err, repr(text))
+
     def test_the_other_settings_still_run_when_the_journal_fails(self):
         self.fake_systemctl(1)
         rc, _, _ = self.go("almalinux")
