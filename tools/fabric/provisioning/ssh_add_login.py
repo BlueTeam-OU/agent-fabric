@@ -59,6 +59,8 @@ LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) AAAA[A-Za-z0-9+/]+=*")
 GECOS_PREFIX = "agent-fabric "
 UID_MIN = 1000
+# The worker's step 9b asks whether this directory exists before running the script; one name for both.
+DEFAULT_STAGE = "/rw/config/agent-fabric-ssh"
 RESTORE_TIMEOUT_S = 120
 
 
@@ -219,7 +221,7 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
             entry = pwd.getpwnam(login)
         except KeyError:
             entry = None
-        add_login(login, env.get("AGENT_FABRIC_SSH_STAGE") or "/rw/config/agent-fabric-ssh",
+        add_login(login, env.get("AGENT_FABRIC_SSH_STAGE") or DEFAULT_STAGE,
                   env.get("AGENT_FABRIC_SSH_LIBEXEC") or "/usr/local/libexec/agent-fabric", entry=entry)
     except Refused as exc:
         print(f"ssh-add-login: {exc}", file=sys.stderr)
