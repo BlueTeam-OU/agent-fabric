@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -530,6 +531,58 @@ class Interweave(Harness):
             rc = self.finish(box)
         self.assertNotEqual(rc, 0, self.err)
         self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "ok", "op": "no answer"})
+
+    def own_upgrade(self, restart_daemon):
+        from control import breakglass
+        self.own_account_placed()
+        self.boot("alice")
+        asked: list = []
+
+        def via(request, target, **kw):
+            reply = self.upgraded(request, "op")
+            reply["data"]["upgrade"]["restart_daemon"] = restart_daemon
+            return breakglass.Outcome("reply", reply, exit=0)
+
+        def restart(err):
+            asked.append(list(self.out))   # what was printed by the time the restart was asked
+            return 0
+        with mock.patch.object(breakglass, "via_hostexec", via), mock.patch.object(ctl, "_restart_own_agentd", restart):
+            box = self.run_ctl("alice", "op", "upgrade", "fabric", "--json", "--timeout", "20")
+            req = self.request_of("alice")
+            self.nodes["alice"].carrier.reply(req, self.upgraded(req, "alice"))
+            rc = self.finish(box)
+        return rc, asked
+
+    def test_an_operators_own_upgrade_that_changed_the_agentd_unit_has_it_restarted_after_the_rows_are_out(self):
+        # fabric-op answers and exits, so the restart the carrier route leaves to agentd is this command's (review of #727, F5).
+        rc, asked = self.own_upgrade(True)
+        self.assertEqual(rc, 0, self.err)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(len(asked[0]), 2, "both rows were printed before the restart was asked")
+
+    def test_an_operators_own_upgrade_that_did_not_change_the_unit_restarts_nothing(self):
+        rc, asked = self.own_upgrade(False)
+        self.assertEqual((rc, asked), (0, []))
+
+    def test_the_restart_is_queued_by_an_argument_list_and_a_refusal_is_a_failed_run_with_its_remedy(self):
+        said: list = []
+        calls: list = []
+
+        def run(argv, **kw):
+            calls.append((argv, kw.get("timeout")))
+            return subprocess.CompletedProcess(argv, 1, "", "Failed to connect to bus\n")
+        self.assertEqual(ctl._restart_own_agentd(said.append, run=run), 3)
+        self.assertEqual(calls, [(["systemctl", "--user", "--no-block", "restart", "agent-fabric-agentd.service"], 30)])
+        self.assertIn("Failed to connect to bus", said[0])
+        self.assertIn("systemctl --user restart agent-fabric-agentd.service", said[0])
+        said.clear()
+        self.assertEqual(ctl._restart_own_agentd(said.append, run=lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", "")), 0, "positive control")
+        self.assertIn("queued", said[0])
+        said.clear()
+
+        def broken(argv, **kw):
+            raise FileNotFoundError("systemctl")
+        self.assertEqual(ctl._restart_own_agentd(said.append, run=broken), 3)
 
     def test_an_operators_own_upgrade_that_timed_out_is_a_failed_run_though_hostexec_exits_clean(self):
         from control import breakglass

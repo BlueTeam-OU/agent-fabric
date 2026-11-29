@@ -93,8 +93,9 @@ PROGRAM_NAME = "interweave-human"
 LISTEN_ARGS = ("--profile", PROFILE, "listen", "--json", "--input", "--consume", "--endpoint", ENDPOINT)
 PART_BYTES = 32 * 1024
 # The actions that take this channel down or change it: never carried by it, whatever control_carrier says. `upgrade fabric` is not one of them
-# (a roster change restarts the daemon of each account it reaches, after which that account answers); only its run on fabric-ctl's own
-# account leaves the carrier, and last, because that daemon carries the replies of the others (control/ctl.py `_operator_last`).
+# (a roster change restarts the daemon of each account it reaches, after which that account answers, unmeasured under InterWeave alone);
+# only its run on fabric-ctl's own account leaves the carrier, and last, because that daemon carries the replies of the others
+# (control/ctl.py `_operator_last`).
 CARRIER_ACTION_OPS = frozenset({INSTALL_OP, START_OP, STOP_OP})
 # The read (`CARRIER_NAME`) asks about the channel. Under relay and dual it stays on the relay; under the carrier alone fabric-ctl
 # sends it by the carrier and asks an account the send never reached, or that did not answer, by hostexec to fabric-op (ADR-064 rule 14), so a daemon with its relay off

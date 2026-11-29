@@ -2624,6 +2624,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         session.close()
     by_hostexec: set[str] = set()
     fallback_rc = 0
+    restart_agentd = False
     if own_last:
         # After the collection: the account's daemon restarts under the channel that collects (see _operator_last).
         got, fallback_rc = _each_by_hostexec(
@@ -2635,6 +2636,9 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             replies.append(r)
             by_hostexec.add(r["from"])
         want |= {e["address"] for e in own_last} - {r["from"] for r in replies}
+        # fabric-op answers and exits: it never restarts the agentd, which the carrier route does after the reply (agentd's
+        # `restart_daemon`), so a bootstrap that installed a new unit leaves the restart to this command, once the rows are out.
+        restart_agentd = any(dig(r, "data", "upgrade", "restart_daemon") is True for r in replies if r["from"] in {e["address"] for e in own_last})
     if carrier_read and want:
         late = [e for e in expected if e["address"] in want]
         # Three groups, each told what it was given: asked and waited on for `deadline - t0` s; certainly never sent to (the send's
@@ -2696,7 +2700,10 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     # An action that failed on an account is a failed run, whatever else
     # answered: the first fleet upgrade printed nine failed rows and exited 0.
     action_failed = args["op"] in ACTION_OPS and any(dig(r, "data", args["op"], "status") not in ACTION_OK.get(args["op"], []) for r in replies)
-    return fallback_rc or (1 if want or short() or refused or action_failed else 0)
+    rc = fallback_rc or (1 if want or short() or refused or action_failed else 0)
+    if restart_agentd:
+        rc = _restart_own_agentd(err) or rc
+    return rc
 
 
 # How long, once every account has answered, fabric-ctl waits for the other carrier's copy of an answer on a dual
@@ -2788,11 +2795,29 @@ def _each_by_hostexec(args: dict, targets: list[dict], *, me: dict, cfg: dict, n
     return replies, rc
 
 
+def _restart_own_agentd(err: Callable[[str], None], run: Callable[..., Any] = subprocess.run) -> int:
+    """The restart an `upgrade fabric` reply asked of the control agent (`restart_daemon`), for the account this command runs as, after the
+    rows are printed: queued (--no-block), because this process may itself live under the unit it restarts. 0 when queued, else 3."""
+    argv = ["systemctl", "--user", "--no-block", "restart", units.UNIT]
+    try:
+        r = run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        err(f"fabric-ctl: the control agent's unit changed and its restart could not be asked ({str(e)[:160]}): run systemctl --user restart {units.UNIT}")
+        return 3
+    if r.returncode != 0:
+        why = (r.stderr or "").strip().splitlines()[-1:] or [f"exit {r.returncode}"]
+        err(f"fabric-ctl: the control agent's unit changed and its restart was refused ({why[0][:160]}): run systemctl --user restart {units.UNIT}")
+        return 3
+    err(f"fabric-ctl: the control agent's unit changed: its restart is queued ({units.UNIT})")
+    return 0
+
+
 def _operator_last(args: dict, expected: list[dict], me: dict, alone: bool) -> list[dict]:
     """The targets whose `upgrade fabric` never rides the carrier: with InterWeave alone, the account this command runs as. A roster change
     restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; sends
     on it are never retried (control_link.py), so a restart in the middle loses the replies still to come. It runs by hostexec once
-    the others have answered. Every other account answers after its own daemon passed the check, so the carrier stays safe for them.
+    the others have answered. The others' replies leave by their own agentd after their own daemon passed its check; that they survive
+    that daemon's restart is not measured here (a roster-changing run under InterWeave alone would show it).
     Under relay and dual the relay's copy survives the restart, and nothing changes."""
     if not (alone and not args.get("via") and args["op"] == "upgrade" and args.get("piece") == "fabric"):
         return []
