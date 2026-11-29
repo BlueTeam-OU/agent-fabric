@@ -87,3 +87,40 @@ have completed eventual remaining steps".
 
 ADR-033, ADR-064, ADR-041 rule 7 and ADR-030 rule 3 are amended the same
 day.
+
+### Amendment 2026-11-29 — fabric-h2's operator holds a signing key of its own
+
+The owner's word of 2026-11-24, asked in the coordinator's session
+(j956), against the coordinator's recommendation: mint an
+`operator_key` for `op`, fabric-h2's operator. Before it, the
+signed-actions row had one key, the coordinator's, and nothing on
+fabric-h2 could order a control action.
+
+`op` was enrolled as an agent of its own on 2026-11-29 (agent
+01a22669-2548-7963-b348-e7b680d2f946, its key certified by the
+coordinator, merged with #730), with its own store. That store's only
+GitHub credential is a deploy key with write access to that one
+repository. The fleet's shared SSH key and GH_TOKEN were not given to
+it, which keeps them off fabric-h2 but does not bound what op's signing
+key can order (below). Deploy keys were disabled at the enterprise, and the owner enabled
+them that day for this. `fabric-ctl keygen` ran as `op` on fabric-h2:
+the private half is in op's store, and the public half is fabric-h2's
+`operator_key` in the hosts registry. A signature by the stored key
+verifies against the committed key, and an unrelated key's does not
+(`docs/live-checks/2026-11-29-fabric-h2-operator-key.md`).
+
+`agentd.accept` takes an action from any registered operator whose
+signature verifies against that operator's key, and nothing after it
+scopes the action by the sender's host. So the key on fabric-h2 can
+order every op in `sign.py` `ACTION_OPS`, on every account the control
+plane reaches. That includes `jobs-add`, which puts work on agents that
+do hold the shared credentials, and `hold`, `restart` and the carrier's
+`-stop` and `-mode`. The row now says so. `agentd.operator_keys` re-reads
+the registry for every record, so removing fabric-h2's `operator_key`
+should withdraw that trust at the next pull. That is read from the
+code; no live check has exercised it, so the row does not list it as a
+degraded mode. The same day the row for every account was brought up
+to date: two hosts are registered, and all 31 placed logins are on
+develop-qzapp; `op`, fabric-h2's operator, is the one login there and
+is not in `placement`.
+
