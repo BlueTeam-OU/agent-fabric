@@ -61,6 +61,11 @@ def main() -> int:
     check("a null sshd, no sshd (the host's `ssh` destination is no pin), no keys, a bool port, an empty address: sudo",
           [pins[k] for k in "bcdef"] == ["sudo"] * 5, pins)
     check("a login placed on an unknown host, or nowhere: sudo", pins["z"] == "sudo" and fabric_host.ssh_pin(reg, "nobody") == "sudo")
+    print("fabric-host placement: local, remote <host>, none")
+    got = [fabric_host.placement_of(reg, k, "h1") for k in "abz"] + [fabric_host.placement_of(reg, "nobody", "h1"),
+                                                                 fabric_host.placement_of({"placement": {"x": 3}}, "x", "h1")]
+    check("placed here, on another host, on an unlisted host (still not here), nowhere, a non-name",
+          got == ["local", "remote h2", "remote gone", "none", "none"], got)
 
     print("moveto, with a fake ssh, fabric-host, fabric-ssh-hosts, getent and sudo")
     with tempfile.TemporaryDirectory() as tmp:
@@ -193,6 +198,61 @@ def main() -> int:
         put("fabric-ssh-hosts", '#!/bin/sh\necho "127.0.0.1 ssh-ed25519 AAAAfixture"\n')
         rc, out, calls = mv("acct", "--via", "ssh")
         check("positive control: the same set-up with both tools answering runs ssh", rc == 0 and len(ssh_calls(calls)) == 1, (rc, out, calls))
+
+        print("moveto: a login placed on another host has no passwd entry here and is entered by ssh only (j195)")
+
+        def registry_says(placement: str, pin: str = "ssh 10.0.0.9 22", prc: int = 0, perr: str = "") -> None:
+            put("fabric-host", f'#!/bin/sh\nprintf "fabric-host\\t%s\\n" "$*" >> "{log}"\n'
+                f'case "$1" in placement) [ -n "{perr}" ] && echo "{perr}" >&2; echo "{placement}"; exit {prc};; '
+                f'ssh-pin) echo "{pin}"; exit 0;; esac\nexit 2\n')
+        registry_says("remote fabric-h2")
+        rc, out, calls = mv("far", "--print")
+        check("a remote placed login: --print says `via: ssh`, the workspace as ~/projects, and spawns nothing",
+              rc == 0 and out == "~/projects\ntitle: far\nvia: ssh\n" and not ssh_calls(calls)
+              and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        rc, out, calls = mv("far", "--wait")
+        check("...and is entered through ssh_pin's address, never sudo",
+              rc == 0 and len(ssh_calls(calls)) == 1 and ssh_calls(calls)[0][-3:] == ["far@10.0.0.9", "--", "--wait"]
+              and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        rc, out, calls = mv("far", "--via", "ssh", "--print")
+        check("--via ssh says the same", rc == 0 and out.endswith("via: ssh\n"), (rc, out))
+        rc, out, calls = mv("far", "--via", "sudo", "--print")
+        check("--via sudo for it: one line, another host, nothing run",
+              rc == 1 and out == "moveto: far is placed on fabric-h2, another host: it is entered by ssh only (--via sudo is this host's)\n"
+              and not ssh_calls(calls) and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        for argv in (["far", "agent-fabric", "--print"], ["far", "agent-fabric", "--via", "ssh"]):
+            rc, out, calls = mv(*argv)
+            check(f"{' '.join(argv)}: a named clone is refused in one line, nothing run",
+                  rc == 1 and out.count("\n") == 1 and "workspace only" in out and not ssh_calls(calls)
+                  and not any(c[0] == "sudo" for c in calls), (rc, out, calls))
+        registry_says("remote fabric-h2", pin="sudo")
+        rc, out, calls = mv("far", "--print")
+        check("placed on a host with no pinned sshd: refused, never sudo", rc == 1 and "no pinned sshd" in out and not any(c[0] == "sudo" for c in calls), (rc, out))
+        registry_says("remote fabric-h2", prc=1, perr="fabric-host: the hosts registry is unreadable")
+        rc, out, calls = mv("far", "--print")
+        check("a registry that cannot be read is said, not taken for `placed nowhere`",
+              rc == 1 and "cannot read the registry's placement" in out and "unreadable" in out and not ssh_calls(calls), (rc, out))
+        registry_says("none")
+        rc, out, calls = mv("far", "--print")
+        check("placed nowhere (and unknown to passwd): still no such account", rc == 1 and out == "moveto: no such account: far\n", (rc, out))
+        registry_says("local")
+        rc, out, calls = mv("far", "--print")
+        check("placed here but with no passwd entry: still no such account", rc == 1 and out == "moveto: no such account: far\n", (rc, out))
+        registry_says("remote fabric-h2", prc=2)
+        rc, out, calls = mv("far", "--print")
+        check("an older fabric-host (no placement, status 2): no such account, said to be unable to say",
+              rc == 1 and out == "moveto: no such account: far (this fabric-host cannot say whether it is placed on another host)\n", (rc, out))
+        registry_says("sudo")
+        rc, out, calls = mv("far", "--print")
+        check("words moveto does not know are the same, never `placed nowhere`", rc == 1 and "cannot say whether" in out and not ssh_calls(calls), (rc, out))
+        os.remove(os.path.join(bin_, "fabric-host"))
+        rc, out, calls = mv("far", "--print")
+        check("no fabric-host to ask: no such account, as before", rc == 1 and out == "moveto: no such account: far\n", (rc, out))
+        registry_says("remote fabric-h2")
+        rc, out, calls = mv("acct", "--print")
+        check("a local login: getent answers, the registry is never asked for placement and the output is today's",
+              rc == 0 and out == f"{acct_home}/projects\ntitle: acct\nvia: ssh\n"
+              and not any(c[0] == "fabric-host" and c[1].startswith("placement") for c in calls), (rc, out, calls))
 
     print(f"\ntest_moveto_via: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0

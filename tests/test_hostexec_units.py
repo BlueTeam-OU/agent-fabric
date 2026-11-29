@@ -151,6 +151,12 @@ def main() -> int:
         check("...no login is a usage error (2)", r.returncode == 2 and "needs the login" in r.stderr, (r.returncode, r.stderr))
         r = run([fh_cmd, "ssh-pin", "a", "b"], env=pinenv)
         check("...two logins too", r.returncode == 2, r.returncode)
+        r = run([fh_cmd, "placement", "pinned"], env=pinenv)
+        check("fabric-host placement: a login placed on a host that is not this one is `remote <host>`", r.returncode == 0 and r.stdout == "remote h\n", (r.returncode, r.stdout, r.stderr))
+        r = run([fh_cmd, "placement", "ghost"], env=pinenv)
+        check("...a login placed nowhere is `none`; no login is a usage error", r.stdout == "none\n" and run([fh_cmd, "placement"], env=pinenv).returncode == 2, (r.returncode, r.stdout))
+        r = run([fh_cmd, "placement", "pinned"], env={**envr, "AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(tmp, "absent.json")})
+        check("...a registry that cannot be read is exit 1, never `none`", r.returncode == 1 and r.stdout == "" and "unreadable" in r.stderr, (r.returncode, r.stdout, r.stderr))
         r = run([fh_cmd, "ssh-pin", "pinned"], env={**envr, "AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(tmp, "absent.json")})
         check("...a registry that cannot be read is exit 1, one line, never `sudo`", r.returncode == 1 and r.stdout == "" and "unreadable" in r.stderr and "Traceback" not in r.stderr,
               (r.returncode, r.stdout, r.stderr))
