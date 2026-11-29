@@ -334,6 +334,18 @@ def main() -> int:
         ("an env assignment, then a plain command", 'env TAG=1 grep -n \'post-review\' "$f"'),
         ("sudo -u with a value, then a plain command", 'sudo -u test grep -n \'post-review\' "$f"'),
         ("a second find -exec of grep", "find . -exec true \\; -exec grep -l 'post-review' \"$f\" {} +"),
+        # j880: a login whose name begins with the command's is not the command. Each of these was refused while the
+        # trigger was a substring check. Mutation: COMMAND_WORD.search(cmd) made `COMMAND in cmd` refuses all three.
+        ("a login named fabric-probe beside a substitution",
+         "ssh -o BatchMode=yes $(python3 -c 'print(1)') 'id fabric-probe'"),
+        ("fabric-probe-h2 in a double-quoted subject, an expanded path",
+         'gzcoord-compose INFO --subject "fabric-probe-h2 renamed" -o $S/msg.txt'),
+        ("fabric-probe beside a command word from a variable", 'id fabric-probe; $D/check.sh'),
+    ]
+    # The whole-word trigger still holds the invariant for the command's own name, wherever a word ends.
+    unnameable += [
+        ("bin/fabric-pr beside a command word from a variable", 'x=1; $D/run gate bin/fabric-pr'),
+        ("fabric-pr followed by a dot beside an expansion", 'echo fabric-pr. ; $c 1'),
     ]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])

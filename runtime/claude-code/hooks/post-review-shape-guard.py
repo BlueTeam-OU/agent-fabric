@@ -168,6 +168,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 # The command and verb this guard is about, compared with what canonical() reads, never with the words as spelled.
 COMMAND, VERB = "fabric-pr", "post-review"
+# The command's name as the trigger reads it: a whole word, so a longer name that begins with it (the login
+# `fabric-probe`, j880) is not the command. A substring check refused every call that held that login beside an
+# expansion, `$S/msg.txt` or a `$(…)`. Spelling `fabric-pr` out of a longer word (`${c%obe}`) is the deliberate
+# hiding SCOPE leaves out, which the exact word written in a variable defeats as well.
+COMMAND_WORD = re.compile(r"(?<![\w-])fabric-pr(?![\w-])")
 # Greedy over classes that exclude `<`, so a match never backtracks: linear on any input (the lazy form was not).
 # The command's words come before the `<`; whether they are `fabric-pr post-review` is canonical()'s to say.
 BARE = re.compile(r"([^;&|$`()<>\n]*)(?:<[^;&|$`()<>\n]*)?")
@@ -616,7 +621,7 @@ def refusal(cmd: str) -> str:
     """"" when the command passes, else the key of CAUSES it is refused for."""
     named = VERB in cmd
     # The trigger (header, COMMAND WORDS THE WALK CANNOT NAME): either word, or any text a command could read as input.
-    if not (named or COMMAND in cmd or "<" in cmd):
+    if not (named or COMMAND_WORD.search(cmd) or "<" in cmd):
         return ""
     canonical = canonical_module() if named else None
     if named and bare(cmd.strip(), canonical):
