@@ -488,10 +488,10 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     pr = sub.add_parser("provision")
     pr.add_argument("--dry-run", action="store_true")
-    pr.add_argument("--operator-key", required=True)
-    pr.add_argument("--coordinator-key", required=True)
+    pr.add_argument("-o", "--operator-key", required=True)
+    pr.add_argument("-c", "--coordinator-key", required=True)
     pr.add_argument("--from", dest="coordinator_from", required=True)
-    pr.add_argument("--proof-timeout", type=int, default=180)
+    pr.add_argument("--proof-timeout", type=int, default=300)
     ap2 = sub.add_parser("apply")
     ap2.add_argument("--stage", default=env.get("AGENT_FABRIC_SSH_STAGE") or STAGE)
     try:
