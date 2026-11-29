@@ -19,6 +19,7 @@ import os
 import pwd
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -132,6 +133,25 @@ def main() -> int:
         _, out = run(HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", 'echo "$HOME|$PWD"')
         check("--as reaches the worker: sudo -u, HOME and cwd the account's",
               out.rstrip("\n") == f"{far_home}|{far_home}" and "sudo-as zz-far-login" in log(sudolog), out)
+        # The account-side stub sees /run/user/<uid>, private to the account, through the test's own directory.
+        runuser = os.path.join(sandbox, "runuser")
+        env["AGENT_FABRIC_RUN_USER"] = runuser
+        show = 'echo "xdg=${XDG_RUNTIME_DIR-unset} dbus=${DBUS_SESSION_BUS_ADDRESS-unset}"'
+        rc, out = run(HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", show, merge=True)
+        check("--as without the runtime dir: both unset, and a line on stderr says so",
+              out.splitlines()[-1] == "xdg=unset dbus=unset" and "no linger" in out and f"{runuser}/{os.getuid()}" in out and rc == 0,
+              out)
+        rt = os.path.join(runuser, str(os.getuid()))
+        os.makedirs(rt)
+        rc, out = run(HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", show, merge=True)
+        check("--as with the runtime dir: XDG_RUNTIME_DIR set, no bus socket so no DBUS address, nothing said",
+              out == f"xdg={rt} dbus=unset\n", out)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(os.path.join(rt, "bus"))
+        rc, out = run(HX, "far-host", "--as", "zz-far-login", "--", "sh", "-c", show, merge=True)
+        sock.close()
+        check("--as with its bus socket: DBUS_SESSION_BUS_ADDRESS names it",
+              out == f"xdg={rt} dbus=unix:path={rt}/bus\n", out)
         _, out = run(HX, LOCAL, "--cwd", "/tmp", "--", "pwd")
         check("--cwd sets the directory (operator)", out.rstrip("\n") == "/tmp", out)
         _, out = run(HX, "far-host", "--", "@fabric/runtime/hostexec/worker", "--", "echo", "via-fabric")

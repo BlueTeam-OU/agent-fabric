@@ -10,7 +10,8 @@ account lives.
 As the operator (no --as, or --as the caller's own login): the command
 runs as is, in the caller's environment. As another account: through
 sudo, with a clean environment — HOME from the passwd entry, a fixed
-PATH plus the account's ~/.local/bin, cwd its home (or --cwd) — the
+PATH plus the account's ~/.local/bin, cwd its home (or --cwd), and XDG_RUNTIME_DIR=/run/user/<uid> (with
+DBUS_SESSION_BUS_ADDRESS when its bus socket is there) only when that directory exists, else a line on stderr saying so — the
 idiom every provisioning tool used inline until 2026-09-16
 (the retired Doppler enrolment, new-agent.sh as_login,
 rename-working-copy.sh as); one place now. stdin, stdout,
@@ -30,7 +31,7 @@ $SUDO names the sudo to use (a test puts a fake here); the real one is
 Contract (ADR-040 Wave 9; ported from the bash worker, which this keeps):
   argv    --as X | --as=X, --cwd D | --cwd=D, then `--` and the command;
           -h/--help prints this text; anything else before `--` is exit 2.
-  env     SUDO (split on white space, as the shell's unquoted expansion
+  env     AGENT_FABRIC_RUN_USER (/run/user; a test's directory), SUDO (split on white space, as the shell's unquoted expansion
           split it); the command's own environment as the operator.
   exit    the command's own (exec: the worker is gone); 2 for a usage
           error, an unknown login or an account with no fabric checkout;
@@ -53,8 +54,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__
 # The account-side stub: checks the account's checkout from inside its own
 # shell (its home is 700, invisible to the operator) and enters the cwd.
 # Its arguments are the command, never re-parsed.
-ACCOUNT_STUB = '''if [ "$1" = 1 ] && [ ! -d "$2" ]; then echo "worker: $(id -un) has no fabric checkout at $2 on $(hostname -s) (provision it first)" >&2; exit 2; fi
-             cd "${3:-$HOME}" && shift 3 && exec "$@"'''
+# The user runtime dir is the account's own (0700), so only its own shell can see whether it exists: linger makes it, and
+# `env -i` dropped XDG_RUNTIME_DIR, which gzcoord-carrier and every `systemctl --user` refuse to run without. A missing one is
+# said and left unset, never invented. DBUS_SESSION_BUS_ADDRESS only when the bus socket is there.
+ACCOUNT_STUB = '''rt="$4/$(id -u)"
+if [ -d "$rt" ]; then export XDG_RUNTIME_DIR="$rt"; [ -S "$rt/bus" ] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$rt/bus"
+else echo "worker: $(id -un) has no $rt on $(hostname -s) (no linger): XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS left unset" >&2; fi
+if [ "$1" = 1 ] && [ ! -d "$2" ]; then echo "worker: $(id -un) has no fabric checkout at $2 on $(hostname -s) (provision it first)" >&2; exit 2; fi
+             cd "${3:-$HOME}" && shift 4 && exec "$@"'''
 
 
 def help_text() -> str:
@@ -174,7 +181,7 @@ def main(argv: list[str]) -> int:
     # `export PATH="$AGENT_FABRIC_PATH:$PATH"`.
     return exec_or_say([*sudo, "-n", "-u", as_login, "-H", "env", "-i", f"HOME={home}", f"PATH={path}",
                         f"AGENT_FABRIC_PATH={path}", "bash", "-c", ACCOUNT_STUB, "--",
-                        "1" if needs_fabric else "0", fabric, cwd, *command])
+                        "1" if needs_fabric else "0", fabric, cwd, os.environ.get("AGENT_FABRIC_RUN_USER") or "/run/user", *command])
 
 
 if __name__ == "__main__":

@@ -86,9 +86,30 @@ class Case(unittest.TestCase):
         self.registry = os.path.join(self.t, "hosts.json")
         self.set_entry({})
         self.set_routes([("eth0", 100)])
+        self.journald_d, self.jdir = os.path.join(self.t, "journald.conf.d"), os.path.join(self.t, "var-log-journal")
+        # No case may restart the host's journald or need the systemd-journal group: the group is this process's own, systemctl a recorder.
+        self.systemctl_log = os.path.join(self.fakebin, "systemctl.log")
+        self.fake_systemctl(0)
+        patch = unittest.mock.patch.object(phs, "_journal_gid", lambda: os.getgid())
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake_systemctl(self, status):
+        path = os.path.join(self.fakebin, "systemctl")
+        with open(path, "w") as fh:
+            fh.write(f'#!/bin/sh\necho "$*" >> {self.systemctl_log}\n[ {status} = 0 ] || echo "Failed to restart" >&2\nexit {status}\n')
+        os.chmod(path, 0o755)
+
+    def restarts(self):
+        try:
+            with open(self.systemctl_log) as fh:
+                return fh.read().splitlines()
+        except OSError:
+            return []
 
     def env(self, platform="fedora-qubes", path=None):
         return {"AGENT_FABRIC_PROC_ROOT": self.proc, "AGENT_FABRIC_RC_LOCAL_D": self.rcd, "AGENT_FABRIC_SYSCTL_D": self.sysctld,
+                "AGENT_FABRIC_JOURNALD_D": self.journald_d, "AGENT_FABRIC_JOURNAL_DIR": self.jdir,
                 "AGENT_FABRIC_PLATFORM": platform, "AGENT_FABRIC_HOSTS_REGISTRY": self.registry,
                 "PATH": path if path is not None else f"{self.fakebin}:/usr/bin:/bin"}
 
@@ -496,6 +517,75 @@ class AcrossAReboot(Case):
         self.assertEqual(self.get_live(), RANGE)
         os.unlink(self.rcd)
         self.assertEqual(self.go()[0], 0, "positive control: the same host with a directory there")
+
+
+class Journal(Case):
+    @property
+    def conf(self):
+        return os.path.join(self.journald_d, phs.JOURNAL_CONF_NAME)
+
+    def test_a_persistent_root_gets_the_drop_in_the_directory_and_a_restart_and_no_account_gets_a_group(self):
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err), (0, ""))
+        with open(self.conf) as fh:
+            body = fh.read()
+        self.assertIn("\nStorage=persistent\n", body)
+        self.assertIn("\nSplitMode=uid\n", body)
+        self.assertEqual(stat.S_IMODE(os.stat(self.jdir).st_mode), 0o2755)
+        self.assertEqual(self.restarts(), ["restart systemd-journald"])
+        self.assertIn("written, ", out.split("journal:")[1])
+        self.assertEqual(os.listdir(self.journald_d), [phs.JOURNAL_CONF_NAME], "no temporary file is left")
+
+    def test_a_second_run_changes_nothing_and_does_not_restart_journald(self):
+        self.go("almalinux")
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("already as they should be", out)
+        self.assertEqual(len(self.restarts()), 1)
+        os.rmdir(self.jdir)
+        self.go("almalinux")
+        self.assertEqual(len(self.restarts()), 2, "positive control: a missing directory is made and journald restarted")
+        self.assertTrue(os.path.isdir(self.jdir))
+
+    def test_a_changed_drop_in_is_replaced_and_restarts(self):
+        self.go("almalinux")
+        with open(self.conf, "w") as fh:
+            fh.write("[Journal]\nStorage=volatile\n")
+        self.go("almalinux")
+        with open(self.conf) as fh:
+            self.assertIn("Storage=persistent", fh.read())
+        self.assertEqual(len(self.restarts()), 2)
+
+    def test_a_volatile_root_is_left_alone(self):
+        rc, out, err = self.go("fedora-qubes")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("journal: this platform's root does not persist", out)
+        self.assertFalse(os.path.exists(self.journald_d) or os.path.exists(self.jdir))
+        self.assertEqual(self.restarts(), [])
+
+    def test_a_failed_restart_or_an_unwritable_place_is_a_failure(self):
+        self.fake_systemctl(1)
+        rc, out, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("exited 1: Failed to restart", err)
+        self.fake_systemctl(0)
+        with unittest.mock.patch.object(phs, "_journal_gid", side_effect=KeyError("systemd-journal")):
+            rc, out, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("could not be made", err)
+        os.unlink(self.systemctl_log)
+        self.assertEqual(self.go("almalinux")[0], 0, "positive control")
+        rc, _, err = self.go("almalinux", path="/nonexistent")
+        self.assertEqual(rc, 0, "already as it should be: no restart is asked, so an absent systemctl is not")
+        os.rmdir(self.jdir)
+        rc, _, err = self.go("almalinux", path="/nonexistent")
+        self.assertEqual(rc, 1)
+        self.assertIn("could not be restarted", err)
+
+    def test_the_other_settings_still_run_when_the_journal_fails(self):
+        self.fake_systemctl(1)
+        rc, _, _ = self.go("almalinux")
+        self.assertEqual((rc, self.get_live()), (1, RANGE))
 
 
 class EntryPoint(Case):
