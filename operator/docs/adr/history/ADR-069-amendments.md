@@ -180,3 +180,28 @@ logins are, and this one is on fabric-h2. Its loss costs the check, not
 the fleet. The Scope line says the same. The review of #733 found the
 row stale (F4), under rule 1's duty to amend the table in the pull
 request that moves a dependency.
+
+### Amendment 2026-11-29 — fabric-h2's throwaway carries the fleet's shared credentials
+
+The note of 2026-11-29 on op's signing key says the fleet's shared SSH
+key and GH_TOKEN were not given to op, "which keeps them off
+fabric-h2". That held for op and stopped holding the same day:
+`fabric-probe-h2`, provisioned on fabric-h2 by `new_agent.py`
+(BlueTeam-OU/agent-fabric#733), got a store like any develop-qzapp
+login's. Read on fabric-h2 the same evening, by name and fingerprint,
+never by value:
+
+- `~/.ssh/id_ed25519.pub` has the fingerprint of the coordinator's own
+  key, the fleet's SSH key;
+- `~/.config/agent-fabric/secrets.env` exports `GH_TOKEN`,
+  `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and
+  `CLAUDE_BRIDGE_AUTH_TOKEN`. Whether each value is the fleet's shared
+  one was not compared;
+- `sshd -T` says `passwordauthentication yes`; sshd is reached from the
+  LAN only (A 2026-11-14), and ADR-048's off-Qubes staging, which would
+  turn passwords off, is not built.
+
+So the secrets row now says the credentials are on fabric-h2, and that
+a copy taken there has no degraded mode. Removing them from the
+throwaway's store, or turning passwords off, is the owner's to decide;
+this amendment records the state, not a remedy.
