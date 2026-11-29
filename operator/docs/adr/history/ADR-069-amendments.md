@@ -101,7 +101,8 @@ fabric-h2 could order a control action.
 coordinator, merged with #730), with its own store. That store's only
 GitHub credential is a deploy key with write access to that one
 repository. The fleet's shared SSH key and GH_TOKEN were not given to
-it. Deploy keys were disabled at the enterprise, and the owner enabled
+it, which keeps them off fabric-h2 but does not bound what op's signing
+key can order (below). Deploy keys were disabled at the enterprise, and the owner enabled
 them that day for this. `fabric-ctl keygen` ran as `op` on fabric-h2:
 the private half is in op's store, and the public half is fabric-h2's
 `operator_key` in the hosts registry. A signature by the stored key
@@ -109,8 +110,16 @@ verifies against the committed key, and an unrelated key's does not
 (`docs/live-checks/2026-11-29-fabric-h2-operator-key.md`).
 
 `agentd.accept` takes an action from any registered operator whose
-signature verifies against that operator's key. So the key on fabric-h2
-reaches every account the control plane reaches, and the row now says
-what a stolen key costs. Removing fabric-h2's `operator_key` from the
-registry withdraws that trust at the next pull.
+signature verifies against that operator's key, and nothing after it
+scopes the action by the sender's host. So the key on fabric-h2 can
+order every op in `sign.py` `ACTION_OPS`, on every account the control
+plane reaches. That includes `jobs-add`, which puts work on agents that
+do hold the shared credentials, and `hold`, `restart` and the carrier's
+`-stop` and `-mode`. The row now says so. `agentd.operator_keys` re-reads
+the registry for every record, so removing fabric-h2's `operator_key`
+should withdraw that trust at the next pull. That is read from the
+code; no live check has exercised it, so the row does not list it as a
+degraded mode. The same day the row for every account was brought up
+to date: two hosts are registered, and all 31 logins are on
+develop-qzapp.
 

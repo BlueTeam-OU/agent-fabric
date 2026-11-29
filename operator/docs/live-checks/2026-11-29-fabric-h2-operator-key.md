@@ -67,6 +67,11 @@ control, a fresh unrelated key verifies: False
 The `operator_key` line in op's checkout and the one committed from
 develop-qzapp are the same diff. op's checkout was then reset to clean.
 
+A second run passed in the value committed on the branch instead,
+`git show HEAD:operator/runtime/hosts/registry.json` (sha256 of the spec
+a70e2716d6df126d…), as an argument. It printed the same two lines:
+`True`, then `False` for the control.
+
 ## Not measured
 
 - No control daemon has yet accepted an action signed by `op`. The
