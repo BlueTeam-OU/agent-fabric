@@ -35,8 +35,10 @@ the coordinator's.
       gzcoord-carrier render-config --write ~/.config/interweave/profiles/gzcoord/config.yaml
       systemctl --user restart interweave-daemon@gzcoord.service
 
-  The diff against the old config was the one new dial,
-  `/ip4/195.69.140.18/tcp/47132/p2p/12D3KooWQ4dg…`. The carrier came
+  The diff against the old config added the new row's dial,
+  `/ip4/195.69.140.18/tcp/47132/p2p/12D3KooWQ4dg…`, to `peers`; the
+  renderer also adds its PeerId to `allowed_peers`, a line this record
+  did not quote. The carrier came
   back as `up as develop-qzapp/user, profile gzcoord, 32 valid roster
   row(s)` at 16:20:41Z. Before this, at 16:10Z, a control send to the
   probe had been refused by the daemon as `peer-untrusted`.

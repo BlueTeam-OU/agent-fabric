@@ -5,8 +5,10 @@ are closed for running accounts. `fabric-host <host> run --as <login>`
 gives the account its user manager without an export by hand. An
 account reads its own journal once `fabric-host <host> persist` has
 run and journald has been flushed to `/var/log/journal`. On a fresh
-host the flush is still by hand: persist's restart alone does not do
-it (REQUEST 01a22916 to python-dev-03).
+host the flush was still by hand: persist's restart alone did not do
+it (REQUEST 01a22916 to python-dev-03). #740 (python-dev-03's j198)
+merged after this run and makes persist flush; it has not been run on
+a host yet.
 
 **Who, from where:** fabric-coordinator (`user` on develop-qzapp). Main
 was 1c1d1872a, which holds #739 (python-dev-03's j196, merged

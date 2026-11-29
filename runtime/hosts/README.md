@@ -138,8 +138,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
    `packages.sh --operator` adds the operator's own tools (kitty).
    fabric-h2 took the list without them.
    - **paperkey is not packaged on AlmaLinux.** It is left out of the
-     list. Nothing builds it yet: it is "build it by hand", and no job
-     builds it. Without it no store on the host has a recovery copy
+     list. Nothing builds it yet: it is "build it by hand", and the
+     coordinator's j1166 tracks building it. Without it no store on the host has a recovery copy
      (step 13).
    - Check: `new_agent.py`'s step 0 audit names any missing tool. On
      fabric-h2 it prints only
@@ -285,8 +285,9 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     `runtime/provisioning/platform/qubes/ssh-operator.sh` stages the sshd
     drop-in and each placed login's keys under `/rw/config/agent-fabric-ssh`.
     Run unchanged on fabric-h2, it would cut off the coordinator's ssh.
-    The off-Qubes staging is python-dev-02's, by REQUEST 01a2285d (the
-    coordinator's j1154). It comes after #734, merged 2026-11-29.
+    The off-Qubes staging is python-dev-02's to build, by REQUEST
+    01a2285d (the coordinator's j1154); the coordinator runs it, as
+    root through the operator's sudo, once it lands. It comes after #734, merged 2026-11-29.
     - Until it lands, `new_agent.py` step 9b says
       `9b. ssh: <host> pins an sshd but has no ADR-048 staging
       (/rw/config/agent-fabric-ssh); …` and skips (#732). The line names the
@@ -308,7 +309,7 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     (exit 3) with the line
     `roster row of <login> needs the coordinator's countersignature: the row is <path> on <host>; …`.
     That row carries no `host`. The coordinator adds it by hand before the
-    countersignature; no step writes it yet, and no job is named for it.
+    countersignature; no step writes it yet (the coordinator's j1167).
     The fetch and the `jq` line below are this runbook's; how fabric-h2's
     row was carried over is not recorded, only that the admitted row
     gained `host` (cb9c99d07).
@@ -339,7 +340,9 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     systemctl --user restart interweave-daemon@gzcoord.service
     ```
 
-    - Check: the config's diff is the new row's one dial
+    - Check: the config's diff adds the new row's PeerId to
+      `allowed_peers` (what ends the `peer-untrusted` refusal) and its
+      dial to `peers`
       (`/ip4/<interweave_address>/tcp/<port>/p2p/<PeerId>`), and the
       carrier logs `up as <host>/<login>, profile gzcoord, <n> valid roster row(s)`.
       Before it, a control send to the new account is refused as
@@ -390,8 +393,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       `gzcoord-carrier status` and `systemctl --user` work as written.
     - The account's own journal: `fabric-host <host> persist` (step 18)
       writes journald's drop-in and makes `/var/log/journal` (#739), then
-      restarts and flushes journald (#740), so `journalctl --user` works
-      as the account. A restart alone leaves journald on `/run`: an
+      restarts and flushes journald (#740, read from the code; not yet run
+      on a host), so `journalctl --user` works as the account. A restart alone leaves journald on `/run`: an
       operator checkout from before #740 says `did not open
       /var/log/journal/<machine-id>`, and one
       `fabric-host <host> run -- sudo -n journalctl --flush` opens it.
@@ -405,9 +408,11 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 9. The Fleet Deck
 
-20. **A tab for each account on the host. Not built end to end.** The deck
-    lists the placed logins of every host
-    (agent-fabric-fleetdeck#65, merged, not installed on develop-qzapp).
+20. **A tab for each account on the host. Not built end to end.** The
+    owner installs the deck, as root (`fleet-deck/install` in the herdr
+    checkout), once step 14 is built. It lists the placed logins of every
+    host (agent-fabric-fleetdeck#65, merged, not installed on
+    develop-qzapp; the install waits on j1154).
     Entering an account on another host needs two more halves:
     - moveto's way into an account placed on another host, by ssh only:
       #734, merged 2026-11-29;

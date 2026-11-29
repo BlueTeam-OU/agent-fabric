@@ -39,7 +39,7 @@ NO_ACCOUNT_CHOICE = ("new-agent: name the Claude account it starts on: --claude-
 
 HELP = """\
 tools/fabric/new_agent.py — give a role its own account on a
-registered host (this one, or the one --host names): everything the control plane can do without a person at a
+registered host (the one --host names, else the one the registry places it on, else this one): everything the control plane can do without a person at a
 terminal, in order, idempotently, then the short list of what only a
 person can do. Run by a fabric-coordinator holder from its own login
 (the account steps go through sudo; the secrets step is the

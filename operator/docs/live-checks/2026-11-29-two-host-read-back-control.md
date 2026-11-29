@@ -79,7 +79,7 @@ develop-qzapp accounts were not read back.
 ## What follows
 
 - **The report to the owner** of what remains before agents live on
-  fabric-h2: #727, the ADR-048 ssh staging (j1154), the Fleet Deck
+  fabric-h2, as it stood before "After #727": #727, the ADR-048 ssh staging (j1154), the Fleet Deck
   install, op's managed snapshot, the VM's size, and the runbooks
   (j1156, j1157).
 - **python-dev-03 and python-dev-04's re-pointed jobs** (j158, j147,
