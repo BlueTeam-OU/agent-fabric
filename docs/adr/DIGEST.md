@@ -210,6 +210,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-10 — architect-cto-01's session is Fable 5.2 again, with the pin on 2.1.322, which knows it (§2).
 - A 2026-11-12 — delegation to subagents is the default for every role: contract work to a worktree class agent, searches to Explore, the session commits (§5 rule 11).
 - A 2026-11-12 — `code-plan` is Fable 5.2 and the review class stays Opus 5.5, both at high effort; read-back pending (§2).
+- A 2026-11-27 — a `code-high` dispatch is no longer asked; `code-plan` still is (§5 rule 2).
 - Keywords: model, routing, capability class, alias, provider, OpenRouter,
   broker, review-grade, shim, preset, Opus 5.5, Sonnet 5.5, Fable 5.2, DeepSeek, GLM, profile.
 
@@ -577,9 +578,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-27 — launch into the job's dirty copy (r12).
 - A 2026-10-28 — own merged origin branches swept (r11).
 - A 2026-10-30 — job's worktree first; AGENT_FABRIC_ROOT set (r12).
+- A 2026-11-27 — exit 5 (relay gave up) is re-run; others read (r2).
+- A 2026-11-27 — a consuming inbox read is never piped; a guard refuses it (r3).
+- A 2026-11-27 — launch sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`;
+  pressure reap off; deaf idle restart is ADR-029 r20 (r13).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
-  hold, planning, presence, branch sweep, stale fabric root.
+  hold, planning, presence, branch sweep, stale fabric root,
+  gave up, exit 5, deaf, pressure reap, bg shell, reap.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
@@ -746,10 +752,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-25 — `state`, a public op: each account answers its newest state record from its own disk; `states` and the queue's readers ask it under the second carrier alone or `FABRIC_STATE_READ=op` (§2, r4, r16).
 - A 2026-11-26 — the owner's word on the rule-18 control parity report; the relay stays the transport of record under dual; InterWeave becomes it with `control_carrier` naming it alone, after gate 3's read-backs (§2, r18, §8).
 - A 2026-11-26 — `interweave-install` 4639 s, `interweave-start` 1695 s: the stop and start before a rollback, the TIME_WAIT wait (rule 12, ADR-064 rule 14).
+- A 2026-11-27 — `deaf` and `restart` rows; the deaf alarm restarts a deaf idle session, ledger first, once per episode, twice a day at most, never at a prompt (§2, r20).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
-  state op, FABRIC_STATE_READ, transport of record,
+  state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
   control parity.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
@@ -768,6 +775,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-09-27 — HELLO and GOODBYE are retired from GZCOORD/1; a parser rejects
   them (§5 rule 7).
 - A 2026-11-22 — under dual, a relay that is down no longer leaves presence unknown (§6; ADR-029 r18).
+- A 2026-11-28 — gate 2: in `carrier-only` presence asks the account's own agentd alone, the relay token unused; the token skip holds only where the relay is asked; a message waits in the carrier's spool (rule 3, §6).
 - Keywords: presence, online, HELLO, GOODBYE, announcement, process table,
   send, --force, exit 4, fabric-ctl presence, planning, re-send.
 
@@ -848,6 +856,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-13 — a persona marked as AI is not a human-style identity (§5 rule 3).
 - A 2026-10-28 — a second host is reached over InterWeave (§7).
 - A 2026-11-18 — gate 1: an account in `carrier-record` has InterWeave as its record, the relay as its mirror; control stays on the relay (§2, §7, §8).
+- A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
+- A 2026-11-28 — W15: one transport, the mode picks none: InterWeave alone carries GZCoord in every mode since #723; no session start brings the relay up, the unit alone keeps it; rule 7's trigger is the account's own carrier (§2, §5 rules 5 and 7, §6, §8).
 - Keywords: transport, relay, Claude-Bridge, claude-bridge,
   gzcoord-relay, human relay, fallback, Telegram, adapter contract,
   channel, gzapp:gzcoord, bridge token, central, single point of failure.
@@ -1054,6 +1064,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-09 — reading working events needs rules 2 and 8 amended (§7).
 - A 2026-11-14 — arm takes a grant from the arming login's own journal: a carrier's row only with its verified sender as `FROM`, a relay's row as before (rule 7).
 - A 2026-11-16 — journal off: a carrier mode refuses a receive; the send keeps its audit lines (rule 10).
+- A 2026-11-28 — gate 2: the relay carries no GZCoord, so no new grant row is the relay's; arm's relay-row half is gone since W15-B (#719): a relay row, or one naming no carrier, is refused (rule 7).
+- A 2026-11-28 — W15: the import from the relay, `episodic.py gzcoord-import`, and bootstrap's import step are deleted; the carrier keeps no past, so a journal grows only by its own carrier's deliveries and the agent's sends (rule 9, §8).
 - Keywords: episodic, history, journal, GZCoord, carrier, transport,
   relay, InterWeave, fabric-history, backfill.
 
@@ -1144,10 +1156,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-11 — the operator repository is BlueTeam-OU/blueteam-fabric; the move list and order are docs/split/move-plan.md; settings repositories stay apart (§8); an organisation's record moves with its number, a mixed one is amended or split (rule 4).
 - A 2026-11-11 — rule 2: personas, the clients registry and routing/policies are instance; the guards' exception lists are engine (§5 rule 2).
 - A 2026-11-22 — from step B the operator root falls back to operator/ in the engine tree, until step D (§5 rule 1); the forge keys signing.json lists move with it (rule 2, the owner's choice).
+- A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
-  step B, operator/, forge keys, fallback.
+  step B, operator/, forge keys, fallback, deploy key,
+  authority guard, narrow, step D.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand, read-only (Accepted)
 
@@ -1549,6 +1563,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-18 — InterWeave alone for control: install/start/stop by break-glass; the read over InterWeave, then break-glass after 30 s (rule 14).
 - A 2026-11-18 — the account's own login starts its own carrier when both units are down but enabled and the pin is installed and no failed self-start's mark stands, unsigned, under the account's lock; install/update/restart/stop stay control actions (rule 14).
 - A 2026-11-26 — a failed check of two running units is answered by one stop and start before a rollback; a rollback onto programs the pin refuses reads not carrying; the signed start waits up to 75 s for TIME_WAIT on its port (rule 14).
+- A 2026-11-27 — persist opens the second host's firewall on the roster's range for `interweave_admit` (`any` or an address) (rule 1).
+- A 2026-11-28 — gate 2: every account in `carrier-only`, InterWeave alone, the dual run ended; default `carrier-only` since W15-A (#723), no mode builds a relay transport; an account off the channel is carried by no one, its senders' outboxes retry (§2, §6, §7, rules 8, 11, 14).
+- A 2026-11-28 — W15: one transport, the mode picks none: since #723 the carrier alone in every mode, the modes name past stages; the mode file is read by presence, the position report, the Stop hook and the send's token line; no relay-outage drill is judged (§2, §6, rules 7, 9, 11, 14).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)

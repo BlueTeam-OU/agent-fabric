@@ -1336,6 +1336,10 @@ else:
             put_file(os.path.join(sdir, "role-history.jsonl"), "{}\n")
             put_file(os.path.join(sdir, "reflect-cursor.json"), '{"row": 3}\n')
             put_file(os.path.join(sdir, "reviews", "r1", "note.md"), "review\n")
+            put_file(os.path.join(sdir, "interweave", "deliveries.jsonl"), '{"ev": "queued"}\n')
+            put_file(os.path.join(sdir, "interweave", "delivered.jsonl"), '{"ev": "done"}\n')
+            put_file(os.path.join(sdir, "interweave", "inbox.jsonl"), "NEVER-BACKED-UP\n")
+            put_file(os.path.join(sdir, "interweave", "deliveries.lock"), "NEVER-BACKED-UP\n")
             put_file(os.path.join(claude, "projects", "p1", "memory", "m.md"), "memory\n")
             put_file(os.path.join(claude, "plans", "plan.md"), "plan\n")
             for never in (os.path.join(sdir, "tools.json"), os.path.join(sdir, "binding.json"), os.path.join(claude, "settings.json"),
@@ -1360,6 +1364,7 @@ else:
             check("state restore: exactly the file set, no settings, secrets, transcripts or other state",
                   q.returncode == 0 and got == sorted([
                       "state/jobs.json", "state/role-history.jsonl", "state/reflect-cursor.json", "state/reviews/r1/note.md", "state/episodic.db",
+                      "state/interweave/deliveries.jsonl", "state/interweave/delivered.jsonl",
                       "claude/projects/p1/memory/m.md", "claude/plans/plan.md"]), q.stdout + q.stderr + repr(got))
             try:
                 kept = sqlite3.connect(os.path.join(dest, "state", "episodic.db")).execute("SELECT v FROM t").fetchall()
@@ -1426,6 +1431,19 @@ else:
             check("a listed file that is a link is left out, its target's content with it",
                   sorted(seen) == ["state/jobs.json"] and not any(b"NEVER" in v for v in seen.values()), repr(sorted(seen)))
             check("…and named among the skipped", os.path.join(lk, "role-history.jsonl") in skipped_l, repr(skipped_l))
+            # A link at a listed file's directory (<state>/interweave) is the same
+            # hazard: O_NOFOLLOW checks the last component only.
+            li = os.path.join(tmp, "linked-carrier-state")
+            elsewhere = os.path.join(tmp, "carrier-elsewhere")
+            put_file(os.path.join(li, "jobs.json"), "{}")
+            put_file(os.path.join(elsewhere, "deliveries.jsonl"), "NEVER\n")
+            put_file(os.path.join(elsewhere, "delivered.jsonl"), "NEVER\n")
+            os.symlink(elsewhere, os.path.join(li, statecopy.CARRIER_NAME))
+            seen, skipped_i = statecopy.collect(li, os.path.join(tmp, "no-claude"))
+            check("a listed file below a linked directory is left out, its target's content with it",
+                  sorted(seen) == ["state/jobs.json"] and not any(b"NEVER" in v for v in seen.values()), repr(sorted(seen)))
+            check("…and the linked directory is named among the skipped, once",
+                  skipped_i == [os.path.join(li, statecopy.CARRIER_NAME)], repr(skipped_i))
             # A link at the ROOT of a walked tree, or at the journal, is no
             # less outside content than one inside it.
             rt = os.path.join(tmp, "rooted-state")

@@ -194,3 +194,103 @@ behind, is named as having its own hooks and settings. Neither is a
 refusal: a feature worktree behind main is ordinary work, and refusing
 it would stop the work the warning is about. Rule 12 says so.
 
+### Amendment 2026-11-27 — A watch that gave up on the relay is run again
+
+The rule a session read at start said: run the watch again after a
+delivery, a quiet end or its timeout, and on any other exit read the
+reason and do not. Exit 5, the primary unreachable for 15 minutes, was
+an "other exit". On 2026-11-18 the fleet upgrades restarted every
+account's carrier client, the watches gave up within seconds, and eight
+idle sessions followed the rule: six stayed deaf until they were
+relaunched on 11-22, four days later
+(docs/live-checks/2026-11-22-carrier-give-up-waves-and-idle-deafness.md,
+j1015, j1044). The gzcoord-receive skill meanwhile said "run it again
+when it is back", which no session can know: nothing tells it, and an
+idle session has no turn in which to look.
+
+#666 (python-dev-02, j169) fixed the count that made the watch give up
+early, and #686 (python-dev-01, j266) made a carrier primary retry to its
+deadline and end quiet instead of exiting 5. The relay primary keeps the
+give-up, which bounds each watch, not the fleet's polling: a stopped
+relay is still tried every 30 s by each session's watch while it is
+down. This amendment changes the rule, not the watch: exit 5 is run
+again at once. The 15 minutes the watch spent retrying are the pause, so
+a relay down for an hour costs each session four turns, and each new
+watch retries at the pace the old one did. A session that re-arms on
+the turn the exit wakes it has a watch by its Stop, so the Stop hook's
+relay-down marker (j626) changes nothing for it. For a session that
+did not re-arm, the marker keeps two reminders quiet for up to an hour:
+the Stop hook's while the relay is silent, and the PostToolUse nudge's
+with no probe at all. Every other non-zero exit (2,
+3, 4, 6, 7) stays read and not re-run: each names a fault a re-run
+cannot fix. A session left deaf by one of those, or by a harness that
+reaped its watch, is reported from outside it by the control agent's
+`deaf` reading and the coordinator's deaf alarm (#714, #718, j188, j190)
+once it has been so for 10 minutes and work waits for it: a queued
+REQUEST job, or an unread message the carrier counts.
+
+
+### Amendment 2026-11-27 — A consuming inbox read is never piped
+
+A drain, `--wait`, `--until-delivery` or `--follow` marks what it prints
+delivered: the shown ledger is finished and the relay acknowledged once
+the page is written. On 2026-11-24 python-dev-01 piped a bare drain into
+`head` and `tail`; three messages were consumed and two never reached
+the session, which recovered them from `fabric-history` (j1090). It was
+the second time: the gzcoord-receive skill already said "never pipe the
+watch, `--wait` or a drain into anything" after a `| head` that took
+three and showed one, and the prose did not hold.
+
+Reproduced 2026-11-27 with the real `show_page` and a fake ledger and
+acknowledgement, piped into `head -n 3`, at 200 B and at 40 KB a
+message: three shown, the ledger finished and the relay acknowledged,
+and the broken pipe surfaced only while Python flushed stdout at exit.
+Nothing inside the process can tell a reader that drops lines from one
+that keeps them, so the drain cannot fence this itself. A line printed
+last naming the ids and the count was considered and rejected as the
+fence: `| head` cuts it and `| grep` removes it wherever it stands.
+Flushing inside the write, so that a broken pipe releases the ledger,
+narrows the loss for a page larger than the pipe buffer and is asked
+of python-dev (the drain is its entry). It cannot close the loss for a
+smaller one.
+
+The fence is therefore `runtime/claude-code/hooks/inbox-pipe-guard.py`,
+a `PreToolUse` guard on Bash, wired as the self-kill guard is (managed
+settings, workspace and project settings, `hook_entry.py`). Its own
+tests are `tests/test_inbox_pipe_guard.py`. It refuses a
+consuming `gzcoord-inbox` (as `canonical()` names it, so `fabric
+gzcoord inbox` too) whose stdout is piped or captured (`$( … )`,
+backticks, a process substitution). A redirect to a file, or to
+`/dev/null`, is allowed, because nothing is cut. `--replay`,
+`--history` and `--held`, as whole words, move no cursor and are
+allowed piped. `--help` is not among them: the command does not read
+it, so `gzcoord-inbox --help` drains, and is refused piped (read from
+the source; not run against a live inbox). A mention of the word
+under a reader (`echo`, `grep`, `git`, …) or in single quotes is not
+a run. The refusal
+gives the way out: run it bare, or redirect it to a scratchpad file and
+read that file whole; a message already taken is read again with
+`gzcoord-inbox --replay`.
+
+### Amendment 2026-11-27 — The harness's pressure reap is switched off at launch
+
+On 2026-11-21 17:34Z and again on 2026-11-23 07:48Z, Claude Code 2.1.322
+reaped the idle background shells of 16 and then 17 sessions under memory
+pressure. Each was the session's inbox watch. The text the harness gives
+the model after a reap says not to start the command again until asked,
+and the sessions obeyed it over the session-start and Stop hooks that
+asked for a re-arm ("A hook told me to re-arm it, but the harness says
+to wait"). Five stayed deaf for 25 hours after the first reap.
+
+The 2.1.322 bundle registers the reap only when
+`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP` is unset in the harness's
+own start environment. On the owner's word of 2026-11-23 ("Both": the
+switch and a restart from outside), `tools/fabric/launch.py` sets it on
+every launch path since e4f1c6127 (python-dev, #693, merged
+2026-11-23T20:21Z). The read-back of 2026-11-27 (j1052) found it set in
+this account's session and every account's checkout carrying it. Rule
+13 records the switch. The second half of the owner's word, the
+restart, is ADR-029 rule 20. It is the one exception to rule 12's
+"nothing restarts a session on its own", because a deaf idle session
+has no turn in which to act, and the restart that rule 12 refuses is a
+job switch the agent did not choose.
