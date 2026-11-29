@@ -4,8 +4,17 @@ Decisions: agent-fabric ADR-064 (rules 5-10), ADR-033, ADR-041.
 This is the contract the carrier (`tools/fabric/gzcoord/carrier/`) and the
 two adapters (`send.py`, `inbox.py`) are built against. It adds nothing to
 the GZCOORD/1 grammar (ADR-033 rule 1); everything below is carrier to
-carrier (on this host or, by a roster row's `host`, another), or adapter to
-carrier on one host.
+carrier (on the coordinator's host or, by a roster row's `host`, another), or
+adapter to carrier on one host.
+
+The rule for a row without `host` (§1, §4, §5, §7) is ADR-064 rule 2 as
+amended on 2026-11-29: such a row is on the coordinator's host. The code it
+is built against lands with BlueTeam-OU/agent-fabric#729. Until then
+`roster.row_host` and `check_own_host` still read a hostless row as on the
+reading carrier's own host, and every peer gets a static-bootstrap entry.
+That agrees with the rule while every roster row is an account's on the
+coordinator's host, which holds until fabric-h2's first roster row is
+admitted, and that row waits on #729.
 
 ## 1. Names
 
@@ -14,7 +23,7 @@ carrier on one host.
 | profile name (every account) | `gzcoord` |
 | endpoint id leased by the carrier | `gzcoord` |
 | client kind presented in the IPC `hello` | `automated-client` |
-| roster port range | 47100-47199: a row without `host` listens on loopback, a row with one on the wildcard address. A peer is dialled at loopback exactly when its row host (§4: its `host`, else the dialling agent's own host) is the dialling agent's own host, the host part of its identity address; otherwise at its host's address. The same rule decides recipients (§4), senders (§5) and the dial (`roster.row_host`) |
+| roster port range | 47100-47199: a row without `host` listens on loopback, a row with one on the wildcard address. A peer is dialled at loopback exactly when its row host (§4: its `host`, else the coordinator's host) is the dialling agent's own host, the host part of its identity address; otherwise at its host's address, except that a profile rendered on another host gives a peer on the coordinator's host no static-bootstrap entry, only its allowlist place: only the coordinator's host dials, and the return rides the connection it opened (ADR-064 rule 1, A 2026-11-29). The same rule is to decide recipients (§4), senders (§5) and the dial, in `roster.row_host` once #729 lands (the note above) |
 | message media type | `application/vnd.agentfabric.gzcoord.v1` |
 | compressed message | same, plus `;ce=deflate` (zlib; the only codec) |
 | chunk media type | `application/vnd.agentfabric.gzcoord-chunk.v1` |
@@ -64,9 +73,11 @@ member is ignored.
 
 - Recipients: `TO <host>/<login>` is the valid roster member, other than
   this agent, with that login whose host is the address's host: the row's
-  `host`, or this carrier's own host (the host part of this agent's
-  address) for a row that names none (rows signed before `host` existed
-  are all on one host). The same login on another host is not carried.
+  `host`, or the coordinator's host for a row that names none: the hosts
+  registry's one entry with no `ssh`, the same entry on every host that
+  reads the registry. A row on any other host names it, and a row naming
+  the coordinator's host is refused (ADR-064 rule 2, A 2026-11-29). The
+  same login on another host is not carried.
   `TO-ROLE` and `BROADCAST` are every other valid roster member. An
   address with no valid row is not carried (relay alone).
 - One delivery per (MESSAGE-ID, recipient), its transport `message_id`s
@@ -90,7 +101,7 @@ member is ignored.
 
 A delivery event carries the source PeerId. The carrier maps it through the
 valid roster to `<row host>/<login>`, the row host being its `host` or, for
-a row that names none, this carrier's own host (§4); a PeerId absent from
+a row that names none, the coordinator's host (§4); a PeerId absent from
 the roster is dropped and counted, never admitted. For an
 admitted-by-roster message:
 
@@ -258,8 +269,10 @@ roster from the account's checkout at the fabric's origin/main and
 re-reads it when its file changes. A roster that fails to verify leaves
 the carrier running with no recipient, never with the last good one.
 
-An account's own row names no `host` or its identity address's host. One
-naming another host is refused with both hosts named (exit 2), by `run`
+An account on the coordinator's host has a row with no `host`; an account on
+any other host names its identity address's host (ADR-064 rule 2, A
+2026-11-29; until #729 lands, see the note at the top). A row naming another
+host than its identity address's is refused with both hosts named (exit 2), by `run`
 before the carrier starts and by `render-config`: the engine would address
 messages from one host while the config dials as if from the other. A
 roster re-read after start whose own row disagrees is a roster that fails
