@@ -351,9 +351,12 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     every placed login, then step 9's host settings again. On fabric-h2
     `new_agent.py` step 1 already printed `persisted across reboot
     (linger)`.
-    - Live check: none. No record shows `persist` run on fabric-h2 after
-      the placement merged; the 11-28 check lists `persist_accounts.py` as
-      not measured.
+    - On fabric-h2, 2026-11-29 (after #739): the host settings (sysctl,
+      firewall) reported `already`, and no linger line was printed; the
+      journal step reported it did not open
+      `/var/log/journal/<machine-id>`, and one `journalctl --flush` by
+      hand did (step 19).
+    - Live check: none recorded beyond that run.
 
 ## 8. The read-back
 
@@ -372,16 +375,16 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
        `ok`. The account's agentd log shows one `answered … (via
        interweave)` line per request, and no `dropped a message from a
        PeerId the roster does not hold`.
-    - Running as the account needs `XDG_RUNTIME_DIR`:
-      `fabric-host <host> run --as <login>` does not set it until
-      python-dev-03's j196 lands:
-
-      ```sh
-      fabric-host <host> run --as <login> -- bash -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u) && projects/agent-fabric/bin/gzcoord-carrier status'
-      ```
-
-    - On AlmaLinux an account cannot read its own journal. Read it as the
-      operator, as root, until j196 lands:
+    - Running as the account: `fabric-host <host> run --as <login>` sets
+      `XDG_RUNTIME_DIR` (and the user bus) since #739, so
+      `gzcoord-carrier status` and `systemctl --user` work as written.
+    - The account's own journal: `fabric-host <host> persist` (step 18)
+      writes journald's drop-in and makes `/var/log/journal` since #739.
+      Its restart alone leaves journald on `/run`, and the step says
+      `did not open /var/log/journal/<machine-id>`. Until python-dev-03's
+      fix (REQUEST 01a22916) lands, flush by hand once:
+      `fabric-host <host> run -- sudo -n journalctl --flush`. Then
+      `journalctl --user` works as the account. Before it, read as root:
       `fabric-host <host> run -- sudo -n journalctl _UID=<uid>`.
       fabric-h2's clock is local time, UTC+4.
     - Live checks: `2026-11-29-two-host-read-back-data.md` (data both ways;

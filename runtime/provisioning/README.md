@@ -259,7 +259,7 @@ says otherwise.
    coordinator's carries `host`, and `gzcoord-carrier roster-admit`
    countersigns it with the row (#729). The row step 7d writes has no
    `host` yet, so the coordinator adds it before the admit
-   (`runtime/hosts/README.md` step 16). Merge the roster (#735 for
+   (`runtime/hosts/README.md` steps 18 and 19). Merge the roster (#735 for
    fabric-probe-h2), upgrade, and pull the operator's checkout.
 8. **The third run**, the same command. It prints `7d. roster row valid`
    and `7e. agent-fabric-agentd and the carrier's units started`, and
@@ -270,17 +270,13 @@ says otherwise.
 
 What a run on another host also shows:
 
-- **Running as the account.** `fabric-host <host> run --as <login>` does
-  not set `XDG_RUNTIME_DIR`, so `gzcoord-carrier status` and
-  `systemctl --user` refuse. Until python-dev-03's j196 lands:
-
-  ```sh
-  fabric-host <host> run --as <login> -- bash -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u) && projects/agent-fabric/bin/gzcoord-carrier status'
-  ```
-
-- **The account's journal.** On AlmaLinux an account cannot read its own
-  journal. Until j196 lands, read it as root, through the operator:
-  `fabric-host <host> run -- sudo -n journalctl _UID=<uid>`.
+- **Running as the account.** `fabric-host <host> run --as <login>`
+  sets `XDG_RUNTIME_DIR` since #739, so `gzcoord-carrier status` and
+  `systemctl --user` work there as here.
+- **The account's journal.** On AlmaLinux an account reads its own
+  journal only after `fabric-host <host> persist` and, until
+  python-dev-03's fix lands, one `journalctl --flush` as root
+  (`runtime/hosts/README.md` step 16).
 - **The signing key needs a terminal.** Step 11 imports the fleet's GPG
   key, and pinentry asks its passphrase. A run without a terminal (or
   with `--no-signing-key`) ends by naming
