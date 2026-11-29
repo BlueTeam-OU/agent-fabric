@@ -168,3 +168,15 @@ to date: two hosts are registered, and all 31 placed logins are on
 develop-qzapp; `op`, fabric-h2's operator, is the one login there and
 is not in `placement`.
 
+### Amendment 2026-11-29 — fabric-h2 carries its first placed agent, a throwaway
+
+`fabric-probe-h2` (agent 01a226fd-4593-705a-8cbe-9a897157efea, role
+python-dev, no Claude account) was provisioned on fabric-h2 by
+`new_agent.py` on 2026-11-29 and placed there in the hosts registry
+(BlueTeam-OU/agent-fabric#733). It is the throwaway account of the
+two-host check rule 2 names, and no work runs on it. So the every-account
+row no longer says every login is on develop-qzapp: 31 of the 32 placed
+logins are, and this one is on fabric-h2. Its loss costs the check, not
+the fleet. The Scope line says the same. The review of #733 found the
+row stale (F4), under rule 1's duty to amend the table in the pull
+request that moves a dependency.

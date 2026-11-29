@@ -43,6 +43,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-28 — gate 2: messages between sessions ride each account's InterWeave carrier, every account `carrier-only`; the relay and its copy stay in the control row; new rows for the InterWeave roster (coordinator's countersigning key) and the pinned InterWeave release (§1).
 - A 2026-11-28 — SPIKE-004's five limits accepted by the owner for fabric-h2's first account (the two-host check's); forward and firewall read back from outside; a dial from the provider's LAN not measured (§5 rule 2).
 - A 2026-11-29 — fabric-h2's `op` holds its own signing key (owner's word 11-24); every daemon accepts either operator's signature for all of `ACTION_OPS`, so a stolen fabric-h2 key can order any action on any account (§1 rows).
+- A 2026-11-29 — fabric-h2 places its first agent, `fabric-probe-h2`, a throwaway for the two-host check; 31 of 32 logins stay on develop-qzapp (§1 row, Scope).
 - Keywords: inventory, single point of failure, host, relay, degraded mode, undrained memory, decentralization table, public forward, fabric-h2, operator_key, signing key.
 
 ### ADR-070 — This organisation's porting programme: its projects' Node scripts move to Python (Accepted)
