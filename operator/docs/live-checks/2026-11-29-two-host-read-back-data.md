@@ -48,7 +48,8 @@ the coordinator's.
 
 1. **Control: fabric-h2 cannot reach the relay.** At 16:18:55Z, as
    `fabric-probe-h2` on fabric-h2,
-   `curl -m 5 http://127.0.0.1:8765/` printed `000` and exited 7. Its
+   `curl -s -o /dev/null -w %{http_code} -m 5 http://127.0.0.1:8765/`
+   printed `000` and exited 7. Its
    agentd logs `relay unreachable at http://127.0.0.1:8765 … Connection
    refused`. Whatever reaches the probe came over InterWeave.
 2. **develop-qzapp → fabric-h2.** INFO `01a2281c-232b-7b23-94b3-5524c3e911f1`,

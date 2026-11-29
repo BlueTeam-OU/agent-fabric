@@ -62,8 +62,19 @@ python-dev-03 found no other hand-built `<host>/<login>` in
   Where they went is not traced. They are answers to the same requests
   as the lines beside them.
 - Control from any develop-qzapp login other than the coordinator's.
-  Their daemons still run configs without the probe until #727 or a
-  restart.
+  Their daemons still ran configs without the probe until #727 or a
+  restart (see "After #727").
+
+## After #727
+
+#727 merged at 17:51Z and the coordinator ran `fabric-ctl all upgrade
+fabric` twice (the first ended 17:56Z, the second ran 17:58-18:05Z).
+python-dev-01 read its own account back (REPLY 01a2287f): its gzcoord
+`config.yaml` holds fabric-probe-h2's PeerId twice (`grep -c`: 2), its
+mtime is 18:00:52Z, and `interweave-daemon@gzcoord` has been active
+since 18:00:53Z. So the second upgrade re-rendered it and restarted
+the daemon. The upgrade table did not show it (#738). The other
+develop-qzapp accounts were not read back.
 
 ## What follows
 

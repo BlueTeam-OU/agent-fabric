@@ -170,6 +170,10 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
      - `/etc/sysctl.d/90-agent-fabric-interweave.conf: written`
      - `firewall: 47100-47199/tcp admitted in zone public, live and permanent (from any)`
 
+     - since #739, a fourth line for the journal: `journal: …` with
+       `/var/log/journal/<machine-id>` open (step 19). On a checkout
+       before #740 it says `did not open` and exits 1 until the flush.
+
      A second run prints "already" for each, with exit 0. As root,
      `firewall-cmd --list-ports` and `firewall-cmd --permanent --list-ports`
      both read `47100-47199/tcp`. From outside the provider's network, a
@@ -323,13 +327,12 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       `7d. roster row valid` and
       `7e. agent-fabric-agentd and the carrier's units started`.
     - Live check: `2026-11-29-two-host-read-back-data.md`.
-17. **Re-render every running carrier after a roster change.** Each
-    account whose carrier must reach the new row, as that account. A
-    daemon started before the row merged keeps its old config, and
-    Since #727 (merged 2026-11-29) `fabric-ctl all upgrade fabric`
-    re-renders every running carrier whose roster changed and restarts
-    its daemon; the coordinator's own runs last (ADR-029 rule 18). By
-    hand, for one account the upgrade skipped:
+17. **Re-render every running carrier after a roster change.** A
+    daemon started before the row merged keeps its old config. The
+    coordinator runs `fabric-ctl all upgrade fabric`: since #727
+    (merged 2026-11-29) it re-renders every running carrier whose roster
+    changed and restarts its daemon, the coordinator's own last (ADR-029
+    rule 18). By hand, as the account, for one the upgrade skipped:
 
     ```sh
     gzcoord-carrier render-config --write ~/.config/interweave/profiles/gzcoord/config.yaml
@@ -342,10 +345,12 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       Before it, a control send to the new account is refused as
       `peer-untrusted`.
     - On 2026-11-29 the coordinator's own carrier was re-rendered by
-      hand, before #727; the second upgrade after it re-rendered the
-      rest (python-dev-01's config carried the probe's PeerId). The
-      upgrade table does not yet print the re-render (#738, open).
-    - Live check: `2026-11-29-two-host-read-back-data.md`.
+      hand, before #727. After #727 the second upgrade re-rendered the
+      others: python-dev-01 read its own config and daemon back (one
+      account, the rest unread). The upgrade table does not yet print
+      the re-render (#738, open).
+    - Live checks: `2026-11-29-two-host-read-back-data.md` (by hand),
+      `2026-11-29-two-host-read-back-control.md` ("After #727").
 18. **Persist the placements.** The coordinator, once the placement has
     merged: `fabric-host <host> persist`. It runs both steps: linger for
     every placed login, then step 9's host settings again. On fabric-h2
@@ -356,7 +361,7 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       journal step reported it did not open
       `/var/log/journal/<machine-id>`, and one `journalctl --flush` by
       hand did (step 19).
-    - Live check: none recorded beyond that run.
+    - Live check: `2026-11-29-fabric-h2-account-journal.md`.
 
 ## 8. The read-back
 
@@ -364,7 +369,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     coordinator, with a throwaway account on the new host (on fabric-h2,
     `fabric-probe-h2`, role python-dev, `--no-claude-account`). In order:
     1. The control: the new host cannot reach the relay. As the account:
-       `curl -m 5 http://127.0.0.1:8765/` prints `000` and exits 7.
+       `curl -s -o /dev/null -w %{http_code} -m 5 http://127.0.0.1:8765/`
+       prints `000` and exits 7 (connection refused).
     2. One message each way. From the coordinator,
        `gzcoord-send … --force` to `<host>/<login>` (`--force` because the
        throwaway runs no session). From the account on the far host, one
@@ -372,24 +378,30 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
        `gzcoord-carrier status` then counts `received: 1`,
        `receipts_in: 1`, `receipts_out: 1`, and nothing `outstanding`.
     3. Control: `fabric-ctl <login> status` prints the account's row with
-       `ok`. The account's agentd log shows one `answered … (via
-       interweave)` line per request, and no `dropped a message from a
-       PeerId the roster does not hold`.
+       `ok`. The account's agentd log shows `answered … (via
+       interweave)` for each inline read, and no `dropped a message from
+       a PeerId the roster does not hold`. A read answered beside the
+       loop (`BESIDE_LOOP_OPS` in `agentd.py`: disk, gateway, …) and an
+       action log `answered` with no tag; an action's tag is on its
+       `started … (via interweave)` line. Step 1 is what shows they came
+       over InterWeave.
     - Running as the account: `fabric-host <host> run --as <login>` sets
       `XDG_RUNTIME_DIR` (and the user bus) since #739, so
       `gzcoord-carrier status` and `systemctl --user` work as written.
     - The account's own journal: `fabric-host <host> persist` (step 18)
-      writes journald's drop-in and makes `/var/log/journal` since #739.
-      Its restart alone leaves journald on `/run`, and the step says
-      `did not open /var/log/journal/<machine-id>`. Until python-dev-03's
-      fix (REQUEST 01a22916) lands, flush by hand once:
-      `fabric-host <host> run -- sudo -n journalctl --flush`. Then
-      `journalctl --user` works as the account. Before it, read as root:
+      writes journald's drop-in and makes `/var/log/journal` (#739), then
+      restarts and flushes journald (#740), so `journalctl --user` works
+      as the account. A restart alone leaves journald on `/run`: an
+      operator checkout from before #740 says `did not open
+      /var/log/journal/<machine-id>`, and one
+      `fabric-host <host> run -- sudo -n journalctl --flush` opens it.
+      Until then, read as root:
       `fabric-host <host> run -- sudo -n journalctl _UID=<uid>`.
       fabric-h2's clock is local time, UTC+4.
     - Live checks: `2026-11-29-two-host-read-back-data.md` (data both ways;
-      control failed, fixed by #736) and
-      `2026-11-29-two-host-read-back-control.md` (control answered).
+      control failed, fixed by #736),
+      `2026-11-29-two-host-read-back-control.md` (control answered) and
+      `2026-11-29-fabric-h2-account-journal.md` (`--as` and the journal).
 
 ## 9. The Fleet Deck
 

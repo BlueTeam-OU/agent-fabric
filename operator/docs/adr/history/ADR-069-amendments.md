@@ -195,8 +195,11 @@ never by value:
   key, the fleet's SSH key;
 - `~/.config/agent-fabric/secrets.env` exports `GH_TOKEN`,
   `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and
-  `CLAUDE_BRIDGE_AUTH_TOKEN`. Whether each value is the fleet's shared
-  one was not compared;
+  `CLAUDE_BRIDGE_AUTH_TOKEN`. By design (`store_provision.py`), `share`
+  copies the parent's own value of `SHARED_NAMES`: `GH_TOKEN`,
+  `CLAUDE_BRIDGE_AUTH_TOKEN` and the SSH key pair, so those are the
+  fleet's. The two API keys are `KEY_NAMES`, issued to the probe as
+  its own. The values were not compared;
 - `sshd -T` says `passwordauthentication yes`; sshd is reached from the
   LAN only (A 2026-11-14), and ADR-048's off-Qubes staging, which would
   turn passwords off, is not built.
