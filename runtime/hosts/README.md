@@ -282,7 +282,7 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     drop-in and each placed login's keys under `/rw/config/agent-fabric-ssh`.
     Run unchanged on fabric-h2, it would cut off the coordinator's ssh.
     The off-Qubes staging is python-dev-02's, by REQUEST 01a2285d (the
-    coordinator's j1154). It comes after #734, which is open.
+    coordinator's j1154). It comes after #734, merged 2026-11-29.
     - Until it lands, `new_agent.py` step 9b says
       `9b. ssh: <host> pins an sshd but has no ADR-048 staging
       (/rw/config/agent-fabric-ssh); …` and skips (#732). The line names the
@@ -326,8 +326,10 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 17. **Re-render every running carrier after a roster change.** Each
     account whose carrier must reach the new row, as that account. A
     daemon started before the row merged keeps its old config, and
-    `fabric-ctl all upgrade fabric` does not re-render it.
-    **Not built:** python-dev-01's #727, open. Until it lands, by hand:
+    Since #727 (merged 2026-11-29) `fabric-ctl all upgrade fabric`
+    re-renders every running carrier whose roster changed and restarts
+    its daemon; the coordinator's own runs last (ADR-029 rule 18). By
+    hand, for one account the upgrade skipped:
 
     ```sh
     gzcoord-carrier render-config --write ~/.config/interweave/profiles/gzcoord/config.yaml
@@ -339,9 +341,10 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       carrier logs `up as <host>/<login>, profile gzcoord, <n> valid roster row(s)`.
       Before it, a control send to the new account is refused as
       `peer-untrusted`.
-    - On 2026-11-29 only the coordinator's own carrier was re-rendered.
-      The other develop-qzapp accounts reach fabric-h2's account only
-      after #727 or a restart.
+    - On 2026-11-29 the coordinator's own carrier was re-rendered by
+      hand, before #727; the second upgrade after it re-rendered the
+      rest (python-dev-01's config carried the probe's PeerId). The
+      upgrade table does not yet print the re-render (#738, open).
     - Live check: `2026-11-29-two-host-read-back-data.md`.
 18. **Persist the placements.** The coordinator, once the placement has
     merged: `fabric-host <host> persist`. It runs both steps: linger for
@@ -392,7 +395,7 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     (agent-fabric-fleetdeck#65, merged, not installed on develop-qzapp).
     Entering an account on another host needs two more halves:
     - moveto's way into an account placed on another host, by ssh only:
-      #734, open;
+      #734, merged 2026-11-29;
     - the host's own sshd, step 14 (REQUEST 01a2285d, j1154).
     - Live check: none yet.
 

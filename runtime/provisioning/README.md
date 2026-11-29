@@ -264,9 +264,9 @@ says otherwise.
 8. **The third run**, the same command. It prints `7d. roster row valid`
    and `7e. agent-fabric-agentd and the carrier's units started`, and
    exits 0.
-9. **Re-render every running carrier** that must reach the new account,
-   by hand until python-dev-01's #727 lands (`runtime/hosts/README.md`
-   step 17).
+9. **Re-render every running carrier** that must reach the new account:
+   `fabric-ctl all upgrade fabric` does it since #727
+   (`runtime/hosts/README.md` step 17).
 
 What a run on another host also shows:
 
