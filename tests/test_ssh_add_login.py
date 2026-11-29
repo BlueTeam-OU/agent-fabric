@@ -339,6 +339,12 @@ class WorkerStep(unittest.TestCase):
         self.assertIn(f"{script} {LOGIN}", err)
         self.assertNotIn("is in AllowUsers", err)
 
+    def test_a_staging_parent_that_is_not_a_directory_is_absent_too(self):
+        pinned = {"hosts": {"here-host": {"sshd": {"address": "127.0.0.1", "port": 22, "host_keys": []}}}}
+        calls, err, stopped = self.step(self.worker(), pinned, stat_error=NotADirectoryError("/rw"))
+        self.assertEqual((calls, stopped), ([], None))
+        self.assertIn("has no ADR-048 staging", err)
+
     def test_a_stat_that_fails_for_another_reason_is_unknown_and_the_script_decides(self):
         pinned = {"hosts": {"here-host": {"sshd": {"address": "127.0.0.1", "port": 22, "host_keys": []}}}}
         for exc in (PermissionError("x"), OSError("y")):
