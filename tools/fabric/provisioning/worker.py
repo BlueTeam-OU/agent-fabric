@@ -677,7 +677,7 @@ def operator_ssh(w: Worker) -> None:
 
     The pin alone does not mean the staging exists. ADR-048 pins an sshd for a host the coordinator reaches as that
     host's operator with no forced command (fabric-h2, AlmaLinux, no /rw), and only the Qubes deck's ssh-operator.sh
-    (ADR-048 §5 rule 6) makes the staging under /rw/config. So the step also looks (lstat, as the invoking
+    (ADR-048 §5 rule 6, under /rw/config) or, off Qubes, ssh_host.py (under /etc) makes the staging. So the step also looks (lstat, as the invoking
     account: the staging's parents are searchable) for the staging path: only "does not exist" is said and skipped
     (the same line to run later). Anything else — a directory, a file, a symlink, or a stat that fails for another
     reason — goes to the script, whose refusal stops the run: an unknown is never read as "absent"."""
@@ -694,9 +694,9 @@ def operator_ssh(w: Worker) -> None:
         return
     script = os.path.join(w.root, "tools", "fabric", "provisioning", "ssh_add_login.py")
     try:
-        os.lstat(sal.DEFAULT_STAGE)
+        os.lstat(sal.default_stage())
     except (FileNotFoundError, NotADirectoryError):
-        w.say(f"9b. ssh: {here} pins an sshd but has no ADR-048 staging ({sal.DEFAULT_STAGE}); the operator's ssh is not set "
+        w.say(f"9b. ssh: {here} pins an sshd but has no ADR-048 staging ({sal.default_stage()}); the operator's ssh is not set "
               f"up for {w.a.login} (once the staging exists: sudo {PY} -I {script} {w.a.login})")
         return
     except OSError:

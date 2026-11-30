@@ -22,8 +22,9 @@ directory it stands in identifies context, never identity.
 
 ## The steps, per account
 
-**One command does all of it** (fabric-coordinator, from its own login).
-It has two halves: the orchestrator, `new_agent.py`, runs where the
+**One command does all of it** (fabric-coordinator, from its own login),
+run again after each merge it waits on: a new login runs it two or three
+times ("On another host" below has the order). It has two halves: the orchestrator, `new_agent.py`, runs where the
 coordinator is and keeps what only the coordinator holds — the
 registries, its own store (the account's parent, ADR-038), the API keys; the host half,
 `new-agent-worker.sh`, runs on the host the account lives on
@@ -31,10 +32,12 @@ registries, its own store (the account's parent, ADR-038), the API keys; the hos
 `runtime/hostexec/` — directly on this host, over ssh to any other — in
 two phases around the secrets step. The host names itself and is
 refused if it answers as anything but its registry id. The host half
-starts with a host audit: a Qubes AppVM keeps only `/home` and
-`/usr/local` across a reboot, so the rpm tools the fabric itself calls
-(git, gh, node, npm, python3, jq, gpg) are checked and a missing one is
-named with its package for the TemplateVM; the account's own tools go
+starts with a host audit: the tools the fabric itself calls (git, gh,
+node, npm, python3, jq, gpg) are checked and a missing one is named with
+its package. On a Qubes AppVM, which keeps only `/home` and `/usr/local`
+across a reboot, that package is the TemplateVM's; off Qubes it is the
+host's own, and a tool the platform has no package for is named as
+"install by hand" (paperkey on AlmaLinux). The account's own tools go
 under its `~/.local`.
 What a project needs beyond that is the project's to say —
 `projects/<id>/integration/provisioning/host-check.sh`, run on the host
@@ -121,7 +124,8 @@ project's lockfile declares (pnpm under `~/.local`, `pnpm install`,
 `npm ci`, a venv); on a host whose registry entry pins an `sshd` (said and skipped where the staging path is absent; any other staging goes to the script, whose refusal stops the run), the
 account joined to the operator's ssh (9b, `provisioning/ssh_add_login.py`:
 `AllowUsers` and its root-owned keys file, from the staging
-`ssh-operator.sh` made, no reboot; ADR-048); then verification (`fabric-secrets status`, `gh`, SSH
+`ssh-operator.sh` made, or, off Qubes, `ssh_host.py provision` made under `/etc/agent-fabric-ssh` — a host the coordinator
+reaches over ssh, fabric-h2 — no reboot; ADR-048, A 2026-11-11); then verification (`fabric-secrets status`, `gh`, SSH
 to every origin, the git identity, `launch --print` on both providers)
 and the short list of what only a person at a terminal can do: the GPG
 secret key (a passphrase prompt; on a terminal new-agent does it itself
@@ -195,6 +199,95 @@ carries the account's Claude Code history with it — transcripts, memory,
 it is keyed by the clone's absolute path (2026-09-14: every clone renamed
 from `~/projects/<login>` to `~/projects/gzapp`; a live session, or a
 tree mid-work, is refused).
+
+## On another host
+
+The same command places an account on any host in the registry, with
+`--host <id>`. The host must have been through `runtime/hosts/README.md`
+first. This is the order `fabric-probe-h2` took on `fabric-h2` on
+2026-11-29 (`operator/docs/live-checks/2026-11-29-two-host-read-back-data.md`).
+fabric-coordinator runs every step from its own login unless the step
+says otherwise.
+
+1. **Pick a login no agent has had.** A login already in
+   `operator/identities/keys/lineage.json` is that agent: `store_enroll.py`
+   reuses the id lineage records for it, so enrolling it on another host
+   re-keys the existing agent's store. A new agent on another host takes a
+   new login. `fabric-probe` stayed on develop-qzapp; the throwaway on
+   fabric-h2 is `fabric-probe-h2`.
+2. **The host's managed settings are in force** (ADR-043; the owner's root
+   install, `runtime/hosts/README.md` step 10). Otherwise new_agent's
+   step 2 stops
+   before claude is installed, `--no-claude-account` included:
+   `fabric-host <host> run -- /home/<op>/projects/agent-fabric/bin/fabric-managed check`
+   must print `in force`.
+3. **Pull the operator's checkout on that host by hand**, before every run.
+   `fabric-ctl all upgrade fabric` does not reach it:
+
+   ```sh
+   fabric-host <host> run -- bash -c 'cd ~/projects/agent-fabric && git pull -q --ff-only'
+   ```
+
+4. **The first run.**
+
+   ```sh
+   python3 tools/fabric/new_agent.py <login> <role> --no-claude-account --host <host> --project <id>
+   ```
+
+   - It prints `placement: add "<login>": "<host>" to runtime/hosts/registry.json placement`.
+     The coordinator writes that placement in
+     `operator/runtime/hosts/registry.json`.
+   - Step 5 writes `operator/identities/keys/` (the account's certified
+     key and `lineage.json`) into the coordinator's root checkout, not the
+     worktree it runs from. Move them to the branch beside the placement.
+   - Step 9b says and skips a host whose ADR-048 ssh staging is absent
+     (`9b. ssh: <host> pins an sshd but has no ADR-048 staging …`, #732).
+     Off Qubes that staging is not built yet (python-dev-02, REQUEST
+     01a2285d).
+   - The run ends with exit 3 (open). The account's key is not on
+     origin/main yet, so `gzcoord-carrier roster-row` refuses with its
+     status 4 and step 7d leaves the run open. This is read from the code:
+     on fabric-h2 the first run stopped at step 9b, before #732 made it a
+     skip.
+5. **Merge `identities/keys/` and the placement** in one PR (#733 for
+   fabric-probe-h2). Then `fabric-ctl all upgrade fabric`, and step 3's
+   pull again.
+6. **The second run**, the same command. Step 7d now writes the account's
+   roster row on the far host, at
+   `/home/<op>/.local/state/agent-fabric/new-agent/roster-row-<login>.json`,
+   and the run ends with exit 3 again, open on the row's countersignature.
+7. **The roster row, with `host`.** A row for a host other than the
+   coordinator's carries `host`, and `gzcoord-carrier roster-admit`
+   countersigns it with the row (#729). The row step 7d writes has no
+   `host` yet, so the coordinator adds it before the admit
+   (`runtime/hosts/README.md` step 16). Merge the roster (#735 for
+   fabric-probe-h2), upgrade, and pull the operator's checkout.
+8. **The third run**, the same command. It prints `7d. roster row valid`
+   and `7e. agent-fabric-agentd and the carrier's units started`, and
+   exits 0.
+9. **Re-render every running carrier** that must reach the new account:
+   `fabric-ctl all upgrade fabric` does it since #727
+   (`runtime/hosts/README.md` step 17).
+
+What a run on another host also shows:
+
+- **Running as the account.** `fabric-host <host> run --as <login>`
+  sets `XDG_RUNTIME_DIR` since #739, so `gzcoord-carrier status` and
+  `systemctl --user` work there as here
+  (`operator/docs/live-checks/2026-11-29-fabric-h2-account-journal.md`).
+- **The account's journal.** On AlmaLinux an account reads its own
+  journal once `fabric-host <host> persist` has run: it flushes journald
+  since #740 (read from the code; the live check above ran before it, with
+  one `journalctl --flush` as root by hand, which an older checkout still
+  needs; `runtime/hosts/README.md` steps 18 and 19).
+- **The signing key needs a terminal.** Step 11 imports the fleet's GPG
+  key, and pinentry asks its passphrase. A run without a terminal (or
+  with `--no-signing-key`) ends by naming
+  `python3 tools/fabric/new_agent.py --signing-key-only <login>`, which the
+  coordinator runs later at a terminal.
+- **A note, not a refusal.** While `BlueTeam-OU/blueteam-fabric` has no
+  `main`, step 6c and the launch check print
+  `operator repository at … has no main branch yet`.
 
 ## Secrets
 
