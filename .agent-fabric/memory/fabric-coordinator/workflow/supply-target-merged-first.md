@@ -5,13 +5,14 @@ topic: "supply-target-merged-first"
 description: a supply job whose target PR merged before I supplied — check gh pr view state first; the deferred finding lands as my own PR off main
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 8273956198a27cda
   - b7e15b6309a4aac4
 ---
 
@@ -30,6 +31,12 @@ reviewer with "every other statement about X stays true of the code" as a requir
 The code's two notions of "same host" (roster.py:358 own-row host vs engine.py:121 identity
 host) plus IPv4 loopback for an ip6 host and no-host rows in a multi-host fleet: j859, for
 the python-dev holder of W10. See [[supply-onto-pr-branch-in-job-copy]].
+
+j739 (2026-11-21): same shape for an ADR amendment — #553 (code) merged 11-11 without the
+ADR-037 text it needed. Before writing, grep the record on origin/main AND on my own open
+PR's branch: an earlier session of mine had already put A 2026-11-21 on #676 (a5a228d2), and
+the job's second half (#545 squash-merged text) was A 2026-11-10 on main. Delivery = name the
+PR the amendment rode, nothing to write.
 
 *References: supply-onto-pr-branch-in-job-copy*
 

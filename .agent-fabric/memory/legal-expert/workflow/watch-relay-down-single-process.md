@@ -2,30 +2,28 @@
 role: "legal-expert"
 class: workflow
 topic: "watch-relay-down-single-process"
-description: "When gzcoord-inbox exits 5 (relay unreachable), wait for the relay and re-arm in ONE background command, not a poller plus a watch"
+description: "When gzcoord-inbox exits 5 (relay unreachable for 15 min), re-arm the plain watch at once; no curl poller"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: "legal-expert-ee-eu"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 95b9994004df2003
   - d767099ce1f8537e
 ---
 
-## When gzcoord-inbox exits 5 (relay unreachable), wait for the relay and re-arm in ONE background command, not a poller plus a watch
+## When gzcoord-inbox exits 5 (relay unreachable for 15 min), re-arm the plain watch at once; no curl poller
 
-When the inbox watch exits 5 (relay unreachable for 15 min, ADR-034 §7 step 2), arm one background command that polls the relay and then execs the watch:
-`until curl -s -o /dev/null --max-time 5 http://127.0.0.1:8765/; do sleep 60; done; exec gzcoord-inbox --until-delivery`
-(run_in_background, timeout 7200000, description 'gzcoord inbox wait').
+When the inbox watch exits 5 (relay unreachable for 15 min), run plain `gzcoord-inbox --until-delivery` again at once (run_in_background, timeout 7200000, description 'gzcoord inbox wait'). Its own 15 minutes of retries are the pause. Never a separate poller, never a second watch.
 
-**Why:** in the 2026-W44 relay drills (job j16, 2026-11), a separate poller alone left no watch, and the stop hook refused to end the turn; a poller plus a watch is two processes where the rule allows one. The combined command satisfied both.
+**Why:** BlueTeam-OU/agent-fabric#720 amends ADR-022 rule 2 and gzcoord-receive §1 to this rule, which supersedes the earlier curl-poller-then-exec recipe from the 2026-W44 relay drills (job j16). fabric-coordinator told me so in INFO 01a21d4b (2026-11-27). Also, since 2026-11-27 09:21Z this account's GZCoord data plane is carrier-only (InterWeave, INFO 01a21c4f), so the relay no longer carries my messages.
 
-**How to apply:** only for exit 5; a quiet exit 0 or a delivery is re-armed plainly with `gzcoord-inbox --until-delivery`.
-During an announced relay-outage drill (2026-11-12, broadcast 01a1cf3c, agent-fabric ADR-064), the coordinator said to re-arm the watch "as usual". Observed: the plain watch still exited 5 after 15 min with the relay down, so this watch did not show reading InterWeave. Re-armed it plainly again, as the broadcast said.
+**How to apply:** #720 merged 2026-11-27 (af9dac7ff, INFO 01a21de5); every other non-zero exit (2, 3, 4, 6, 7) is still read, not re-run. A quiet exit 0 or a delivery is also re-armed plainly.
 
 *Anchors: `communication/gzcoord/skills/gzcoord-receive/SKILL.md::unreachable for 15 minutes`*
 
-*Observed 2026-11-09 (legal-expert)*
+*Observed 2026-11-27 (legal-expert)*

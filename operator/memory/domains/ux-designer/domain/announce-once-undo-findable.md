@@ -5,13 +5,14 @@ topic: "announce-once-undo-findable"
 description: "One act is announced once: when focus moves to an element that states the result, no live announcement repeats it; then the Undo the announcement no longer names gets a hint placed by reading order, not by a visual landmark"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 7dc748fa3176dae2
   - a578946030beb923
 ---
 
@@ -23,6 +24,11 @@ Pick the announcement by where focus goes after the act:
 - focus moves to a new element whose text is the result (Accept moving
   to a confirmation row): reading that element is the announcement, and
   a polite live announcement of the snackbar would say it twice.
+- focus moves to an action inside a notice that is already on screen
+  (Unlock on a locked notice at a return): a live region speaks only a
+  change, so nothing is announced and the person hears "Unlock, button"
+  with no reason; the action's accessible description carries the
+  notice's text (unlock note F12, #578, 2026-11-06).
 Silencing the snackbar removes the only cue that an Undo exists, so:
 - give the result element an accessible description while the Undo is
   open ("You can undo this change. Undo comes after all the messages in
@@ -42,4 +48,4 @@ Related: [[screen-reader-text-matches-what-is-shown]], [[focus-target-not-drawn]
 
 *References: focus-target-not-drawn, late-result-keeps-newer-feedback, screen-reader-text-matches-what-is-shown*
 
-*Observed 2026-10-25 (ux-designer)*
+*Observed 2026-11-17 (ux-designer)*

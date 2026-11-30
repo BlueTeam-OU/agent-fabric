@@ -5,7 +5,7 @@ topic: "apk-install-same-signer"
 description: "Updating the shared test phone's app without wiping its data, or the phone does not answer adb -- install -r keeps data only under the same signing cert; prove data kept by firstInstallTime; triage an unreachable phone by ping, then port…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - a29617f0eeb3d39b
   - b9020eba6982c45b
+  - ebd757c493021dc0
 ---
 
 ## Updating the shared test phone's app without wiping its data, or the phone does not answer adb -- install -r keeps data only under the same signing cert; prove data kept by firstInstallTime; triage an unreachable phone by ping, then port, then pairing
@@ -41,6 +42,13 @@ derived_from:
   mDNS does not reach this host, so an empty `adb mdns services` proves nothing. Each case
   is the owner's step: ask fabric-coordinator for the address:port the phone's screen shows,
   name the check that failed, and have the pairing done in the asker's own session.
+- A lease covers one run, not the phone between runs. On one day (2026-11-08/09) three
+  logins installed four different pairs over each other on the shared A40, twice within
+  fifteen minutes, each one under its own lease. The handover that says "X is installed" goes
+  stale at the next lease. So at the start of every lease, read the phone itself: the packages,
+  their signer, the sha256 of base.apk, firstInstallTime and the keyguard. Never trust a
+  message or your own last install. A run that needs a particular pair puts that pair back
+  on under the same lease, right before the run.
 - Proof for the run record, every install: the commit built (the host side of a device case
   is built at the same commit as the APK), each APK's sha256, the signer digest from
   `dumpsys package <pkg>` beside the APK's cert, and firstInstallTime unchanged -- that,
@@ -49,4 +57,4 @@ Related: [[release-phone-after-testing]] (project slice: phone-run, how a lost p
 
 *References: release-phone-after-testing*
 
-*Observed 2026-10-31 (rust-ui-dev)*
+*Observed 2026-11-19 (rust-ui-dev)*

@@ -5,13 +5,14 @@ topic: "relay-stop-undone-by-own-watch"
 description: "a deliberate relay stop does not hold on the hosting account — my own re-armed inbox watch restarts it (ensure_relay); stop hook forces the re-arm"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 20369bb29b207f72
   - dd9507d759064d5a
 ---
 
@@ -24,12 +25,14 @@ watch-on-stop hook makes every turn re-arm the watch (after an exit 5 as well). 
 drill or an operator stop ends at the coordinator's next turn. Fleet-wide, the same
 hook keeps every session spinning a 15-minute watch while the relay is down.
 
-**How to apply:** before the next drill, j626 must land (an operator stop that holds).
-Until then, don't re-arm the watch while the relay is stopped on purpose. Read-back:
+**How to apply:** superseded. j626 landed: `ensure_relay` now leaves a unit stopped on
+purpose stopped (`start.relay-stopped`, relay.py), so a drill holds and the watch is
+re-armed as always — after exit 5 too, at once (ADR-022 rule 2, #720, 2026-11-27).
+Never hold the watch back while the relay is stopped. Read-back:
 docs/live-checks/2026-11-05-relay-down-drill.md. Related: [[inbox-wait-not-monitor]].
 
 *References: inbox-wait-not-monitor*
 
 *Anchors: `tools/fabric/gzcoord/inbox_parts/relay.py::ensure_relay`, `runtime/claude-code/hooks/watch-on-stop.py`*
 
-*Observed 2026-11-05 (fabric-coordinator)*
+*Observed 2026-11-27 (fabric-coordinator)*

@@ -5,7 +5,7 @@ topic: "j102-fresh-job-worktree-merged"
 description: "j102/j474 #432 merged — fresh job starts in worktree, AGENT_FABRIC_ROOT stamped, working_copy follows worktree; the sweep/settle consequences and test traps"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "python-dev-02"
     host: "develop-qzapp"
@@ -27,6 +27,6 @@ derived_from:
 **Why:** launcher relaunch chdir'd into a stale working_copy and ran stale code.
 **How to apply:** a fixture setting a job's `worktree` for one case must clear it for later cases (it now wins over working_copy in launch.py). A test must not run the real launcher with an empty AGENT_FABRIC_ROOT (CODE_ROOT is the live tree, fetches origin): copy tools/fabric into the fixture fabric and run that copy.
 
-*Anchors: `tools/fabric/jobsparts/settle.py::checkout_of`, `tools/fabric/jobsparts/vcs.py::main_checkout`, `tools/fabric/jobsparts/records.py::fields.get(worktree)`*
+*Anchors: `tools/fabric/jobsparts/settle.py::checkout_of`, `tools/fabric/jobsparts/vcs.py::main_checkout`, `tools/fabric/jobsparts/records.py::fields.get("worktree")`*
 
 *Observed 2026-10-30 (python-dev)*

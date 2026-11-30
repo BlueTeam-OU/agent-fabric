@@ -5,7 +5,7 @@ topic: "edit-tool-decodes-unicode-escapes"
 description: a \uXXXX typed into an Edit/Write string lands in the file as the character itself, not the escape text
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - b763b5c3589b1823
+  - e0879793117ae685
 ---
 
 ## a \uXXXX typed into an Edit/Write string lands in the file as the character itself, not the escape text

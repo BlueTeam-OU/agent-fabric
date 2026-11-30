@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: domain
 topic: "effective-state-from-the-operation"
-description: "A client choosing among server-side resources (which endpoint to claim, which ssh-agent holds a key) -- use the operation's own answer as the effective state, not a separate list read"
+description: "A client choosing among server-side resources (which endpoint to claim, which ssh-agent holds a key) or showing which setting is in force (a key's unlock policy) -- use the operation's own answer as the effective state, not a separate…"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -14,10 +14,11 @@ origin:
 derived_from:
   - 0103ab20a786729c
   - 8261f3b29defcf96
+  - d1aa0b7ffb04d078
   - eebccf822929019e
 ---
 
-## A client choosing among server-side resources (which endpoint to claim, which ssh-agent holds a key) -- use the operation's own answer as the effective state, not a separate list read
+## A client choosing among server-side resources (which endpoint to claim, which ssh-agent holds a key) or showing which setting is in force (a key's unlock policy) -- use the operation's own answer as the effective state, not a separate list read, the configured value or an unopened claim
 
 Once a server persists admin changes (an endpoint disabled survives its restart), a client
 that picks its resource from the authored config file picks a disabled one forever. My
@@ -42,4 +43,20 @@ request to such a proxy can open a desktop unlock dialog instead of failing, so 
 runs with stdin closed and a timeout, a dialog counts as not holding, and a socket known to
 be a listing proxy is never asked at all.
 
-*Observed 2026-10-31 (rust-ui-dev)*
+Seen again (2026-11-05, which unlock policy is "in force" on Android): a profile's configured
+key_unlock_policy can differ from the policy the stored key record is sealed under, because the
+re-seal can fail and the start goes on. Three wrong sources were each proposed and rejected:
+the configured value (it says what was asked, not what holds), a cipher-free read of the
+record's policy byte (an unauthenticated claim that differs after a write whose sync failed),
+and the unlock's input alone (wrong after a re-seal that already wrote the new record). The
+in-force state is the authenticated byte of the record on disk when the custody step ends:
+the record the re-seal wrote when it wrote one, else the one this start opened. So the
+operation reports it (custody `unlock_opened` returns the policy whose key opened the record),
+an ambiguous failure is classed by reading the record back, not assumed (an Unsynced write
+counts as written only when the record on disk is under the new policy), and every derived
+diagnostic takes the in-force value, never the configured one. A cipher-free claim is fit
+for showing a state, never for deciding one. Where the locked path opens nothing, the header
+byte stands in, and the state is still set (a locked check that set no status left the view
+with nothing to show).
+
+*Observed 2026-11-19 (rust-ui-dev)*

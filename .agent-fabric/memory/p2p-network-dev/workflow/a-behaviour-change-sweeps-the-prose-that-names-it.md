@@ -5,7 +5,7 @@ topic: "a-behaviour-change-sweeps-the-prose-that-names-it"
 description: After a review fix changes behaviour (an event renamed, a ranking changed, a name made distinct), git grep the old claim across code comments AND the architecture docs before arming; fix your own lane, send the owner of each other line…
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "p2p-network-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 3555553dc19df9af
+  - 74e28e2db8996e57
 ---
 
 ## After a review fix changes behaviour (an event renamed, a ranking changed, a name made distinct), git grep the old claim across code comments AND the architecture docs before arming; fix your own lane, send the owner of each other line its path:line, then check their rewrite against the code
@@ -36,4 +37,13 @@ other-lane line with path:line and the true statement; give the request an
 acceptance grep (e.g. `grep -rn -- '<old name>' architecture/` returns only
 dated history); fold the supplied commit before arming.
 
-*Observed 2026-10-18 (p2p-network-dev)*
+The same sweep is needed for a breaking-change audit, and it covers the
+whole tree, not the directories that "ship". For v0.4.0 I said that no
+shipped profile writes `address_backoff_max` after grepping packaging/ and
+apps/. The review found that the previous release's own
+architecture/config/examples/internet-reachability.yaml wrote it. An
+example in the docs is a profile that people copy, so it counts as
+shipped. To answer "who writes key K", `git grep` K over the whole tree
+at the OLD tag as well as at head.
+
+*Observed 2026-11-28 (p2p-network-dev)*

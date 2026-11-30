@@ -2,10 +2,10 @@
 role: "fabric-coordinator"
 class: workflow
 topic: "review-report-from-handback"
-description: "Saving a code-review subagent's report for fabric-review save / post-review — where the text is in its transcript"
+description: "post a code-review subagent's report by extracting the SubagentHandback tool_use input from its task JSONL; fabric-review next needs `save PR N` first"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,17 +13,19 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 03f0f1354c88fca9
+  - 5241f9a693b809bc
 ---
 
-## Saving a code-review subagent's report for fabric-review save / post-review — where the text is in its transcript
+## post a code-review subagent's report by extracting the SubagentHandback tool_use input from its task JSONL; fabric-review next needs `save PR N` first
 
-A code-review subagent's final report arrives as a SubagentHandback tool_use, not as an assistant text block: a script reading the task's .output JSONL for the last assistant *text* finds nothing (2026-10-30, #425 round 2). Take the string input of the tool_use that holds both `agent-fabric-dispatch v1` and `Judgement:` (or `Finding:`), write it to the scratchpad, then `fabric-review save PR ROUND < f` and `fabric-pr post-review PR < f`.
+In a code-review dispatch, the report text is the input string of the `SubagentHandback` tool_use inside the task output JSONL. Extract it with a short Python script: pick the string value that contains `Finding:` and write it to `report-round-N.md`. Then `fabric-pr post-review <PR> < file`, run bare, nothing else in the call. Then `fabric-review save <PR> <N> < file`.
 
-**Why:** retyping the report by hand risks changing the header that post-review checks (head_sha, coverage block).
-**How to apply:** compute it with a short python over the JSONL; never Read the .output file into context. See [[post-review-run-bare]].
+`fabric-review next REQ --pr <PR> --head HEAD` refuses with "no round saved" until that save has run. It writes the next request as `<req>-rrK.json`.
 
-*References: post-review-run-bare*
+A fix commit made by a subagent may carry `Kind: work`. Amend it to just `Answers:`, and the hook stamps it review-fix. (#706, j1086, 2026-11-25)
 
-*Anchors: `tools/fabric/review_brief.py::agent-fabric-dispatch v1`*
+Related: [[review-rounds-without-saved-request]].
 
-*Observed 2026-10-30 (fabric-coordinator)*
+*References: review-rounds-without-saved-request*
+
+*Observed 2026-11-25 (fabric-coordinator)*

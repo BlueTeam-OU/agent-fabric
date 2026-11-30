@@ -5,13 +5,14 @@ topic: "blocker-job-may-carry-the-fix"
 description: "a job blocked on another agent's job may already be fixed by it — grep main for the fix before starting"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 2e1ebdbdaf0022d9
   - fad24c94a90831c4
 ---
 
@@ -24,6 +25,14 @@ lines (6b18e84c, with a test case at tests/test_launch_cli.py:1149). When the bl
 clears, first `git grep` origin/main for the defect's text and `git log -L` the lines;
 if fixed, `fabric-jobs done <j> <owner/repo#N> <sha>` naming the other agent's artifact
 — no commit of my own. See [[in-flight-branch-may-be-landed]], [[done-takes-merged-pr]].
+
+Second case, j997 (2026-11-22): blocked on python-dev-03's j176; #682 (782353e3)
+carried both halves (retire a re-homed role's project copy, `^[[` not a link), and
+the live residue was already gone too — herdr (repo agent-fabric-fleetdeck, default
+branch `master`, not main) retired its 6 fabric-coordinator copies in 002fbf91. So
+check the managed repo's default branch for the residue as well as the fix. `done`
+verifies evidence against the job's own repo: a sha in another repository is
+refused as "did not land" — name the PR alone.
 
 *References: done-takes-merged-pr, in-flight-branch-may-be-landed*
 
