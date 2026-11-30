@@ -240,9 +240,19 @@ def hook(msg_path: str, amend: bool, merge_head: str = "", cwd: str | None = Non
                    f"({src}). Land the branch first; past {refuse} a commit needs the owner's word in it, as a trailer",
                    "  Owner-Word: <YYYY-MM-DD> \"<the owner's words>\"",
                    "(agent-fabric ADR-019 §5 rule 4). A review fix (Answers:) is never refused."]
+    # Advice, never a refusal: between advice_over and refuse_over the branch still arms (the owner, 2026-11-30). But
+    # one plain line was read as noise: InterWeave#800 took 17 more work commits past 16 with this said on every one,
+    # and opened its PR at about 38. So it is worded as the instruction it is, with what is left before the refusal.
     if after >= advice:
-        return 0, [f"commit-msg: the branch holds {after} work commits, at or over commits.advice_over {advice} ({src}): "
-                   f"land it before adding more; past {refuse} each commit that adds work needs an Owner-Word: trailer "
+        left = max(refuse - after, 0)
+        return 0, [f"commit-msg: STOP ADDING WORK — the branch holds {after} work commits, at or over "
+                   f"commits.advice_over {advice} ({src}). This commit is made; the branch's next step is landing:",
+                   "  1. open its pull request now if it has none;",
+                   "  2. take the review and arm it — it still arms, up to commits.refuse_over "
+                   f"{refuse} work commits;",
+                   "  3. only review fixes (Answers:) and supplies already delivered go on it now; new work waits "
+                   "for a new branch after it merges.",
+                   f"{left} work commit(s) left before each one is refused without an Owner-Word: trailer "
                    f"(agent-fabric ADR-019 §5 rule 4)."]
     return 0, []
 

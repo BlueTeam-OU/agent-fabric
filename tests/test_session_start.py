@@ -1174,19 +1174,19 @@ def test_the_jobs_line_says_the_branch_size(tmp: str) -> None:
         g(wc, "commit", "-q", "--allow-empty", "-m", "w1", "-m", "Kind: work")
         one = hook.branch_clause(wc)
         assert one.startswith("branch 1 work commits (advice 2, refuse 3, o/r's policy as read 2026-11-24T00:00:00+00:00)"), one
-        assert "land before" not in one and "Owner-Word" not in one, one
+        assert "STOP ADDING WORK" not in one and "Owner-Word" not in one, one
         g(wc, "commit", "-q", "--allow-empty", "-m", "w2", "-m", "Kind: work")
         two = hook.branch_clause(wc)
-        assert "branch 2 work commits" in two and "land before adding more" in two and "Owner-Word" not in two, two
+        assert "branch 2 work commits" in two and "STOP ADDING WORK" in two and "it arms up to 3" in two and "Owner-Word" not in two, two
         g(wc, "commit", "-q", "--allow-empty", "-m", "f", "-m", "Answers: F1")      # a fix is not counted
         assert "branch 2 work commits" in hook.branch_clause(wc)
         g(wc, "commit", "-q", "--allow-empty", "-m", "w3", "-m", "Kind: work")
         at = hook.branch_clause(wc)      # exactly at refuse_over: still no word needed, it is the next commit that does
-        assert "branch 3 work commits" in at and "Owner-Word" not in at and "land before adding more" in at, at
+        assert "branch 3 work commits" in at and "Owner-Word" not in at and "STOP ADDING WORK" in at, at
         g(wc, "commit", "-q", "--allow-empty", "-m", "w4", "-m", "Kind: work")
         four = hook.branch_clause(wc)
         assert "branch 4 work commits" in four and "past 3: each new work commit needs Owner-Word:" in four \
-            and "land before adding more" in four, four
+            and "STOP ADDING WORK" in four, four
         os.unlink(cache)
         fleet = hook.branch_clause(wc)
         assert "no copy of o/r's own read yet" in fleet and "fleet" in fleet, fleet

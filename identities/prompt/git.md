@@ -19,7 +19,11 @@ answers a review of its PR, which the `commit-msg` hook stamps
 nothing.
 
 **A branch lands at {commits.advice_over} work commits**, folds included:
-past that, land before adding more. Past {commits.refuse_over} a commit
+at that count you stop adding work and land it: open its PR if it has
+none, take the review and arm — it still arms up to
+{commits.refuse_over}; only review fixes and supplies already delivered
+go on it meanwhile, and the commit-msg hook says so on every work
+commit from there. Past {commits.refuse_over} a commit
 that adds work is refused without an `Owner-Word: <date> "<words>"`
 trailer quoting the owner. A change that must land together opens its PR
 at its first fold.

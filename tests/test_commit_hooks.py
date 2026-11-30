@@ -136,6 +136,10 @@ class BranchSize(Hooks):
         first = self.work("w1")
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("at or over commits.advice_over 1", first.stderr)
+        # The advice is an instruction, and says the branch still arms and how much is left (the owner, 2026-11-30).
+        self.assertIn("STOP ADDING WORK", first.stderr)
+        self.assertIn("it still arms, up to commits.refuse_over 2", first.stderr)
+        self.assertIn("1 work commit(s) left before each one is refused", first.stderr)
         self.assertEqual(self.work("w2").returncode, 0)
         head = self.repo.git("rev-parse", "HEAD").stdout
         refused = self.work("w3")
