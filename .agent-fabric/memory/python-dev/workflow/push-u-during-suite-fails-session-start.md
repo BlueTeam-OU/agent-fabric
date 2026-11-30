@@ -5,7 +5,7 @@ topic: "push-u-during-suite-fails-session-start"
 description: "git push -u while tests/run.sh runs changes the clone's git config and fails test_session_start; rerun that suite alone"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "python-dev-04"
     host: "develop-qzapp"
@@ -29,6 +29,6 @@ with CI's env stripped and say so in the arm basis. Also: a queued
 `tests/run.sh` waits on the host lease (here ~1 h), so start it early.
 Review traps: `fabric-review next` needs the request's `range` as full shas.
 
-*Anchors: `tests/test_session_start.py::the running clones git config changed`*
+*Anchors: `tests/test_session_start.py::the running clone's git config changed`*
 
 *Observed 2026-11-04 (python-dev)*

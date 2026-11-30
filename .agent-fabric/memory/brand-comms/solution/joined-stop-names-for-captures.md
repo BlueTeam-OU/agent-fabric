@@ -2,10 +2,10 @@
 role: "brand-comms"
 class: solution
 topic: "joined-stop-names-for-captures"
-description: "Before using or requesting a gzapp passenger/driver app capture that shows a [redacted] stop name, check the name is native, not a scraped Russian romanisation; ask for a joined stop"
+description: Before using or requesting a gzapp passenger/driver app capture that shows a Kutaisi stop name, check the name is native, not a scraped Russian romanisation; ask for a joined stop
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "brand-comms-01"
     host: "develop-qzapp"
@@ -15,9 +15,9 @@ derived_from:
   - 2a782efb8766fab9
 ---
 
-## Before using or requesting a gzapp passenger/driver app capture that shows a [redacted] stop name, check the name is native, not a scraped Russian romanisation; ask for a joined stop
+## Before using or requesting a gzapp passenger/driver app capture that shows a Kutaisi stop name, check the name is native, not a scraped Russian romanisation; ask for a joined stop
 
-As of gzapp main 691ab0962 (2026-10-30): the [redacted] GTFS feed's stop names
+As of gzapp main 691ab0962 (2026-10-30): the Kutaisi GTFS feed's stop names
 were scraped with Russian romanisations ("Ulitsa Nikea"; 324 of 780 stops).
 The stop-name join (gzapp #1190/#1191/#1192/#1194) gives only the stops near an
 OSM object with a Georgian name (164 of 780) a ka row, name:<lang> rows and a

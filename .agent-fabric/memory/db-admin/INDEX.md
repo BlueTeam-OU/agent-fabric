@@ -3,7 +3,7 @@ role: "db-admin"
 class: index
 description: "What db-admin knows and where it lives."
 tier: 1
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 ---
 
 # db-admin — knowledge index
@@ -54,7 +54,8 @@ control plane checked out beside it.
 
 ## workflow
 
-- [`.agent-fabric/memory/db-admin/workflow.md`](.agent-fabric/memory/db-admin/workflow.md) — A job delivered as a for/ branch or a memory stays "delivered" until closed with fabric-jobs done; check it when the caller's PR merges or the drain lands
+- [`.agent-fabric/memory/db-admin/workflow/delivered-jobs-close-on-merge.md`](.agent-fabric/memory/db-admin/workflow/delivered-jobs-close-on-merge.md) — A job delivered as a for/ branch or a memory stays "delivered" until closed with fabric-jobs done; check it when the caller's PR merges or the drain lands
+- [`.agent-fabric/memory/db-admin/workflow/reply-only-job-close.md`](.agent-fabric/memory/db-admin/workflow/reply-only-job-close.md) — how to close a job whose only artifact is a GZCoord reply (start it first, evidence as reply:<id>)
 
 ## recall
 

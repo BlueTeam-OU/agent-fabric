@@ -5,7 +5,7 @@ topic: "plainer-word-can-claim-more"
 description: after a wording pass, check each replaced clause against the rule it states; a plainer word often drops a cap, an exception or a tense, and claims more
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 99d4815732d1b744
+  - b7e82cff4e896e88
   - bb2a5588373fdaf8
 ---
 
@@ -56,8 +57,24 @@ you have one" (01a17e7c). A word added to make a sentence clear is a
 choice of meaning. When the text does not settle which meaning is
 right, ask the author before choosing.
 
+Reflection 2026-W48, two more, both found by the author, neither by me
+(InterWeave design notes):
+- To name "the build" plainly, I wrote "waits until the first screen
+  is built". The defect was a close that waited until the opening had
+  finished building, a later event (#668, 01a1d8f5; I confirmed in
+  01a1d8f8).
+- To answer a cold-read finding, I wrote that the reseal "is part of
+  that start and runs under its lock". The code runs it before the
+  start takes its lock, under another hold (#720, identity.rs;
+  01a1efc3, corrected in 01a1efc6).
+So the check above applies with most force to a sentence that names a
+mechanism or an event (a lock, a step, what something waits for), and
+to a sentence rewritten to settle a cold-read finding. Read that
+sentence against the code or the note's own record of it before
+sending.
+
 *References: key-value-true-in-every-state*
 
 *Anchors: `interweave:design/2026-10-21-contact-cards.md::snackbar does not time out while the person moves focus`*
 
-*Observed 2026-10-25 (language-culture)*
+*Observed 2026-11-28 (language-culture)*

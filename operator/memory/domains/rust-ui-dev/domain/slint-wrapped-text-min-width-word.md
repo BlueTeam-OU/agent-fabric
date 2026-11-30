@@ -1,0 +1,28 @@
+---
+role: "rust-ui-dev"
+class: domain
+topic: "slint-wrapped-text-min-width-word"
+description: "A word-wrapped Slint Text's implicit min-width is its longest word; under clip a too-wide word is cut, not broken"
+tier: 2
+knowledge_scope: full
+distilled_at: "2026-11-29"
+origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: interweave
+    working_copy: interweave
+derived_from:
+  - c4b676a22cf3e6ce
+---
+
+## A word-wrapped Slint Text's implicit min-width is its longest word; under clip a too-wide word is cut, not broken
+
+Slint 1.18.1: a `wrap: word-wrap` Text's implicit min-width is its longest word, so inside a layout narrower than that
+word the Text is laid out wider than its parent and a `clip: true` parent cuts the word — parley's mid-word break
+(OverflowWrap::Anywhere) never happens. Set `min-width: 0px` on the Text so the parent's width reaches it.
+Found 2026-11-24 in FocusHeading (crates/human/ui-slint/ui/app.slint), commit cb9d81d79; test
+tests/identities.rs at_twice_the_text_the_title_is_whole_or_wrapped_never_cut. Related: [[slint-layout-traps-seen-rendered]].
+
+*References: slint-layout-traps-seen-rendered*
+
+*Observed 2026-11-24 (rust-ui-dev)*

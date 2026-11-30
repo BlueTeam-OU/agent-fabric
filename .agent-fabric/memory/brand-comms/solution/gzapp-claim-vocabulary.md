@@ -5,7 +5,7 @@ topic: "gzapp-claim-vocabulary"
 description: "Before a deck or page states a Gzapp product fact about stops, restrictions, demand data or arrivals: the words architect-cto allows and forbids (2026-10-27)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "brand-comms-01"
     host: "develop-qzapp"
@@ -17,7 +17,7 @@ derived_from:
 
 ## Before a deck or page states a Gzapp product fact about stops, restrictions, demand data or arrivals: the words architect-cto allows and forbids (2026-10-27)
 
-The product's words, as architect-cto ruled them for the [redacted] mayor deck (gzapp.decks `[redacted]-mayor/`):
+The product's words, as architect-cto ruled them for the Kutaisi mayor deck (gzapp.decks `kutaisi-mayor/`):
 
 - **No-stop "stretches", never "zones".** A restriction is a LineString along a route (ADR-067); there are no polygons. A slide may draw a junction or crossing as where one sits; the legend says stretch.
 - A restriction blocks **stopping**, never travel or routing. A dynamic point inside one is shifted just before or after it (ADR-059 §2.4).

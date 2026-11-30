@@ -5,13 +5,14 @@ topic: "test-hooks-feature-and-shipped-graph"
 description: "Test-only hooks in Rust behind a cargo feature that no shipped build can resolve, and how to read the shipped feature graph (cargo tree -e normal -f '{p}|{f}', not -e features)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - ed558fc59d88f629
   - f522039e8cd26695
 ---
 
@@ -34,4 +35,11 @@ platform's accessibility stack. In InterWeave this is now CI
 (tools/checks/check_shipped_test_hooks.sh, #514); elsewhere, add the same guard with a mutation
 self-test.
 
-*Observed 2026-10-31 (rust-ui-dev)*
+The guard holds features by NAME. A second test-only feature (in InterWeave, ui-slint's
+`ui-trace`, the trace an e2e driver reads) escaped a guard that matched `test-hooks` alone: a
+shipped crate's `[dependencies]` turning it on would have passed every check. When you add or
+first rely on a test-only feature, put it in the guard's set with its own positive control in
+the same change (InterWeave's check holds the set since PR 679, and refuses a listed feature no
+member declares, so a rename moves the set too).
+
+*Observed 2026-11-17 (rust-ui-dev)*

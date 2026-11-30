@@ -5,7 +5,7 @@ topic: "fleet-pause-2026-11-15"
 description: "Resume list after the owner's fleet pause of 2026-11-15 ~08:00Z (host switched off for a move); unhold, post #624's saved review, re-collect the drill"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,11 +13,13 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 1fe4bb731201661b
+  - 35808935a5111ab6
 ---
 
 ## Resume list after the owner's fleet pause of 2026-11-15 ~08:00Z (host switched off for a move); unhold, post #624's saved review, re-collect the drill
 
 DONE 2026-11-15 21:15Z: unhold + broadcast DECISION 01a1e110 (items 2-4 remain j794 work).
+Item 2 done (#624 merged 11-16). Item 3 done 2026-11-17: re-collected, parity passing, filed docs/live-checks/2026-11-15-relay-outage-drill.md on #645 (j794).
 
 The owner paused the fleet on 2026-11-15 about 08:00Z: the host was switched off while they changed location. Hold DECISION 01a1de35 was broadcast, and `fabric-ctl all hold` set 30 of 30 accounts. j794 is paused, and its note has the details.
 

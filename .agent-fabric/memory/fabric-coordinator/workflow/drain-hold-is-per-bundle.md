@@ -5,8 +5,12 @@ topic: "drain-hold-is-per-bundle"
 description: "assemble.py --hold must name only slices of the bundle it runs on, and a held claim's watermark is per source, not per bundle"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
   - agent: user
     host: "develop-qzapp"
     project: gzapi.brand
@@ -34,6 +38,6 @@ Related: [[one-job-guard-reads-whole-command]].
 
 *References: one-job-guard-reads-whole-command*
 
-*Anchors: `agent-fabric:tools/fabric/assemble.py::--hold names no slice of this drain`*
+*Anchors: `tools/fabric/assemble.py::--hold names no slice of this drain`*
 
 *Observed 2026-11-09 (fabric-coordinator)*

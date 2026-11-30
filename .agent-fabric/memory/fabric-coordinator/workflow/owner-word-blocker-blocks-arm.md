@@ -5,8 +5,12 @@ topic: "owner-word-blocker-blocks-arm"
 description: "fabric-pr arm refuses while a job on the PR's branch is blocked on \"owner: word to arm\" — deliver that job once the word is given"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
   - agent: user
     host: "develop-qzapp"
     project: gzapi.brand
@@ -29,6 +33,6 @@ that same word and deliver it first. Related: [[drain-hold-is-per-bundle]].
 
 *References: drain-hold-is-per-bundle*
 
-*Anchors: `agent-fabric:tools/fabric/github/arm.py::defer-job`*
+*Anchors: `tools/fabric/github/arm.py::defer-job`*
 
 *Observed 2026-11-13 (fabric-coordinator)*

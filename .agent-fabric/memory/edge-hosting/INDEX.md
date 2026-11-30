@@ -3,7 +3,7 @@ role: "edge-hosting"
 class: index
 description: "What edge-hosting knows and where it lives."
 tier: 1
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 ---
 
 # edge-hosting — knowledge index
@@ -30,6 +30,7 @@ control plane checked out beside it.
 - [`memory/domains/edge-hosting/domain/cloudflare-origin-errors.md`](memory/domains/edge-hosting/domain/cloudflare-origin-errors.md) — Cloudflare 521 vs 522/523 — what each error class actually means
 - [`memory/domains/edge-hosting/domain/cloudflare-pages-custom-domain.md`](memory/domains/edge-hosting/domain/cloudflare-pages-custom-domain.md) — Cloudflare Pages custom-domain cutover: attach via API, then swap the DNS record
 - [`memory/domains/edge-hosting/domain/cloudflare-worker-has-no-pause.md`](memory/domains/edge-hosting/domain/cloudflare-worker-has-no-pause.md) — A Cloudflare Worker has no pause switch: the reversible ways to suspend one, what visitors see under each, and why a redeploy may not undo them
+- [`memory/domains/edge-hosting/domain/edge-rule-probes-cover-route-table.md`](memory/domains/edge-hosting/domain/edge-rule-probes-cover-route-table.md) — When checking an edge refusal or no-redirect rule from outside, take the probe list from the service's route table, encode the provider's URL normalization as a precondition, and treat a 52x at the no-origin step as a failure
 - [`memory/domains/edge-hosting/domain/long-max-age-unversioned-asset.md`](memory/domains/edge-hosting/domain/long-max-age-unversioned-asset.md) — Before publishing a change to a CSS/JS file, read the host's Cache-Control for it; a long max-age on an unversioned URL serves new pages with the old asset
 - [`memory/domains/edge-hosting/domain/node-to-python-port-parity-traps.md`](memory/domains/edge-hosting/domain/node-to-python-port-parity-traps.md) — Where a Python port of a Node script silently differs from it (regex, whitespace, paths, decoding, file names, locale) — check these before claiming parity
 - [`memory/domains/edge-hosting/domain/tileserver-public-url-flag.md`](memory/domains/edge-hosting/domain/tileserver-public-url-flag.md) — TileServer-GL's --public_url flag rewrites embedded URLs so a fronting proxy needs no body-rewriting logic
@@ -49,7 +50,7 @@ control plane checked out beside it.
 
 - [`.agent-fabric/memory/edge-hosting/workflow/agent-store-tool-only.md`](.agent-fabric/memory/edge-hosting/workflow/agent-store-tool-only.md) — My fabric-agent-<id> repository is my secrets store: write it only through fabric-secrets, never a hand clone or push
 - [`.agent-fabric/memory/edge-hosting/workflow/cite-other-repo-paths-as-siblings.md`](.agent-fabric/memory/edge-hosting/workflow/cite-other-repo-paths-as-siblings.md) — In a memory about another repository, cite its paths as ../<repo>/path, and anchor them with the project prefix <id>:path::literal, never bare
-- [`.agent-fabric/memory/edge-hosting/workflow/credential-scope-covers-the-way-back.md`](.agent-fabric/memory/edge-hosting/workflow/credential-scope-covers-the-way-back.md) — Asking for a provider token: scope it to the change's API calls AND its way back's, not to the README's deploy rights; a token that can't undo the change makes it irreversible for the token's life
+- [`.agent-fabric/memory/edge-hosting/workflow/credential-scope-covers-the-way-back.md`](.agent-fabric/memory/edge-hosting/workflow/credential-scope-covers-the-way-back.md) — Asking for a provider token: scope it to the change's API calls AND its way back's, not to the README's deploy rights; when it arrives, measure it read-only against the ask (expiry, entry shapes, each right) and record what was measured…
 - [`.agent-fabric/memory/edge-hosting/workflow/deploy-sh-dry-run-is-gated.md`](.agent-fabric/memory/edge-hosting/workflow/deploy-sh-dry-run-is-gated.md) — Running blueteam.ee deploy/deploy.sh, even a credential-less dry run, can be refused by auto mode as a production deploy; verify a deploy-tool change by its parts
 - [`.agent-fabric/memory/edge-hosting/workflow/home-disk-footprint.md`](.agent-fabric/memory/edge-hosting/workflow/home-disk-footprint.md) — What fills the edge-hosting home on develop-qzapp, what is safe to remove in a disk cleanup, and how to record a cleanup that has no repository artifact
 - [`.agent-fabric/memory/edge-hosting/workflow/inbox-watch-only-via-background-tool.md`](.agent-fabric/memory/edge-hosting/workflow/inbox-watch-only-via-background-tool.md) — Start gzcoord-inbox only as the harness's background command, never with & or disown inside another command

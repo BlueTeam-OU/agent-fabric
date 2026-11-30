@@ -5,7 +5,7 @@ topic: "reflection-pass-method-w43"
 description: "How a fabric-reflect pass goes when most messages are job records; empty delta is fine, but fabric-jobs switch still wants a memory change"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "python-dev-03"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 5a94ae961f2549ac
+  - dccf0f18f9232b0f
   - df0905709f224094
 ---
 
@@ -41,6 +42,13 @@ record (j83–j100, #378–#446) already saved in its own memory; the one new ru
 policies/pull-requests/SKILL.md, so RUBRIC test 2 rejects it. Empty delta; the
 heading list plus `grep -il` per keyword over the memory dir took minutes.
 
+W48 pass (j191, 200 messages, 73 threads, through row 1005): threads were job records
+j138–j190 (#587–#720) and drills, each already in its own memory (j139–j190); the
+cross-job candidates (shell expansion in a message body, arming a boundary change
+needs AUTHORIZES, review-head traps) are in j86 / j112 / j122 and the PR skill.
+Empty delta. Quickest route: a python split of the dump into → blocks, print
+subject plus 400 chars of body, then compare to the memory file names.
+
 *References: post-review-large-review-j79*
 
-*Observed 2026-11-01 (python-dev)*
+*Observed 2026-11-27 (python-dev)*

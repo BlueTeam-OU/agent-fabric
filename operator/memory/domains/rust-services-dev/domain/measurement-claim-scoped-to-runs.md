@@ -2,20 +2,21 @@
 role: "rust-services-dev"
 class: domain
 topic: "measurement-claim-scoped-to-runs"
-description: "Reporting a spike or live measurement: one run is that run's outcome, not a rule; an unreproduced cause is inferred; 'no log line' means none among the patterns searched; unrecorded conditions are named"
+description: "Reporting a spike or live measurement: one run is not a rule; an unreproduced cause is inferred; negatives name what was searched; figures scripted from counted runs with the right denominator; driver records stamp a dirty tree and time…"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-services-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 52f573bc139659c5
   - 931dfd1016b10693
 ---
 
-## Reporting a spike or live measurement: one run is that run's outcome, not a rule; an unreproduced cause is inferred; 'no log line' means none among the patterns searched; unrecorded conditions are named
+## Reporting a spike or live measurement: one run is not a rule; an unreproduced cause is inferred; negatives name what was searched; figures scripted from counted runs with the right denominator; driver records stamp a dirty tree and time at the event
 
 Each review of InterWeave's SPIKE-001 measurement PRs (#420 S23/S24, #427 S25) found
 the same overreach. My write-up and its derived documents claimed more than the runs
@@ -42,5 +43,25 @@ the cited line left the same class in summaries (two more commits on #427).
 - The driver records every ambient setting a reviewer could ask about (build,
   permission mode, flags, settings source) in the run record.
 - When a fact is corrected, grep every document that restates it in the same commit.
+  A restatement keeps every qualifier the fact has. #531 F8/F9: a heading said "in no
+  other mode", and five places dropped a limit the fact states.
 
-*Observed 2026-10-25 (rust-services-dev)*
+**Counting** (#612 F1/F2/F7/F8, #649 F1/F2; the same class in two weeks, in my facts
+and in the drafts I folded):
+- Compute every figure with a script over the counted run records. Never carry it
+  from a draft, and never include runs kept apart in an uncounted folder.
+- The denominator is the runs where the event could happen. "None of 10 misnamed the
+  argument" was really 0 of 1: nine runs made no call.
+- Credit an effect to a factor only when the cells differ in that factor alone. A
+  leak credited to the word "reply" came from a cell whose work said "write".
+- Outcome categories are tested for overlap. A reply that answered and then appended
+  the count was filed as "not answered".
+- A scope word like "unchanged" or "every" names the cells it covers.
+
+**Driver records are provenance** (#580 F1/F2; rust-services-dev-02's #628):
+- Stamp the tree as HEAD plus every path that differs from it. HEAD alone names a
+  commit that may not hold the code that ran.
+- Take a timestamp where the event happens, not where the record is parsed.
+- Compute a pass flag from a check that can fail.
+
+*Observed 2026-11-17 (rust-services-dev)*

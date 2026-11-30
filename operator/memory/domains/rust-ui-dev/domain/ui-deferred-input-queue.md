@@ -5,7 +5,7 @@ topic: "ui-deferred-input-queue"
 description: "When view callbacks queue raw input that is resolved later against the model -- identity not position, never reorder, drop newest, text and focus are state"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 28f0cb9606965d24
+  - e08930574e8e370f
 ---
 
 ## When view callbacks queue raw input that is resolved later against the model -- identity not position, never reorder, drop newest, text and focus are state
@@ -33,8 +34,17 @@ wrong-action windows. The rules that closed them:
 - Text being typed and window focus are state, not refusable events: an edit is never refused,
   and "viewed"/mark-read is a flag resolved after the queue drains, against final focus.
 
+- A queued input is judged by the flow, against the state that the inputs queued before it
+  produce, never against the page currently drawn. Seen 2026-11-12 on Slint's Android backend,
+  which dispatches every key of a batch before the loop runs its timers, while the app applied
+  each input in a zero-delay timer. On a restore keypad, a fast "a r t" then Enter judged Enter
+  against the page still showing "ar" (no single chip), so Enter did nothing, while a slow
+  typist passed. The same review found letters and chips acting behind a dialog that was
+  closing, when they came in one batch behind the Escape. Test it by sending the whole batch
+  before one turn of the loop.
+
 Why it matters: three successive blind review rounds found three instances of the same
 reordering invariant; the fix that held was changing the data model, not patching the third.
 When a second instance of one invariant appears, redesign so the class cannot occur.
 
-*Observed 2026-10-15 (rust-ui-dev)*
+*Observed 2026-11-19 (rust-ui-dev)*

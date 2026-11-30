@@ -5,7 +5,7 @@ topic: "delivered-jobs-close-on-merge"
 description: "A job delivered as a for/ branch or a memory stays \"delivered\" until closed with fabric-jobs done; check it when the caller's PR merges or the drain lands"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "db-admin"
     host: "develop-qzapp"

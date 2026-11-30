@@ -5,13 +5,14 @@ topic: "strings-claim-only-what-is-true"
 description: "When specifying what a string must communicate, also write what it must not claim: no step the platform lacks, no scope wider than the action, no promise that will not come by itself"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 1b47d3c179e79303
   - 5d1f544c60a75e2b
   - d2daecf553acef51
 ---
@@ -44,6 +45,13 @@ behaviour, and it fails in three recurring ways:
   earlier messages" in a gap reached from above, where the rows are
   later (made direction-free); a refusal's reason that sends the
   person to a conversation that may not exist ("if you have one").
+- a confirmation claims more than the act does where another source
+  still admits the effect: "This peer can then no longer exchange
+  messages with you" was false while the device's list or another
+  identity still admitted the peer to a channel. A confirmation states
+  only what the act changes at its own scope, the one fact true in
+  every state ("Messages that this peer sends to you are then refused";
+  stage 22 identities #552 §16 Q9/Q10, 2026-11-04).
 **Why:** InterWeave identity note (#303, 2026-10-19), Android review
 (#309, 2026-10-19) and contact-card spec (#334, 2026-10-21), add-a-peer and android-identity (#365, #396, 2026-10-22/23): each was
 caught by language-culture-en, a developer or a review, not by the spec.

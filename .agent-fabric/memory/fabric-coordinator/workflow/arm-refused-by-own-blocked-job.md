@@ -5,7 +5,7 @@ topic: "arm-refused-by-own-blocked-job"
 description: "fabric-pr arm refuses while a job of yours on the PR's branch is still \"blocked\", even after its blockers cleared; deliver it with the PR first"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -19,7 +19,7 @@ derived_from:
 
 `fabric-pr arm` (gate 4c's job check) refuses a PR when a job on its branch is in state `blocked`
 with a free-text blocker, even when that blocker has in fact cleared — it cannot check free text.
-Seen 2026-11-14 on gzapi-org/[redacted]-shop-transit#5: j505 was blocked on "owner's word + fabric-repo-policy
+Seen 2026-11-14 on gzapi-org/kutaisi-shop-transit#5: j505 was blocked on "owner's word + fabric-repo-policy
 apply for fabric/armed"; both had cleared (owner's word 2026-11-13; `fabric-repo-policy verify` matched).
 
 **Why:** a free-text blocker never clears by itself; only a checkable one (`--on pr:/job:/request:/clock:`) does.

@@ -5,7 +5,7 @@ topic: "interweave-pin-bump-procedure"
 description: moving runtime/interweave/release.json to a new InterWeave release — what to verify, what to amend, and the rollout order while the dual run is live
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 0980305b6aeaf49c
+  - 73ad715d041cd2a7
   - c08167ee76ab8a96
 ---
 
@@ -30,10 +31,12 @@ v0.3.0, 2026-11-14 (j817, c44fae2b on PR #595): archive key unchanged but packag
 
 Rollout 0.3.0 done 2026-11-14 ~03:15Z: #595 merged, upgrade fabric to 30, install on python-dev-02/03, rule 13 by both (REQUESTs 01a1d7c8-d4fa…, -d59a…; J92_RUN 1794621623186, all phases OK, files in a host scratch path), then `fabric-ctl all interweave-install` at load ~7: 30/30 ok, pinned, channel ok, no retry. That install outlives a 600 s foreground call: run it in the background. After the pin reaches main and BEFORE the install, `fabric-ctl all interweave` shows channel "off" on every account: read_channel compares the daemon's version to the pin, so it is a version mismatch, not a dead carrier (gzcoord-carrier status still ok). Control link read-back: `fabric-ctl all status` prints "relay only: user" = the operator, by design; 29 by InterWeave. The python-devs had no command for the control link's own check: that read-back is mine.
 
+v0.4.0, 2026-11-26 (j972, pin 08afbc8e on main): 0.4.0 refuses any `address_backoff_max` but 30s. Check it in the renderer on main (`git grep -i backoff origin/main -- tools runtime`: none) and in your own `~/.config/interweave/profiles/gzcoord/config.yaml`. Auto mode refuses listing other accounts' homes, so the fleet-wide proof is `fabric-ctl all interweave`: the daemon would not start on a bad value, and here all 30 showed 0.4.0, pinned, channel ok. Rule 13 run 1795718229910 (a host scratch path) passed both ways. Control read-back is now control-arrivals.jsonl tallied by (op, carrier, verdict): every op ok over interweave from 30, and the relay leg `unauthenticated` (not traced: likely the InterWeave-only cutover, not checked against before 0.4.0). The job's "fan-in/restart figures not re-run on the tag" was left open.
+
 Related: [[adr-064-waits-on-interweave-tag]].
 
 *References: adr-064-waits-on-interweave-tag*
 
 *Anchors: `tools/fabric/control/carrier_install.py::PIN_REL`, `runtime/interweave/release.json::program_sha256`*
 
-*Observed 2026-11-14 (fabric-coordinator)*
+*Observed 2026-11-26 (fabric-coordinator)*

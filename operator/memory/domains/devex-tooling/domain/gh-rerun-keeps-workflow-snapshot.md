@@ -5,7 +5,7 @@ topic: "gh-rerun-keeps-workflow-snapshot"
 description: "re-running a failed GitHub Actions job replays the run's old workflow file; after a workflow fix on main, a PR needs a fresh run (update the branch), not a re-run; a guard workflow the PR must not disable runs on pull_request_target"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-05"
+distilled_at: "2026-11-29"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 51aa018bdb240472
+  - 6c446e306e9ddaf9
   - 79f7dae215ec69cb
 ---
 
@@ -42,10 +43,18 @@ runner image (2026-10-24, [[ubuntu-2604-runner-uutils-coreutils]]), the fix on m
 only through a fold. A push of the fold also disarms an armed PR, so the broadcast has to say
 "fold, push, re-arm".
 
-**How to apply:** after landing a fix to a CI workflow or to a check script it runs, tell every open branch to update from main, not
-to re-run; when a re-run still fails on a step main has fixed, check which workflow sha the run used
+This also holds for the inputs a check reads, not only its code. A re-run checks out the run's
+original merge commit, so a lockfile bump or a `deny.toml` ignore that landed on main afterwards
+is not in it. Four times in InterWeave in 2026-11, an advisory cleared on main while PR runs
+stayed red: rustix, sqlcipher, gossipsub and chrono. On 2026-11-12 I first told the reporter to
+re-run once the fix landed, and had to correct myself: only a fold clears it.
+
+**How to apply:** after landing a fix to a CI workflow, a check script, or an input a check reads
+(Cargo.lock, deny.toml, a baseline), tell every open branch to fold origin/main and push, not to
+re-run. Say in the same notice that the push disarms an armed PR, so it needs a re-arm (and a
+review of the new range where the gate asks for one); when a re-run still fails on a step main has fixed, check which workflow sha the run used
 before debugging the PR.
 
 *References: ubuntu-2604-runner-uutils-coreutils*
 
-*Observed 2026-10-22 (devex-tooling)*
+*Observed 2026-11-17 (devex-tooling)*
