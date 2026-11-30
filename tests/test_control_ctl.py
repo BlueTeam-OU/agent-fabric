@@ -999,6 +999,10 @@ class Actions(unittest.TestCase):
             up("web-dev-01", status="upgraded", **{"from": "a1", "to": "b2"}, session="none")])).split("\n")
         self.assertRegex(roster[1], r"after this reply; roster re-rendered$", "a re-render that ran is in the row")
         self.assertNotRegex(roster[2], r"roster", "no roster word when the reply has none")
+        failed = ctl.table("upgrade", ctl.rows(expected[:1], [
+            up("db-admin", status="failed", **{"from": "a1", "to": "b2"}, session="none", roster="failed (restarting x exited 1)",
+               reason="roster: failed (restarting x exited 1)")])).split("\n")
+        self.assertEqual(failed[1].count("restarting x exited 1"), 1, "a failed roster step is said once, in the reason")
 
     def test_jobs_add_listed_is_a_success_row_and_not_a_failed_action(self):
         # jobs-add answers "listed" when the title names a REQUEST the list already holds (one request, one job):
