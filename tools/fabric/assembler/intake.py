@@ -355,6 +355,15 @@ def screen_hygiene(run: Run) -> None:
                 claim["anchors"] = kept_anchors
                 if not kept_anchors:
                     del claim["anchors"]
+            # The References line is rendered from the citations after this screen, and write_slice's own substitution no longer
+            # holds the carried entries (they are the claim's, not the slice's): a citation is substituted here with them alone.
+            if CARRIED_PATTERNS and claim["class"] in layout.PROJECT_CLASSES and isinstance(claim.get("citations"), dict):
+                for kind, values in claim["citations"].items():
+                    if isinstance(values, list):
+                        for i, value in enumerate(values):
+                            if isinstance(value, str):
+                                values[i], notes = hygiene_substitute(value, f"{where} citation", CARRIED_PATTERNS)
+                                run.redactions.extend(notes)
             issues = hygiene_check(claim.get("body") or "", where, claim_patterns(claim["class"]))
             if issues:
                 run.rejected_hygiene.extend(issues)

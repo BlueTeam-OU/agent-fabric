@@ -66,7 +66,7 @@ BANNED_PATTERNS: list = []
 # another project marks "scope": "own" is absent from this view (the owner, 2026-11-19).
 PROJECT_PATTERNS: list = []
 # The "own" entries of the project a re-homed claim was read under, and no others: they follow the claim into the control plane's
-# memory (fabric-coordinator, 2026-11-26, j1012) and are applied to the claim alone, in screen_hygiene. Not folded into
+# memory (fabric-coordinator, 2026-11-26, j1012) and are applied to the claim alone (its text fields and citations), in screen_hygiene. Not folded into
 # PROJECT_PATTERNS, which write_slice applies to a whole slice body, the control plane's own sections already on disk included.
 CARRIED_PATTERNS: list = []
 

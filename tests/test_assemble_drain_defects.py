@@ -122,13 +122,14 @@ def test_the_carried_scope_names_are_not_applied_to_the_control_planes_own_secti
     with open(os.path.join(ta.working_copy(out), ".agent-fabric", "hygiene.json"), "w", encoding="utf-8") as fh:
         json.dump({"patterns": [{"pattern": "\\bacme\\b", "flags": "i", "label": "own place", "scope": "own"}]}, fh)
     with open(os.path.join(claims_dir, f"{COORD}.json"), "w", encoding="utf-8") as fh:
-        json.dump(ta.claims(COORD, [{**WF, "topic": "w", "title": "Rehomed", "body": "The acme habit.", "evidence": ["h2"]}]), fh)
+        json.dump(ta.claims(COORD, [{**WF, "topic": "w", "title": "Rehomed", "body": "The acme habit.", "citations": {"adrs": ["acme-ADR-1"]}, "evidence": ["h2"]}]), fh)
     proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-01-02")
     assert proc.returncode == 0, proc.stderr
     text = ta.read(fabric_proj(out, COORD, "workflow.md"))
     assert "## Rehomed" in text and "## Fabric note" in text, text
     assert "The acme deployment, in the fabric's own words." in text, "the control plane's own section is not the claim's: " + text
     assert "The acme habit" not in text, "control: the carried claim's text is redacted: " + text
+    assert "*References:" in text and "acme-ADR-1" not in text, "the carried claim's citation is redacted too: " + text
 
 
 def test_a_refusal_of_the_control_planes_pass_stops_the_run_with_the_projects_corpus_untouched(tmp: str) -> None:
