@@ -30,10 +30,11 @@ Contract (ADR-040 Wave 9; ported from the bash fabric-host, which this keeps):
             roots cannot give is a refusal (exit 1), never the checkout's own
             file. It is exported, so hostexec, which keeps its own default,
             reads the same registry when this runs it.
-  exit      2 for a usage error; 1 for an unresolvable registry or one of the wrong shape (hosts, placement) (a registry file that
-            cannot be read is hostexec's own refusal, exit 2, on the subcommands that exec it: check, run, moveto, rename, drain), a host that
-            does not answer or answers under another name; otherwise the
-            command's (run, moveto, rename and drain exec hostexec; persist runs its two steps as children and
+  exit      2 for a usage error, and for persist on a host the registry does not list; 1 for an unresolvable registry or one of the
+            wrong shape (hosts, placement), a host that does not answer or answers under another name (check runs hostexec as a
+            child and reports any failure of it so, also a registry file it could not read: hostexec's words, exit 1); otherwise the
+            command's (run, moveto, rename and drain exec hostexec, whose own refusal of a registry file that cannot be read is
+            exit 2; persist runs its two steps as children and
             exits with the worse status; on a host with no placements it skips the accounts step, says so on stderr, and
             exits with the settings step's).
 """
