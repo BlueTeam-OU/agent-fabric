@@ -109,6 +109,28 @@ def test_a_rehomed_claim_carries_its_projects_own_scope_names_into_the_control_p
     assert "plain habit" in rehomed
 
 
+def test_the_carried_scope_names_are_not_applied_to_the_control_planes_own_sections(tmp: str) -> None:
+    """The ban a re-homed claim carries is the claim's: a section the control plane already holds in the same slice file, naming a
+    word that is the drained project's "own" name, keeps it when the claim is written beside it. Control: the claim's own
+    text naming it is redacted in the same pass (the ban is live), and the file holds both sections."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, [
+        {**WF, "topic": "w", "title": "Fabric note", "body": "The acme deployment, in the fabric's own words.", "evidence": ["h2"]}])})
+    bind(out, "alpha")
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert "acme" in ta.read(fabric_proj(out, COORD, "workflow.md")), "setup: nothing bans it yet"
+    with open(os.path.join(ta.working_copy(out), ".agent-fabric", "hygiene.json"), "w", encoding="utf-8") as fh:
+        json.dump({"patterns": [{"pattern": "\\bacme\\b", "flags": "i", "label": "own place", "scope": "own"}]}, fh)
+    with open(os.path.join(claims_dir, f"{COORD}.json"), "w", encoding="utf-8") as fh:
+        json.dump(ta.claims(COORD, [{**WF, "topic": "w", "title": "Rehomed", "body": "The acme habit.", "evidence": ["h2"]}]), fh)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-01-02")
+    assert proc.returncode == 0, proc.stderr
+    text = ta.read(fabric_proj(out, COORD, "workflow.md"))
+    assert "## Rehomed" in text and "## Fabric note" in text, text
+    assert "The acme deployment, in the fabric's own words." in text, "the control plane's own section is not the claim's: " + text
+    assert "The acme habit" not in text, "control: the carried claim's text is redacted: " + text
+
+
 def test_a_refusal_of_the_control_planes_pass_stops_the_run_with_the_projects_corpus_untouched(tmp: str) -> None:
     """Two re-homed claims under one heading are a collision the owner decides (the control plane's pass refuses): the run
     exits 1 and, the control plane's pass going first, nothing of the project's is written. Control: one claim writes."""
@@ -1080,6 +1102,7 @@ def main() -> int:
         test_a_coordinator_claim_of_a_project_that_does_not_bind_it_lands_in_the_control_plane,
         test_a_rehomed_claim_is_screened_by_the_control_planes_hygiene_view,
         test_a_rehomed_claim_carries_its_projects_own_scope_names_into_the_control_plane,
+        test_the_carried_scope_names_are_not_applied_to_the_control_planes_own_sections,
         test_a_refusal_of_the_control_planes_pass_stops_the_run_with_the_projects_corpus_untouched,
         test_a_claim_of_another_unbound_role_refuses_the_run_before_anything_is_written,
         test_a_coordinator_claim_shared_with_another_unbound_role_is_refused,

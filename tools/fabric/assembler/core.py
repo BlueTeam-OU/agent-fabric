@@ -63,10 +63,12 @@ BANNED_PATTERNS: list = []
 # The same lists for a slice of this project's own (its classes and its
 # shared/): a name its hygiene.json marks "scope": "others" is its own to
 # say there, and withheld everywhere else (the owner, 2026-10-05); one
-# another project marks "scope": "own" is withheld in that project's slices
-# and in what is re-homed out of them (intake.load_hygiene carried_from), and
-# is absent from any other project's view (the owner, 2026-11-19; fabric-coordinator, 2026-11-26, j1012).
+# another project marks "scope": "own" is absent from this view (the owner, 2026-11-19).
 PROJECT_PATTERNS: list = []
+# The "own" entries of the project a re-homed claim was read under, and no others: they follow the claim into the control plane's
+# memory (fabric-coordinator, 2026-11-26, j1012) and are applied to the claim alone, in screen_hygiene. Not folded into
+# PROJECT_PATTERNS, which write_slice applies to a whole slice body, the control plane's own sections already on disk included.
+CARRIED_PATTERNS: list = []
 
 
 def store_error(hr: dict) -> str | None:
@@ -87,6 +89,11 @@ def patterns_for(klass: str) -> list:
     """The patterns a slice of `klass` is held to: the project's own set
     for a project class, every pattern for a fabric one (domain)."""
     return PROJECT_PATTERNS if klass in layout.PROJECT_CLASSES else BANNED_PATTERNS
+
+
+def claim_patterns(klass: str) -> list:
+    """patterns_for(klass), plus for a project class the entries a re-homed claim carries with it; only screen_hygiene screens a claim."""
+    return patterns_for(klass) + (CARRIED_PATTERNS if klass in layout.PROJECT_CLASSES else [])
 
 
 # Italian function words that would not appear in ordinary English prose.

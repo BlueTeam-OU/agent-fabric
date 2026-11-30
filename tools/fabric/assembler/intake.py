@@ -10,7 +10,7 @@ import sys
 from typing import Any
 import anchors
 import memory_horizons
-from assembler.core import layout, workingcopy, DEFAULT_SLICE_BUDGET_TOKENS, BANNED_PATTERNS, PROJECT_PATTERNS, patterns_for, store_error, slugify, origin_of_row, REDACTED, hygiene_check, hygiene_substitute, role_id_error, bound_role_ids, one_line, LINE_BREAK_RE, Run
+from assembler.core import layout, workingcopy, DEFAULT_SLICE_BUDGET_TOKENS, BANNED_PATTERNS, PROJECT_PATTERNS, CARRIED_PATTERNS, patterns_for, claim_patterns, store_error, slugify, origin_of_row, REDACTED, hygiene_check, hygiene_substitute, role_id_error, bound_role_ids, one_line, LINE_BREAK_RE, Run
 from assembler.slices import cited_outside_code
 from assembler.bundle import open_bundle
 
@@ -122,9 +122,10 @@ def open_layout(args: argparse.Namespace) -> str:
     # every list — a name one project keeps out (a city, a deployment) is
     # out of the corpus everywhere (found 2026-09-18: a slice admitted here
     # carried a city name another project bans). Everywhere but where the
-    # entry's "scope" says otherwise: "others" is allowed in its own project,
-    # "own" is held in its own project's slices and what is re-homed out of
-    # them, and only there (layout.load_hygiene_patterns). The working copies
+    # entry's "scope" says otherwise: "others" is allowed in its own project;
+    # "own" is held in the fabric's domain slices (this strictest set), in its
+    # own project's slices and in claims re-homed out of them, and in no other
+    # project's slices (layout.load_hygiene_patterns). The working copies
     # beside the fabric are found the way lint finds them, so each list is
     # actually read, not skipped for want of a known checkout.
     # A checkout named PROJECT=DIR is found, and outranks one discovered beside the tree (the owner's decision on #544's open
@@ -156,7 +157,11 @@ def load_hygiene(args: argparse.Namespace, project: str, carried_from: str | Non
     names of `carried_from`, the project it was read under: they follow the claim (fabric-coordinator, 2026-11-26, j1012)."""
     try:
         BANNED_PATTERNS[:] = layout.load_hygiene_patterns(args.hygiene_listed)
-        PROJECT_PATTERNS[:] = layout.load_hygiene_patterns(args.hygiene_listed, for_project=project, carried_from=carried_from)
+        PROJECT_PATTERNS[:] = layout.load_hygiene_patterns(args.hygiene_listed, for_project=project)
+        # What carried_from adds to the view, by difference: the layout owns which entries those are.
+        CARRIED_PATTERNS[:] = [] if carried_from is None else [
+            p for p in layout.load_hygiene_patterns(args.hygiene_listed, for_project=project, carried_from=carried_from)
+            if p not in PROJECT_PATTERNS]
     except layout.HygieneError as exc:
         sys.exit(f"assemble: {exc}")
 
@@ -329,20 +334,20 @@ def screen_hygiene(run: Run) -> None:
             # shares lands in shared/, so --hold matches the one it held.
             label = "shared" if set(claim.get("shared_with") or []) - {role} else role
             if isinstance(claim.get("topic"), str):
-                topic, notes = hygiene_substitute(claim["topic"], "", patterns_for(claim["class"]))
+                topic, notes = hygiene_substitute(claim["topic"], "", claim_patterns(claim["class"]))
                 if notes:
                     claim["topic"] = slugify(topic.replace(REDACTED, "redacted")) or "redacted"
                     run.redactions.extend(f"{label}/{claim['class']}:{claim['topic']} topic{n}" for n in notes)
             where = f"{label}/{claim['class']}:{claim['topic']}"
             for field in ("title", "description", "body"):
                 if isinstance(claim.get(field), str):
-                    claim[field], notes = hygiene_substitute(claim[field], f"{where} {field}", patterns_for(claim["class"]))
+                    claim[field], notes = hygiene_substitute(claim[field], f"{where} {field}", claim_patterns(claim["class"]))
                     run.redactions.extend(notes)
             # An anchor the hygiene lists would change is dropped, not rewritten: a rewritten one names no file.
             if claim.get("anchors"):
                 kept_anchors = []
                 for anchor in claim["anchors"]:
-                    _text, notes = hygiene_substitute(anchor, f"{where} anchor", patterns_for(claim["class"]))
+                    _text, notes = hygiene_substitute(anchor, f"{where} anchor", claim_patterns(claim["class"]))
                     if notes:
                         run.redactions.extend(f"{n} (the anchor was dropped)" for n in notes)
                     else:
@@ -350,7 +355,7 @@ def screen_hygiene(run: Run) -> None:
                 claim["anchors"] = kept_anchors
                 if not kept_anchors:
                     del claim["anchors"]
-            issues = hygiene_check(claim.get("body") or "", where, patterns_for(claim["class"]))
+            issues = hygiene_check(claim.get("body") or "", where, claim_patterns(claim["class"]))
             if issues:
                 run.rejected_hygiene.extend(issues)
                 run.telemetry.setdefault(role, {}).setdefault("rejected_hygiene", 0)
