@@ -290,7 +290,8 @@ HYGIENE_SCOPES = ("others", "own")
 HYGIENE_ENTRY_KEYS = {"pattern", "label", "flags", "refer_as", "scope"}
 
 
-def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | None = None) -> list[tuple]:
+def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | None = None,
+                          carried_from: str | None = None) -> list[tuple]:
     """Compiled (pattern, label, refer_as) triples: the generic ones, the
     fabric's own list (policies/hygiene.json), then every listed project's
     (from <working copy>/.agent-fabric/hygiene.json, when that working copy
@@ -310,7 +311,10 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
     knowledge must stay valid wherever it runs, so its corpus names no
     place; another project's corpus may, about a situation there; owner,
     2026-11-19; ADR-013 rule 10). `for_project` names the project whose
-    slices the patterns are for. Without it every entry applies,
+    slices the patterns are for. `carried_from` names the project a claim
+    was read under when it is re-homed into `for_project`: the claim is
+    that project's knowledge still, so its "own" entries hold for it
+    there too (fabric-coordinator, 2026-11-26, j1012). Without `for_project` every entry applies,
     everywhere (the strictest set): that is what the fabric's own field
     slices (domain classes) are held to, because they are read in every
     project, so an "own" name must not leak into them either.
@@ -386,8 +390,8 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
                 raise HygieneError(f"{where}: the pattern does not compile ({exc})") from None
             if scope == "others" and owner == for_project:
                 continue   # this project's own name, in this project's own slices
-            if scope == "own" and for_project is not None and owner != for_project:
-                continue   # held in its listing project's slices only
+            if scope == "own" and for_project is not None and owner not in (for_project, carried_from):
+                continue   # held in its listing project's slices only, and in what is re-homed out of them
             out.append((compiled, entry.get("label") or default_label, entry.get("refer_as")))
     return out
 
