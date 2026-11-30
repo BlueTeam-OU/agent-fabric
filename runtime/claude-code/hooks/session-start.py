@@ -351,9 +351,11 @@ def branch_clause(working_copy: str | None) -> str:
     if n > refuse:
         line += f"; past {refuse}: each new work commit needs Owner-Word:"
     if n >= advice:
-        # Said as the instruction it is (the owner, 2026-11-30, after InterWeave#800 read the advice as noise); the
-        # branch still arms up to refuse_over, so landing is the next step, not a refusal.
-        line += f"; STOP ADDING WORK — land it: open its PR, take the review, arm (it arms up to {refuse})"
+        # Said as the instruction it is (the owner, 2026-11-30, after a project's PR read the advice as noise); the
+        # branch still arms, so landing is the next step, not a refusal.
+        arms = "each commit past it carrying Owner-Word" if n > refuse else f"it arms up to {refuse}"
+        line += (f"; STOP ADDING WORK — land it: open its PR if it has none, take the review, arm ({arms}); "
+                 "only review fixes and delivered supplies go on it")
     return line
 
 

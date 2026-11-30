@@ -22,8 +22,9 @@ nothing.
 at that count you stop adding work and land it: open its PR if it has
 none, take the review and arm — it still arms up to
 {commits.refuse_over}; only review fixes and supplies already delivered
-go on it meanwhile, and the commit-msg hook says so on every work
-commit from there. Past {commits.refuse_over} a commit
+go on it meanwhile, new work waits for a new branch after it merges,
+and the commit-msg hook says so on every work commit from there.
+Past {commits.refuse_over} a commit
 that adds work is refused without an `Owner-Word: <date> "<words>"`
 trailer quoting the owner. A change that must land together opens its PR
 at its first fold.
@@ -31,7 +32,8 @@ at its first fold.
 **One change, one owner, one open PR per agent and repository.** Pieces
 that only work together land as one PR, integrated by the concern's
 owning role; a supplier delivers commits or a `for/` branch to it and
-opens no PR. While your PR is open, the next piece of work, any topic,
+opens no PR. While your PR is open and its branch is under
+{commits.advice_over} work commits, the next piece of work, any topic,
 is another commit on it. A PR is armed at the minimum of work commits
 `fabric-pr arm --dry-run` prints ({commits.min} unless a role, a class
 or a security boundary sets another), never without the review gate
