@@ -5,13 +5,14 @@ topic: "a-page-bound-is-derived-from-its-own-worst-row"
 description: "A paged list's row ceiling comes from that list's worst-case serialized row against the frame/body ceiling, pinned by a test that serializes a full page of maximal rows; never copy a sibling list's page size, and never trust a byte figure…"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "p2p-network-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 2320cde6b4093f6b
   - 6c4b474911fdf478
 ---
 
@@ -38,6 +39,14 @@ of those rows and asserts the page fits; in InterWeave these are
 result.rs. Re-run it whenever a row gains a field. Treat a byte figure in
 prose as a derived value: cite the test, not the number.
 Related: [[peer-defeatable-bound-is-the-contracts]].
+
+The same rule holds for a read ceiling (ruled 2026-11-22, DECISION in REPLY
+01a20226): when a protocol major shrinks the largest legal frame (directory
+2.0.0, entries fixed at 52 bytes: 1+8+4+1+32x53 = 1710), the codec's read
+bound moves down to it. A read bound that no legal frame reaches is a second
+number that no test can fail on. Keep one number: the largest legal frame is
+the read ceiling, pinned by a vector of exactly that size that is read and
+one byte more that is refused.
 
 *References: peer-defeatable-bound-is-the-contracts*
 

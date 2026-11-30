@@ -3,7 +3,7 @@ role: "web-dev"
 class: index
 description: "What web-dev knows and where it lives."
 tier: 1
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 ---
 
 # web-dev — knowledge index
@@ -32,9 +32,12 @@ control plane checked out beside it.
 - [`memory/domains/web-dev/domain/act-warnings-shared-store.md`](memory/domains/web-dev/domain/act-warnings-shared-store.md) — Resetting a useSyncExternalStore-backed module in afterEach before Testing Library's cleanup() causes a React 'not wrapped in act' warning
 - [`memory/domains/web-dev/domain/await-what-only-the-target-state-renders.md`](memory/domains/web-dev/domain/await-what-only-the-target-state-renders.md) — A findBy on an element two render branches share resolves on the earlier branch; the next getBy then races the re-render under load.
 - [`memory/domains/web-dev/domain/axe-under-jsdom-and-state-markers.md`](memory/domains/web-dev/domain/axe-under-jsdom-and-state-markers.md) — axe in jsdom answers landmark-one-main / page-has-heading-one "incomplete" even for correct markup; a state audit needs a marker only that state renders, checked absent in the others
+- [`memory/domains/web-dev/domain/commit-graph-after-unclean-shutdown.md`](memory/domains/web-dev/domain/commit-graph-after-unclean-shutdown.md) — after a host crash or freeze, git fsck lines that end "for commit-graph" — verify objects without the graph, then rewrite it; anything else is a finding
 - [`memory/domains/web-dev/domain/console-error-printf-args.md`](memory/domains/web-dev/domain/console-error-printf-args.md) — React's console.error calls pass a printf-style template plus separate substitution arguments, not an interpolated string
 - [`memory/domains/web-dev/domain/count-polls-on-the-network-log.md`](memory/domains/web-dev/domain/count-polls-on-the-network-log.md) — to count how often a page polls a URL, read Playwright's network log; performance resource entries cap at 250 and a Vite dev page fills them, so they read as zero
+- [`memory/domains/web-dev/domain/fetch-redirect-error-not-manual.md`](memory/domains/web-dev/domain/fetch-redirect-error-not-manual.md) — When a browser fetch must never follow a 3xx (a credential mint, a token exchange): use redirect "error", not "manual", and send its TypeError down the same failure path as a non-ok status
 - [`memory/domains/web-dev/domain/find-on-the-state-not-a-shared-element.md`](memory/domains/web-dev/domain/find-on-the-state-not-a-shared-element.md) — findBy* must wait on an element unique to the target state; waiting on one the earlier state also renders, then getBy*, flakes under load
+- [`memory/domains/web-dev/domain/focused-control-in-clipped-scroll-area.md`](memory/domains/web-dev/domain/focused-control-in-clipped-scroll-area.md) — A control taking focus inside a scroll area clipped by an overlay is not reliably scrolled into view by the browser; one scroll container, explicit wholly-into-view, tall controls aligned to their top
 - [`memory/domains/web-dev/domain/hls-manifest-video-engine-and-csp.md`](memory/domains/web-dev/domain/hls-manifest-video-engine-and-csp.md) — Before rendering a video URL that may be an HLS manifest (.m3u8): which browsers play it in a bare <video src>, and what an MSE engine needs from CSP and CORS
 - [`memory/domains/web-dev/domain/joined-localized-strings-are-a-key.md`](memory/domains/web-dev/domain/joined-localized-strings-are-a-key.md) — When a component would join two localized values (a label plus a summary, even screen-reader-only text): the join is a key with placeholders, not component punctuation
 - [`memory/domains/web-dev/domain/jsdom-message-event-source.md`](memory/domains/web-dev/domain/jsdom-message-event-source.md) — testing postMessage source checks under jsdom — construct the MessageEvent, then defineProperty its source to the stand-in window
@@ -74,6 +77,7 @@ control plane checked out beside it.
 
 ## workflow
 
+- [`.agent-fabric/memory/web-dev/workflow/after-host-crash-check-repos-before-cleanup.md`](.agent-fabric/memory/web-dev/workflow/after-host-crash-check-repos-before-cleanup.md) — After a host freeze or crash, check every git store's consistency before any cleanup removes anything; one pass per shared object store, commit-graph-only fsck lines are repairable, anything else stops the work
 - [`.agent-fabric/memory/web-dev/workflow/agent-store-writes-via-settings-put.md`](.agent-fabric/memory/web-dev/workflow/agent-store-writes-via-settings-put.md) — How to put files (persona, avatar) into my own fabric-agent-<id> repository — never by cloning it
 - [`.agent-fabric/memory/web-dev/workflow/background-run-exit-is-last-command.md`](.agent-fabric/memory/web-dev/workflow/background-run-exit-is-last-command.md) — Running a PR watcher or any verdict-by-exit-code script in the harness's background mode: why the reported exit can lie
 - [`.agent-fabric/memory/web-dev/workflow/ci-red-fixed-on-main-needs-a-fold.md`](.agent-fabric/memory/web-dev/workflow/ci-red-fixed-on-main-needs-a-fold.md) — A PR's check is red for a cause outside its diff and the fix is on main — a re-run will not turn it green; fold origin/main, push, re-arm
@@ -84,6 +88,9 @@ control plane checked out beside it.
 - [`.agent-fabric/memory/web-dev/workflow/pr-status-names-its-head.md`](.agent-fabric/memory/web-dev/workflow/pr-status-names-its-head.md) — Before telling anyone a PR is green, reviewed or 'gate met': which head that was true of, and what a later push does to it
 - [`.agent-fabric/memory/web-dev/workflow/reflection-verify-in-code-not-docs.md`](.agent-fabric/memory/web-dev/workflow/reflection-verify-in-code-not-docs.md) — In a reflection pass, a broadcast's instruction may already be enforced in code — grep origin/main's code, not only the ADRs/docs, before admitting it
 - [`.agent-fabric/memory/web-dev/workflow/repeat-a-transition-to-test-the-server-guard.md`](.agent-fabric/memory/web-dev/workflow/repeat-a-transition-to-test-the-server-guard.md) — When a screen sends a state transition (approve, publish, deprecate) or words a dialog about one: check the server refuses it from the wrong state before trusting the UI's hidden button
+- [`.agent-fabric/memory/web-dev/workflow/stub-dictionaries-drift-from-copy.md`](.agent-fabric/memory/web-dev/workflow/stub-dictionaries-drift-from-copy.md) — When a change alters behaviour that UI copy describes, or language-culture rewords a key: stub t() tables in tests and comments that quote the copy go stale and no test fails
+- [`.agent-fabric/memory/web-dev/workflow/sweep-keeps-folded-branch-check-cherry.md`](.agent-fabric/memory/web-dev/workflow/sweep-keeps-folded-branch-check-cherry.md) — fabric-branches --sweep keeps a branch whose commits reached main under other hashes (picked into a for/ branch, folded elsewhere); git cherry and patch-id prove it landed before deleting by hand
+- [`.agent-fabric/memory/web-dev/workflow/switch-before-working-a-queued-request.md`](.agent-fabric/memory/web-dev/workflow/switch-before-working-a-queued-request.md) — When a REQUEST arrives mid-session and is queued as a job: run fabric-jobs switch before doing its work, and check a remote's default with ls-remote --symref before calling origin/HEAD wrong
 - [`.agent-fabric/memory/web-dev/workflow/workflow-carried-2026-10-12.md`](.agent-fabric/memory/web-dev/workflow/workflow-carried-2026-10-12.md) — Before reading gzapp code for a claim or a build, branch from origin/main — the local main checkout can be thousands of commits behind
 - [`.agent-fabric/memory/web-dev/workflow/workflow-trigger-comments-move-with-workflow.md`](.agent-fabric/memory/web-dev/workflow/workflow-trigger-comments-move-with-workflow.md) — When devex-tooling changes a CI trigger that a web config comment names, let them edit the comment in the same commit series
 

@@ -5,7 +5,7 @@ topic: "vitest-coverage-withheld-on-failure"
 description: measuring Vitest coverage on a loaded host — a run with any failed test prints no coverage report unless reportOnFailure is set
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "web-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 2673d8a0c10d7db7
+  - f33007ca810a4758
 ---
 
 ## measuring Vitest coverage on a loaded host — a run with any failed test prints no coverage report unless reportOnFailure is set
@@ -29,6 +30,16 @@ To prove a configured threshold is enforced without a full run, run one small te
 
 Seen on gzapi-org/gzapp#1137. Related: [[test-setup-must-separate-wrong-impl]].
 
+The same load also breaks plain full runs, coverage or not. At load
+average 50-60, a full advertiser_web run fails 2-6 tests, and the failing
+set is different each run: findBy waits and 15 s timeouts in files the
+change does not touch. Each of those files passes when run alone. Before
+calling a miss load and not your change, rerun every failing file alone
+and compare the failing sets of two full runs. Then report it as
+"N of M, these misses, each passes alone". Never report it as green
+(reflection 2026-W47; sources 01a1d771-37aa-716e-82d9-c2d73bf60391,
+01a1d84d-d622-7509-847c-215840d341fd).
+
 *References: test-setup-must-separate-wrong-impl*
 
-*Observed 2026-10-19 (web-dev)*
+*Observed 2026-11-17 (web-dev)*

@@ -5,7 +5,7 @@ topic: "threads-carried-2026-10-18"
 description: "Open gzapp edge item — any CSP served for admin_web/advertiser_web must allow the Stream media host in connect-src and media-src, plus blob:"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
@@ -23,4 +23,4 @@ State as of 2026-10-17: `git grep` on gzapp origin/main finds no CSP or connect-
 
 **How to apply:** before adding or changing a CSP (a header at the edge or a meta tag) for those apps, include these sources and tell web-dev. Drop this thread once a CSP that has them is on main.
 
-*Observed 2026-10-17 (edge-hosting)*
+*Observed 2026-11-22 (edge-hosting)*

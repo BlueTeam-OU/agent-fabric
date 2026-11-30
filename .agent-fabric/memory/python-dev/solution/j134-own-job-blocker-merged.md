@@ -5,7 +5,7 @@ topic: "j134-own-job-blocker-merged"
 description: "j134 — a job: blocker on the asker's own login is read from its own list (#543 merged); post-review header trap, CI flake"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: "python-dev-02"
     host: "develop-qzapp"
@@ -28,6 +28,6 @@ derived_from:
 - test_review_codex flaked once in the full run (/tmp fixtures vanished), passed alone; platform-smoke debian test_reads_live failed once, green on re-run (`gh run rerun <id> --failed`).
 - Left open for the coordinator: jobs.py docstring lines ~110, ADR-037 rule 8, blockers.py CHECK paragraph omit the own-list/refusal causes; `_cycle` does not catch SystemExit from read_jobs.
 
-*Anchors: `tools/fabric/jobsparts/blockers.py::_from_own_list`, `tests/test_job_state.py::a job: blocker on this logins own list is read from it`*
+*Anchors: `tools/fabric/jobsparts/blockers.py::_from_own_list`, `tests/test_job_state.py::a job: blocker on this login's own list is read from it`*
 
 *Observed 2026-11-10 (python-dev)*

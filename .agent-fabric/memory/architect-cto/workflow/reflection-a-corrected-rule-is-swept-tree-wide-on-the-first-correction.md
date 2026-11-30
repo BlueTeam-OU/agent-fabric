@@ -5,13 +5,14 @@ topic: "reflection-a-corrected-rule-is-swept-tree-wide-on-the-first-correction"
 description: "When a review shows a rule's wording wrong, grep the whole tree for the old wording and its paraphrases in the FIRST correction, give the reason one home that the other texts cite, and exchange exact replacement text; otherwise the round…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 17c54fb2d5cf7fa8
   - c50bd9b91fa78022
 ---
 
@@ -41,6 +42,17 @@ more than one text, keep it in one and make the others cite it; when
 asking or giving a fix, send the replacement sentence verbatim with its
 anchor phrase. See [[a-review-fix-reaches-every-derived-record]].
 
+**Two places the sweep kept missing (reflection of 2026-W48, four
+threads in three repositories):** the decision digest's bullet, which
+is a second copy of the rule (one kept citing a rule number the same
+day's commit had moved, one dropped two words of the body, one still
+ended on a gap its successor bullet had closed), and a sibling record
+that a history note of mine had called "unchanged" while it still
+carried the old sentence. An amendment's commit re-reads the digest
+bullet of every record it touches and every record that cites the
+amended decision; "unchanged" is written in a history note only after
+grepping that record for the old claim.
+
 *References: a-review-fix-reaches-every-derived-record*
 
-*Observed 2026-10-25 (architect-cto)*
+*Observed 2026-11-27 (architect-cto)*

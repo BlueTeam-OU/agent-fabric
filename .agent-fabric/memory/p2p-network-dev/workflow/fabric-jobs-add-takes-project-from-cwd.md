@@ -5,7 +5,7 @@ topic: "fabric-jobs-add-takes-project-from-cwd"
 description: "fabric-jobs add records the project of the working directory it runs in; run it from the project's working copy, or switch makes the worktree in the wrong repository"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "p2p-network-dev-01"
     host: "develop-qzapp"
@@ -30,6 +30,6 @@ the empty worktree, and add it again from interweave/ (as j75). j73 carries the 
 `fabric-jobs add`. A Bash call resets the cwd to the session's start directory, which is
 agent-fabric here.
 
-*Anchors: `tools/fabric/control/jobs.py::add`*
+*Anchors: `tools/fabric/control/jobs.py::"add"`*
 
 *Observed 2026-10-16 (p2p-network-dev)*

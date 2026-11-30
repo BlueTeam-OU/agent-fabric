@@ -5,7 +5,7 @@ topic: "memory-is-filed-by-session-directory"
 description: "a memory lands in the corpus of the repository the session stood in, not the one it is about; write a fact about another repo from that repo's session, and no home-directory paths"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "domain-transit"
     host: "develop-qzapp"
@@ -22,8 +22,8 @@ The harness files a memory under the project directory of the session that wrote
 drain takes each directory into that repository's corpus. Anchors and the text naming
 another repository change nothing. In the 2026-10-31 drain, a gzapp fact (stop_policy.json
 pin) and an agent-fabric fact (fabric tools run from the checkout) written from
-[redacted]-shop-transit sessions went into [redacted]-shop-transit's corpus; fabric-coordinator
-held both in [redacted]-shop-transit#5 (OBSERVATION 01a19f54-2a29-7ddf-8d2f-f2a038d00434).
+kutaisi-shop-transit sessions went into kutaisi-shop-transit's corpus; fabric-coordinator
+held both in kutaisi-shop-transit#5 (OBSERVATION 01a19f54-2a29-7ddf-8d2f-f2a038d00434).
 Two gzapp-anchored memories written from agent-fabric sessions had already reached
 agent-fabric's corpus the same way. Moved on 2026-11-03 (job j27).
 

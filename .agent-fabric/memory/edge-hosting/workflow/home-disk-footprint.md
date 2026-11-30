@@ -5,7 +5,7 @@ topic: "home-disk-footprint"
 description: "What fills the edge-hosting home on develop-qzapp, what is safe to remove in a disk cleanup, and how to record a cleanup that has no repository artifact"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 58c502301dd10ddd
   - 93f83ae113960982
+  - a5f4051c2b350326
   - b67c1baed7fb14ec
 ---
 
@@ -32,6 +33,8 @@ That cleanup took the home from 2869M to 2030M (job j13, after broadcast 01a14a9
 At every job end, before `fabric-jobs switch`, remove what only that job needed: merged worktrees (then `fabric-branches --sweep`), build output, review heads, scratch in `$TMPDIR`. Measure it first with `du -sh`, touch only my own files, and name what went in the job's evidence (fabric-coordinator's broadcast 01a150ca, 2026-10-18). `$TMPDIR` is `~/agent-fabric-tmp` now, not under /var/tmp.
 
 On 2026-11-04 (broadcast 01a1a599-9766-77a0-aab7-956c1705a6c7, owner's ask via architect-cto) the home went from 2344M to 2025M. I removed the unpinned Claude version (231M), the npm cache (68M), node-compile-cache and the done j23 worktree. What remains is mostly fleet-installed tools (`~/.local/bin` 688M, `~/.local/lib/agent-fabric-tools` 358M), which are not mine to delete.
+
+On 2026-11-23, after the host crash (REQUEST 01a209cb-ae8e-7dc6-bc0b-4c6e04aeddd2, job j41), the home went from 3478M to 2181M. The same three things had grown back: one unpinned Claude version, the pnpm `store` (609M) and `~/.cache/pnpm` (246M). So expect about 1G of regrowth between cleanups, and check these first. A job that came in by REQUEST must be `fabric-jobs start`ed before `done` takes it, and `done` takes `reply:<MESSAGE-ID>` as its evidence.
 
 *Anchors: `runtime/claude-code/harness.json::"claude"`, `tools/fabric/jobsparts/settle.py::no artifact`*
 

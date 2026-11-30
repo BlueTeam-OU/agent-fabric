@@ -5,13 +5,14 @@ topic: "boundary-arm-authorization"
 description: "Arming a PR under the work-commit minimum or on the security boundary: who gives the word per repository, that it must be an AUTHORIZES header for the exact head, and that the count comes from the dry-run, not a CLAUDE.md"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-services-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 679b298c35891571
   - 9524e37fa4b6fe97
 ---
 
@@ -21,9 +22,11 @@ The word that arms a PR below the minimum, or a security-boundary PR below `boun
 (8, fleet default; no repository lowers it), comes from the role the repository's
 settings name. Read it each time; it changes. `gh api
 repos/<org>/agent-fabric-settings/contents/repos/<repo>.json` → `commits`. As read on
-2026-10-22:
-- agent-fabric-gateway: `min 1`, `boundary_authority: fabric-coordinator` (since
-  2026-10-19; architect-cto before). A Cargo.toml/Cargo.lock change is on the boundary,
+2026-11-17:
+- agent-fabric-gateway: `min 1`, `below_min_authority` and `boundary_authority` both
+  architect-cto. The owner moved the gateway's project truth to architect-cto on
+  2026-11-14 (gateway#96). History: architect-cto until 2026-10-19, then
+  fabric-coordinator until 2026-11-14. A Cargo.toml/Cargo.lock change is on the boundary,
   even when the new direct dependency is already in the lock.
 - InterWeave: `below_min_authority` and `boundary_authority` both architect-cto.
 
@@ -43,4 +46,4 @@ Rules learned:
 
 *Anchors: `policies/arming.json::boundary_min`, `policies/arming.json::additional_reviews`*
 
-*Observed 2026-10-22 (rust-services-dev)*
+*Observed 2026-11-17 (rust-services-dev)*

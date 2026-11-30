@@ -136,6 +136,10 @@ class BranchSize(Hooks):
         first = self.work("w1")
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("at or over commits.advice_over 1", first.stderr)
+        # The advice is an instruction, and says the branch still arms and how much is left (the owner, 2026-11-30).
+        self.assertIn("STOP ADDING WORK", first.stderr)
+        self.assertIn("it still arms, up to commits.refuse_over 2", first.stderr)
+        self.assertIn("1 work commit(s) left before each one is refused", first.stderr)
         self.assertEqual(self.work("w2").returncode, 0)
         head = self.repo.git("rev-parse", "HEAD").stdout
         refused = self.work("w3")
@@ -144,6 +148,12 @@ class BranchSize(Hooks):
         self.assertEqual(self.repo.git("rev-parse", "HEAD").stdout, head, "the refused commit was made")
         admitted = self.work("w3", self.WORD)
         self.assertEqual(admitted.returncode, 0, admitted.stderr)
+        # Past refuse_over (3 over 2) no count is left to give: the advice says each commit needs its word and that
+        # the branch still arms on them, never a negative count or "up to" a limit it is past (review of #742, F2/F3).
+        self.assertIn("Past 2: each further work commit is refused without an Owner-Word: trailer", admitted.stderr)
+        self.assertIn("every commit past commits.refuse_over 2 carrying its own Owner-Word", admitted.stderr)
+        self.assertNotIn("work commit(s) left", admitted.stderr)
+        self.assertNotIn("up to commits.refuse_over", admitted.stderr)
 
     def test_an_amend_of_the_last_commit_is_not_counted_twice(self):
         # mutation: amend always False in commit_msg, which counts the commit being replaced beside its replacement

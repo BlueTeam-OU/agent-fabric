@@ -3,7 +3,7 @@ role: "backend-dev"
 class: index
 description: "What backend-dev knows and where it lives."
 tier: 1
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 ---
 
 # backend-dev — knowledge index
@@ -54,9 +54,12 @@ control plane checked out beside it.
 
 ## workflow
 
+- [`.agent-fabric/memory/backend-dev/workflow/account-wide-job-closes-in-place.md`](.agent-fabric/memory/backend-dev/workflow/account-wide-job-closes-in-place.md) — How to close a job that needs no commits (a disk cleanup, a sweep, an fsck round): reply first, switch to activate it, done, then remove the empty worktree switch cut
 - [`.agent-fabric/memory/backend-dev/workflow/fabric-jobs-mark-active-before-the-work.md`](.agent-fabric/memory/backend-dev/workflow/fabric-jobs-mark-active-before-the-work.md) — Doing a short job (a memory fix, a reply) before running fabric-jobs to make it active — switch then refuses to leave it, because it dates "memory changed" from the last active stamp
 - [`.agent-fabric/memory/backend-dev/workflow/fabric-review-rereview-card-base.md`](.agent-fabric/memory/backend-dev/workflow/fabric-review-rereview-card-base.md) — Writing a fabric-review brief request — a PR's re-review gives pr + range from the last posted review's head, and NO previous_findings or card_base (both read from that review); card_base only for a PR-less ranged request whose base is…
 - [`.agent-fabric/memory/backend-dev/workflow/pgrep-wait-loop-self-match.md`](.agent-fabric/memory/backend-dev/workflow/pgrep-wait-loop-self-match.md) — A background "wait until no dotnet build runs" loop using pgrep -f deadlocks on its own command line
+- [`.agent-fabric/memory/backend-dev/workflow/podman-prune-all-takes-pulled-images.md`](.agent-fabric/memory/backend-dev/workflow/podman-prune-all-takes-pulled-images.md) — Freeing disk from container images — remove your own built images by name; `podman image prune -a` also deletes every pulled base image
+- [`.agent-fabric/memory/backend-dev/workflow/post-crash-commit-graph-rebuild.md`](.agent-fabric/memory/backend-dev/workflow/post-crash-commit-graph-rebuild.md) — After a host freeze/reboot, fsck "for commit-graph" errors with clean objects — rebuild the graph, it is not corruption
 
 ## recall
 

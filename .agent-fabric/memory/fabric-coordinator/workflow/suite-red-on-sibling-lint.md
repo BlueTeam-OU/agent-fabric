@@ -5,13 +5,14 @@ topic: "suite-red-on-sibling-lint"
 description: "tests/run.sh red on corpus lint alone (FAILED_SUITES=1 since #624, 0 before) — lint walking sibling working copies; judge the branch with lint --no-siblings"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - ab1e274b9845a34c
   - c720db88cfb5ffca
   - d082f684187192cb
 ---
@@ -52,6 +53,12 @@ index-only jobs j786, j785, j787. InterWeave's 5: city/country j687, over-budget
 are stale checkouts (InterWeave 409 behind, blueteam.ee 114); the one-job fence refuses even a `merge --ff-only`
 of a sibling from this job's session, so each project job ffs its own checkout.
 
+2026-11-21 (j784 closed, fabric main e294d9e6, every sibling shallow-cloned at origin into the scratchpad — no
+write to sibling checkouts, so the one-job fence never fires): 13 findings, none of the 11-12 sixteen. 6 are
+InterWeave over-budget threads/workflow slices (architect-cto d9/idle-round-7/v0-3-0-tag/arming-words-ii,
+p2p-network-dev j102, ux-designer j124) — j998, split REQUESTs out 11-20. 7 are radicle-spike p2p-network-dev
+INDEX drift; radicle-spike#8 (j970) head 8f3e3c7a lints clean, so they go when the owner arms #8.
+
 *References: drain-fabric-project-bundle-last, python-runner-names-no-failed-suite, suite-verdict-not-pipeline-exit*
 
-*Observed 2026-11-16 (fabric-coordinator)*
+*Observed 2026-11-21 (fabric-coordinator)*

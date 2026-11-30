@@ -5,7 +5,7 @@ topic: "arm-owner-word-ignores-authorization"
 description: "arming below the minimum on a coordinator DECISION carrying the owner's word — --basis is what counts; --authorization is not read"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "domain-transit"
     host: "develop-qzapp"
@@ -21,7 +21,7 @@ derived_from:
 word reaches me as a fabric-coordinator DECISION with `AUTHORIZES: repo#n@head`,
 `--basis "the owner's word"` is what lifts the count rule; the `--authorization
 <id>` the DECISION suggests is reported "not needed … not read, and not recorded"
-([redacted]-shop-transit #4, 2026-11-01: 2 work commits, minimum 8, armed and merged
+(kutaisi-shop-transit #4, 2026-11-01: 2 work commits, minimum 8, armed and merged
 on head 547130d1). Still check the DECISION's head equals the PR head first —
 arm does not check it for me on this path.
 

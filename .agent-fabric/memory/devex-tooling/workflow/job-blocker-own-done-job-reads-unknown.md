@@ -2,10 +2,10 @@
 role: "devex-tooling"
 class: workflow
 topic: "job-blocker-own-done-job-reads-unknown"
-description: "a job:<login>/jN blocker (own or another login's) shows \"unknown\", never cleared — it never wakes the job; check the artifact on the remote yourself; to move umbrella → sub-job, block the umbrella on the sub-job, then switch"
+description: "job: blockers since 2026-11-10: own jobs read from my list, a peer's job only through job-state and only if my REQUEST became it; any other peer job reads unknown for ever — block on pr:, request: or clock: instead; a free-text blocker…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 205e4b58bf4743cb
+  - 38dcef0b8891c51a
   - 503648f917750f8d
 ---
 
@@ -59,3 +60,46 @@ against the remote before ending idle.
 *Anchors: `tools/fabric/jobsparts/blockers.py::a host operator's op`*
 
 *Observed 2026-11-07 (devex-tooling)*
+
+## job: blockers since 2026-11-10: own jobs read from my list, a peer's job only through job-state and only if my REQUEST became it; any other peer job reads unknown for ever — block on pr:, request: or clock: instead; a free-text blocker never clears; triage blocked jobs on the remote
+
+**What clears today** (tools/fabric/jobsparts/blockers.py, as of origin/main 2026-11-17):
+
+- A `job:<me>/jN` blocker on my own list is read from that list, done and dropped jobs included
+  (dec0451e, 2026-11-10). It used to read "unknown" for a non-operator, as j210 on j209 did on
+  2026-10-24.
+- A `job:<peer>/jN` blocker goes through the peer's public `job-state` op (ba08d0df, 2026-11-09).
+  That op answers only the sender of the REQUEST the job was taken from. Any other peer job reads
+  `unknown` and never clears. Host operators still read the board through fabric-ctl.
+- A `request:<id>` blocker re-points itself to the job the answer names, using the peer's board.
+  Without a readable board it guesses from the job numbers in the REPLY body, and the guess can be
+  wrong. On 2026-11-09 my j306 was re-pointed to rust-ui-dev-02/j95, their unrelated job that was
+  itself blocked on j306, so the two waited on each other for ever. The REQUEST had in fact become
+  j103. The coordinator read the board and decided the clock remedy below. Re-points that make a
+  cycle are now refused where the cycle is visible, but a peer's board I cannot read is not.
+- A `clock:<UTC>` blocker reads only now(). It is the one blocker that clears without reading
+  anyone's board.
+- A free-text blocker never clears. A triage on 2026-11-07 found three stale ones: j183 (delivered
+  in InterWeave #324 but never marked), j198 (its PR had merged two weeks earlier) and j80.
+
+**How to apply:**
+
+- Block on what the forge or my own journal can answer: `pr:<owner/repo>#<n>`, `request:<id>`, or
+  `job:` only for my own jobs or a job my REQUEST became.
+- When a blocker is stuck on unknown or in a cycle and someone who can read the board confirms the
+  work is delivered, re-block on a clock, which replaces the old blockers:
+  `fabric-jobs block jN --on clock:<a few minutes ahead>Z "<what was delivered, read by whom>"`.
+  Then run `fabric-jobs start jN` after that time.
+- To leave an umbrella job for a sub-job: block the umbrella on `job:<me>/<sub>` (my own list, so it
+  clears), then run `fabric-jobs switch <sub>`.
+- Whenever nothing is queued, check every blocked job against the remote. If the artifact landed,
+  mark the job.
+
+Related: [[settings-repo-job-needs-own-working-copy]], [[job-guard-judges-session-cwd]],
+[[fabric-jobs-paused-resumes-before-queued]].
+
+*References: fabric-jobs-paused-resumes-before-queued, job-guard-judges-session-cwd, settings-repo-job-needs-own-working-copy*
+
+*Anchors: `agent-fabric:tools/fabric/jobsparts/blockers.py::the public op answers only the sender`, `agent-fabric:tools/fabric/jobsparts/blockers.py::A clock blocker reads nothing but now()`*
+
+*Observed 2026-11-17 (devex-tooling)*
