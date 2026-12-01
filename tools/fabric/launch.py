@@ -56,14 +56,16 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             broker's tuning variables (cleared on the plain-claude path, see
             BROKER_ENV), every synced secret but the harness's own
             (dropped, settle_secrets), TMPDIR,
-            HOME, PATH, PWD (the launch directory, as the shell names it).
+            HOME, PATH, PWD (the launch directory, as the shell names it; the folder a
+            resume or a start in $HOME was moved to, when it was).
             Written into the session's environment: the alias pins, every
             AGENT_FABRIC_LAUNCH_* stamp, AGENT_FABRIC_ROOT (the fabric
             root verified above, so a session started in another
             agent-fabric checkout does not run that checkout's code),
             CLAUDE_CODE_DISABLE_TERMINAL_TITLE, TMPDIR.
   files     reads the settings scopes, ~/.config/agent-fabric/secrets.env,
-            the agent's state directory (binding.json,
+            ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<session>.jsonl (the
+            folder a resumed session ran in), the agent's state directory (binding.json,
             model-profile.local.json, restart.json, and on a relaunch
             launch-provider.json), on a relaunch routing/profiles.json's
             agent layer (resume.py, or AGENT_FABRIC_RESUME_PROFILES); writes
@@ -78,6 +80,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             `transport` when it is the gateway), on the gateway path
             $STATE_DIR/gateway-plan.json, gateway.json (pid, version,
             listener, plan digest; removed at the end) and gateway.log, and
+            creates ~/projects when a start in $HOME is moved there,
             creates ~/agent-fabric-tmp (TMPDIR) and prunes what in it
             is older than a week. Fast-forwards the fabric
             checkout and the launch working copy when they are behind.
@@ -160,7 +163,10 @@ the role comes from that agent's runtime binding, written from a login
 shell by bin/fabric-role (tools/fabric/role.py) — never from inside a
 session. The launch DIRECTORY decides which settings scopes are fenced
 and which working copy the child starts in; it never decides who the
-agent is.
+agent is. A launch that resumes starts in the folder the session ran in
+(its transcript's latest cwd, else the binding's working copy, else
+~/projects), and one that would start in $HOME starts in ~/projects: a
+folder Claude Code has not met stops at its trust prompt (j173).
 
 THE ROLE RIDES IN THE SYSTEM PROMPT. tools/fabric/launch_prompt.py
 renders, for the bound role, the identity header, the charter, the
@@ -315,7 +321,7 @@ from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, p
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import mark_onboarding_done, session_command, opening_prompt  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
-from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd  # noqa: E402, F401
+from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 
@@ -586,8 +592,8 @@ def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[st
     launcher was started is the pane shell's, and a shell that stands in $HOME resumed a
     session into Claude Code's trust prompt, which nobody was there to answer. Only a launch
     that is in $HOME or resumes needs the binding to decide; the rest keeps its folder."""
-    if asks_help(args):
-        return cwd
+    if asks_help(args) or not os.path.isabs(home):
+        return cwd      # no HOME: no transcript to read and no ~/projects to name; the folder stands as it is
     resuming = resumes(args)
     if not resuming and not (home and os.path.realpath(cwd) == os.path.realpath(home)):
         return cwd
@@ -598,6 +604,9 @@ def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[st
         binding = ""   # unknown: the transcript alone, then ~/projects; never a guess at $HOME
     folder, why = launch_folder(cwd, home, args, binding, config_dir)
     if os.path.realpath(folder) != os.path.realpath(cwd):
+        if os.path.lexists(folder) and not own_dir(folder):
+            die(f"the session would start in {folder} ({why}), which is not a directory this account owns; "
+                f"it was launched from {cwd}. Claude Code would ask whether to trust it and nobody answers.")
         try:
             os.makedirs(folder, exist_ok=True)
             os.chdir(folder)

@@ -596,9 +596,17 @@ def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | No
     --resume <id> from any folder but runs it in the folder the launcher stood in, and
     --continue only looks in the launcher's own folder's project: so the launcher must stand
     where the session ran. None when no transcript has a cwd (unknown, not home)."""
+    if not _SESSION_ID.fullmatch(session_id):
+        return None     # a binding's session is data too: "*" or "../x" is no id, never a pattern
     config = config_dir or os.path.join(home, ".claude")
-    pattern = os.path.join(glob.escape(config), "projects", "*", session_id + ".jsonl")
-    for path in sorted(glob.glob(pattern), key=lambda p: -os.path.getmtime(p)):
+    pattern = os.path.join(glob.escape(config), "projects", "*", glob.escape(session_id) + ".jsonl")
+
+    def age(path: str) -> float:
+        try:
+            return -os.path.getmtime(path)
+        except OSError:
+            return 0.0      # gone between the glob and here: sorted last, then skipped by the open
+    for path in sorted(glob.glob(pattern), key=age):
         try:
             with open(path, "rb") as fh:
                 size = fh.seek(0, os.SEEK_END)
@@ -609,11 +617,22 @@ def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | No
         for line in reversed(lines):
             try:
                 cwd = json.loads(line).get("cwd")
-            except (ValueError, AttributeError):
-                continue    # a torn first line of the tail, or a record that is not an object
+            except (ValueError, AttributeError, RecursionError):
+                continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
             if isinstance(cwd, str) and os.path.isabs(cwd):
                 return cwd
     return None
+
+
+def own_dir(path: str) -> bool:
+    """A directory this account owns, as fabric-resume asks of it (tools/fabric/resume.py own_dir):
+    the session loads the folder's CLAUDE.md and settings, so one another login made (a recreated
+    /tmp path) is no place to start in."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
 
 
 def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir: str = "") -> tuple[str, str]:
@@ -638,15 +657,16 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
     resuming = any(a in ("--resume", "-r", "--continue", "-c") or a.startswith("--resume=") for a in args)
     folder, why = cwd, ""
     if resuming:
-        session = resume_session_id(args) or (bound("session") if at_home else "")
+        bound_session = bound("session")
+        session = resume_session_id(args) or (bound_session if at_home and _SESSION_ID.fullmatch(bound_session) else "")
         ran = transcript_cwd(home, session, config_dir) if session else None
-        if ran is not None and os.path.isdir(ran):
+        if ran is not None and own_dir(ran):
             folder, why = ran, f"the folder session {session} ran in"
         elif ran is not None or at_home:
             wc = bound("working_copy")
-            if wc and os.path.isdir(wc):
+            if wc and own_dir(wc):
                 folder = wc
-                why = (f"the folder session {session} ran in, {ran}, is gone; the binding's working copy"
+                why = (f"the folder session {session} ran in, {ran}, is gone or not this account's; the binding's working copy"
                        if ran is not None else "no transcript of the session names its folder; the binding's working copy")
             else:
                 folder = projects

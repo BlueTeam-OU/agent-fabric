@@ -1511,7 +1511,7 @@ print("a" * 40, "b" * 40)
             os.rmdir(ran)
             got, out = where("--resume", "sess-123")
             check("the folder gone: the binding's working copy", got == real(wc_dir), out)
-            check("…said, with the folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone; "
+            check("…said, with the folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone or not this account's; "
                   "the binding's working copy)." in out, out)
             os.rmdir(wc_dir)
             got, out = where("--resume", "sess-123")
