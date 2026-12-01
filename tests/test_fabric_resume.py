@@ -186,10 +186,10 @@ def main() -> int:
         bdir = os.path.join(state, "agents", agent)
         os.makedirs(bdir)
 
-        def bind(session: str | None) -> None:
+        def bind(session: str | None, working_copy: str = wc) -> None:
             with open(os.path.join(bdir, "binding.json"), "w") as f:
                 json.dump({"agent": agent, "host": host, "updated_at": "x", "role": "python-dev",
-                           "working_copy": wc, "session": session}, f)
+                           "working_copy": working_copy, "session": session}, f)
 
         def transcript(cwd: str) -> None:
             d = os.path.join(cfg, "projects", "-slug")
@@ -303,6 +303,20 @@ def main() -> int:
                 suffix, start, said = resume.plan()
             check("working copy rejected, home accepted: a fresh start in home, said",
                   suffix == [] and start == tmp and f"starting fresh in {tmp}" in said, (suffix, start, said))
+            # The binding's working copy is gone (a removed worktree): ~/projects, when owned, is the fresh start, before home.
+            gone_wc = os.path.join(tmp, "removed-worktree")
+            bind(None, working_copy=gone_wc)
+            check("working copy gone, no ~/projects: a fresh start in home, said",
+                  resume.plan()[:2] == ([], tmp), resume.plan())
+            os.mkdir(os.path.join(tmp, "projects"))
+            suffix, start, said = resume.plan()
+            check("working copy gone, ~/projects owned: a fresh start in ~/projects, not home, said",
+                  suffix == [] and start == os.path.join(tmp, "projects") and f"starting fresh in {start}" in said, (suffix, start, said))
+            # A binding that names no working copy: ~/projects, then home, as before.
+            bind(None, working_copy=None)
+            check("no working copy named, ~/projects owned: a fresh start in ~/projects",
+                  resume.plan()[:2] == ([], os.path.join(tmp, "projects")), resume.plan())
+            os.rmdir(os.path.join(tmp, "projects"))
             bind(SID)
             with mock.patch.object(resume.os, "getuid", lambda: os.stat(tmp).st_uid + 1):
                 try:
@@ -312,6 +326,8 @@ def main() -> int:
                     refused = str(exc)
             check("transcript dir, working copy and home all not ours: refused, no fresh launch there",
                   "nowhere to start" in refused, refused)
+            check("…and names every directory it tried",
+                  all(d in refused for d in (wc, os.path.join(tmp, "projects"), tmp)), refused)
         finally:
             for k, v in saved.items():
                 if v is None:
