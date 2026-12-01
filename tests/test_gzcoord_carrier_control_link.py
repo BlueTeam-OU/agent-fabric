@@ -1106,6 +1106,35 @@ class SocketCases(Net):
         # Not polled: stop() returning is the guarantee, a thread that ends later can still take a later socket's connection.
         self.assertEqual(accepting(), [], "the accept thread is gone when stop() returns")
 
+    def test_stopping_a_server_just_started_leaves_no_accept_thread(self):
+        # A thread that has not yet entered accept() when stop() runs is the case a single blocked-thread check misses: without
+        # the join about a quarter of single runs still pass, so the invariant is checked on many servers.
+        alive = []
+        for i in range(50):
+            one = cc.Server(os.path.join(self.sock_dir, f"s{i}.sock"), self.nodes["op"].carrier, "h/op")
+            one.start()
+            one.stop()
+            alive.append(one._accept_thread.is_alive())
+        self.assertEqual(alive.count(True), 0, str(alive))
+
+    def test_a_thread_that_outlives_the_wait_leaves_the_socket_open_and_says_so(self):
+        # Closing under a live accept thread is the misrouting the join prevents; leaving the socket open must not be silent.
+        logs: list[str] = []
+        one = cc.Server(os.path.join(self.sock_dir, "stuck.sock"), self.nodes["op"].carrier, "h/op", log=logs.append)
+        one.start()
+        release = threading.Event()
+        real = one._accept_thread
+        one._accept_thread = threading.Thread(target=release.wait, daemon=True)
+        one._accept_thread.start()
+        with mock.patch.object(threading.Thread, "join", lambda self_, timeout=None: None):
+            one.stop()
+        release.set()
+        self.assertEqual(len(logs), 1, str(logs))
+        self.assertIn("left open", logs[0])
+        self.assertNotEqual(one._sock.fileno(), -1)
+        one._sock.close()
+        real.join(timeout=5)
+
     def test_a_stale_socket_is_replaced_and_a_live_one_is_never_taken(self):
         other = cc.Server(self.path, self.nodes["op"].carrier, "h/op")
         with self.assertRaises(OSError) as cm:

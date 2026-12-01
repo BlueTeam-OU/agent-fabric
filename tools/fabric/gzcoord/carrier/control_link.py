@@ -835,16 +835,23 @@ class Server:
         if self._sock is not None:
             # close() alone does not wake an accept() already blocked in the kernel on this socket; the accept thread would
             # outlive the server and could take a connection meant for a later socket that reuses the descriptor number.
-            with contextlib.suppress(OSError):
-                self._sock.shutdown(socket.SHUT_RDWR)
-            # Joined before the close: a thread between reading the descriptor number and entering accept() would otherwise
-            # accept on a socket that took the number after the close.
-            thread = getattr(self, "_accept_thread", None)
-            if thread is not None and thread is not threading.current_thread():
-                thread.join(timeout=5)
-            if thread is None or not thread.is_alive():
+            try:
                 with contextlib.suppress(OSError):
-                    self._sock.close()
+                    self._sock.shutdown(socket.SHUT_RDWR)
+                # Joined before the close: a thread between reading the descriptor number and entering accept() would otherwise
+                # accept on a socket that took the number after the close.
+                thread = getattr(self, "_accept_thread", None)
+                if thread is not None and thread is not threading.current_thread():
+                    thread.join(timeout=5)
+                if thread is None or not thread.is_alive():
+                    with contextlib.suppress(OSError):
+                        self._sock.close()
+                else:
+                    self._log(f"the accept thread did not end for {self.path}; its socket is left open")
+            finally:
+                with contextlib.suppress(OSError):
+                    os.unlink(self.path)
+            return
         with contextlib.suppress(OSError):
             os.unlink(self.path)
 
