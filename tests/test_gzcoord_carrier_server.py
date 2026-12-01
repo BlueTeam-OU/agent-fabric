@@ -7,11 +7,15 @@ of a dead carrier is replaced and a live one's is not; the socket is 0600 in a
 0700 directory. Plain script: prints ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import socket
 import stat
 import sys
 import tempfile
+import threading
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
@@ -148,6 +152,20 @@ def main() -> int:
         S.call(busy.path, {"op": "status"})
         busy.close()
         check("... nor one that has answered", not busy._thread.is_alive())
+        # A thread that outlives the join must keep its socket: closing under it is the misroute the join prevents.
+        stuck = S.Server(os.path.join(d, "stuck", "s"), handler)
+        release = threading.Event()
+        real = stuck._thread
+        stuck._thread = threading.Thread(target=release.wait, daemon=True)
+        stuck._thread.start()
+        err = io.StringIO()
+        with mock.patch.object(threading.Thread, "join", lambda self_, timeout=None: None), contextlib.redirect_stderr(err):
+            stuck.close()
+        release.set()
+        check("a thread still alive after the join leaves the socket open and says so on stderr",
+              stuck._sock.fileno() != -1 and "left open" in err.getvalue(), err.getvalue())
+        real.join(timeout=5)
+        stuck._sock.close()
     print(f"\ntest_gzcoord_carrier_server: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0
 

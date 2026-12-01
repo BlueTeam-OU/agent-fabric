@@ -1132,8 +1132,8 @@ class SocketCases(Net):
         self.assertEqual(len(logs), 1, str(logs))
         self.assertIn("left open", logs[0])
         self.assertNotEqual(one._sock.fileno(), -1)
+        real.join(timeout=5)   # before the descriptor is released: the order close() itself keeps
         one._sock.close()
-        real.join(timeout=5)
 
     def test_a_stale_socket_is_replaced_and_a_live_one_is_never_taken(self):
         other = cc.Server(self.path, self.nodes["op"].carrier, "h/op")
