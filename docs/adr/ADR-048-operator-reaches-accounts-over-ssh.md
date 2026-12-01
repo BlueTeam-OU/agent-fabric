@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-10-13, in the session ("record adr accepted", answering which Proposed records to accept)
 **Decision Makers:** the owner (ssh for the deck's panes, the forced command, the Qubes split); drafted by fabric-coordinator
-**Scope:** `runtime/provisioning/moveto/enter-ssh`, `runtime/provisioning/platform/qubes/ssh-template.sh`, `runtime/provisioning/platform/qubes/ssh-operator.sh`, `runtime/provisioning/platform/qubes/ssh-restore.sh`, `tools/fabric/ssh_hosts.py`, `bin/fabric-ssh-hosts`, the harness pane's `--wait` and its one `--resume` exception (`tools/fabric/control/harness_pane.py`, `tools/fabric/control/harness_restart.py`), the `sshd` property of a host in `runtime/hosts/registry.json`; how the operator's panes enter an account
+**Scope:** `runtime/provisioning/moveto/enter-ssh`, `runtime/provisioning/platform/qubes/ssh-template.sh`, `runtime/provisioning/platform/qubes/ssh-operator.sh`, `runtime/provisioning/platform/qubes/ssh-restore.sh`, `tools/fabric/provisioning/ssh_host.py`, `tools/fabric/provisioning/ssh_add_login.py`, `tools/fabric/ssh_hosts.py`, `bin/fabric-ssh-hosts`, the harness pane's `--wait` and its one `--resume` exception (`tools/fabric/control/harness_pane.py`, `tools/fabric/control/harness_restart.py`), the `sshd` property of a host in `runtime/hosts/registry.json`; how the operator's panes enter an account
 **Pillar:** P3
 **Class:** engine
 **Evidence:** docs/live-checks/2026-10-09-ssh-operator.md, docs/live-checks/2026-11-04-harness-restart.md
@@ -116,7 +116,9 @@ then the forced command.
    command, because hostexec runs a command line. No per-source penalty
    exemption goes beyond loopback. Until the drop-in is applied there,
    the entry's `sshd` pins the host keys of the distribution's own sshd,
-   and nothing enters an account through it: no account is placed there.
+   and nothing enters an account through it, placed or not
+   (A 2026-12-01): an account placed there is entered by `moveto` alone
+   until rule 6's apply has run and been proved.
 2. `AuthorizedKeysFile` is `/etc/ssh/authorized_keys/%u`: a directory
    `root:root 0755`, one file per placed login, `root:root 0644`. No
    account's own `~/.ssh/authorized_keys` is read.
@@ -183,7 +185,28 @@ then the forced command.
    it exists), runs `sshd -t`, and only then enables and starts sshd;
    with sshd absent it logs one line and does nothing. The key is pinned
    from phase one's output before the restart, and the restart proves it.
-   Off Qubes `/etc` persists: phase two runs once, at provisioning.
+   Off Qubes `/etc` persists, and there is one phase
+   (A 2026-12-01). `ssh_host.py provision`, run as root on a host
+   reached over `ssh`, stages under `/etc/agent-fabric-ssh/` (`root`,
+   0700) the drop-in of rule 1's exception, one keys file per placed
+   login, the operator's keys file apart in `coordinator_keys/`,
+   `enter-ssh` with its conf, a copy of itself and a `restore.sh` that
+   runs it with the distribution's `/usr/bin/python3`; nothing staged
+   lives in an account's home, and nothing under `/rw`. It refuses a
+   host with no placed login and one without moveto's `enter`
+   installed. Its apply installs `enter-ssh` and its conf, keeps what
+   `/etc/ssh` held, writes the drop-in and every keys file into
+   `/etc/ssh/authorized_keys/`, runs `sshd -t` and checks the
+   effective settings with `sshd -T`, restarts sshd and waits for its
+   banner on the pinned address; then it waits for a fresh publickey
+   login of the operator from the coordinator's address with the
+   coordinator's key, read from sshd's journal after the restart, which
+   the owner makes from the coordinator's host. Any failure on the way,
+   an interrupt included, puts the kept files back and restarts sshd on
+   them; a rollback that itself fails exits 3. Host keys are never made
+   or touched there: the registry pins the ones the host has. There is
+   no boot step; `ssh_add_login.py` reads the same staging for a newly
+   placed login and runs its `restore.sh`.
 7. sudo (`moveto`) stays the break-glass path: nothing here removes it,
    and a pane that cannot reach sshd is entered through it.
 8. Agents' own ssh keys stay future (ADR-038): no agent login holds an
@@ -211,8 +234,9 @@ then the forced command.
   `enter`, under its manifest, so `fabric-status` reports a stale copy;
   until then ssh-operator.sh and its restore install them.
 - More than one host: the second host's sshd is rule 1's exception
-  (A 2026-11-11), with its drop-in for a platform off Qubes still to be
-  built. Agents' own keys stay with ADR-038.
+  (A 2026-11-11), provisioned off Qubes as rule 6 says (A 2026-12-01);
+  its first apply is the owner's root run, read back in
+  `docs/live-checks/`. Agents' own keys stay with ADR-038.
 
 ## 8. Decision Status
 
@@ -236,3 +260,4 @@ The body above reads current; each change's full note is in [history/ADR-048-ame
 | 2026-11-04 | the harness pane's one `--resume`: after an idle account's `harness-restart` | §5 rule 4 |
 | 2026-11-11 | A host reached over ssh listens beyond loopback; the coordinator's key on its operator | §5 rules 1 and 8; §7 |
 | 2026-11-12 | rule 1's ssh exception names no host | §5 rule 1: "`fabric-h2` the first" and "develop-qzapp's address" read "a host reached over ssh" and "the coordinator's host" |
+| 2026-12-01 | off Qubes: one phase, staged under `/etc/agent-fabric-ssh/`, applied with a lockout guard | §5 rules 1 and 6; §7; Scope |

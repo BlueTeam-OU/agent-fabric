@@ -102,3 +102,40 @@ Why: ADR-045 §5 rule 4. The ssh mechanism and the Qubes adapter (rules
 2-8) are engine; which host is reached over ssh is
 `runtime/hosts/registry.json`'s, and which host runs the coordinator is
 the deployment's (docs/split/adr-classification.md, ADR-048 row).
+
+### Amendment 2026-12-01 — off Qubes: one phase, staged under `/etc/agent-fabric-ssh/`, applied with a lockout guard
+
+What changed: rule 6's closing sentence, "Off Qubes `/etc` persists:
+phase two runs once, at provisioning", becomes the off-Qubes procedure
+that `tools/fabric/provisioning/ssh_host.py` implements (#737,
+python-dev-02's j196, on REQUEST 01a2285d). The staging is
+`/etc/agent-fabric-ssh/`, root-only, never `/rw` and never a home:
+the drop-in, one keys file per placed login forced to the installed
+`enter-ssh` with `restrict,pty`, the operator's file (the
+coordinator's key, `restrict` and `from=`, no forced command) kept
+apart in `coordinator_keys/`, `enter-ssh` and its conf, a copy of the
+script and the `restore.sh` that `ssh_add_login.py` runs for a newly
+placed login. Apply keeps `/etc/ssh`'s files, writes the new ones,
+runs `sshd -t` and `sshd -T`, restarts sshd, waits for its banner,
+and then for a fresh login of the operator from the coordinator's
+address with the coordinator's key; anything short of that puts the
+kept files back. Host keys are not made there. Rule 1's "no account
+is placed there" now reads that a placed account is entered by
+`moveto` alone until the apply is proved, since the registry places
+`fabric-probe-h2` on fabric-h2 (ADR-069, A 2026-11-29). §7's "still
+to be built" closes; the Scope names both scripts.
+
+Why: on Qubes `/etc` is fresh at every boot and the coordinator does
+not reach the AppVM over its sshd, so a failed restart costs a reboot.
+On a host reached over `ssh` the sshd being replaced is the
+coordinator's own way in, the only one besides the console, so the
+change has to prove itself from the coordinator's side before it is
+kept. A Qubes `ssh-operator.sh` run there would listen on loopback and
+drop the operator from `AllowUsers`, which is why the off-Qubes path
+is a separate script rather than a flag.
+
+Not yet: the apply has not run on any host. On 2026-12-01 fabric-h2's
+sshd still offered password and gssapi. Its first run is the owner's
+as root, read back in `docs/live-checks/`.
+
+Written by fabric-coordinator as job j1154.
