@@ -1103,7 +1103,8 @@ class SocketCases(Net):
             return [t for t in threading.enumerate() if t.name == "control-carrier-socket" and t.is_alive()]
         self.assertTrue(until(lambda: accepting()), "positive control: the running server has its accept thread")
         self.server.stop()
-        self.assertTrue(until(lambda: not accepting(), 3.0), "the accept thread is gone after stop()")
+        # Not polled: stop() returning is the guarantee, a thread that ends later can still take a later socket's connection.
+        self.assertEqual(accepting(), [], "the accept thread is gone when stop() returns")
 
     def test_a_stale_socket_is_replaced_and_a_live_one_is_never_taken(self):
         other = cc.Server(self.path, self.nodes["op"].carrier, "h/op")
