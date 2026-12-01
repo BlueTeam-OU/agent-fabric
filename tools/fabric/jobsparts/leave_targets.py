@@ -88,24 +88,35 @@ def find_targets(worktree: str, kinds: tuple[tuple[str, str], ...] = CARGO,
     return found, links
 
 
-def live_cwds() -> list[str]:
-    """The directories processes of this uid stand in. A /proc that cannot be listed is Unknown, not "nobody"."""
+def live_procs() -> list[tuple[int, str, str]]:
+    """(pid, comm, cwd) of the processes of this uid. A /proc that cannot be listed is Unknown, not "nobody"."""
     uid = os.getuid()
     try:
         pids = [p for p in os.listdir("/proc") if p.isdigit()]
     except OSError as e:
         raise Unknown(f"processes cannot be listed ({e.strerror or e})") from None
-    cwds = []
+    procs = []
     for pid in pids:
         try:
             if os.stat(f"/proc/{pid}").st_uid != uid:
                 continue
-            cwds.append(os.readlink(f"/proc/{pid}/cwd").removesuffix(" (deleted)"))
+            cwd = os.readlink(f"/proc/{pid}/cwd").removesuffix(" (deleted)")
         except OSError:
             continue      # gone since the listing, or a kernel thread: not a process standing anywhere
-    if not cwds:
+        try:
+            with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as f:
+                comm = f.read().strip() or "unnamed"
+        except OSError:
+            comm = "unnamed"      # it stands there all the same: the name is only for the line
+        procs.append((int(pid), comm, cwd))
+    if not procs:
         raise Unknown("no process of this uid shows its directory, not even this one")
-    return cwds
+    return procs
+
+
+def live_cwds() -> list[str]:
+    """The directories processes of this uid stand in."""
+    return [cwd for _pid, _comm, cwd in live_procs()]
 
 
 def scan(target: str, dev: int) -> tuple[int, list[str]]:

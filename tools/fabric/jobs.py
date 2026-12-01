@@ -225,7 +225,7 @@ check that failed and changing nothing:
   in it belongs to another uid.
 `tidy` (j90, the owner 2026-10-27: /home at 97%) is the same clearing for every checkout, not one job's: the directories directly
 under ~/projects that have a `.git` are the trees; one that is, holds or lies in the worktree or working copy of an active, queued,
-paused or blocked job (a delivered job is not open here; a main clone named only as the working copy of a job that is not active is not held, unless a process of this uid stands in it), or is a link, another uid's, or on another filesystem, is kept whole,
+paused or blocked job (a delivered job is not open here; a main clone named, in either field, only by jobs that are not active is not held; a process of this uid standing in it keeps it, and the line names the process or says `process table unreadable`), or is a link, another uid's, or on another filesystem, is kept whole,
 said. In the others each `target` beside a Cargo.toml and `node_modules` beside a package.json (at any depth, unlike `switch`'s 4 levels; the keep rules above)
 goes; one line per directory, a directory that cannot be listed or is another filesystem said as well (never read as holding no build output), then `freed: <size>` (`would free:` under --dry-run, which removes nothing). Exit 1, nothing removed,
 and the reason on stderr when the job list (an entry that is no job or has an unknown state included) or ~/projects cannot be

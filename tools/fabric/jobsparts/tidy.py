@@ -6,9 +6,10 @@ as the account.
 Contract. The trees are the directories directly under ~/projects that have a `.git` (a working copy, a linked worktree, a
 session checkout); a link, a tree another uid owns and a tree on another filesystem than ~/projects are kept, said. A tree
 that is, holds or lies in the `worktree` or `working copy` of a job that is active, queued, paused or blocked is left alone
-whole, except a main clone (its `.git` a directory) named only as the working copy of a job that is not active, unless a process of
-this uid stands in it (the coordinator's decision of 2026-12-01: a read-back job queued behind others pinned the project's whole
-build output). In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
+whole, except a main clone (its `.git` a directory) named, in either field, only by jobs that are not active: only an active job
+holds a main clone (the coordinator's rulings of 2026-12-01: a read-back job queued behind others pinned the project's whole
+build output). A process of this uid standing in it, an idle shell included, still keeps it, and the kept line names that process
+(`process <pid> (<comm>)`) or says `process table unreadable`, never the job. In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
 package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, when its `.cargo-lock` is
 held, when a cargo configuration points the target elsewhere, a link, another filesystem, git tracks a file under it or cannot be asked, or
 anything in it belongs to another uid;
@@ -38,8 +39,9 @@ class Unreadable(Exception):
     """The job list or ~/projects could not be read: nothing is removed."""
 
 
-def held_paths() -> dict[str, str] | None:
-    """{real path: job id} of every worktree and working copy an open job holds (a non-active job's main clone excepted); None when there is no job list at all."""
+def held_paths() -> tuple[dict[str, str], dict[str, str]] | None:
+    """({real path: job id} of every worktree and working copy an open job holds, {real path: job id} of the main clones only a
+    non-active job names); None when there is no job list at all."""
     try:
         os.stat(identity.jobs_path())      # follows a link: a dangling one is absent
     except FileNotFoundError:      # not read_jobs' empty list: absent is unknown, an empty list that is there is a fact
@@ -51,6 +53,7 @@ def held_paths() -> dict[str, str] | None:
     except (SystemExit, OSError) as e:      # read_jobs refuses a corrupt list or another host's with SystemExit
         raise Unreadable(f"the job list cannot be read ({e})") from None
     held: dict[str, str] = {}
+    released: dict[str, str] = {}
     for job in doc["jobs"]:
         if not isinstance(job, dict) or not isinstance(job.get("id"), str):
             raise Unreadable("the job list holds an entry that is not a job")
@@ -67,23 +70,27 @@ def held_paths() -> dict[str, str] | None:
             if not path:
                 continue
             real = os.path.realpath(path)
-            # A read-back job queued behind others has no worktree of its own and stands in the project's main clone: holding
-            # that clone pinned its whole build output for as long as the job waited (the coordinator's decision, 2026-12-01).
-            # Only a job at work in it holds it. A process of this uid standing anywhere in the clone (a session at its root, an
-            # `npm test` beside node_modules) still holds it: the per-target process rule only sees a cwd inside the target.
-            # A worktree field naming a main clone (`pause` records the toplevel it ran in) stays held: it errs toward keeping.
-            if job["state"] != "active" and field == "working_copy" and is_main_clone(real) and not stood_in(real):
+            # Only an ACTIVE job holds a main clone, whatever field names it (the coordinator's rulings, 2026-12-01: a read-back
+            # job queued behind others pinned the project's whole build output; `pause` records the toplevel it ran in as the
+            # worktree). A linked worktree (its `.git` a file) stays held in any state. A process standing in a released clone
+            # still keeps it: that is decided per tree, where the line can name the process.
+            if job["state"] != "active" and is_main_clone(real):
+                released[real] = job["id"]
                 continue
             held[real] = job["id"]
-    return held
+    return held, released      # tidy_tree reads held first, so an active job's hold wins over another job's release of the same clone
 
 
-def stood_in(real: str) -> bool:
-    """Whether a live process of this uid has its cwd in `real`; unknown (the processes cannot be listed) is yes."""
+def standing(real: str) -> str | None:
+    """What keeps `real` on the process side: "process <pid> (<comm>)" for a live process of this uid with its cwd in it, "process
+    table unreadable" when that cannot be told (unknown stays held), None when none stands there."""
     try:
-        return any(c == real or c.startswith(real + os.sep) for c in lt.live_cwds())
+        for pid, comm, cwd in lt.live_procs():
+            if cwd == real or cwd.startswith(real + os.sep):
+                return f"process {pid} ({comm})"
     except lt.Unknown:
-        return True
+        return "process table unreadable"
+    return None
 
 
 def is_main_clone(real: str) -> bool:
@@ -144,13 +151,16 @@ def disk_line(path: str) -> str | None:
     return f"warning: the filesystem under {path} is {used}% full, {lt.human(usage.free)} free"
 
 
-def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], cwds: list[str], why_blind: str, dry_run: bool) -> tuple[list[str], int]:
+def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict[str, str], cwds: list[str], why_blind: str, dry_run: bool) -> tuple[list[str], int]:
     if os.path.islink(tree):
         return [f"kept {tree}: a link, not followed"], 0
     real = os.path.realpath(tree)
     for path, job in held.items():
         if lt.overlaps(real, path):
             return [f"kept {tree}: it is, holds or lies in a checkout of open job {job}{held_output(real)}"], 0
+    for path in released:
+        if lt.overlaps(real, path) and (who := standing(path)):
+            return [f"kept {tree}: {who} stands in a main clone no active job holds{held_output(real)}"], 0
     st = os.lstat(real)
     if st.st_uid != os.getuid():
         return [f"kept {tree}: owned by another account"], 0
@@ -178,7 +188,8 @@ def tidy(args) -> int:
     projects = os.path.join(os.path.realpath(os.path.expanduser("~")), "projects")
     print(f"job list: {identity.jobs_path()}")
     try:
-        held = held_paths()
+        both = held_paths()
+        held, released = both if both is not None else (None, {})
         if not os.path.lexists(projects):
             print(f"nothing to tidy: {projects} does not exist")
             return 0
@@ -197,7 +208,7 @@ def tidy(args) -> int:
     print(f"looking at {len(found)} checkout(s) under {projects}")
     for tree in found:
         try:
-            lines, freed = tidy_tree(tree, projects_dev, held, cwds, why_blind, args.dry_run)
+            lines, freed = tidy_tree(tree, projects_dev, held, released, cwds, why_blind, args.dry_run)
         except Exception as e:      # one tree's failure is its own line
             lines, freed = [f"warning: {tree} not tidied: {type(e).__name__}: {e}"], 0
         for line in lines:

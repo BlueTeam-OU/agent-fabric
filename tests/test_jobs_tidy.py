@@ -102,6 +102,12 @@ def main() -> int:
         print("fabric-jobs tidy: which trees")
         for st in ("active", "queued", "paused", "blocked"):
             t = tree("target/debug/a.o", "node_modules/x/index.js")
+            if st != "active":      # a main clone is held by an active job only (j200); a linked worktree is held in every open state
+                m = t
+                t = os.path.join(projects, f"lw-{st}")
+                git(m, "worktree", "add", "-q", "-b", f"lw-{st}", t)
+                write(os.path.join(t, "target", "debug", "a.o"))
+                write(os.path.join(t, "node_modules", "x", "index.js"))
             listing(job(1, st, worktree=t, working_copy=None))
             rc, out, err = tidy()
             check(f"a {st} job's worktree keeps its target and its node_modules, said", rc == 0 and os.path.isdir(os.path.join(t, "target")) and os.path.isdir(os.path.join(t, "node_modules"))
@@ -388,11 +394,11 @@ def main() -> int:
         real_uid = os.getuid
         os.getuid = lambda: real_uid() + 1
         try:
-            lines, freed = tidy_mod.tidy_tree(t, os.stat(projects).st_dev, {}, [], "", False)
+            lines, freed = tidy_mod.tidy_tree(t, os.stat(projects).st_dev, {}, {}, [], "", False)
         finally:
             os.getuid = real_uid
         check("a tree another account owns is kept", freed == 0 and lines == [f"kept {t}: owned by another account"] and os.path.isdir(os.path.join(t, "target")), lines)
-        lines, freed = tidy_mod.tidy_tree(t, os.stat(projects).st_dev + 1, {}, [], "", False)
+        lines, freed = tidy_mod.tidy_tree(t, os.stat(projects).st_dev + 1, {}, {}, [], "", False)
         check("a tree on another filesystem than ~/projects is kept", freed == 0 and lines == [f"kept {t}: on another filesystem"] and os.path.isdir(os.path.join(t, "target")), lines)
         check("a target on another filesystem than its tree's is kept whole", lt.judge(os.path.join(t, "target"), t, -1, [], "") == (f"kept {os.path.join(t, 'target')}: another filesystem", 0))
         real_cwds = lt.live_cwds
@@ -480,9 +486,15 @@ def main() -> int:
             check(f"a {st} job standing in a main clone, with no worktree of its own, does not hold it: its target goes",
                   rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
             t = tree("target/debug/a.o")
-            listing(job(1, st, worktree=t, working_copy=t))
+            listing(job(1, st, worktree=t, working_copy=None))
             rc, out, err = tidy()
-            check(f"…positive control: the same {st} job with the tree as its own worktree keeps it", rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
+            check(f"a {st} job naming a main clone as its worktree field does not hold it either (`pause` records the toplevel there)",
+                  rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
+            t = tree("target/debug/a.o")
+            listing(job(1, st, worktree=t, working_copy=t), job(2, "active", worktree=None, working_copy=t))
+            rc, out, err = tidy()
+            check(f"…positive control: an active job naming the same clone keeps it, whatever the {st} job says",
+                  rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
         main_t = tree()
         linked = os.path.join(projects, "linked-wt")
         git(main_t, "worktree", "add", "-q", "-b", "wt", linked)
@@ -517,8 +529,9 @@ def main() -> int:
         finally:
             standing.kill()
             standing.wait()
-        check("a process standing at the root of a queued job's main clone keeps its target (no cwd inside target/ needed)",
-              rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
+        check("a process standing at the root of a queued job's main clone keeps its target (no cwd inside target/ needed), the line naming pid and comm",
+              rc == 0 and os.path.isdir(os.path.join(t, "target"))
+              and re.search(rf"kept {re.escape(t)}: process {standing.pid} \(\S+\) stands in a main clone no active job holds", out) and "open job" not in out, out + err)
         t = tree("target/debug/a.o")
         listing(job(1, "queued", worktree=None, working_copy=t))
         rc, out, err = tidy()
@@ -526,16 +539,16 @@ def main() -> int:
 
         t = tree("target/debug/a.o")
         listing(job(1, "queued", worktree=None, working_copy=t))
-        real_live = lt.live_cwds
+        real_live = lt.live_procs
         def blind():
             raise lt.Unknown("processes cannot be listed")
-        lt.live_cwds = blind
+        lt.live_procs = blind
         try:
             rc, out, err = tidy()
         finally:
-            lt.live_cwds = real_live
-        check("a queued job's main clone is held, said, when the processes cannot be listed: unknown stays held",
-              rc == 0 and os.path.isdir(os.path.join(t, "target")) and f"kept {t}: it is, holds or lies in a checkout of open job j1" in out, out + err)
+            lt.live_procs = real_live
+        check("a queued job's main clone is kept when the processes cannot be listed, and the line says so, not the job",
+              rc == 0 and os.path.isdir(os.path.join(t, "target")) and f"kept {t}: process table unreadable" in out and "open job" not in out, out + err)
 
         print("fabric-jobs tidy: what was looked at (j199)")
         listing()
