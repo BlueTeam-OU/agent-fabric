@@ -56,14 +56,16 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             broker's tuning variables (cleared on the plain-claude path, see
             BROKER_ENV), every synced secret but the harness's own
             (dropped, settle_secrets), TMPDIR,
-            HOME, PATH, PWD (the launch directory, as the shell names it).
+            HOME, PATH, PWD (the launch directory, as the shell names it; the folder a
+            resume or a start in $HOME was moved to, when it was).
             Written into the session's environment: the alias pins, every
             AGENT_FABRIC_LAUNCH_* stamp, AGENT_FABRIC_ROOT (the fabric
             root verified above, so a session started in another
             agent-fabric checkout does not run that checkout's code),
             CLAUDE_CODE_DISABLE_TERMINAL_TITLE, TMPDIR.
   files     reads the settings scopes, ~/.config/agent-fabric/secrets.env,
-            the agent's state directory (binding.json,
+            ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<session>.jsonl (the
+            folder a resumed session ran in), the agent's state directory (binding.json,
             model-profile.local.json, restart.json, and on a relaunch
             launch-provider.json), on a relaunch routing/profiles.json's
             agent layer (resume.py, or AGENT_FABRIC_RESUME_PROFILES); writes
@@ -78,6 +80,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             `transport` when it is the gateway), on the gateway path
             $STATE_DIR/gateway-plan.json, gateway.json (pid, version,
             listener, plan digest; removed at the end) and gateway.log, and
+            creates ~/projects when a start in $HOME is moved there,
             creates ~/agent-fabric-tmp (TMPDIR) and prunes what in it
             is older than a week. Fast-forwards the fabric
             checkout and the launch working copy when they are behind.
@@ -160,7 +163,10 @@ the role comes from that agent's runtime binding, written from a login
 shell by bin/fabric-role (tools/fabric/role.py) — never from inside a
 session. The launch DIRECTORY decides which settings scopes are fenced
 and which working copy the child starts in; it never decides who the
-agent is.
+agent is. A launch that resumes starts in the folder the session ran in
+(its transcript's latest cwd, else the binding's working copy, else
+~/projects), and one that would start in $HOME starts in ~/projects: a
+folder Claude Code has not met stops at its trust prompt (j173).
 
 THE ROLE RIDES IN THE SYSTEM PROMPT. tools/fabric/launch_prompt.py
 renders, for the bound role, the identity header, the charter, the
@@ -315,6 +321,7 @@ from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, p
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import mark_onboarding_done, session_command, opening_prompt  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
+from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 
@@ -580,6 +587,44 @@ def restart(state_dir: str, started: int, opening: bool, status: int, orig_args:
     reexec(base, nxt + (["--resume", resume] if resume else ["--continue"]))
 
 
+def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[str], identity: str, config_dir: str) -> str:
+    """The folder this launch starts in, entered, said on a `launch:` line (j173). Where the
+    launcher was started is the pane shell's, and a shell that stands in $HOME resumed a
+    session into Claude Code's trust prompt, which nobody was there to answer. Only a launch
+    that is in $HOME or resumes needs the binding to decide; the rest keeps its folder."""
+    if asks_help(args) or not os.path.isabs(home):
+        return cwd      # no HOME: no transcript to read and no ~/projects to name; the folder stands as it is
+    resuming = resumes(args)
+    if not resuming and not (home and os.path.realpath(cwd) == os.path.realpath(home)):
+        return cwd
+    r = helper([sys.executable, identity, "--json", "--cwd", cwd], quiet=True)
+    try:
+        binding = f"{json.loads(r.stdout)['state_dir']}/binding.json" if r is not None and r.returncode == 0 else ""
+    except (ValueError, KeyError, TypeError):
+        binding = ""   # unknown: the transcript alone, then ~/projects; never a guess at $HOME
+    folder, why = launch_folder(cwd, home, args, binding, config_dir)
+    if os.path.realpath(folder) != os.path.realpath(cwd):
+        if os.path.lexists(folder) and not own_dir(folder):
+            die(f"the session would start in {folder} ({why}), which is not a directory this account owns; "
+                f"it was launched from {cwd}. Claude Code would ask whether to trust it and nobody answers.")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            os.chdir(folder)
+        except OSError as exc:
+            die(f"cannot start the session in {folder} ({exc.strerror}); it would start in {cwd}, where Claude Code asks "
+                "whether to trust it and nobody answers.")
+        os.environ["PWD"] = folder
+        # A path the caller wrote relative to where it stood names nothing here: made absolute, as for fresh.
+        # orig_args too: a restart or a pull relaunches them, from here.
+        args[:] = absolute_path_options(args, cwd)
+        orig_args[:] = absolute_path_options(orig_args, cwd)
+    if resuming:
+        say(f"launch: resuming in {folder}" + (f" ({why})." if why else "."))
+    elif why:
+        say(f"launch: starting in {folder} ({why}).")
+    return folder
+
+
 def launch(argv: list[str]) -> int:
     orig_args = list(argv)   # for the re-exec after a pull, below
     started = int(time.time())   # a restart marker older than this is not this session's
@@ -605,6 +650,7 @@ def launch(argv: list[str]) -> int:
     aliases = f"{fabric_root}/runtime/claude-code/aliases.json"
     cwd = logical_cwd()
     home = env.get("HOME", "")
+    cwd = settle_start_folder(cwd, home, args, orig_args, identity, env.get("CLAUDE_CONFIG_DIR", ""))
     wc = toplevel(cwd)
 
     keep_fabric_current(fabric_root, orig_args)
