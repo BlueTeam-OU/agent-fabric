@@ -577,6 +577,39 @@ def test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop(tmp: str)
     assert json.loads(ta.read(ta.report_path(out)))["dropped_collisions"] == [], "the owner's newer word replaces the drop"
 
 
+def test_a_drop_of_a_contested_heading_in_one_drain_is_carried_too(tmp: str) -> None:
+    """Two claims of one drain write one heading (settle_same_run's pivot and rival): the owner drops both, and the next
+    drain reading them again, evidence unchanged, is not asked."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17").returncode == 0
+    pivot = claim("deploy", "How we deploy v2", "Through the pipeline.", "h3", KEY.split("#")[1], klass="workflow")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), pivot])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY}@h3" in proc.stderr, proc.stderr
+    both = ta.decisions_file(tmp, {f"{KEY}@h2": "drop", f"{KEY}@h3": "drop"})
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions", both).returncode == 0
+    keys = sorted(r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"])
+    assert keys == [f"{KEY}@h2", f"{KEY}@h3"], keys
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_claim_without_evidence_has_no_key_to_carry(tmp: str) -> None:
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17").returncode == 0
+    bare = {k: v for k, v in stale("h2").items() if k != "evidence"}
+    ta.set_claims(claims_dir, "alpha", [bare])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "drop"}))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(ta.read(ta.report_path(out)))["dropped_collisions"] == []
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29").returncode == 1, "asked again: nothing to carry it by"
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -606,6 +639,8 @@ def main() -> int:
         test_a_dropped_key_at_its_evidence_is_not_raised_again_at_the_next_drain,
         test_the_same_key_with_new_evidence_is_raised_again_as_new_evidence,
         test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop,
+        test_a_drop_of_a_contested_heading_in_one_drain_is_carried_too,
+        test_a_claim_without_evidence_has_no_key_to_carry,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}
