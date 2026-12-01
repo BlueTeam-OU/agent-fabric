@@ -113,7 +113,10 @@ then the forced command.
    adds the operator login to `AllowUsers`. Its keys file holds the
    coordinator's key with `restrict` and a `from=` naming
    the coordinator's host's address as that host sees it, and with no forced
-   command, because hostexec runs a command line. No per-source penalty
+   command, because hostexec runs a command line. The operator MAY also
+   be a login placed there (A 2026-12-02): `AllowUsers` names it once,
+   and its one keys file holds two lines, the coordinator's line first
+   and then the deck's line of rule 3. No per-source penalty
    exemption goes beyond loopback. Until the drop-in is applied there,
    the entry's `sshd` pins the host keys of the distribution's own sshd,
    and nothing enters an account through it, placed or not
@@ -123,7 +126,9 @@ then the forced command.
    `root:root 0755`, one file per placed login, `root:root 0644`. No
    account's own `~/.ssh/authorized_keys` is read.
 3. Each file holds the one operator key, with
-   `command="/usr/local/libexec/agent-fabric/enter-ssh",restrict,pty`. That
+   `command="/usr/local/libexec/agent-fabric/enter-ssh",restrict,pty`;
+   only an operator's own file adds the coordinator's line before it,
+   as rule 1 says (A 2026-12-02). That
    `enter-ssh` and its `enter-ssh.conf` are `root:root` (0755, 0644); the
    conf names moveto's installed `enter`, and no path in a forced command
    or a conf is in an account's home.
@@ -190,6 +195,8 @@ then the forced command.
    reached over `ssh`, stages under `/etc/agent-fabric-ssh/` (`root`,
    0700) the drop-in of rule 1's exception, one keys file per placed
    login, the operator's keys file apart in `coordinator_keys/`,
+   which apply alone merges into an operator's own placed file, the
+   coordinator's line first (A 2026-12-02),
    `enter-ssh` with its conf, a copy of itself and a `restore.sh` that
    runs it with the distribution's `/usr/bin/python3`; nothing staged
    lives in an account's home, and nothing under `/rw`. It refuses a
@@ -260,3 +267,4 @@ The body above reads current; each change's full note is in [history/ADR-048-ame
 | 2026-11-11 | A host reached over ssh listens beyond loopback; the coordinator's key on its operator | §5 rules 1 and 8; §7 |
 | 2026-11-12 | rule 1's ssh exception names no host | §5 rule 1: "`fabric-h2` the first" and "develop-qzapp's address" read "a host reached over ssh" and "the coordinator's host" |
 | 2026-12-01 | off Qubes: one phase, staged under `/etc/agent-fabric-ssh/`, applied with a lockout guard | §5 rules 1 and 6; §7; Scope |
+| 2026-12-02 | an operator that is also a placed login: one keys file, the coordinator's line then the deck's | §5 rules 1, 3 and 6 |

@@ -138,3 +138,32 @@ First run: fabric-h2, 2026-12-01, by the owner as root, proved and
 kept (`docs/live-checks/2026-12-01-fabric-h2-sshd-off-qubes.md`).
 
 Written by fabric-coordinator as job j1154.
+
+### Amendment 2026-12-02 — an operator that is also a placed login: one keys file, the coordinator's line then the deck's
+
+§5 rules 1, 3 and 6. An operator MAY also be a login placed on the
+host it operates. `AllowUsers` names it once, and its one keys file
+`/etc/ssh/authorized_keys/<login>` holds two lines: the coordinator's
+key with `from=` and `restrict` and no forced command (rule 1), first,
+then the deck's line forced to `enter-ssh` with `restrict,pty` (rule
+3), as for any placed login. The staging keeps them apart (the deck
+line in `authorized_keys/`, the coordinator's in `coordinator_keys/`),
+so `ssh_add_login.py`'s one-operator-key check reads only the deck
+line; `ssh_host.py`'s apply alone merges them (python-dev-01's j283,
+on REQUEST 01a233de, shape agreed in REPLY 01a233e8).
+
+Why: the owner, 2026-12-01/02, replaces fabric-h2's operator `op` with
+a new agent, `operator-fabric-h2`, a second fabric-coordinator holder
+with a Fleet Deck tab of its own ("fabric-coordinator, 2nd holder",
+"Deck tab for op", "create a new agent and dismiss the old op"). A tab
+needs the account placed; plan() refused an operator that was also
+placed ("two keys files for one name"). Two files cannot be one
+`AuthorizedKeysFile` path, so the lines share one file and the
+coordinator's comes first, where a reader looking for hostexec's way
+in finds it.
+
+Not decided here: the registry naming operator-fabric-h2 fabric-h2's
+operator, and its `operator_key` re-keyed (owner 2026-12-02, "ok,
+re-key it"; ADR-038), land when the account is signed and proved.
+
+Written by fabric-coordinator as job j1216.
