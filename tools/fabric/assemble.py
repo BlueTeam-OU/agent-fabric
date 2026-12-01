@@ -95,7 +95,8 @@ evidence hash is unchanged the same claim meets the same section, so it is dropp
 `collision_decisions` row says `"rule": "carried-drop"`) and the slice is left as it was. A changed evidence hash is another
 key: it is asked about as new evidence. Only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
 `keep-both`) ends the row; the heading's key, which the refusal offers for every pair it lists, does not reach a carried claim
-(the refusal never listed it), nor does the same-agent rule. A claim with no evidence has no key to carry and is asked every
+(the refusal never listed it), nor does the same-agent rule. A rerun under the stamp of the drop is that drain's own word changed, not a later drain: its decisions replace the row.
+A claim with no evidence has no key to carry and is asked every
 time. A `dropped_collisions` that is no list stops the run before anything is written; a row of another shape is ignored. A
 re-home pass (see above) records its own drops in agent-fabric's report with its other decisions.
 

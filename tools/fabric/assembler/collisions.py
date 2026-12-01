@@ -93,7 +93,9 @@ def earlier_drops(run: Run) -> set[str]:
             value = json.load(fh).get("dropped_collisions")
     except (OSError, ValueError, AttributeError):
         return set()
-    return {r["key"] for r in dropped_rows(value)}
+    # A row of this very stamp is a rerun's own earlier word, which the rerun's decisions replace (a drain's bundles are rerun
+    # with the owner's changed mind under one stamp); only a drop of an earlier drain is carried.
+    return {r["key"] for r in dropped_rows(value) if r["stamp"] != run.args.stamp}
 
 
 def note_dropped(run: Run, label: str, klass: str, topic: str, claim: dict[str, Any], claim_key: str) -> None:

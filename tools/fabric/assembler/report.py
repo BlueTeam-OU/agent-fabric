@@ -358,12 +358,17 @@ def carry_dropped(earlier: Any, run: Run) -> list[dict[str, str]]:
     A report holds only its last drain, and a full harvest reads an older memory again, so a drop is carried until it is
     undone. Only the owner's decision on the claim's own key (`...@<evidence>`) undoes it: the heading key and the
     same-agent rule never reach a carried claim (collisions.py), so neither ends a row; a changed evidence hash is another
-    key and is asked about. Rows that are not the record's shape are dropped, never guessed at (`dropped_rows`). Keyed by
+    key and is asked about. A rerun of the stamp that dropped the claim replaces its own word, so there the heading key
+    decides too. Rows that are not the record's shape are dropped, never guessed at (`dropped_rows`). Keyed by
     claim key, one row each, the first drop's place and stamp kept."""
     kept: dict[str, dict[str, str]] = {row["key"]: row for row in dropped_rows(earlier)}
     for d in run.applied_decisions:
-        if d.get("decision") not in ("drop", "superseded") and not d.get("rule"):
-            kept.pop(d.get("key"), None)
+        if d.get("decision") in ("drop", "superseded") or d.get("rule"):
+            continue
+        kept.pop(d.get("key"), None)
+        # A rerun of the stamp that dropped the claim is that stamp's own word changed: its heading key decides it.
+        for k in [k for k, row in kept.items() if row["stamp"] == run.args.stamp and k.startswith(f"{d.get('key')}@")]:
+            del kept[k]
     for row in run.dropped_collisions:
         kept.setdefault(row["key"], row)
     return list(kept.values())
