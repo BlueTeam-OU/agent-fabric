@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
 
 COMMANDS_FILE = os.path.join("runtime", "claude-code", "commands.json")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
@@ -29,16 +28,47 @@ class TableError(Exception):
     not of the caller's words, so the dispatcher says it apart from a refusal."""
 
 
-@dataclass(frozen=True)
-class Run:
-    command: str
-    args: tuple[str, ...]
+# Run and Say are written out, not made with dataclasses: importing dataclasses loads inspect, ast and tokenize, ~20 ms
+# on every run of runtime/claude-code/hooks/job-copy-guard.py, which loads this module for each Bash call (j172). They
+# keep what the dataclasses gave: keyword/positional construction, ==, hash, repr, no assignment after __init__.
+class _Frozen:
+    __slots__ = ()
+    _fields: tuple[str, ...] = ()
+
+    def __init__(self, *args, **kwargs):
+        values = dict(zip(self._fields, args))
+        values.update(kwargs)
+        if len(args) > len(self._fields) or set(values) != set(self._fields) or len(values) != len(args) + len(kwargs):
+            raise TypeError(f"{type(self).__name__}() takes {', '.join(self._fields)}")
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name, value):
+        raise AttributeError(f"cannot assign to field {name!r}")
+
+    __delattr__ = __setattr__
+
+    def _tuple(self):
+        return tuple(getattr(self, n) for n in self._fields)
+
+    def __eq__(self, other):
+        return type(other) is type(self) and self._tuple() == other._tuple()
+
+    def __hash__(self):
+        return hash(self._tuple())
+
+    def __repr__(self):
+        return f"{type(self).__name__}({', '.join(f'{n}={getattr(self, n)!r}' for n in self._fields)})"
 
 
-@dataclass(frozen=True)
-class Say:
-    text: str
-    status: int
+class Run(_Frozen):
+    __slots__ = ("command", "args")
+    _fields = ("command", "args")
+
+
+class Say(_Frozen):
+    __slots__ = ("text", "status")
+    _fields = ("text", "status")
 
     @property
     def stream(self) -> str:
