@@ -46,7 +46,8 @@ class _Frozen:
     def __setattr__(self, name, value):
         raise AttributeError(f"cannot assign to field {name!r}")
 
-    __delattr__ = __setattr__
+    def __delattr__(self, name):
+        raise AttributeError(f"cannot delete field {name!r}")
 
     def _tuple(self):
         return tuple(getattr(self, n) for n in self._fields)
