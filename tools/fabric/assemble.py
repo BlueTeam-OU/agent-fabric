@@ -96,7 +96,8 @@ evidence hash is unchanged the same claim meets the same section, so it is dropp
 key: it is asked about as new evidence. Of a later drain, only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
 `keep-both`) reaches the claim and ends the row; the heading's key, which the refusal offers for every pair it lists, does not
 (the refusal never listed it), nor does the same-agent rule. Under the stamp of the drop (one drain, its bundles run in turn) the row is carried unless the run's decisions speak to the claim, by its key
-or its heading's: the owner's changed mind. A row ends only by a supersede or keep-both applied to that very claim.
+or its heading's: the owner's changed mind. A refusal under that heading lists such a carried claim (`dropped earlier under this
+stamp`), so the heading key's answer reaches only what it showed. A row ends only by a supersede or keep-both applied to that very claim.
 A claim with no evidence has no key to carry and is asked every
 time. A `dropped_collisions` that is no list stops the run before anything is written; a row of another shape is ignored. A
 re-home pass (see above) records its own drops in agent-fabric's report with its other decisions.
@@ -215,6 +216,7 @@ def rehome(run: Run, claims: list) -> int:
     finally:
         load_hygiene(run.args, run.project)
     # From the claims the pass screened (a rejected one is gone from them), not those read: see rehomed_row.
+    run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
     run.rehomed = [rehomed_row(run, c) for role in sorted(other.all_claims) for c in other.all_claims[role]]
     run.rehomed_files = [in_report(other, p) for p in other.written]
     for name in ("rejected_hygiene", "redactions", "problems", "oversized", "oversized_details", "clipped_descriptions", "migrated",

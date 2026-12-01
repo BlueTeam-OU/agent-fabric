@@ -83,8 +83,8 @@ def _siblings(present: dict[str, str], heading: str) -> list[str]:
     return [k for k in present if k == heading or re.fullmatch(re.escape(heading) + r" \(\d+\)", k)]
 
 
-def earlier_drops(run: Run) -> set[str]:
-    """The claim keys the owner dropped at an earlier drain (the report's `dropped_collisions`). An absent or unreadable report
+def earlier_drops(run: Run) -> dict[str, str]:
+    """The claim keys the owner dropped at an earlier drain, with the stamp of the drop (the report's `dropped_collisions`). An absent or unreadable report
     has none (assemble.main has already refused one that exists and cannot be read); a `dropped_collisions` that is no list
     raises ValueError, which check_collisions turns into a refusal: carrying nothing would ask the owner again about claims
     they dropped, and the report written next would lose the rows."""
@@ -92,11 +92,13 @@ def earlier_drops(run: Run) -> set[str]:
         with open(layout.project_report_path(run.project), encoding="utf-8") as fh:
             value = json.load(fh).get("dropped_collisions")
     except (OSError, ValueError, AttributeError):
-        return set()
+        return {}
     # A row of this very stamp is the drain's own word, and the rerun of its bundles carries it too (a second pass raises
     # nothing) unless the rerun's decisions speak to the claim, by its key or its heading's: that is the owner's changed mind
     # under one stamp. A stamp is one drain of several bundles, so a decision on a claim that is not in the run never ends it.
-    return {r["key"] for r in dropped_rows(value)
+    # The heading's key reaches such a claim only because the refusal lists it (check_collisions, `same_stamp_carried`): the owner
+    # answering a refusal that showed another claim of the heading would otherwise undo a drop it never showed.
+    return {r["key"]: r["stamp"] for r in dropped_rows(value)
             if r["stamp"] != run.args.stamp or not {r["key"], r["key"].rpartition("@")[0]} & run.decisions.keys()}
 
 
@@ -110,7 +112,8 @@ def note_dropped(run: Run, label: str, klass: str, topic: str, claim: dict[str, 
 
 
 def settle_same_run(run: Run, label: str, klass: str, topic: str, group: list[dict[str, Any]],
-                    present: dict[str, str], refused: list[str], dropped: set[str]) -> None:
+                    present: dict[str, str], refused: list[str], dropped: dict[str, str],
+                    same_stamp_carried: list[tuple[str, str]]) -> None:
     """Two claims of ONE drain that meet in one topic, judged against each other as well as against the corpus.
 
     The rest of the pre-pass judges a claim against the corpus as it stood before the run, and an authorised
@@ -167,6 +170,8 @@ def settle_same_run(run: Run, label: str, klass: str, topic: str, group: list[di
         carried = decision is None and pivot_key in dropped
         if carried:
             decision = "drop"
+            if dropped[pivot_key] == run.args.stamp:
+                same_stamp_carried.append((key_id, pivot_key))
         elif decision is None:
             decision = run.decisions.get(key_id)
         if decision is None:
@@ -211,6 +216,7 @@ def check_collisions(run: Run) -> int | None:
     for key, group in run.shared.items():
         groups_to_check.append((None, "shared", key, group))
     same_agent_supersedes: list[str] = []
+    same_stamp_carried: list[tuple[str, str]] = []   # (heading key, claim key) of a drop of this stamp, carried
     try:
         dropped = earlier_drops(run)
     except ValueError as exc:
@@ -221,7 +227,7 @@ def check_collisions(run: Run) -> int | None:
         present = {h: pointed(run, role, t) for h, t in existing_sections(candidates).items()}
         author = sole_author(run, role, klass, topic, candidates) if present else None
         author_any = sole_author(run, role, klass, topic, candidates, own_only=False) if present else None
-        settle_same_run(run, label, klass, topic, group, present, refused_collisions, dropped)
+        settle_same_run(run, label, klass, topic, group, present, refused_collisions, dropped, same_stamp_carried)
         # A HEADING TWO CLAIMS OF THIS DRAIN DISAGREE UNDER is contested
         # whichever comes first: judged claim by claim, a pair whose second
         # claim equalled the corpus passed as a no-op after the first had
@@ -314,7 +320,9 @@ def check_collisions(run: Run) -> int | None:
             # Any decision of this run is newer and wins; a changed evidence hash is another key and is asked about.
             carried = decision is None and claim_key in dropped
             if carried:
-                decision = "drop"      # the heading key's decision does not reach it: the refusal never listed this claim
+                decision = "drop"      # the heading key's decision does not reach it unless the refusal lists it
+                if dropped[claim_key] == run.args.stamp:
+                    same_stamp_carried.append((key_id, claim_key))
             elif decision is None:
                 decision = run.decisions.get(key_id)
             # AN AGENT'S NEWER TEXT REPLACES ITS OWN OLDER TEXT (the owner,
@@ -394,6 +402,12 @@ def check_collisions(run: Run) -> int | None:
               "which is true. This run wrote NOTHING and exits 1.", file=sys.stderr)
         for note in refused_collisions:
             print(f"  {note}", file=sys.stderr)
+        # A drop of this very stamp under a refused heading is listed: the heading key reaches it on the rerun, and the owner
+        # who answers by the heading key must have been shown it.
+        for key_id, claim_key in same_stamp_carried:
+            if any(key_id in note.split("\n", 1)[0] for note in refused_collisions):
+                print(f"  {claim_key}   (dropped earlier under this stamp and carried; the heading key decides it too, "
+                      "its own key decides it alone)", file=sys.stderr)
         print("\nRe-run with --collision-decisions FILE, one entry per line above (the claim's own key,\n"
               "or the heading's key for every pair under it):\n"
               "  {\"<role>/<class>:<topic>#<heading>[@<evidence>]\": \"supersede\" | \"keep-both\" | \"drop\"}\n"

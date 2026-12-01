@@ -733,6 +733,22 @@ def test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pa
     assert "By telegram." in text and "Through the pipeline." not in text, text
 
 
+def test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_would_reach(tmp: str) -> None:
+    """Round 3 of #750, F8: the first run (no decisions) carries @h2 and refuses @h7; the heading-key answer then reaches @h2
+    too, so the refusal must have shown it. Control: a refusal of another heading lists nothing of it."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03"))
+    other = claim("deploy", "How we deploy", "Through the pipeline.", "h7", klass="workflow", observed_at="2026-11-10")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), other])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1, proc.stderr
+    assert f"{KEY}@h7" in proc.stderr and f"{KEY}@h2   (dropped earlier under this stamp and carried" in proc.stderr, proc.stderr
+    unrelated = claim("other", "Another heading", "Text.", "h7", klass="workflow")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), unrelated])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 0 and "dropped earlier under this stamp" not in proc.stderr, proc.stderr
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -771,6 +787,7 @@ def main() -> int:
         test_a_second_bundle_of_the_dropping_stamp_does_not_end_the_drop_by_deciding_another_claim,
         test_the_same_agent_rule_in_a_later_bundle_of_the_dropping_stamp_leaves_the_drop,
         test_a_replay_of_the_dropping_bundle_under_its_stamp_without_decisions_raises_nothing,
+        test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_would_reach,
         test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pair,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).

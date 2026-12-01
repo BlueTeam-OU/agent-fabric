@@ -1074,6 +1074,23 @@ def test_a_dropped_collisions_that_is_no_list_stops_the_run_before_the_rehome_pa
     assert os.path.exists(fabric_proj(out, COORD, "workflow.md")), "control"
 
 
+def test_a_rehome_drop_ends_in_the_projects_report_when_the_owner_ends_it(tmp: str) -> None:
+    """Round 3 of #750, F9: the project's report holds a copy of the re-home pass's drops; the owner's later keep-both ends both."""
+    two = [{**WF, "topic": "moved", "body": "One.", "evidence": ["h2"]}, {**WF, "topic": "moved", "body": "Two.", "evidence": ["h2"]}]
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, two)})
+    bind(out, "alpha")
+    key = f"{COORD}/workflow:moved#T"
+    drop, keep = os.path.join(tmp, "drop.json"), os.path.join(tmp, "keep.json")
+    for path, word in ((drop, "drop"), (keep, "keep-both")):
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({f"{key}@h2": word}, fh)
+    assert ta.run_assemble(drain, claims_dir, out, "--collision-decisions", drop, "--stamp", "2026-11-17").returncode == 0
+    assert [r["key"] for r in report(out)["dropped_collisions"]] == [f"{key}@h2"], "control: the project's copy exists"
+    proc = ta.run_assemble(drain, claims_dir, out, "--collision-decisions", keep, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert fabric_report(out)["dropped_collisions"] == [] and report(out)["dropped_collisions"] == [], (fabric_report(out), report(out))
+
+
 def test_an_unreadable_report_of_the_drained_project_is_refused_and_left_as_it_is(tmp: str) -> None:
     """The project's own report was taken for absent and overwritten when it was no JSON or no object, while the re-home pass
     refuses the same input. Control: absent, the same run writes it."""
@@ -1185,6 +1202,7 @@ def main() -> int:
         test_f6_with_no_report_of_its_own_the_rehome_pass_writes_only_its_record_keys,
         test_a_drop_in_the_rehome_pass_is_carried_in_the_control_planes_own_report,
         test_a_dropped_collisions_that_is_no_list_stops_the_run_before_the_rehome_pass_writes,
+        test_a_rehome_drop_ends_in_the_projects_report_when_the_owner_ends_it,
         test_f6_an_unreadable_control_plane_report_is_refused_and_left_as_it_is,
         test_f3_what_the_rehome_pass_replaced_is_recorded_in_the_control_planes_report_and_a_replay_keeps_it,
         test_f4_the_notes_of_the_rehome_pass_reach_the_projects_report_and_its_files_are_checked_for_links,
