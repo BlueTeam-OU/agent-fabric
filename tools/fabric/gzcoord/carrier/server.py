@@ -114,7 +114,16 @@ class Server:
         conn.sendall((json.dumps(obj, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8"))
 
     def close(self) -> None:
+        # The accept thread must be gone before the descriptor is released: closing it while that thread is between reading the
+        # descriptor number and entering accept() lets the next socket this process opens take the number, and the old thread
+        # then answers that socket's connections with this server's handler (seen as a stand-in carrier serving another case's
+        # records, 1 in ~3000 closes). shutdown() makes a pending or later accept() fail, so the join is short.
         try:
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass   # a socket the kernel already tore down: the accept thread's accept() fails on it all the same
+            self._thread.join(timeout=5)
             self._sock.close()
         finally:
             try:

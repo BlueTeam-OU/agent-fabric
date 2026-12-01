@@ -135,6 +135,19 @@ def main() -> int:
         except OSError:
             gone = True
         check("with no carrier the call raises OSError for the adapter to fail open on", gone)
+        # A close that leaves the accept thread alive lets it accept on a descriptor number the next socket then takes, and
+        # answer that socket's peers with this server's handler (test_gzcoord_carrier_inbox once read another case's record).
+        # The race is 1 in ~3000, so the invariant is checked, not the symptom: no thread left, however soon after start.
+        left = []
+        for i in range(50):
+            one = S.Server(os.path.join(d, f"close{i}", "s"), handler)
+            one.close()
+            left.append(one._thread.is_alive())
+        check("a closed server leaves no accept thread behind, started or not yet accepting", not any(left), str(left))
+        busy = S.Server(os.path.join(d, "busy", "s"), handler)
+        S.call(busy.path, {"op": "status"})
+        busy.close()
+        check("... nor one that has answered", not busy._thread.is_alive())
     print(f"\ntest_gzcoord_carrier_server: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0
 
