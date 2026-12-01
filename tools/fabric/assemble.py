@@ -96,8 +96,9 @@ evidence hash is unchanged the same claim meets the same section, so it is dropp
 key: it is asked about as new evidence. Of a later drain, only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
 `keep-both`) reaches the claim and ends the row; the heading's key, which the refusal offers for every pair it lists, does not
 (the refusal never listed it), nor does the same-agent rule. Under the stamp of the drop (one drain, its bundles run in turn) the row is carried unless the run's decisions speak to the claim, by its key
-or its heading's: the owner's changed mind. A refusal under that heading lists such a carried claim (`dropped earlier under this
-stamp`), so the heading key's answer reaches only what it showed. A row ends only by a supersede or keep-both applied to that very claim.
+or its heading's: the owner's changed mind. A heading key's entry in the decisions file reaches such a claim whichever bundle of the stamp brings it (the file is the drain's
+word, one for its bundles); a refusal that stops a bundle lists the same-stamp drops of that run under its heading (`dropped
+earlier under this stamp`), and only an own-key entry decides the claim alone. A row ends only by a supersede or keep-both applied to that very claim.
 A claim with no evidence has no key to carry and is asked every
 time. A `dropped_collisions` that is no list stops the run before anything is written; a row of another shape is ignored. A
 re-home pass (see above) records its own drops in agent-fabric's report with its other decisions.

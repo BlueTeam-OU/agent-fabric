@@ -743,10 +743,16 @@ def test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_
     proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
     assert proc.returncode == 1, proc.stderr
     assert f"{KEY}@h7" in proc.stderr and f"{KEY}@h2   (dropped earlier under this stamp and carried" in proc.stderr, proc.stderr
-    unrelated = claim("other", "Another heading", "Text.", "h7", klass="workflow")
-    ta.set_claims(claims_dir, "alpha", [stale("h2"), unrelated])
+    # Control, round 4 (F10, F11): a refusal of another heading whose key the dropped claim's heading only prefixes lists nothing.
+    ta.set_claims(claims_dir, "alpha", [claim("deploy", "How we deploy now", "Settled.", "h4", klass="workflow", observed_at="2026-11-12")])
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03", h4="dev-03"))
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-18").returncode == 0
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03", h4="dev-03", h8="dev-04"))
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), claim("deploy", "How we deploy now", "Changed.", "h8", klass="workflow",
+                                                           observed_at="2026-11-19")])
     proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
-    assert proc.returncode == 0 and "dropped earlier under this stamp" not in proc.stderr, proc.stderr
+    assert proc.returncode == 1 and f"{KEY} now@h8" in proc.stderr, proc.stderr
+    assert "dropped earlier under this stamp" not in proc.stderr, proc.stderr
 
 
 def main() -> int:

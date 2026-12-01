@@ -96,8 +96,10 @@ def earlier_drops(run: Run) -> dict[str, str]:
     # A row of this very stamp is the drain's own word, and the rerun of its bundles carries it too (a second pass raises
     # nothing) unless the rerun's decisions speak to the claim, by its key or its heading's: that is the owner's changed mind
     # under one stamp. A stamp is one drain of several bundles, so a decision on a claim that is not in the run never ends it.
-    # The heading's key reaches such a claim only because the refusal lists it (check_collisions, `same_stamp_carried`): the owner
-    # answering a refusal that showed another claim of the heading would otherwise undo a drop it never showed.
+    # The decisions file is the drain's word, one file for its bundles (assemble.rehome), so a heading-key entry in it reaches
+    # such a claim whichever bundle brings it: "for every pair under the heading", as the refusal says. A refusal that stops a
+    # bundle lists the same-stamp drops of the run under its heading (check_collisions, `same_stamp_carried`); one that does not
+    # bring the claim cannot show it, and the entry reaches it when a later bundle does.
     return {r["key"]: r["stamp"] for r in dropped_rows(value)
             if r["stamp"] != run.args.stamp or not {r["key"], r["key"].rpartition("@")[0]} & run.decisions.keys()}
 
@@ -404,8 +406,10 @@ def check_collisions(run: Run) -> int | None:
             print(f"  {note}", file=sys.stderr)
         # A drop of this very stamp under a refused heading is listed: the heading key reaches it on the rerun, and the owner
         # who answers by the heading key must have been shown it.
+        # The first line of a note is `<claim key>   (...`, and the heading it refuses is that key without its `@<evidence>`.
+        refused_headings = {note.split("   (", 1)[0].rpartition("@")[0] for note in refused_collisions}
         for key_id, claim_key in same_stamp_carried:
-            if any(key_id in note.split("\n", 1)[0] for note in refused_collisions):
+            if key_id in refused_headings:
                 print(f"  {claim_key}   (dropped earlier under this stamp and carried; the heading key decides it too, "
                       "its own key decides it alone)", file=sys.stderr)
         print("\nRe-run with --collision-decisions FILE, one entry per line above (the claim's own key,\n"
