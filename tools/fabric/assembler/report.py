@@ -238,7 +238,7 @@ def correction_holds(project: str, entry: dict[str, Any]) -> bool:
 
 
 # What a re-home pass writes into agent-fabric's report: the ledger of its own decisions, nothing of a drain's reading.
-REHOME_RECORD_KEYS = ("section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles")
+REHOME_RECORD_KEYS = ("section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles", "dropped_collisions")
 
 
 def read_rehome_report(project: str = layout.FABRIC_PROJECT_ID) -> tuple[dict[str, Any] | None, str | None]:
@@ -292,6 +292,7 @@ def record_rehomed(other: Run) -> int:
     record = {k: merged[k] for k in ("section_writers", "applied_corrections", "replaced_sections")}
     record["collision_decisions"] = list(decisions.values())
     record["retitles"] = [*((previous or {}).get("retitles") or []), *current["retitles"]]
+    record["dropped_collisions"] = carry_dropped((previous or {}).get("dropped_collisions"), other)
     assert set(record) == set(REHOME_RECORD_KEYS)
     written = {**(previous or {"project": other.project}), **record}
     written["applied_corrections"] = [e for e in written["applied_corrections"] if correction_holds(other.project, e)]
@@ -304,6 +305,7 @@ def record_rehomed(other: Run) -> int:
     return 0
 
 
+DROPPED_KEYS = ("key", "slice", "stamp", "agent", "memory")
 OBSOLETE_KEYS = ("memory", "agent", "host", "content_hash", "slice", "heading")
 # The stamp of the earliest drain that named the memory (a renewal keeps it): what lets a re-run of one stamp under --hold drop its own rows and
 # keep those carried from an earlier stamp. A row of an older report has none and is never taken for this stamp's.
@@ -346,6 +348,29 @@ def carry_obsolete(earlier: Any, run: Run) -> list[dict[str, str]]:
         if STAMP_KEY in kept.get(key, {}):
             row = {**row, STAMP_KEY: kept[key][STAMP_KEY]}
         kept[key] = row
+    return list(kept.values())
+
+
+def carry_dropped(earlier: Any, run: Run) -> list[dict[str, str]]:
+    """`dropped_collisions` for the report this run writes: the drops of every earlier drain still in force, and this run's.
+
+    A report holds only its last drain, and a full harvest reads an older memory again, so a drop is carried until it is
+    undone: a key this run decided otherwise (supersede, keep-both) is the owner's newer word and leaves the list, and a
+    drop is not read again once its claim's evidence changed because that is another key. Rows that are not the record's
+    shape are dropped, never guessed at. Keyed by claim key, one row each, the first drop's place and stamp kept."""
+    kept: dict[str, dict[str, str]] = {}
+    for row in earlier if isinstance(earlier, list) else []:
+        if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in DROPPED_KEYS):
+            kept[row["key"]] = {k: row[k] for k in DROPPED_KEYS}
+    for d in run.applied_decisions:
+        if d.get("decision") in ("drop", "superseded"):
+            continue
+        # A decision keyed by the heading speaks for every claim under it: `<slice>#<heading>` and `...@<evidence>` both.
+        ended = [k for k in kept if k == d.get("key") or k.startswith(f"{d.get('key')}@")]
+        for k in ended:
+            del kept[k]
+    for row in run.dropped_collisions:
+        kept.setdefault(row["key"], row)
     return list(kept.values())
 
 
@@ -477,6 +502,7 @@ def report(run: Run) -> int:
         return any(root and os.path.exists(os.path.join(root, rel)) for root in roots)
     report = merge_reports(previous, report, still_there)
     report["obsolete_memories"] = carry_obsolete(previous.get("obsolete_memories"), run)
+    report["dropped_collisions"] = carry_dropped(previous.get("dropped_collisions"), run)
     # Derived from the corpus and the drain's reads each time, like the collisions: never carried from an earlier report.
     report["review_horizons"] = review_horizons(run, memory_use)
     # After the merge: the sources of earlier runs of this stamp are in memory_use by now.
@@ -489,6 +515,8 @@ def report(run: Run) -> int:
         # a row this stamp itself named goes.
         report["obsolete_memories"] = [r for r in report["obsolete_memories"]
                                        if not (r["slice"] in run.held_back and r.get(STAMP_KEY) == run.args.stamp)]
+        report["dropped_collisions"] = [r for r in report["dropped_collisions"]
+                                        if not (r["slice"] in run.held_back and r["stamp"] == run.args.stamp)]
     # After drop_held: a held slice's claim is not this drain's to report.
     report["oversized_by_origin"] = oversized_by_origin(report.get("oversized_claim_details") or [])
     # A correction stays listed only while its slice still holds the text it applied: a later correction, a revert or a hand

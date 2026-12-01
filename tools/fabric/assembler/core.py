@@ -424,6 +424,9 @@ class Run:
     # A claim written under a heading an earlier correction replaced: a revert, or other text than the replaced section's (j82).
     reharvested_replaced: list[str] = field(default_factory=list)
     applied_decisions: list[dict[str, str]] = field(default_factory=list)
+    # The owner's drops of this run, one per claim key (`<slice>#<heading>@<evidence>`): what the report carries past the
+    # drain so an older memory a full harvest reads again is not asked about a second time (report.carry_dropped).
+    dropped_collisions: list[dict[str, str]] = field(default_factory=list)
     # ADR-050 rule 11: each section a retitle retires, one entry per old heading, so the report says what changed without stderr.
     retitles: list[dict[str, str]] = field(default_factory=list)
     written: list[str] = field(default_factory=list)

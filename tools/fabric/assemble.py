@@ -87,6 +87,17 @@ text is the section another memory corrects in the same run is not written
 and is listed under `superseded_harvests`; a merge_target that two parts of
 one topic hold is ambiguous, like one two topics hold.
 
+A DROP IS CARRIED. A claim the owner dropped (--collision-decisions, `drop`) is recorded in the project's last-drain-report.json
+under `dropped_collisions`, one row {key, slice, stamp, agent, memory} per claim, `key` being the claim's own key
+`<role>/<class>:<topic>#<heading>@<first evidence hash>`. The report is committed with the drain, and the row outlives the
+drains after it: a full harvest (`--all`) reads the older memory again, and while its first evidence hash is unchanged the
+same claim meets the same section, so it is dropped again without asking (its `collision_decisions` row says
+`"rule": "carried-drop"`) and the slice is left as it was. A changed evidence hash is another key: it is asked about as new
+evidence. A decision of the run on the key (`supersede`, `keep-both`) is the owner's newer word and ends the row. The drop
+is recorded only for a claim that has evidence (without one there is no key to carry), and an owner's drop under the heading
+key alone is recorded per claim too. A re-home pass (see above) records its own drops in agent-fabric's report with its
+other decisions.
+
 A claim title that held a line break once decoded (a YAML `\\n` in the memory's description) is written as one line and the
 run exits 1 under TITLES WITH A LINE BREAK, naming each source memory, its agent and its title: the memory is fixed at its
 source. --hold of a project's own slice leaves it out; a re-homed slice cannot be held (--hold names the project's own).
@@ -192,7 +203,7 @@ def rehome(run: Run, claims: list) -> int:
     run.rehomed_files = [in_report(other, p) for p in other.written]
     for name in ("rejected_hygiene", "redactions", "problems", "oversized", "oversized_details", "clipped_descriptions", "migrated",
                  "unresolved_targets", "superseded_harvests", "obsolete_memories", "reharvested_replaced", "titles_one_lined", "anchors_kept",
-                 "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles"):
+                 "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles", "dropped_collisions"):
         getattr(run, name).extend(getattr(other, name))
     if not rc:
         # A pass that stopped wrote no report, as the project's does not: its rerun is the replay.

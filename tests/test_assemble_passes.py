@@ -517,6 +517,66 @@ def test_the_history_reader_refuses_on_a_git_failure_and_says_it_on_one_line(tmp
     assert shapes._one_line(b"fatal: a\nhint: b\n  c\n") == "fatal: a hint: b c"
 
 
+KEY = "alpha/workflow:deploy#How we deploy"
+OLD = claim("deploy", "How we deploy", "By hand, from the operator's laptop.", "h1", klass="workflow", observed_at="2026-08-30")
+
+
+def stale(evidence: str) -> dict:
+    """An older memory of another agent that a full harvest reads again: it disagrees with the section in the corpus."""
+    return claim("deploy", "How we deploy", "By ssh, as root.", evidence, klass="workflow", observed_at="2026-07-01")
+
+
+def dropped_at_first_drain(tmp: str) -> tuple[str, str, str]:
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17").returncode == 0
+    ta.set_claims(claims_dir, "alpha", [stale("h2")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY}@h2" in proc.stderr, proc.stderr   # the positive control: it is asked
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions",
+                           ta.decisions_file(tmp, {f"{KEY}@h2": "drop"}))
+    assert proc.returncode == 0, proc.stderr
+    return drain, claims_dir, out
+
+
+def test_a_dropped_key_at_its_evidence_is_not_raised_again_at_the_next_drain(tmp: str) -> None:
+    """The drain of 2026-11-29 raised SUPERSEDING? on the five keys dropped on 2026-11-17, same evidence hashes: a full harvest
+    read the older memories again and the drop was not carried. The report's dropped_collisions carries it across stamps."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    path = ta.proj(out, "alpha", "workflow.md")
+    before = ta.read(path)
+    rows = json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]
+    assert [r["key"] for r in rows] == [f"{KEY}@h2"] and rows[0]["stamp"] == "2026-11-17", rows
+
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == before, "a carried drop leaves the slice as it was"
+    report = json.loads(ta.read(ta.report_path(out)))
+    assert report["stamp"] == "2026-11-29"
+    assert [(d["key"], d["decision"], d.get("rule")) for d in report["collision_decisions"]] == [(f"{KEY}@h2", "drop", "carried-drop")]
+    assert report["dropped_collisions"] == rows, "the drop keeps its first stamp and is carried on"
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-12-06").returncode == 0, "and again at the drain after"
+
+
+def test_the_same_key_with_new_evidence_is_raised_again_as_new_evidence(tmp: str) -> None:
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.set_claims(claims_dir, "alpha", [stale("h3")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 1 and f"{KEY}@h3" in proc.stderr, proc.stderr
+    rows = json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]
+    assert [r["key"] for r in rows] == [f"{KEY}@h2"], "a refused run writes no report: the earlier drop is untouched"
+
+
+def test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop(tmp: str) -> None:
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--collision-decisions",
+                           ta.decisions_file(tmp, {f"{KEY}@h2": "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    assert "By ssh, as root." in ta.read(ta.proj(out, "alpha", "workflow.md"))
+    assert json.loads(ta.read(ta.report_path(out)))["dropped_collisions"] == [], "the owner's newer word replaces the drop"
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -543,6 +603,9 @@ def main() -> int:
         test_git_runs_in_the_c_locale_with_no_repository_variables,
         test_a_sibling_topic_named_like_a_budget_part_is_not_read_as_one,
         test_the_history_reader_refuses_on_a_git_failure_and_says_it_on_one_line,
+        test_a_dropped_key_at_its_evidence_is_not_raised_again_at_the_next_drain,
+        test_the_same_key_with_new_evidence_is_raised_again_as_new_evidence,
+        test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}
