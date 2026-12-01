@@ -24,6 +24,7 @@ suite does not depend on the real commands.json; the guards' two-spelling cases 
   canonical_*                    <- see each: the spellings, the path forms, the prefixes, and None for the rest
   table_*                        <- each fault of table_findings, with its passing control
   literal_*                      <- each way a command name is recognised in a hook, with its passing control
+  run_and_say_are_frozen_values  <- Run/Say losing what @dataclass(frozen=True) gave: construction, ==, hash, repr, frozen
 """
 from __future__ import annotations
 
@@ -504,6 +505,31 @@ def case_literal_unparseable_and_escapes() -> None:
     assert lit("def (\n") == []
     src = 'import re\nre.compile("\\d fabric-pr")\n'    # an invalid escape beside a hit must not hide it under -W error
     assert len(lit(src)) == 1
+
+
+def case_run_and_say_are_frozen_values() -> None:
+    """Run and Say are written out, not dataclasses (j172): they must still behave as @dataclass(frozen=True) did."""
+    for cls, a, b in ((table.Run, "git", ("x",)), (table.Say, "text", 2)):
+        fields = cls._fields
+        positional, keyword = cls(a, b), cls(**dict(zip(fields, (a, b))))
+        assert positional == keyword and hash(positional) == hash(keyword), cls
+        assert positional != cls(a, "other") and positional != (a, b), cls
+        assert repr(positional) == f"{cls.__name__}({fields[0]}={a!r}, {fields[1]}={b!r})", repr(positional)
+        for bad_args, bad_kwargs in (((a,), {}), ((a, b, b), {}), ((a,), {fields[0]: a}), ((), {fields[0]: a, "x": b})):
+            try:
+                cls(*bad_args, **bad_kwargs)
+            except TypeError:
+                pass
+            else:
+                raise AssertionError(f"{cls.__name__}{bad_args}{bad_kwargs} accepted")
+        for mutate in (lambda o: setattr(o, fields[0], b), lambda o: delattr(o, fields[0]), lambda o: setattr(o, "new", 1)):
+            try:
+                mutate(positional)
+            except AttributeError:
+                pass
+            else:
+                raise AssertionError(f"{cls.__name__} mutated")
+        assert getattr(positional, fields[0]) == a and getattr(positional, fields[1]) == b
 
 
 def main() -> int:
