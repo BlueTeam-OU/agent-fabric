@@ -168,8 +168,9 @@ def relay(who: dict | None = None, cfg: dict | None = None, *, call=gzcoord.api,
     gz = gzcoord.integration_config(who.get("project"))
     tok = gzcoord.token(gzcoord.inbox_root(who), gz if gz.get("configured") else None) or gzcoord.synced_token()
     if not tok and not carrier_cfg.uses_relay(cfg):
-        # With the second carrier alone only `waits` reads the relay (the state stream); the asks go by agentd's socket and need no
-        # token. The read says why it cannot be made when it is made, never as an empty board.
+        # With the second carrier alone no verb reads the relay: the asks go by agentd's socket and need no token, and `waits` asks
+        # the accounts' state op (state_read.use_op, since #640) before it gets here. A read that does reach the relay says why it
+        # cannot be made when it is made, never as an empty board.
         def no_token(path, method="GET", body=None):
             raise Unreadable("no CLAUDE_BRIDGE_AUTH_TOKEN (fabric-secrets sync)")
         return {"who": who, "cfg": cfg, "call": no_token}
