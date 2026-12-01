@@ -5,13 +5,14 @@ topic: "adr-067-wave-3-started"
 description: "Where the ADR-067 architecture plan stands: Waves 1-2 done (all six mechanisms enforced), Wave 3 started by the owner 2026-11-09; who holds which part"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 485550ed863680a9
   - 86f0087fd0fecb5f
 ---
 
@@ -33,6 +34,14 @@ The owner said "start wave 3" on 2026-11-09, around 21:15Z. The plan is ~/.claud
 
 - **j762 (2026-11-11 09:14Z, python-dev-02 REPLY 01a1c9e2):** #555 opened by python-dev-02 with 1 work commit, unarmed, blind review next. `prepare()` now requires the pinned fabric-python, and the host floor is removed. A for/user supply waits for me to fold onto the j706 branch: `develop-qzapp/python-dev-02/for/user/langid-venv-on-the-pin` at 4c9cde1d (langid venv on sys.executable). Mine on the same branch with j763: `.github/workflows/ci.yml:199` still gates on detect.sh `host_python_ok` (3.13), which AlmaLinux's 3.12 fails.
 - **j723, 2026-11-11 12:25Z:** managed snapshot still fabric-80e612ff (`bin/fabric-managed check`: drifted, 39 paths) against main 6339a4b5. j723 blocked in free text on the owner's `sudo …/bin/fabric-managed install --sha 6339a4b5…`; the read-back and skills/docs rewrite start only after check says in force, see [[adr-068-managed-reinstall-gates-readback]].
+- **2026-11-21:** the owner said "complete adr architecture plan by dispatching relevant jobs to python devs". Dispatched:
+  - python-dev-04, REQUEST 01a1fda0 (their j153): stripped nightly red since 11-17, which is ADR-045 precondition 1.
+  - python-dev-02, REQUEST 01a1fda1: step B, the roots side.
+  Mine: j1021 (step B git mv supply + forge-keys), j1022 (precondition 6), j767 (steps C-E), and j723 (W3-B rule 9 live check + rewrite, all never-list).
+  Closed: j797 (bed45d4b7) and j932 (contracted). The plan file has a 2026-11-21 Status section.
+- **j1021 supply target:** python-dev-02's branch develop-qzapp/python-dev-02/feat/j175-adr-045-step-b-operator-root at ed17869c
+  (roots side done). The trap: the commit guards read HEAD:operator/policies/authority.json, which the branch lacks until the move.
+  So commit the move with AGENT_FABRIC_OPERATOR=<worktree> exported (the old layout), or from a base that has operator/.
 
 *References: adr-068-managed-reinstall-gates-readback, j675-w2a-job-lifecycle-contract, owner-arm-word-j674-plan, supply-onto-pr-branch-in-job-copy*
 

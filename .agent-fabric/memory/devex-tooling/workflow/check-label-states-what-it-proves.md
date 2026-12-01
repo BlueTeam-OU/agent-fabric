@@ -5,7 +5,7 @@ topic: "check-label-states-what-it-proves"
 description: a CI step, guard or validator whose name or OK line promises more than its test does reads as coverage it is not; name it by what it proves and make the OK line enumerate what was checked; zero inputs or an absent target is exit 2, never…
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-05"
+distilled_at: "2026-11-29"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 2aa0e11b7d78d071
+  - 9a84c3b50646edef
 ---
 
 ## a CI step, guard or validator whose name or OK line promises more than its test does reads as coverage it is not; name it by what it proves and make the OK line enumerate what was checked; zero inputs or an absent target is exit 2, never a pass
@@ -67,8 +68,19 @@ encodes is amended, re-read the guard's header, its exit-code table and its OK l
 change. Related: [[presence-check-needs-content-evidence]], gzapp's
 `a-passing-run-without-the-trigger-measures-nothing`.
 
+**Mutate each case, not the suite.** For j351 (InterWeave #727) I mutation-tested both guards
+and saw the self-test suite go red each time. The blind review (F9) then found that two cases,
+"a stale AGENTS.md fails" and "a missing AGENTS.md fails", still passed under the mutation the
+names describe (the guard reading CLAUDE.md again). Each failed for a different reason: the stub
+states no stage, and the STUB rule rejects prose. Other assertions carried the suite. The fix
+(architect-cto, b03ca3d56) routes those cases through `expect_names_agents`. It requires exit 1
+and a report line that begins with the file the case is about.
+**How to apply:** a self-test case asserts its own reason, the report line naming the defect,
+not just a non-zero exit. When mutation-testing, run the mutation per case and read which cases
+turn red. A case that stays green under the mutation its name describes is the finding.
+
 *References: presence-check-needs-content-evidence*
 
 *Anchors: `gzapp:.github/workflows/_db-migrations.yml::Re-run the migrator`, `gzapp:tools/validate_adr_index/validate.js::amended-header-mismatch`*
 
-*Observed 2026-10-22 (devex-tooling)*
+*Observed 2026-11-27 (devex-tooling)*

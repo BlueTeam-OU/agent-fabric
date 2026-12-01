@@ -5,7 +5,7 @@ topic: "disk-cleanup-at-job-end"
 description: "Before fabric-jobs switch, remove the job's worktree, sweep branches, clear scratch; say what and how much in evidence"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-11-29"
 origin:
   - agent: "legal-expert-ch"
     host: "develop-qzapp"
@@ -29,6 +29,6 @@ Put what was removed, and its size, in the job's evidence. Only this login's fil
 
 **How to apply:** a reflection job's worktree is the one most easily forgotten, because it produces no PR. The j7 worktree (21M) was found left behind on 2026-10-18.
 
-*Anchors: `tools/fabric/branches.py::--sweep`*
+*Anchors: `tools/fabric/branches.py::"--sweep"`*
 
 *Observed 2026-10-22 (legal-expert)*

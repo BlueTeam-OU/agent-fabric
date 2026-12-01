@@ -5,13 +5,14 @@ topic: "session-death-oom-2026-11-17"
 description: "A session that dies with no transcript record and no relaunch: read memory-pressure.json and /proc/vmstat oom_kill before suspecting fabric-fresh or the account switch (2026-11-17, 31 h coordinator session)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 19d34f0967d9439d
   - c435225d02ac525d
 ---
 
@@ -38,6 +39,12 @@ minute in my state dir) shows:
 **How to apply:** for a session that died silently, read the pressure file and `oom_kill` first.
 A very long session is the OOM killer's likeliest pick, so switch jobs into fresh sessions rather
 than letting one session live for days. Related: [[claude-ancestor-is-daemon-2-1-322]].
+
+**Second cause, 2026-11-20:** the j968 session (`fa9791d3`) stopped at 14:48Z with the harness error "Your
+organization has disabled Claude subscription access for Claude Code". The same error was on the panes of
+python-dev-01..04, the logins on the same setup token (26f554...) as user and architect-cto-01. The owner
+resumed this session at 20:42Z on info@gzapi.ge, the only account `fabric-ctl all accounts` lists. A pane
+re-scan minutes later no longer showed it. Read the transcript's last assistant line before blaming memory.
 
 *References: claude-ancestor-is-daemon-2-1-322*
 

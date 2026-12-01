@@ -5,13 +5,14 @@ topic: "screen-reader-text-matches-what-is-shown"
 description: "Compose a screen-reader description against the element's label and the screen: never repeat what the label says, speak what a symbol only shows, and say what the sighted person sees"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 58ce74953e07ab00
   - b0f17700517d4a2b
   - e0a6b8aefe07affd
 ---
@@ -36,6 +37,13 @@ A description is read after the element's accessible label, so:
   does not tell them apart. Give one name for every layout;
 - a page title can serve as the name of the value under it, and the
   note below becomes its description, so nothing is read twice.
+- a drawn stand-in symbol (U+FFFD for a character not shown) is spoken
+  as words in every accessible label that can hold it: names, titles
+  and author lines, not only the body a rule was written for; the value
+  of a field being edited keeps the platform's reading. Spoken words
+  that start with punctuation take no space before them, or a braille
+  display shows a stray comma (long-message §6, #581, 2026-11-07; built
+  as one label function with a test that fails on any bypass);
 (InterWeave Android review F7, F12 and the PeerId page, 2026-10-19/20.)
 
 **Why:** InterWeave's Android look (#293, #295, 2026-10-16/17): a blind

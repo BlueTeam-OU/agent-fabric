@@ -5,7 +5,7 @@ topic: "request-acceptance-may-already-hold"
 description: "A REQUEST to \"run job X\" may arrive after X closed; check X's state and the acceptance against the tool before redoing anything"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - a94e3a6663e58c51
+  - c5bed185cf54f964
 ---
 
 ## A REQUEST to "run job X" may arrive after X closed; check X's state and the acceptance against the tool before redoing anything
@@ -30,6 +31,14 @@ asked to move; the request's ACCEPTANCE line is the test, not its narrative.
 reads (here `fabric-reflect status`); if it already holds, close the job with
 `--no-artifact` naming the timestamps that prove it. A same-titled job queued later
 (j160, owner, 2026-10-25) is a separate pass over the messages since, not a duplicate.
+
+A second shape: the REQUEST's job is queued at delivery, but a session already busy
+on another job may answer the REQUEST itself. j323 (REQUEST 01a2049c, /home at 99%,
+2026-11-22T18:55Z) was answered at 18:56Z by REPLY 01a2049e from inside j322; the
+job stayed active and a fresh session was started on it. Check first with
+`fabric-history --thread <request id> --full`; if my REPLY is there and its
+acceptance still holds, `fabric-jobs deliver <job> reply:<REPLY id>` closes it
+(a free-text artifact is refused). Re-measure only to confirm, never redo.
 
 *Anchors: `tools/fabric/reflect.py::cmd_status`, `tools/fabric/jobs.py::--no-artifact`*
 

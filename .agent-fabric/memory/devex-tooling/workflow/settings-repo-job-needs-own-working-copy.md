@@ -5,7 +5,7 @@ topic: "settings-repo-job-needs-own-working-copy"
 description: "a REQUEST whose commits land in a settings repo is queued under agent-fabric; job-copy-guard refuses the commit — add a job per settings clone"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-05"
+distilled_at: "2026-11-29"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 736154ab6bc3f977
+  - b86813ad1ee596b0
 ---
 
 ## a REQUEST whose commits land in a settings repo is queued under agent-fabric; job-copy-guard refuses the commit — add a job per settings clone
@@ -28,5 +29,9 @@ OBSERVATION 01a16ce1. Check the job's working copy before preparing edits.
 `--working-copy` is the main settings clone even with my PR open there: `fabric-jobs switch` picks that open PR's
 branch when it is addable and makes its worktree (tools/fabric/jobsparts/branching.py choose). A worktree path as
 working copy is refused, and a delivered job's worktree is swept away by switch (j217 -> j218 -> j219, 2026-10-24).
+Again 2026-11-21: j358 (owner's arming-authority keys in both settings repos) -> j359 (gzapi-org, new PR) and
+j360 (BlueTeam-OU, rides open #13); j358 blocked on both with `--on job:devex-tooling/j359 --on ...`, keeps the
+read-backs and the REPLY. Split at intake, before any read-only prep, and give the sub-jobs priority high so
+switch takes them before older normal jobs.
 
-*Observed 2026-10-24 (devex-tooling)*
+*Observed 2026-11-21 (devex-tooling)*

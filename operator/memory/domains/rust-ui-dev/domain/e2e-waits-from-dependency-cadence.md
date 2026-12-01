@@ -5,13 +5,14 @@ topic: "e2e-waits-from-dependency-cadence"
 description: "Fixing end-to-end flakes against a networked service -- reproduce under parallel load, bound waits by the state needed or by the dependency's retry cadence, probe the right readiness"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 480e08be16936cf8
   - a5ef2a7f05e08263
   - e104e2b49976e391
 ---
@@ -45,5 +46,13 @@ Two more flake fixes by the network role (2026-10-21/22) that set the shape of a
 - Widening a timing window alone can make the test pass on a broken implementation. Widen it
   AND lengthen the run so the failure the test exists for still happens inside it, then prove
   it by removing the mechanism (the pong handling) and watching the case fail (~1.1 s).
+- When a test puts the step it checks into a window ("the send lands while the close waits"),
+  it must order the step by a signal from the code, not by a sleep. Add a test-hooks
+  notifier at the point the window opens, wait on it, and assert only that the window is
+  still open (the stop has not returned), with no wall-clock ceiling. A step ordered by a
+  sleep cannot pass with the mechanism removed, but it fails under load (2026-11-18). Related
+  fixes from the same period: a poll that opened a new admin connection every 100 ms ran the
+  daemon's four admin slots out under load, so the test holds one port. A reach made before
+  a reopened page had arrived asked for nothing, so the test waits for `held > 0` first.
 
-*Observed 2026-10-24 (rust-ui-dev)*
+*Observed 2026-11-19 (rust-ui-dev)*

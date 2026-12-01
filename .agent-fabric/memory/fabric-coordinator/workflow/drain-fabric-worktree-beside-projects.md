@@ -5,13 +5,14 @@ topic: "drain-fabric-worktree-beside-projects"
 description: "Assembling a drain half against a fabric worktree outside projects/ silently skips every other project's hygiene list"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - a940ad7ae29c6d1c
   - acb2d01cbd45ced0
 ---
 
@@ -53,6 +54,13 @@ lets the run through and lists each one under `assembled_without_hygiene` in the
 stderr. Still open: a working copy present without a hygiene.json counts as no list, and
 `--working-copy PROJECT=DIR` serves only the anchor guard, so it does not count as found. Both
 are left for a later decision. The worktree-beside-projects rule above still applies.
+
+2026-11-17 (j689): the first drain since #544 stopped every one of 96 bundles at once. Six registered
+projects (blueteam-fabric, blueteam.brand, blueteam.ee, radicle-spike, both settings repos) have no
+`.agent-fabric/memory/` checkout beside the fabric, and none of them has a hygiene.json at origin.
+blueteam-fabric's remote is empty. With every list checked absent, `--allow-missing-hygiene` skips
+no screen, so the runner (~/drain/2026-11-17) passes it to every assemble run, index-only runs
+included. Check again each drain: a project that gains a list needs its checkout beside the fabric instead.
 
 *References: drain-project-half-after-fabric-half, scratch-fabric-worktree-misses-sibling-hygiene*
 

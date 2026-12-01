@@ -5,13 +5,14 @@ topic: "stuck-agent-read-its-pane"
 description: "An agent 'idle' with a queued job may be stuck on its own session's auto-mode refusal; read its pane with agent-fabric-fleetdeck pane read and answer what it could not send"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 9d46cd97416c9641
   - cd915735f3bfeeaf
 ---
 
@@ -29,6 +30,14 @@ and nobody hears why.
 it wrote; tell it to deliver by commits/PR and take `fabric-jobs next` (a fresh session sends
 again). The deck view itself is readable the same way (the board pane, `--source visible`); a
 non-interactive `fleet-deck snapshot` is rust-ui-dev-02's j13. Related: [[nudge-idle-agent-by-message]].
+
+2026-11-26 (j1116): deaf.py reported p2p-network-dev-01 "idle and deaf"; its pane showed it waiting
+on its own kill hook's confirmation prompt (pids in `$D`), not idle. A pending permission prompt is
+its human's to answer, so tell the owner. `pane list` is JSON (filter `tokens.account` and
+`label == "harness"`); `pane read` prints plain text, not JSON.
+
+
+2026-11-27 (j1022): deaf.py reported rust-ui-dev-02 "idle and deaf" (watch ended on a delivery, 734 s); its pane showed it mid-turn (agent_status working, sending a REPLY, a code-plan subagent running). A long turn acting on the delivery reads as deaf; check `agent_status` in `pane list` before acting.
 
 *References: nudge-idle-agent-by-message*
 

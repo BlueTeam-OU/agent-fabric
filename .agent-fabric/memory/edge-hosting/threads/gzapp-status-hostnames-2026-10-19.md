@@ -5,7 +5,7 @@ topic: "gzapp-status-hostnames-2026-10-19"
 description: "gzapp status page: paused on 2026-10-25 (cron cleared, status.gzapp.ge detached), why status.gzapi.ge answers 522, and the exact way back"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 00f5aef07594b067
+  - a227e782738c681e
 ---
 
 ## gzapp status page: paused on 2026-10-25 (cron cleared, status.gzapp.ge detached), why status.gzapi.ge answers 522, and the exact way back
@@ -38,6 +39,16 @@ Attaching gzapi.ge needs DNS Edit and Workers Routes Edit added on gzapi.ge firs
 
 Never use `wrangler deploy` as the way back: the committed config attaches status.gzapi.ge instead. The DELETE on a Workers domain returns an empty body, so don't parse it as JSON. Related: [[cloudflare-worker-has-no-pause]], [[publish-needs-owner-word-in-session]].
 
+**Second token, kept (owner's word 2026-11-27, REQUEST 01a21d23 from architect-cto-01).** A month after j17 closed, the owner minted gzapp-edge-hosting-status-worker again and stored it on my login. They decided to keep it for future maintenance of the status Worker: no revoke. Measured read-only on 2026-11-27:
+- account-owned, active, **no expiry** (`expires_on` null); it ends only by a revoke;
+- reads that work: accounts list, workers/scripts (gzapp-status), workers/domains, schedules, and DNS records on gzapp.ge and gzapi.ge;
+- GET workers/routes on gzapp.ge answers 403, so there are no Workers Routes rights there;
+- policies are untested for writes: the token cannot read itself, and no write was made.
+
+`CLOUDFLARE_ACCOUNT_ID` first held the account's display name. I replaced it with the 32-hex id, piped from the token's own `GET /accounts` into `store set`.
+
+**Keeping the token authorises no use.** Each use is a job of mine with the owner's word for that change, given in session, as j17 had.
+
 *References: cloudflare-worker-has-no-pause, publish-needs-owner-word-in-session*
 
-*Observed 2026-10-25 (edge-hosting)*
+*Observed 2026-11-27 (edge-hosting)*

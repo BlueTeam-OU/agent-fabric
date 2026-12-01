@@ -5,7 +5,7 @@ topic: "cold-read-on-sonnet"
 description: "how a cold read is dispatched — read-only Explore on model sonnet, never opus; report a miss with its example"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 04271d8ccbae9033
+  - 3bac08b19518c343
   - 855ca55c3101eb26
   - 9fcb059d519abb75
   - d2476fb77f73a99d
@@ -55,4 +56,25 @@ that I took were all wording: referents, "both", one noun per thing,
 and a rule stated as a guarantee. So when a request says "do not
 change a fact", put that sentence in the cold read's brief as well.
 
-*Observed 2026-11-11 (language-culture)*
+**A pass over a range: mark the range for the reader** (reflection
+W48, InterWeave design-note passes, 2026-11-12 to 11-18): on a pass
+of a few changed lines, the reader was given the passages around
+them, and most findings were withdrawn, with text the range did not
+change among the reasons named each time: 22 of 29 (01a1d023), 9 of
+12 (01a1d0d4), 37 of 41 (01a1d56d), and "outside this range" again in
+01a1d0db and 01a1d120. Give the reader
+the surrounding text it needs for referents, but mark the changed
+spans and tell it to report only on them.
+
+**A behaviour finding goes to the author by name, not into the
+withdrawn count.** When the reader finds a gap in what the text makes
+the product do, it is not wording and not mine to fix, but it is often
+real. Three such findings, named in my REPLY as "yours to decide"
+(01a1ed69), became the author's work items on the next PR (01a1ed9c).
+Three cold-read findings sent as questions a-c (01a1d0d4) became three
+text changes (01a1d0d6). List each one in the REPLY as a question for
+the author; do not fold it into "N withdrawn".
+
+*Anchors: `policies/pull-requests/SKILL.md::Supplier-Review:`*
+
+*Observed 2026-11-28 (language-culture)*

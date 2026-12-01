@@ -3,7 +3,7 @@ role: "flutter-dev"
 class: index
 description: "What flutter-dev knows and where it lives."
 tier: 1
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 ---
 
 # flutter-dev — knowledge index
@@ -61,7 +61,9 @@ control plane checked out beside it.
 
 - [`.agent-fabric/memory/flutter-dev/workflow/a-memory-lives-with-the-project-it-describes.md`](.agent-fabric/memory/flutter-dev/workflow/a-memory-lives-with-the-project-it-describes.md) — Write a memory into the memory directory of the project it is about, not the session's starting one — the drain stamps that directory's project as its origin and checks its anchors there
 - [`.agent-fabric/memory/flutter-dev/workflow/assets-for-another-agent-go-on-a-for-branch.md`](.agent-fabric/memory/flutter-dev/workflow/assets-for-another-agent-go-on-a-for-branch.md) — Delivering files (captures, images) to another agent: a commit on a <host>/<login>/for/<caller>/<what> branch in the caller's repository, never an artifact page — a private page does not reach another account
+- [`.agent-fabric/memory/flutter-dev/workflow/bench-phone-no-route-is-another-subnet.md`](.agent-fabric/memory/flutter-dev/workflow/bench-phone-no-route-is-another-subnet.md) — A bench phone answering 'No route to host' is on a LAN this host does not route — stand down and report, never retry or change the network
 - [`.agent-fabric/memory/flutter-dev/workflow/blocked-job-notes-outlive-the-session.md`](.agent-fabric/memory/flutter-dev/workflow/blocked-job-notes-outlive-the-session.md) — Before a job blocks across sessions, put its working notes in the job itself or a pushed branch — fabric-branches --sweep deletes an ended session's scratchpad whole
+- [`.agent-fabric/memory/flutter-dev/workflow/gone-upstream-check-remote-head-first.md`](.agent-fabric/memory/flutter-dev/workflow/gone-upstream-check-remote-head-first.md) — In a post-crash check, "main...origin/main [gone]" or an unborn main can just mean the remote has no main; read ls-remote --symref before calling it damage
 - [`.agent-fabric/memory/flutter-dev/workflow/jobs-chore-without-artifact.md`](.agent-fabric/memory/flutter-dev/workflow/jobs-chore-without-artifact.md) — recording a chore that lands nothing (e.g. a REPLY-EXPECTED: no broadcast's disk cleanup) in fabric-jobs — drop it with the reason, never mark it done
 - [`.agent-fabric/memory/flutter-dev/workflow/merge-target-replaces-it-never-deletes.md`](.agent-fabric/memory/flutter-dev/workflow/merge-target-replaces-it-never-deletes.md) — A memory with merge_target and no body does not retire a slice section — the drain only replaces a section with the correcting text, and an unmatched target is filed as an empty topic of its own
 - [`.agent-fabric/memory/flutter-dev/workflow/passenger-apk-local-build.md`](.agent-fabric/memory/flutter-dev/workflow/passenger-apk-local-build.md) — How to build gzapp's passenger release APK on develop-qzapp despite the read-only, incomplete /opt/android-sdk; never run flutter test during the build
@@ -70,7 +72,8 @@ control plane checked out beside it.
 - [`.agent-fabric/memory/flutter-dev/workflow/resend-a-request-a-session-drained.md`](.agent-fabric/memory/flutter-dev/workflow/resend-a-request-a-session-drained.md) — A REQUEST whose recipient's session drained it and ended without replying is invisible to their next cursor — re-send it as the same ask naming the original MESSAGE-ID; after repeated silence send one consolidated list asking for the work…
 - [`.agent-fabric/memory/flutter-dev/workflow/review-pinned-range.md`](.agent-fabric/memory/flutter-dev/workflow/review-pinned-range.md) — A review that should count on a PR must be of a pushed range (pinned); a diff-file review cannot be posted, and Codex needs card_base when the range starts on a branch merge
 - [`.agent-fabric/memory/flutter-dev/workflow/same-role-sibling-routing.md`](.agent-fabric/memory/flutter-dev/workflow/same-role-sibling-routing.md) — When a role has two holders, a request or "they wait on you" may concern the sibling's work; establish whose it is on origin before building or answering
-- [`.agent-fabric/memory/flutter-dev/workflow/settle-meaning-before-copy-request-strengthened.md`](.agent-fabric/memory/flutter-dev/workflow/settle-meaning-before-copy-request-strengthened.md) — Before a copy REQUEST goes to three locale holders, settle meaning, trigger timing, what may be read alone, and the delivery shape — the wake keys repeated the call-sign rounds
+- [`.agent-fabric/memory/flutter-dev/workflow/settle-meaning-before-copy-request-strengthened.md`](.agent-fabric/memory/flutter-dev/workflow/settle-meaning-before-copy-request-strengthened.md) — Before a copy REQUEST goes to three locale holders, settle meaning, trigger timing, what may be read alone, and the delivery shape — the wake keys repeated the call-sign rounds, and the stop-call count keys repeated it again
+- [`.agent-fabric/memory/flutter-dev/workflow/sweep-keeps-every-flutter-worktree.md`](.agent-fabric/memory/flutter-dev/workflow/sweep-keeps-every-flutter-worktree.md) — fabric-branches --sweep never removes a Flutter worktree, since a pub get leaves ignored generated files in every app; read them and remove the worktree by hand
 
 ## threads
 

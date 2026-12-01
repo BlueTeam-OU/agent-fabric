@@ -5,7 +5,7 @@ topic: "below-minimum-arming-reasons-accepted"
 description: "when to ask the arming authority for a below-minimum AUTHORIZES instead of waiting for a batch, and what the request carries; the word covers that head only"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-05"
+distilled_at: "2026-11-29"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 35eb242d3fc6027b
+  - 36ed34d82353f4d4
   - cbd6c2d9eec227a6
 ---
 
@@ -43,6 +44,22 @@ head. It took a re-review of the new range and a second REQUEST. From the ask to
 push nothing, and say so in the REQUEST.
 Background on the count rule: the `arming-by-work-commit-count` slice.
 
+**The authority's bar differs by repository (2026-W47/48).** InterWeave's architect-cto gave
+the word five times out of five, each within two minutes. Two were urgent: a withdrawn pin that
+turned two required android jobs red (#731), and an advisory that turned tree checks red (#744).
+Three were not urgent. #704 changed only deny.toml comments and was marked "waiting is also
+fine". #713 changed only a refusal's error text. #765 fixed two stale texts the authority had
+itself reported. Each of those three REQUESTs said that no other job of mine was queued to
+bundle. Each word restated what the authority read for itself: the head diff, the posted review
+and the open threads. The word never stood in for checks still pending: "arm when the pending
+checks are green, never past a red check".
+agent-fabric's bar is stricter. Since 2026-11-26 it arms at 8, and below 8 only on
+fabric-coordinator's word or the owner's. The coordinator asks for that REQUEST "only for work
+that cannot wait", and the next job, on any topic, is another commit on the open PR.
+**How to apply:** first read the authority that `fabric-pr arm --dry-run` names. If it is
+InterWeave's architect-cto and nothing is queued to bundle, a small PR with a clean review may
+ask, saying so. In agent-fabric, bundle to 8 first.
+
 *Anchors: `policies/pull-requests/SKILL.md::AUTHORIZES: <owner/repo>#<n>@<head>`*
 
-*Observed 2026-10-25 (devex-tooling)*
+*Observed 2026-11-27 (devex-tooling)*

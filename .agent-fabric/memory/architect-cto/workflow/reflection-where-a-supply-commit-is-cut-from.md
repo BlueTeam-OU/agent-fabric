@@ -5,7 +5,7 @@ topic: "reflection-where-a-supply-commit-is-cut-from"
 description: "A supply onto another lane's work is cut from their PUSHED head; when their branch is not on origin yet, from origin/main at their base and touching only files they do not, so it folds without conflict; a commit is pushed fast-forward…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-11-29"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 9af0226f8b55f4b8
+  - bb0757d2955434ae
 ---
 
 ## A supply onto another lane's work is cut from their PUSHED head; when their branch is not on origin yet, from origin/main at their base and touching only files they do not, so it folds without conflict; a commit is pushed fast-forward onto their branch itself only when their DELIVER-TO names that branch
@@ -39,4 +40,16 @@ REPLY named and keep the supply to files they do not touch, saying so;
 push onto their branch only when the REQUEST's DELIVER-TO is the branch,
 and then read the sha back from origin before naming it.
 
-*Observed 2026-10-25 (architect-cto)*
+**Before the fold is asked (reflection of 2026-W48, three repeats):**
+a supply cut correctly still conflicted, because my own pull request
+on main, or an earlier supply of mine, rewrote the same paragraph of a
+record, its digest or its history. Run `git merge-tree` of the supply
+tip against origin/main and against each open branch of mine that
+touches the same files; where it conflicts, merge the other side into
+the supply branch at the source (never rebase: the commit already
+named stays an ancestor) and say so. A supply branch that gains a
+commit after its REQUEST gets a new REQUEST naming the new tip and
+whether the earlier commit's text changed: a caller folds the sha it
+was given.
+
+*Observed 2026-11-27 (architect-cto)*

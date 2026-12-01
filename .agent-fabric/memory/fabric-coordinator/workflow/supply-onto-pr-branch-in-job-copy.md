@@ -5,7 +5,7 @@ topic: "supply-onto-pr-branch-in-job-copy"
 description: "before fixing anything on a contributor's PR branch — never `git worktree add`; switch the job's own copy to the branch (refused at commit otherwise, hit twice: j632, j757)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 03650c473e4efe90
+  - 49641743804db39c
   - c0918a3f3d93700d
   - cbd11348019035ec
 ---
@@ -56,6 +57,18 @@ refused, and I moved it by `git diff > patch`, `git switch <B>` in the job copy,
 job copy's own branch being *ahead, unpushed* is no reason to avoid the switch: its commits stay on
 its branch. A stale local copy of <B> already existing: `git switch <B> && git merge --ff-only origin/<B>`.
 
+j946 (2026-11-19): a job of mine blocked on a contributor's fix (python-dev-01's #662, j258) still
+had my part: the fix broke a sentence of ADR-037 rule 10 step 3 ("No job starts on a branch behind
+the default branch") and the PR touched no ADR, since ADR text is on the contributor's never-list.
+When a job waits on a contributor's PR, grep the record it changes for the invariant the
+fix relaxes, and supply the amendment onto their branch (59c42570, same recipe as above, then
+REPLY naming the sha). Then block the job on pr: for the distribution after merge.
+
+j1010 (2026-11-21): when the target branch is still checked out in its own (blocked) job's worktree,
+`git switch` here fails; `git -C <that worktree> switch --detach` first (allowed — a combined command
+with `merge` in it is refused by the copy guard, so run it alone), fold, push, then switch both copies
+back to their own branches. ru fold 17fc6875 → 18c0258d on the j718 branch.
+
 *References: guard-counts-session-cwd*
 
-*Observed 2026-11-10 (fabric-coordinator)*
+*Observed 2026-11-21 (fabric-coordinator)*

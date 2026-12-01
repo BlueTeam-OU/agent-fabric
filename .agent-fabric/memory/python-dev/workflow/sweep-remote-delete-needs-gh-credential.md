@@ -5,7 +5,7 @@ topic: "sweep-remote-delete-needs-gh-credential"
 description: "fabric-branches --sweep deletes origin branches through git https and fails without a helper; a worktree pins its branch; verify \"kept\" branches by git cherry before asking"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-11-29"
 origin:
   - agent: "python-dev-01"
     host: "develop-qzapp"
@@ -28,6 +28,6 @@ A `for/` branch whose tip was never pushed is not on origin; the coordinator can
 
 *References: push-through-gh-credential*
 
-*Anchors: `tools/fabric/branches.py::--sweep`*
+*Anchors: `bin/fabric-branches::--sweep`*
 
 *Observed 2026-11-11 (python-dev)*
