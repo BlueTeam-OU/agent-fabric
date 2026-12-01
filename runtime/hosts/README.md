@@ -281,19 +281,31 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 6. The ssh the Fleet Deck enters accounts by
 
-14. **ADR-048's ssh staging. Not built off Qubes.** On Qubes,
-    `runtime/provisioning/platform/qubes/ssh-operator.sh` stages the sshd
-    drop-in and each placed login's keys under `/rw/config/agent-fabric-ssh`.
-    Run unchanged on fabric-h2, it would cut off the coordinator's ssh.
-    The off-Qubes staging is python-dev-02's to build, by REQUEST
-    01a2285d (the coordinator's j1154); the coordinator runs it, as
-    root through the operator's sudo, once it lands. It comes after #734, merged 2026-11-29.
-    - Until it lands, `new_agent.py` step 9b says
-      `9b. ssh: <host> pins an sshd but has no ADR-048 staging
-      (/rw/config/agent-fabric-ssh); …` and skips (#732). The line names the
-      command to run once the staging exists.
-    - On fabric-h2 sshd is still AlmaLinux's own, with no agent-fabric
-      drop-in, and it still accepts passwords.
+14. **ADR-048's ssh staging, off Qubes (rule 6, A 2026-12-01).**
+    `tools/fabric/provisioning/ssh_host.py` (#737) stages the sshd drop-in,
+    each placed login's keys file and the operator's under
+    `/etc/agent-fabric-ssh/` and applies them with a lockout guard. The
+    Qubes script, `ssh-operator.sh`, run here would cut off the
+    coordinator's ssh. Root runs it through the operator's sudo, in this
+    order:
+    - moveto's `enter` first: `sudo runtime/provisioning/moveto/install.sh`
+      in the operator's checkout; `provision` refuses without it.
+    - `--dry-run` as the operator, no root: it prints every file, the
+      `AllowUsers` line and the address sshd will listen on.
+      `--from` is the coordinator's address as this host sees it:
+      `$SSH_CLIENT`'s first word in a `fabric-host <host> run`, never a
+      note's (fabric-h2 sees 10.10.10.2, read 2026-12-01).
+    - The real run, as root. While it waits (300 s by default) the
+      coordinator's host logs in as the operator once more
+      (`fabric-host <host> check`); without that login it puts the old
+      configuration back. After it, passwords, gssapi and every key in an
+      account's own `~/.ssh/authorized_keys` stop working on that host.
+      The host's console is the way in left if both are lost.
+    - Until it has run, `new_agent.py` step 9b says
+      `9b. ssh: <host> pins an sshd but has no ADR-048 staging …` and
+      skips (#732).
+    - Live check: none yet; fabric-h2's sshd still offered password and
+      gssapi on 2026-12-01.
 
 ## 7. The accounts
 
