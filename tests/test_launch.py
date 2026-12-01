@@ -759,6 +759,50 @@ def main() -> int:
     finally:
         launch.helper = real_helper
 
+    # j173: the folder a resume starts in, from odd transcripts and bindings (the CLI cases are test_launch_cli.py's).
+    sess_mod = sys.modules["fabric_launcher.session"]
+    with tempfile.TemporaryDirectory() as tmp:
+        home, ran, other, wcdir = (f"{tmp}/{n}" for n in ("home", "ran", "other", "wc"))
+        for d in (home, ran, other, wcdir):
+            os.makedirs(d)
+
+        def write_transcript(root: str, session: str, lines: list[str]) -> None:
+            os.makedirs(f"{root}/projects/-p-{session}", exist_ok=True)
+            with open(f"{root}/projects/-p-{session}/{session}.jsonl", "w", encoding="utf-8") as fh:
+                fh.write("".join(line + "\n" for line in lines))
+        good = json.dumps({"cwd": ran})
+        write_transcript(f"{home}/.claude", "s1", [good, "not json", json.dumps({"cwd": "relative/dir"}), json.dumps({"cwd": 7}),
+                                                   json.dumps([1, 2]), "[" * 200000])
+        check("the latest record that names an absolute folder wins; torn, relative, non-string, non-object and over-nested lines are skipped",
+              launch.transcript_cwd(home, "s1") == ran)
+        write_transcript(f"{home}/.claude", "s2", ["[" * 200000, json.dumps({"cwd": "rel"})])
+        check("a transcript with no usable cwd is unknown, not home", launch.transcript_cwd(home, "s2") is None)
+        write_transcript(f"{home}/.claude", "other-session", [json.dumps({"cwd": other})])
+        for bad in ("*", "[o]ther-session", "../-p-other-session/other-session", "", "a/b"):
+            check(f"a session that is not an id ({bad!r}) is never a pattern", launch.transcript_cwd(home, bad) is None)
+        write_transcript(f"{tmp}/cfg", "s3", [json.dumps({"cwd": ran})])
+        check("CLAUDE_CONFIG_DIR is where the transcripts are looked for", launch.transcript_cwd(home, "s3", f"{tmp}/cfg") == ran
+              and launch.transcript_cwd(home, "s3") is None)
+        binding = f"{tmp}/binding.json"
+        for session in ("*", "[o]ther-session", ["x"]):
+            with open(binding, "w", encoding="utf-8") as fh:
+                json.dump({"session": session, "working_copy": wcdir}, fh)
+            folder, why = launch.launch_folder(home, home, ["--continue"], binding)
+            check(f"a binding whose session is {session!r} never reaches another session's folder: the working copy",
+                  folder == wcdir and "no transcript of the session names its folder" in why, f"{folder} {why}")
+        with open(binding, "w", encoding="utf-8") as fh:
+            json.dump({"session": "s1", "working_copy": wcdir}, fh)
+        real_own = sess_mod.own_dir
+        sess_mod.own_dir = lambda path: path != ran
+        try:
+            folder, why = launch.launch_folder(home, home, ["--resume", "s1"], binding)
+            check("a transcript folder another login owns counts as gone: the binding's working copy",
+                  folder == wcdir and "is gone or not this account's" in why, f"{folder} {why}")
+        finally:
+            sess_mod.own_dir = real_own
+        check("a binding that is not JSON is unknown: ~/projects, never home",
+              launch.launch_folder(home, home, ["--continue"], f"{tmp}/missing.json")[0] == f"{home}/projects")
+
     print("test_launch.py: OK" if not fails else f"test_launch.py: {fails} FAILED")
     return 1 if fails else 0
 
