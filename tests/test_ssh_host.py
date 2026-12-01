@@ -163,6 +163,11 @@ class Render(unittest.TestCase):
         self.assertEqual([ln for ln in p.dropin.splitlines() if ln.startswith("AllowUsers ")], ["AllowUsers op probe-h2"])
         self.assertEqual(plan().etc_keys, {"op": coord, "probe-h2": deck})    # the unplaced operator: as before
 
+    def test_an_operator_that_is_also_placed_cannot_use_one_key_for_both_lines(self):
+        with self.assertRaisesRegex(sh.Refused, "same key"):
+            plan(registry=OP_PLACED, deck_key=COORD)
+        plan(registry=REGISTRY, deck_key=COORD)    # unplaced: the deck key is not used for the operator
+
     def test_refusals(self):
         def reg(**over):
             r = {"hosts": {"h2": {**REGISTRY["hosts"]["h2"], **over}}, "placement": dict(REGISTRY["placement"])}
@@ -227,6 +232,13 @@ class Apply(Fixture):
     def test_a_staged_keys_file_without_a_final_newline_is_refused_before_a_write(self):
         self.stage_operator_placed()
         self.write(os.path.join(self.stage, "authorized_keys"), "op", "no newline")
+        with self.assertRaisesRegex(sh.Refused, "does not end in a newline"):
+            self.apply()
+        self.assertEqual(os.listdir(self.etc), [])
+
+    def test_a_coordinator_file_without_a_final_newline_is_refused_too_it_is_the_one_that_would_join_lines(self):
+        self.stage_operator_placed()
+        self.write(os.path.join(self.stage, "coordinator_keys"), "op", f'from="10.10.10.3",restrict {COORD}')
         with self.assertRaisesRegex(sh.Refused, "does not end in a newline"):
             self.apply()
         self.assertEqual(os.listdir(self.etc), [])
@@ -521,6 +533,9 @@ class Provision(Fixture):
         at = lines.index(f"would install {self.etc}/authorized_keys/op (0644) from the staging, two lines, the coordinator's then the deck's:")
         self.assertEqual(lines[at + 1:at + 3], [f'    from="10.10.10.3",restrict {COORD}', f'    command="{LIBEXEC}/enter-ssh",restrict,pty {DECK}'])
         self.assertEqual(sum(ln.startswith(f"would install {self.etc}/authorized_keys/op ") for ln in lines), 1)
+        _, plain = self.provision(True)
+        order = [ln.split("/authorized_keys/")[1].split(" ")[0] for ln in plain.splitlines() if ln.startswith(f"would install {self.etc}/authorized_keys/")]
+        self.assertEqual(order, ["probe-h2", "op"])    # not placed: logins, then the operator, as before
         self.assertIn("AllowUsers op probe-h2", out)
         self.assertEqual(os.listdir(self.etc), [])
 

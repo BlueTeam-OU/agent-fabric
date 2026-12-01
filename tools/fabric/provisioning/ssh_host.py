@@ -199,6 +199,9 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
             raise Refused(f"{name!r} placed on {host} is not a plain login")
     # user may be placed too: one keys file then holds both lines (merge_keys), AllowUsers names it once.
     allow = [user, *(n for n in placed if n != user)]
+    if user in placed and deck_key == coordinator_key:
+        # The unforced, from= line comes first: the coordinator's connection would match it and never meet enter-ssh.
+        raise Refused(f"{user} is also placed, but the deck's key and the coordinator's are the same key")
     # Port is written although 22 is the default: the pin names it, and a drop-in that left it out would let a
     # distribution's own Port line decide what the pin means. No PerSourcePenaltyExemptList beyond loopback
     # (rule 1): the coordinator's address gets sshd's penalties, as any remote.
@@ -567,7 +570,9 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
                 continue
             for ln in text.splitlines():
                 say(f"    {ln}")
-        for n, text in pl.etc_keys.items():
+        # The order the dry run always had: the placed logins, then the operator.
+        for n in dict.fromkeys((*pl.logins, pl.operator)):
+            text = pl.etc_keys[n]
             both = n == pl.operator and n in pl.deck_lines
             say(f"would install {os.path.join(etc, 'authorized_keys', n)} (0644) from the staging"
                 + (", two lines, the coordinator's then the deck's:" if both else ""))

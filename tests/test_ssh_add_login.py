@@ -110,7 +110,6 @@ class Adds(Staging):
 
     def test_the_deck_line_of_an_operator_that_is_also_placed_still_has_to_agree_with_the_others(self):
         self.put_coord("alpha-01")
-        self.refuses("not the one forced-command line", login="gamma-03") if False else None
         self.put("authorized_keys/alpha-01", LINE.replace("IGb1y2", "IGb1y3"), 0o644)
         self.refuses("different operator keys")
 
