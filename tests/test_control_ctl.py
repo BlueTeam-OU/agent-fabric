@@ -1003,6 +1003,7 @@ class Actions(unittest.TestCase):
             up("db-admin", status="failed", **{"from": "a1", "to": "b2"}, session="none", roster="failed (restarting x exited 1)",
                reason="roster: failed (restarting x exited 1)")])).split("\n")
         self.assertEqual(failed[1].count("restarting x exited 1"), 1, "a failed roster step is said once, in the reason")
+        self.assertNotIn("re-rendered", failed[1], "a failed roster step is never shown as re-rendered")
 
     def test_jobs_add_listed_is_a_success_row_and_not_a_failed_action(self):
         # jobs-add answers "listed" when the title names a REQUEST the list already holds (one request, one job):
