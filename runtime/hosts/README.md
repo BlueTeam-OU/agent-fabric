@@ -443,8 +443,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       running on the old code, and keeps the old tab list, until it is
       restarted. agent-fabric-fleetdeck#65 makes one tab per placed
       login on every host.
-    - Live check: `2026-12-01-fabric-h2-sshd-off-qubes.md` (the sshd);
-      the tab's harness pane on fabric-h2 is not yet read back.
+    - Live check: `2026-12-01-fabric-h2-sshd-off-qubes.md` (the sshd,
+      and the tab end to end).
 
 ## 10. Upkeep
 

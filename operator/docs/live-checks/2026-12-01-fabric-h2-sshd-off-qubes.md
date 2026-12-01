@@ -59,3 +59,26 @@ and 5 fix commits). fabric-h2's clock is local time, UTC+4.
   The auto-mode classifier refused a sudo read of other accounts' key
   files. From now on, sshd admits no login that `AllowUsers` does not
   name.
+
+## Later the same night: the deck tab
+
+- `fleet-deck/install` (the owner, herdr 7c7160f3) handed over the deck
+  server only. The controller that builds the tabs kept running from
+  09:11 with the old tab list, so no `fabric-probe-h2` tab was made. The
+  owner's `fleet-deck restart` brought the tab.
+- The tab entered over ssh. Its harness pane then printed `moveto: no
+  harness unit here: /usr/local/bin/agent-fabric-fleetdeck is not
+  installed` and the connection closed. On fabric-h2 the account's
+  `agent-fabric-harness.service` was enabled, but its
+  `ConditionPathExists` was unmet.
+- The coordinator copied develop-qzapp's binary (0.10.0, sha256
+  3e9b1073…) to the operator by scp. It needs glibc 2.39, and fabric-h2
+  has 2.39. The owner then ran `install_fleetdeck.py --from` it as root,
+  and `systemctl --user start` as the account: `active`.
+- The tab's harness pane then showed the account's harness, Ori, at its
+  OpenRouter sign-in. That is the deck entering an account on another
+  host through ADR-048's sshd and `enter-ssh`, end to end. Runbook step
+  20 now lists the binary first.
+- Aside: develop-qzapp's own `/usr/local/bin/agent-fabric-fleetdeck`
+  (2026-11-02) does not match its manifest (2026-10-31, build
+  6548d1a8). It was replaced outside `install_fleetdeck.py`.
