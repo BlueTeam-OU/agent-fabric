@@ -195,8 +195,9 @@ def split_request(login: str, claims: list[dict[str, Any]]) -> str:
 def commit_message(report: dict[str, Any], built_against: str | None) -> str:
     """The commit body for a project's drain, from the report alone: a line the report gives no reason for is not
     written, so a drain with no collisions and nothing held back names neither (a review of 2026-10-18: one hand-written
-    message was said of seven different drains). A collision decision carrying a `rule` was the same-agent rule's,
-    not the owner's; only the owner's file is said to be the owner's."""
+    message was said of seven different drains). A collision decision carrying the rule `same-agent` was that
+    rule's, not the owner's; `carried-drop` is the owner's drop of an earlier drain, carried; only a decision with no rule is
+    said to be the owner's file's."""
     files = report.get("files") or []
     slices = [f for f in files if f.endswith(".md") and os.path.basename(f) != "INDEX.md"]
     roles = report.get("roles") or []
@@ -356,19 +357,14 @@ def carry_dropped(earlier: Any, run: Run) -> list[dict[str, str]]:
     """`dropped_collisions` for the report this run writes: the drops of every earlier drain still in force, and this run's.
 
     A report holds only its last drain, and a full harvest reads an older memory again, so a drop is carried until it is
-    undone. Only the owner's decision on the claim's own key (`...@<evidence>`) undoes it: the heading key and the
-    same-agent rule never reach a carried claim (collisions.py), so neither ends a row; a changed evidence hash is another
-    key and is asked about. A rerun of the stamp that dropped the claim replaces its own word, so there the heading key
-    decides too. Rows that are not the record's shape are dropped, never guessed at (`dropped_rows`). Keyed by
-    claim key, one row each, the first drop's place and stamp kept."""
+    undone. Only an owner's decision (supersede, keep-both) applied to that very claim undoes it (`run.decided_claims`): the
+    heading key and the same-agent rule never reach a carried claim of an earlier drain, and a decision on another claim of the
+    heading never ends this one, so a row ends by no prefix of its key. A changed evidence hash is another key and is asked
+    about. Rows that are not the record's shape are dropped, never guessed at (`dropped_rows`). Keyed by claim key, one row each,
+    the first drop's place and stamp kept."""
     kept: dict[str, dict[str, str]] = {row["key"]: row for row in dropped_rows(earlier)}
-    for d in run.applied_decisions:
-        if d.get("decision") in ("drop", "superseded") or d.get("rule"):
-            continue
-        kept.pop(d.get("key"), None)
-        # A rerun of the stamp that dropped the claim is that stamp's own word changed: its heading key decides it.
-        for k in [k for k, row in kept.items() if row["stamp"] == run.args.stamp and k.startswith(f"{d.get('key')}@")]:
-            del kept[k]
+    for key in run.decided_claims:
+        kept.pop(key, None)
     for row in run.dropped_collisions:
         kept.setdefault(row["key"], row)
     return list(kept.values())

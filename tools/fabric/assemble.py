@@ -93,9 +93,10 @@ under `dropped_collisions`, one row {key, slice, stamp, agent, memory} per claim
 the drain, and the row outlives the drains after it: a full harvest (`--all`) reads the older memory again, and while its
 evidence hash is unchanged the same claim meets the same section, so it is dropped again without asking (its
 `collision_decisions` row says `"rule": "carried-drop"`) and the slice is left as it was. A changed evidence hash is another
-key: it is asked about as new evidence. Only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
-`keep-both`) ends the row; the heading's key, which the refusal offers for every pair it lists, does not reach a carried claim
-(the refusal never listed it), nor does the same-agent rule. A rerun under the stamp of the drop is that drain's own word changed, not a later drain: its decisions replace the row.
+key: it is asked about as new evidence. Of a later drain, only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
+`keep-both`) reaches the claim and ends the row; the heading's key, which the refusal offers for every pair it lists, does not
+(the refusal never listed it), nor does the same-agent rule. Under the stamp of the drop (one drain, its bundles run in turn) the row is carried unless the run's decisions speak to the claim, by its key
+or its heading's: the owner's changed mind. A row ends only by a supersede or keep-both applied to that very claim.
 A claim with no evidence has no key to carry and is asked every
 time. A `dropped_collisions` that is no list stops the run before anything is written; a row of another shape is ignored. A
 re-home pass (see above) records its own drops in agent-fabric's report with its other decisions.
@@ -136,7 +137,7 @@ import sys
 # this was one file (tests/test_assemble_seams.py runs it under -I).
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from assembler.core import Run, layout, in_report  # noqa: E402
+from assembler.core import Run, layout, in_report, dropped_rows  # noqa: E402
 from assembler.intake import parse_args, open_layout, read_claims, screen_hygiene, bucket_claims, hold_back, rehome_unbound, note_unbound_owners, rehomed_row, retire_rehomed_copies, retires_rehomed_copy, REHOME_ROLE, load_hygiene, load_decisions  # noqa: E402
 from assembler.targets import plan_classes, held_files, resolve_all_targets, point_disk  # noqa: E402
 from assembler.anchorkeep import keep_resolving_anchors  # noqa: E402
@@ -154,7 +155,9 @@ def main() -> int:
         return 1
     # Before anything is written: the passes read this report for the corrections they already applied (shapes._earlier,
     # targets), and take an unreadable one for none; only the refusal here keeps all of them, and the report's write, honest.
-    _, why = read_rehome_report(run.project)
+    own, why = read_rehome_report(run.project)
+    if not why:
+        why = drops_unreadable(own)
     if why:
         print(f"{run.project}'s own drain report is not replaced: {why}. Nothing is written.", file=sys.stderr)
         return 1
@@ -177,12 +180,24 @@ def main() -> int:
     return rc
 
 
+def drops_unreadable(report: dict | None) -> str | None:
+    """Why a report's `dropped_collisions` cannot be read, asked before the re-home pass writes anything: the pre-pass would
+    refuse it too late for a run that says it wrote nothing."""
+    try:
+        dropped_rows((report or {}).get("dropped_collisions"))
+    except ValueError as exc:
+        return f"it holds {exc}"
+    return None
+
+
 def rehome(run: Run, claims: list) -> int:
     """The claims rehome_unbound took out of `run`, assembled into the control plane's own project corpus as that project's drain
     would: its taxonomy, hygiene view and working copy. Its report is agent-fabric's own last-drain-report.json (record_rehomed),
     and what the project's report says of it is the re-homed rows, the files, and the notes the pass made; a rejection, redaction
     or problem it found is carried into the project's report so the run exits as it would."""
-    _, why = read_rehome_report()
+    own, why = read_rehome_report()
+    if not why:
+        why = drops_unreadable(own)
     if why:
         print(f"agent-fabric's own drain report is not replaced: {why}. Nothing is written.", file=sys.stderr)
         return 1

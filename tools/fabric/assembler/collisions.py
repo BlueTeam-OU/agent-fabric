@@ -93,9 +93,11 @@ def earlier_drops(run: Run) -> set[str]:
             value = json.load(fh).get("dropped_collisions")
     except (OSError, ValueError, AttributeError):
         return set()
-    # A row of this very stamp is a rerun's own earlier word, which the rerun's decisions replace (a drain's bundles are rerun
-    # with the owner's changed mind under one stamp); only a drop of an earlier drain is carried.
-    return {r["key"] for r in dropped_rows(value) if r["stamp"] != run.args.stamp}
+    # A row of this very stamp is the drain's own word, and the rerun of its bundles carries it too (a second pass raises
+    # nothing) unless the rerun's decisions speak to the claim, by its key or its heading's: that is the owner's changed mind
+    # under one stamp. A stamp is one drain of several bundles, so a decision on a claim that is not in the run never ends it.
+    return {r["key"] for r in dropped_rows(value)
+            if r["stamp"] != run.args.stamp or not {r["key"], r["key"].rpartition("@")[0]} & run.decisions.keys()}
 
 
 def note_dropped(run: Run, label: str, klass: str, topic: str, claim: dict[str, Any], claim_key: str) -> None:
@@ -195,6 +197,8 @@ def settle_same_run(run: Run, label: str, klass: str, topic: str, group: list[di
                 note_dropped(run, label, klass, topic, pivot, pivot_key)
         elif decision == "keep-both":
             pivot.pop("merge_target", None)   # a correction written beside the claim, not over it
+        if decision in ("supersede", "keep-both") and not carried:
+            run.decided_claims.add(pivot_key)
         run.applied_decisions.append(row)
 
 
@@ -375,6 +379,8 @@ def check_collisions(run: Run) -> int | None:
                 continue
             if carried:
                 rule = CARRIED_DROP
+            elif decision in ("supersede", "keep-both") and rule is None:
+                run.decided_claims.add(claim_key)
             run.applied_decisions.append({"key": claim_key if claim_key in run.decisions or carried else key_id, "decision": decision,
                                       "agent": agent, "observed_at": claim.get("observed_at") or "",
                                       **({"rule": rule} if rule else {})})

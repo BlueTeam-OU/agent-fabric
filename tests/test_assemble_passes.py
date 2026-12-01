@@ -672,6 +672,67 @@ def test_dropped_rows_of_another_shape_are_ignored_and_a_non_list_stops_the_run(
     assert ta.read(path) == before
 
 
+def test_a_second_bundle_of_the_dropping_stamp_does_not_end_the_drop_by_deciding_another_claim(tmp: str) -> None:
+    """Round 2 of #750, F1: a stamp is one drain of several bundles. A heading-key answer to another claim of the heading,
+    and the same-agent rule, leave the drop; the claim not in the run is no part of the decision."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03", h4="dev-01"))
+    other = claim("deploy", "How we deploy", "Through the pipeline.", "h7", klass="workflow", observed_at="2026-11-10")
+    ta.set_claims(claims_dir, "alpha", [other])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY}@h7" in proc.stderr and f"{KEY}@h2" not in proc.stderr, proc.stderr
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    rows = json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]
+    assert [r["key"] for r in rows] == [f"{KEY}@h2"], rows
+    ta.set_claims(claims_dir, "alpha", [stale("h2")])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29").returncode == 0
+
+
+def test_the_same_agent_rule_in_a_later_bundle_of_the_dropping_stamp_leaves_the_drop(tmp: str) -> None:
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.with_agents(drain, dict(AGENTS, h4="dev-01"))   # the section's sole author, h1's
+    ta.set_claims(claims_dir, "alpha", [claim("deploy", "How we deploy", "By pipeline, signed.", "h4", klass="workflow",
+                                              observed_at="2026-11-12")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 0, proc.stderr
+    assert [d.get("rule") for d in json.loads(ta.read(ta.report_path(out)))["collision_decisions"]][-1] == "same-agent"
+    assert [r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]] == [f"{KEY}@h2"]
+
+
+def test_a_replay_of_the_dropping_bundle_under_its_stamp_without_decisions_raises_nothing(tmp: str) -> None:
+    """Round 2 of #750, F6: the suite's contract is that a second pass over a drain's bundles is a no-op."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    path = ta.proj(out, "alpha", "workflow.md")
+    before = ta.read(path)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == before
+
+
+def test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pair(tmp: str) -> None:
+    """Round 2 of #750, F7: settle_same_run's own-key lookup. The pivot dropped at an earlier drain stays dropped when the owner
+    answers the heading key for the rival the refusal listed."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, dict(AGENTS, h5="dev-03"))
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-10").returncode == 0
+    pivot = claim("deploy", "How we deploy v2", "Through the pipeline.", "h3", KEY.split("#")[1], klass="workflow")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), pivot])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions", ta.decisions_file(
+        tmp, {f"{KEY}@h2": "drop", f"{KEY}@h3": "drop"})).returncode == 0
+    third = claim("deploy", "How we deploy", "By telegram.", "h5", klass="workflow", observed_at="2026-11-15")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), pivot, third])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 1 and f"{KEY}@h5" in proc.stderr and f"{KEY}@h3" not in proc.stderr, proc.stderr
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    text = ta.read(ta.proj(out, "alpha", "workflow.md"))
+    assert "By telegram." in text and "Through the pipeline." not in text, text
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -707,6 +768,10 @@ def main() -> int:
         test_the_same_agent_rule_does_not_end_a_carried_drop,
         test_the_commit_body_says_a_carried_drop_is_not_the_same_agent_rules,
         test_dropped_rows_of_another_shape_are_ignored_and_a_non_list_stops_the_run,
+        test_a_second_bundle_of_the_dropping_stamp_does_not_end_the_drop_by_deciding_another_claim,
+        test_the_same_agent_rule_in_a_later_bundle_of_the_dropping_stamp_leaves_the_drop,
+        test_a_replay_of_the_dropping_bundle_under_its_stamp_without_decisions_raises_nothing,
+        test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pair,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}
