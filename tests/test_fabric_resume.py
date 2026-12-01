@@ -326,8 +326,11 @@ def main() -> int:
                     refused = str(exc)
             check("transcript dir, working copy and home all not ours: refused, no fresh launch there",
                   "nowhere to start" in refused, refused)
-            check("…and names every directory it tried",
-                  all(d in refused for d in (wc, os.path.join(tmp, "projects"), tmp)), refused)
+            # Whole items: home is a prefix of the other two paths, so a substring test
+            # would pass with home missing from the list.
+            listed = refused.partition("none of ")[2].partition(" is a directory")[0].split(", ")
+            check("…and names every directory it tried, each as a whole item",
+                  listed == [wc, os.path.join(tmp, "projects"), tmp], listed)
         finally:
             for k, v in saved.items():
                 if v is None:
