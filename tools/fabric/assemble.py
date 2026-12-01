@@ -181,8 +181,9 @@ def main() -> int:
 
 
 def drops_unreadable(report: dict | None) -> str | None:
-    """Why a report's `dropped_collisions` cannot be read, asked before the re-home pass writes anything: the pre-pass would
-    refuse it too late for a run that says it wrote nothing."""
+    """Why the drained project's own `dropped_collisions` cannot be read, asked before the re-home pass writes anything: its
+    pre-pass would refuse it too late for a run that says it wrote nothing. The control plane's own report needs no such ask:
+    the re-home pass's pre-pass reads it before that pass writes."""
     try:
         dropped_rows((report or {}).get("dropped_collisions"))
     except ValueError as exc:
@@ -195,9 +196,7 @@ def rehome(run: Run, claims: list) -> int:
     would: its taxonomy, hygiene view and working copy. Its report is agent-fabric's own last-drain-report.json (record_rehomed),
     and what the project's report says of it is the re-homed rows, the files, and the notes the pass made; a rejection, redaction
     or problem it found is carried into the project's report so the run exits as it would."""
-    own, why = read_rehome_report()
-    if not why:
-        why = drops_unreadable(own)
+    _, why = read_rehome_report()
     if why:
         print(f"agent-fabric's own drain report is not replaced: {why}. Nothing is written.", file=sys.stderr)
         return 1
