@@ -4,7 +4,8 @@
   "role_definitions": {
     "role": "fabric-coordinator",
     "holders": [
-      "user"
+      "user",
+      "operator-fabric-h2"
     ]
   },
   "contributors": [
