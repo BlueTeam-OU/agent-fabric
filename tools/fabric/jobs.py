@@ -225,15 +225,15 @@ check that failed and changing nothing:
   in it belongs to another uid.
 `tidy` (j90, the owner 2026-10-27: /home at 97%) is the same clearing for every checkout, not one job's: the directories directly
 under ~/projects that have a `.git` are the trees; one that is, holds or lies in the worktree or working copy of an active, queued,
-paused or blocked job (a delivered job is not open here), or is a link, another uid's, or on another filesystem, is kept whole,
+paused or blocked job (a delivered job is not open here; a main clone named, in either field, only by jobs that are not active is not held; a process of this uid standing in it keeps it, and the line names the process or says `process table unreadable`), or is a link, another uid's, or on another filesystem, is kept whole,
 said. In the others each `target` beside a Cargo.toml and `node_modules` beside a package.json (at any depth, unlike `switch`'s 4 levels; the keep rules above)
 goes; one line per directory, a directory that cannot be listed or is another filesystem said as well (never read as holding no build output), then `freed: <size>` (`would free:` under --dry-run, which removes nothing). Exit 1, nothing removed,
 and the reason on stderr when the job list (an entry that is no job or has an unknown state included) or ~/projects cannot be
 read; a missing ~/projects is exit 0, "nothing to tidy". A process standing beside a `node_modules` (a dev server at the package
-root) does not protect it: only one standing in it does. The job list is read once, before the walk. Run daily by a user timer as
+root) does not protect it: only one standing in it does (a main clone no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
 the account, which must resolve the same state directory the sessions use. A tree kept because an open job holds it says how much build output
 it keeps (measured, never removed; a directory that cannot be listed makes the size "could not be measured", never a smaller number), and
-when the filesystem under ~/projects is 85% full or more a `warning:` line follows `freed:` as the last line. The first line says `job list: <path>`, and an absent list
+when the filesystem under ~/projects is 85% full or more a `warning:` line follows `freed:` as the last line. The run says `looking at N checkout(s) under <projects>` and, for a tree with no build output, `checked <tree>: no build output`. The first line says `job list: <path>`, and an absent list
 with any tree under ~/projects is exit 1, nothing removed, the path named (an empty list that is there is valid).
 Each switch appends one line to the old and one to the new job's log: the outcome and its evidence, and the branch.
 `switch` still never passes an active job, takes the job named or the first in the order (a blocked job whose blockers
