@@ -610,6 +610,68 @@ def test_a_claim_without_evidence_has_no_key_to_carry(tmp: str) -> None:
     assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29").returncode == 1, "asked again: nothing to carry it by"
 
 
+def test_a_heading_key_decision_does_not_reach_a_carried_drop(tmp: str) -> None:
+    """F1 of the review of #750: the refusal lists only the claim not carried; the owner's answer by the heading key is for
+    the pair it showed, and must neither write the dropped text nor end the drop."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    new = claim("deploy", "How we deploy", "Through the pipeline.", "h3", klass="workflow", observed_at="2026-11-20")
+    ta.set_claims(claims_dir, "alpha", [new, stale("h2")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 1 and f"{KEY}@h3" in proc.stderr and f"{KEY}@h2" not in proc.stderr, proc.stderr
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    text = ta.read(ta.proj(out, "alpha", "workflow.md"))
+    assert "Through the pipeline." in text and "By ssh, as root." not in text, text
+    assert [r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]] == [f"{KEY}@h2"]
+
+
+def test_the_same_agent_rule_does_not_end_a_carried_drop(tmp: str) -> None:
+    """F2: an incremental drain whose same-agent supersede is under the heading leaves the owner's drop standing."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    agents = dict(AGENTS, h4="dev-01")
+    ta.with_agents(drain, agents)
+    ta.set_claims(claims_dir, "alpha", [claim("deploy", "How we deploy", "Through the pipeline.", "h4", klass="workflow",
+                                              observed_at="2026-11-20")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert [r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]] == [f"{KEY}@h2"]
+    ta.set_claims(claims_dir, "alpha", [stale("h2")])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-12-06").returncode == 0, "the full harvest is not asked again"
+
+
+def test_the_commit_body_says_a_carried_drop_is_not_the_same_agent_rules(tmp: str) -> None:
+    """F3."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    msg = os.path.join(tmp, "msg.txt")
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--commit-message", msg)
+    assert proc.returncode == 0, proc.stderr
+    body = ta.read(msg)
+    assert "Collision decisions: 1, 0 decided by the owner (--collision-decisions), 0 by the same-agent rule, " \
+           "1 owner drops of an earlier drain carried." in body, body
+
+
+def test_dropped_rows_of_another_shape_are_ignored_and_a_non_list_stops_the_run(tmp: str) -> None:
+    """F4: one validator for the pre-pass and the report; a value that is no list is refused, the report left as it is."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    path = ta.report_path(out)
+    report = json.loads(ta.read(path))
+    rows = report["dropped_collisions"]
+    report["dropped_collisions"] = [{"key": f"{KEY}@h2"}, *rows]   # key only: not the record's shape, honoured by neither
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(ta.read(path))["dropped_collisions"] == rows
+    report["dropped_collisions"] = 1
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    before = ta.read(path)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-12-06")
+    assert proc.returncode == 1 and "not a list" in proc.stderr and "Traceback" not in proc.stderr, proc.stderr
+    assert ta.read(path) == before
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -641,6 +703,10 @@ def main() -> int:
         test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop,
         test_a_drop_of_a_contested_heading_in_one_drain_is_carried_too,
         test_a_claim_without_evidence_has_no_key_to_carry,
+        test_a_heading_key_decision_does_not_reach_a_carried_drop,
+        test_the_same_agent_rule_does_not_end_a_carried_drop,
+        test_the_commit_body_says_a_carried_drop_is_not_the_same_agent_rules,
+        test_dropped_rows_of_another_shape_are_ignored_and_a_non_list_stops_the_run,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}

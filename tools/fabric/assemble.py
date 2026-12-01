@@ -89,14 +89,15 @@ one topic hold is ambiguous, like one two topics hold.
 
 A DROP IS CARRIED. A claim the owner dropped (--collision-decisions, `drop`) is recorded in the project's last-drain-report.json
 under `dropped_collisions`, one row {key, slice, stamp, agent, memory} per claim, `key` being the claim's own key
-`<role>/<class>:<topic>#<heading>@<first evidence hash>`. The report is committed with the drain, and the row outlives the
-drains after it: a full harvest (`--all`) reads the older memory again, and while its first evidence hash is unchanged the
-same claim meets the same section, so it is dropped again without asking (its `collision_decisions` row says
-`"rule": "carried-drop"`) and the slice is left as it was. A changed evidence hash is another key: it is asked about as new
-evidence. A decision of the run on the key (`supersede`, `keep-both`) is the owner's newer word and ends the row. The drop
-is recorded only for a claim that has evidence (without one there is no key to carry), and an owner's drop under the heading
-key alone is recorded per claim too. A re-home pass (see above) records its own drops in agent-fabric's report with its
-other decisions.
+`<role or shared>/<class>:<topic>#<heading>@<first 12 characters of its first evidence hash>`. The report is committed with
+the drain, and the row outlives the drains after it: a full harvest (`--all`) reads the older memory again, and while its
+evidence hash is unchanged the same claim meets the same section, so it is dropped again without asking (its
+`collision_decisions` row says `"rule": "carried-drop"`) and the slice is left as it was. A changed evidence hash is another
+key: it is asked about as new evidence. Only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
+`keep-both`) ends the row; the heading's key, which the refusal offers for every pair it lists, does not reach a carried claim
+(the refusal never listed it), nor does the same-agent rule. A claim with no evidence has no key to carry and is asked every
+time. A `dropped_collisions` that is no list stops the run before anything is written; a row of another shape is ignored. A
+re-home pass (see above) records its own drops in agent-fabric's report with its other decisions.
 
 A claim title that held a line break once decoded (a YAML `\\n` in the memory's description) is written as one line and the
 run exits 1 under TITLES WITH A LINE BREAK, naming each source memory, its agent and its title: the memory is fixed at its

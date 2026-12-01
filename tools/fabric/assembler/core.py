@@ -562,3 +562,19 @@ def note_superseded(run: Run, claim: dict[str, Any], slice_key: str, heading: st
         run.obsolete_memories.append({"memory": claim["topic"], "agent": agent, "host": host, "content_hash": h,
                                       "slice": slice_key, "heading": heading, "stamp": run.args.stamp,
                                       **({"merge_target": target} if target else {})})
+
+
+CARRIED_DROP = "carried-drop"   # the `rule` of a collision decision that applied an earlier drain's drop
+DROPPED_KEYS = ("key", "slice", "stamp", "agent", "memory")
+
+
+def dropped_rows(value: Any) -> list[dict[str, str]]:
+    """The valid rows of a report's `dropped_collisions`: the one reader of both the pre-pass (which honours them) and the
+    report (which carries them), so a row one honours is a row the other keeps. A value that is no list raises ValueError;
+    a row that is not the record's shape is left out, never guessed at."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"dropped_collisions is a {type(value).__name__}, not a list")
+    return [{k: row[k] for k in DROPPED_KEYS} for row in value
+            if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in DROPPED_KEYS)]

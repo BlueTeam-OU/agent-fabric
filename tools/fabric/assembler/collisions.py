@@ -8,7 +8,7 @@ import re
 import sys
 from collections import defaultdict
 from typing import Any
-from assembler.core import layout, CLASS_FILES, Run, in_report, memory_ref, note_superseded
+from assembler.core import layout, CLASS_FILES, Run, in_report, memory_ref, note_superseded, dropped_rows, CARRIED_DROP
 from assembler.slices import read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, shares_cue, is_retire
 from assembler.targets import existing_sections, slice_candidates, is_carried, pointed
 
@@ -84,14 +84,16 @@ def _siblings(present: dict[str, str], heading: str) -> list[str]:
 
 
 def earlier_drops(run: Run) -> set[str]:
-    """The claim keys the owner dropped at an earlier drain (the report's `dropped_collisions`). An unreadable or absent report
-    has none: the run's own report refusal (assemble.main) has already stopped a report that exists and cannot be read."""
+    """The claim keys the owner dropped at an earlier drain (the report's `dropped_collisions`). An absent or unreadable report
+    has none (assemble.main has already refused one that exists and cannot be read); a `dropped_collisions` that is no list
+    raises ValueError, which check_collisions turns into a refusal: carrying nothing would ask the owner again about claims
+    they dropped, and the report written next would lose the rows."""
     try:
         with open(layout.project_report_path(run.project), encoding="utf-8") as fh:
-            rows = json.load(fh).get("dropped_collisions") or []
+            value = json.load(fh).get("dropped_collisions")
     except (OSError, ValueError, AttributeError):
         return set()
-    return {r["key"] for r in rows if isinstance(r, dict) and isinstance(r.get("key"), str)}
+    return {r["key"] for r in dropped_rows(value)}
 
 
 def note_dropped(run: Run, label: str, klass: str, topic: str, claim: dict[str, Any], claim_key: str) -> None:
@@ -155,10 +157,14 @@ def settle_same_run(run: Run, label: str, klass: str, topic: str, group: list[di
         key_id = f"{label}/{klass}:{topic}#{heading}"
         key_of = lambda c: f"{key_id}@{(c.get('evidence') or ['?'])[0][:12]}"   # noqa: E731 — the claim's key, as below
         pivot_key = key_of(pivot)
-        decision = run.decisions.get(pivot_key) or run.decisions.get(key_id)
+        # A carried drop yields only to a decision on the claim's own key: the heading key's is given for the pairs the
+        # refusal listed, and a carried claim was not listed.
+        decision = run.decisions.get(pivot_key)
         carried = decision is None and pivot_key in dropped
         if carried:
             decision = "drop"
+        elif decision is None:
+            decision = run.decisions.get(key_id)
         if decision is None:
             refused.append(
                 f"{pivot_key}   (or {key_id} for every pair under the heading; decide on this key)\n"
@@ -172,7 +178,7 @@ def settle_same_run(run: Run, label: str, klass: str, topic: str, group: list[di
         row = {"key": pivot_key if pivot_key in run.decisions else key_id, "decision": decision, "agent": _agent(run, pivot),
                "observed_at": pivot.get("observed_at") or "", "memory": pivot["topic"]}
         if carried:
-            row.update(key=pivot_key, rule="carried-drop")
+            row.update(key=pivot_key, rule=CARRIED_DROP)
         if decision == "supersede":
             # The pivot stands; each rival's text leaves the run, and the report says so by memory (a rival never
             # reaches the writer, which would have laid the pivot over it with no trace).
@@ -199,7 +205,11 @@ def check_collisions(run: Run) -> int | None:
     for key, group in run.shared.items():
         groups_to_check.append((None, "shared", key, group))
     same_agent_supersedes: list[str] = []
-    dropped = earlier_drops(run)
+    try:
+        dropped = earlier_drops(run)
+    except ValueError as exc:
+        print(f"{run.project}'s drain report cannot be read for the owner's drops: {exc}. Nothing is written.", file=sys.stderr)
+        return 1
     for role, label, (klass, topic), group in groups_to_check:
         candidates = slice_candidates(run, role, klass, topic)
         present = {h: pointed(run, role, t) for h, t in existing_sections(candidates).items()}
@@ -292,13 +302,15 @@ def check_collisions(run: Run) -> int | None:
             # The claim's key is its first evidence hash; the heading key
             # is the default for every pair under it.
             claim_key = f"{key_id}@{(claim.get('evidence') or ['?'])[0][:12]}"
-            decision = run.decisions.get(claim_key) or run.decisions.get(key_id)
+            decision = run.decisions.get(claim_key)
             # A DROP THE OWNER GAVE AT AN EARLIER DRAIN, for this claim's evidence, stands: a full harvest reads the older memory
             # again and it would collide again, unchanged (the drain of 2026-11-29 raised the five keys dropped on 2026-11-17).
             # Any decision of this run is newer and wins; a changed evidence hash is another key and is asked about.
             carried = decision is None and claim_key in dropped
             if carried:
-                decision = "drop"
+                decision = "drop"      # the heading key's decision does not reach it: the refusal never listed this claim
+            elif decision is None:
+                decision = run.decisions.get(key_id)
             # AN AGENT'S NEWER TEXT REPLACES ITS OWN OLDER TEXT (the owner,
             # 2026-09-26). Every same-agent pair the owner was asked about
             # was the author's later version — a tracker closed, a count
@@ -360,7 +372,7 @@ def check_collisions(run: Run) -> int | None:
                 )
                 continue
             if carried:
-                rule = "carried-drop"
+                rule = CARRIED_DROP
             run.applied_decisions.append({"key": claim_key if claim_key in run.decisions or carried else key_id, "decision": decision,
                                       "agent": agent, "observed_at": claim.get("observed_at") or "",
                                       **({"rule": rule} if rule else {})})

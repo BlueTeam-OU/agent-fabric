@@ -11,7 +11,7 @@ import sys
 from typing import Any
 import roots
 import memory_horizons
-from assembler.core import layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
+from assembler.core import CARRIED_DROP, dropped_rows, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
@@ -205,9 +205,11 @@ def commit_message(report: dict[str, Any], built_against: str | None) -> str:
              f"Roles indexed: {len(roles)}" + (f" ({', '.join(roles)})" if roles else "") + "."]
     decisions = report.get("collision_decisions") or []
     if decisions:
-        owner = sum(1 for d in decisions if isinstance(d, dict) and not d.get("rule"))
+        rules = [d.get("rule") if isinstance(d, dict) else "same-agent" for d in decisions]
+        owner, carried = rules.count(None), rules.count(CARRIED_DROP)
         lines.append(f"Collision decisions: {len(decisions)}, {owner} decided by the owner (--collision-decisions), "
-                     f"{len(decisions) - owner} by the same-agent rule.")
+                     f"{len(decisions) - owner - carried} by the same-agent rule"
+                     + (f", {carried} owner drops of an earlier drain carried." if carried else "."))
     rehomed = report.get("rehomed") or []
     if rehomed:
         lines.append(f"Re-homed to the control plane's corpus: {len(rehomed)} ({', '.join(r['slice'] for r in rehomed)}).")
@@ -305,7 +307,6 @@ def record_rehomed(other: Run) -> int:
     return 0
 
 
-DROPPED_KEYS = ("key", "slice", "stamp", "agent", "memory")
 OBSOLETE_KEYS = ("memory", "agent", "host", "content_hash", "slice", "heading")
 # The stamp of the earliest drain that named the memory (a renewal keeps it): what lets a re-run of one stamp under --hold drop its own rows and
 # keep those carried from an earlier stamp. A row of an older report has none and is never taken for this stamp's.
@@ -355,20 +356,14 @@ def carry_dropped(earlier: Any, run: Run) -> list[dict[str, str]]:
     """`dropped_collisions` for the report this run writes: the drops of every earlier drain still in force, and this run's.
 
     A report holds only its last drain, and a full harvest reads an older memory again, so a drop is carried until it is
-    undone: a key this run decided otherwise (supersede, keep-both) is the owner's newer word and leaves the list, and a
-    drop is not read again once its claim's evidence changed because that is another key. Rows that are not the record's
-    shape are dropped, never guessed at. Keyed by claim key, one row each, the first drop's place and stamp kept."""
-    kept: dict[str, dict[str, str]] = {}
-    for row in earlier if isinstance(earlier, list) else []:
-        if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in DROPPED_KEYS):
-            kept[row["key"]] = {k: row[k] for k in DROPPED_KEYS}
+    undone. Only the owner's decision on the claim's own key (`...@<evidence>`) undoes it: the heading key and the
+    same-agent rule never reach a carried claim (collisions.py), so neither ends a row; a changed evidence hash is another
+    key and is asked about. Rows that are not the record's shape are dropped, never guessed at (`dropped_rows`). Keyed by
+    claim key, one row each, the first drop's place and stamp kept."""
+    kept: dict[str, dict[str, str]] = {row["key"]: row for row in dropped_rows(earlier)}
     for d in run.applied_decisions:
-        if d.get("decision") in ("drop", "superseded"):
-            continue
-        # A decision keyed by the heading speaks for every claim under it: `<slice>#<heading>` and `...@<evidence>` both.
-        ended = [k for k in kept if k == d.get("key") or k.startswith(f"{d.get('key')}@")]
-        for k in ended:
-            del kept[k]
+        if d.get("decision") not in ("drop", "superseded") and not d.get("rule"):
+            kept.pop(d.get("key"), None)
     for row in run.dropped_collisions:
         kept.setdefault(row["key"], row)
     return list(kept.values())
