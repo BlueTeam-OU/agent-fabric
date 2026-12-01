@@ -16,6 +16,7 @@ import os
 import socket
 import stat
 import struct
+import sys
 import threading
 from typing import Callable
 
@@ -114,8 +115,21 @@ class Server:
         conn.sendall((json.dumps(obj, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8"))
 
     def close(self) -> None:
+        # The accept thread must be gone before the descriptor is released: closing it while that thread is between reading the
+        # descriptor number and entering accept() lets the next socket this process opens take the number, and the old thread
+        # then answers that socket's connections with this server's handler (seen as a stand-in carrier serving another case's
+        # records, 1 in ~3000 closes). shutdown() makes accept() fail once the connections already queued (at most the listen backlog)
+        # are taken, so the join is short; a thread still alive after it keeps the descriptor open, a leak that cannot misroute.
         try:
-            self._sock.close()
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass   # EBADF: close() ran before; the accept thread has already ended or ends on the same error
+            self._thread.join(timeout=5)
+            if self._thread.is_alive():
+                print(f"gzcoord: the carrier's accept thread did not end for {self.path}; its socket is left open", file=sys.stderr)
+            else:
+                self._sock.close()
         finally:
             try:
                 os.unlink(self.path)
