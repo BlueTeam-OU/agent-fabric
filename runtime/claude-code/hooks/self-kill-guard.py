@@ -1121,8 +1121,6 @@ WATCH_LABEL = "the harness's inbox watch (gzcoord-inbox)"
 # dispatcher spells it, which the models below carry for a pattern's sake.
 INBOX = "gzcoord-inbox"
 INBOX_SPOKEN = "fabric gzcoord inbox"
-# canonical() needs at most `fabric <noun> <verb>` to name a command.
-NAMING_WORDS = 3
 # The shell the harness runs a Bash call in, as Claude Code wrote it on
 # 2026-10-13: the snapshot, then the session's env files (shell_prefix),
 # then the harness's own guards, then the command — its single quotes
@@ -1212,10 +1210,16 @@ def is_inbox(argv: list[str]) -> bool:
 def _names_inbox(words: list[str], k: int) -> bool:
     """Whether the command starting at words[k] is gzcoord-inbox. A command
     table canonical() cannot read leaves the name as spelled: an unreadable
-    table is not "no inbox watch"."""
+    table is not "no inbox watch".
+
+    The rest of the command goes to canonical() whole: it reads past
+    assignments, `env` and `command` itself, and a window of the first three
+    words cut `X=1 env command fabric gzcoord inbox` before the name, which
+    the harness's eval, asked only from its first word, then never saw
+    (round 1 of #546, F4)."""
     if k >= len(words):
         return False
-    named = [os.path.basename(words[k]), *words[k + 1:k + NAMING_WORDS]]
+    named = [os.path.basename(words[k]), *words[k + 1:]]
     try:
         read = _canonical().canonical(named)
     except Exception:  # noqa: BLE001 - TableError or a module that cannot load: the spelled name, as before

@@ -958,6 +958,11 @@ def main() -> int:
                            (["fabric-python", "-I", "/x/bin/fabric", "gzcoord", "inbox", "--until-delivery"], True),
                            (["/bin/bash", "-c", f"{g.SHELL_HEAD}fabric gzcoord inbox --until-delivery{g.SHELL_TAIL}"], True),
                            (["/bin/bash", "-c", f"{g.SHELL_HEAD}gzcoord-inbox --until-delivery{g.SHELL_TAIL}"], True),
+                           # Wrappers before the dispatcher's spelling inside the harness's eval, read from its
+                           # first word only: canonical() gets them whole (round 1 of #546, F4).
+                           (["/bin/bash", "-c",
+                             f"{g.SHELL_HEAD}X=1 env command fabric gzcoord inbox --until-delivery{g.SHELL_TAIL}"], True),
+                           (["/bin/bash", "-c", f"{g.SHELL_HEAD}env -i fabric gzcoord send m.txt{g.SHELL_TAIL}"], False),
                            (["fabric-python", "-I", "/x/bin/fabric", "gzcoord", "send", "m.txt"], False),
                            (["vim", "/x/notes.txt"], False),
                            (["sleep", "60"], False)):
