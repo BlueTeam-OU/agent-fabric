@@ -104,6 +104,14 @@ class Document(unittest.TestCase):
             with self.assertRaises(arm_policy.PolicyError, msg=repr(bad)):
                 arm_policy.validate(bad)
 
+    def test_a_repository_file_s_description_is_validated_though_it_stays_out_of_the_policy(self):
+        fleet = arm_policy.default()
+        for bad in (5, "", None, ["x"]):
+            with self.assertRaises(arm_policy.PolicyError, msg=repr(bad)) as cm:
+                arm_policy._compose(fleet, {"description": bad}, "/s", "o/r")
+            self.assertIn("repos/r.json: description is not a non-empty string", str(cm.exception))
+        self.assertEqual(arm_policy._compose(fleet, {"description": "why"}, "/s", "o/r"), fleet)   # the positive control
+
     def test_the_description_key_is_for_the_reader(self):
         self.assertEqual(arm_policy.validate({"description": "y"}), arm_policy.default())
 

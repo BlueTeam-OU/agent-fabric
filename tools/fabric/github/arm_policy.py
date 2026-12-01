@@ -184,6 +184,11 @@ def _only_keys(value: Any, allowed: tuple, where: str) -> dict:
     return value
 
 
+def _check_description(doc: dict, where: str) -> None:
+    if "description" in doc and not (isinstance(doc["description"], str) and doc["description"]):
+        raise PolicyError(f"{where}: description is not a non-empty string")
+
+
 def validate(doc: Any, where: str = "the policy") -> dict:
     """The document, completed from the default and checked against the schema's shape (a copy). Raises
     PolicyError naming `where` and the key."""
@@ -192,8 +197,7 @@ def validate(doc: Any, where: str = "the policy") -> dict:
     unknown = sorted(set(doc) - set(DEFAULT) - set(IGNORED_KEYS))
     if unknown:
         raise PolicyError(f"{where}: unknown key(s) {', '.join(unknown)}; the keys are {', '.join(DEFAULT)}")
-    if "description" in doc and not (isinstance(doc["description"], str) and doc["description"]):
-        raise PolicyError(f"{where}: description is not a non-empty string")
+    _check_description(doc, where)
     p = merge(DEFAULT, {k: v for k, v in doc.items() if k not in IGNORED_KEYS})
     if p["mode"] not in MODES:
         raise PolicyError(f"{where}: mode is {p['mode']!r}, not one of {', '.join(MODES)}")
@@ -430,7 +434,10 @@ def _registry_and_clients(root: str | None, registry: Any, clients: Any) -> tupl
 def _compose(fleet: dict, doc: dict | None, settings: str | None, repo: str) -> dict:
     policy = fleet
     if doc is not None:
-        policy = validate(merge(fleet, {k: v for k, v in doc.items() if k not in IGNORED_KEYS}), f"{settings} repos/{repo.split('/', 1)[1]}.json")
+        where = f"{settings} repos/{repo.split('/', 1)[1]}.json"
+        # The merge below leaves IGNORED_KEYS out of the policy, so validate() never sees the description: check it here.
+        _check_description(doc, where)
+        policy = validate(merge(fleet, {k: v for k, v in doc.items() if k not in IGNORED_KEYS}), where)
         # A repository may raise the boundary's minimum and never lower it below the fleet's.
         policy["commits"]["boundary_min"] = max(policy["commits"]["boundary_min"], fleet["commits"]["boundary_min"])
     return policy
