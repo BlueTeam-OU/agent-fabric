@@ -315,6 +315,7 @@ from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, p
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import mark_onboarding_done, session_command, opening_prompt  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
+from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 
@@ -580,6 +581,41 @@ def restart(state_dir: str, started: int, opening: bool, status: int, orig_args:
     reexec(base, nxt + (["--resume", resume] if resume else ["--continue"]))
 
 
+def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[str], identity: str, config_dir: str) -> str:
+    """The folder this launch starts in, entered, said on a `launch:` line (j173). Where the
+    launcher was started is the pane shell's, and a shell that stands in $HOME resumed a
+    session into Claude Code's trust prompt, which nobody was there to answer. Only a launch
+    that is in $HOME or resumes needs the binding to decide; the rest keeps its folder."""
+    if asks_help(args):
+        return cwd
+    resuming = resumes(args)
+    if not resuming and not (home and os.path.realpath(cwd) == os.path.realpath(home)):
+        return cwd
+    r = helper([sys.executable, identity, "--json", "--cwd", cwd], quiet=True)
+    try:
+        binding = f"{json.loads(r.stdout)['state_dir']}/binding.json" if r is not None and r.returncode == 0 else ""
+    except (ValueError, KeyError, TypeError):
+        binding = ""   # unknown: the transcript alone, then ~/projects; never a guess at $HOME
+    folder, why = launch_folder(cwd, home, args, binding, config_dir)
+    if os.path.realpath(folder) != os.path.realpath(cwd):
+        try:
+            os.makedirs(folder, exist_ok=True)
+            os.chdir(folder)
+        except OSError as exc:
+            die(f"cannot start the session in {folder} ({exc.strerror}); it would start in {cwd}, where Claude Code asks "
+                "whether to trust it and nobody answers.")
+        os.environ["PWD"] = folder
+        # A path the caller wrote relative to where it stood names nothing here: made absolute, as for fresh.
+        # orig_args too: a restart or a pull relaunches them, from here.
+        args[:] = absolute_path_options(args, cwd)
+        orig_args[:] = absolute_path_options(orig_args, cwd)
+    if resuming:
+        say(f"launch: resuming in {folder}" + (f" ({why})." if why else "."))
+    elif why:
+        say(f"launch: starting in {folder} ({why}).")
+    return folder
+
+
 def launch(argv: list[str]) -> int:
     orig_args = list(argv)   # for the re-exec after a pull, below
     started = int(time.time())   # a restart marker older than this is not this session's
@@ -605,6 +641,7 @@ def launch(argv: list[str]) -> int:
     aliases = f"{fabric_root}/runtime/claude-code/aliases.json"
     cwd = logical_cwd()
     home = env.get("HOME", "")
+    cwd = settle_start_folder(cwd, home, args, orig_args, identity, env.get("CLAUDE_CONFIG_DIR", ""))
     wc = toplevel(cwd)
 
     keep_fabric_current(fabric_root, orig_args)

@@ -3,6 +3,7 @@ A part of tools/fabric/launch.py, whose docstring is the contract."""
 from __future__ import annotations
 
 import datetime
+import glob
 import json
 import os
 import pwd
@@ -569,3 +570,89 @@ def read_restart(marker: str, started: int, binding: str, wait_s_text: str) -> s
             return str(json.load(fh).get("session") or "").rstrip("\n")
     except (OSError, ValueError):
         return ""
+
+
+_SESSION_ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{0,63}")
+
+
+def resume_session_id(args: list[str]) -> str:
+    """The id a --resume / -r carries ("--resume ID", "--resume=ID"), "" when the caller's
+    resume names none (a bare flag, the picker, --continue) or names something that is not
+    an id (claude also takes a search term; it is the caller's, never a path component)."""
+    for i, a in enumerate(args):
+        value = None
+        if a in ("--resume", "-r"):
+            value = args[i + 1] if i + 1 < len(args) else ""
+        elif a.startswith("--resume="):
+            value = a[len("--resume="):]
+        if value is not None:
+            return value if _SESSION_ID.fullmatch(value) else ""
+    return ""
+
+
+def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | None:
+    """The folder a session last ran in, read from its transcript: the "cwd" of its latest
+    record, in <config>/projects/*/<id>.jsonl. Claude Code 2.1.322 (measured, -p) finds a
+    --resume <id> from any folder but runs it in the folder the launcher stood in, and
+    --continue only looks in the launcher's own folder's project: so the launcher must stand
+    where the session ran. None when no transcript has a cwd (unknown, not home)."""
+    config = config_dir or os.path.join(home, ".claude")
+    pattern = os.path.join(glob.escape(config), "projects", "*", session_id + ".jsonl")
+    for path in sorted(glob.glob(pattern), key=lambda p: -os.path.getmtime(p)):
+        try:
+            with open(path, "rb") as fh:
+                size = fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, size - (1 << 20)))
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        for line in reversed(lines):
+            try:
+                cwd = json.loads(line).get("cwd")
+            except (ValueError, AttributeError):
+                continue    # a torn first line of the tail, or a record that is not an object
+            if isinstance(cwd, str) and os.path.isabs(cwd):
+                return cwd
+    return None
+
+
+def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir: str = "") -> tuple[str, str]:
+    """(folder, why) the session is to start in; why is "" when it is the folder the launcher
+    stands in and nothing need be said. Claude Code stops at its trust prompt in a folder it
+    has not met, $HOME first (j173: 14 resumed agents sat there), so a resume starts where the
+    session ran — its transcript's folder, else the binding's working copy — and nothing
+    starts in $HOME: ~/projects instead."""
+    def same(a: str, b: str) -> bool:
+        return bool(a) and bool(b) and os.path.realpath(a) == os.path.realpath(b)
+
+    def bound(field: str) -> str:
+        try:
+            with open(binding, encoding="utf-8") as fh:
+                value = json.load(fh).get(field)
+        except (OSError, ValueError, AttributeError):
+            return ""
+        return value if isinstance(value, str) else ""
+
+    projects = os.path.join(home, "projects")
+    at_home = same(cwd, home)
+    resuming = any(a in ("--resume", "-r", "--continue", "-c") or a.startswith("--resume=") for a in args)
+    folder, why = cwd, ""
+    if resuming:
+        session = resume_session_id(args) or (bound("session") if at_home else "")
+        ran = transcript_cwd(home, session, config_dir) if session else None
+        if ran is not None and os.path.isdir(ran):
+            folder, why = ran, f"the folder session {session} ran in"
+        elif ran is not None or at_home:
+            wc = bound("working_copy")
+            if wc and os.path.isdir(wc):
+                folder = wc
+                why = (f"the folder session {session} ran in, {ran}, is gone; the binding's working copy"
+                       if ran is not None else "no transcript of the session names its folder; the binding's working copy")
+            else:
+                folder = projects
+                why = "no folder the session ran in is left; the projects folder"
+    elif at_home:
+        folder, why = projects, "a session is never started in the home directory; the projects folder"
+    if same(folder, home):
+        folder, why = projects, "a session is never started in the home directory; the projects folder"
+    return folder, why
