@@ -82,14 +82,15 @@ def held_paths() -> tuple[dict[str, str], dict[str, str]] | None:
 
 
 def standing(real: str) -> str | None:
-    """What keeps `real` on the process side: "process <pid> (<comm>)" for a live process of this uid with its cwd in it, "process
-    table unreadable" when that cannot be told (unknown stays held), None when none stands there."""
+    """Why a released clone is kept after all: "process <pid> (<comm>) stands in <what it keeps>" for a live process of this uid
+    with its cwd in it; when the process table cannot be read, that and the cause (unknown stays held, and the line must not claim
+    a process that was never seen); None when none stands there."""
     try:
         for pid, comm, cwd in lt.live_procs():
             if cwd == real or cwd.startswith(real + os.sep):
-                return f"process {pid} ({comm})"
-    except lt.Unknown:
-        return "process table unreadable"
+                return f"process {pid} ({comm}) stands in a main clone no active job holds"
+    except lt.Unknown as e:
+        return f"process table unreadable ({e}); a process may stand in a main clone no active job holds"
     return None
 
 
@@ -160,7 +161,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
             return [f"kept {tree}: it is, holds or lies in a checkout of open job {job}{held_output(real)}"], 0
     for path in released:
         if lt.overlaps(real, path) and (who := standing(path)):
-            return [f"kept {tree}: {who} stands in a main clone no active job holds{held_output(real)}"], 0
+            return [f"kept {tree}: {who}{held_output(real)}"], 0
     st = os.lstat(real)
     if st.st_uid != os.getuid():
         return [f"kept {tree}: owned by another account"], 0

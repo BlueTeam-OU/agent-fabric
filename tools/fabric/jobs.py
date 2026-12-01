@@ -230,7 +230,7 @@ said. In the others each `target` beside a Cargo.toml and `node_modules` beside 
 goes; one line per directory, a directory that cannot be listed or is another filesystem said as well (never read as holding no build output), then `freed: <size>` (`would free:` under --dry-run, which removes nothing). Exit 1, nothing removed,
 and the reason on stderr when the job list (an entry that is no job or has an unknown state included) or ~/projects cannot be
 read; a missing ~/projects is exit 0, "nothing to tidy". A process standing beside a `node_modules` (a dev server at the package
-root) does not protect it: only one standing in it does. The job list is read once, before the walk. Run daily by a user timer as
+root) does not protect it: only one standing in it does (a main clone no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
 the account, which must resolve the same state directory the sessions use. A tree kept because an open job holds it says how much build output
 it keeps (measured, never removed; a directory that cannot be listed makes the size "could not be measured", never a smaller number), and
 when the filesystem under ~/projects is 85% full or more a `warning:` line follows `freed:` as the last line. The run says `looking at N checkout(s) under <projects>` and, for a tree with no build output, `checked <tree>: no build output`. The first line says `job list: <path>`, and an absent list

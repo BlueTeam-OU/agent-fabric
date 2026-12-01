@@ -548,7 +548,8 @@ def main() -> int:
         finally:
             lt.live_procs = real_live
         check("a queued job's main clone is kept when the processes cannot be listed, and the line says so, not the job",
-              rc == 0 and os.path.isdir(os.path.join(t, "target")) and f"kept {t}: process table unreadable" in out and "open job" not in out, out + err)
+              rc == 0 and os.path.isdir(os.path.join(t, "target")) and f"kept {t}: process table unreadable (processes cannot be listed" in out
+              and "unreadable stands" not in out and "open job" not in out, out + err)
 
         print("fabric-jobs tidy: what was looked at (j199)")
         listing()
