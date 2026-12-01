@@ -70,6 +70,9 @@ def main() -> int:
     check("…positive control: PR 4, PR #4 and (PR4) beside it are still o/r's pull request",
           all(prs(t) == [("o/r", "4")] for t in ("PR 4", "PR #4", "see (PR4)", "branch:x/y PR #4")), [prs(t) for t in ("PR 4", "PR #4")])
 
+    check("a pull or merge request URL of another host still names no repository (the branch-name guard is on PR and MR only)",
+          all(read({"artifacts": [t]}, {}, None, "o/r")[1] for t in ("https://github.example.com/o/r/pull/12", "https://gitlab.example.com/o/r/-/merge_requests/12")))
+
     # A pull request a job may ride holds fewer work commits than the repository's own commits.advice_over, read from the policy,
     # not a number of this module's: the cached read of "o/r" says 3.
     judge = sys.modules["fabric_jobs"].branching._judge

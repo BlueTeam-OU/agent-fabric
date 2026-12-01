@@ -31,7 +31,7 @@ REPLY = re.compile(rf"\breply:({MESSAGE_ID.pattern})", re.ASCII)
 # Any 7-40 hex word: an abbreviated sha can be all digits (one in 27 at seven characters) or all letters. A word that is no commit here
 # is "not evidence" when probed, never a failure, so the loose reading costs a probe.
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])", re.ASCII)
-LEFTOVER = re.compile(r"[#＃!]\s*\d+|(?<![\w/.-])(?:PR|MR|pull[\s_-]*(?:request)?|merge[\s_-]*request)s?(?![a-z])[\W_]{0,3}(?:(?:no\.?|number)\s*)?\d+", re.IGNORECASE)
+LEFTOVER = re.compile(r"[#＃!]\s*\d+|(?:(?<![\w/.-])(?:PR|MR)|\b(?:pull[\s_-]*(?:request)?|merge[\s_-]*request))s?(?![a-z])[\W_]{0,3}(?:(?:no\.?|number)\s*)?\d+", re.IGNORECASE)
 # "branch:<name>" is the explicit form; the same word without the prefix is read as a branch artifact is.
 BRANCH_PREFIX = re.compile(r"\bbranch:\s*(?=[A-Za-z0-9])", re.ASCII | re.IGNORECASE)
 
