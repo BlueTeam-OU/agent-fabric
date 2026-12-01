@@ -515,7 +515,7 @@ def case_run_and_say_are_frozen_values() -> None:
         assert positional == keyword and hash(positional) == hash(keyword), cls
         assert positional != cls(a, "other") and positional != (a, b), cls
         assert repr(positional) == f"{cls.__name__}({fields[0]}={a!r}, {fields[1]}={b!r})", repr(positional)
-        for bad_args, bad_kwargs in (((a,), {}), ((a, b, b), {}), ((a,), {fields[0]: a}), ((), {fields[0]: a, "x": b})):
+        for bad_args, bad_kwargs in (((a,), {}), ((a, b, b), {}), ((a,), {fields[0]: a}), ((a, b), {fields[0]: a}), ((), {fields[0]: a, "x": b})):
             try:
                 cls(*bad_args, **bad_kwargs)
             except TypeError:

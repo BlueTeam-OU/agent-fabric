@@ -141,10 +141,12 @@ that killed the host without privilege and without anything going stale.
     active, queued, paused or blocked job holds, under the keep rules of
     `leave_targets`. A main clone (`~/projects/<id>`, its `.git` a
     directory) is the exception: only an active job holds it, whichever
-    field names it, or a process of the account standing in it; a
-    linked worktree stays held by any open job. Each run names every
-    checkout it looked at, "no build output" where there is none, so a
-    run that frees nothing can be checked (A 2026-12-01).
+    field names it, or a process of the account standing in it (a
+    process table that cannot be read holds it too); a linked worktree
+    stays held by any active, queued, paused or blocked job. Each run
+    that reaches the checkouts names every one it looked at, "no build
+    output" where there is none, so a run that frees nothing can be
+    checked (A 2026-12-01).
     `fabric-jobs switch` cleans the left job's cargo
     `target/` directories (ADR-037 §5 rule 10); its `node_modules/`
     waits for the daily run. A held tree's output is measured and never

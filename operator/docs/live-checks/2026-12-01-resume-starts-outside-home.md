@@ -35,4 +35,4 @@ fabric-probe-h2 gave no answer and is not covered.
   `/proc/<pid>/cwd` needs sudo, which auto mode refused.
 - A fresh start with a binding that names a removed worktree (#738's
   case): no account was in that state to restart.
-- fabric-probe-h2, which did not answer either upgrade.
+- fabric-probe-h2, which did not answer the upgrade.
