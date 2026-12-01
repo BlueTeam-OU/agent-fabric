@@ -1553,6 +1553,8 @@ print("a" * 40, "b" * 40)
                 finally:
                     os.unlink(mine)
                     os.rename(f"{mine}.mine", mine)
+            else:
+                print("  skip ~/projects owned by another login: running as root, every directory is this account's")
             got, out = where(cwd=repo)
             check("a cold launch from a folder that is not $HOME stays there, saying nothing of it", got == real(repo) and "starting in" not in out, out)
             got, out = where("--resume", "no-such-session", cwd=repo)
