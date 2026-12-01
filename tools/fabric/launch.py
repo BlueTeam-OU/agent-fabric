@@ -80,7 +80,9 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             `transport` when it is the gateway), on the gateway path
             $STATE_DIR/gateway-plan.json, gateway.json (pid, version,
             listener, plan digest; removed at the end) and gateway.log, and
-            creates ~/projects when a start in $HOME is moved there,
+            creates ~/projects, when it is absent, only when the launch is moved there (a start in $HOME,
+            or a resume with no folder left to go to); a ~/projects that exists and is not this
+            account's is refused, never entered, and fabric-resume never creates it,
             creates ~/agent-fabric-tmp (TMPDIR) and prunes what in it
             is older than a week. Fast-forwards the fabric
             checkout and the launch working copy when they are behind.

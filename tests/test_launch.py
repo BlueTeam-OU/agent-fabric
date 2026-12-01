@@ -70,6 +70,10 @@ def main() -> int:
         fails += not good
 
     with tempfile.TemporaryDirectory() as tmp:
+        # print_report reads the host's managed settings (install_agent_files.dispatch_guard_tree): on a host with
+        # /etc/claude-code the class block below took the snapshot path and never reached the crash. tests/run.py sets
+        # this for CI; a suite started by hand needs it here (root ignores it, as the reader does).
+        os.environ["AGENT_FABRIC_MANAGED_ETC"] = f"{tmp}/no-managed-etc"
         def put(path: str, text: str, mode: int = 0o644) -> str:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:

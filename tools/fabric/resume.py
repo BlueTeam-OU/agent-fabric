@@ -8,10 +8,10 @@ Run in the account's own shell (after `moveto <account> --resume`, or by a
 person), never inside a session. It reads the account's binding (the
 session id the session-start hook last recorded), finds that session's
 transcript under ~/.claude/projects/, and runs the fabric's launcher with
-`--resume <id>` in the directory the session ran in (the transcript's own
-`cwd`), so the harness finds it. With no binding session, no transcript or
+`--resume <id>` in the directory the session ran in (the `cwd` of the
+transcript's latest record, the launcher's own reading), so the harness finds it. With no binding session, no transcript or
 no directory left, it starts a fresh session in the binding's working copy,
-else ~/projects, else home, each only if this account owns it, and says so: a resume that
+else ~/projects, else home, each only if this account owns it (it never creates ~/projects; the launcher does, when it moves a start there), and says so: a resume that
 cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
 path's relaunch made first-class).
@@ -83,7 +83,8 @@ import install_agent_files  # noqa: E402
 
 # A test points this at a stub; nothing else sets it.
 LAUNCHER = os.environ.get("AGENT_FABRIC_RESUME_LAUNCHER") or os.path.join(FABRIC, "runtime", "openrouter", "launch")
-SCAN_LINES = 50
+# The launcher reads the same tail (launcher/session.py transcript_cwd).
+TAIL_BYTES = 1 << 20
 # The harness's session id; tools/fabric/control/sessions.py SESSION_ID is the
 # same pattern. Anything else in a binding is no session, never a path.
 # Matched whole (fullmatch): `$` would take a trailing newline, and a
@@ -124,19 +125,26 @@ def transcript_of(session: str) -> str | None:
 
 
 def cwd_of(transcript: str) -> str | None:
-    """The directory the session ran in, from its own records: --resume
-    finds a session only from that directory's project."""
+    """The directory the session last ran in: the "cwd" of its latest record
+    that names an absolute path, as the launcher reads it
+    (tools/fabric/launcher/session.py transcript_cwd), so the folder printed
+    here is the folder the launch uses. A session that moved folders carries
+    both in its transcript; --resume finds it only from the project of the
+    last one. The tail only: a long session's first lines are its oldest."""
     try:
-        with open(transcript, encoding="utf-8", errors="replace") as fh:
-            for _, line in zip(range(SCAN_LINES), fh):
-                try:
-                    cwd = json.loads(line).get("cwd")
-                except (ValueError, AttributeError):
-                    continue
-                if isinstance(cwd, str) and cwd:
-                    return cwd
+        with open(transcript, "rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - TAIL_BYTES))
+            lines = fh.read().splitlines()
     except OSError:
         return None
+    for line in reversed(lines):
+        try:
+            cwd = json.loads(line).get("cwd")
+        except (ValueError, AttributeError, RecursionError):
+            continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
+        if isinstance(cwd, str) and os.path.isabs(cwd):
+            return cwd
     return None
 
 

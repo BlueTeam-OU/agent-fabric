@@ -436,6 +436,25 @@ def main() -> int:
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfgdir}):
             check("a session id with a trailing newline is no session id, its planted transcript never found",
                   resume_mod.transcript_of("abcdefgh\n") is None and resume_mod.transcript_of("abcdefgh") is not None)
+    # F4 of #746: a session that moved folders has two cwd records; fabric-resume prints the folder the launcher uses.
+    import launch
+    with tempfile.TemporaryDirectory(prefix="test_fabric_resume.cwd.") as tmp:
+        cfgdir = os.path.join(tmp, "cfg")
+        first, last = os.path.join(tmp, "first"), os.path.join(tmp, "last")
+        os.makedirs(os.path.join(cfgdir, "projects", "wc"))
+        path = os.path.join(cfgdir, "projects", "wc", "abcdefgh.jsonl")
+        with open(path, "w") as fh:
+            fh.write(json.dumps({"cwd": first}) + "\n" + json.dumps({"type": "x"}) + "\n" + json.dumps({"cwd": last}) + "\n"
+                     + json.dumps({"cwd": "relative"}) + "\n[1]\n")
+        check("the transcript's latest absolute cwd is the folder, not its first",
+              resume_mod.cwd_of(path) == last, resume_mod.cwd_of(path))
+        check("resume.py and the launcher name the same folder for the same transcript",
+              resume_mod.cwd_of(path) == launch.transcript_cwd(tmp, "abcdefgh", cfgdir) == last)
+        # A long session's oldest record is outside the tail both read.
+        with open(path, "w") as fh:
+            fh.write(json.dumps({"cwd": first}) + "\n" + json.dumps({"pad": "x" * (1 << 20)}) + "\n")
+        check("a transcript whose only cwd is beyond the tail is unknown to both, never the old folder",
+              resume_mod.cwd_of(path) is None and launch.transcript_cwd(tmp, "abcdefgh", cfgdir) is None)
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0
 
