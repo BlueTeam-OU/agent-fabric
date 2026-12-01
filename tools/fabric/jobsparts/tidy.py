@@ -62,9 +62,25 @@ def held_paths() -> dict[str, str] | None:
                 continue
             if not isinstance(path, str):
                 raise Unreadable(f"{job['id']} has a {field} that is not a path")
-            if path:
-                held[os.path.realpath(path)] = job["id"]
+            if not path:
+                continue
+            real = os.path.realpath(path)
+            # A read-back job queued behind others has no worktree of its own and stands in the project's main clone: holding
+            # that clone pinned its whole build output for as long as the job waited (the coordinator's decision, 2026-12-01).
+            # Only a job at work in it holds it; a build or suite running there still keeps it, by the process rule.
+            if job["state"] != "active" and field == "working_copy" and is_main_clone(real):
+                continue
+            held[real] = job["id"]
     return held
+
+
+def is_main_clone(real: str) -> bool:
+    """A main clone's `.git` is a directory; a linked worktree's is a file naming it. Neither (or unreadable) is not a main clone:
+    unknown stays held."""
+    try:
+        return os.path.isdir(os.path.join(real, ".git")) and not os.path.islink(os.path.join(real, ".git"))
+    except OSError:
+        return False
 
 
 def trees(projects: str) -> list[str]:
@@ -101,7 +117,7 @@ def held_output(real: str) -> str:
         return f"; its build output could not be measured ({e.strerror or e}: {e.filename})"
     if mounts:
         return f"; its build output could not be measured (another filesystem at {mounts[0]}, not entered)"
-    return f"; its build output is {lt.human(total)}" if found else ""
+    return f"; its build output is {lt.human(total)}" if found else "; no build output"
 
 
 def disk_line(path: str) -> str | None:
@@ -141,6 +157,8 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], cwds: list[str
             line, n = f"warning: {t} not removed: {type(e).__name__}: {e}", 0
         lines.append(line)
         freed += n
+    if not lines:
+        lines.append(f"checked {tree}: no build output")      # a 0 B run must show what it looked at, or it cannot be checked
     return lines, freed
 
 
@@ -164,6 +182,7 @@ def tidy(args) -> int:
     except lt.Unknown as e:
         cwds, why_blind = [], str(e)
     total = 0
+    print(f"looking at {len(found)} checkout(s) under {projects}")
     for tree in found:
         try:
             lines, freed = tidy_tree(tree, projects_dev, held, cwds, why_blind, args.dry_run)

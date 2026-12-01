@@ -235,8 +235,8 @@ def main() -> int:
         t_bare = tree()
         listing(job(2, "active", worktree=t_bare))
         rc, out, err = tidy()
-        check("a held tree with no build output says nothing of it (the control for the size above)",
-              rc == 0 and f"kept {t_bare}: it is, holds or lies in a checkout of open job j2\n" in out, out)
+        check("a held tree with no build output says so (the control for the size above)",
+              rc == 0 and f"kept {t_bare}: it is, holds or lies in a checkout of open job j2; no build output\n" in out, out)
         t_deaf = tree()
         write(os.path.join(t_deaf, "target", "debug", "big.o"), 3 * 1024 * 1024)
         listing(job(3, "active", worktree=t_deaf))
@@ -471,6 +471,52 @@ def main() -> int:
         finally:
             os.chmod(sdir, 0o755)
         check("…a list that cannot be statted is unreadable, not absent: exit 1, said so", rc == 1 and os.path.isdir(os.path.join(t, "target")) and "cannot be read" in err and "does not exist" not in err, out + err)
+
+        print("fabric-jobs tidy: a main clone is held by an active job only (j199)")
+        for st in ("queued", "blocked", "paused"):
+            t = tree("target/debug/a.o")
+            listing(job(1, st, worktree=None, working_copy=t))
+            rc, out, err = tidy()
+            check(f"a {st} job standing in a main clone, with no worktree of its own, does not hold it: its target goes",
+                  rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
+            t = tree("target/debug/a.o")
+            listing(job(1, st, worktree=t, working_copy=t))
+            rc, out, err = tidy()
+            check(f"…positive control: the same {st} job with the tree as its own worktree keeps it", rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
+        main_t = tree()
+        linked = os.path.join(projects, "linked-wt")
+        git(main_t, "worktree", "add", "-q", "-b", "wt", linked)
+        write(os.path.join(linked, "target", "debug", "a.o"))
+        listing(job(1, "queued", worktree=None, working_copy=linked))
+        rc, out, err = tidy()
+        check("a queued job standing in a linked worktree (its `.git` a file) still holds it: only a main clone is let go",
+              rc == 0 and os.path.isdir(os.path.join(linked, "target")) and f"kept {linked}: it is, holds or lies in a checkout of open job j1" in out, out + err)
+        listing()
+        tidy()
+        git(main_t, "worktree", "remove", "--force", linked)
+        t = tree("target/debug/a.o")
+        listing(job(1, "active", worktree=None, working_copy=t))
+        rc, out, err = tidy()
+        check("an active job standing in a main clone holds it, said", rc == 0 and os.path.isdir(os.path.join(t, "target"))
+              and f"kept {t}: it is, holds or lies in a checkout of open job j1" in out, out + err)
+        t = tree("target/debug/a.o")
+        listing(job(1, "queued", worktree=None, working_copy=t))
+        standing = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=os.path.join(t, "target", "debug"))
+        try:
+            rc, out, err = tidy()
+        finally:
+            standing.kill()
+            standing.wait()
+        check("a process standing in a queued job's main clone still keeps its target, whatever the job", rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
+
+        print("fabric-jobs tidy: what was looked at (j199)")
+        listing()
+        t_none = tree()
+        rc, out, err = tidy("--dry-run")
+        first = [l for l in out.splitlines() if l.startswith("looking at ")]
+        check("a checkout with no build output is listed as such", rc == 0 and f"checked {t_none}: no build output" in out, out + err)
+        n_checkouts = len([n for n in os.listdir(projects) if os.path.lexists(os.path.join(projects, n, ".git"))])
+        check("…and a count line says how many checkouts were looked at", first == [f"looking at {n_checkouts} checkout(s) under {projects}"], out)
 
     print(f"{'FAILED' if fails else 'all ok'}: {fails} failed")
     return 1 if fails else 0
