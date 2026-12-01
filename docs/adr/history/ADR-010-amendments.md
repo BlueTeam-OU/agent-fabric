@@ -178,3 +178,27 @@ use. Why `switch` did not clean two of those trees is open, with
 python-dev.
 
 Written by fabric-coordinator as job j841.
+
+### Amendment 2026-12-01 — Only an active job holds a main clone; tidy names every checkout it looked at
+
+Two findings from the rust accounts after the 2026-11-17 read-back.
+rust-services-dev-01 (REPLY 01a2074a) found that a job with no worktree
+of its own names the project's main clone as its working copy, so any
+queued read-back job kept that clone's whole build output for as long
+as it waited. rust-ui-dev-01 (REPLY 01a207f5) found that a run named
+only the checkouts with output, so a run that freed nothing could not
+be told from one that looked at nothing.
+
+Rule 13 now says that only an active job holds a main clone, whichever
+field of the job names it. A process of the account standing in the
+clone still holds it: a build or a shell there is work in progress, and
+an idle shell keeping a clone is the safe side. So does a process table
+that cannot be read. A linked worktree stays held by any active,
+queued, paused or blocked job, as before; a delivered job holds
+nothing. Every run that reaches the checkouts names how many it looked
+at (its second line, after the job list) and gives each one without
+output a line.
+python-dev-03 built both as j199 (#744). The read-back is
+`docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md`.
+
+Written by fabric-coordinator as job j1063.

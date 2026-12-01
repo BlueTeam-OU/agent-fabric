@@ -958,6 +958,11 @@ def main() -> int:
                            (["fabric-python", "-I", "/x/bin/fabric", "gzcoord", "inbox", "--until-delivery"], True),
                            (["/bin/bash", "-c", f"{g.SHELL_HEAD}fabric gzcoord inbox --until-delivery{g.SHELL_TAIL}"], True),
                            (["/bin/bash", "-c", f"{g.SHELL_HEAD}gzcoord-inbox --until-delivery{g.SHELL_TAIL}"], True),
+                           # Wrappers before the dispatcher's spelling inside the harness's eval: the eval is asked
+                           # from each of its words (round 1 of #546, F4; round 1 of #747).
+                           (["/bin/bash", "-c",
+                             f"{g.SHELL_HEAD}X=1 env command fabric gzcoord inbox --until-delivery{g.SHELL_TAIL}"], True),
+                           (["/bin/bash", "-c", f"{g.SHELL_HEAD}env -i fabric gzcoord send m.txt{g.SHELL_TAIL}"], False),
                            (["fabric-python", "-I", "/x/bin/fabric", "gzcoord", "send", "m.txt"], False),
                            (["vim", "/x/notes.txt"], False),
                            (["sleep", "60"], False)):
@@ -973,7 +978,13 @@ def main() -> int:
                    (["/x/bin/fabric", "gzcoord", "inbox"], True),
                    (["timeout", "600", "fabric", "gzcoord", "inbox", "--wait"], True),
                    (["env", "-i", "fabric", "gzcoord", "send", "m.txt"], False),
-                   (["command", "fabric", "gzcoord"], False))
+                   (["command", "fabric", "gzcoord"], False),
+                   # The same inside the harness's eval, which was asked from its first word only, so a
+                   # wrapper hid the watch from both readings (round 1 of #747, pre-existing 1).
+                   (["/bin/bash", "-c", f"{g.SHELL_HEAD}X=1 env command fabric gzcoord inbox{g.SHELL_TAIL}"], True),
+                   (["/bin/bash", "-c", f"{g.SHELL_HEAD}timeout 600 fabric gzcoord inbox --wait{g.SHELL_TAIL}"], True),
+                   (["/bin/bash", "-c", f"{g.SHELL_HEAD}nohup gzcoord-inbox --wait{g.SHELL_TAIL}"], True),
+                   (["/bin/bash", "-c", f"{g.SHELL_HEAD}env -i fabric gzcoord send m.txt{g.SHELL_TAIL}"], False))
         saved = list(g._CANONICAL)
         try:
             for table, label in ((saved, "table read"), ([_Unreadable()], "table unreadable")):
@@ -982,6 +993,16 @@ def main() -> int:
                     check(f"is_inbox ({label}) {argv}: {want}", g.is_inbox(argv) is want)
         finally:
             g._CANONICAL[:] = saved
+        # A long argv is asked in linear time: the whole tail per word made 20,000 words take 5 s, the
+        # hook's timeout, after which the harness lets the kill run unjudged (round 1 of #747, F1).
+        # Measured: 50,000 words 0.2 s with the window, 39 s without; the bound leaves room for a loaded host.
+        long_words = [str(i) for i in range(50000)]
+        for label, argv in (("argv", ["sleep", "600", *long_words]),
+                            ("eval", ["/bin/bash", "-c", f"{g.SHELL_HEAD}sleep 600 {' '.join(long_words)}{g.SHELL_TAIL}"])):
+            started = time.monotonic()
+            named = g.is_inbox(argv)
+            took = time.monotonic() - started
+            check(f"fast: is_inbox on a 50,000-word {label} answers in under 3 s", not named and took < 3, took)
         # A process is named by pid and name, never by its argv, which may
         # carry a token (review of #242, C6): the sibling's sentinel is in
         # no reason, though the sibling is refused by name in several.
