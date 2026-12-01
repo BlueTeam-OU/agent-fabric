@@ -134,8 +134,7 @@ kept. A Qubes `ssh-operator.sh` run there would listen on loopback and
 drop the operator from `AllowUsers`, which is why the off-Qubes path
 is a separate script rather than a flag.
 
-Not yet: the apply has not run on any host. On 2026-12-01 fabric-h2's
-sshd still offered password and gssapi. Its first run is the owner's
-as root, read back in `docs/live-checks/`.
+First run: fabric-h2, 2026-12-01, by the owner as root, proved and
+kept (`docs/live-checks/2026-12-01-fabric-h2-sshd-off-qubes.md`).
 
 Written by fabric-coordinator as job j1154.

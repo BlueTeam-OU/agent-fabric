@@ -304,8 +304,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     - Until it has run, `new_agent.py` step 9b says
       `9b. ssh: <host> pins an sshd but has no ADR-048 staging …` and
       skips (#732).
-    - Live check: none yet; fabric-h2's sshd still offered password and
-      gssapi on 2026-12-01.
+    - Live check: `2026-12-01-fabric-h2-sshd-off-qubes.md` (proved and
+      kept; publickey only, pin matches; the deck's pane not yet entered).
 
 ## 7. The accounts
 

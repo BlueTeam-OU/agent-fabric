@@ -235,8 +235,7 @@ then the forced command.
   until then ssh-operator.sh and its restore install them.
 - More than one host: the second host's sshd is rule 1's exception
   (A 2026-11-11), provisioned off Qubes as rule 6 says (A 2026-12-01);
-  its first apply is the owner's root run, read back in
-  `docs/live-checks/`. Agents' own keys stay with ADR-038.
+  live on fabric-h2 (`docs/live-checks/2026-12-01-fabric-h2-sshd-off-qubes.md`). Agents' own keys stay with ADR-038.
 
 ## 8. Decision Status
 
