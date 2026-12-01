@@ -639,6 +639,26 @@ class Guard(unittest.TestCase):
             # The hook's timeout is 10 s; this bound is loose on purpose, so a loaded host does not make it red.
             self.assertLess(time.monotonic() - start, 5.0, cmd)
 
+    def test_a_command_that_runs_no_git_loads_none_of_the_heavy_modules(self):
+        """j172: subprocess, urllib.parse and dataclasses (inspect, ast) cost ~50 ms of every run's CPU and a command
+        that neither commits nor publishes needs none of them; the positive control is a commit, which reaches git."""
+        script = ("import importlib.util, json, sys\n"
+                  "spec = importlib.util.spec_from_file_location('g', sys.argv[1]); g = importlib.util.module_from_spec(spec)\n"
+                  "spec.loader.exec_module(g)\n"
+                  "g.decide({'tool_name': 'Bash', 'cwd': sys.argv[3], 'tool_input': {'command': sys.argv[2]}})\n"
+                  "print(json.dumps([m for m in ('subprocess', 'urllib.parse', 'dataclasses', 'inspect') if m in sys.modules]))\n")
+        guard = os.path.join(hook_harness.HOOKS, "job-copy-guard.py")
+
+        def loaded(command: str) -> list[str]:
+            self.active_j7()
+            env = hook_harness.env(self.home, AGENT_FABRIC_ROOT=hook_harness.ROOT, CLAUDE_CODE_SESSION_ID=SESSION)
+            r = subprocess.run([sys.executable, "-I", "-c", script, guard, command, self.worktree], env=env,
+                               capture_output=True, text=True, timeout=60, check=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout)
+        self.assertEqual(loaded("ls -la && echo done"), [])
+        self.assertIn("subprocess", loaded("git commit -m x"))
+
 
 if __name__ == "__main__":
     sys.exit(unittest.main())
