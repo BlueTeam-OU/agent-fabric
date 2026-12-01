@@ -6,7 +6,9 @@ as the account.
 Contract. The trees are the directories directly under ~/projects that have a `.git` (a working copy, a linked worktree, a
 session checkout); a link, a tree another uid owns and a tree on another filesystem than ~/projects are kept, said. A tree
 that is, holds or lies in the `worktree` or `working copy` of a job that is active, queued, paused or blocked is left alone
-whole. In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
+whole, except a main clone (its `.git` a directory) named only as the working copy of a job that is not active, unless a process of
+this uid stands in it (the coordinator's decision of 2026-12-01: a read-back job queued behind others pinned the project's whole
+build output). In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
 package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, when its `.cargo-lock` is
 held, when a cargo configuration points the target elsewhere, a link, another filesystem, git tracks a file under it or cannot be asked, or
 anything in it belongs to another uid;
@@ -16,7 +18,7 @@ absent while ~/projects holds any tree refuses: nothing removed, exit 1, the pat
 jobs", which under a state directory the sessions do not use would free the worktrees of every active job; an empty list that is
 there is a new account's and stays valid. One line per directory, then the total. Exit 0 unless the job list is absent (with trees) or cannot be read, or ~/projects cannot be read: then nothing is
 removed and the reason is said; a missing ~/projects is a fact, not an unreadable one (an account that has no checkouts).
-A tree kept because an open job holds it says how much build output it keeps (measured, never removed; unknown said as unknown). The last
+A tree kept because an open job holds it says how much build output it keeps (measured, never removed; unknown said as unknown; `no build output` where there is none). The run says `looking at N checkout(s) under <projects>`, and a tree with nothing to say gets `checked <tree>: no build output`. The last
 line is a warning when the filesystem under ~/projects is 85% full or more. --dry-run says what would go and removes nothing."""
 from __future__ import annotations
 
@@ -37,7 +39,7 @@ class Unreadable(Exception):
 
 
 def held_paths() -> dict[str, str] | None:
-    """{real path: job id} of every worktree and working copy an open job names; None when there is no job list at all."""
+    """{real path: job id} of every worktree and working copy an open job holds (a non-active job's main clone excepted); None when there is no job list at all."""
     try:
         os.stat(identity.jobs_path())      # follows a link: a dangling one is absent
     except FileNotFoundError:      # not read_jobs' empty list: absent is unknown, an empty list that is there is a fact
@@ -67,11 +69,21 @@ def held_paths() -> dict[str, str] | None:
             real = os.path.realpath(path)
             # A read-back job queued behind others has no worktree of its own and stands in the project's main clone: holding
             # that clone pinned its whole build output for as long as the job waited (the coordinator's decision, 2026-12-01).
-            # Only a job at work in it holds it; a build or suite running there still keeps it, by the process rule.
-            if job["state"] != "active" and field == "working_copy" and is_main_clone(real):
+            # Only a job at work in it holds it. A process of this uid standing anywhere in the clone (a session at its root, an
+            # `npm test` beside node_modules) still holds it: the per-target process rule only sees a cwd inside the target.
+            # A worktree field naming a main clone (`pause` records the toplevel it ran in) stays held: it errs toward keeping.
+            if job["state"] != "active" and field == "working_copy" and is_main_clone(real) and not stood_in(real):
                 continue
             held[real] = job["id"]
     return held
+
+
+def stood_in(real: str) -> bool:
+    """Whether a live process of this uid has its cwd in `real`; unknown (the processes cannot be listed) is yes."""
+    try:
+        return any(c == real or c.startswith(real + os.sep) for c in lt.live_cwds())
+    except lt.Unknown:
+        return True
 
 
 def is_main_clone(real: str) -> bool:

@@ -509,6 +509,34 @@ def main() -> int:
             standing.wait()
         check("a process standing in a queued job's main clone still keeps its target, whatever the job", rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
 
+        t = tree("target/debug/a.o")
+        listing(job(1, "queued", worktree=None, working_copy=t))
+        standing = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=t)
+        try:
+            rc, out, err = tidy()
+        finally:
+            standing.kill()
+            standing.wait()
+        check("a process standing at the root of a queued job's main clone keeps its target (no cwd inside target/ needed)",
+              rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
+        t = tree("target/debug/a.o")
+        listing(job(1, "queued", worktree=None, working_copy=t))
+        rc, out, err = tidy()
+        check("…positive control: with that process gone the same clone's target goes", rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
+
+        t = tree("target/debug/a.o")
+        listing(job(1, "queued", worktree=None, working_copy=t))
+        real_live = lt.live_cwds
+        def blind():
+            raise lt.Unknown("processes cannot be listed")
+        lt.live_cwds = blind
+        try:
+            rc, out, err = tidy()
+        finally:
+            lt.live_cwds = real_live
+        check("a queued job's main clone is held, said, when the processes cannot be listed: unknown stays held",
+              rc == 0 and os.path.isdir(os.path.join(t, "target")) and f"kept {t}: it is, holds or lies in a checkout of open job j1" in out, out + err)
+
         print("fabric-jobs tidy: what was looked at (j199)")
         listing()
         t_none = tree()
