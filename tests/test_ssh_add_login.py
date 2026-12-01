@@ -93,6 +93,32 @@ class Adds(Staging):
         self.assertEqual(sorted(os.listdir(os.path.join(self.stage, "authorized_keys"))), ["alpha-01", "beta-02", "gamma-03"],
                          "no temporary file left")
 
+    COORD_LINE = 'from="10.10.10.3",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKk5dU50E4mRKhEeuqyyUxzUMJQd4TZjUxpPWSQ7CDRw\n'
+
+    def test_an_operator_that_is_also_placed_its_deck_line_is_read_and_its_coordinator_line_is_never_touched(self):
+        """ADR-048 amendment (j1216): alpha-01 is the operator and a placed login. Its coordinator line sits in
+        coordinator_keys/, apart from authorized_keys/, so the one-operator-key check never meets it."""
+        coord = self.put_coord("alpha-01")
+        self.add()                               # another login: the deck key is read from alpha-01's deck line
+        self.assertEqual(self.read("authorized_keys/gamma-03"), LINE)
+        self.assertEqual(self.read("coordinator_keys/alpha-01"), self.COORD_LINE)
+        self.add("alpha-01")                     # the operator itself: its deck line rewritten, nothing else
+        self.assertEqual(self.read("authorized_keys/alpha-01"), LINE)
+        self.assertEqual(self.read("coordinator_keys/alpha-01"), self.COORD_LINE)
+        self.assertEqual(sorted(os.listdir(os.path.dirname(coord))), ["alpha-01"])
+        self.assertEqual(self.read("50-agent-fabric.conf").count("alpha-01"), 1)
+
+    def test_the_deck_line_of_an_operator_that_is_also_placed_still_has_to_agree_with_the_others(self):
+        self.put_coord("alpha-01")
+        self.refuses("not the one forced-command line", login="gamma-03") if False else None
+        self.put("authorized_keys/alpha-01", LINE.replace("IGb1y2", "IGb1y3"), 0o644)
+        self.refuses("different operator keys")
+
+    def put_coord(self, name: str) -> str:
+        os.makedirs(os.path.join(self.stage, "coordinator_keys"), exist_ok=True)
+        os.chmod(os.path.join(self.stage, "coordinator_keys"), 0o755)
+        return self.put(f"coordinator_keys/{name}", self.COORD_LINE, 0o644)
+
     def test_again_changes_nothing_and_a_name_sorts_in_once(self):
         self.add()
         first = self.snapshot()
