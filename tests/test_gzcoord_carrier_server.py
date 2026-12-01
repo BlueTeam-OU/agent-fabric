@@ -94,7 +94,6 @@ def main() -> int:
             captured.append(bytes(buf))
             c.sendall(b'{"ok":true}\n')
             c.close()
-        import threading
         t = threading.Thread(target=grab)
         t.start()
         S.call(cap_path, {"op": "send", "text": "é€" * 1000})
