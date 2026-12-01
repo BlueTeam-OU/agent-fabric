@@ -517,6 +517,244 @@ def test_the_history_reader_refuses_on_a_git_failure_and_says_it_on_one_line(tmp
     assert shapes._one_line(b"fatal: a\nhint: b\n  c\n") == "fatal: a hint: b c"
 
 
+KEY = "alpha/workflow:deploy#How we deploy"
+OLD = claim("deploy", "How we deploy", "By hand, from the operator's laptop.", "h1", klass="workflow", observed_at="2026-08-30")
+
+
+def stale(evidence: str) -> dict:
+    """An older memory of another agent that a full harvest reads again: it disagrees with the section in the corpus."""
+    return claim("deploy", "How we deploy", "By ssh, as root.", evidence, klass="workflow", observed_at="2026-07-01")
+
+
+def dropped_at_first_drain(tmp: str) -> tuple[str, str, str]:
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17").returncode == 0
+    ta.set_claims(claims_dir, "alpha", [stale("h2")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY}@h2" in proc.stderr, proc.stderr   # the positive control: it is asked
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions",
+                           ta.decisions_file(tmp, {f"{KEY}@h2": "drop"}))
+    assert proc.returncode == 0, proc.stderr
+    return drain, claims_dir, out
+
+
+def test_a_dropped_key_at_its_evidence_is_not_raised_again_at_the_next_drain(tmp: str) -> None:
+    """The drain of 2026-11-29 raised SUPERSEDING? on the five keys dropped on 2026-11-17, same evidence hashes: a full harvest
+    read the older memories again and the drop was not carried. The report's dropped_collisions carries it across stamps."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    path = ta.proj(out, "alpha", "workflow.md")
+    before = ta.read(path)
+    rows = json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]
+    assert [r["key"] for r in rows] == [f"{KEY}@h2"] and rows[0]["stamp"] == "2026-11-17", rows
+
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == before, "a carried drop leaves the slice as it was"
+    report = json.loads(ta.read(ta.report_path(out)))
+    assert report["stamp"] == "2026-11-29"
+    assert [(d["key"], d["decision"], d.get("rule")) for d in report["collision_decisions"]] == [(f"{KEY}@h2", "drop", "carried-drop")]
+    assert report["dropped_collisions"] == rows, "the drop keeps its first stamp and is carried on"
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-12-06").returncode == 0, "and again at the drain after"
+
+
+def test_the_same_key_with_new_evidence_is_raised_again_as_new_evidence(tmp: str) -> None:
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.set_claims(claims_dir, "alpha", [stale("h3")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 1 and f"{KEY}@h3" in proc.stderr, proc.stderr
+    rows = json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]
+    assert [r["key"] for r in rows] == [f"{KEY}@h2"], "a refused run writes no report: the earlier drop is untouched"
+
+
+def test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop(tmp: str) -> None:
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--collision-decisions",
+                           ta.decisions_file(tmp, {f"{KEY}@h2": "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    assert "By ssh, as root." in ta.read(ta.proj(out, "alpha", "workflow.md"))
+    assert json.loads(ta.read(ta.report_path(out)))["dropped_collisions"] == [], "the owner's newer word replaces the drop"
+
+
+def test_a_drop_of_a_contested_heading_in_one_drain_is_carried_too(tmp: str) -> None:
+    """Two claims of one drain write one heading (settle_same_run's pivot and rival): the owner drops both, and the next
+    drain reading them again, evidence unchanged, is not asked."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17").returncode == 0
+    pivot = claim("deploy", "How we deploy v2", "Through the pipeline.", "h3", KEY.split("#")[1], klass="workflow")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), pivot])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY}@h3" in proc.stderr, proc.stderr
+    both = ta.decisions_file(tmp, {f"{KEY}@h2": "drop", f"{KEY}@h3": "drop"})
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions", both).returncode == 0
+    keys = sorted(r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"])
+    assert keys == [f"{KEY}@h2", f"{KEY}@h3"], keys
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_claim_without_evidence_has_no_key_to_carry(tmp: str) -> None:
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17").returncode == 0
+    bare = {k: v for k, v in stale("h2").items() if k != "evidence"}
+    ta.set_claims(claims_dir, "alpha", [bare])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "drop"}))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(ta.read(ta.report_path(out)))["dropped_collisions"] == []
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29").returncode == 1, "asked again: nothing to carry it by"
+
+
+def test_a_heading_key_decision_does_not_reach_a_carried_drop(tmp: str) -> None:
+    """F1 of the review of #750: the refusal lists only the claim not carried; the owner's answer by the heading key is for
+    the pair it showed, and must neither write the dropped text nor end the drop."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    new = claim("deploy", "How we deploy", "Through the pipeline.", "h3", klass="workflow", observed_at="2026-11-20")
+    ta.set_claims(claims_dir, "alpha", [new, stale("h2")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 1 and f"{KEY}@h3" in proc.stderr and f"{KEY}@h2" not in proc.stderr, proc.stderr
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    text = ta.read(ta.proj(out, "alpha", "workflow.md"))
+    assert "Through the pipeline." in text and "By ssh, as root." not in text, text
+    assert [r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]] == [f"{KEY}@h2"]
+
+
+def test_the_same_agent_rule_does_not_end_a_carried_drop(tmp: str) -> None:
+    """F2: an incremental drain whose same-agent supersede is under the heading leaves the owner's drop standing."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    agents = dict(AGENTS, h4="dev-01")
+    ta.with_agents(drain, agents)
+    ta.set_claims(claims_dir, "alpha", [claim("deploy", "How we deploy", "Through the pipeline.", "h4", klass="workflow",
+                                              observed_at="2026-11-20")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert [r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]] == [f"{KEY}@h2"]
+    ta.set_claims(claims_dir, "alpha", [stale("h2")])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-12-06").returncode == 0, "the full harvest is not asked again"
+
+
+def test_the_commit_body_says_a_carried_drop_is_not_the_same_agent_rules(tmp: str) -> None:
+    """F3."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    msg = os.path.join(tmp, "msg.txt")
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--commit-message", msg)
+    assert proc.returncode == 0, proc.stderr
+    body = ta.read(msg)
+    assert "Collision decisions: 1, 0 decided by the owner (--collision-decisions), 0 by the same-agent rule, " \
+           "1 owner drops of an earlier drain carried." in body, body
+
+
+def test_dropped_rows_of_another_shape_are_ignored_and_a_non_list_stops_the_run(tmp: str) -> None:
+    """F4: one validator for the pre-pass and the report; a value that is no list is refused, the report left as it is."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    path = ta.report_path(out)
+    report = json.loads(ta.read(path))
+    rows = report["dropped_collisions"]
+    report["dropped_collisions"] = [{"key": f"{KEY}@h2"}, *rows]   # key only: not the record's shape, honoured by neither
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(ta.read(path))["dropped_collisions"] == rows
+    report["dropped_collisions"] = 1
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    before = ta.read(path)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-12-06")
+    assert proc.returncode == 1 and "not a list" in proc.stderr and "Traceback" not in proc.stderr, proc.stderr
+    assert ta.read(path) == before
+
+
+def test_a_second_bundle_of_the_dropping_stamp_does_not_end_the_drop_by_deciding_another_claim(tmp: str) -> None:
+    """Round 2 of #750, F1: a stamp is one drain of several bundles. A heading-key answer to another claim of the heading,
+    and the same-agent rule, leave the drop; the claim not in the run is no part of the decision."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03", h4="dev-01"))
+    other = claim("deploy", "How we deploy", "Through the pipeline.", "h7", klass="workflow", observed_at="2026-11-10")
+    ta.set_claims(claims_dir, "alpha", [other])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY}@h7" in proc.stderr and f"{KEY}@h2" not in proc.stderr, proc.stderr
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    rows = json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]
+    assert [r["key"] for r in rows] == [f"{KEY}@h2"], rows
+    ta.set_claims(claims_dir, "alpha", [stale("h2")])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29").returncode == 0
+
+
+def test_the_same_agent_rule_in_a_later_bundle_of_the_dropping_stamp_leaves_the_drop(tmp: str) -> None:
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.with_agents(drain, dict(AGENTS, h4="dev-01"))   # the section's sole author, h1's
+    ta.set_claims(claims_dir, "alpha", [claim("deploy", "How we deploy", "By pipeline, signed.", "h4", klass="workflow",
+                                              observed_at="2026-11-12")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 0, proc.stderr
+    assert [d.get("rule") for d in json.loads(ta.read(ta.report_path(out)))["collision_decisions"]][-1] == "same-agent"
+    assert [r["key"] for r in json.loads(ta.read(ta.report_path(out)))["dropped_collisions"]] == [f"{KEY}@h2"]
+
+
+def test_a_replay_of_the_dropping_bundle_under_its_stamp_without_decisions_raises_nothing(tmp: str) -> None:
+    """Round 2 of #750, F6: the suite's contract is that a second pass over a drain's bundles is a no-op."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    path = ta.proj(out, "alpha", "workflow.md")
+    before = ta.read(path)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == before
+
+
+def test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pair(tmp: str) -> None:
+    """Round 2 of #750, F7: settle_same_run's own-key lookup. The pivot dropped at an earlier drain stays dropped when the owner
+    answers the heading key for the rival the refusal listed."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, dict(AGENTS, h5="dev-03"))
+    ta.set_claims(claims_dir, "alpha", [OLD])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-10").returncode == 0
+    pivot = claim("deploy", "How we deploy v2", "Through the pipeline.", "h3", KEY.split("#")[1], klass="workflow")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), pivot])
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17", "--collision-decisions", ta.decisions_file(
+        tmp, {f"{KEY}@h2": "drop", f"{KEY}@h3": "drop"})).returncode == 0
+    third = claim("deploy", "How we deploy", "By telegram.", "h5", klass="workflow", observed_at="2026-11-15")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), pivot, third])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 1 and f"{KEY}@h5" in proc.stderr and f"{KEY}@h3" not in proc.stderr, proc.stderr
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29", "--collision-decisions",
+                           ta.decisions_file(tmp, {KEY: "supersede"}))
+    assert proc.returncode == 0, proc.stderr
+    text = ta.read(ta.proj(out, "alpha", "workflow.md"))
+    assert "By telegram." in text and "Through the pipeline." not in text, text
+
+
+def test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_would_reach(tmp: str) -> None:
+    """Round 3 of #750, F8: the first run (no decisions) carries @h2 and refuses @h7; the heading-key answer then reaches @h2
+    too, so the refusal must have shown it. Control: a refusal of another heading lists nothing of it."""
+    drain, claims_dir, out = dropped_at_first_drain(tmp)
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03"))
+    other = claim("deploy", "How we deploy", "Through the pipeline.", "h7", klass="workflow", observed_at="2026-11-10")
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), other])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1, proc.stderr
+    assert f"{KEY}@h7" in proc.stderr and f"{KEY}@h2   (dropped earlier under this stamp and carried" in proc.stderr, proc.stderr
+    # Control, round 4 (F10, F11): a refusal of another heading whose key the dropped claim's heading only prefixes lists nothing.
+    ta.set_claims(claims_dir, "alpha", [claim("deploy", "How we deploy now", "Settled.", "h4", klass="workflow", observed_at="2026-11-12")])
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03", h4="dev-03"))
+    assert ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-18").returncode == 0
+    ta.with_agents(drain, dict(AGENTS, h7="dev-03", h4="dev-03", h8="dev-04"))
+    ta.set_claims(claims_dir, "alpha", [stale("h2"), claim("deploy", "How we deploy now", "Changed.", "h8", klass="workflow",
+                                                           observed_at="2026-11-19")])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-17")
+    assert proc.returncode == 1 and f"{KEY} now@h8" in proc.stderr, proc.stderr
+    assert "dropped earlier under this stamp" not in proc.stderr, proc.stderr
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -543,6 +781,20 @@ def main() -> int:
         test_git_runs_in_the_c_locale_with_no_repository_variables,
         test_a_sibling_topic_named_like_a_budget_part_is_not_read_as_one,
         test_the_history_reader_refuses_on_a_git_failure_and_says_it_on_one_line,
+        test_a_dropped_key_at_its_evidence_is_not_raised_again_at_the_next_drain,
+        test_the_same_key_with_new_evidence_is_raised_again_as_new_evidence,
+        test_a_later_owner_decision_on_a_dropped_key_ends_the_carried_drop,
+        test_a_drop_of_a_contested_heading_in_one_drain_is_carried_too,
+        test_a_claim_without_evidence_has_no_key_to_carry,
+        test_a_heading_key_decision_does_not_reach_a_carried_drop,
+        test_the_same_agent_rule_does_not_end_a_carried_drop,
+        test_the_commit_body_says_a_carried_drop_is_not_the_same_agent_rules,
+        test_dropped_rows_of_another_shape_are_ignored_and_a_non_list_stops_the_run,
+        test_a_second_bundle_of_the_dropping_stamp_does_not_end_the_drop_by_deciding_another_claim,
+        test_the_same_agent_rule_in_a_later_bundle_of_the_dropping_stamp_leaves_the_drop,
+        test_a_replay_of_the_dropping_bundle_under_its_stamp_without_decisions_raises_nothing,
+        test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_would_reach,
+        test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pair,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}

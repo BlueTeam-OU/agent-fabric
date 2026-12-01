@@ -11,7 +11,7 @@ import sys
 from typing import Any
 import roots
 import memory_horizons
-from assembler.core import layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
+from assembler.core import CARRIED_DROP, dropped_rows, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
@@ -195,8 +195,9 @@ def split_request(login: str, claims: list[dict[str, Any]]) -> str:
 def commit_message(report: dict[str, Any], built_against: str | None) -> str:
     """The commit body for a project's drain, from the report alone: a line the report gives no reason for is not
     written, so a drain with no collisions and nothing held back names neither (a review of 2026-10-18: one hand-written
-    message was said of seven different drains). A collision decision carrying a `rule` was the same-agent rule's,
-    not the owner's; only the owner's file is said to be the owner's."""
+    message was said of seven different drains). A collision decision carrying the rule `same-agent` was that
+    rule's, not the owner's; `carried-drop` is the owner's drop of an earlier drain, carried; only a decision with no rule is
+    said to be the owner's file's."""
     files = report.get("files") or []
     slices = [f for f in files if f.endswith(".md") and os.path.basename(f) != "INDEX.md"]
     roles = report.get("roles") or []
@@ -205,9 +206,11 @@ def commit_message(report: dict[str, Any], built_against: str | None) -> str:
              f"Roles indexed: {len(roles)}" + (f" ({', '.join(roles)})" if roles else "") + "."]
     decisions = report.get("collision_decisions") or []
     if decisions:
-        owner = sum(1 for d in decisions if isinstance(d, dict) and not d.get("rule"))
+        rules = [d.get("rule") if isinstance(d, dict) else "same-agent" for d in decisions]
+        owner, carried = rules.count(None), rules.count(CARRIED_DROP)
         lines.append(f"Collision decisions: {len(decisions)}, {owner} decided by the owner (--collision-decisions), "
-                     f"{len(decisions) - owner} by the same-agent rule.")
+                     f"{len(decisions) - owner - carried} by the same-agent rule"
+                     + (f", {carried} owner drops of an earlier drain carried." if carried else "."))
     rehomed = report.get("rehomed") or []
     if rehomed:
         lines.append(f"Re-homed to the control plane's corpus: {len(rehomed)} ({', '.join(r['slice'] for r in rehomed)}).")
@@ -238,7 +241,7 @@ def correction_holds(project: str, entry: dict[str, Any]) -> bool:
 
 
 # What a re-home pass writes into agent-fabric's report: the ledger of its own decisions, nothing of a drain's reading.
-REHOME_RECORD_KEYS = ("section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles")
+REHOME_RECORD_KEYS = ("section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles", "dropped_collisions")
 
 
 def read_rehome_report(project: str = layout.FABRIC_PROJECT_ID) -> tuple[dict[str, Any] | None, str | None]:
@@ -292,6 +295,7 @@ def record_rehomed(other: Run) -> int:
     record = {k: merged[k] for k in ("section_writers", "applied_corrections", "replaced_sections")}
     record["collision_decisions"] = list(decisions.values())
     record["retitles"] = [*((previous or {}).get("retitles") or []), *current["retitles"]]
+    record["dropped_collisions"] = carry_dropped((previous or {}).get("dropped_collisions"), other)
     assert set(record) == set(REHOME_RECORD_KEYS)
     written = {**(previous or {"project": other.project}), **record}
     written["applied_corrections"] = [e for e in written["applied_corrections"] if correction_holds(other.project, e)]
@@ -346,6 +350,23 @@ def carry_obsolete(earlier: Any, run: Run) -> list[dict[str, str]]:
         if STAMP_KEY in kept.get(key, {}):
             row = {**row, STAMP_KEY: kept[key][STAMP_KEY]}
         kept[key] = row
+    return list(kept.values())
+
+
+def carry_dropped(earlier: Any, run: Run) -> list[dict[str, str]]:
+    """`dropped_collisions` for the report this run writes: the drops of every earlier drain still in force, and this run's.
+
+    A report holds only its last drain, and a full harvest reads an older memory again, so a drop is carried until it is
+    undone. Only an owner's decision (supersede, keep-both) applied to that very claim undoes it (`run.decided_claims`): the
+    heading key and the same-agent rule never reach a carried claim of an earlier drain, and a decision on another claim of the
+    heading never ends this one, so a row ends by no prefix of its key. A changed evidence hash is another key and is asked
+    about. Rows that are not the record's shape are dropped, never guessed at (`dropped_rows`). Keyed by claim key, one row each,
+    the first drop's place and stamp kept."""
+    kept: dict[str, dict[str, str]] = {row["key"]: row for row in dropped_rows(earlier)}
+    for key in run.decided_claims:
+        kept.pop(key, None)
+    for row in run.dropped_collisions:
+        kept.setdefault(row["key"], row)
     return list(kept.values())
 
 
@@ -477,6 +498,7 @@ def report(run: Run) -> int:
         return any(root and os.path.exists(os.path.join(root, rel)) for root in roots)
     report = merge_reports(previous, report, still_there)
     report["obsolete_memories"] = carry_obsolete(previous.get("obsolete_memories"), run)
+    report["dropped_collisions"] = carry_dropped(previous.get("dropped_collisions"), run)
     # Derived from the corpus and the drain's reads each time, like the collisions: never carried from an earlier report.
     report["review_horizons"] = review_horizons(run, memory_use)
     # After the merge: the sources of earlier runs of this stamp are in memory_use by now.
@@ -489,6 +511,8 @@ def report(run: Run) -> int:
         # a row this stamp itself named goes.
         report["obsolete_memories"] = [r for r in report["obsolete_memories"]
                                        if not (r["slice"] in run.held_back and r.get(STAMP_KEY) == run.args.stamp)]
+        report["dropped_collisions"] = [r for r in report["dropped_collisions"]
+                                        if not (r["slice"] in run.held_back and r["stamp"] == run.args.stamp)]
     # After drop_held: a held slice's claim is not this drain's to report.
     report["oversized_by_origin"] = oversized_by_origin(report.get("oversized_claim_details") or [])
     # A correction stays listed only while its slice still holds the text it applied: a later correction, a revert or a hand

@@ -1004,7 +1004,8 @@ def test_f6_with_no_report_of_its_own_the_rehome_pass_writes_only_its_record_key
     assert proc.returncode == 0, proc.stderr
     rep = fabric_report(out)
     assert any(COORD in k for k in rep["section_writers"]), "control: " + str(rep)
-    assert set(rep) == {"project", "section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles"}, sorted(rep)
+    assert set(rep) == {"project", "section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles",
+                        "dropped_collisions"}, sorted(rep)
     assert rep["project"] == "agent-fabric", rep["project"]
 
 
@@ -1033,6 +1034,61 @@ def test_a_rehome_collision_decision_reaches_the_control_planes_own_report(tmp: 
     assert proc.returncode == 0, proc.stderr
     assert [d["key"] for d in report(out)["collision_decisions"]] == [key], "control: " + str(report(out)["collision_decisions"])
     assert [d["key"] for d in fabric_report(out)["collision_decisions"]] == [key], fabric_report(out)
+
+
+def test_a_drop_in_the_rehome_pass_is_carried_in_the_control_planes_own_report(tmp: str) -> None:
+    """The owner's drop of a re-homed claim is in agent-fabric's report (the pass reads that report, not the project's), so the
+    next drain over the same claims, evidence unchanged, is not asked again."""
+    two = [{**WF, "topic": "moved", "body": "One.", "evidence": ["h2"]}, {**WF, "topic": "moved", "body": "Two.", "evidence": ["h2"]}]
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, two)})
+    bind(out, "alpha")
+    key = f"{COORD}/workflow:moved#T"
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 1, "control: the pair is asked about"
+    path = os.path.join(tmp, "drop.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({key: "drop"}, fh)
+    proc = ta.run_assemble(drain, claims_dir, out, "--collision-decisions", path, "--stamp", "2026-11-17")
+    assert proc.returncode == 0, proc.stderr
+    assert [r["key"] for r in fabric_report(out)["dropped_collisions"]] == [f"{key}@h2"], fabric_report(out)
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_dropped_collisions_that_is_no_list_stops_the_run_before_the_rehome_pass_writes(tmp: str) -> None:
+    """F5 of the review of #750: the refusal says nothing is written, so agent-fabric's corpus is no more written than the
+    project's. Control: the same run over a report with no such key writes both. Either report holding it refuses."""
+    for which in ("project", "control plane"):
+        sub = os.path.join(tmp, which.split()[0])
+        drain, claims_dir, out, own = rehome_fixture(sub)
+        path = ta.report_path(out) if which == "project" else own
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"stamp": "2026-11-01", "project": ta.PROJECT if which == "project" else "agent-fabric",
+                       "dropped_collisions": 1}, fh)
+        proc = ta.run_assemble(drain, claims_dir, out)
+        assert proc.returncode == 1 and "not a list" in proc.stderr and "Traceback" not in proc.stderr, (which, proc.stderr)
+        assert not os.path.exists(fabric_proj(out, COORD, "workflow.md")), which + ": the re-home pass wrote"
+        assert not os.path.exists(ta.proj(out, "alpha", "workflow.md")), which
+    drain, claims_dir, out, _own = rehome_fixture(os.path.join(tmp, "positive-control"))
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    assert os.path.exists(fabric_proj(out, COORD, "workflow.md")), "control"
+
+
+def test_a_rehome_drop_ends_in_the_projects_report_when_the_owner_ends_it(tmp: str) -> None:
+    """Round 3 of #750, F9: the project's report holds a copy of the re-home pass's drops; the owner's later keep-both ends both."""
+    two = [{**WF, "topic": "moved", "body": "One.", "evidence": ["h2"]}, {**WF, "topic": "moved", "body": "Two.", "evidence": ["h2"]}]
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, two)})
+    bind(out, "alpha")
+    key = f"{COORD}/workflow:moved#T"
+    drop, keep = os.path.join(tmp, "drop.json"), os.path.join(tmp, "keep.json")
+    for path, word in ((drop, "drop"), (keep, "keep-both")):
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({f"{key}@h2": word}, fh)
+    assert ta.run_assemble(drain, claims_dir, out, "--collision-decisions", drop, "--stamp", "2026-11-17").returncode == 0
+    assert [r["key"] for r in report(out)["dropped_collisions"]] == [f"{key}@h2"], "control: the project's copy exists"
+    proc = ta.run_assemble(drain, claims_dir, out, "--collision-decisions", keep, "--stamp", "2026-11-29")
+    assert proc.returncode == 0, proc.stderr
+    assert fabric_report(out)["dropped_collisions"] == [] and report(out)["dropped_collisions"] == [], (fabric_report(out), report(out))
 
 
 def test_an_unreadable_report_of_the_drained_project_is_refused_and_left_as_it_is(tmp: str) -> None:
@@ -1144,6 +1200,9 @@ def main() -> int:
         test_f2_a_collision_in_the_rehome_pass_is_decided_by_the_owner_and_the_rerun_carries_it,
         test_f6_the_rehome_pass_updates_the_control_planes_report_in_its_record_keys_only,
         test_f6_with_no_report_of_its_own_the_rehome_pass_writes_only_its_record_keys,
+        test_a_drop_in_the_rehome_pass_is_carried_in_the_control_planes_own_report,
+        test_a_dropped_collisions_that_is_no_list_stops_the_run_before_the_rehome_pass_writes,
+        test_a_rehome_drop_ends_in_the_projects_report_when_the_owner_ends_it,
         test_f6_an_unreadable_control_plane_report_is_refused_and_left_as_it_is,
         test_f3_what_the_rehome_pass_replaced_is_recorded_in_the_control_planes_report_and_a_replay_keeps_it,
         test_f4_the_notes_of_the_rehome_pass_reach_the_projects_report_and_its_files_are_checked_for_links,
