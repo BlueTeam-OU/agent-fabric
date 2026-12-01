@@ -11,7 +11,7 @@ transcript under ~/.claude/projects/, and runs the fabric's launcher with
 `--resume <id>` in the directory the session ran in (the transcript's own
 `cwd`), so the harness finds it. With no binding session, no transcript or
 no directory left, it starts a fresh session in the binding's working copy,
-else home, each only if this account owns it, and says so: a resume that
+else ~/projects, else home, each only if this account owns it, and says so: a resume that
 cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
 path's relaunch made first-class).
@@ -426,7 +426,6 @@ def plan() -> tuple[list[str], str, str]:
     """(launcher argv suffix, directory, the line that says it)."""
     binding = identity.binding_record(identity.current_agent())
     session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
-    working_copy = binding.working_copy or os.path.expanduser("~/projects")
     transcript = transcript_of(session)
     cwd = cwd_of(transcript) if transcript else None
     if transcript and cwd and own_dir(cwd):
@@ -437,10 +436,13 @@ def plan() -> tuple[list[str], str, str]:
     # The same ownership predicate as the resume branch: the binding's working
     # copy can be the very directory own_dir() just rejected, and a fresh
     # launch there loads its CLAUDE.md and settings all the same.
+    # ~/projects sits before home even when the binding names a working copy: one since removed (a worktree) would
+    # otherwise drop the session into home, where the harness stops on its workspace-trust prompt (j1201, 2026-12-01).
     home = os.path.expanduser("~")
-    start = next((d for d in (working_copy, home) if own_dir(d)), None)
+    candidates = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), home) if d]
+    start = next((d for d in candidates if own_dir(d)), None)
     if start is None:
-        raise Refused(f"{why}; neither the working copy {working_copy} nor {home} is a directory this "
+        raise Refused(f"{why}; none of {', '.join(candidates)} is a directory this "
                       "account owns, so there is nowhere to start")
     return [], start, f"{why}; starting fresh in {start}"
 
