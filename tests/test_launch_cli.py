@@ -1531,6 +1531,30 @@ print("a" * 40, "b" * 40)
             got, out = where()
             check("a cold launch from $HOME starts in ~/projects", got == real(f"{home}/projects"), out)
             check("…and says so", f"launch: starting in {home}/projects (a session is never started in the home directory; the projects folder)." in out, out)
+            # F7 of #746: ~/projects another login owns is no place to start (its CLAUDE.md and settings would load); the
+            # launcher says so and starts nothing. /usr stands for it: a directory that exists and is root's.
+            if os.getuid() != 0:
+                mine = f"{home}/projects"
+                os.rename(mine, f"{mine}.mine")
+                os.symlink("/usr", mine)
+                try:
+                    rc, out = run(cwd=home, CLAUDE_CONFIG_DIR="")
+                    check("a cold launch from $HOME with ~/projects owned by another login refuses, starting nothing",
+                          rc == 1 and "WHERE:" not in out
+                          and f"which is not a directory this account owns; it was launched from {home}." in out, (rc, out))
+                    rc, out = run("--resume", "sess-123", cwd=home, CLAUDE_CONFIG_DIR="")
+                    check("positive control: a resume whose transcript folder is this account's still starts there",
+                          rc == 0 and f"WHERE:{os.path.realpath(ran)}:" in out, (rc, out))
+                    transcript("sess-123", home)
+                    rc, out = run("--resume", "sess-123", cwd=home, CLAUDE_CONFIG_DIR="")
+                    check("a resume that falls back to ~/projects refuses the same way",
+                          rc == 1 and "WHERE:" not in out and f"would start in {mine} (" in out and "not a directory this account owns" in out, (rc, out))
+                    transcript("sess-123", ran)
+                finally:
+                    os.unlink(mine)
+                    os.rename(f"{mine}.mine", mine)
+            else:
+                print("  skip ~/projects owned by another login: running as root, every directory is this account's")
             got, out = where(cwd=repo)
             check("a cold launch from a folder that is not $HOME stays there, saying nothing of it", got == real(repo) and "starting in" not in out, out)
             got, out = where("--resume", "no-such-session", cwd=repo)

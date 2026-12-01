@@ -162,10 +162,16 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 import time
-import urllib.parse
+
+# subprocess and urllib.parse are imported where they are used, not here: this hook runs on every Bash call, and a
+# command that neither commits nor publishes (most of them) runs no git and names no pull request URL (j917, j172;
+# tests/test_job_copy_guard.py pins which modules such a command loads). TYPE_CHECKING is the plain constant, not
+# typing's: importing typing would cost what this saves.
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    import subprocess
 
 sys.dont_write_bytecode = True   # the job module it loads leaves no __pycache__ in the tree
 
@@ -850,6 +856,11 @@ class OverBudget(Exception):
     """The git lookups together passed GIT_BUDGET_S: the guard stops and asks before the harness's kill."""
 
 
+class GitTimeout(Exception):
+    """One git lookup passed its own timeout: subprocess.TimeoutExpired, said without importing subprocess where it
+    is caught."""
+
+
 class Git:
     """Every git the guard runs, timed against one budget. `clock` is injectable (time.monotonic by default) so a
     test can spend the budget without waiting for it."""
@@ -858,8 +869,9 @@ class Git:
         self.clock, self.budget, self.spent, self.calls = clock, budget, 0.0, 0
 
     def run(self, args: list[str]) -> subprocess.CompletedProcess:
-        """git `args`; raises OverBudget once the sum passes the budget, subprocess.TimeoutExpired on a single
-        lookup's timeout, OSError when git cannot be run."""
+        """git `args`; raises OverBudget once the sum passes the budget, GitTimeout on a single lookup's timeout,
+        OSError when git cannot be run."""
+        import subprocess
         if self.spent >= self.budget:
             raise OverBudget()
         env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")}
@@ -869,8 +881,11 @@ class Git:
         try:
             r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=timeout, env=env,
                                stdin=subprocess.DEVNULL, check=False)
-        except (subprocess.TimeoutExpired, OSError):
+        except subprocess.TimeoutExpired:
             self.charge(start)              # over budget wins over the lookup's own error
+            raise GitTimeout() from None
+        except OSError:
+            self.charge(start)
             raise
         self.charge(start)
         return r
@@ -911,7 +926,7 @@ def toplevel(path: str, git: Git) -> str:
         return real
     try:
         r = git.run(["-C", real, "rev-parse", "--show-toplevel"])
-    except subprocess.TimeoutExpired:
+    except GitTimeout:
         raise Undecided(path) from None
     except OSError:
         return real
@@ -922,8 +937,9 @@ def toplevel(path: str, git: Git) -> str:
 def pr_url(word: str) -> tuple[str, str] | None:
     """(host, owner/repo) of a pull request URL, `http(s)://<host>/<owner>/<repo>/pull/<n>[/...]` whatever its query
     or fragment; the host lowercased, without userinfo or port. None for any other word."""
+    from urllib.parse import urlsplit
     try:
-        parts = urllib.parse.urlsplit(word)
+        parts = urlsplit(word)
         host = parts.hostname
     except ValueError:
         return None
@@ -971,7 +987,7 @@ def remotes(copy: str, git: Git) -> set[tuple[str, str]] | None:
     """The (host, owner/repo) of every remote of `copy`; None when git does not answer."""
     try:
         r = git.run(["-C", copy, "remote", "-v"])
-    except (subprocess.TimeoutExpired, OSError):
+    except (GitTimeout, OSError):
         return None
     if r.returncode != 0:
         return None

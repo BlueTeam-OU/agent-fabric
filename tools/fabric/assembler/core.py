@@ -424,6 +424,11 @@ class Run:
     # A claim written under a heading an earlier correction replaced: a revert, or other text than the replaced section's (j82).
     reharvested_replaced: list[str] = field(default_factory=list)
     applied_decisions: list[dict[str, str]] = field(default_factory=list)
+    # The owner's drops of this run, one per claim key (`<slice>#<heading>@<evidence>`): what the report carries past the
+    # drain so an older memory a full harvest reads again is not asked about a second time (report.carry_dropped).
+    dropped_collisions: list[dict[str, str]] = field(default_factory=list)
+    # The claim keys this run's owner decisions (supersede, keep-both) applied to: the only thing that ends a carried drop.
+    decided_claims: set[str] = field(default_factory=set)
     # ADR-050 rule 11: each section a retitle retires, one entry per old heading, so the report says what changed without stderr.
     retitles: list[dict[str, str]] = field(default_factory=list)
     written: list[str] = field(default_factory=list)
@@ -559,3 +564,19 @@ def note_superseded(run: Run, claim: dict[str, Any], slice_key: str, heading: st
         run.obsolete_memories.append({"memory": claim["topic"], "agent": agent, "host": host, "content_hash": h,
                                       "slice": slice_key, "heading": heading, "stamp": run.args.stamp,
                                       **({"merge_target": target} if target else {})})
+
+
+CARRIED_DROP = "carried-drop"   # the `rule` of a collision decision that applied an earlier drain's drop
+DROPPED_KEYS = ("key", "slice", "stamp", "agent", "memory")
+
+
+def dropped_rows(value: Any) -> list[dict[str, str]]:
+    """The valid rows of a report's `dropped_collisions`: the one reader of both the pre-pass (which honours them) and the
+    report (which carries them), so a row one honours is a row the other keeps. A value that is no list raises ValueError;
+    a row that is not the record's shape is left out, never guessed at."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"dropped_collisions is a {type(value).__name__}, not a list")
+    return [{k: row[k] for k in DROPPED_KEYS} for row in value
+            if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in DROPPED_KEYS)]

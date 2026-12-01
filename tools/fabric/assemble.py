@@ -64,7 +64,7 @@ not admitted to that project's corpus (the owner, 2026-11-11; drain of 2026-11-0
 own .agent-fabric/memory/fabric-coordinator/ instead, that role's remit covering the control plane wherever it learned the
 lesson, and the report's `rehomed` names each (its stderr section and the commit body count them). That pass records
 its decisions in agent-fabric's own last-drain-report.json, in the keys section_writers, applied_corrections,
-replaced_sections, collision_decisions and retitles only; any other key of that report stays as it is, and a report that
+replaced_sections, collision_decisions, retitles and dropped_collisions only; any other key of that report stays as it is, and a report that
 cannot be read is not replaced: the run refuses (exit 1) before the pass writes anything. The drained project's own
 last-drain-report.json that cannot be read as a JSON object is refused the same way, before anything is written, naming the
 file; an absent one is no refusal. Any other role refuses the
@@ -86,6 +86,22 @@ in merge_target) are a contested heading the owner decides; a memory whose
 text is the section another memory corrects in the same run is not written
 and is listed under `superseded_harvests`; a merge_target that two parts of
 one topic hold is ambiguous, like one two topics hold.
+
+A DROP IS CARRIED. A claim the owner dropped (--collision-decisions, `drop`) is recorded in the project's last-drain-report.json
+under `dropped_collisions`, one row {key, slice, stamp, agent, memory} per claim, `key` being the claim's own key
+`<role or shared>/<class>:<topic>#<heading>@<first 12 characters of its first evidence hash>`. The report is committed with
+the drain, and the row outlives the drains after it: a full harvest (`--all`) reads the older memory again, and while its
+evidence hash is unchanged the same claim meets the same section, so it is dropped again without asking (its
+`collision_decisions` row says `"rule": "carried-drop"`) and the slice is left as it was. A changed evidence hash is another
+key: it is asked about as new evidence. Of a later drain, only the owner's decision on the claim's own key (`...@<evidence>`: `supersede`,
+`keep-both`) reaches the claim and ends the row; the heading's key, which the refusal offers for every pair it lists, does not
+(the refusal never listed it), nor does the same-agent rule. Under the stamp of the drop (one drain, its bundles run in turn) the row is carried unless the run's decisions speak to the claim, by its key
+or its heading's: the owner's changed mind. A heading key's entry in the decisions file reaches such a claim whichever bundle of the stamp brings it (the file is the drain's
+word, one for its bundles); a refusal that stops a bundle lists the same-stamp drops of that run under its heading (`dropped
+earlier under this stamp`), and only an own-key entry decides the claim alone. A row ends only by a supersede or keep-both applied to that very claim.
+A claim with no evidence has no key to carry and is asked every
+time. A `dropped_collisions` that is no list stops the run before anything is written; a row of another shape is ignored. A
+re-home pass (see above) records its own drops in agent-fabric's report with its other decisions.
 
 A claim title that held a line break once decoded (a YAML `\\n` in the memory's description) is written as one line and the
 run exits 1 under TITLES WITH A LINE BREAK, naming each source memory, its agent and its title: the memory is fixed at its
@@ -123,7 +139,7 @@ import sys
 # this was one file (tests/test_assemble_seams.py runs it under -I).
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from assembler.core import Run, layout, in_report  # noqa: E402
+from assembler.core import Run, layout, in_report, dropped_rows  # noqa: E402
 from assembler.intake import parse_args, open_layout, read_claims, screen_hygiene, bucket_claims, hold_back, rehome_unbound, note_unbound_owners, rehomed_row, retire_rehomed_copies, retires_rehomed_copy, REHOME_ROLE, load_hygiene, load_decisions  # noqa: E402
 from assembler.targets import plan_classes, held_files, resolve_all_targets, point_disk  # noqa: E402
 from assembler.anchorkeep import keep_resolving_anchors  # noqa: E402
@@ -141,7 +157,9 @@ def main() -> int:
         return 1
     # Before anything is written: the passes read this report for the corrections they already applied (shapes._earlier,
     # targets), and take an unreadable one for none; only the refusal here keeps all of them, and the report's write, honest.
-    _, why = read_rehome_report(run.project)
+    own, why = read_rehome_report(run.project)
+    if not why:
+        why = drops_unreadable(own)
     if why:
         print(f"{run.project}'s own drain report is not replaced: {why}. Nothing is written.", file=sys.stderr)
         return 1
@@ -162,6 +180,17 @@ def main() -> int:
         import memory_flagrun
         return memory_flagrun.phase(run.project, send=args.send, record_in_report=True, where=layout)
     return rc
+
+
+def drops_unreadable(report: dict | None) -> str | None:
+    """Why the drained project's own `dropped_collisions` cannot be read, asked before the re-home pass writes anything: its
+    pre-pass would refuse it too late for a run that says it wrote nothing. The control plane's own report needs no such ask:
+    the re-home pass's pre-pass reads it before that pass writes."""
+    try:
+        dropped_rows((report or {}).get("dropped_collisions"))
+    except ValueError as exc:
+        return f"it holds {exc}"
+    return None
 
 
 def rehome(run: Run, claims: list) -> int:
@@ -188,11 +217,12 @@ def rehome(run: Run, claims: list) -> int:
     finally:
         load_hygiene(run.args, run.project)
     # From the claims the pass screened (a rejected one is gone from them), not those read: see rehomed_row.
+    run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
     run.rehomed = [rehomed_row(run, c) for role in sorted(other.all_claims) for c in other.all_claims[role]]
     run.rehomed_files = [in_report(other, p) for p in other.written]
     for name in ("rejected_hygiene", "redactions", "problems", "oversized", "oversized_details", "clipped_descriptions", "migrated",
                  "unresolved_targets", "superseded_harvests", "obsolete_memories", "reharvested_replaced", "titles_one_lined", "anchors_kept",
-                 "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles"):
+                 "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles", "dropped_collisions"):
         getattr(run, name).extend(getattr(other, name))
     if not rc:
         # A pass that stopped wrote no report, as the project's does not: its rerun is the replay.
