@@ -420,18 +420,31 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 9. The Fleet Deck
 
-20. **A tab for each account on the host. Not built end to end.** The
-    owner installs the deck from a terminal, as the owner, no sudo:
-    `cd ~/projects/herdr && git pull --ff-only && fleet-deck/install`,
-    once step 14 is built (the deck enters an account on another host by
-    ssh, so before it a tab lists the account and cannot enter it). It lists the placed logins of every
-    host (agent-fabric-fleetdeck#65, merged, not installed on
-    develop-qzapp; the install waits on j1154).
-    Entering an account on another host needs two more halves:
-    - moveto's way into an account placed on another host, by ssh only:
-      #734, merged 2026-11-29;
-    - the host's own sshd, step 14 (REQUEST 01a2285d, j1154).
-    - Live check: none yet.
+20. **A tab for each account on the host.** Three things, in this order:
+    - **The harness binary on the host, as root.** Every account's
+      `agent-fabric-harness.service` starts only when
+      `/usr/local/bin/agent-fabric-fleetdeck` exists
+      (`ConditionPathExists`). Without it the tab's harness pane prints
+      `moveto: no harness unit here` and closes. Install it with
+      `sudo python3 -I tools/fabric/provisioning/install_fleetdeck.py
+      --from <binary>` in the operator's checkout, copying the binary the
+      coordinator's host runs (`scp` as the operator). Then run
+      `systemctl --user start agent-fabric-harness.service` as each
+      placed account (`fabric-host <host> run --as <login>`). The binary
+      links only libc, libm and libgcc; the host's glibc must be at
+      least the one the binary needs (`objdump -T`). fabric-h2 took the
+      same 0.10.0 binary on 2026-12-01: glibc 2.39 on both hosts.
+    - **The host's sshd, step 14.** The deck enters an account on another
+      host by ssh only, through moveto (#734).
+    - **The deck, by the owner, from an ordinary terminal (not a pane),
+      no sudo:** `cd ~/projects/herdr && git pull --ff-only &&
+      fleet-deck/install`, then `fleet-deck restart`. The install hands
+      over the server alone. The controller that makes the tabs keeps
+      running on the old code, and keeps the old tab list, until it is
+      restarted. agent-fabric-fleetdeck#65 makes one tab per placed
+      login on every host.
+    - Live check: `2026-12-01-fabric-h2-sshd-off-qubes.md` (the sshd);
+      the tab's harness pane on fabric-h2 is not yet read back.
 
 ## 10. Upkeep
 
