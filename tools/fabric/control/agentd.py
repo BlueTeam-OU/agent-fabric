@@ -1292,6 +1292,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         request behind it would go unanswered and read as silent."""
         request = rec["request"]
         op, sender, rid = request["op"], request["from"], request["id"]
+        tag = "" if via == "relay" else f" (via {via})"   # as handle() says it on the request's own lines
         moved = [False]
 
         def work() -> None:
@@ -1300,7 +1301,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 reply.pop("_followups", None)
                 moved[0] = ledgered and ((reply.get("data") or {}).get("upgrade") or {}).get("restart_daemon") is True
                 deliver(reply, request, via)
-                _stderr(f"agentd: answered {op} for {sender} ({rid[:8]})" + (f": {_status_of(reply, op)}" if ledgered else "") + control_link.id_tail(rid))
+                _stderr(f"agentd: answered {op} for {sender} ({rid[:8]}){tag}" + (f": {_status_of(reply, op)}" if ledgered else "") + control_link.id_tail(rid))
             except Exception as e:  # noqa: BLE001 — the Node's .catch: said, the loop goes on
                 _stderr(f"agentd: {op} for {sender} failed to answer: {e}")
             finally:
