@@ -8,13 +8,11 @@ carrier (on the coordinator's host or, by a roster row's `host`, another), or
 adapter to carrier on one host.
 
 The rule for a row without `host` (§1, §4, §5, §7) is ADR-064 rule 2 as
-amended on 2026-11-29: such a row is on the coordinator's host. The code it
-is built against lands with BlueTeam-OU/agent-fabric#729. Until then
-`roster.row_host` and `check_own_host` still read a hostless row as on the
-reading carrier's own host, and every peer gets a static-bootstrap entry.
-That agrees with the rule while every roster row is an account's on the
-coordinator's host, which holds until fabric-h2's first roster row is
-admitted, and that row waits on #729.
+amended on 2026-11-29: such a row is on the coordinator's host, the hosts
+registry's one host with no `ssh` (`roster.coordinator_host`, landed with
+BlueTeam-OU/agent-fabric#729). A roster in which no row names a host reads
+no registry and names no coordinator; a hostless row is then on the reading
+carrier's own host, which is the same answer while every row is on one host.
 
 ## 1. Names
 
@@ -23,7 +21,7 @@ admitted, and that row waits on #729.
 | profile name (every account) | `gzcoord` |
 | endpoint id leased by the carrier | `gzcoord` |
 | client kind presented in the IPC `hello` | `automated-client` |
-| roster port range | 47100-47199: a row without `host` listens on loopback, a row with one on the wildcard address. A peer is dialled at loopback exactly when its row host (§4: its `host`, else the coordinator's host) is the dialling agent's own host, the host part of its identity address; otherwise at its host's address, except that a profile rendered on another host gives a peer on the coordinator's host no static-bootstrap entry, only its allowlist place: only the coordinator's host dials, and the return rides the connection it opened (ADR-064 rule 1, A 2026-11-29). The same rule is to decide recipients (§4), senders (§5) and the dial, in `roster.row_host` once #729 lands (the note above) |
+| roster port range | 47100-47199: a row without `host` listens on loopback, a row with one on the wildcard address. A peer is dialled at loopback exactly when its row host (§4: its `host`, else the coordinator's host) is the dialling agent's own host, the host part of its identity address; otherwise at its host's address, except that a profile rendered on another host gives a peer on the coordinator's host no static-bootstrap entry, only its allowlist place: only the coordinator's host dials, and the return rides the connection it opened (ADR-064 rule 1, A 2026-11-29). The same rule is to decide recipients (§4), senders (§5) and the dial, in `roster.row_host` |
 | message media type | `application/vnd.agentfabric.gzcoord.v1` |
 | compressed message | same, plus `;ce=deflate` (zlib; the only codec) |
 | chunk media type | `application/vnd.agentfabric.gzcoord-chunk.v1` |
@@ -271,7 +269,7 @@ the carrier running with no recipient, never with the last good one.
 
 An account on the coordinator's host has a row with no `host`; an account on
 any other host names its identity address's host (ADR-064 rule 2, A
-2026-11-29; until #729 lands, see the note at the top). A row naming another
+2026-11-29). A row naming another
 host than its identity address's is refused with both hosts named (exit 2), by `run`
 before the carrier starts and by `render-config`: the engine would address
 messages from one host while the config dials as if from the other. A

@@ -186,10 +186,10 @@ def main() -> int:
         bdir = os.path.join(state, "agents", agent)
         os.makedirs(bdir)
 
-        def bind(session: str | None) -> None:
+        def bind(session: str | None, working_copy: str = wc) -> None:
             with open(os.path.join(bdir, "binding.json"), "w") as f:
                 json.dump({"agent": agent, "host": host, "updated_at": "x", "role": "python-dev",
-                           "working_copy": wc, "session": session}, f)
+                           "working_copy": working_copy, "session": session}, f)
 
         def transcript(cwd: str) -> None:
             d = os.path.join(cfg, "projects", "-slug")
@@ -303,6 +303,20 @@ def main() -> int:
                 suffix, start, said = resume.plan()
             check("working copy rejected, home accepted: a fresh start in home, said",
                   suffix == [] and start == tmp and f"starting fresh in {tmp}" in said, (suffix, start, said))
+            # The binding's working copy is gone (a removed worktree): ~/projects, when owned, is the fresh start, before home.
+            gone_wc = os.path.join(tmp, "removed-worktree")
+            bind(None, working_copy=gone_wc)
+            check("working copy gone, no ~/projects: a fresh start in home, said",
+                  resume.plan()[:2] == ([], tmp), resume.plan())
+            os.mkdir(os.path.join(tmp, "projects"))
+            suffix, start, said = resume.plan()
+            check("working copy gone, ~/projects owned: a fresh start in ~/projects, not home, said",
+                  suffix == [] and start == os.path.join(tmp, "projects") and f"starting fresh in {start}" in said, (suffix, start, said))
+            # A binding that names no working copy: ~/projects, then home, as before.
+            bind(None, working_copy=None)
+            check("no working copy named, ~/projects owned: a fresh start in ~/projects",
+                  resume.plan()[:2] == ([], os.path.join(tmp, "projects")), resume.plan())
+            os.rmdir(os.path.join(tmp, "projects"))
             bind(SID)
             with mock.patch.object(resume.os, "getuid", lambda: os.stat(tmp).st_uid + 1):
                 try:
@@ -312,6 +326,11 @@ def main() -> int:
                     refused = str(exc)
             check("transcript dir, working copy and home all not ours: refused, no fresh launch there",
                   "nowhere to start" in refused, refused)
+            # Whole items: home is a prefix of the other two paths, so a substring test
+            # would pass with home missing from the list.
+            listed = refused.partition("none of ")[2].partition(" is a directory")[0].split(", ")
+            check("…and names every directory it tried, each as a whole item",
+                  listed == [wc, os.path.join(tmp, "projects"), tmp], listed)
         finally:
             for k, v in saved.items():
                 if v is None:
@@ -420,6 +439,25 @@ def main() -> int:
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfgdir}):
             check("a session id with a trailing newline is no session id, its planted transcript never found",
                   resume_mod.transcript_of("abcdefgh\n") is None and resume_mod.transcript_of("abcdefgh") is not None)
+    # F4 of #746: a session that moved folders has two cwd records; fabric-resume prints the folder the launcher uses.
+    import launch
+    with tempfile.TemporaryDirectory(prefix="test_fabric_resume.cwd.") as tmp:
+        cfgdir = os.path.join(tmp, "cfg")
+        first, last = os.path.join(tmp, "first"), os.path.join(tmp, "last")
+        os.makedirs(os.path.join(cfgdir, "projects", "wc"))
+        path = os.path.join(cfgdir, "projects", "wc", "abcdefgh.jsonl")
+        with open(path, "w") as fh:
+            fh.write(json.dumps({"cwd": first}) + "\n" + json.dumps({"type": "x"}) + "\n" + json.dumps({"cwd": last}) + "\n"
+                     + json.dumps({"cwd": "relative"}) + "\n[1]\n")
+        check("the transcript's latest absolute cwd is the folder, not its first",
+              resume_mod.cwd_of(path) == last, resume_mod.cwd_of(path))
+        check("resume.py and the launcher name the same folder for the same transcript",
+              resume_mod.cwd_of(path) == launch.transcript_cwd(tmp, "abcdefgh", cfgdir) == last)
+        # A long session's oldest record is outside the tail both read.
+        with open(path, "w") as fh:
+            fh.write(json.dumps({"cwd": first}) + "\n" + json.dumps({"pad": "x" * (1 << 20)}) + "\n")
+        check("a transcript whose only cwd is beyond the tail is unknown to both, never the old folder",
+              resume_mod.cwd_of(path) is None and launch.transcript_cwd(tmp, "abcdefgh", cfgdir) is None)
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0
 

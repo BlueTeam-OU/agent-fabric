@@ -296,6 +296,25 @@ def main() -> int:
         check("each read-back's lines prefixed; the ping's first line dropped",
               "   control plane: pong\n" in said and "header" not in said and "   demo ssh to origin: ok\n" in said
               and "   gh: Logged in to github.com\n" in said, said)
+        # The launch check's line, run as the account's shell runs it (j201): a `launch:` note printed before the profile must
+        # not hide the profile, and a refusal (notes, no profile) still shows its notes.
+        launch_lines = [ln for ln in asked if "--print" in ln]
+        check("the launch check is asked once per provider and ends in the summary filter",
+              len(launch_lines) == 2 and all(ln.endswith(vf.LAUNCH_SUMMARY) for ln in launch_lines), str(launch_lines))
+
+        def summarised(output: str, filter_: str = vf.LAUNCH_SUMMARY) -> str:
+            return subprocess.run(["bash", "-c", f"printf '%s' \"$0\" | {filter_}", output], capture_output=True, text=True,
+                                  env={"PATH": "/usr/bin:/bin"}, timeout=20, check=True).stdout
+        note = "launch: operator repository at /x has no main branch yet\n"
+        prof = "# resolved profile for r/a (agent a, role r, provider anthropic)\n  session : m\n"
+        check("a note printed before the resolved profile does not hide it; the profile comes first, the note after",
+              summarised(note + prof) == prof.splitlines()[0] + "\n" + note, summarised(note + prof))
+        check("a refusal (a launch: line and no profile) shows the refusal",
+              summarised("launch: refused: no such role\n") == "launch: refused: no such role\n", summarised("launch: refused: no such role\n"))
+        check("no output at all stays no output, and four notes are cut to three",
+              summarised("") == "" and summarised("launch: 1\nlaunch: 2\nlaunch: 3\nlaunch: 4\n") == "launch: 1\nlaunch: 2\nlaunch: 3\n", "")
+        check("…positive control: the filter this replaced, `grep | head -1`, keeps only the note (the bug)",
+              summarised(note + prof, "grep -E '^launch:|resolved profile' | head -1") == note, "")
         # A project id holding shell metacharacters reaches the read-back lines as one literal word: run the lines the
         # verification asks for, in bash as run_many does, and no command in an id may have run.
         hostile = ["a'; touch \"$H/canary-quote\"; echo '", "b$(touch \"$H/canary-subst\")", "c;touch \"$H/canary-semi\""]

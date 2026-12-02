@@ -281,19 +281,32 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 6. The ssh the Fleet Deck enters accounts by
 
-14. **ADR-048's ssh staging. Not built off Qubes.** On Qubes,
-    `runtime/provisioning/platform/qubes/ssh-operator.sh` stages the sshd
-    drop-in and each placed login's keys under `/rw/config/agent-fabric-ssh`.
-    Run unchanged on fabric-h2, it would cut off the coordinator's ssh.
-    The off-Qubes staging is python-dev-02's to build, by REQUEST
-    01a2285d (the coordinator's j1154); the coordinator runs it, as
-    root through the operator's sudo, once it lands. It comes after #734, merged 2026-11-29.
-    - Until it lands, `new_agent.py` step 9b says
-      `9b. ssh: <host> pins an sshd but has no ADR-048 staging
-      (/rw/config/agent-fabric-ssh); …` and skips (#732). The line names the
-      command to run once the staging exists.
-    - On fabric-h2 sshd is still AlmaLinux's own, with no agent-fabric
-      drop-in, and it still accepts passwords.
+14. **ADR-048's ssh staging, off Qubes (rule 6, A 2026-12-01).**
+    `tools/fabric/provisioning/ssh_host.py` (#737) stages the sshd drop-in,
+    each placed login's keys file and the operator's under
+    `/etc/agent-fabric-ssh/` and applies them with a lockout guard. The
+    Qubes script, `ssh-operator.sh`, run here would cut off the
+    coordinator's ssh. Root runs it through the operator's sudo, in this
+    order:
+    - moveto's `enter` first: `sudo runtime/provisioning/moveto/install.sh`
+      in the operator's checkout; `provision` refuses without it.
+    - `--dry-run` as the operator, no root: it prints every file, the
+      `AllowUsers` line and the address sshd will listen on.
+      `--from` is the coordinator's address as this host sees it:
+      `$SSH_CLIENT`'s first word in a `fabric-host <host> run`, never a
+      note's (fabric-h2 sees 10.10.10.2, read 2026-12-01).
+    - The real run, as root. While it waits (300 s by default) the
+      coordinator's host logs in as the operator once more
+      (`fabric-host <host> check`); without that login it puts the old
+      configuration back. After it, passwords, gssapi and every key in an
+      account's own `~/.ssh/authorized_keys` stop working on that host.
+      The host's console is the way in left if both are lost.
+    - Until it has run, `new_agent.py` step 9b says
+      `9b. ssh: <host> pins an sshd but has no ADR-048 staging …` and
+      skips (#732).
+    - Live check: `2026-12-01-fabric-h2-sshd-off-qubes.md` (proved and
+      kept; publickey only, pin matches; the deck's pane entered later the
+      same night, step 20).
 
 ## 7. The accounts
 
@@ -408,18 +421,31 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 9. The Fleet Deck
 
-20. **A tab for each account on the host. Not built end to end.** The
-    owner installs the deck from a terminal, as the owner, no sudo:
-    `cd ~/projects/herdr && git pull --ff-only && fleet-deck/install`,
-    once step 14 is built (the deck enters an account on another host by
-    ssh, so before it a tab lists the account and cannot enter it). It lists the placed logins of every
-    host (agent-fabric-fleetdeck#65, merged, not installed on
-    develop-qzapp; the install waits on j1154).
-    Entering an account on another host needs two more halves:
-    - moveto's way into an account placed on another host, by ssh only:
-      #734, merged 2026-11-29;
-    - the host's own sshd, step 14 (REQUEST 01a2285d, j1154).
-    - Live check: none yet.
+20. **A tab for each account on the host.** Three things, in this order:
+    - **The harness binary on the host, as root.** Every account's
+      `agent-fabric-harness.service` starts only when
+      `/usr/local/bin/agent-fabric-fleetdeck` exists
+      (`ConditionPathExists`). Without it the tab's harness pane prints
+      `moveto: no harness unit here` and closes. Install it with
+      `sudo python3 -I tools/fabric/provisioning/install_fleetdeck.py
+      --from <binary>` in the operator's checkout, copying the binary the
+      coordinator's host runs (`scp` as the operator). Then run
+      `systemctl --user start agent-fabric-harness.service` as each
+      placed account (`fabric-host <host> run --as <login>`). The binary
+      links only libc, libm and libgcc; the host's glibc must be at
+      least the one the binary needs (`objdump -T`). fabric-h2 took the
+      same 0.10.0 binary on 2026-12-01: glibc 2.39 on both hosts.
+    - **The host's sshd, step 14.** The deck enters an account on another
+      host by ssh only, through moveto (#734).
+    - **The deck, by the owner, from an ordinary terminal (not a pane),
+      no sudo:** `cd ~/projects/herdr && git pull --ff-only &&
+      fleet-deck/install`, then `fleet-deck restart`. The install hands
+      over the server alone. The controller that makes the tabs keeps
+      running on the old code, and keeps the old tab list, until it is
+      restarted. agent-fabric-fleetdeck#65 makes one tab per placed
+      login on every host.
+    - Live check: `2026-12-01-fabric-h2-sshd-off-qubes.md` (the sshd,
+      and the tab end to end).
 
 ## 10. Upkeep
 

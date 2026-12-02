@@ -59,6 +59,20 @@ def main() -> int:
     check("a second copy of the tool in one process loads parts of its own",
           sys.modules["fabric_jobs"] is not first and b.Refused is not a.Refused, (b.Refused, a.Refused))
 
+    # A pull request number comes only from a PR reference, never from a word inside a branch name (j202: `deliver` refused
+    # "…/j904-pr4-texts" as PR #4).
+    read = first.artifacts.read
+    prs = lambda text: read({"artifacts": [text]}, {}, None, "o/r")[0]["prs"]  # noqa: E731
+    check("a pr<N> inside a branch name is no pull request, with or without the branch: prefix",
+          prs("branch:dev/host/feat/j904-pr4-texts") == [] and prs("dev/host/feat/j904-pr4-texts") == [] and prs("j904-pr4") == [], prs("j904-pr4-texts"))
+    check("…and says nothing of an unresolved number either",
+          read({"artifacts": ["dev/host/feat/j904-pr4-texts"]}, {}, None, "o/r")[1] == [])
+    check("…positive control: PR 4, PR #4 and (PR4) beside it are still o/r's pull request",
+          all(prs(t) == [("o/r", "4")] for t in ("PR 4", "PR #4", "see (PR4)", "branch:x/y PR #4")), [prs(t) for t in ("PR 4", "PR #4")])
+
+    check("a pull or merge request URL of another host still names no repository (the branch-name guard is on PR and MR only)",
+          all(read({"artifacts": [t]}, {}, None, "o/r")[1] for t in ("https://github.example.com/o/r/pull/12", "https://gitlab.example.com/o/r/-/merge_requests/12")))
+
     # A pull request a job may ride holds fewer work commits than the repository's own commits.advice_over, read from the policy,
     # not a number of this module's: the cached read of "o/r" says 3.
     judge = sys.modules["fabric_jobs"].branching._judge

@@ -178,3 +178,53 @@ use. Why `switch` did not clean two of those trees is open, with
 python-dev.
 
 Written by fabric-coordinator as job j841.
+
+### Amendment 2026-12-01 — Only an active job holds a main clone; tidy names every checkout it looked at
+
+Two findings from the rust accounts after the 2026-11-17 read-back.
+rust-services-dev-01 (REPLY 01a2074a) found that a job with no worktree
+of its own names the project's main clone as its working copy, so any
+queued read-back job kept that clone's whole build output for as long
+as it waited. rust-ui-dev-01 (REPLY 01a207f5) found that a run named
+only the checkouts with output, so a run that freed nothing could not
+be told from one that looked at nothing.
+
+Rule 13 now says that only an active job holds a main clone, whichever
+field of the job names it. A process of the account standing in the
+clone still holds it: a build or a shell there is work in progress, and
+an idle shell keeping a clone is the safe side. So does a process table
+that cannot be read. A linked worktree stays held by any active,
+queued, paused or blocked job, as before; a delivered job holds
+nothing. Every run that reaches the checkouts names how many it looked
+at (its second line, after the job list) and gives each one without
+output a line.
+python-dev-03 built both as j199 (#744). The read-back is
+`docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md`.
+
+Written by fabric-coordinator as job j1063.
+
+### Amendment 2026-12-02 — One operator per multi-agent host, an agent of its own
+
+§5 rule 14. A host that holds more than one agent has exactly one
+operator, and it is an agent of its own named `operator-<host id>`.
+The registry's single `operator` string already allowed only one; the
+new half is that the operator is its own agent, not a login that also
+does other work. Lint (`lint_rules/shape.py`, `one_operator_findings`)
+refuses a multi-agent host whose operator is not `operator-<host id>`,
+except the hosts in its transition list, each with the one login it
+keeps until its own agent takes over. An entry for a registered host
+that no longer needs it (already compliant, or down to one agent) is
+itself a finding, so none outlives its need; adding one is a reviewed
+commit to that file.
+
+The two in transition today: develop-qzapp, whose operator is `user`
+(also the coordinator; `operator-develop-qzapp` is a later job), and
+fabric-h2, whose `op` gives way to `operator-fabric-h2`, placed there
+on 2026-12-01 (j1216, ADR-048 A 2026-12-02).
+
+Why: the owner, 2026-12-02, "the rule is one operator for each host
+... for every host that allow more than one agent", and asked which
+reading, "Exactly one, own agent". The name follows the owner's word
+of the same day for fabric-h2's: "operator-" and the full host id.
+
+Written by fabric-coordinator as job j1216.

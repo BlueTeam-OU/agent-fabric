@@ -79,6 +79,13 @@ class Account:
         return out
 
 
+# The resolved-profile line is the launch check's answer and a `launch:` line is a note (or, with no profile, the refusal): a note
+# that came first used to be the one line `head -1` kept, so a healthy launch read as refused (accountant-ee-blueteam-ou,
+# 2026-11-28, whose operator repository had no main branch yet). The profile is printed first, the notes after it, three at most.
+LAUNCH_SUMMARY = ("awk '/resolved profile/ { if (profile == \"\") profile = $0; next } /^launch:/ { if (++n <= 3) notes[n] = $0 } "
+                  "END { if (profile != \"\") print profile; for (i = 1; i <= n && i <= 3; i++) print notes[i] }'")
+
+
 def verify(root: str, login: str, home: str, sudo: str, projects: list[str], *, account: str = "",
            no_account: bool = False, signing_next: bool = False, via: str = "") -> tuple[str, str]:
     """Step 10: what the account can do now, read back as it, then the
@@ -110,8 +117,8 @@ def verify(root: str, login: str, home: str, sudo: str, projects: list[str], *, 
     lines.append('k="$(git config --global user.signingkey)"; [ -n "$k" ] && '
                  'out="$(gpg --list-secret-keys --with-colons -- "$k")" && printf "%s\\n" "$out"')
     gpg_at = len(lines) - 1
-    lines += [f"cd {where} && ~/projects/agent-fabric/runtime/openrouter/launch "
-              f"--provider {prov} --print 2>&1 | grep -E '^launch:|resolved profile' | head -1" for prov in ("anthropic", "openrouter")]
+    lines += [f"cd {where} && ~/projects/agent-fabric/runtime/openrouter/launch --provider {prov} --print 2>&1 | {LAUNCH_SUMMARY}"
+              for prov in ("anthropic", "openrouter")]
     answers = a.run_many(lines, quiet=frozenset({gpg_at}))
     prefixes = ["   ", "   gh: ", *(f"   {pid} " for pid in projects), "   "]
     for prefix, out in zip(prefixes, answers):

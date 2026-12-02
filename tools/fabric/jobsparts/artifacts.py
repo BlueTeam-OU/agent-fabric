@@ -23,12 +23,15 @@ from fabric_jobs.base import FABRIC_ROOT, MESSAGE_ID, _load
 _REPO = r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+"
 PR_FULL = re.compile(rf"(?<![\w/.-])({_REPO})#([1-9][0-9]{{0,8}})\b", re.ASCII)
 PR_URL = re.compile(rf"github\.com/({_REPO})/pull/([1-9][0-9]{{0,8}})", re.ASCII)
-PR_BARE = re.compile(r"(?:\bPR\s*#?|(?<![\w/.-])#)([1-9][0-9]{0,8})\b", re.ASCII | re.IGNORECASE)
+# "PR" opens a reference only as a word of its own: inside a branch name ("…/j904-pr4-texts") it is part of the name, and reading it
+# as PR #4 refused a deliver (architect-cto-01, 2026-11-30). The same guard keeps "#" from reading a number inside a path.
+_PR_WORD = r"(?<![\w/.-])PR"
+PR_BARE = re.compile(rf"(?:{_PR_WORD}\s*#?|(?<![\w/.-])#)([1-9][0-9]{{0,8}})\b", re.ASCII | re.IGNORECASE)
 REPLY = re.compile(rf"\breply:({MESSAGE_ID.pattern})", re.ASCII)
 # Any 7-40 hex word: an abbreviated sha can be all digits (one in 27 at seven characters) or all letters. A word that is no commit here
 # is "not evidence" when probed, never a failure, so the loose reading costs a probe.
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])", re.ASCII)
-LEFTOVER = re.compile(r"[#＃!]\s*\d+|\b(?:PR|MR|pull[\s_-]*(?:request)?|merge[\s_-]*request)s?(?![a-z])[\W_]{0,3}(?:(?:no\.?|number)\s*)?\d+", re.IGNORECASE)
+LEFTOVER = re.compile(r"[#＃!]\s*\d+|(?:(?<![\w/.-])(?:PR|MR)|\b(?:pull[\s_-]*(?:request)?|merge[\s_-]*request))s?(?![a-z])[\W_]{0,3}(?:(?:no\.?|number)\s*)?\d+", re.IGNORECASE)
 # "branch:<name>" is the explicit form; the same word without the prefix is read as a branch artifact is.
 BRANCH_PREFIX = re.compile(r"\bbranch:\s*(?=[A-Za-z0-9])", re.ASCII | re.IGNORECASE)
 

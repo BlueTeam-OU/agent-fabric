@@ -7,7 +7,7 @@
 **Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md
+**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md
 
 ## 1. Context and Problem
 
@@ -139,7 +139,15 @@ that killed the host without privilege and without anything going stale.
     account runs `agent-fabric-tidy.timer` daily, installed by bootstrap.
     It removes `target/` and `node_modules/` from every checkout that no
     active, queued, paused or blocked job holds, under the keep rules of
-    `leave_targets`. `fabric-jobs switch` cleans the left job's cargo
+    `leave_targets`. A main clone (`~/projects/<id>`, its `.git` a
+    directory) is the exception: only an active job holds it, whichever
+    field names it, or a process of the account standing in it (a
+    process table that cannot be read holds it too); a linked worktree
+    stays held by any active, queued, paused or blocked job. Each run
+    that reaches the checkouts names every one it looked at, "no build
+    output" where there is none, so a run that frees nothing can be
+    checked (A 2026-12-01).
+    `fabric-jobs switch` cleans the left job's cargo
     `target/` directories (ADR-037 §5 rule 10); its `node_modules/`
     waits for the daily run. A held tree's output is measured and never
     removed, and the run warns at 85% of the filesystem under
@@ -147,6 +155,15 @@ that killed the host without privilege and without anything going stale.
     the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
+14. **A host that holds more than one agent has exactly one operator,
+    an agent of its own named `operator-<host id>`** (A 2026-12-02):
+    the login its registry entry names `operator`, holding sudo and the
+    fabric checkout, placed there like any agent. It is never another
+    agent's second job. A host whose operator is still an older login
+    is named in lint's transition list with that login, until the
+    commit that makes its own agent the operator removes the entry;
+    lint (`tools/fabric/lint.py`) refuses any other multi-agent host
+    whose operator is not `operator-<host id>`.
 
 ## 6. Consequences
 
@@ -207,3 +224,5 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-10-28 | cpu: N heavy builds and suites at a time per host | §5 rules 9-11: N slots with a thread budget each, taken by shims ahead of cargo and dotnet and by tests/run.py |
 | 2026-11-11 | The ssh backend read back on fabric-h2, the second host | §7 |
 | 2026-11-17 | Build output belongs to the job that holds its tree | §5 rule 13: the daily tidy, switch, and the coordinator's disk reads |
+| 2026-12-01 | Only an active job holds a main clone; tidy names every checkout it looked at | §5 rule 13 |
+| 2026-12-02 | One operator per multi-agent host, an agent of its own | §5 rule 14 |

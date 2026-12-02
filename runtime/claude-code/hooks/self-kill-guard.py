@@ -1285,7 +1285,10 @@ WATCH_LABEL = "the harness's inbox watch (gzcoord-inbox)"
 # dispatcher spells it, which the models below carry for a pattern's sake.
 INBOX = "gzcoord-inbox"
 INBOX_SPOKEN = "fabric gzcoord inbox"
-# canonical() needs at most `fabric <noun> <verb>` to name a command.
+# canonical() needs at most `fabric <noun> <verb>` to name a command. A
+# command is asked from every word it holds, so the window loses nothing;
+# the whole tail instead made each ask O(n) and the scan O(n^2): 20,000
+# words took 5 s, the hook's whole timeout (round 1 of #747, F1).
 NAMING_WORDS = 3
 # The shell the harness runs a Bash call in, as Claude Code wrote it on
 # 2026-10-13: the snapshot, then the session's env files (shell_prefix),
@@ -1367,16 +1370,23 @@ def is_inbox(argv: list[str]) -> bool:
     gzcoord inbox` is one too (round 1 of #546, F2); a word is asked by its
     file name, as inbox-watch.py asks, since canonical() reads a path only
     in a `bin` directory. The harness's shell is asked about the command its
-    eval starts with."""
+    eval runs, from each of its words as for argv: from its first only, it
+    missed `X=1 env command fabric gzcoord inbox` (round 1 of #546, F4) and
+    `timeout 600 gzcoord-inbox` (round 1 of #747)."""
     if any(_names_inbox(argv, k) for k in range(len(argv))):
         return True
-    return any(_names_inbox(after.split(), 0) for after in " ".join(argv).split("eval '")[1:])
+    return any(_names_inbox(words, k)
+               # The eval's closing quote sticks to its last word: `inbox'` is no name.
+               for words in ([w.rstrip("'") for w in after.split()] for after in " ".join(argv).split("eval '")[1:])
+               for k in range(len(words)))
 
 
 def _names_inbox(words: list[str], k: int) -> bool:
     """Whether the command starting at words[k] is gzcoord-inbox. A command
     table canonical() cannot read leaves the name as spelled: an unreadable
-    table is not "no inbox watch"."""
+    table is not "no inbox watch". Only NAMING_WORDS words go to
+    canonical(): the callers ask from every k, so a wrapper before the name
+    is passed by a later k, not read through here."""
     if k >= len(words):
         return False
     named = [os.path.basename(words[k]), *words[k + 1:k + NAMING_WORDS]]

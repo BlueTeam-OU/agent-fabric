@@ -1478,6 +1478,103 @@ print("a" * 40, "b" * 40)
             rm(stale, wt)
             write_fake_ori()
 
+            print("launch: a resume starts in the folder the session ran in, and nothing starts in $HOME (j173)")
+            # The incident: a launcher started from a login shell stands in $HOME; claude resumed there and sat at its trust
+            # prompt. The fake session prints the folder it was exec'd in; the transcript is where claude keeps it.
+            mkfabric()
+            os.makedirs(home, exist_ok=True)
+            ran, wc_dir = f"{sandbox}/ran-here", f"{sandbox}/binding-wc"
+            os.makedirs(ran)
+            os.makedirs(wc_dir)
+
+            def where_session() -> None:
+                put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                    'echo "WHERE:$(pwd -P):$*"\n', 0o755)
+
+            def transcript(session: str, *cwds: str) -> None:
+                put(f"{home}/.claude/projects/-enc-{session}/{session}.jsonl",
+                    "".join(json.dumps({"type": "user", "cwd": c}) + "\n" for c in cwds) + '{"type":"last-prompt"}\n')
+
+            def where(*args: str, cwd: str = home) -> tuple[str, str]:
+                rc, out = run(*args, cwd=cwd, CLAUDE_CONFIG_DIR="")
+                m = re.search(r"^WHERE:(.*?):", out, re.M)
+                return (m.group(1) if m else ""), out
+            where_session()
+            binding(project="gzapp", session="sess-123", working_copy=wc_dir)
+            real = os.path.realpath
+            transcript("sess-123", f"{sandbox}/older", ran)
+            got, out = where("--resume", "sess-123")
+            check("a resume launched from $HOME starts in its transcript's folder (the latest record's)", got == real(ran), out)
+            check("…and the launch: line names the folder", f"launch: resuming in {ran} (the folder session sess-123 ran in)." in out, out)
+            got, out = where("--resume=sess-123", "--model", "x")
+            check("…--resume=ID is read the same", got == real(ran), out)
+            os.rmdir(ran)
+            got, out = where("--resume", "sess-123")
+            check("the folder gone: the binding's working copy", got == real(wc_dir), out)
+            check("…said, with the folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone or not this account's; "
+                  "the binding's working copy)." in out, out)
+            os.rmdir(wc_dir)
+            got, out = where("--resume", "sess-123")
+            check("both gone: ~/projects", got == real(f"{home}/projects"), out)
+            check("…said", f"launch: resuming in {home}/projects (no folder the session ran in is left; the projects folder)." in out, out)
+            os.makedirs(ran)
+            transcript("sess-123", home)
+            got, out = where("--resume", "sess-123")
+            check("a session that ran in $HOME is resumed in ~/projects, not there", got == real(f"{home}/projects"), out)
+            got, out = where("--continue")
+            check("a bare --continue from $HOME takes the bound session's folder, ~/projects here", got == real(f"{home}/projects"), out)
+            transcript("sess-123", ran)
+            got, out = where("--continue")
+            check("…and the bound session's own folder when its transcript has one", got == real(ran), out)
+            got, out = where("--resume", "sess-123", cwd=repo)
+            check("a resume from another folder still goes to the session's", got == real(ran), out)
+            got, out = where()
+            check("a cold launch from $HOME starts in ~/projects", got == real(f"{home}/projects"), out)
+            check("…and says so", f"launch: starting in {home}/projects (a session is never started in the home directory; the projects folder)." in out, out)
+            # F7 of #746: ~/projects another login owns is no place to start (its CLAUDE.md and settings would load); the
+            # launcher says so and starts nothing. /usr stands for it: a directory that exists and is root's.
+            if os.getuid() != 0:
+                mine = f"{home}/projects"
+                os.rename(mine, f"{mine}.mine")
+                os.symlink("/usr", mine)
+                try:
+                    rc, out = run(cwd=home, CLAUDE_CONFIG_DIR="")
+                    check("a cold launch from $HOME with ~/projects owned by another login refuses, starting nothing",
+                          rc == 1 and "WHERE:" not in out
+                          and f"which is not a directory this account owns; it was launched from {home}." in out, (rc, out))
+                    rc, out = run("--resume", "sess-123", cwd=home, CLAUDE_CONFIG_DIR="")
+                    check("positive control: a resume whose transcript folder is this account's still starts there",
+                          rc == 0 and f"WHERE:{os.path.realpath(ran)}:" in out, (rc, out))
+                    transcript("sess-123", home)
+                    rc, out = run("--resume", "sess-123", cwd=home, CLAUDE_CONFIG_DIR="")
+                    check("a resume that falls back to ~/projects refuses the same way",
+                          rc == 1 and "WHERE:" not in out and f"would start in {mine} (" in out and "not a directory this account owns" in out, (rc, out))
+                    transcript("sess-123", ran)
+                finally:
+                    os.unlink(mine)
+                    os.rename(f"{mine}.mine", mine)
+            else:
+                print("  skip ~/projects owned by another login: running as root, every directory is this account's")
+            got, out = where(cwd=repo)
+            check("a cold launch from a folder that is not $HOME stays there, saying nothing of it", got == real(repo) and "starting in" not in out, out)
+            got, out = where("--resume", "no-such-session", cwd=repo)
+            check("a resume whose transcript is not found, launched from a folder: stays there", got == real(repo), out)
+
+            # The incident's own path: the control plane's restart marker, the launcher standing in $HOME.
+            transcript("sess-123", ran)
+            marker = json.dumps({"request_id": "r9", "requested_at": "@NOW@", "piece": "the session", "from": "-", "to": "-",
+                                 "installed": "-", "status": "done"})
+            runs = f"{sandbox}/runs"
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                f'n="$(cat "{runs}" 2>/dev/null || echo 0)"; echo $((n+1)) > "{runs}"\n'
+                f'if [[ "$n" == 0 ]]; then\n  m=\'{marker}\'; printf \'%s\\n\' "${{m/@NOW@/$(date -u +%Y-%m-%dT%H:%M:%SZ)}}" > "{agent_dir}/restart.json"\n'
+                '  exit 143\nfi\necho "WHERE:$(pwd -P):$*"; exit 0\n', 0o755)
+            rm(runs)
+            got, out = where("--provider", "openrouter")
+            check("a restart the launcher stood in $HOME for resumes the session in its own folder", got == real(ran)
+                  and has(r"^WHERE:.*--resume sess-123", out) and f"launch: resuming in {ran}" in out, out)
+            write_fake_ori()
+
         if _want(7):
             print("launch: a fabric checkout behind origin/main is pulled and the launcher re-executes on it")
             # The fixture fabric becomes a git checkout with a bare origin one
