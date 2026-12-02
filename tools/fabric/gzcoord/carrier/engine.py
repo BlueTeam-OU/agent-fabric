@@ -18,7 +18,9 @@ FAILURE CLASSES it keeps apart:
                                messages wait for its operator)
   copy that cannot be read     dropped and counted, no receipt: the sender
                                retries and a bad sender stays visible
-  journal cannot keep it       no receipt: the sender retries
+  journal cannot keep it       no receipt: the sender retries; on this agent's
+                               own send (TO = its own address) a refusal that
+                               proved nothing was recorded (queued 0)
 """
 from __future__ import annotations
 
@@ -52,7 +54,7 @@ def log(msg: str) -> None:
 
 
 class NotRecorded(Exception):
-    """A send refused before any recipient's delivery record was written (text, id or framing)."""
+    """A send refused before any recipient's delivery record was written (text, id or framing, or the journal that could not keep a message addressed to this agent itself)."""
 
 
 @dataclass
@@ -175,19 +177,37 @@ class Carrier:
                 return [row["login"] for row in others if row["login"] == login and self.row_host(row) == host]
             return [row["login"] for row in others]
 
+    def addressed_to_self(self, meta: dict) -> bool:
+        """A direct TO naming this agent's own address, while it holds a verified row (a roster that does not verify carries
+        nothing, itself included)."""
+        me = self.me_fn()
+        with self.lock:
+            has_row = any(row["agent_id"] == me.agent_id for row in self.rows)
+        return has_row and meta.get("BROADCAST") != "true" and meta.get("TO") == me.address
+
     def send(self, mid: str, text: str) -> dict:
-        """Raises NotRecorded for every refusal that comes before the first delivery record is written: the adapter says
+        """Raises NotRecorded for every refusal that comes before the first delivery record is written (for a send to this agent itself: before its journal kept it): the adapter says
         `queued: 0` for it, and a sender that reads that may mark its pending row failed."""
         try:
             if text.startswith(framing.CONTROL_PREFIX):
                 raise framing.FramingError("a fabric-control/1 body is a control record: it rides fabric-control, never gzcoord")
-            _, meta = self.parse(text)
+            mtype, meta = self.parse(text)
             if meta.get("MESSAGE-ID") != mid:
                 raise ValueError("MESSAGE-ID is not the message's own")
             payloads = framing.encode(mid, text)
         except (framing.FramingError, ValueError) as e:
             raise NotRecorded(str(e)) from e
         to = self.recipients(meta)
+        if mtype not in gzmsg.RETIRED_TYPES and self.addressed_to_self(meta):
+            # WHY here and not on the wire: the roster never lists this agent as its own recipient (a peer does not dial
+            # itself), so a TO naming the sender carried 0 and was refused, and a sender whose only transport is this carrier
+            # (deaf_alarm's INFO from the coordinator's own login) re-sent forever. The arrival is kept as any other is; the
+            # message is the same GZCOORD/1 text; `queued` says it is durable (journal and spool), `posted` is 0 because the daemon was never asked.
+            me = self.me_fn()
+            verdict = "ok" if meta.get("FROM") == me.address else "mismatch"
+            if not self.keep_arrival(text, meta, mid, me.address, verdict):
+                raise NotRecorded("the journal could not keep the message addressed to this agent")
+            return {"carried": 1, "queued": 1, "posted": 0}
         problem = None
         with self.lock:
             queued = 0
@@ -365,6 +385,30 @@ class Carrier:
             self.counters.unreadable += 1
             log(f"a copy broke the handler, no receipt: {type(e).__name__}: {e}")
 
+    def keep_arrival(self, text: str, meta: dict, mid: str, sender: str, verdict: str) -> bool:
+        """An arrival addressed here, from the wire or from this agent's own send: False when the journal could not keep it
+        (never receipted, so a wire sender retries it)."""
+        me = self.me_fn()
+        # A line per copy ADDRESSED here, as the relay's inbox writes, and before
+        # the journal: it collapses repeats, the log keeps them. A copy this agent
+        # only filters out (a TO-ROLE it does not hold) is no pair of the report.
+        self.arrival_log.append(mid, me.address, CARRIER_NAME, verdict)
+        # The row is journaled under the roster's address, never the copy's FROM, a claim
+        # the verdict above may have found false (ADR-064 rule 9).
+        try:
+            ts = self.iso_now()
+            self.journal(text, ts, sender)
+        except Exception as e:  # noqa: BLE001 — a journal that cannot keep it is a refusal to receipt
+            self.counters.not_journaled += 1
+            self.last_not_journaled = {"mid": mid, "at": self.iso_now(), "error": f"{type(e).__name__}: {e}"[:200]}
+            log(f"the journal could not keep {mid}: {type(e).__name__}: {e}")
+            return False
+        # Every addressed arrival is listed by `unseen` until the shown ledger settles
+        # it: whether it is SHOWN is the ledger's to say, not the journal's outcome.
+        self.spool.keep(mid, text, ts, verdict, sender)
+        self.arrival.set()
+        return True
+
     def finish(self, session: ipc.Session, row: dict, text: str) -> None:
         me = self.me_fn()
         if text.startswith(framing.CONTROL_PREFIX):
@@ -390,24 +434,8 @@ class Carrier:
         verdict = "ok" if meta.get("FROM") == sender else "mismatch"
         self.counters.received += 1
         if self.for_me({"metadata": meta}, {"address": me.address, "slug": me.slug}):
-            # A line per copy ADDRESSED here, as the relay's inbox writes, and before
-            # the journal: it collapses repeats, the log keeps them. A copy this agent
-            # only filters out (a TO-ROLE it does not hold) is no pair of the report.
-            self.arrival_log.append(mid, me.address, CARRIER_NAME, verdict)
-            # The row is journaled under the roster's address, never the copy's FROM, a claim
-            # the verdict above may have found false (ADR-064 rule 9).
-            try:
-                ts = self.iso_now()
-                self.journal(text, ts, sender)
-            except Exception as e:  # noqa: BLE001 — a journal that cannot keep it is a refusal to receipt
-                self.counters.not_journaled += 1
-                self.last_not_journaled = {"mid": mid, "at": self.iso_now(), "error": f"{type(e).__name__}: {e}"[:200]}
-                log(f"the journal could not keep {mid}: {type(e).__name__}: {e}")
+            if not self.keep_arrival(text, meta, mid, sender, verdict):
                 return
-            # Every addressed arrival is listed by `unseen` until the shown ledger settles
-            # it: whether it is SHOWN is the ledger's to say, not the journal's outcome.
-            self.spool.keep(mid, text, ts, verdict, sender)
-            self.arrival.set()
         self.send_receipt(session, row, mid)
 
     def send_receipt(self, session: ipc.Session, row: dict, mid: str) -> None:
