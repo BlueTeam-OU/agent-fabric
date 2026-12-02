@@ -36,8 +36,10 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     operator from the coordinator's address with the coordinator's own key
     (sshd's journal, after the restart), and puts the old configuration back
     if none comes in --proof-timeout seconds. The coordinator's private key is
-    not on this host, so the owner runs `ssh <operator>@<address> true` (or
-    anything hostexec does) from the coordinator's host while it waits.
+    not on this host, so the owner runs `ssh -i <that key> -o IdentitiesOnly=yes
+    <operator>@<address> true` (or anything hostexec does) from the coordinator's
+    host while it waits: an agent-held deck key offered first would match the
+    deck line, and the proof would see the wrong fingerprint.
 
 CONTRACT
   stdout  --dry-run: every change, as `would …` lines
@@ -199,9 +201,10 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
             raise Refused(f"{name!r} placed on {host} is not a plain login")
     # user may be placed too: one keys file then holds both lines (merge_keys), AllowUsers names it once.
     allow = [user, *(n for n in placed if n != user)]
-    if user in placed and deck_key == coordinator_key:
-        # The unforced, from= line comes first: the coordinator's connection would match it and never meet enter-ssh.
-        raise Refused(f"{user} is also placed, but the deck's key and the coordinator's are the same key")
+    if deck_key == coordinator_key:
+        # With both lines in one file the unforced, from= line comes first: the deck's connection from the
+        # coordinator's address would match it and get a plain shell instead of enter-ssh.
+        raise Refused("the deck's key and the coordinator's are the same key")
     # Port is written although 22 is the default: the pin names it, and a drop-in that left it out would let a
     # distribution's own Port line decide what the pin means. No PerSourcePenaltyExemptList beyond loopback
     # (rule 1): the coordinator's address gets sshd's penalties, as any remote.
@@ -228,6 +231,9 @@ def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
     for n, text in (*deck.items(), *coord.items()):
         if not text.endswith("\n"):
             raise Refused(f"the staged keys file for {n} does not end in a newline")
+    for n in deck.keys() & coord.keys():
+        if deck[n].split()[-2:] == coord[n].split()[-2:]:
+            raise Refused(f"the staged deck line and coordinator line for {n} hold the same key")
     return {n: coord.get(n, "") + deck.get(n, "") for n in sorted({*deck, *coord})}
 
 
@@ -473,7 +479,7 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
     get = journal or read
 
     def wait(since: float) -> None:
-        print(f"ssh_host: now, from the coordinator's host: ssh {operator}@<this host> true — waiting up to {int(timeout_s)} s "
+        print(f"ssh_host: now, from the coordinator's host: ssh -i <the coordinator's key> -o IdentitiesOnly=yes {operator}@<this host> true — waiting up to {int(timeout_s)} s "
               f"for a fresh login of {operator} from {coord_addr} with key {fp}", file=sys.stderr)
         end = clock() + timeout_s
         while True:

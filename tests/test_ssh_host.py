@@ -163,10 +163,11 @@ class Render(unittest.TestCase):
         self.assertEqual([ln for ln in p.dropin.splitlines() if ln.startswith("AllowUsers ")], ["AllowUsers op probe-h2"])
         self.assertEqual(plan().etc_keys, {"op": coord, "probe-h2": deck})    # the unplaced operator: as before
 
-    def test_an_operator_that_is_also_placed_cannot_use_one_key_for_both_lines(self):
-        with self.assertRaisesRegex(sh.Refused, "same key"):
-            plan(registry=OP_PLACED, deck_key=COORD)
-        plan(registry=REGISTRY, deck_key=COORD)    # unplaced: the deck key is not used for the operator
+    def test_a_deck_key_equal_to_the_coordinators_is_refused_with_the_other_key_as_the_positive_control(self):
+        for reg in (REGISTRY, OP_PLACED):
+            with self.subTest(placed=reg is OP_PLACED), self.assertRaisesRegex(sh.Refused, "same key"):
+                plan(registry=reg, deck_key=COORD)
+        plan(registry=OP_PLACED, deck_key=DECK)
 
     def test_refusals(self):
         def reg(**over):
@@ -240,6 +241,13 @@ class Apply(Fixture):
         self.stage_operator_placed()
         self.write(os.path.join(self.stage, "coordinator_keys"), "op", f'from="10.10.10.3",restrict {COORD}')
         with self.assertRaisesRegex(sh.Refused, "does not end in a newline"):
+            self.apply()
+        self.assertEqual(os.listdir(self.etc), [])
+
+    def test_a_staged_deck_line_holding_the_coordinators_key_is_refused_before_a_write(self):
+        self.stage_operator_placed()
+        self.write(os.path.join(self.stage, "authorized_keys"), "op", f'command="{LIBEXEC}/enter-ssh",restrict,pty {COORD}\n')
+        with self.assertRaisesRegex(sh.Refused, "hold the same key"):
             self.apply()
         self.assertEqual(os.listdir(self.etc), [])
 
