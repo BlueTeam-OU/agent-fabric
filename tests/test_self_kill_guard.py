@@ -303,8 +303,8 @@ def main() -> int:
     # an operator ${…} nested past its first `}` that may be any text, a backslash-newline or quoted newline left as a
     # bare newline, a brace list, a substitution's placeholder glued to a `$"…"` (k$"i"$(true)ll is kill), and the
     # NUL of `$'l\0x'`, which cuts what follows it. Mutation: drop the zero-length cut of a `$NAME` run, read a
-    # newline or a backslash as a literal, or run a `$NAME` on through a placeholder, and the case of that shape
-    # passes. (The brace list is pinned by `{kill$x,y}.` below: `k{i,}ll` still denies with `{` read literally, its
+    # backslash as a literal, or run a `$NAME` on through a placeholder, and the case of that shape passes. (Each
+    # newline rule is pinned further down, by the #755 F11 and F12 cases.) (The brace list is pinned by `{kill$x,y}.` below: `k{i,}ll` still denies with `{` read literally, its
     # `}` then a lone closer that may be any text.)
     for cmd, want in (("ki$'l'l -1", "deny"), ('ki$"l"l 0', "deny"), ('k"${x:-${y}}"ill -1', "deny"),
                       ('"${x:-${y} }"kill $PPID', "ask"), ('"$x"ki\\\nll $PPID', "ask"), ('k"$x\nil"l $PPID', "ask"),
@@ -358,7 +358,11 @@ def main() -> int:
                 'k$""$1ill -1', 'k$""\\\n$1ill -1',
                 # A newline with no `$` before it is dropped by the main loop, not a `$NAME` run (#755 F12).
                 # Mutation: read that newline as a literal and it asks instead of denying.
-                'k\\\nill$x -1'):
+                'k\\\nill$x -1',
+                # A newline inside a `$NAME` run steps no letter: `k"$x"i\<NL>ll` is k, $xi and ll, or k, $x and ill,
+                # which bash runs as kill (#755 F12, round 2). Mutation: step the run's newline as a letter and it
+                # passes.
+                'k"$x"i\\\nll -1'):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"j1103: …a misreading the spelling covered stays covered: {cmd!r}",
               d is not None and d[0] == "deny", d)
