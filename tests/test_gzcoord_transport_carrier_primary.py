@@ -256,6 +256,8 @@ class Units(unittest.TestCase):
     def test_a_send_is_accepted_or_raises_with_whether_the_carrier_can_hold_it(self):
         p = self.primary(lambda req, t: {"ok": True, "carried": 1, "queued": 1})
         self.assertEqual(p.send("m", "t").state, "accepted")
+        p = self.primary(lambda req, t: {"ok": True, "carried": 1, "queued": 1, "posted": 0})   # j203: a send to the sender's own address
+        self.assertEqual(p.send("m", "t").state, "accepted")
         p = self.primary(lambda req, t: {"ok": True, "carried": 0, "queued": 0})
         with self.assertRaises(adapter.CarrierError) as cm:
             p.send("m", "t")

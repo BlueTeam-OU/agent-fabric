@@ -18,7 +18,9 @@ FAILURE CLASSES it keeps apart:
                                messages wait for its operator)
   copy that cannot be read     dropped and counted, no receipt: the sender
                                retries and a bad sender stays visible
-  journal cannot keep it       no receipt: the sender retries
+  journal cannot keep it       no receipt: the sender retries; on this agent's
+                               own send (TO = its own address) a refusal that
+                               proved nothing was recorded (queued 0)
 """
 from __future__ import annotations
 
@@ -52,7 +54,7 @@ def log(msg: str) -> None:
 
 
 class NotRecorded(Exception):
-    """A send refused before any recipient's delivery record was written (text, id or framing)."""
+    """A send refused before any recipient's delivery record was written (text, id or framing, or the journal that could not keep a message addressed to this agent itself)."""
 
 
 @dataclass
@@ -184,7 +186,7 @@ class Carrier:
         return has_row and meta.get("BROADCAST") != "true" and meta.get("TO") == me.address
 
     def send(self, mid: str, text: str) -> dict:
-        """Raises NotRecorded for every refusal that comes before the first delivery record is written: the adapter says
+        """Raises NotRecorded for every refusal that comes before the first delivery record is written (for a send to this agent itself: before its journal kept it): the adapter says
         `queued: 0` for it, and a sender that reads that may mark its pending row failed."""
         try:
             if text.startswith(framing.CONTROL_PREFIX):
@@ -200,12 +202,12 @@ class Carrier:
             # WHY here and not on the wire: the roster never lists this agent as its own recipient (a peer does not dial
             # itself), so a TO naming the sender carried 0 and was refused, and a sender whose only transport is this carrier
             # (deaf_alarm's INFO from the coordinator's own login) re-sent forever. The arrival is kept as any other is; the
-            # message is the same GZCOORD/1 text and nothing is queued, so there is no receipt to wait for.
+            # message is the same GZCOORD/1 text; `queued` says it is durable (journal and spool), `posted` is 0 because the daemon was never asked.
             me = self.me_fn()
             verdict = "ok" if meta.get("FROM") == me.address else "mismatch"
             if not self.keep_arrival(text, meta, mid, me.address, verdict):
                 raise NotRecorded("the journal could not keep the message addressed to this agent")
-            return {"carried": 1, "queued": 1, "posted": 1}
+            return {"carried": 1, "queued": 1, "posted": 0}
         problem = None
         with self.lock:
             queued = 0

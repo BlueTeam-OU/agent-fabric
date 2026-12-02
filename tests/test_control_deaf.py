@@ -548,10 +548,11 @@ class Cli(unittest.TestCase):
             found = [os.path.join(root, f) for root, _, files in os.walk(state) for f in files]
             self.assertEqual([os.path.basename(os.path.dirname(f)) for f in found], [deaf_alarm.PENDING])   # one kept file, no ledger
 
-    def test_a_self_addressed_alarm_is_sent_once_and_the_ledger_holds_it(self) -> None:
-        # j203: the coordinator's alarm is addressed to its own login; the carrier now accepts that (exit 0), so the ledger is
-        # written on the first run and the next run, still deaf, sends nothing. The positive control is the test above: exit 3
-        # leaves no ledger and a second post.
+    def test_a_send_that_exits_0_is_sent_once_and_the_ledger_holds_it(self) -> None:
+        # j203: once the carrier accepts the coordinator's alarm to its own login, gzcoord-send exits 0 (that link is pinned in
+        # test_gzcoord_carrier_engine.py and test_gzcoord_transport_carrier_primary.py); this is the deaf_alarm half: exit 0 writes
+        # the ledger on the first run and the next run, still deaf, sends nothing. The test above is its control: exit 3 leaves no
+        # ledger and a second post.
         with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
             bindir, state = os.path.join(d, "bin"), os.path.join(d, "state")
             os.makedirs(bindir)
