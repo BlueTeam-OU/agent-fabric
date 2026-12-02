@@ -62,13 +62,16 @@ through `operator-fabric-h2`'s passwordless sudo. fabric-coordinator
   and `systemd`.
 - GitHub: the store `isArchived: true`, deploy keys 0.
 
-## The rest of the host (~12:30Z and 12:46Z, after rounds 1 and 2 of the review)
+## The rest of the host (~12:30Z to 12:50Z, after review rounds 1 to 3)
 
-- `find / -xdev -user op`, outside `/home/op` and `/run/user/1000`:
-  `/var/spool/mail/op` (0 bytes, `wc -c`) and `/var/tmp/dnf-op-…/`
-  (dnf's cache: logs, a lock, `expired_repos.json`); nothing of the
-  fabric's. `findmnt`: `/` and `/home` are xfs, `/dev/shm` a tmpfs, no
-  separate `/tmp` or `/var`; `find /dev/shm /tmp -user op`: nothing.
+- `findmnt -t xfs,ext4,vfat,tmpfs,btrfs` (12:50Z): `/`, `/boot` and
+  `/home` are xfs; `/dev/shm`, `/run`, `/run/user/{1000,1001,1002}` and
+  two `/run/credentials/…` are tmpfs. No separate `/tmp` or `/var`.
+- `find / -user op` across every filesystem, pruning only `/proc`,
+  `/sys`, `/home/op` and `/run/user/1000` (12:50Z): `/dev/tty1` (its
+  open console), `/var/spool/mail/op` (0 bytes, `wc -c`, 12:46Z) and
+  `/var/tmp/dnf-op-…/` (dnf's cache: logs, a lock,
+  `expired_repos.json`); nothing of the fabric's.
 - `crontab -l -u op`: none. `loginctl show-user op -p Linger`: `no`;
   `/var/lib/systemd/linger/`: `fabric-probe-h2`, `operator-fabric-h2`.
 - `find /usr/local /etc -lname '/home/op/*'`: nothing.
