@@ -424,7 +424,7 @@ with Doppler (ADR-038 §5 rule 8).
       through `fabric-op` (rule 19) over hostexec's local and SSH
       backends, a second host's stop and start included
       (`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
-      the j192 record). A read to an account whose InterWeave leg is
+      `operator/docs/live-checks/2026-12-02-gate-3-relay-only-ops-by-hostexec.md`). A read to an account whose InterWeave leg is
       down is asked by hostexec, never by the relay. The way back is
       `dual` in the committed file and an `upgrade fabric`
       (A 2026-12-02);
@@ -626,4 +626,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-11-26 | The InterWeave install and start budgets count the retry before a rollback | §2 table: the `interweave-install` row names the stop and start; §5 rule 12: `interweave-install` 4639 s (own 3379 s), `interweave-start` 1695 s (#715, ADR-064 rule 14) |
 | 2026-11-27 | A deaf idle session is restarted from outside | §2 table: `deaf` and `restart` rows, `status` names its `deaf` section (#714); §5 rule 20: the deaf alarm restarts a deaf idle session, the ledger written first, once per episode and twice a day at most, never its own account nor a session at a prompt (j1061, the owner's word of 2026-11-23) |
 | 2026-11-29 | upgrade fabric carries a roster change to running carriers; under InterWeave alone the operator's own runs last | §5 rule 18: two bullets, the re-render of a running pair's config and the operator's own `upgrade fabric` by local hostexec after collection under InterWeave alone |
-| 2026-12-02 | Gate 3: control rides InterWeave alone | §2: the second-carrier bullet; §5 rule 18: the relay-only ops bullet (under InterWeave alone the actions by hostexec to `fabric-op`, the read by the carrier, else hostexec) and the record bullet (InterWeave the record, the way back `dual`); §8; `runtime/control/config.json` `control_carrier` names InterWeave alone; Evidence: `2026-12-02-gate-3-state-readers-off-the-relay.md`, the j192 record (j1106) |
+| 2026-12-02 | Gate 3: control rides InterWeave alone | §2: the second-carrier bullet; §5 rule 18: the relay-only ops bullet (under InterWeave alone the actions by hostexec to `fabric-op`, the read by the carrier, else hostexec) and the record bullet (InterWeave the record, the way back `dual`); §8; `runtime/control/config.json` `control_carrier` names InterWeave alone; Evidence: `2026-12-02-gate-3-state-readers-off-the-relay.md`, `2026-12-02-gate-3-relay-only-ops-by-hostexec.md` (j1106) |

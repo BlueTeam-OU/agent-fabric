@@ -81,8 +81,15 @@ restarted at 15:00:15Z and said so in its journal: "agentd:
 develop-qzapp/user on InterWeave alone (fabric-control); the relay's
 control channel is not read or posted". python-dev-02 (j201) and
 python-dev-03 (j205) did the same on their own units in the same
-window. python-dev-02's asks from its side are in the j192 record
-(python-dev-02's pull request). python-dev-03 reported (REPLY
+window. python-dev-02 reported (REPLY 01a23770): the drop-in from
+15:00:14Z, the same journal line, then "InterWeave leg: roster verified
+in 15.0 s, child ok after 15.0 s" at 15:00:30Z; `pool-list` at
+15:00:26Z, exit 3, the socket refused, 12 s after the restart with the
+roster still verifying; `pool-list` at 15:01:31Z, exit 0, answered by
+the holder; `presence.py check` for `develop-qzapp/user`, exit 0,
+`checked: true`; the operator's asks answered "via interweave"; the
+drop-in gone at 15:20:04Z and the environment read back without it.
+python-dev-03 reported (REPLY
 01a23757): the drop-in from 15:00:27Z, its journal saying "on
 InterWeave alone (fabric-control); the relay's control channel is
 not read or posted"; `control/queue.py pool-list` at 15:00:43Z, exit
@@ -117,6 +124,18 @@ op, and fabric-ctl then asks that account through hostexec to
 value changes, every account moves with one `upgrade fabric` and its
 agentd's restart, so that wait belongs to the rollout window, not to
 the steady state.
+
+**Found: an agentd's socket refuses for about 15 s after it starts.**
+Its InterWeave leg verifies the roster first (15.0 s on python-dev-02),
+and an ask through the socket in that time (presence, `pool-list`,
+`pool-claim`, `job-state`) is refused: exit 3. Under `dual` such an ask
+had the relay beside it; under InterWeave alone it has nothing until
+the leg is up, so every agentd restart (each `upgrade fabric`) opens a
+15 s gap for its own account's asks. Not a reason to hold the switch:
+the ask fails whole and says so (exit 3); whether each caller retries
+was not checked. Whether the
+socket should accept and hold the ask until the leg is ready is
+python-dev's to decide (an OBSERVATION from fabric-coordinator).
 
 ## Not verified here
 

@@ -717,7 +717,7 @@ no relay request, every reply by InterWeave; python-dev-03's
 (`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`).
 
 The four relay-only ops. Through hostexec to `fabric-op` (rule 19),
-python-dev-02's script (j192): the read on python-dev-02 and -03 and
+python-dev-02's script (j192, `operator/docs/live-checks/2026-12-02-gate-3-relay-only-ops-by-hostexec.md`): the read on python-dev-02 and -03 and
 on both fabric-h2 logins, the first use of hostexec's SSH backend; the
 install, stop and start on python-dev-03; the stop and start on
 fabric-probe-h2 over SSH, after which its own agentd answered
