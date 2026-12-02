@@ -971,7 +971,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "jobsAdd": g("jobs-add"), "toolsInstall": g("tools-install"), "gateway": g("gateway"), "gatewayInstall": g("gateway-install"), CARRIER_NAME: g(CARRIER_NAME), f"{CARRIER_NAME}Install": g(INSTALL_OP), f"{CARRIER_NAME}Start": g(START_OP), f"{CARRIER_NAME}Stop": g(STOP_OP), "poolAdd": g("pool-add"), "local": g("local"),
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
-                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf") if dig(d, k) is not UNDEFINED},
+                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space") if dig(d, k) is not UNDEFINED},
                     **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
     return out
 
@@ -1618,7 +1618,7 @@ def _table_state(rs: list) -> list[str]:
             continue
         row = state_row(S(nullish(rec.get("from"), r["account"])), rec)
         lines.append(trim_end(f"{pad_end(r['account'], 22)} {pad_end(printable(row['state']), 8)} {pad_end(printable(nullish(row.get('role'), '-')), 18)} "
-                              f"{len(row['sessions'])}{'  (' + printable(row['why']) + ')' if row.get('why') else ''}"))
+                              f"{len(row['sessions'])}{'  (' + printable(row['why']) + ')' if row.get('why') else ''}{'  DISK LOW' if rec.get('disk_low') is True else ''}"))
     return lines
 
 
@@ -2091,6 +2091,19 @@ def _deaf_cell(d: Any) -> str:
     return f"  DEAF {_age(d['age_s']) if _finite(d.get('age_s')) else '?'}: {esc(d.get('watch'))}; {counted}"
 
 
+def _space_cell(d: Any) -> str:
+    """The space section (control/space.py, j206) as a status cell: said when the disk holding the account's home is low or the reading
+    failed, nothing otherwise (an older control agent has no section)."""
+    if not isinstance(d, dict):
+        return ""
+    if d.get("status") != "ok" or not isinstance(d.get("low"), bool):
+        why = nullish(d.get("reason"), d.get("error"))
+        return f"  disk ? ({esc(why)})" if T(why) else "  disk ?"
+    if not d["low"]:
+        return ""
+    return f"  DISK LOW: {S(d.get('free_percent'))}% free of the filesystem holding {esc(d.get('path'))} (alarm under {S(d.get('threshold_percent'))}%)"
+
+
 def _table_deaf(rs: list) -> list[str]:
     lines = [f"{pad_end('account', 22)} deaf"]
     for r in rs:
@@ -2135,6 +2148,7 @@ def _drift_cells(r: dict) -> str:
     if isinstance(n, int) and not isinstance(n, bool) and n > 0:
         out += f"  HARNESS SERVER OLDER THAN ITS BINARY (fabric-ctl {esc(r.get('account'))} harness-restart)"
     out += _deaf_cell(r.get("deaf"))
+    out += _space_cell(r.get("space"))
     i = r.get("inbox")
     if isinstance(i, dict) and i.get("status") != "none":
         if i.get("status") != "ok" or i.get("lagging") is None:
@@ -3005,6 +3019,9 @@ def state_record_of(rec: Any, want: set) -> dict | None:
         return None
     rb = r.get("resumable", UNDEFINED)
     if rb is not UNDEFINED and not isinstance(rb, bool):
+        return None
+    dl = r.get("disk_low", UNDEFINED)
+    if dl is not UNDEFINED and not isinstance(dl, bool):
         return None
     sessions = r.get("sessions")
     if sessions == UNREADABLE:
