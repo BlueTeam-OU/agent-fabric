@@ -119,6 +119,60 @@ def live_cwds() -> list[str]:
     return [cwd for _pid, _comm, cwd in live_procs()]
 
 
+def live_files() -> list[tuple[int, str, str]]:
+    """(pid, comm, path) of every file a process of this uid has open or is running, below `/proc/<pid>/fd` and `exe`. A build holds
+    its outputs open and stands at its crate, not inside `target`, so the directory alone (live_cwds) says nothing of it (j206).
+    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be; a /proc that cannot be
+    listed is Unknown."""
+    uid = os.getuid()
+    try:
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError as e:
+        raise Unknown(f"processes cannot be listed ({e.strerror or e})") from None
+    files: list[tuple[int, str, str]] = []
+    seen_any = False
+    for pid in pids:
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != uid:
+                continue
+            names = os.listdir(f"/proc/{pid}/fd")
+        except OSError:
+            continue      # gone, or not readable by us (a non-dumpable agent): not a process whose files can be told
+        seen_any = True
+        try:
+            with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as f:
+                comm = f.read().strip() or "unnamed"
+        except OSError:
+            comm = "unnamed"
+        links = [f"/proc/{pid}/fd/{n}" for n in names] + [f"/proc/{pid}/exe"]
+        for link in links:
+            try:
+                path = os.readlink(link).removesuffix(" (deleted)")
+            except OSError:
+                continue      # closed since the listing, or a kernel thread's exe
+            if path.startswith(os.sep):      # a socket or a pipe reads "socket:[n]"
+                files.append((int(pid), comm, path))
+    if not seen_any:
+        raise Unknown("no process of this uid shows its open files, not even this one")
+    return files
+
+
+def users(target: str, root: str, procs: list[tuple[int, str, str]], files: list[tuple[int, str, str]]) -> str | None:
+    """Why `target` is in use, naming the process, else None: a process standing anywhere in the checkout that holds it (the
+    nearest directory above it with a `.git`, `root` at the highest; a build stands at its crate and a subagent in its worktree,
+    neither inside `target`), or one with a file under `target` open or running from it."""
+    checkout = os.path.dirname(target)
+    while checkout != root and not os.path.lexists(os.path.join(checkout, ".git")) and os.path.dirname(checkout) != checkout:
+        checkout = os.path.dirname(checkout)
+    for pid, comm, cwd in procs:
+        if cwd == checkout or inside(cwd, checkout):
+            return f"process {pid} ({comm}) stands in the checkout holding it"
+    for pid, comm, path in files:
+        if path == target or inside(path, target):
+            return f"process {pid} ({comm}) has {path} open"
+    return None
+
+
 def scan(target: str, dev: int) -> tuple[int, list[str]]:
     """(the bytes the tree holds, the `.cargo-lock` files in it); Unknown when another filesystem is mounted in it, a file, link or
     directory in it (the target itself too) belongs to another uid, or a directory cannot be read."""
@@ -309,9 +363,11 @@ def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str) -> st
     return judge(target, root, dev, cwds, why_blind)[0]
 
 
-def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False) -> tuple[str, int]:
+def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,
+          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> tuple[str, int]:
     """(the line for one build-output directory, the bytes freed). A dry run says "would remove" after every check a removal
-    makes, the lock included."""
+    makes, the lock included. `busy` is (the processes' directories, the files they hold) as tidy reads them: with it a process
+    in the checkout around the target or holding a file under it keeps the target, named in the line (users)."""
     fds: list[int] = []
     cargo = os.path.basename(target) == "target"
 
@@ -335,6 +391,9 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
             held, fds = lock_held(locks)
             if held:
                 return kept("its .cargo-lock is held, a build is running")
+        # After the lock: a build holds the lock file open too, and the line that names the lock is the older, specific one.
+        if busy is not None and (why := users(real, root, *busy)):
+            return kept(why)
         if dry_run:
             return f"would remove {target} ({human(size)})", size
         shutil.rmtree(target)
