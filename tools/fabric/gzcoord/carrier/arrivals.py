@@ -105,7 +105,7 @@ class MirrorLog(ArrivalLog):
     transport: the send exited 3) or, on a line written before W15, "mirror" (a relay-record send's second copy). A line without
     `as` was written before the field and is a mirror's. The parity report (ADR-064 rule 11) sees a pair with no InterWeave copy and
     no sender record; before this log the reason was a stderr line of a send nobody kept. A send the carrier accepted leaves no
-    line here: it has a delivery row in the carrier's own outbox. The log is bounded (a sender with no carrier at all writes a
+    line here: it has a delivery row in the carrier's own outbox, or is a send to the sender's own address, kept locally. The log is bounded (a sender with no carrier at all writes a
     line per send). A primary is never "not-carried": a roster without a recipient is a refusal that recorded nothing, "failed"."""
 
     OUTCOMES = ("absent", "not-carried", "failed", "no-answer")

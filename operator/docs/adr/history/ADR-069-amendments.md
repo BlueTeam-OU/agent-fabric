@@ -208,3 +208,44 @@ So the secrets row now says the credentials are on fabric-h2, and that
 a copy taken there has no degraded mode. Removing them from the
 throwaway's store, or turning passwords off, is the owner's to decide;
 this amendment records the state, not a remedy.
+
+### Amendment 2026-12-02 — fabric-h2's operator is `operator-fabric-h2`
+
+The owner, 2026-12-01/02, replaced fabric-h2's operator `op` with a new
+agent, `operator-fabric-h2` (ADR-010 rule 14, ADR-048 A 2026-12-02,
+fabric-coordinator's j1216), and accepted a re-key over moving op's key
+("ok, re-key it"). `fabric-ctl keygen --force`, run as the new login,
+put the private half in its own store and the public half in the
+registry, so once that commit is pulled every daemon trusts the new key
+and no longer op's. Read on fabric-h2 the same morning, by name only:
+the new login's store holds `FABRIC_CONTROL_SIGNING_KEY` beside the
+fleet's shared values (`SSH_PRIVATE_KEY`/`SSH_PUBLIC_KEY`, `GH_TOKEN`,
+`CLAUDE_BRIDGE_AUTH_TOKEN`), as `new_agent.py` gives every agent login
+(`store_step.py`: a human gets only the bridge token), and
+`sshd -T` says `passwordauthentication no` since ADR-048's off-Qubes
+apply (A 2026-12-01). The rows say so; Scope counts two logins on
+fabric-h2. op's own account and store are not yet retired; nothing in
+the registry trusts its key. Live check:
+`docs/live-checks/2026-12-02-fabric-h2-operator-is-operator-fabric-h2.md`.
+
+### Amendment 2026-12-02 — fabric-h2's waiver covers its operator; `op` is no agent
+
+The owner's answer of 2026-12-02 ("also") extends §5 rule 2's waiver
+for fabric-h2 to its operator, `operator-fabric-h2`: SPIKE-004's limits
+are known limits for it as for the throwaway, and ADR-034 §7 step 3's
+held bound and the control parity report are waived for it. Any other
+agent still moves there only on the owner's word on that report.
+
+`op` was the old operator and also the VM's install-time login (uid
+1000, in `wheel`, the tty1 console). Asked how the console is kept,
+the owner chose to keep `op` as a local console account for a person,
+not a placed login (no ADR-044 kind; `placement` and sshd's
+`AllowUsers` do not name it). It stops
+being an agent: its NOPASSWD sudoers file, its agent and ssh keys, its
+synced secrets and its checkout leave the host; it keeps the account,
+`wheel` and a password the owner set, since nobody held the install
+one. Its store's deploy key was removed and the store archived, and
+sshd already refused it (ADR-048's apply of 2026-12-02). Its key stays
+in `identities/keys/lineage.json` as its birth record; nothing trusts
+it for an action. Live check:
+`docs/live-checks/2026-12-02-fabric-h2-op-is-no-agent.md`.

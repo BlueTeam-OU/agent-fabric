@@ -286,8 +286,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-09-28 — a `fresh` restart marker starts a new session, not a resume
   (rule 4, ADR-022 rule 10).
 - A 2026-09-30 — the signing key is in the operator's own store (§6).
+- A 2026-12-02 — a resume starts where its transcript ran; from `$HOME`,
+  or when that folder is gone, the binding's working copy, else
+  `~/projects`; nothing starts in `$HOME`, where the trust prompt waits;
+  a foreign `~/projects` refuses the launch (rule 4).
 - Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
-  agentd, hostexec, harness.json, commands.json, approval, allow rule.
+  agentd, hostexec, harness.json, commands.json, approval, allow rule,
+  resume folder, trust prompt.
 
 ### ADR-010 — Hosts, provisioning, host execution and resources (Accepted)
 
@@ -309,6 +314,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-11 — ssh backend read back on fabric-h2, the second host; `--as` not yet (§7).
 - A 2026-11-17 — build output belongs to the job that holds its tree: a daily tidy on every account, switch cleans the left job's cargo targets, 85% warning, disk read via fabric-ctl (§5 rule 13).
 - A 2026-12-01 — only an active job holds a main clone, or a process standing in it; every run names each checkout it looked at (§5 rule 13).
+- A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`) (§5 rule 14).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 
@@ -1211,6 +1217,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-04 — harness pane `--resume` once after an idle `harness-restart`, else `--wait` (§5 rule 4).
 - A 2026-11-11 — a host reached over ssh (fabric-h2) listens beyond loopback; the coordinator's key on its operator, no forced command (rules 1, 8).
 - A 2026-11-12 — rule 1's ssh exception names no host: any host reached over ssh; the coordinator's host's address.
+- A 2026-12-01 — off Qubes, one phase: `ssh_host.py` stages under `/etc/agent-fabric-ssh/` and applies with `sshd -t`, `sshd -T` and the banner, `provision` also a fresh coordinator login as proof, else rolls back; no host keys made (rules 1, 6).
+- A 2026-12-02 — an operator may also be placed on its host: `AllowUsers` once, one keys file with the coordinator's line then the deck's; staging keeps them apart, apply merges; hostexec offers the coordinator's key alone; apply's merge landed in #752, hostexec's IdentitiesOnly pending (rules 1, 3, 6).
 - Keywords: ssh, sshd, operator, Fleet Deck, moveto, enter-ssh, forced
   command, authorized_keys, host key, known_hosts, Qubes, rc.local, attach,
   harness, agent-fabric-harness.service, harness-restart.
