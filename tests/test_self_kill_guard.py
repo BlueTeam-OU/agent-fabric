@@ -325,8 +325,8 @@ def main() -> int:
     # bash runs kill from each (the differential's finding; the last from a directory named `}` with a kill beside
     # it). Mutation: end the span at the first `]` or `}` instead of the word's last one and that shape passes.
     # A `}` with no opener in its word may close a ${…} that shlex split at a blank bash keeps inside it: bash runs
-    # killall from the last case with x=" " (#755 F8: the case had a `$IFS{` after it, decided before the `}` was
-    # read). Mutation: read such a `}` as a literal and the last case passes. A brace list's alternatives may each be
+    # killall from `${x:-"}"env }killall$IFS -1` with x=" " (#755 F8: the case had a `$IFS{` after it, decided
+    # before the `}` was read). Mutation: read such a `}` as a literal and that case passes. A brace list's alternatives may each be
     # the one taken (`{kill$x,y}.` runs kill with x=" "). Mutation: read a `{` before the word's last `}` as a
     # literal and it asks instead of denying.
     for cmd in ('/bin/["]"k]ill$y -1', '/bin/[]k]ill$y -1', '/bin/[[:lower:]k]ill$y -1', 'k{i,"}"x}ll$x -1',
@@ -349,7 +349,16 @@ def main() -> int:
                 "env /usr/bin/k?ll k.i.l.l$y -1",
                 # bash drops a backslash-newline before it reads a name, so the first word is one empty variable and
                 # kill runs (#755 F6). Mutation: end a `$NAME` run at a newline and it passes.
-                '$xk\\\nillx k"$x"ill -1', '$xk\\\n{,x}killi k"$x"ill -1'):
+                '$xk\\\nillx k"$x"ill -1', '$xk\\\n{,x}killi k"$x"ill -1',
+                # The same newline straight after the `$` (#755 F11). Mutation: drop the newline lookahead after a `$`
+                # and both pass.
+                '$\\\nxkillx k"$x"ill -1', '$\\\n1kill$y -1',
+                # A `$` after a bare `$` is its own expansion: shlex leaves `$""` as `$` (#755 F10). Mutation: read
+                # the two as `$$` and both pass.
+                'k$""$1ill -1', 'k$""\\\n$1ill -1',
+                # A newline with no `$` before it is dropped by the main loop, not a `$NAME` run (#755 F12).
+                # Mutation: read that newline as a literal and it asks instead of denying.
+                'k\\\nill$x -1'):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"j1103: …a misreading the spelling covered stays covered: {cmd!r}",
               d is not None and d[0] == "deny", d)

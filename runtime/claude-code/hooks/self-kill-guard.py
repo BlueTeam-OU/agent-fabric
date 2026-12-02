@@ -298,7 +298,9 @@ def _reaches_kill_tool(word: str) -> bool:
                 states = run | start
                 i = j
             else:
-                i = k + 1 if nxt and nxt in _SPECIAL_PARAM else i + 1
+                # A `$` after this one starts its own expansion, never `$$`: shlex leaves `$""` and `$''` as a bare
+                # `$`, so `k$""$1ill` is k, an empty string, $1 and ill, which bash runs as kill (#755 F10).
+                i = k if nxt == "$" else k + 1 if nxt and nxt in _SPECIAL_PARAM else i + 1
         elif c == "/":
             states, i = _TOOL_START, i + 1
         elif c == "\n":
