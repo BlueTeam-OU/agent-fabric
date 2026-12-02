@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # NOT part of the suite: gate 3's live read-back (plan §4) of the ops control_link.RELAY_ONLY_OPS names, against python-dev-02 and
-# python-dev-03 only, run as the OPERATOR (the signing key is the operator's). The relay is not stopped or touched: control_carrier is
+# python-dev-03 only (but see interweave-mode below), run as the OPERATOR (the signing key is the operator's). The relay is not stopped or touched: control_carrier is
 # set to "interweave" for each command by FABRIC_CONTROL_CARRIER, the config file untouched, so every op takes the carrier-alone path.
 #
 #   tests/live_gate3.sh reads     the carrier read on both (the normal path, then forced through hostexec), interweave-mode set to
-#                                 the mode each already holds (carrier-only: a no-op)
+#                                 the mode each already holds (carrier-only). Not a no-op on the account: it is a signed write that
+#                                 rewrites transport-mode.json's set_by and set_at even when the mode is unchanged. And a move to
+#                                 carrier-only first reads the WHOLE fleet's modes (fabric-ctl, ctl._carrier_only_blockers), by the
+#                                 carrier and by hostexec for an account that did not answer; one account that reports relay-record or
+#                                 stays silent makes the step exit 2. Run it only when the mode each holds is carrier-only already.
 #   tests/live_gate3.sh actions   python-dev-03 ONLY: interweave-install (units up), interweave-stop, interweave-start, each followed
 #                                 by a forced hostexec read. Run it only after the broadcast and after python-dev-03's session is told.
 #
@@ -16,12 +20,17 @@ case "$part" in reads | actions) ;; *) echo "usage: $0 reads|actions" >&2; exit 
 out="${OUT_DIR:-.}/gate3-$part-$(date -u +%Y%m%dT%H%M%SZ).txt"
 export FABRIC_CONTROL_CARRIER=interweave
 ctl="$ROOT/bin/fabric-ctl"
-forced="python3 -I $ROOT/tests/live_gate3_hostexec_read.py"
+# The fleet's pinned Python and checkout, as bin/fabric-ctl runs them, so the forced read builds the request fabric-ctl would.
+export AGENT_FABRIC_ROOT="${AGENT_FABRIC_ROOT:-$ROOT}"
+py="${AGENT_FABRIC_PYTHON:-/usr/local/bin/fabric-python}"
+[[ -x "$py" ]] || { echo "live_gate3: no pinned Python at $py" >&2; exit 127; }
+forced=("$py" -I "$ROOT/tests/live_gate3_hostexec_read.py")
 
 step() {   # step <label> <cmd...>: the command, its time, whole answer and exit
   echo "=== $1"; shift
   echo "--- command: $*"; echo "--- time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  "$@" 2>&1; echo "--- exit: $?"; echo
+  "$@" 2>&1; local rc=$?
+  echo "--- exit: $rc"; echo
 }
 
 {
@@ -30,20 +39,25 @@ step() {   # step <label> <cmd...>: the command, its time, whole answer and exit
   if [[ $part == reads ]]; then
     for l in python-dev-02 python-dev-03; do
       step "carrier read, normal path, $l" "$ctl" "$l" interweave --json
-      step "carrier read, forced through hostexec, $l" $forced "$l"
+      step "carrier read, forced through hostexec, $l" "${forced[@]}" "$l"
     done
     for l in python-dev-02 python-dev-03; do
       step "interweave-mode: its own mode, read first, $l" "$ctl" "$l" interweave --json
-      step "interweave-mode --mode carrier-only (no-op), $l" "$ctl" "$l" interweave-mode --mode carrier-only --json
+      step "interweave-mode --mode carrier-only (rewrites set_by/set_at), $l" "$ctl" "$l" interweave-mode --mode carrier-only --json
     done
   else
     l=python-dev-03
     step "interweave-install, units up, $l" "$ctl" "$l" interweave-install --json
-    step "forced read after install, $l" $forced "$l"
+    step "forced read after install, $l" "${forced[@]}" "$l"
     step "interweave-stop, $l" "$ctl" "$l" interweave-stop --json
-    step "forced read after stop, $l" $forced "$l"
+    step "forced read after stop, $l" "${forced[@]}" "$l"
     step "interweave-start, $l" "$ctl" "$l" interweave-start --json
-    step "forced read after start, $l" $forced "$l"
+    step "forced read after start, $l" "${forced[@]}" "$l"
   fi
 } 2>&1 | tee "$out"
+# `step` runs in the pipeline's subshell, so its failure is told by the record itself: a run is red when any step exited non-zero.
+tee_rc=${PIPESTATUS[0]}
+[[ -s "$out" ]] || { echo "live_gate3: $out was not written" >&2; exit 3; }
 echo "filed: $out" >&2
+grep -q '^--- exit: [1-9]' "$out" && { echo "live_gate3: at least one step exited non-zero" >&2; exit 1; }
+exit "$tee_rc"

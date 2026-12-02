@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric", "gzcoord"))
 
-from control import ctl  # noqa: E402
+from control import breakglass, ctl  # noqa: E402
 from gzcoord.carrier import control_link  # noqa: E402
 
 
@@ -37,11 +37,23 @@ def main(argv: list[str]) -> int:
     me = {"address": f"{who['host']}/{who['agent']}"}
     agentd = ctl._agentd()
     errs: list[str] = []
+    # _each_by_hostexec keeps only the reply and discards fabric-op's exit status, which this check is for: take it from each outcome.
+    exits: list[int | None] = []
+    via = breakglass.via_hostexec
+
+    def noting(*a, **kw):
+        o = via(*a, **kw)
+        exits.append(o.exit)
+        return o
+
+    breakglass.via_hostexec = noting
     replies, rc = ctl._each_by_hostexec(args, picked["expected"], me=me, cfg=agentd.control_config(), new_id=agentd.new_id, registry=None,
                                         err=errs.append)
     for line in errs:
         print(line, file=sys.stderr)
-    print(f"backend: hostexec -> bin/fabric-op ({picked['expected'][0]['host']}), op {op}, login {login}")
+    if replies is None:   # no signing key: nothing was sent, so no backend answered
+        return rc
+    print(f"backend: hostexec -> bin/fabric-op ({picked['expected'][0]['host']}), op {op}, login {login}, fabric-op exit {exits[0] if exits else 'none'}")
     for r in replies or []:
         print(json.dumps(r, indent=1, sort_keys=True))
     return rc or (0 if replies else 3)
