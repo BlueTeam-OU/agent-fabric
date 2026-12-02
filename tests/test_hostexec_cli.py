@@ -124,6 +124,8 @@ def main() -> int:
         check("ssh: the worker ran on the far side (here, through the fake)", out.rstrip("\n") == f"far:{ME}", out)
         check("…as: ssh -o BatchMode=yes <destination> -- <fabric>/runtime/hostexec/worker",
               f"-o BatchMode=yes op@far.example -- {ROOT}/runtime/hostexec/worker" in log(sshlog), log(sshlog))
+        check("…offering only the identities ssh is told of: -o IdentitiesOnly=yes before BatchMode (ADR-048 rule 1)",
+              "-o IdentitiesOnly=yes -o BatchMode=yes op@far.example --" in log(sshlog), log(sshlog))
         clear(sshlog)
         _, out = run(HX, "far-host", "--", "printf", "%s|", "two words", "it's", 'a"b', "$HOME")
         check("every word reaches the far side whole (spaces, quotes, no expansion)",
