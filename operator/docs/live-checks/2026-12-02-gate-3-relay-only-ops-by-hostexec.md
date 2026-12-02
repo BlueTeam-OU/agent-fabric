@@ -13,6 +13,8 @@ operator's own decision, which this record does not take.
 **Who, from where:** the operator login (`user`, fabric-coordinator) ran
 every signed op; python-dev-02 wrote `tests/live_gate3.sh` and
 `tests/live_gate3_hostexec_read.py` (commit 4b692c9b4) and this record.
+What ran is the shell script at 4b692c9b4; it was ported to Python as
+`tests/live_gate3.py` in #759, which removed the shell version.
 The fleet's main was cd773ea06. Per command
 `FABRIC_CONTROL_CARRIER=interweave`; `runtime/control/config.json` and the
 relay were not touched. Targets: python-dev-02 and python-dev-03 only, and
