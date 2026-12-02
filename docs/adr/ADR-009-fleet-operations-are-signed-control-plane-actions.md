@@ -99,11 +99,16 @@ revertable one-line change.
    the session's own (ADR-022 rule 10), starts a new session instead,
    unless the launch carried its own prompt: then the marker is removed
    and nothing is relaunched, so a finished job is never replayed
-   (A 2026-09-28). A resume starts in the folder the session ran in:
-   its transcript's latest folder, else the binding's working copy,
-   else `~/projects`; and no launch starts in `$HOME`, where Claude
-   Code stops at its workspace-trust prompt and nobody answers it
-   (`tools/fabric/launcher/session.py` `launch_folder`).
+   (A 2026-09-28). A resume starts in the folder its transcript last
+   names. When that folder is gone or not this account's, or no
+   transcript names one and the launcher stands in `$HOME`, it starts
+   in the binding's working copy, else `~/projects`; with no transcript
+   from any other folder it stays where it was launched. With an
+   absolute `HOME`, no launch starts in `$HOME`, where Claude Code stops
+   at its workspace-trust prompt and nobody answers it, and a
+   `~/projects` this account does not own refuses the launch
+   (`launch_folder` in `tools/fabric/launcher/session.py`,
+   `settle_start_folder` in `tools/fabric/launch.py`) (A 2026-12-02).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -166,4 +171,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 |---|---|---|
 | 2026-09-28 | A fresh marker is not a resume | §5 rule 4: a `fresh` marker starts a new session (ADR-022 rule 10) |
 | 2026-09-30 | Doppler is retired: the stores replace it | §6 (the signing key's home) |
-| 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where the session ran, else the working copy, else `~/projects` |
+| 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where its transcript ran; from `$HOME` or a gone folder, the working copy, else `~/projects`; a foreign `~/projects` refuses |
