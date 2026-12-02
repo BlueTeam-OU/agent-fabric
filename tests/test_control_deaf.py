@@ -548,6 +548,34 @@ class Cli(unittest.TestCase):
             found = [os.path.join(root, f) for root, _, files in os.walk(state) for f in files]
             self.assertEqual([os.path.basename(os.path.dirname(f)) for f in found], [deaf_alarm.PENDING])   # one kept file, no ledger
 
+    def test_a_self_addressed_alarm_is_sent_once_and_the_ledger_holds_it(self) -> None:
+        # j203: the coordinator's alarm is addressed to its own login; the carrier now accepts that (exit 0), so the ledger is
+        # written on the first run and the next run, still deaf, sends nothing. The positive control is the test above: exit 3
+        # leaves no ledger and a second post.
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            bindir, state = os.path.join(d, "bin"), os.path.join(d, "state")
+            os.makedirs(bindir)
+            rowjson = json.dumps({"account": "a", "status": "ok", "deaf": row("a", "end@1")["deaf"]})
+            scripts = {
+                "fabric-ctl": f"#!/bin/sh\nprintf '%s\\n' '{rowjson}'\n",
+                "gzcoord-compose": '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
+                                   "printf '[GZCOORD/1] INFO\\nTO: h/user\\nSUBJECT: s\\n\\nCONTEXT:\\n\\nNOTES:\\n\\nREFERENCES:\\n' > \"$out\"\n",
+                "gzcoord-send": f'#!/bin/sh\necho p >> "{d}/posts"\nexit 0\n',
+            }
+            for name, text in scripts.items():
+                with open(os.path.join(bindir, name), "w") as fh:
+                    fh.write(text)
+                os.chmod(os.path.join(bindir, name), 0o755)
+            env = {"PATH": f"{bindir}:/usr/bin:/bin", "HOME": d, "AGENT_FABRIC_STATE_DIR": state}
+            cmd = [sys.executable, "-I", os.path.join(HERE, "tools", "fabric", "control", "deaf_alarm.py"), "--to", "h/user"]
+            for _ in range(2):
+                r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(d, "posts")) as fh:
+                self.assertEqual(len(fh.read().split()), 1)
+            found = [os.path.join(root, f) for root, _, files in os.walk(state) for f in files]
+            self.assertIn(deaf_alarm.LEDGER, [os.path.basename(f) for f in found])
+
 SID = "0b1c2d3e-aaaa-bbbb-cccc-1234567890ab"
 
 

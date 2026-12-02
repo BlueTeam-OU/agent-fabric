@@ -293,6 +293,31 @@ def main() -> int:
             check("the transport message_id is 32 hex and the endpoint the roster's",
                   len(sent["message_id"]) == 32 and sent["endpoint"] == "gzcoord" and sent["peer"] == pid(1))
 
+            # -- a send to the sender's own address (j203) ------------------
+            ms = msg("M-SELF", "h/alpha", to="h/alpha")
+            sends_before = len(a.daemon.sends)
+            res = a.carrier.handle_request({"op": "send", "message_id": "M-SELF", "text": ms})
+            check("a TO naming the sender is carried 1, queued 1, with nothing outstanding and nothing on the wire",
+                  res == {"ok": True, "carried": 1, "queued": 1, "posted": 1}
+                  and not any(k[0] == "M-SELF" for k in a.box.deliveries)
+                  and len(a.daemon.sends) == sends_before, str(res))
+            check("it is journaled under the sender's own address, logged ok, and offered to the sender's inbox",
+                  a.journal_senders.get("M-SELF") == "h/alpha"
+                  and [(x["mid"], x["verdict"]) for x in a.arrivals() if x["mid"] == "M-SELF"] == [("M-SELF", "ok")]
+                  and [r["message_id"] for r in a.carrier.handle_request({"op": "unseen"})["records"]] == ["M-SELF"])
+            a.carrier.handle_request({"op": "send", "message_id": "M-SELF", "text": ms})
+            check("the same file sent again is one message in the journal and one record offered (SPEC 7.2)",
+                  len([k for k in a.journal_rows if k[0] == "M-SELF"]) == 1
+                  and len(a.carrier.handle_request({"op": "unseen"})["records"]) == 1)
+            c.journal_fail[0] = True
+            res = c.carrier.handle_request({"op": "send", "message_id": "M-SELF2", "text": msg("M-SELF2", "h/gamma", to="h/gamma")})
+            c.journal_fail[0] = False
+            check("a journal that cannot keep a self-addressed message is a refusal proved unsent, never carried",
+                  not res["ok"] and res["queued"] == 0 and res["carried"] == 0, str(res))
+            res = a.carrier.handle_request({"op": "send", "message_id": "M-NOONE", "text": msg("M-NOONE", "h/alpha", to="h/nobody")})
+            check("a TO naming a login no roster row carries still carries 0", res["ok"] and res["carried"] == 0, str(res))
+            b.carrier.handle_request({"op": "unseen"})
+
             # -- AcceptedV2 is not delivery -------------------------------
             a.daemon.routes = {}                                  # accepted, never delivered
             m2 = msg("M-2", "h/alpha", to="h/beta")
@@ -589,7 +614,10 @@ def main() -> int:
             res = a.carrier.handle_request({"op": "send", "message_id": "M-10", "text": msg("M-10", "h/alpha", to="elsewhere/delta")})
             check("an address with no roster row is not carried (relay alone)", res["carried"] == 0 and res["queued"] == 0)
             res = a.carrier.handle_request({"op": "send", "message_id": "M-11", "text": msg("M-11", "h/alpha", to="h/alpha")})
-            check("a message to itself is not sent to itself", res["carried"] == 0)
+            # j203 (the owner's decision, 2026-12-02): the old line pinned carried == 0, which refused deaf_alarm's own-login INFO.
+            # What it stood for stays pinned: M-11 is delivered locally, never queued, never sent to the peer itself.
+            check("a message to itself is delivered locally and not sent to itself",
+                  res["carried"] == 1 and ("M-11", "alpha") not in a.box.deliveries)
 
             # -- the lost session -------------------------------------------
             before = len(a.daemon.hellos)
