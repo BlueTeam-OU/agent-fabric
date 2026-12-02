@@ -173,6 +173,7 @@ def host_registry_findings(root: str) -> list[str]:
         if dest in seen:
             findings.append(f"{where}: hosts {seen[dest]} and {hid} share the ssh destination {dest!r}; one destination is one host")
         seen[dest] = hid
+    findings += one_operator_findings(where, reg)
     # Two hosts pinned at one sshd address would put two hosts' keys on one
     # known_hosts pattern, and ssh would accept either for both (ADR-048).
     at: dict[str, str] = {}
@@ -300,3 +301,44 @@ def operator_shim_findings(root: str) -> list[str]:
         if target != want:
             out.append(f"{path}: a symlink to {target!r}, where it must point at {want!r} (the operator's copy)")
     return out
+
+
+# A host that holds more than one agent has exactly one operator, an agent of its own named operator-<host id>
+# (the owner, 2026-12-02; ADR-010 rule 14). The registry's one `operator` string already makes it one; this holds
+# the "own agent" half. A host listed here keeps its present operator until its own agent replaces it, and its entry
+# goes in the commit that names that agent: an entry for a registered host that no longer needs it (down to one agent,
+# or already compliant) is a finding, so none outlives its need there. Nothing here stops an entry being added; that
+# is a reviewed commit to this file like any other.
+OPERATOR_TRANSITION: dict[str, str] = {
+    "develop-qzapp": "user",   # the coordinator's own login; operator-develop-qzapp is a later job
+    "fabric-h2": "op",         # operator-fabric-h2 is placed there (j1216) and is to take over from op
+}
+
+
+def one_operator_findings(where: str, reg: dict, transition: dict[str, str] | None = None) -> list[str]:
+    transition = OPERATOR_TRANSITION if transition is None else transition
+    findings: list[str] = []
+    # A placed person (kinds: human, ADR-044) is not an agent and does not make a host multi-agent.
+    kinds = reg.get("kinds") or {}
+    placed: dict[str, int] = {}
+    for login, host in (reg.get("placement") or {}).items():
+        if kinds.get(login) != "human":
+            placed[host] = placed.get(host, 0) + 1
+    # A listed host absent from the registry is not taken as stale: the list is engine code and another deployment's
+    # registry (ADR-045) has none of these hosts, so absence says nothing about this one's.
+    for hid, e in sorted((reg.get("hosts") or {}).items()):
+        operator, own = e.get("operator"), f"operator-{hid}"
+        if operator == own:
+            if hid in transition:
+                findings.append(f"{where}: host {hid}'s operator is {own} now; drop its OPERATOR_TRANSITION entry (lint_rules/shape.py)")
+            continue
+        if placed.get(hid, 0) < 2:
+            if hid in transition:
+                findings.append(f"{where}: host {hid} holds {placed.get(hid, 0)} agent(s), so rule 14 does not reach it; drop its "
+                                f"OPERATOR_TRANSITION entry (lint_rules/shape.py)")
+            continue
+        if transition.get(hid) == operator:
+            continue
+        findings.append(f"{where}: host {hid} holds {placed[hid]} agents, so its operator is an agent of its own named "
+                        f"{own}, not {operator!r} (ADR-010 rule 14)")
+    return findings

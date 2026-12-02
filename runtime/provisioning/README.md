@@ -242,8 +242,8 @@ says otherwise.
      worktree it runs from. Move them to the branch beside the placement.
    - Step 9b says and skips a host whose ADR-048 ssh staging is absent
      (`9b. ssh: <host> pins an sshd but has no ADR-048 staging …`, #732).
-     Off Qubes that staging is not built yet (python-dev-02, REQUEST
-     01a2285d).
+     Off Qubes the staging is `ssh_host.py provision`'s, as
+     `runtime/hosts/README.md` step 14 says.
    - The run ends with exit 3 (open). The account's key is not on
      origin/main yet, so `gzcoord-carrier roster-row` refuses with its
      status 4 and step 7d leaves the run open. This is read from the code:
