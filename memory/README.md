@@ -331,7 +331,19 @@ owner's word in `--collision-decisions FILE`, one entry per pair —
 siblings: `merge_target`, the author's instrument, applied on the
 owner's decision), `keep-both` (both stand, side by side, dated), or
 `drop` (the incoming claim is wrong). Every applied decision is
-recorded in the drain report under `collision_decisions`. Two claims of
+recorded in the drain report under `collision_decisions`. **A drop is
+carried** (#750): each dropped claim is a row of the project's
+committed `last-drain-report.json` under `dropped_collisions`, keyed
+`<role or shared>/<class>:<topic>#<heading>@<first 12 characters of
+its evidence hash>`, and a
+later drain that brings the same claim again — a full harvest rereads
+the older memory — drops it without asking (`"rule": "carried-drop"`
+in `collision_decisions`) and leaves the slice as it was. Changed
+evidence is a new key and is asked about as new evidence. The row ends
+only when the owner decides `supersede` or `keep-both` on that very
+key; a decision on the heading's key, or the same-agent rule, does not
+reach it. A claim with no evidence has no key and is asked every time.
+Two claims of
 one drain under one heading collide the same way. So does a **retitled
 memory**: a memory's topic is its file name and its heading its
 description, so a claim bringing a new heading into a topic whose every
