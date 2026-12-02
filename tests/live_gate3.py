@@ -37,8 +37,9 @@ from control import ctl as fabric_ctl  # noqa: E402
 LOGINS = ("python-dev-02", "python-dev-03")
 ACTION_LOGIN = "python-dev-03"
 CARRIER_ONLY = re.compile(r'"mode": *"carrier-only"')
-# A step may run as long as fabric-ctl itself waits for that op (its own default --timeout: an install's is over an hour) and a margin: a
-# shorter limit would kill fabric-ctl while the account still works, lose the answer and send the next op into the install's lock.
+# A step may run as long as fabric-ctl itself waits for that op and a margin: a shorter limit would kill fabric-ctl while the account still
+# works, lose the answer and send the next op into the install's lock. For an op that asks one account that is its own default --timeout
+# (T); the move to carrier-only is the exception, see fleet_budget.
 MARGIN_S = 120
 # The fleet's pinned Python, as bin/fabric-ctl runs it, so the forced read builds the request fabric-ctl would.
 PINNED_PYTHON = os.environ.get("AGENT_FABRIC_PYTHON") or "/usr/local/bin/fabric-python"
@@ -79,6 +80,14 @@ class Record:
 def budget(login: str, op: str, *extra: str) -> float:
     """fabric-ctl's own wait for this op, from the one place that decides it (ctl.parse_args), plus the margin."""
     return float(fabric_ctl.parse_args(["--json", login, op, *extra])["timeout"]) + MARGIN_S
+
+
+def fleet_budget(login: str) -> float:
+    """The move to carrier-only reads the WHOLE fleet first (ctl._carrier_only_blockers): the carrier read for all, then each account the
+    carrier did not reach one at a time through hostexec, up to T each, and only then the write, up to T again. So T * (placed accounts + 2)
+    bounds it from above, and the margin covers the hand-offs and the carrier's own first-answer wait."""
+    t = float(fabric_ctl.parse_args(["--json", login, "interweave-mode", "--mode", "carrier-only"])["timeout"])
+    return t * (len(fabric_ctl.placements()) + 2) + MARGIN_S
 
 
 def step(rec: Record, env: dict[str, str], label: str, argv: list[str], timeout_s: float) -> str:
@@ -142,7 +151,7 @@ def main(argv: list[str]) -> int:
             # The write only for an account that already holds carrier-only: this is the read-back of "the mode it has", never a move.
             if CARRIER_ONLY.search(read):
                 step(rec, env, f"interweave-mode --mode carrier-only (rewrites set_by/set_at), {login}",
-                     [ctl, login, "interweave-mode", "--mode", "carrier-only", "--json"], budget(login, "interweave-mode", "--mode", "carrier-only"))
+                     [ctl, login, "interweave-mode", "--mode", "carrier-only", "--json"], fleet_budget(login))
             else:
                 rec.line(f"=== interweave-mode skipped for {login}: the read above does not show mode carrier-only")
                 rec.line("--- exit: skipped")
