@@ -1,10 +1,11 @@
-# 2026-12-02 — fabric-h2's op is no agent: the console's human login
+# 2026-12-02 — fabric-h2's op is no agent: a local console account
 
 **Decides:** ADR-069 A 2026-12-02 (§5 rule 2): `op`, fabric-h2's old
-operator and the VM's install-time login, stays the console's human
-login and holds nothing of an agent's. Its sudoers file, agent and ssh
-keys, synced secrets and checkout are off the host; its store takes no
-write and is archived. It keeps the account, `wheel` and a password the
+operator and the VM's install-time login, stays a local console
+account for a person, not a placed login (no ADR-044 kind), and holds
+nothing of an agent's on the host, as far as the reads below go. Its
+sudoers file, agent and ssh keys, synced secrets and checkout are off
+the host; its store takes no write and is archived. It keeps the account, `wheel` and a password the
 owner set.
 
 **Who, from where:** the owner ran the root steps from develop-qzapp
@@ -60,6 +61,15 @@ through `operator-fabric-h2`'s passwordless sudo. fabric-coordinator
   `.gnupg`; `grep -c agent-fabric .bashrc`: 0. `/run/user/1000`: `bus`
   and `systemd`.
 - GitHub: the store `isArchived: true`, deploy keys 0.
+
+## The rest of the host (~13:10Z, after round 1 of the review)
+
+- `find / -xdev -user op`, outside `/home/op` and `/run/user/1000`:
+  `/var/spool/mail/op` and `/var/tmp/dnf-op-…/` (dnf's cache: logs, a
+  lock, `expired_repos.json`); nothing of the fabric's.
+- `crontab -l -u op`: none. `loginctl show-user op -p Linger`: `no`;
+  `/var/lib/systemd/linger/`: `fabric-probe-h2`, `operator-fabric-h2`.
+- `find /usr/local /etc -lname '/home/op/*'`: nothing.
 
 ## Not verified
 

@@ -76,7 +76,8 @@ The criterion makes the direction testable for any deployment; the inventory is 
    ADR-034 §7 step 3's held bound and the control parity report, and
    extended the waiver to its operator (A 2026-12-02); any other agent
    moves there only on the owner's word on that report. `op`, the VM's
-   install-time login, is its console's human login and no agent.
+   install-time login, is a local console account for a person: no
+   placed login, no ADR-044 kind, no store or key in use.
 
 ## 6. Consequences
 
@@ -112,4 +113,4 @@ The body above reads current; each change's full note is in [history/ADR-069-ame
 | 2026-11-29 | fabric-h2 carries its first placed agent, a throwaway | §1: the every-account row counts 31 logins on develop-qzapp and the throwaway on fabric-h2; Scope |
 | 2026-11-29 | fabric-h2's throwaway carries the fleet's shared credentials | §1: the secrets row says the fleet's shared credentials (the SSH key pair, `GH_TOKEN`, `CLAUDE_BRIDGE_AUTH_TOKEN`) are on fabric-h2, in fabric-probe-h2's store beside its own API keys, and that its sshd still accepts passwords |
 | 2026-12-02 | fabric-h2's operator is `operator-fabric-h2` | §1: the signed-actions row names its key in place of op's; the every-account row counts 33 logins, two on fabric-h2; the secrets row names its store beside the throwaway's and sshd's public keys only; Scope |
-| 2026-12-02 | fabric-h2's waiver covers its operator; `op` is no agent | §5 rule 2: SPIKE-004's limits and the waived bound and parity report extend to `operator-fabric-h2`; `op` stays the console's human login |
+| 2026-12-02 | fabric-h2's waiver covers its operator; `op` is no agent | §5 rule 2: SPIKE-004's limits and the waived bound and parity report extend to `operator-fabric-h2`; `op` stays a local console account, not a placed login |

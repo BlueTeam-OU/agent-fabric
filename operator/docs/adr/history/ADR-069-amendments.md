@@ -238,7 +238,9 @@ agent still moves there only on the owner's word on that report.
 
 `op` was the old operator and also the VM's install-time login (uid
 1000, in `wheel`, the tty1 console). Asked how the console is kept,
-the owner chose to keep `op` as the console's human login. It stops
+the owner chose to keep `op` as a local console account for a person,
+not a placed login (no ADR-044 kind; `placement` and sshd's
+`AllowUsers` do not name it). It stops
 being an agent: its NOPASSWD sudoers file, its agent and ssh keys, its
 synced secrets and its checkout leave the host; it keeps the account,
 `wheel` and a password the owner set, since nobody held the install
@@ -247,4 +249,3 @@ sshd already refused it (ADR-048's apply of 2026-12-02). Its key stays
 in `identities/keys/lineage.json` as its birth record; nothing trusts
 it for an action. Live check:
 `docs/live-checks/2026-12-02-fabric-h2-op-is-no-agent.md`.
-
