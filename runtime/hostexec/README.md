@@ -13,7 +13,7 @@ GZCoord address carries. The registry decides the backend:
 | `ssh` in the registry | backend | what runs |
 |---|---|---|
 | `null` (the host this checkout is on) | **local** | `runtime/hostexec/worker` directly: today's sudo and filesystem access, unchanged |
-| a destination (`op@host`) | **ssh** | `ssh -o BatchMode=yes <destination> -- <fabric>/runtime/hostexec/worker ...`: the same worker, on the target, as its operator |
+| a destination (`op@host`) | **ssh** | `ssh -o IdentitiesOnly=yes -o BatchMode=yes <destination> -- <fabric>/runtime/hostexec/worker ...`: the same worker, on the target, as its operator; it offers only the identities ssh is told of (ADR-048 rule 1) |
 
 `worker [--as <login>] [--cwd <dir>] -- <cmd>` is the half that stands
 on the target: as the operator the command runs as is; as another
