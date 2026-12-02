@@ -85,9 +85,10 @@ def standing(real: str) -> str | None:
     """Why a released clone is kept after all: "process <pid> (<comm>) stands in <what it keeps>" for a live process of this uid
     with its cwd in it; when the process table cannot be read, that and the cause (unknown stays held, and the line must not claim
     a process that was never seen); None when none stands there."""
+    me = os.getpid()      # tidy's own directory is the timer unit's, never a process standing in the clone (as in users())
     try:
         for pid, comm, cwd in lt.live_procs():
-            if cwd == real or cwd.startswith(real + os.sep):
+            if pid != me and (cwd == real or cwd.startswith(real + os.sep)):
                 return f"process {pid} ({comm}) stands in a main clone no active job holds"
     except lt.Unknown as e:
         return f"process table unreadable ({e}); a process may stand in a main clone no active job holds"
