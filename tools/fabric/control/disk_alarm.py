@@ -27,7 +27,7 @@ import argparse
 import os
 import subprocess
 import sys
-from typing import Any, Callable
+from typing import Callable
 
 LEDGER = "disk-alarm.json"
 PENDING = "disk-alarm-pending"
