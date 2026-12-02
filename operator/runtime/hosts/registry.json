@@ -20,8 +20,8 @@
     },
     "fabric-h2": {
       "platform": "almalinux",
-      "ssh": "op@192.168.200.79",
-      "operator": "op",
+      "ssh": "operator-fabric-h2@192.168.200.79",
+      "operator": "operator-fabric-h2",
       "fabric": "~/projects/agent-fabric",
       "interweave_address": "195.69.140.18",
       "interweave_admit": "any",

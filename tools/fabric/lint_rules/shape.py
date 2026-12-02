@@ -311,7 +311,6 @@ def operator_shim_findings(root: str) -> list[str]:
 # is a reviewed commit to this file like any other.
 OPERATOR_TRANSITION: dict[str, str] = {
     "develop-qzapp": "user",   # the coordinator's own login; operator-develop-qzapp is a later job
-    "fabric-h2": "op",         # operator-fabric-h2 is placed there (j1216) and is to take over from op
 }
 
 
