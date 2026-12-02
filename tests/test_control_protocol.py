@@ -43,8 +43,8 @@ def main() -> int:
     with open(os.path.join(HERE, "tests", "fixtures", "node-oracle-protocol.json"), encoding="utf-8") as fh:
         node = json.load(fh)["envelope_keys"]
     mine = {k: {"required": list(v["required"]), "optional": list(v["optional"])} for k, v in protocol.ENVELOPE_KEYS.items()}
-    # Every key the Node had, in its order, and after them the keys added since: `claims` of the state record (ADR-037 rule 14).
-    added = {"state": ["claims"]}
+    # Every key the Node had, in its order, and after them the keys added since: `claims` of the state record (ADR-037 rule 14), `disk_low` (j206).
+    added = {"state": ["claims", "disk_low"]}
     node_then = {k: {"required": v["required"], "optional": v["optional"] + added.get(k, [])} for k, v in node.items()}
     check("ENVELOPE_KEYS is the Node's (frozen), kind for kind, key for key, in order, and the keys added since", mine == node_then, (mine, node_then))
     for kind, typed in protocol.TYPES.items():

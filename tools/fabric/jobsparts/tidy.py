@@ -10,7 +10,7 @@ whole, except a main clone (its `.git` a directory) named, in either field, only
 holds a main clone (the coordinator's rulings of 2026-12-01: a read-back job queued behind others pinned the project's whole
 build output). A process of this uid standing in it, an idle shell included, still keeps it, and the kept line names that process
 (`process <pid> (<comm>)`) or says `process table unreadable`, never the job. In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
-package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, when its `.cargo-lock` is
+package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, stands anywhere in the checkout (the nearest directory above it with a `.git`: a build at its crate, a subagent in its worktree) or has a file under it open or running (`process <pid> (<comm>) ...`, j206; open files that cannot be listed keep everything), when its `.cargo-lock` is
 held, when a cargo configuration points the target elsewhere, a link, another filesystem, git tracks a file under it or cannot be asked, or
 anything in it belongs to another uid;
 whatever cannot be told is kept. A delivered job is not open here: its work is on a branch, and a build is cheaper than a full
@@ -152,7 +152,8 @@ def disk_line(path: str) -> str | None:
     return f"warning: the filesystem under {path} is {used}% full, {lt.human(usage.free)} free"
 
 
-def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict[str, str], cwds: list[str], why_blind: str, dry_run: bool) -> tuple[list[str], int]:
+def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict[str, str], cwds: list[str], why_blind: str, dry_run: bool,
+              busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> tuple[list[str], int]:
     if os.path.islink(tree):
         return [f"kept {tree}: a link, not followed"], 0
     real = os.path.realpath(tree)
@@ -175,7 +176,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
     freed = 0
     for t in found:
         try:
-            line, n = lt.judge(t, real, st.st_dev, cwds, why_blind, dry_run)
+            line, n = lt.judge(t, real, st.st_dev, cwds, why_blind, dry_run, busy)
         except Exception as e:      # one directory's failure is its own line: the others are still judged
             line, n = f"warning: {t} not removed: {type(e).__name__}: {e}", 0
         lines.append(line)
@@ -201,15 +202,18 @@ def tidy(args) -> int:
     except (Unreadable, OSError) as e:
         print(f"fabric-jobs: tidy: {e}; nothing was removed", file=sys.stderr)
         return 1
+    busy = None
     try:
         cwds, why_blind = lt.live_cwds(), ""
+        # j206: a build is a process at its crate with files open in target/, which no directory check sees; the same run reads both.
+        busy = (lt.live_procs(), lt.live_files())
     except lt.Unknown as e:
         cwds, why_blind = [], str(e)
     total = 0
     print(f"looking at {len(found)} checkout(s) under {projects}")
     for tree in found:
         try:
-            lines, freed = tidy_tree(tree, projects_dev, held, released, cwds, why_blind, args.dry_run)
+            lines, freed = tidy_tree(tree, projects_dev, held, released, cwds, why_blind, args.dry_run, busy)
         except Exception as e:      # one tree's failure is its own line
             lines, freed = [f"warning: {tree} not tidied: {type(e).__name__}: {e}"], 0
         for line in lines:
