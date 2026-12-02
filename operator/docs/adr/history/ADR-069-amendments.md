@@ -245,5 +245,6 @@ synced secrets and its checkout leave the host; it keeps the account,
 one. Its store's deploy key was removed and the store archived, and
 sshd already refused it (ADR-048's apply of 2026-12-02). Its key stays
 in `identities/keys/lineage.json` as its birth record; nothing trusts
-it for an action.
+it for an action. Live check:
+`docs/live-checks/2026-12-02-fabric-h2-op-is-no-agent.md`.
 
