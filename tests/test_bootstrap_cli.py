@@ -57,7 +57,7 @@ RELAY = "gzcoord-relay"
 RBK = "agent-fabric-relay-backup"
 TIDY = "agent-fabric-tidy"
 HARNESS = "agent-fabric-harness"
-COORDINATOR_UNITS = ("agent-fabric-drain", "agent-fabric-scheduled-red", "agent-fabric-deaf-alarm")
+COORDINATOR_UNITS = ("agent-fabric-drain", "agent-fabric-scheduled-red", "agent-fabric-deaf-alarm", "agent-fabric-disk-alarm")
 SCHEDULED_RED = "agent-fabric-scheduled-red"
 HOOK_REL = "policies/githooks"
 # The plain tools the script and what it runs call. Anything not here, and
