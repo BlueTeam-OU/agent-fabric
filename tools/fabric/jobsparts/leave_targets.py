@@ -164,11 +164,12 @@ def users(target: str, root: str, procs: list[tuple[int, str, str]], files: list
     checkout = os.path.dirname(target)
     while checkout != root and not os.path.lexists(os.path.join(checkout, ".git")) and os.path.dirname(checkout) != checkout:
         checkout = os.path.dirname(checkout)
+    me = os.getpid()      # tidy's own directory is the timer unit's, not a build standing over anything
     for pid, comm, cwd in procs:
-        if cwd == checkout or inside(cwd, checkout):
+        if pid != me and (cwd == checkout or inside(cwd, checkout)):
             return f"process {pid} ({comm}) stands in the checkout holding it"
     for pid, comm, path in files:
-        if path == target or inside(path, target):
+        if pid != me and (path == target or inside(path, target)):
             return f"process {pid} ({comm}) has {path} open"
     return None
 

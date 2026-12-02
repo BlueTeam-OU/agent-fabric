@@ -603,6 +603,10 @@ def main() -> int:
             stop(proc)
         check("the nearest checkout decides: a process in the outer tree keeps the outer target, not a nested worktree's",
               rc == 0 and re.search(rf"kept {re.escape(t)}/target: process {proc.pid} ", out) and f"would remove {sub}/target (" in out, out + err)
+        own = [(os.getpid(), "self", os.path.join(t, "x"))]
+        check("a process is not its own user: tidy's own directory and files keep nothing",
+              lt.users(os.path.join(t, "target"), t, own, [(os.getpid(), "self", os.path.join(t, "target", "f"))]) is None
+              and lt.users(os.path.join(t, "target"), t, [(os.getpid() + 1, "other", os.path.join(t, "x"))], []) is not None)
         real_files = lt.live_files
 
         def blind_files() -> list:
