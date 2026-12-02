@@ -8,7 +8,7 @@
 #                                 rewrites transport-mode.json's set_by and set_at even when the mode is unchanged. And a move to
 #                                 carrier-only first reads the WHOLE fleet's modes (fabric-ctl, ctl._carrier_only_blockers), by the
 #                                 carrier and by hostexec for an account that did not answer; one account that reports relay-record or
-#                                 stays silent makes the step exit 2. Run it only when the mode each holds is carrier-only already.
+#                                 stays silent makes the step exit 2. The write is sent only to an account whose read just before it shows carrier-only; else the step is skipped and the run is red.
 #   tests/live_gate3.sh actions   python-dev-03 ONLY: interweave-install (units up), interweave-stop, interweave-start, each followed
 #                                 by a forced hostexec read. Run it only after the broadcast and after python-dev-03's session is told.
 #
@@ -29,7 +29,9 @@ forced=("$py" -I "$ROOT/tests/live_gate3_hostexec_read.py")
 step() {   # step <label> <cmd...>: the command, its time, whole answer and exit
   echo "=== $1"; shift
   echo "--- command: $*"; echo "--- time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  "$@" 2>&1; local rc=$?
+  # Captured, not streamed: the answer ends in a newline of ours, so the exit line is never glued to its last line, and the caller can read it.
+  last="$("$@" 2>&1)"; local rc=$?
+  printf '%s\n' "$last"
   echo "--- exit: $rc"; echo
 }
 
@@ -43,7 +45,12 @@ step() {   # step <label> <cmd...>: the command, its time, whole answer and exit
     done
     for l in python-dev-02 python-dev-03; do
       step "interweave-mode: its own mode, read first, $l" "$ctl" "$l" interweave --json
-      step "interweave-mode --mode carrier-only (rewrites set_by/set_at), $l" "$ctl" "$l" interweave-mode --mode carrier-only --json
+      # The write only for an account that already holds carrier-only: this is the read-back of "the mode it has", never a move.
+      if grep -q '"mode": *"carrier-only"' <<<"$last"; then
+        step "interweave-mode --mode carrier-only (rewrites set_by/set_at), $l" "$ctl" "$l" interweave-mode --mode carrier-only --json
+      else
+        echo "=== interweave-mode skipped for $l: the read above does not show mode carrier-only"; echo "--- exit: 1"; echo
+      fi
     done
   else
     l=python-dev-03
@@ -56,8 +63,9 @@ step() {   # step <label> <cmd...>: the command, its time, whole answer and exit
   fi
 } 2>&1 | tee "$out"
 # `step` runs in the pipeline's subshell, so its failure is told by the record itself: a run is red when any step exited non-zero.
-tee_rc=${PIPESTATUS[0]}
+# PIPESTATUS[0] is the brace group's status (the last echo's); tee's own is [1].
+ps=("${PIPESTATUS[@]}")
 [[ -s "$out" ]] || { echo "live_gate3: $out was not written" >&2; exit 3; }
 echo "filed: $out" >&2
 grep -q '^--- exit: [1-9]' "$out" && { echo "live_gate3: at least one step exited non-zero" >&2; exit 1; }
-exit "$tee_rc"
+exit "${ps[1]}"
