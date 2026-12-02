@@ -117,9 +117,10 @@ apart in `coordinator_keys/`, `enter-ssh` and its conf, a copy of the
 script and the `restore.sh` that `ssh_add_login.py` runs for a newly
 placed login. Apply keeps `/etc/ssh`'s files, writes the new ones,
 runs `sshd -t` and `sshd -T`, restarts sshd, waits for its banner,
-and then for a fresh login of the operator from the coordinator's
-address with the coordinator's key; anything short of that puts the
-kept files back. Host keys are not made there. Rule 1's "no account
+and, under `provision`, then for a fresh login of the operator from
+the coordinator's address with the coordinator's key; anything short
+of that puts the kept files back. The apply `restore.sh` runs for
+`ssh_add_login.py` stops at the banner. Host keys are not made there. Rule 1's "no account
 is placed there" now reads that a placed account is entered by
 `moveto` alone until the apply is proved, since the registry places
 `fabric-probe-h2` on fabric-h2 (ADR-069, A 2026-11-29). §7's "still
@@ -149,8 +150,12 @@ then the deck's line forced to `enter-ssh` with `restrict,pty` (rule
 3), as for any placed login. The staging keeps them apart (the deck
 line in `authorized_keys/`, the coordinator's in `coordinator_keys/`),
 so `ssh_add_login.py`'s one-operator-key check reads only the deck
-line; `ssh_host.py`'s apply alone merges them (python-dev-01's j283,
-on REQUEST 01a233de, shape agreed in REPLY 01a233e8).
+line; `ssh_host.py`'s apply alone merges them. sshd takes the first
+offered key that matches either line, so hostexec offers the
+coordinator's key alone and no deck key may be the coordinator's
+(PR 753's review, F1). All of this is python-dev-01's j283 (REQUEST
+01a233de, shape agreed in REPLY 01a233e8, PR #752); until it lands,
+`ssh_host.py` refuses an operator that is also placed.
 
 Why: the owner, 2026-12-01/02, replaces fabric-h2's operator `op` with
 a new agent, `operator-fabric-h2`, a second fabric-coordinator holder

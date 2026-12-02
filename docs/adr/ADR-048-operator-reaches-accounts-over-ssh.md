@@ -116,7 +116,12 @@ then the forced command.
    command, because hostexec runs a command line. The operator MAY also
    be a login placed there (A 2026-12-02): `AllowUsers` names it once,
    and its one keys file holds two lines, the coordinator's line first
-   and then the deck's line of rule 3. No per-source penalty
+   and then the deck's line of rule 3. sshd takes the first offered key
+   that matches either line, so hostexec offers the coordinator's key
+   alone (`IdentitiesOnly`), and no deck key is the coordinator's.
+   Until python-dev-01's #752 lands, `ssh_host.py` refuses an operator
+   that is also placed, and hostexec offers whatever the client holds.
+   No per-source penalty
    exemption goes beyond loopback. Until the drop-in is applied there,
    the entry's `sshd` pins the host keys of the distribution's own sshd,
    and nothing enters an account through it, placed or not
@@ -205,10 +210,12 @@ then the forced command.
    `/etc/ssh` held, writes the drop-in and every keys file into
    `/etc/ssh/authorized_keys/`, runs `sshd -t` and checks the
    effective settings with `sshd -T`, restarts sshd and waits for its
-   banner on the pinned address; then it waits for a fresh publickey
-   login of the operator from the coordinator's address with the
-   coordinator's key, read from sshd's journal after the restart, which
-   the owner makes from the coordinator's host. Any failure on the way,
+   banner on the pinned address; under `provision` it then waits for a
+   fresh publickey login of the operator from the coordinator's
+   address with the coordinator's key, read from sshd's journal after
+   the restart, which the owner makes from the coordinator's host. The
+   apply `restore.sh` runs (for `ssh_add_login.py`) stops at the
+   banner, with no such proof. Any failure on the way,
    an interrupt included, puts the kept files back and restarts sshd on
    them; a rollback that itself fails exits 3. Host keys are never made
    or touched there: the registry pins the ones the host has. There is

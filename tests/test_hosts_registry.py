@@ -131,6 +131,25 @@ def test_a_multi_agent_host_has_its_own_operator() -> None:
     assert one_operator_findings("r", reg("op", 2), {"h": "user"}) != [], "a transition names its one login"
     stale = one_operator_findings("r", reg("operator-h", 2), {"h": "user"})
     assert len(stale) == 1 and "OPERATOR_TRANSITION" in stale[0], stale
+    assert one_operator_findings("r", reg("operator-h", 2), {"h2": "op"}) == [], "another deployment's host is not stale here"
+    alone = one_operator_findings("r", reg("op", 1), {"h": "op"})
+    assert len(alone) == 1 and "OPERATOR_TRANSITION" in alone[0], alone
+
+
+def test_lint_refuses_a_multi_agent_host_without_its_own_operator() -> None:
+    # Through lint's own entry point, so a rule that is no longer called fails here (PR 753 review, F4).
+    with tempfile.TemporaryDirectory() as tmp:
+        root = os.path.join(tmp, "fabric")
+        shutil.copytree(os.path.join(ROOT, "runtime", "hosts", "schema"), os.path.join(root, "runtime", "hosts", "schema"))
+        registry = roots.hosts_registry(engine=root)
+        os.makedirs(os.path.dirname(registry), exist_ok=True)
+        entry = {"platform": "fedora", "ssh": None, "fabric": "~/projects/agent-fabric"}
+        for operator, refused in (("op", True), ("operator-lone", False)):
+            with open(registry, "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "description": "fixture", "placement": {"a": "lone", "b": "lone"},
+                           "hosts": {"lone": {**entry, "operator": operator}}}, fh)
+            found = [f for f in lint.host_registry_findings(root) if "ADR-010 rule 14" in f]
+            assert bool(found) == refused, (operator, lint.host_registry_findings(root))
 
 
 def main() -> int:

@@ -4,9 +4,9 @@
 live on fabric-h2. sshd there now offers public keys only. It admits
 `op` with the coordinator's key from 10.10.10.2, and `fabric-probe-h2`
 with the deck's key forced to `enter-ssh`. The host keys pinned in the
-registry did not change. The deck's path into `fabric-probe-h2` has not
-been exercised yet: the deck key's passphrase is in the owner's
-ssh-agent, not in the coordinator's session.
+registry did not change. The deck's path into `fabric-probe-h2` was
+exercised later the same night, from the owner's deck tab (the last
+section below).
 
 **Who, from where:** the owner ran the root steps from develop-qzapp
 (`/run/user/1000/j1154/h2-sshd.sh`, fabric-coordinator's j1154).
@@ -52,9 +52,10 @@ and 5 fix commits). fabric-h2's clock is local time, UTC+4.
 
 ## Not verified
 
-- A deck pane into `fabric-probe-h2` through `enter-ssh`. That needs
-  the owner's agent-loaded `fabric_deck` key. It belongs to the deck
-  install, j1153.
+- A deck pane into `fabric-probe-h2` through `enter-ssh`, at the time
+  of this run: the owner's agent-loaded `fabric_deck` key was not in the
+  coordinator's session. Measured later the same night (the last
+  section).
 - Whether any other ssh path into fabric-h2 existed before this run.
   The auto-mode classifier refused a sudo read of other accounts' key
   files. From now on, sshd admits no login that `AllowUsers` does not

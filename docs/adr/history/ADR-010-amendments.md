@@ -212,8 +212,10 @@ new half is that the operator is its own agent, not a login that also
 does other work. Lint (`lint_rules/shape.py`, `one_operator_findings`)
 refuses a multi-agent host whose operator is not `operator-<host id>`,
 except the hosts in its transition list, each with the one login it
-keeps until its own agent takes over; an entry whose host already
-complies is itself a finding, so the list only shrinks.
+keeps until its own agent takes over. An entry for a registered host
+that no longer needs it (already compliant, or down to one agent) is
+itself a finding, so none outlives its need; adding one is a reviewed
+commit to that file.
 
 The two in transition today: develop-qzapp, whose operator is `user`
 (also the coordinator; `operator-develop-qzapp` is a later job), and

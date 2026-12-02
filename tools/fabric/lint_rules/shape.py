@@ -306,10 +306,12 @@ def operator_shim_findings(root: str) -> list[str]:
 # A host that holds more than one agent has exactly one operator, an agent of its own named operator-<host id>
 # (the owner, 2026-12-02; ADR-010 rule 14). The registry's one `operator` string already makes it one; this holds
 # the "own agent" half. A host listed here keeps its present operator until its own agent replaces it, and its entry
-# goes in the commit that names that agent: an entry whose host already complies is a finding, so none outlives it.
+# goes in the commit that names that agent: an entry for a registered host that no longer needs it (down to one agent,
+# or already compliant) is a finding, so none outlives its need there. Nothing here stops an entry being added; that
+# is a reviewed commit to this file like any other.
 OPERATOR_TRANSITION: dict[str, str] = {
     "develop-qzapp": "user",   # the coordinator's own login; operator-develop-qzapp is a later job
-    "fabric-h2": "op",         # operator-fabric-h2 is placed (j1216) and takes over with ADR-048 A 2026-12-02
+    "fabric-h2": "op",         # operator-fabric-h2 is placed there (j1216) and is to take over from op
 }
 
 
@@ -322,6 +324,8 @@ def one_operator_findings(where: str, reg: dict, transition: dict[str, str] | No
     for login, host in (reg.get("placement") or {}).items():
         if kinds.get(login) != "human":
             placed[host] = placed.get(host, 0) + 1
+    # A listed host absent from the registry is not taken as stale: the list is engine code and another deployment's
+    # registry (ADR-045) has none of these hosts, so absence says nothing about this one's.
     for hid, e in sorted((reg.get("hosts") or {}).items()):
         operator, own = e.get("operator"), f"operator-{hid}"
         if operator == own:
@@ -329,6 +333,9 @@ def one_operator_findings(where: str, reg: dict, transition: dict[str, str] | No
                 findings.append(f"{where}: host {hid}'s operator is {own} now; drop its OPERATOR_TRANSITION entry (lint_rules/shape.py)")
             continue
         if placed.get(hid, 0) < 2:
+            if hid in transition:
+                findings.append(f"{where}: host {hid} holds {placed.get(hid, 0)} agent(s), so rule 14 does not reach it; drop its "
+                                f"OPERATOR_TRANSITION entry (lint_rules/shape.py)")
             continue
         if transition.get(hid) == operator:
             continue
