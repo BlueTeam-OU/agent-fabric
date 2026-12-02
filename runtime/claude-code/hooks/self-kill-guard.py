@@ -45,6 +45,9 @@ is a candidate, refused when it is claude, of the tree, or an inbox watch
 by its /proc command line — outside a quoted here-document's body in an
 input of data readers alone (drop_data_heredoc_bodies, _drop_bodies); a negative `kill` operand
 (-1, a group) is refused outright; an operand held in a variable or a substitution asks.
+A command word whose expansions hide its name (`k"$p"i"$q"ll`) is kill when its letters spell it in order and bash,
+its expansions empty or split, can reach kill, pkill or killall from it (command_names, _reaches_kill_tool): the
+spelling alone took a kept here-document's prose for kill and held a session five hours (j1103).
 A body a command stores in a file (a redirection, tee, or a here-document opened by anything but a data reader) is
 kept judged when anywhere in the rest of that command there is a runner word (a shell, an interpreter, `source`,
 `eval`; an argument counts: `grep bash notes.txt`), or a `/` word in a segment that is neither a data reader's nor
@@ -168,7 +171,8 @@ def kills(command: str) -> bool:
     quotes dropped (a data reader's here-document body aside), or a command
     word that is a killing tool once its glued expansions are empty
     (`k"$x"ill`, which neither text spells), or that still spells kill when
-    no cut resolves it (command_names)."""
+    no cut resolves it and bash can reach a kill tool's name from it
+    (command_names, _reaches_kill_tool)."""
     text = drop_data_heredoc_bodies(command)
     return bool(KILLS.search(text) or KILLS.search(unquoted(text))
                 or any(os.path.basename(w[0]) in {"kill", "pkill", "killall"} for w in tool_commands(command)))
@@ -178,6 +182,155 @@ def _spells(name: str, word: str) -> bool:
     """Whether `name`'s letters stand in `word` in order, whatever is between them."""
     rest = iter(word)
     return all(c in rest for c in name)
+
+
+# The names a word _spells reads as kill may run as: a field split or a path can leave pkill or killall in front
+# (`pkill$x/ll -1` runs pkill with x=" "), and the guard's reading then judges that word's operands as kill's.
+_SPELLED_TOOLS = ("kill", "pkill", "killall")
+# _reaches_kill_tool's states, one bit per (name, letters of it read): set when that many letters of the name can
+# stand, as bash builds the word, at the end of the text read so far in the current path component.
+_TOOL_SPAN = [(sum(len(t) + 1 for t in _SPELLED_TOOLS[:k]), t) for k, t in enumerate(_SPELLED_TOOLS)]
+_TOOL_START = sum(1 << off for off, _ in _TOOL_SPAN)
+_TOOL_WHOLE = sum(1 << (off + len(t)) for off, t in _TOOL_SPAN)
+_TOOL_ALL = sum(((1 << (len(t) + 1)) - 1) << off for off, t in _TOOL_SPAN)
+_TOOL_SEGMENTS = [((1 << (len(t) + 1)) - 1) << off for off, t in _TOOL_SPAN]
+_TOOL_STEP = {c: sum(1 << (off + p) for off, t in _TOOL_SPAN for p, ch in enumerate(t) if ch == c)
+              for c in set("".join(_SPELLED_TOOLS))}
+_NAME_HEAD = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_NAME_TAIL = _NAME_HEAD | frozenset("0123456789")
+_SPECIAL_PARAM = frozenset("0123456789#?!$*@-")
+# What a ${…} holds when it is a bare parameter: empty, as every expansion here. Anything more is an operator whose
+# word may be any text (`${x:-kill}`, `${x:-/bin/kill}`).
+_BARE_PARAM = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[#?!$*@-]")
+_PLACEHOLDER_AT = re.compile(re.escape(SUBST) + r"\d+_")
+
+
+def _tool_step(states: int, c: str) -> int:
+    """The states after one literal character that cannot vanish."""
+    return (states & _TOOL_STEP.get(c, 0)) << 1
+
+
+def _tool_any(states: int) -> int:
+    """The states after a glob's text, which may stand for any letters of a name and no `/`."""
+    out = 0
+    for seg in _TOOL_SEGMENTS:
+        if part := states & seg:
+            out |= seg & ~((part & -part) - 1)
+    return out
+
+
+def _reaches_kill_tool(word: str) -> bool:
+    """Whether bash can run kill, pkill or killall from this quote-stripped command word, under the guard's model:
+    every expansion empty, and every unquoted one (the quotes are lost, so any) free to split the word into fields.
+
+    Why it exists (j1103): a quoted here-document body kept for judging is read by shlex into words of prose whose
+    apostrophes pair across lines, hundreds of characters long, holding a lifted `$(…)`. _spells found k…i…l…l in
+    one, command_names read it as kill, the next word with an expansion as a held pid, and the ask held a session at
+    a prompt for five hours. A rule of its own ("a quoted blank names no tool") took three review rounds on #735,
+    each a word bash really runs as kill that the rule passed; so this is a model of bash's word, and command_names
+    only narrows _spells with it, never widens.
+
+    The name bash runs is the basename, so a literal `/` starts it again; a field split ends the first field at any
+    expansion, so the name may be the text before one, whatever follows (`kill$IFS/x -1`), and a later field may be
+    the tool behind a prefix (`env$IFS"k"$y"ill" -1`), so a name may also start at one. A `$NAME` run may be the
+    variable for any prefix of its letters, the rest glued text after a lost quote (`"$x"kill`), or none of them when
+    the `$` was ANSI-C or locale quoting (`ki$'l'l`); it ends at a lifted substitution's placeholder, which was never
+    part of it (`k$"i"$(true)ll`). Globs, brace lists, an operator ${…} and a newline (a backslash-newline bash drops)
+    may stand for or drop text. What it cannot follow it answers True: a backslash (`$'\\x6b'`, `$'l\\0x'`), an
+    unlifted `$(`, `$[` or backtick, an unclosed `${`. One pass, no length cap: a kept body yields words of tens of kB
+    on every Bash call. Prose fails it on what never vanishes: letters, blanks and punctuation between or after the
+    letters of the name in its last path component."""
+    if "\\" in word:
+        return True
+    states = _TOOL_ALL if word.startswith("~") else _TOOL_START
+    whole = False
+    # Where a bracket, a brace list or an operator ${…} may still run to: the word's last `]` or `}`. Not the first
+    # closer: shlex dropped the quotes, so a `]` or `}` that reads as the end may have been quoted text inside it
+    # (`/bin/["]"k]ill`, `k{i,"}"x}ll`, `${x:-"}"/bin/kill}` each run kill).
+    optional_to, last_brace, last_bracket = -1, word.rfind("}"), word.rfind("]")
+    # Whether the whole word may expand to nothing: bash then drops it, and the next word is the command
+    # (`$xp_l$IFSkillalll command kill -1` runs kill). The spelling read this word as kill and judged the words after
+    # it as kill's operands; a word that may vanish keeps that reading (the differential's finding).
+    vanishes = True
+    i, n = 0, len(word)
+    while i < n:
+        before, c, inside = states, word[i], i <= optional_to
+        m = _PLACEHOLDER_AT.match(word, i) if c == "_" else None
+        if not (inside or m or c in "$`\n}" or (c == "{" and i < last_brace)):
+            vanishes = False
+        if m or c in "$`":
+            whole |= bool(states & _TOOL_WHOLE)
+            states |= _TOOL_START
+            # bash drops a backslash-newline before it reads the word, so `$\<NL>x` is $x and `$x\<NL>k` is $xk
+            # (#755 F6: `$xk\<NL>illx k"$x"ill -1` is one empty variable, and kill runs).
+            k = i + 1
+            while k < n and word[k] == "\n":
+                k += 1
+            nxt = word[k:k + 1]
+            if m:
+                i = m.end()
+            elif c == "`" or nxt in ("(", "["):
+                return True
+            elif nxt == "{":
+                depth, j = 0, k
+                while j < n:
+                    depth += {"{": 1, "}": -1}.get(word[j], 0)
+                    if depth == 0:
+                        break
+                    j += 1
+                if j >= n:
+                    return True
+                if not _BARE_PARAM.fullmatch(word[k + 1:j]):
+                    states, optional_to = _TOOL_ALL, max(optional_to, last_brace)
+                i = j + 1
+            elif nxt and nxt in _NAME_HEAD:
+                # A newline inside the run is read as dropped. Where it was a quoted one instead, bash's name ended
+                # there and what follows is a literal holding a newline, never a tool: joining can only say True more.
+                j, run, start = k, 0, states
+                while j < n and (word[j] in _NAME_TAIL or word[j] == "\n") and not word.startswith(SUBST, j):
+                    if word[j] != "\n":
+                        run = _tool_step(run | start, word[j])
+                    j += 1
+                if word.startswith("{", j) and j < last_brace:
+                    # Brace expansion comes first, so the list's text and what follows it join the variable's name
+                    # (`$xkienv{i,}l$xpl` is two words, $xkienvil and $xkienvl, both empty): no reading of it here.
+                    return True
+                states = run | start
+                i = j
+            else:
+                # A `$` after this one starts its own expansion, never `$$`: shlex leaves `$""` and `$''` as a bare
+                # `$`, so `k$""$1ill` is k, an empty string, $1 and ill, which bash runs as kill (#755 F10).
+                i = k if nxt == "$" else k + 1 if nxt and nxt in _SPECIAL_PARAM else i + 1
+        elif c == "/":
+            states, i = _TOOL_START, i + 1
+        elif c == "\n":
+            i += 1
+        elif c == "*":
+            states, i = _tool_any(states), i + 1
+        elif c == "?":
+            states, i = _tool_step(states, "k") | _tool_step(states, "i") | _tool_step(states, "l") \
+                | _tool_step(states, "p") | _tool_step(states, "a"), i + 1
+        elif c == "[":
+            states, i = _tool_any(states), i + 1
+            if i <= last_bracket:
+                optional_to = max(optional_to, last_bracket)
+        elif c == "{" and i < last_brace:
+            optional_to, i = max(optional_to, last_brace), i + 1
+        elif c == "}" and not inside:
+            # A `}` with no opener before it may close a ${…} shlex split off at a blank bash keeps inside it
+            # (`${x:-"}"env }killall$IFS` runs killall): what came before was its value, any text.
+            whole |= bool(states & _TOOL_WHOLE)
+            states, i = _TOOL_ALL, i + 1
+        elif c in "]},":
+            states = states if inside else _tool_step(states, c)
+            i += 1
+        else:
+            states, i = _tool_step(states, c), i + 1
+        if inside:
+            # In a bracket or a brace list every step may be skipped: the alternative it belongs to may not be the one
+            # taken, and a bracket's text is one character, or, past a closer that was quoted, more of its pattern.
+            states |= before
+    return whole or vanishes or bool(states & _TOOL_WHOLE)
 
 
 def own_claude_cmdline(proc: str = "/proc", pid: int | None = None) -> str | None:
@@ -209,14 +362,24 @@ def own_claude(proc: str = "/proc", pid: int | None = None) -> tuple[int | None,
         return p, None
 
 
-def kill_after_prefixes(words: list[str]) -> list[str]:
+def kill_after_prefixes(words: list[str], reach: bool = True) -> tuple[list[str], bool]:
     """The words from the first killing tool behind a chain of prefixes,
     or [] when there is none: a value of the current prefix's option is
-    skipped, a prefix switches the option set, anything else is passed."""
+    skipped, a prefix switches the option set, anything else is passed.
+    And the `reach` its first word is to be read with (command_names)."""
     takes: set[str] = set()
     skip = False
     for i, w in enumerate(words):
-        names = {os.path.basename(n) for n in command_names(w)}
+        here = reach
+        names = {os.path.basename(n) for n in command_names(w, here)}
+        # A word walked past as a prefix may itself be the kill bash runs (`"$x"pkill$xcommand pk$xkiall -1` runs
+        # pkill; its cuts name command). The spelling read a later word as kill and judged the operands, by accident
+        # but rightly; past such a word every later one keeps that reading, so the narrowing removes no kill the
+        # spelling found (j1103, the differential's finding). Any word the model says may reach a kill tool, not only
+        # one that spells kill with an expansion: a glob (`/usr/bin/k?ll`) or an ANSI-C escape (`$'\x6b'ill`) is one
+        # bash runs as kill too (#755 F7). Keeping the base reading only asks more.
+        if reach and _reaches_kill_tool(w):
+            reach = False
         if skip:
             skip = False
         elif names & PREFIXES:
@@ -224,8 +387,8 @@ def kill_after_prefixes(words: list[str]) -> list[str]:
         elif w in takes:
             skip = True
         elif names & (KILL_TOOLS | NESTED):
-            return words[i:]
-    return []
+            return words[i:], here
+    return [], True
 
 
 # A command whose argument is itself a command line: `bash -c '…'`,
@@ -242,13 +405,20 @@ EXPANSION = re.compile(r"\$\{[^}]*\}|" + re.escape(SUBST) + r"\d+_|\$[0-9#?!$*@-
 NAME_AFTER_DOLLAR = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 
 
-def command_names(word: str) -> list[str]:
+def command_names(word: str, reach: bool = True) -> list[str]:
     """The tool a command word runs when its expansions are empty: bash runs `"$x"kill`, `${x}kill` and `k"$x"ill` as
     kill when x is empty, and they passed the zero and negative denials (review of #268, pre-existing 1-2). The words
     come quote-stripped, so `"$x"kill` reads `$xkill`, where the variable's name ended at the lost quote: every end is
     tried, and every tool a cut names is judged (`$xpkill` is pkill or kill, as the quote stood). Over-reports (a
-    variable named skill reads as kill), and a false deny costs a rephrase. A word that names no tool any way it is cut
-    is the one name, as it was."""
+    variable named skill reads as kill), and a false deny costs a rephrase. A word no cut resolves is read as kill when
+    its letters spell it in order AND bash can reach kill, pkill or killall from it (_reaches_kill_tool): the spelling
+    alone read a here-document's prose as kill and held a session five hours (j1103). That second test only takes
+    kill away from what the spelling gave, never adds it; `reach=False` skips it, the spelling alone, as before
+    (kill_after_prefixes, past a word that may itself be the kill). A word that names no tool any way it is cut is the
+    one name, as it was."""
+    def spelled() -> list[str]:
+        return ["kill"] if _spells("kill", word) and (not reach or _reaches_kill_tool(word)) else [word]
+
     if os.path.basename(word) in TOOL_NAMES or ("$" not in word and SUBST not in word):
         return [word]
     # A tool name that ENDS the word with any expansion before it, whatever their number or length (review of #297,
@@ -256,7 +426,7 @@ def command_names(word: str) -> list[str]:
     ending = {name for name in TOOL_NAMES
               if word.endswith(name) and ("$" in word[:-len(name)] or SUBST in word[:-len(name)])}
     if len(word) > 64:
-        return sorted(ending) or (["kill"] if _spells("kill", word) else [word])
+        return sorted(ending) or spelled()
     variants = {EXPANSION.sub("", word)}
     for _ in range(3):   # three glued variables; each cut is at most the name's length, so this stays small
         cut = {v[:m.start()] + v[m.start() + 1 + k:] for v in variants if (m := NAME_AFTER_DOLLAR.search(v))
@@ -268,10 +438,11 @@ def command_names(word: str) -> list[str]:
     if named or ending:
         return sorted(named | ending)
     # A word with an expansion that no cut resolves, whose letters still spell kill in order ("$p""$q"k"$r""$s"ill,
-    # past the bounded reduction or the length cap), is read as kill (review of #297, P-1, rounds 2 and 3). Here, not
+    # past the bounded reduction or the length cap), is read as kill (review of #297, P-1, rounds 2 and 3), unless
+    # nothing bash makes of it is a kill tool's name (j1103: prose a quoted body kept judged spells k…i…l…l). Here, not
     # in a separate scan, because every path resolves its command word through this function: the bare word, the word
     # after a prefix's options, a nested shell's payload. Its operands then meet the zero, negative and pid checks.
-    return ["kill"] if _spells("kill", word) else [word]
+    return spelled()
 
 
 SHELLS = re.compile(r"(?:^|[\s|;&(/])(?:bash|sh|zsh|dash|ksh|eval|source|\.)(?=$|[\s;&|)])")
@@ -985,6 +1156,10 @@ def tool_commands(command: str) -> list[list[str]]:
 
 def _tool_commands(pieces: list[str], depth: int) -> list[list[str]]:
     out = []
+    # A substitution lift() could not take out (`$(echo p; (true))`) leaves its text to segments(), which splits it
+    # into words no command bash runs has; a spelled kill among them was read rightly only by accident, so every word
+    # keeps the spelling alone (command_names `reach`; j1103, the differential's finding).
+    parsed = not any(re.search(r"[$<>]\(|`", p) for p in pieces)
     for words in (seg for piece in pieces for seg in segments(piece)):
         if not words:
             continue
@@ -1003,12 +1178,13 @@ def _tool_commands(pieces: list[str], depth: int) -> list[list[str]]:
             words = words[1:]
         if not words:
             continue
+        reach = parsed
         if {os.path.basename(n) for n in command_names(words[0])} & PREFIXES:
-            words = kill_after_prefixes(words)
+            words, reach = kill_after_prefixes(words, reach)
             if not words:
                 continue
         # Each tool the command word may run is judged (command_names).
-        for name in command_names(words[0]):
+        for name in command_names(words[0], reach):
             if os.path.basename(name) in NESTED:
                 if depth < NESTED_DEPTH and len(words) > 1:
                     texts = list(dict.fromkeys([" ".join(words[1:]), *words[1:]]))

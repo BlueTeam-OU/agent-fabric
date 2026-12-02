@@ -264,6 +264,125 @@ def main() -> int:
     for cmd in ('"$ROOT"/tools/skill_install.py --flag', 'k"$p"ill 999999999'):
         check(f"a kill-spelling word with nothing protected passes: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
+    # j1103: three lines of a PR body ux-designer-01 wrote, and its own title (2026-11-26). The `--body-file $S/b.md`
+    # after it keeps the body judged (the file may be run), and shlex reads one quoted span from `LOCAL-IPC's` on to
+    # `form's`, across three lines and the lifted backticks, as a command word whose letters spell k…i…l…l:
+    # command_names took it for kill and the next span, holding a `$(…)`, for a held pid, an ask that held the session
+    # five hours. A spelled kill now counts only when bash can reach the name from the word (_reaches_kill_tool).
+    # Mutation: drop `and _reaches_kill_tool(word)` from spelled() in command_names and the three openers ask.
+    prose = ("3. Why `bound` after an unknown add reads no list (LOCAL-IPC's check order: `unchanged` is decided"
+             " before `bound`).\n5. The reason for keeping the key after an unknown add: the add may have landed.\n"
+             "Risk taken up: the `key_missing` loop. A new outcome, \"The form's key is gone\", shows"
+             " `IdentityAddKeyGone` in Create's place, with focus row F24 and acceptance 10 runs (j), and $(…)")
+    gh = ("gh pr create --base main --title \"identities 6.2: #766 carried items, and the form's key gone\""
+          " --body-file $S/b.md 2>&1 | tail -1")
+    for opener in ("<<'EOF'", '<<"EOF"', "<<\\EOF"):
+        d = g.decision(f"cat > $S/b.md {opener}\n{prose}\nEOF\n{gh}", CLAUDE, shell=False)
+        check(f"j1103: a quoted heredoc's prose kept for judging spells no kill: {opener}", d is None, d)
+    span = "LOCAL-IPCs check order: x$y\nkeeping it is all"
+    check("j1103: …a quoted span spelling kill names no tool", g.command_names(span) == [span], g.command_names(span))
+    # No length cap: a kept body gives words of tens of kB on every Bash call. One pass over 100 kB, bounded far above
+    # what it takes so a loaded host does not fail it. Mutation: try every cut of a `$NAME` run (quadratic) and it fails.
+    big = "k" + "x$y " * 25000 + "i$" + "v" * 50000 + "ll"
+    started = time.process_time()
+    check("j1103: …a 100 kB word decides in well under a second",
+          not g._reaches_kill_tool(big) and time.process_time() - started < 1.0, time.process_time() - started)
+    # The finding shapes of #735's three rounds, each a word bash runs as kill that a "quoted blank names no tool" rule
+    # passed: a field split after an expansion ends the name whatever follows, and the name is the last path
+    # component, which a glob bracket may spell. The base denied the -1 and 0 forms and asked the pid ones.
+    # Mutation: drop the whole-name check at an expansion (kill$IFS…), the restart at `/` ("/tmp/a b/…"), or read
+    # `[…]` as a literal (/bin/[k" "]ill…), and the cases of that shape pass.
+    for cmd, want in (('kill$IFS" " -1', "deny"), ('kill$IFS" " 0', "deny"), ('kill$IFS" " $PPID', "ask"),
+                      ('x=" "; kill$x" " $PPID', "ask"), ("kill$IFS/x -1", "deny"),
+                      ('"/tmp/a b/../../bin/kill"$y -1', "deny"), ('"a b/../kill"$y 0', "deny"),
+                      ('"/tmp/a b/../../bin/kill"$y $PPID', "ask"), ('"/tmp/a b"$y/../../bin/kill$z -1', "deny"),
+                      ('/bin/[k" "]ill$y -1', "deny"), ('/bin/*[" "k]ill$y 0', "deny"), ('/bin/[k" "]ill$y $PPID', "ask")):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …a spelled kill bash reaches still kills: {cmd!r}", d is not None and d[0] == want, d)
+    # What shlex leaves of bash's own spellings: `$'l'` and `$"l"` read as a `$NAME` run that is none of a variable,
+    # an operator ${…} nested past its first `}` that may be any text, a backslash-newline or quoted newline left as a
+    # bare newline, a brace list, a substitution's placeholder glued to a `$"…"` (k$"i"$(true)ll is kill), and the
+    # NUL of `$'l\0x'`, which cuts what follows it. Mutation: drop the zero-length cut of a `$NAME` run, read a
+    # backslash as a literal, or run a `$NAME` on through a placeholder, and the case of that shape passes. Each
+    # newline rule is pinned further down, by the #755 F6, F11, F12 and F14 cases, and the brace list by `{kill$x,y}.`:
+    # `k{i,}ll` still denies with `{` read literally, its `}` then a lone closer that may be any text.
+    for cmd, want in (("ki$'l'l -1", "deny"), ('ki$"l"l 0', "deny"), ('k"${x:-${y}}"ill -1', "deny"),
+                      ('"${x:-${y} }"kill $PPID', "ask"), ('"$x"ki\\\nll $PPID', "ask"), ('k"$x\nil"l $PPID', "ask"),
+                      ("k{i,}ll$x -1", "deny"), ('"$(echo p; (true))"kill $PPID', "ask"), ("kil$'l\\0x' -1", "deny"),
+                      ('k$"i"$(true)ll -1', "deny")):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …bash's own spellings of kill still kill: {cmd!r}", d is not None and d[0] == want, d)
+    # A field split may leave pkill or killall as the first field of a word _spells reads as kill, and bash runs it
+    # with the rest as operands (the differential's finding, with x=" "). Mutation: match the name kill alone.
+    for cmd in ("pkill$x/ll -1", 'pkill$x"/a b/../ik" 0', "killall$x/foo -1"):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …a pkill or killall a field split leaves still kills: {cmd!r}", d is not None and d[0] == "deny", d)
+    # A field split may also start the name: the first field is a runner outside PREFIXES and a later one is kill.
+    # Mutation: drop the start the matcher adds at every expansion and this passes.
+    d = g.decision('ionice$IFS"k"$y"ill" -1', CLAUDE, shell=False)
+    check("j1103: …a kill in a later field behind a runner still kills", d is not None and d[0] == "deny", d)
+    # A closer that was quoted text reads, quote-stripped, as the end of a bracket, a brace list or an operator ${…};
+    # bash runs kill from each (the differential's finding; the last from a directory named `}` with a kill beside
+    # it). Mutation: end the span at the first `]` or `}` instead of the word's last one and that shape passes.
+    # A `}` with no opener in its word may close a ${…} that shlex split at a blank bash keeps inside it: bash runs
+    # killall from `${x:-"}"env }killall$IFS -1` with x=" " (#755 F8: the case had a `$IFS{` after it, decided
+    # before the `}` was read). Mutation: read such a `}` as a literal and that case passes. A brace list's alternatives may each be
+    # the one taken (`{kill$x,y}.` runs kill with x=" "). Mutation: read a `{` before the word's last `}` as a
+    # literal and it asks instead of denying.
+    for cmd in ('/bin/["]"k]ill$y -1', '/bin/[]k]ill$y -1', '/bin/[[:lower:]k]ill$y -1', 'k{i,"}"x}ll$x -1',
+                '${x:-"}"/../kill}$y -1', '${x:-"}"env }killall$IFS -1', '{kill$x,y}. -1'):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …a quoted closer does not end the pattern: {cmd!r}", d is not None and d[0] == "deny", d)
+    # A word walked past as a prefix (its cuts name command) that bash runs as the kill itself: the spelling read the
+    # next word as kill, by accident but rightly, and past such a word the walk keeps that reading (bash ran kill with
+    # x=" ", and pkill with x unset). Mutation: drop kill_after_prefixes's `reach` and the pkill case passes (the
+    # kill case's second word is one `$NAME` run, kept by `vanishes`). A word that reaches kill by a glob or an ANSI-C
+    # escape keeps it too (#755 F7). Mutation: ask _spells("kill") of the walked word as well and those pass.
+    # Two more misreadings the spelling happened to cover, kept the same way: a word that may expand to nothing,
+    # which bash drops so the next word is the command (bash ran `command kill -1`; Mutation: drop `vanishes`), and
+    # words segments() cut out of a substitution lift() could not take (Mutation: drop `parsed`).
+    for cmd in ("kill$xa${x:-${y}}lcommand $yillkillallkilla -1", '"$x"pkill$xcommand pk$xkiall$$ -1',
+                "$xp_l$IFSkillalll command kill -1", 'killall $(echo p; (true))$yillll"k""]"killall$xk$xki -1',
+                # A brace list glued to a variable joins its name (bash ran pkill). Mutation: drop that early True.
+                '$xkienv{i,}l$xpl pkill$x$IFS"${x:-${y} }" -1',
+                "$'\\x6b'ill$xcommand k.i.l.l$y -1", "/usr/bin/k?ll$xcommand k.i.l.l$y -1",
+                "env /usr/bin/k?ll k.i.l.l$y -1",
+                # bash drops a backslash-newline before it reads a name, so the first word is one empty variable and
+                # kill runs (#755 F6). Mutation: end a `$NAME` run at a newline and it passes.
+                '$xk\\\nillx k"$x"ill -1', '$xk\\\n{,x}killi k"$x"ill -1',
+                # The same newline straight after the `$` (#755 F11). Mutation: drop the newline lookahead after a `$`
+                # and both pass.
+                '$\\\nxkillx k"$x"ill -1', '$\\\n1kill$y -1',
+                # A `$` after a bare `$` is its own expansion: shlex leaves `$""` as `$` (#755 F10). Mutation: read
+                # the two as `$$` and both pass.
+                'k$""$1ill -1', 'k$""\\\n$1ill -1',
+                # A newline with no `$` before it is dropped by the main loop, not a `$NAME` run (#755 F12).
+                # Mutation: read that newline as a literal and it asks instead of denying.
+                'k\\\nill$x -1',
+                # A newline inside a `$NAME` run steps no letter: `k"$x"i\<NL>ll` is k, $xi and ll, or k, $x and ill,
+                # which bash runs as kill (#755 F12, round 2). Mutation: step the run's newline as a letter and it
+                # passes.
+                'k"$x"i\\\nll -1',
+                # A newline may vanish too, so a word of empty variables split by one still vanishes and the next word
+                # is the command (#755 F14). Mutation: count a newline as text that never vanishes and it asks.
+                '${x}\\\n$xp_l$IFSkillalll command kill -1'):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …a misreading the spelling covered stays covered: {cmd!r}",
+              d is not None and d[0] == "deny", d)
+    # Globs stand for letters (bash expands them against the directory). The base already reads k*l$y and k?ll$y as
+    # no kill (_spells wants k, i, l, l), so the matcher is pinned on its own. Mutation: read `*`, `?` or `[` literally.
+    for word in ("k*l$y", "k?ll$y", "/bin/*[ k]ill$y", "/bin/[k ]ill$y"):
+        check(f"j1103: …a glob may spell the name: {word!r}", g._reaches_kill_tool(word))
+    for word in ("ki ll$y", "/bin/ki ll$y", "kill.$y", "kil$y-l", "kill/"):
+        check(f"j1103: …a literal that never vanishes spells no name: {word!r}", not g._reaches_kill_tool(word))
+    # These hold the scope of the change: a bare `kill` is named before the spelling is read. First: the prose leaves
+    # a double quote open to its end, where bash too would read a later kill as text.
+    real = "kill $(cat pid)\n" + prose
+    for label, cmd in (("unquoted <<EOF", f"cat > $S/b.md <<EOF\n{real}\nEOF\n{gh}"),
+                       ("bash <<'EOF'", f"bash <<'EOF'\n{real}\nEOF"),
+                       ("quoted, then a path word", f"cat > $S/b.md <<'EOF'\n{real}\nEOF\n{gh}")):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"j1103: …the same body with a real kill still asks: {label}", d is not None and d[0] == "ask", d)
     for cmd in ('"$x"kill -9 999999999', '"$PYTHON" t.py', "echo $skill", 'sudo -u "$x"kill 0'):
         check(f"a glued name that kills nothing protected passes: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))

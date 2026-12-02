@@ -286,8 +286,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-09-28 — a `fresh` restart marker starts a new session, not a resume
   (rule 4, ADR-022 rule 10).
 - A 2026-09-30 — the signing key is in the operator's own store (§6).
+- A 2026-12-02 — a resume starts where its transcript ran; from `$HOME`,
+  or when that folder is gone, the binding's working copy, else
+  `~/projects`; nothing starts in `$HOME`, where the trust prompt waits;
+  a foreign `~/projects` refuses the launch (rule 4).
 - Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
-  agentd, hostexec, harness.json, commands.json, approval, allow rule.
+  agentd, hostexec, harness.json, commands.json, approval, allow rule,
+  resume folder, trust prompt.
 
 ### ADR-010 — Hosts, provisioning, host execution and resources (Accepted)
 
