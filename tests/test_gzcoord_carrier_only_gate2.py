@@ -10,7 +10,7 @@ carrier needs a second Linux login, because the carrier names itself from `pwd` 
 "two accounts" is what the live check has and this stand-in has not.
 
 A function that still needs the relay FAILS here, naming the function and the lines that reach for it. `gzcoord-send`'s presence
-check is asked of the account's own agentd alone (control_carrier "dual", never the relay): the send case answers it with an
+check is asked of the account's own agentd alone (control_carrier "dual" or InterWeave alone, never the relay): the send case answers it with an
 agentd stand-in on <XDG_RUNTIME_DIR>/agent-fabric/control.sock and needs a plain pass, and its control, the same send with no
 agentd there, exits 4 saying presence is unknown and naming the socket, sends nothing and prints nothing on stdout (the owner's
 rule, 2026-11-16: refusing beats sending blind; --force is the sender's own word). Nothing is patched or skipped. Plain script: prints ok/FAIL, exit 1 on any failure."""
@@ -147,7 +147,8 @@ class World:
                     **({"CLAUDE_BRIDGE_URL": self.relay_url, "CLAUDE_BRIDGE_AUTH_TOKEN": "tok-fixture", "GZCOORD_CHANNEL": "fixture:chan"}
                        if relay else {})}
         # FABRIC_CONTROL_CARRIER is deliberately unset: control runs as the fleet's committed runtime/control/config.json says
-        # ("dual"), and its agentd socket would be looked for under this XDG_RUNTIME_DIR, which is the case's own.
+        # (InterWeave alone since ADR-029 A 2026-12-02), and its agentd socket would be looked for under this
+        # XDG_RUNTIME_DIR, which is the case's own.
         mode.write("carrier-only", "h1/op", self.agent_dir)
         ddir = os.path.join(self.run_dir, "interweave")
         os.makedirs(ddir, mode=0o700)

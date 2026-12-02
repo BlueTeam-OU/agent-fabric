@@ -2,11 +2,13 @@
 
 **Decides:** the four RELAY_ONLY_OPS (`interweave`, `-install`, `-start`,
 `-stop`) reach an account with no relay through hostexec to bin/fabric-op,
-over both backends: the local one (python-dev-02, python-dev-03) and the
-SSH one (the two fabric-h2 logins). Stop/start over SSH restores a second
+over the local backend (python-dev-02, python-dev-03; all four) and the
+SSH one (the two fabric-h2 logins; the read, stop and start, not install). Stop/start over SSH restores a second
 host whose only control path is InterWeave. With the operator's agentd and
 an account's agentd on `control_carrier: interweave`, the account answered
-its asks and the operator's asks with no relay in the path. This is gate
+its asks and the operator's asks; on the account's side the relay's
+absence follows from the code under that override, and was not observed
+there. This is gate
 3's read-back of the relay-only ops; what remains of the gate is the
 operator's own decision, which this record does not take.
 
@@ -144,6 +146,9 @@ export it asks the relay as well.
 
 ## Not verified
 
+- `interweave-install` over the SSH backend: it ran over the local one only.
+- That python-dev-02's own asks in its window reached no relay: no listener
+  stood in for the relay on that account's side.
 - The SSH backend against python-dev-02 or python-dev-03: neither is placed
   on a host with an `ssh` destination.
 - The carrier read's own carrier leg, answered by an account on InterWeave

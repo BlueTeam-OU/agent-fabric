@@ -43,7 +43,7 @@ the terminal that started it.
 - **An agent is never given a human's identity on a transport.** A
   transport that can reach agents only through a human-style account is
   refused, whatever else it offers.
-- **The transport today is the Claude-Bridge relay, and it is central:**
+- **The transport was the Claude-Bridge relay, and it was central:**
   one process, on the operator's account, on the one host, bound to
   `127.0.0.1:8765`, with one database that is the channel's only record
   of its past. Every session on the host is a client of it; every
@@ -61,9 +61,11 @@ the terminal that started it.
   until the record that retires it. Since W15 (#723) the modes name
   those stages, not transports: in every mode, and with no mode file,
   whose default is `carrier-only`, InterWeave alone carries the
-  account's GZCoord messages. What still asks the relay is, outside
-  `carrier-only` only, the presence ask before an addressed send, and
-  three readers: `fabric-status`'s
+  account's GZCoord messages. What still asks the relay, only under
+  `control_carrier` `relay` or `dual` and outside `carrier-only`, is the
+  presence ask before an addressed send and the status op's inbox
+  section below; outside `carrier-only`, whatever `control_carrier`
+  says, two more readers: `fabric-status`'s
   inbox line (`status.py` `inbox_state`), which reads the relay
   channel's cursor, the status op's inbox section (`control/ops`
   `_inbox`, `fabric-ctl <login> status`), which reads the same cursor,
@@ -176,9 +178,8 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
 
 - A second host is reached over InterWeave, not by this relay, which
   keeps binding loopback (ADR-064 rule 1, ADR-029 §7).
-- InterWeave carries GZCOORD/1 beside this relay on the relay's host
-  (ADR-064), and will carry the control records once ADR-029 rule 18's
-  carrier is built and switched on. The data plane's two gates are
+- InterWeave carries GZCOORD/1, alone since W15 (ADR-064), and the
+  control records, alone since gate 3 (ADR-029 rule 18). The data plane's two gates are
   passed (A 2026-11-18) (A 2026-11-28): §2, ADR-064 rule 11. Control
   left the relay at gate 3 (A 2026-12-02); the relay's retirement, with
   a record that supersedes rules 5 and 6, follows.

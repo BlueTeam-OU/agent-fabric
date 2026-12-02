@@ -69,7 +69,7 @@ class EverySuiteThatRunsCtlPinsItself(unittest.TestCase):
 
 class EverySuiteThatRunsPresenceOrQueuePinsItself(unittest.TestCase):
     """presence.py and queue.py read control_carrier too (W12): a suite that runs them as a subprocess with the
-    environment it inherited would dial the live agentd socket under the committed "dual" (j235 review F1)."""
+    environment it inherited would dial the live agentd socket under a committed "dual" or InterWeave alone (j235 review F1)."""
 
     def test_each_suite_that_spawns_them_pins_the_carrier(self) -> None:
         # The list is the contract: a new suite that spawns presence.py or queue.py is added to it.

@@ -148,7 +148,7 @@ def run_environment(environ: dict[str, str], scratch: str) -> dict[str, str]:
     # Likewise the account's routing/profiles.json agent layer: a case that forgot its fixture read the running
     # login's launch_provider (j438, j523). Set on every run, slot or none, so resume.SUITE_MARKER reads no profile.
     env["AGENT_FABRIC_SUITE_RUN"] = "1"
-    # Likewise the committed control_carrier (ADR-029 rule 18): with the fleet on "dual", an in-process fabric-ctl
+    # Likewise the committed control_carrier (ADR-029 rule 18): with the fleet on "dual" or InterWeave alone, an in-process fabric-ctl
     # case appended its fixture replies to the running account's real control-arrivals.jsonl, the parity report's
     # source, and dialled its live agentd socket (#583 F1). The run pins the relay; the dual cases set it themselves.
     env["FABRIC_CONTROL_CARRIER"] = "relay"

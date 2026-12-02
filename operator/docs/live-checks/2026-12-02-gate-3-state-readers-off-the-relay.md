@@ -85,7 +85,8 @@ window. python-dev-02 reported (REPLY 01a23770): the drop-in from
 15:00:14Z, the same journal line, then "InterWeave leg: roster verified
 in 15.0 s, child ok after 15.0 s" at 15:00:30Z; `pool-list` at
 15:00:26Z, exit 3, the socket refused, 12 s after the restart with the
-roster still verifying; `pool-list` at 15:01:31Z, exit 0, answered by
+roster still verifying (that command ran under the config file's `dual`,
+not the unit's override, and said "the relay carries alone"); `pool-list` at 15:01:31Z, exit 0, answered by
 the holder; `presence.py check` for `develop-qzapp/user`, exit 0,
 `checked: true`; the operator's asks answered "via interweave"; the
 drop-in gone at 15:20:04Z and the environment read back without it.
@@ -132,8 +133,9 @@ and an ask through the socket in that time (presence, `pool-list`,
 had the relay beside it; under InterWeave alone it has nothing until
 the leg is up, so every agentd restart (each `upgrade fabric`) opens a
 15 s gap for its own account's asks. Not a reason to hold the switch:
-the ask fails whole and says so (exit 3); whether each caller retries
-was not checked. Whether the
+the refusal was seen under `dual`, which exited 3 with the relay beside
+it; what an ask under InterWeave alone does in the gap (its exit and its
+words) was not run, nor whether each caller retries. Whether the
 socket should accept and hold the ask until the leg is ready is
 python-dev's to decide (an OBSERVATION from fabric-coordinator).
 

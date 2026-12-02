@@ -7,7 +7,7 @@
 **Scope:** runtime/control/, every module and the unit file, and its Python package tools/fabric/control/ from its creation (ADR-040 Wave 8); bin/fabric-ctl; the control channel's refusal in GZCoord's inbox and send tools; the unit's installation in tools/fabric/bootstrap.py; tools/fabric/local_settings.py (rule 15) and runtime/claude-code/hooks/session-state.py (rule 16); account persistence (runtime/provisioning/persist-accounts.sh, runtime/provisioning/platform/qubes/agent-fabric-accounts.rc); the fallbacks bin/fabric-usage and bin/fabric-host; bin/fabric-op, the break-glass action path (rule 19)
 **Pillar:** P5
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-17-control-plane.md, docs/live-checks/2026-11-27-bg-shell-pressure-reap-switch-and-deaf-alarm.md, docs/live-checks/2026-11-13-control-dual-two-accounts.md, docs/live-checks/2026-11-14-agentd-restart-held-by-ctl-session.md, docs/live-checks/2026-11-26-control-parity-rule-18.md
+**Evidence:** docs/live-checks/2026-09-17-control-plane.md, docs/live-checks/2026-11-27-bg-shell-pressure-reap-switch-and-deaf-alarm.md, docs/live-checks/2026-11-13-control-dual-two-accounts.md, docs/live-checks/2026-11-14-agentd-restart-held-by-ctl-session.md, docs/live-checks/2026-11-26-control-parity-rule-18.md, docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md, docs/live-checks/2026-12-02-gate-3-relay-only-ops-by-hostexec.md
 
 ## 1. Context and Problem
 
@@ -420,7 +420,8 @@ with Doppler (ADR-038 §5 rule 8).
       `docs/proposals/gzcoord-interweave-only-cutover.md` was read
       back: the state stream's readers, Fleet Deck's included, off the
       relay, the operator's agentd and two accounts' on InterWeave
-      alone answering every op, and the four relay-only ops above
+      alone answering ping, status, states, jobs and the carrier read
+      (no signed action ran in that window), and the four relay-only ops above
       through `fabric-op` (rule 19) over hostexec's local and SSH
       backends, a second host's stop and start included
       (`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
