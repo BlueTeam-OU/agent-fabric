@@ -64,7 +64,7 @@ def main() -> int:
                 fh.write(text)
             os.chmod(path, 0o755)
 
-        # The fake ssh: `ssh -o BatchMode=yes [-t] <dest> -- <line>` → record,
+        # The fake ssh: `ssh -o IdentitiesOnly=yes -o BatchMode=yes [-t] <dest> -- <line>` → record,
         # then run <line> through a local shell, as the remote operator's
         # shell would.
         put("ssh", "#!/usr/bin/env bash\n"

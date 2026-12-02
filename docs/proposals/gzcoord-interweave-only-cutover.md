@@ -281,6 +281,9 @@ back over `fabric-op`'s SSH backend; then `control_carrier` names InterWeave alo
 further amendment of ADR-029 (rule 18, §2, §8) for that switch, and a new record that
 retires the relay and supersedes ADR-033's deployment rules (5 and 6) and ADR-034 §7's first
 step; ADR-069 loses the relay rows. This plan sizes it only as far as §5's W16.
+Both read-backs were made on 2026-12-02, and `control_carrier` names InterWeave alone since
+(ADR-029 A 2026-12-02, `operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
+j1106): the relay's retirement (W16) is what is left of gate 3.
 
 **#573's place.** It is needed for the window and moot after it. While the relay is the record
 (today) and while it is the mirror (`carrier-record`), the backfill keeps the relay complete, so

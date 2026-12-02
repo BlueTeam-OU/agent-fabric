@@ -117,11 +117,13 @@ then the forced command.
    be a login placed there (A 2026-12-02): `AllowUsers` names it once,
    and its one keys file holds two lines, the coordinator's line first
    and then the deck's line of rule 3. sshd takes the first offered key
-   that matches either line, so hostexec offers the coordinator's key
-   alone (`IdentitiesOnly`), and no deck key is the coordinator's.
-   `ssh_host.py` has merged the two lines since #752; until hostexec
-   passes `IdentitiesOnly` (REQUEST 01a235e6), it offers whatever the
-   client holds.
+   that matches either line, so hostexec is to offer the coordinator's
+   key alone, and no deck key is the coordinator's. `ssh_host.py` has
+   merged the two lines since #752, and hostexec passes
+   `IdentitiesOnly` since #756, which keeps out the keys an agent
+   holds; without a named identity (`-i`) ssh still offers the
+   client's default-path keys, so a deck key kept under one of those
+   names is offered too.
    No per-source penalty
    exemption goes beyond loopback. Until the drop-in is applied there,
    the entry's `sshd` pins the host keys of the distribution's own sshd,

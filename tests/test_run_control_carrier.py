@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/run.py run_environment pins FABRIC_CONTROL_CARRIER to "relay": with the committed control_carrier "dual"
+"""tests/run.py run_environment pins FABRIC_CONTROL_CARRIER to "relay": with the committed control_carrier "dual" or InterWeave alone
 (ADR-029 rule 18), an in-process fabric-ctl case would otherwise append its fixture replies to the running account's
 real control-arrivals.jsonl and dial its live agentd socket (#583 F1). The dual cases set the variable themselves."""
 from __future__ import annotations
@@ -31,16 +31,18 @@ class RunPinsTheRelay(unittest.TestCase):
             env = run.run_environment(dict(outside), "/the-scratch")
             self.assertEqual(env["AGENT_FABRIC_MANAGED_ETC"], "/the-scratch/no-managed-etc", outside)
 
-    def test_the_pin_outranks_a_config_that_says_dual(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            with open(os.path.join(HERE, "runtime", "control", "config.json"), encoding="utf-8") as fh:
-                committed = json.load(fh)
-            dual = os.path.join(tmp, "config.json")
-            with open(dual, "w", encoding="utf-8") as fh:
-                json.dump({**committed, "control_carrier": agentd.CARRIER_DUAL}, fh)
-            self.assertEqual(agentd.control_config({}, dual)["control_carrier"], agentd.CARRIER_DUAL)
-            env = run.run_environment({}, "/nonexistent-scratch")
-            self.assertEqual(agentd.control_config(env, dual)["control_carrier"], "relay")
+    def test_the_pin_outranks_a_config_that_says_dual_or_interweave_alone(self) -> None:
+        # The committed value has been InterWeave alone since gate 3 (ADR-029 A 2026-12-02); dual is the way back.
+        with open(os.path.join(HERE, "runtime", "control", "config.json"), encoding="utf-8") as fh:
+            committed = json.load(fh)
+        for carrier in (agentd.CARRIER_DUAL, agentd.CARRIER_SECOND_ONLY):
+            with tempfile.TemporaryDirectory() as tmp:
+                file = os.path.join(tmp, "config.json")
+                with open(file, "w", encoding="utf-8") as fh:
+                    json.dump({**committed, "control_carrier": carrier}, fh)
+                self.assertEqual(agentd.control_config({}, file)["control_carrier"], carrier)
+                env = run.run_environment({}, "/nonexistent-scratch")
+                self.assertEqual(agentd.control_config(env, file)["control_carrier"], "relay", carrier)
 
 
 class EverySuiteThatRunsCtlPinsItself(unittest.TestCase):
@@ -67,7 +69,7 @@ class EverySuiteThatRunsCtlPinsItself(unittest.TestCase):
 
 class EverySuiteThatRunsPresenceOrQueuePinsItself(unittest.TestCase):
     """presence.py and queue.py read control_carrier too (W12): a suite that runs them as a subprocess with the
-    environment it inherited would dial the live agentd socket under the committed "dual" (j235 review F1)."""
+    environment it inherited would dial the live agentd socket under a committed "dual" or InterWeave alone (j235 review F1)."""
 
     def test_each_suite_that_spawns_them_pins_the_carrier(self) -> None:
         # The list is the contract: a new suite that spawns presence.py or queue.py is added to it.

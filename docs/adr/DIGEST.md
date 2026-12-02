@@ -761,6 +761,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-26 — `interweave-install` 4639 s, `interweave-start` 1695 s: the stop and start before a rollback, the TIME_WAIT wait (rule 12, ADR-064 rule 14).
 - A 2026-11-27 — `deaf` and `restart` rows; the deaf alarm restarts a deaf idle session, ledger first, once per episode, twice a day at most, never at a prompt (§2, r20).
 - A 2026-11-29 — `upgrade fabric` re-renders and restarts a running pair whose config the roster change makes stale; under InterWeave alone the operator's own upgrade runs last, by local hostexec (rule 18).
+- A 2026-12-02 — gate 3: `control_carrier` names InterWeave alone, the transport of record; the relay-only actions go by hostexec to `fabric-op`, the read by the carrier, else hostexec; way back `dual` (§2, r18, §8).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -866,6 +867,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-18 — gate 1: an account in `carrier-record` has InterWeave as its record, the relay as its mirror; control stays on the relay (§2, §7, §8).
 - A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
 - A 2026-11-28 — W15: one transport, the mode picks none: InterWeave alone carries GZCoord in every mode since #723; no session start brings the relay up, the unit alone keeps it; rule 7's trigger is the account's own carrier (§2, §5 rules 5 and 7, §6, §8).
+- A 2026-12-02 — gate 3: control leaves the relay too (ADR-029 A 2026-12-02); the relay carries neither GZCoord nor control and stays up until its retirement record (§2, §6, §7, §8).
 - Keywords: transport, relay, Claude-Bridge, claude-bridge,
   gzcoord-relay, human relay, fallback, Telegram, adapter contract,
   channel, gzapp:gzcoord, bridge token, central, single point of failure.

@@ -190,3 +190,16 @@ become the only transport as soon as you have completed eventual
 remaining steps".
 
 ADR-064 (§2, rules 7, 9, 11 and 14, §6) is amended the same day.
+
+### Amendment 2026-12-02 — Gate 3: control leaves the relay
+
+ADR-029 was amended the same day: `runtime/control/config.json`
+`control_carrier` names InterWeave alone, after gate 3's read-backs.
+After gate 2 the relay carried control only; now it carries neither
+GZCoord messages nor control, and stays up, by its unit, until the
+record that retires it supersedes rules 5 and 6. §2's third bullet
+says control rode the relay until gate 3 and drops the job intake from
+what still asks the relay, since it runs `fabric-ctl`, which no longer
+does; §6's first bullet says what was a single point of failure; §7's
+second bullet and §8 follow. Evidence:
+`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`.

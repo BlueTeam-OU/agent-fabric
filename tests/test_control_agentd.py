@@ -228,7 +228,11 @@ class Daemon(Scratch):
     def env(self, url: str, **over) -> dict:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.home(), "AGENT_FABRIC_OPERATOR": self.operator,
                "GIT_CONFIG_NOSYSTEM": "1", "CLAUDE_BRIDGE_URL": url, "FABRIC_CONTROL_CHANNEL": "test:control",
-               "GZCOORD_DEFAULT_LOCALE_ONLY": "1"}
+               "GZCOORD_DEFAULT_LOCALE_ONLY": "1",
+               # These daemons read the fake relay; the committed control_carrier names InterWeave alone (ADR-029
+               # A 2026-12-02), under which --once refuses and the relay is never read. A case that tests another
+               # carrier passes FABRIC_CONTROL_CARRIER itself.
+               "FABRIC_CONTROL_CARRIER": "relay"}
         if os.environ.get("TMPDIR"):
             env["TMPDIR"] = os.environ["TMPDIR"]
         env.update(over)

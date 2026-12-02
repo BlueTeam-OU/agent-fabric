@@ -26,7 +26,8 @@ import traceback
 from typing import Any, Callable
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Under the committed control_carrier "dual" the presence and queue subprocesses of this suite would dial the
+# Under any committed control_carrier but "relay" (InterWeave alone since ADR-029 A 2026-12-02) the presence and
+# queue subprocesses of this suite would dial the
 # running account's live agentd socket when it runs alone, outside tests/run.py's pin (j235 review F1); test_run_control_carrier checks.
 os.environ["FABRIC_CONTROL_CARRIER"] = "relay"
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))

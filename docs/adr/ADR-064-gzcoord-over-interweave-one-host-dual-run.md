@@ -285,7 +285,8 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     watch or the replay calls the relay, and the backfill is gone. The
     mode file is still written by the signed action `interweave-mode`
     and read, never to choose a transport: by the presence ask, which also posts
-    to the relay outside `carrier-only` while control rides the relay;
+    to the relay outside `carrier-only` while control rides the relay, and
+    under `control_carrier` InterWeave alone reads no mode (ADR-029 rule 18);
     by the carrier's position report, given in `carrier-only`; by the
     Stop hook, which probes the relay in `relay-record` and the carrier
     otherwise; and by an addressed send, only to decide whether to say

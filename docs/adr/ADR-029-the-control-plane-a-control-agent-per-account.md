@@ -7,7 +7,7 @@
 **Scope:** runtime/control/, every module and the unit file, and its Python package tools/fabric/control/ from its creation (ADR-040 Wave 8); bin/fabric-ctl; the control channel's refusal in GZCoord's inbox and send tools; the unit's installation in tools/fabric/bootstrap.py; tools/fabric/local_settings.py (rule 15) and runtime/claude-code/hooks/session-state.py (rule 16); account persistence (runtime/provisioning/persist-accounts.sh, runtime/provisioning/platform/qubes/agent-fabric-accounts.rc); the fallbacks bin/fabric-usage and bin/fabric-host; bin/fabric-op, the break-glass action path (rule 19)
 **Pillar:** P5
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-17-control-plane.md, docs/live-checks/2026-11-27-bg-shell-pressure-reap-switch-and-deaf-alarm.md, docs/live-checks/2026-11-13-control-dual-two-accounts.md, docs/live-checks/2026-11-14-agentd-restart-held-by-ctl-session.md, docs/live-checks/2026-11-26-control-parity-rule-18.md
+**Evidence:** docs/live-checks/2026-09-17-control-plane.md, docs/live-checks/2026-11-27-bg-shell-pressure-reap-switch-and-deaf-alarm.md, docs/live-checks/2026-11-13-control-dual-two-accounts.md, docs/live-checks/2026-11-14-agentd-restart-held-by-ctl-session.md, docs/live-checks/2026-11-26-control-parity-rule-18.md, docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md, docs/live-checks/2026-12-02-gate-3-relay-only-ops-by-hostexec.md
 
 ## 1. Context and Problem
 
@@ -44,10 +44,12 @@ sudo are in the loop.
   it, agentd also holds its InterWeave profile's `fabric-control`
   endpoint through the command-line client `interweave-human`, and the
   operator's agentd carries `fabric-ctl`'s sends. A record is the same
-  JSON object, one message each. The relay stays the transport of record
-  under `dual`; the owner's word on the control parity report is given
-  (A 2026-11-26), and InterWeave becomes it when `control_carrier` names
-  InterWeave alone.
+  JSON object, one message each. Under `dual` the relay was the
+  transport of record; the owner's word on the control parity report
+  was given (A 2026-11-26), and since gate 3's read-backs
+  `control_carrier` names InterWeave alone for the fleet: InterWeave is
+  the transport of record and the relay is neither read nor posted for
+  control (A 2026-12-02).
 - **No delivery, only reading.** Every daemon reads every record and
   answers only what names it (`to`: its address, a list holding it, or
   `*`); the coordinator reads replies by `in_reply_to`. A daemon keeps no
@@ -399,7 +401,11 @@ with Doppler (ADR-038 §5 rule 8).
       holds nothing, so legs that follow one another cannot keep a
       daemon on old code (A 2026-11-14);
     - `interweave`, `interweave-install`, `interweave-start` and
-      `interweave-stop` go on the relay only (ADR-064 rule 14);
+      `interweave-stop` go on the relay only under `dual` (ADR-064
+      rule 14); under InterWeave alone the three actions go by
+      hostexec to `fabric-op` (rule 19), one account at a time, and the
+      read goes by the carrier and, to an account it did not reach or
+      whose daemon still runs `dual`, by hostexec after its wait;
       `interweave-evidence` goes by both, as any other op;
     - the relay stays the transport of record under `dual`, posted and
       read first. The owner's word (A 2026-11-26) was given on a parity
@@ -409,14 +415,21 @@ with Doppler (ADR-038 §5 rule 8).
       with its cause, and an `interweave-stop` drill mid-window with
       every request still answered):
       `operator/docs/live-checks/2026-11-26-control-parity-rule-18.md`.
-      InterWeave becomes the transport of record when `control_carrier`
-      names it alone, which it does once gate 3 of
-      `docs/proposals/gzcoord-interweave-only-cutover.md` is read back:
-      the state stream's readers, Fleet Deck's included, off the
-      relay, and the four relay-only ops above through `fabric-op`
-      (rule 19), over SSH to a second host included. Until then a read
-      to an account whose InterWeave leg is down is answered by the
-      relay alone; under InterWeave alone it would go unanswered;
+      InterWeave became the transport of record when `control_carrier`
+      named it alone, after gate 3 of
+      `docs/proposals/gzcoord-interweave-only-cutover.md` was read
+      back: the state stream's readers, Fleet Deck's included, off the
+      relay, the operator's agentd and two accounts' on InterWeave
+      alone answering ping, status, states, jobs and the carrier read
+      (no signed action ran in that window), and the four relay-only ops above
+      through `fabric-op` (rule 19): all four over hostexec's local
+      backend, the read, stop and start over its SSH backend to a second
+      host
+      (`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
+      `operator/docs/live-checks/2026-12-02-gate-3-relay-only-ops-by-hostexec.md`). A read to an account whose InterWeave leg is
+      down is asked by hostexec, never by the relay. The way back is
+      `dual` in the committed file and an `upgrade fabric`
+      (A 2026-12-02);
     - `upgrade fabric` re-renders a running pair's `config.yaml` when the
       render of the new checkout differs from it, and restarts that pair
       (`control/upgrade.py` `rerender_roster`), because a daemon trusts
@@ -537,10 +550,12 @@ with Doppler (ADR-038 §5 rule 8).
 Accepted. The control agent, the channel, the read ops and the signed
 actions are in use on every placed account. Rule 18's second carrier is
 built (#571), its read path read back between two accounts of one host,
-and `control_carrier` is `dual` for the fleet (A 2026-11-13): the relay
-stays the transport of record. The owner's word on the rule-18 parity
-report is given (A 2026-11-26); InterWeave becomes the record when gate 3
-of the cutover plan switches `control_carrier` to InterWeave alone.
+and `control_carrier` was `dual` for the fleet (A 2026-11-13), with
+the relay the transport of record. The owner's word on the rule-18 parity
+report was given (A 2026-11-26), and gate 3 of the cutover plan switched
+`control_carrier` to InterWeave alone (A 2026-12-02): InterWeave is the
+record, and the relay carries no control. The relay's retirement is a
+record of its own.
 
 ## References
 
@@ -613,3 +628,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-11-26 | The InterWeave install and start budgets count the retry before a rollback | §2 table: the `interweave-install` row names the stop and start; §5 rule 12: `interweave-install` 4639 s (own 3379 s), `interweave-start` 1695 s (#715, ADR-064 rule 14) |
 | 2026-11-27 | A deaf idle session is restarted from outside | §2 table: `deaf` and `restart` rows, `status` names its `deaf` section (#714); §5 rule 20: the deaf alarm restarts a deaf idle session, the ledger written first, once per episode and twice a day at most, never its own account nor a session at a prompt (j1061, the owner's word of 2026-11-23) |
 | 2026-11-29 | upgrade fabric carries a roster change to running carriers; under InterWeave alone the operator's own runs last | §5 rule 18: two bullets, the re-render of a running pair's config and the operator's own `upgrade fabric` by local hostexec after collection under InterWeave alone |
+| 2026-12-02 | Gate 3: control rides InterWeave alone | §2: the second-carrier bullet; §5 rule 18: the relay-only ops bullet (under InterWeave alone the actions by hostexec to `fabric-op`, the read by the carrier, else hostexec) and the record bullet (InterWeave the record, the way back `dual`); §8; `runtime/control/config.json` `control_carrier` names InterWeave alone; Evidence: `2026-12-02-gate-3-state-readers-off-the-relay.md`, `2026-12-02-gate-3-relay-only-ops-by-hostexec.md` (j1106) |
