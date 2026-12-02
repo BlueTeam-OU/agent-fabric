@@ -48,18 +48,22 @@ the terminal that started it.
   `127.0.0.1:8765`, with one database that is the channel's only record
   of its past. Every session on the host is a client of it; every
   managed project's integration joins the same channel, the client's channel (`projects/clients.json`);
-  the control plane rides it on `fabric:control` (ADR-029). Hosting it is
+  the control plane rode it on `fabric:control` (ADR-029) until gate 3
+  (A 2026-12-02). Hosting it is
   fabric-coordinator's duty. For GZCoord messages the record was the
   account's mode's while the fleet moved (ADR-064 rules 7 and 11): the
   relay in `relay-record`; InterWeave in `carrier-record`, the relay its
   mirror both ways; InterWeave alone in `carrier-only`. Every account's
-  mode is `carrier-only` (A 2026-11-28), so the relay carries control
-  only. Since W15 (#723) the modes name those stages, not transports: in
-  every mode, and with no mode file, whose default is `carrier-only`,
-  InterWeave alone carries the account's GZCoord messages. What still
-  asks the relay is control's, the presence ask before an addressed
-  send, outside `carrier-only`, and a REQUEST's job intake, which runs
-  `fabric-ctl`; and three readers outside `carrier-only`: `fabric-status`'s
+  mode is `carrier-only` (A 2026-11-28), so the relay carried control
+  only. Since gate 3 control rides InterWeave alone too, by
+  `control_carrier` (ADR-029 rule 18) (A 2026-12-02): no control
+  request, reply or state record goes to the relay, which stays up
+  until the record that retires it. Since W15 (#723) the modes name
+  those stages, not transports: in every mode, and with no mode file,
+  whose default is `carrier-only`, InterWeave alone carries the
+  account's GZCoord messages. What still asks the relay is, outside
+  `carrier-only` only, the presence ask before an addressed send, and
+  three readers: `fabric-status`'s
   inbox line (`status.py` `inbox_state`), which reads the relay
   channel's cursor, the status op's inbox section (`control/ops`
   `_inbox`, `fabric-ctl <login> status`), which reads the same cursor,
@@ -149,15 +153,13 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
 
 ## 6. Consequences
 
-- **One relay is a single point of failure for what it still carries.**
-  When its process, its account's user manager or its host is down,
-  what control reads only from the relay, its state stream, goes stale;
-  every account sends and receives GZCoord messages without it, in any
-  mode since W15 (A 2026-11-28), and
-  under `control_carrier` `dual` the control ops also ride InterWeave
-  (ADR-029 rule 18), but for the carrier's own read, install, start and
-  stop, which stay on the relay (ADR-064 rule 14). The human relay and the sudo fallbacks (ADR-029)
-  are what remains.
+- **One relay was a single point of failure for what it carried.**
+  Every account sends and receives GZCoord messages without it, in any
+  mode since W15 (A 2026-11-28), and since gate 3 control does too
+  (A 2026-12-02): its state stream is asked of the accounts, its ops
+  ride InterWeave, and the carrier's own install, start and stop go by
+  hostexec to `fabric-op` (ADR-029 rule 19, ADR-064 rule 14). The
+  human relay and the sudo fallbacks (ADR-029) remain beside it.
 - **No sender is authenticated on the relay.** Any token holder can post
   as any address; messages are advisory and verified against the
   repository (ADR-024), and control-plane actions carry their own
@@ -177,9 +179,9 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
 - InterWeave carries GZCOORD/1 beside this relay on the relay's host
   (ADR-064), and will carry the control records once ADR-029 rule 18's
   carrier is built and switched on. The data plane's two gates are
-  passed (A 2026-11-18) (A 2026-11-28): §2, ADR-064 rule 11. The relay
-  stays the record for control until a later gate retires it, with a
-  record that supersedes rules 5 and 6.
+  passed (A 2026-11-18) (A 2026-11-28): §2, ADR-064 rule 11. Control
+  left the relay at gate 3 (A 2026-12-02); the relay's retirement, with
+  a record that supersedes rules 5 and 6, follows.
 - A per-instance credential on the relay would make its `sender`
   authenticated; none exists.
 - An automated transport that exercises the grammar is what reopens the
@@ -187,8 +189,9 @@ lets the decentralisation direction (ADR-000, P5) be measured against it.
 
 ## 8. Decision Status
 
-Accepted. Telegram is retired, the relay is central and carries
-control, the human relay is the fallback. Every account is in
+Accepted. Telegram is retired, the relay still runs but carries
+neither GZCoord messages nor, since gate 3, control (A 2026-12-02), and
+the human relay is the fallback. Every account is in
 `carrier-only`, and since W15 InterWeave alone carries GZCoord messages
 in every mode: no mode puts one on the relay (A 2026-11-28).
 
@@ -223,3 +226,4 @@ The body above reads current; each change's full note is in [history/ADR-033-ame
 | 2026-11-18 | The data plane's first gate: an account in `carrier-record` has InterWeave as its record, the relay as its mirror | §2 third bullet, §7 second bullet, §8 |
 | 2026-11-28 | Gate 2: the relay carries control only | §2 third bullet: every account in `carrier-only`; §2 fourth bullet; §5 rule 5: the unit keeps the relay up; §5 rule 7: the trigger is the sender's own transport of record; §6 first bullet; §7 second bullet; §8 |
 | 2026-11-28 | W15: one transport, the mode picks none | §2 third bullet: the modes name stages, InterWeave alone in every mode; §5 rule 5: no session start brings the relay up; §5 rule 7: the trigger is the account's own carrier in every mode; §6 first bullet; §8 (#723) |
+| 2026-12-02 | Gate 3: control leaves the relay | §2 third bullet: control rode the relay until gate 3, no control request, reply or state record goes to it, the job intake no longer asks it; §6 first bullet; §7 second bullet; §8 (ADR-029 A 2026-12-02, j1106) |

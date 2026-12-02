@@ -696,3 +696,44 @@ Under the relay and `dual` the relay's copy survives the restart, so
 nothing changes there. Not measured: whether every other account's
 reply survives its own daemon's restart under InterWeave alone. Gate 3
 reads that back before `control_carrier` names InterWeave alone.
+
+### Amendment 2026-12-02 — Gate 3: control rides InterWeave alone
+
+The owner's word of 2026-11-26 ("Interweave must become the only transport as soon as you have completed eventual remaining steps") left two things on the relay for
+control, and gate 3 of `docs/proposals/gzcoord-interweave-only-cutover.md`
+read both back on 2026-12-02 before the switch.
+
+The state stream's readers. `fabric-ctl all states`, the queue's
+`waits` and the pool's holder, and Fleet Deck's board (which reads
+`states`) ran with the reading process on InterWeave alone and the
+relay's URL on a listener that logged every request: 33 of 33
+accounts answered, no request reached the listener, and the dots were
+the relay's, but for the two fabric-h2 logins, which the relay cannot
+read and the op can. Then the operator's own agentd, python-dev-02's
+and python-dev-03's ran with `FABRIC_CONTROL_CARRIER=interweave` from
+15:00 to 15:20Z: ping, status, states and jobs answered 33 of 33 with
+no relay request, every reply by InterWeave; python-dev-03's
+`pool-list` and presence asks were answered through its own socket
+(`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`).
+
+The four relay-only ops. Through hostexec to `fabric-op` (rule 19),
+python-dev-02's script (j192): the read on python-dev-02 and -03 and
+on both fabric-h2 logins, the first use of hostexec's SSH backend; the
+install, stop and start on python-dev-03; the stop and start on
+fabric-probe-h2 over SSH, after which its own agentd answered
+`status` by InterWeave again. Every op exit 0.
+
+The owner said on 2026-12-02, in the coordinator's session: "then do
+the config.json flip and ADR-029 amendment". `control_carrier` now
+names InterWeave alone; rule 18's record bullet and the relay-only ops
+bullet, §2 and §8 say so. The read rides the carrier only when both
+daemons have the relay off: a `dual` daemon refuses it, and
+`fabric-ctl` asks that account by hostexec after its 30 s wait, which
+belongs to the rollout window.
+
+Not measured: whether every other account's reply to `upgrade fabric`
+survives its own daemon's restart under InterWeave alone (A 2026-11-29).
+The first `upgrade fabric` after this switch is that measurement; a
+reply lost to it is an account `fabric-ctl` reports as not answered,
+whose upgrade has run. The way back is `dual` in the committed file and
+an `upgrade fabric`. ADR-033 (§2, §6, §7, §8) is amended the same day.
