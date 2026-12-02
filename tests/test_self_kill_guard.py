@@ -304,7 +304,7 @@ def main() -> int:
     # bare newline, a brace list, a substitution's placeholder glued to a `$"…"` (k$"i"$(true)ll is kill), and the
     # NUL of `$'l\0x'`, which cuts what follows it. Mutation: drop the zero-length cut of a `$NAME` run, read a
     # backslash as a literal, or run a `$NAME` on through a placeholder, and the case of that shape passes. Each
-    # newline rule is pinned further down, by the #755 F11 and F12 cases, and the brace list by `{kill$x,y}.`:
+    # newline rule is pinned further down, by the #755 F6, F11, F12 and F14 cases, and the brace list by `{kill$x,y}.`:
     # `k{i,}ll` still denies with `{` read literally, its `}` then a lone closer that may be any text.
     for cmd, want in (("ki$'l'l -1", "deny"), ('ki$"l"l 0', "deny"), ('k"${x:-${y}}"ill -1', "deny"),
                       ('"${x:-${y} }"kill $PPID', "ask"), ('"$x"ki\\\nll $PPID', "ask"), ('k"$x\nil"l $PPID', "ask"),
@@ -362,7 +362,10 @@ def main() -> int:
                 # A newline inside a `$NAME` run steps no letter: `k"$x"i\<NL>ll` is k, $xi and ll, or k, $x and ill,
                 # which bash runs as kill (#755 F12, round 2). Mutation: step the run's newline as a letter and it
                 # passes.
-                'k"$x"i\\\nll -1'):
+                'k"$x"i\\\nll -1',
+                # A newline may vanish too, so a word of empty variables split by one still vanishes and the next word
+                # is the command (#755 F14). Mutation: count a newline as text that never vanishes and it asks.
+                '${x}\\\n$xp_l$IFSkillalll command kill -1'):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"j1103: …a misreading the spelling covered stays covered: {cmd!r}",
               d is not None and d[0] == "deny", d)
