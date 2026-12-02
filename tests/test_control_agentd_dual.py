@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tests"))
 from control import agentd, ops  # noqa: E402
-from control import sessions as sessions_mod  # noqa: E402
+from control import sessions as sessions_mod, sign  # noqa: E402
 from gzcoord.carrier import control_link as link  # noqa: E402
 from test_control_agentd import FakeRelay, executable, iso, now_iso  # noqa: E402
 from test_gzcoord_carrier_control_link import FAKE, PEERS, PLACED, ROWS, Node, Scratch, until  # noqa: E402
@@ -42,6 +42,7 @@ class Base(Scratch):
     carrier = "dual"
     token: str | None = "tok"   # what the account's token chain yields; None is an account the secrets sync never reached
     argv: list[str] | None = None
+    registry: dict = REGISTRY
     wait_answer: dict | None = None   # what the relay's /api/wait answers at once, instead of holding the poll to its timeout
 
     def setUp(self) -> None:
@@ -49,7 +50,7 @@ class Base(Scratch):
         self.operator = self.scratch()
         os.makedirs(os.path.join(self.operator, "runtime", "hosts"))
         with open(os.path.join(self.operator, "runtime", "hosts", "registry.json"), "w", encoding="utf-8") as fh:
-            json.dump(REGISTRY, fh)
+            json.dump(self.registry, fh)
         self.argv_file = os.path.join(self.home, "argv")
         os.makedirs(os.path.join(self.home, ".local", "bin"))
         # The program agentd runs is where the pinned release's installer puts it: a wrapper, since the child's
@@ -513,6 +514,41 @@ class AgentdInterweave(Base):
         self.assertTrue(until(lambda: got), self.logs)
         self.assertEqual(self.relay_replies("on-relay"), [])
         self.assertEqual(self.relay.hits, [])
+
+
+class AgentdInterweaveBeside(Base):
+    """j177: the answers made beside the read loop (an action, `gateway`) leave by the carrier the request came on, with the
+    relay refusing every connection, and their log line names it as the inline reads' does."""
+    carrier = "interweave"
+    key = sign.generate_operator_key()
+    registry = {"hosts": {"h": {"operator": "op", "operator_key": key["publicKeySpec"]}}, "placement": {"alice": "h", "bob": "h"}}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.relay.close()
+
+    def answered(self, rid: str, op: str) -> list[str]:
+        return [l for l in self.logs if f"answered {op} for h/op ({rid[:8]})" in l]
+
+    def test_a_gateway_read_is_answered_by_the_carrier_and_the_line_says_so(self):
+        got = self.watch("gw1")
+        self.send_iw(body("gw1", op="gateway"))
+        self.assertTrue(until(lambda: got), self.logs)
+        self.assertEqual(got[0][0]["op"], "gateway")
+        self.assertTrue(until(lambda: self.answered("gw1", "gateway")), self.logs)
+        self.assertTrue(all("(via interweave)" in l for l in self.answered("gw1", "gateway")), self.logs)
+        self.assertFalse(any("not posted" in l or "relay unreachable" in l for l in self.logs), self.logs)
+
+    def test_a_signed_action_is_answered_by_the_carrier_and_both_its_lines_say_so(self):
+        got = self.watch("sy1")
+        record = sign.sign_request(body("sy1", op="secrets-sync", args={}, ttl_s=60), self.key["privateKeySpec"])
+        with mock.patch.object(agentd, "secrets_sync", lambda request, **k: {"status": "ok"}):
+            self.send_iw(record)
+            self.assertTrue(until(lambda: got), self.logs)
+            self.assertEqual(got[0][0]["data"]["secrets-sync"], {"status": "ok"})
+            self.assertTrue(until(lambda: self.answered("sy1", "secrets-sync")), self.logs)
+        self.assertTrue(any("started secrets-sync for h/op (sy1) (via interweave)" in l for l in self.logs), self.logs)
+        self.assertRegex(self.answered("sy1", "secrets-sync")[0], r"\(sy1\) \(via interweave\): ok")
 
 
 class AgentdInterweaveNoToken(Base):
