@@ -303,9 +303,9 @@ def main() -> int:
     # an operator ${…} nested past its first `}` that may be any text, a backslash-newline or quoted newline left as a
     # bare newline, a brace list, a substitution's placeholder glued to a `$"…"` (k$"i"$(true)ll is kill), and the
     # NUL of `$'l\0x'`, which cuts what follows it. Mutation: drop the zero-length cut of a `$NAME` run, read a
-    # backslash as a literal, or run a `$NAME` on through a placeholder, and the case of that shape passes. (Each
-    # newline rule is pinned further down, by the #755 F11 and F12 cases.) (The brace list is pinned by `{kill$x,y}.` below: `k{i,}ll` still denies with `{` read literally, its
-    # `}` then a lone closer that may be any text.)
+    # backslash as a literal, or run a `$NAME` on through a placeholder, and the case of that shape passes. Each
+    # newline rule is pinned further down, by the #755 F11 and F12 cases, and the brace list by `{kill$x,y}.`:
+    # `k{i,}ll` still denies with `{` read literally, its `}` then a lone closer that may be any text.
     for cmd, want in (("ki$'l'l -1", "deny"), ('ki$"l"l 0', "deny"), ('k"${x:-${y}}"ill -1', "deny"),
                       ('"${x:-${y} }"kill $PPID', "ask"), ('"$x"ki\\\nll $PPID', "ask"), ('k"$x\nil"l $PPID', "ask"),
                       ("k{i,}ll$x -1", "deny"), ('"$(echo p; (true))"kill $PPID', "ask"), ("kil$'l\\0x' -1", "deny"),
