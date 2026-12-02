@@ -287,8 +287,10 @@ def main() -> int:
         # A fabric root and a cwd of its own, as the CLI cases above: the
         # workspace's bridge-token and the cwd's settings.local.json are tokens too.
         r = subprocess.run([sys.executable, script, "waits"], capture_output=True, text=True, timeout=60, cwd=home,
+                           # relay: the case is the relay path's missing token; the committed control_carrier names
+                           # InterWeave alone (ADR-029 A 2026-12-02), under which waits asks the accounts instead.
                            env={"PATH": os.environ.get("PATH", ""), "HOME": home, "LANG": "C.UTF-8",
-                                "AGENT_FABRIC_ROOT": os.path.join(home, "ws", "fabric")})
+                                "AGENT_FABRIC_ROOT": os.path.join(home, "ws", "fabric"), "FABRIC_CONTROL_CARRIER": "relay"})
     if agentd_here:
         check("with agentd's port in the tree, the script runs (no token here: exit 3, sent false)",
               r.returncode == 3 and json.loads(r.stdout).get("sent") is False, (r.returncode, r.stdout, r.stderr[-300:]))
