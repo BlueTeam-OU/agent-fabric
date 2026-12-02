@@ -165,10 +165,12 @@ the role comes from that agent's runtime binding, written from a login
 shell by bin/fabric-role (tools/fabric/role.py) — never from inside a
 session. The launch DIRECTORY decides which settings scopes are fenced
 and which working copy the child starts in; it never decides who the
-agent is. A launch that resumes starts in the folder the session ran in
-(its transcript's latest cwd, else the binding's working copy, else
-~/projects), and one that would start in $HOME starts in ~/projects: a
-folder Claude Code has not met stops at its trust prompt (j173).
+agent is. A launch that resumes starts in the folder its transcript last
+names; when that is gone or not this account's, or there is none and the
+launcher stands in $HOME, in the binding's working copy, else ~/projects;
+with no transcript from elsewhere it stays put. One that would start in
+$HOME starts in ~/projects: a folder Claude Code has not met stops at its
+trust prompt (j173, ADR-009 rule 4).
 
 THE ROLE RIDES IN THE SYSTEM PROMPT. tools/fabric/launch_prompt.py
 renders, for the bound role, the identity header, the charter, the
