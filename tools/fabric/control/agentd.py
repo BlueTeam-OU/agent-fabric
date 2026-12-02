@@ -1248,8 +1248,9 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                                                        file=lambda: os.path.join(state_dir(), POOL_FILE), state_of=state_of),
                POOL_CLAIMS_EVERY_S, first_s=tools_mod.first_run_delay_s(me["address"])).start()
 
-    # The second carrier beside the relay (ADR-029 rule 18), only when named. The relay copy is the record and is
-    # always posted; the other copy is the same reply to the sender's own PeerId.
+    # The second carrier beside the relay (ADR-029 rule 18), only when named. What deliver() posts follows control_carrier:
+    # "relay" posts the relay copy only; "dual" posts the relay copy (the record) and the same reply to the sender's own
+    # PeerId; the second carrier alone posts that carrier copy only, and the relay's control channel gets nothing.
     carrier_box: list[Any] = [None]
     inline_lock = threading.Lock()   # the ops answered inline run one at a time, as the one read loop made them
 
@@ -1303,7 +1304,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 deliver(reply, request, via)
                 _stderr(f"agentd: answered {op} for {sender} ({rid[:8]}){tag}" + (f": {_status_of(reply, op)}" if ledgered else "") + control_link.id_tail(rid))
             except Exception as e:  # noqa: BLE001 — the Node's .catch: said, the loop goes on
-                _stderr(f"agentd: {op} for {sender} failed to answer: {e}")
+                _stderr(f"agentd: {op} for {sender} failed to answer{tag}: {e}")
             finally:
                 with leave.lock:
                     inflight.discard(thread)

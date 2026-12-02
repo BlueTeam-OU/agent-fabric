@@ -550,6 +550,12 @@ class AgentdInterweaveBeside(Base):
         self.assertTrue(any("started secrets-sync for h/op (sy1) (via interweave)" in l for l in self.logs), self.logs)
         self.assertRegex(self.answered("sy1", "secrets-sync")[0], r"\(sy1\) \(via interweave\): ok")
 
+    def test_a_failed_answer_names_its_carrier_like_the_answered_line(self):
+        with mock.patch.object(agentd, "answer", side_effect=RuntimeError("boom")):
+            self.send_iw(body("gw2", op="gateway"))
+            self.assertTrue(until(lambda: any("failed to answer" in l for l in self.logs)), self.logs)
+        self.assertTrue(any("gateway for h/op failed to answer (via interweave): boom" in l for l in self.logs), self.logs)
+
 
 class AgentdInterweaveNoToken(Base):
     """control_carrier "interweave" on an account with no relay token, the relay's URL on a closed port: the control
