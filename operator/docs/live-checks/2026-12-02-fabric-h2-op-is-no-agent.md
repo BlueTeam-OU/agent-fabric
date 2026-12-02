@@ -62,11 +62,13 @@ through `operator-fabric-h2`'s passwordless sudo. fabric-coordinator
   and `systemd`.
 - GitHub: the store `isArchived: true`, deploy keys 0.
 
-## The rest of the host (~13:10Z, after round 1 of the review)
+## The rest of the host (~12:30Z and 12:46Z, after rounds 1 and 2 of the review)
 
 - `find / -xdev -user op`, outside `/home/op` and `/run/user/1000`:
-  `/var/spool/mail/op` and `/var/tmp/dnf-op-…/` (dnf's cache: logs, a
-  lock, `expired_repos.json`); nothing of the fabric's.
+  `/var/spool/mail/op` (0 bytes, `wc -c`) and `/var/tmp/dnf-op-…/`
+  (dnf's cache: logs, a lock, `expired_repos.json`); nothing of the
+  fabric's. `findmnt`: `/` and `/home` are xfs, `/dev/shm` a tmpfs, no
+  separate `/tmp` or `/var`; `find /dev/shm /tmp -user op`: nothing.
 - `crontab -l -u op`: none. `loginctl show-user op -p Linger`: `no`;
   `/var/lib/systemd/linger/`: `fabric-probe-h2`, `operator-fabric-h2`.
 - `find /usr/local /etc -lname '/home/op/*'`: nothing.
