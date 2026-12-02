@@ -34,7 +34,7 @@
           "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDUEO19ppZTNDBa8BRqkKvgILUdi1S2IXbVI1S1szrSCXzeijSzvoOgQ9pkrklv3NrldeKbf7HUxnATfWgtJuHxwcpnOUYTLnsGq9N1fMNexYHXNGLQTNLlqcvpvGbwZJVXqCuANLA1AieiAiZKPsWhYKT84ayQAfwt0r2wAUWxFcnctEMh7M35gB7PAEgIYnMvj4X5zx09561dTinY3FhFV6yYajbslmy3TAeeS7c12ye6F9e6RydB3WRoKI6K9ciDQ+jDFj5IRSVm4pPjwmf3zGO4XiPIMguNNryb/NlJb3/lbNgHKeNWqD4ZGikocg47LtxPeNiXphsdnBXvHojSwnP3oKPl9xqU8ssX/MrNrJuMled+lpiDaM6mhaMUYljSfdCCLdLIxKFp4LVt2qUcOLTGcqWXBMsowuCGRVUZLhhc0iHNwR+z/jLOXKw2GNGhhozjwYZHGutZIb6fu239HhZr5mw3FYGufzECs9GQBUulNxsgPYG02NikmvRAe2U="
         ]
       },
-      "operator_key": "ed25519:MCowBQYDK2VwAyEADXo/2jvbh5D18vTvB6DWGRlwJH+KCgCspAWdbrwu4RU="
+      "operator_key": "ed25519:MCowBQYDK2VwAyEA1QIv9V5vi952IVDu8JRlhiA82mRHEv/y17CU34HbWqQ="
     }
   },
   "placement": {
