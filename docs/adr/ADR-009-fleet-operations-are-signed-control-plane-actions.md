@@ -7,7 +7,7 @@
 **Scope:** bin/fabric-ctl and its `upgrade` pieces (tools/fabric/control/agentd.py, tools/fabric/control/upgrade.py), bin/fabric-accounts, runtime/claude-code/harness.json, the operator's signing key, distribution after a merge, runtime/claude-code/commands.json and the fabric commands' links and allow rules
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md
+**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md
 
 ## 1. Context and Problem
 
@@ -99,7 +99,11 @@ revertable one-line change.
    the session's own (ADR-022 rule 10), starts a new session instead,
    unless the launch carried its own prompt: then the marker is removed
    and nothing is relaunched, so a finished job is never replayed
-   (A 2026-09-28).
+   (A 2026-09-28). A resume starts in the folder the session ran in:
+   its transcript's latest folder, else the binding's working copy,
+   else `~/projects`; and no launch starts in `$HOME`, where Claude
+   Code stops at its workspace-trust prompt and nobody answers it
+   (`tools/fabric/launcher/session.py` `launch_folder`).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -162,3 +166,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 |---|---|---|
 | 2026-09-28 | A fresh marker is not a resume | §5 rule 4: a `fresh` marker starts a new session (ADR-022 rule 10) |
 | 2026-09-30 | Doppler is retired: the stores replace it | §6 (the signing key's home) |
+| 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where the session ran, else the working copy, else `~/projects` |
