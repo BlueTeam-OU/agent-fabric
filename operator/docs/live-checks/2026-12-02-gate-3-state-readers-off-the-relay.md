@@ -13,8 +13,10 @@ operator, on 2026-12-02 between 13:56 and 14:10Z. Every account and
 the checkout were at cd773ea06; Fleet Deck was herdr 7c7160f3
 (`fleet-deck/fabric-view`, which reads the fleet through
 `tools/fabric/fleet.py` and so through `fabric-ctl all states`).
-No account's agentd was touched: every override below was set in the
-reading process only, and every account stayed on `dual`.
+In the first window no account's agentd was touched: every override
+was set in the reading process only, and every account stayed on
+`dual`. The second window, below, put three daemons on InterWeave
+alone.
 
 **The relay, watched.** `CLAUDE_BRIDGE_URL` pointed at a scratch HTTP
 listener on 127.0.0.1 that logged every request and answered 503. So
@@ -70,13 +72,50 @@ relay under
 InterWeave alone, and read more of the fleet than the relay does:
 the dots do not go idle. That half of gate 3 is met.
 
+## Then: the operator's agentd on InterWeave alone (15:00-15:20Z)
+
+The runs above left every agentd on `dual`. In a second window the
+operator's own unit took `FABRIC_CONTROL_CARRIER=interweave` through a
+systemd drop-in (`agent-fabric-agentd.service.d/j1106-carrier.conf`),
+restarted at 15:00:15Z and said so in its journal: "agentd:
+develop-qzapp/user on InterWeave alone (fabric-control); the relay's
+control channel is not read or posted". python-dev-02 (j201) and
+python-dev-03 (j205) did the same on their own units in the same
+window; their asks from their side are in the j192 record
+(python-dev-02's pull request). The checkout was 2c564e45c (main
+68f711f87 merged). The reading process kept the override and the
+relay URL on the logging listener.
+
+| run, 15:01:30-15:02Z | exit | rows | relay requests logged |
+|---|---|---|---|
+| `fabric-ctl all ping --json` | 0 | 33, all ok | 0 |
+| `fabric-ctl all status --json` | 0 | 33, all ok | 0 |
+| `fabric-ctl all states --json` | 0 | 33 | 0 |
+| `fabric-ctl all jobs --json` | 0 | 33, all ok | 0 |
+| `fabric-ctl python-dev-02 interweave` | 0 | carrier `interweave` | 0 |
+| `fabric-ctl python-dev-03 interweave` | 0 | carrier `interweave` | 0 |
+| `fabric-ctl python-dev-04 interweave` (still `dual`) | 0 | carrier `hostexec`, after "did not answer by InterWeave within 30 s" | 0 |
+| Fleet Deck `snapshot board` | 0 | 33 agents, none unknown | 0 |
+
+The operator's `control-arrivals.jsonl` for the window holds every
+reply fabric-ctl took, each by InterWeave with verdict `ok`: 33 each
+of ping, status, jobs, gateway and identity, and the 2 carrier reads.
+None came by the relay.
+
+The carrier read (`interweave`) rides InterWeave only when both ends'
+daemons have the relay off: a `dual` daemon refuses it as a relay-only
+op, and fabric-ctl then asks that account through hostexec to
+`fabric-op` (ADR-064 rule 14) after its 30 s wait. When the committed
+value changes, every account moves with one `upgrade fabric` and its
+agentd's restart, so that wait belongs to the rollout window, not to
+the steady state.
+
 ## Not verified here
 
-- An account's own agentd running with `control_carrier` InterWeave
-  alone: every account, the operator's included, stayed on `dual`.
-  The ask went from the operator's process over each account's
-  carrier as `dual` carries it. The override on the operator's agentd
-  and two accounts is a separate window.
+- Every account's agentd on InterWeave alone at once: three were
+  (the operator, python-dev-02 and python-dev-03), the rest stayed
+  on `dual` and answered the operator's carrier-alone requests over
+  InterWeave as `dual` does.
 - `pool-claim` and `job-state` were not run (each changes a job);
   `tests/test_control_interweave_only.py` holds them with the relay
   refusing every connection.
