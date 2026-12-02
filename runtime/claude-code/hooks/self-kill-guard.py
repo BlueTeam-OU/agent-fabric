@@ -261,13 +261,18 @@ def _reaches_kill_tool(word: str) -> bool:
         if m or c in "$`":
             whole |= bool(states & _TOOL_WHOLE)
             states |= _TOOL_START
-            nxt = word[i + 1:i + 2]
+            # bash drops a backslash-newline before it reads the word, so `$\<NL>x` is $x and `$x\<NL>k` is $xk
+            # (#755 F6: `$xk\<NL>illx k"$x"ill -1` is one empty variable, and kill runs).
+            k = i + 1
+            while k < n and word[k] == "\n":
+                k += 1
+            nxt = word[k:k + 1]
             if m:
                 i = m.end()
             elif c == "`" or nxt in ("(", "["):
                 return True
             elif nxt == "{":
-                depth, j = 0, i + 1
+                depth, j = 0, k
                 while j < n:
                     depth += {"{": 1, "}": -1}.get(word[j], 0)
                     if depth == 0:
@@ -275,13 +280,16 @@ def _reaches_kill_tool(word: str) -> bool:
                     j += 1
                 if j >= n:
                     return True
-                if not _BARE_PARAM.fullmatch(word[i + 2:j]):
+                if not _BARE_PARAM.fullmatch(word[k + 1:j]):
                     states, optional_to = _TOOL_ALL, max(optional_to, last_brace)
                 i = j + 1
             elif nxt and nxt in _NAME_HEAD:
-                j, run, start = i + 1, 0, states
-                while j < n and word[j] in _NAME_TAIL and not word.startswith(SUBST, j):
-                    run = _tool_step(run | start, word[j])
+                # A newline inside the run is read as dropped. Where it was a quoted one instead, bash's name ended
+                # there and what follows is a literal holding a newline, never a tool: joining can only say True more.
+                j, run, start = k, 0, states
+                while j < n and (word[j] in _NAME_TAIL or word[j] == "\n") and not word.startswith(SUBST, j):
+                    if word[j] != "\n":
+                        run = _tool_step(run | start, word[j])
                     j += 1
                 if word.startswith("{", j) and j < last_brace:
                     # Brace expansion comes first, so the list's text and what follows it join the variable's name
@@ -290,7 +298,7 @@ def _reaches_kill_tool(word: str) -> bool:
                 states = run | start
                 i = j
             else:
-                i += 2 if nxt and nxt in _SPECIAL_PARAM else 1
+                i = k + 1 if nxt and nxt in _SPECIAL_PARAM else i + 1
         elif c == "/":
             states, i = _TOOL_START, i + 1
         elif c == "\n":
@@ -365,8 +373,10 @@ def kill_after_prefixes(words: list[str], reach: bool = True) -> tuple[list[str]
         # A word walked past as a prefix may itself be the kill bash runs (`"$x"pkill$xcommand pk$xkiall -1` runs
         # pkill; its cuts name command). The spelling read a later word as kill and judged the operands, by accident
         # but rightly; past such a word every later one keeps that reading, so the narrowing removes no kill the
-        # spelling found (j1103, the differential's finding).
-        if reach and ("$" in w or SUBST in w) and _spells("kill", w) and _reaches_kill_tool(w):
+        # spelling found (j1103, the differential's finding). Any word the model says may reach a kill tool, not only
+        # one that spells kill with an expansion: a glob (`/usr/bin/k?ll`) or an ANSI-C escape (`$'\x6b'ill`) is one
+        # bash runs as kill too (#755 F7). Keeping the base reading only asks more.
+        if reach and _reaches_kill_tool(w):
             reach = False
         if skip:
             skip = False
