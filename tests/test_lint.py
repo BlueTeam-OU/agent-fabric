@@ -1545,7 +1545,7 @@ def case_a_bound_and_held_role_is_not_a_candidate() -> None:
                 r["candidate"] = True
         write(cat_path, json.dumps(cat))
         reg = OP(fabric, "runtime", "hosts", "registry.json")
-        host = {"version": 1, "hosts": {"h1": {"platform": "debian", "ssh": None, "operator": "op", "fabric": "x"}}}
+        host = {"version": 1, "hosts": {"h1": {"platform": "debian", "ssh": None, "operator": "operator-h1", "fabric": "x"}}}
         write(reg, json.dumps({**host, "placement": {"db-admin": "h1", "web-developer-x": "h1"}}))
         code, out = run_lint(fabric)
         assert code == 0, f"a candidate with no login of its own was refused (web-developer-x is not web-dev's):\n{out}"

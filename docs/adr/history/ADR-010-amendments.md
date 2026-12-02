@@ -202,3 +202,27 @@ python-dev-03 built both as j199 (#744). The read-back is
 `docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md`.
 
 Written by fabric-coordinator as job j1063.
+
+### Amendment 2026-12-02 — One operator per multi-agent host, an agent of its own
+
+§5 rule 14. A host that holds more than one agent has exactly one
+operator, and it is an agent of its own named `operator-<host id>`.
+The registry's single `operator` string already allowed only one; the
+new half is that the operator is its own agent, not a login that also
+does other work. Lint (`lint_rules/shape.py`, `one_operator_findings`)
+refuses a multi-agent host whose operator is not `operator-<host id>`,
+except the hosts in its transition list, each with the one login it
+keeps until its own agent takes over; an entry whose host already
+complies is itself a finding, so the list only shrinks.
+
+The two in transition today: develop-qzapp, whose operator is `user`
+(also the coordinator; `operator-develop-qzapp` is a later job), and
+fabric-h2, whose `op` gives way to `operator-fabric-h2`, placed there
+on 2026-12-01 (j1216, ADR-048 A 2026-12-02).
+
+Why: the owner, 2026-12-02, "the rule is one operator for each host
+... for every host that allow more than one agent", and asked which
+reading, "Exactly one, own agent". The name follows the owner's word
+of the same day for fabric-h2's: "operator-" and the full host id.
+
+Written by fabric-coordinator as job j1216.

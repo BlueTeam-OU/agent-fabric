@@ -155,6 +155,15 @@ that killed the host without privilege and without anything going stale.
     the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
+14. **A host that holds more than one agent has exactly one operator,
+    an agent of its own named `operator-<host id>`** (A 2026-12-02):
+    the login its registry entry names `operator`, holding sudo and the
+    fabric checkout, placed there like any agent. It is never another
+    agent's second job. A host whose operator is still an older login
+    is named in lint's transition list with that login, until the
+    commit that makes its own agent the operator removes the entry;
+    lint (`tools/fabric/lint.py`) refuses any other multi-agent host
+    whose operator is not `operator-<host id>`.
 
 ## 6. Consequences
 
@@ -216,3 +225,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-11-11 | The ssh backend read back on fabric-h2, the second host | §7 |
 | 2026-11-17 | Build output belongs to the job that holds its tree | §5 rule 13: the daily tidy, switch, and the coordinator's disk reads |
 | 2026-12-01 | Only an active job holds a main clone; tidy names every checkout it looked at | §5 rule 13 |
+| 2026-12-02 | One operator per multi-agent host, an agent of its own | §5 rule 14 |

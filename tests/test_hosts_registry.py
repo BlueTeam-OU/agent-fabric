@@ -116,6 +116,23 @@ def test_interweave_admit_takes_any_an_address_or_a_cidr_and_nothing_else() -> N
             assert f and "interweave_admit" in " ".join(f), (bad, f)
 
 
+def test_a_multi_agent_host_has_its_own_operator() -> None:
+    from lint_rules.shape import one_operator_findings
+    def reg(operator: str, placed: int) -> dict:
+        return {"placement": {f"a{i}": "h" for i in range(placed)},
+                "hosts": {"h": {"ssh": None, "operator": operator}}}
+    assert one_operator_findings("r", reg("user", 1), {}) == [], "one agent needs no operator of its own"
+    assert one_operator_findings("r", reg("operator-h", 3), {}) == []
+    people = {**reg("user", 2), "kinds": {"a1": "human"}}
+    assert one_operator_findings("r", people, {}) == [], "a placed person is not an agent"
+    found = one_operator_findings("r", reg("user", 2), {})
+    assert len(found) == 1 and "operator-h" in found[0], found
+    assert one_operator_findings("r", reg("user", 2), {"h": "user"}) == [], "a listed transition is admitted"
+    assert one_operator_findings("r", reg("op", 2), {"h": "user"}) != [], "a transition names its one login"
+    stale = one_operator_findings("r", reg("operator-h", 2), {"h": "user"})
+    assert len(stale) == 1 and "OPERATOR_TRANSITION" in stale[0], stale
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0
