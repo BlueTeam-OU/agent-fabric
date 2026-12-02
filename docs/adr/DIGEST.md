@@ -309,7 +309,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-11 — ssh backend read back on fabric-h2, the second host; `--as` not yet (§7).
 - A 2026-11-17 — build output belongs to the job that holds its tree: a daily tidy on every account, switch cleans the left job's cargo targets, 85% warning, disk read via fabric-ctl (§5 rule 13).
 - A 2026-12-01 — only an active job holds a main clone, or a process standing in it; every run names each checkout it looked at (§5 rule 13).
-- A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entries are findings once unneeded (develop-qzapp `user`, fabric-h2 `op`) (§5 rule 14).
+- A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`, fabric-h2 `op`) (§5 rule 14).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 

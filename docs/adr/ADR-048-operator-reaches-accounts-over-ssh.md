@@ -201,12 +201,13 @@ then the forced command.
    0700) the drop-in of rule 1's exception, one keys file per placed
    login, the operator's keys file apart in `coordinator_keys/`,
    which apply alone merges into an operator's own placed file, the
-   coordinator's line first (A 2026-12-02),
+   coordinator's line first, once #752 lands (A 2026-12-02),
    `enter-ssh` with its conf, a copy of itself and a `restore.sh` that
    runs it with the distribution's `/usr/bin/python3`; nothing staged
    lives in an account's home, and nothing under `/rw`. It refuses a
-   host with no placed login and one without moveto's `enter`
-   installed. Its apply installs `enter-ssh` and its conf, keeps what
+   host with no placed login, one without moveto's `enter`
+   installed, and, until #752 lands, one whose operator is also a
+   placed login. Its apply installs `enter-ssh` and its conf, keeps what
    `/etc/ssh` held, writes the drop-in and every keys file into
    `/etc/ssh/authorized_keys/`, runs `sshd -t` and checks the
    effective settings with `sshd -T`, restarts sshd and waits for its
