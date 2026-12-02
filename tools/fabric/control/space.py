@@ -9,9 +9,10 @@ THE RULE. low <=> the filesystem holding $HOME has LESS than LOW_FREE_PERCENT of
 (statvfs f_bavail, what a build can still write; not f_bfree, which counts the root reserve): at exactly 10 % it is not low. Exact
 integer arithmetic, never a rounded percentage. A filesystem that cannot be asked, or reports no blocks, is UNKNOWN: the section says
 so and the state record carries no flag, never `low: false`. The threshold is a constant here; runtime/control/config.json is the
-coordinator's, and a value there would be a hunk for it."""
+coordinator's, and a value there would be a hunk for it. The shown percentage is rounded DOWN to a tenth, so a low disk never reads as "10%"."""
 from __future__ import annotations
 
+import math
 import os
 import shutil
 from typing import Any, Callable
@@ -28,7 +29,7 @@ def section(home: str | None = None, usage: Callable[[str], Any] = shutil.disk_u
     if not u.total or u.total < 0 or u.free < 0:
         return {"status": "unknown", "path": path, "reason": f"{path}'s filesystem reports no usable size"}
     return {"status": "ok", "path": path, "total_bytes": u.total, "free_bytes": u.free,
-            "free_percent": round(100 * u.free / u.total, 1), "threshold_percent": LOW_FREE_PERCENT,
+            "free_percent": math.floor(1000 * u.free / u.total) / 10, "threshold_percent": LOW_FREE_PERCENT,
             "low": u.free * 100 < u.total * LOW_FREE_PERCENT}
 
 

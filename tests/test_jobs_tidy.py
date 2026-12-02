@@ -596,6 +596,13 @@ def main() -> int:
               rc == 0 and re.search(rf"kept {re.escape(sub)}/target: process {proc.pid} \(\S+\) stands in the checkout holding it", out), out + err)
         rc, out, err = tidy("--dry-run")
         check("…positive control: with the process gone the dry run would remove it", rc == 0 and f"would remove {sub}/target (" in out, out + err)
+        proc = sleeper(t)
+        try:
+            rc, out, err = tidy("--dry-run")
+        finally:
+            stop(proc)
+        check("the nearest checkout decides: a process in the outer tree keeps the outer target, not a nested worktree's",
+              rc == 0 and re.search(rf"kept {re.escape(t)}/target: process {proc.pid} ", out) and f"would remove {sub}/target (" in out, out + err)
         real_files = lt.live_files
 
         def blind_files() -> list:

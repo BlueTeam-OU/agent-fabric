@@ -28,6 +28,8 @@ class Section(unittest.TestCase):
             s = space.section("/h", usage(pct, 10_000))
             self.assertEqual((s["status"], s["low"]), ("ok", low), pct)
         self.assertEqual(space.section("/h", usage(8))["free_percent"], 8.0)
+        near = space.section("/h", lambda p: types.SimpleNamespace(total=10_000, used=9_004, free=996))
+        self.assertEqual((near["low"], near["free_percent"]), (True, 9.9))      # never "10%" beside "alarm under 10%"
 
     def test_what_cannot_be_asked_is_unknown_never_not_low(self) -> None:
         def gone(path):
