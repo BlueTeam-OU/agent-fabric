@@ -1250,7 +1250,8 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
 
     # The second carrier beside the relay (ADR-029 rule 18), only when named. What deliver() posts follows control_carrier:
     # "relay" posts the relay copy only; "dual" posts the relay copy (the record) and the same reply to the sender's own
-    # PeerId; the second carrier alone posts that carrier copy only, and the relay's control channel gets nothing.
+    # PeerId (--once never starts the second carrier, so there it posts the relay copy only); the second carrier alone posts
+    # that carrier copy only, and the relay's control channel gets nothing.
     carrier_box: list[Any] = [None]
     inline_lock = threading.Lock()   # the ops answered inline run one at a time, as the one read loop made them
 
