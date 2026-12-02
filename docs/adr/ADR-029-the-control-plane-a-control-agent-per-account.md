@@ -422,8 +422,9 @@ with Doppler (ADR-038 §5 rule 8).
       relay, the operator's agentd and two accounts' on InterWeave
       alone answering ping, status, states, jobs and the carrier read
       (no signed action ran in that window), and the four relay-only ops above
-      through `fabric-op` (rule 19) over hostexec's local and SSH
-      backends, a second host's stop and start included
+      through `fabric-op` (rule 19): all four over hostexec's local
+      backend, the read, stop and start over its SSH backend to a second
+      host
       (`operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
       `operator/docs/live-checks/2026-12-02-gate-3-relay-only-ops-by-hostexec.md`). A read to an account whose InterWeave leg is
       down is asked by hostexec, never by the relay. The way back is

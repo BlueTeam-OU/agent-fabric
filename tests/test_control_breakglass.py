@@ -40,7 +40,7 @@ KEY = sign.generate_operator_key()
 OTHER_KEY = sign.generate_operator_key()
 
 
-# The committed control_carrier may be "dual" (ADR-029 rule 18): an in-process fabric-ctl run would then append
+# The committed control_carrier may be "dual" or InterWeave alone (ADR-029 rule 18): an in-process fabric-ctl run would then append
 # its fixture replies to the account's real control-arrivals.jsonl and dial its live agentd when this suite runs
 # alone, outside tests/run.py's own pin (#583 F1). Each in-process ctl suite sets the carrier it means, this one the
 # relay; test_run_control_carrier checks.

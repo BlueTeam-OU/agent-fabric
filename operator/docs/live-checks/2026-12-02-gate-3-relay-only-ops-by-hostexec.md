@@ -2,7 +2,8 @@
 
 **Decides:** the four RELAY_ONLY_OPS (`interweave`, `-install`, `-start`,
 `-stop`) reach an account with no relay through hostexec to bin/fabric-op,
-over the local backend (python-dev-02, python-dev-03; all four) and the
+over the local backend (the read on python-dev-02 and -03; install, stop
+and start on python-dev-03) and the
 SSH one (the two fabric-h2 logins; the read, stop and start, not install). Stop/start over SSH restores a second
 host whose only control path is InterWeave. With the operator's agentd and
 an account's agentd on `control_carrier: interweave`, the account answered
@@ -131,7 +132,9 @@ export it asks the relay as well.
 
 ## What this decides
 
-- The relay-only ops are read back through both hostexec backends with the
+- The relay-only ops are read back through hostexec's local backend (the
+  read on python-dev-02 and -03, install, stop and start on python-dev-03) and its SSH backend
+  (the read, stop and start) with the
   answers above; no SSH-path defect was found, so no fix goes with this
   record. #756 (hostexec's ssh with `IdentitiesOnly`, ADR-048 rule 1)
   merged between the reads and the actions; the SSH reads before it and
