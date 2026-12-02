@@ -227,3 +227,23 @@ apply (A 2026-12-01). The rows say so; Scope counts two logins on
 fabric-h2. op's own account and store are not yet retired; nothing in
 the registry trusts its key. Live check:
 `docs/live-checks/2026-12-02-fabric-h2-operator-is-operator-fabric-h2.md`.
+
+### Amendment 2026-12-02 — fabric-h2's waiver covers its operator; `op` is no agent
+
+The owner's answer of 2026-12-02 ("also") extends §5 rule 2's waiver
+for fabric-h2 to its operator, `operator-fabric-h2`: SPIKE-004's limits
+are known limits for it as for the throwaway, and ADR-034 §7 step 3's
+held bound and the control parity report are waived for it. Any other
+agent still moves there only on the owner's word on that report.
+
+`op` was the old operator and also the VM's install-time login (uid
+1000, in `wheel`, the tty1 console). Asked how the console is kept,
+the owner chose to keep `op` as the console's human login. It stops
+being an agent: its NOPASSWD sudoers file, its agent and ssh keys, its
+synced secrets and its checkout leave the host; it keeps the account,
+`wheel` and a password the owner set, since nobody held the install
+one. Its store's deploy key was removed and the store archived, and
+sshd already refused it (ADR-048's apply of 2026-12-02). Its key stays
+in `identities/keys/lineage.json` as its birth record; nothing trusts
+it for an action.
+
