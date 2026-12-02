@@ -23,16 +23,23 @@ from __future__ import annotations
 
 import datetime
 import os
+import pwd
 import re
+import socket
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric", "gzcoord"))
+
+from control import ctl as fabric_ctl  # noqa: E402
 LOGINS = ("python-dev-02", "python-dev-03")
 ACTION_LOGIN = "python-dev-03"
 CARRIER_ONLY = re.compile(r'"mode": *"carrier-only"')
-# One op may run as long as fabric-ctl's own longest wait (a unit install and its check); a hang is a failed step, said.
-STEP_TIMEOUT_S = 600
+# A step may run as long as fabric-ctl itself waits for that op (its own default --timeout: an install's is over an hour) and a margin: a
+# shorter limit would kill fabric-ctl while the account still works, lose the answer and send the next op into the install's lock.
+MARGIN_S = 120
 # The fleet's pinned Python, as bin/fabric-ctl runs it, so the forced read builds the request fabric-ctl would.
 PINNED_PYTHON = os.environ.get("AGENT_FABRIC_PYTHON") or "/usr/local/bin/fabric-python"
 
@@ -69,19 +76,24 @@ class Record:
             os.close(self._fd)
 
 
-def step(rec: Record, env: dict[str, str], label: str, argv: list[str]) -> str:
+def budget(login: str, op: str, *extra: str) -> float:
+    """fabric-ctl's own wait for this op, from the one place that decides it (ctl.parse_args), plus the margin."""
+    return float(fabric_ctl.parse_args(["--json", login, op, *extra])["timeout"]) + MARGIN_S
+
+
+def step(rec: Record, env: dict[str, str], label: str, argv: list[str], timeout_s: float) -> str:
     """Run one op with its own environment, write its command, time, whole answer and exit; return the answer."""
     rec.line(f"=== {label}")
     rec.line(f"--- command: {' '.join(argv)}")
     rec.line(f"--- time: {now()}")
     try:
-        p = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=STEP_TIMEOUT_S,
+        p = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout_s,
                            check=False)
         answer, code = p.stdout.decode("utf-8", "replace").rstrip("\n"), str(p.returncode)
         failed = p.returncode != 0
     except subprocess.TimeoutExpired as e:
         answer = (e.stdout or b"").decode("utf-8", "replace").rstrip("\n")
-        code, failed = f"timeout after {STEP_TIMEOUT_S} s", True
+        code, failed = f"timeout after {round(timeout_s)} s", True
     except OSError as e:
         answer, code, failed = f"could not run: {e.strerror or e}", "not run", True
     if answer:
@@ -91,6 +103,15 @@ def step(rec: Record, env: dict[str, str], label: str, argv: list[str]) -> str:
     if failed:
         rec.failed_steps += 1
     return answer
+
+
+def head_of_checkout() -> str:
+    """The commit this record's code is at, so a filed record can be checked against it; said plainly when it cannot be read."""
+    try:
+        p = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"unknown ({e})"
+    return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else f"unknown (git exit {p.returncode})"
 
 
 def main(argv: list[str]) -> int:
@@ -109,30 +130,31 @@ def main(argv: list[str]) -> int:
     if rec.file_error:
         print(f"live_gate3: the record cannot be written ({rec.file_error}); nothing was run", file=sys.stderr)
         return 3
-    rec.line(f"# gate 3 read-back, part {part}, {now()}, as {os.environ.get('USER') or os.getlogin()}")
+    rec.line(f"# gate 3 read-back, part {part}, {now()}, as {pwd.getpwuid(os.geteuid()).pw_name} on {socket.gethostname().split('.')[0]}, "
+             f"checkout {head_of_checkout()}")
     rec.line("# FABRIC_CONTROL_CARRIER=interweave (per command; the config file untouched)")
     if part == "reads":
         for login in LOGINS:
-            step(rec, env, f"carrier read, normal path, {login}", [ctl, login, "interweave", "--json"])
-            step(rec, env, f"carrier read, forced through hostexec, {login}", [*forced, login])
+            step(rec, env, f"carrier read, normal path, {login}", [ctl, login, "interweave", "--json"], budget(login, "interweave"))
+            step(rec, env, f"carrier read, forced through hostexec, {login}", [*forced, login], budget(login, "interweave"))
         for login in LOGINS:
-            read = step(rec, env, f"interweave-mode: its own mode, read first, {login}", [ctl, login, "interweave", "--json"])
+            read = step(rec, env, f"interweave-mode: its own mode, read first, {login}", [ctl, login, "interweave", "--json"], budget(login, "interweave"))
             # The write only for an account that already holds carrier-only: this is the read-back of "the mode it has", never a move.
             if CARRIER_ONLY.search(read):
                 step(rec, env, f"interweave-mode --mode carrier-only (rewrites set_by/set_at), {login}",
-                     [ctl, login, "interweave-mode", "--mode", "carrier-only", "--json"])
+                     [ctl, login, "interweave-mode", "--mode", "carrier-only", "--json"], budget(login, "interweave-mode", "--mode", "carrier-only"))
             else:
                 rec.line(f"=== interweave-mode skipped for {login}: the read above does not show mode carrier-only")
                 rec.line("--- exit: skipped")
                 rec.line()
                 rec.failed_steps += 1
     else:
-        step(rec, env, f"interweave-install, units up, {ACTION_LOGIN}", [ctl, ACTION_LOGIN, "interweave-install", "--json"])
-        step(rec, env, f"forced read after install, {ACTION_LOGIN}", [*forced, ACTION_LOGIN])
-        step(rec, env, f"interweave-stop, {ACTION_LOGIN}", [ctl, ACTION_LOGIN, "interweave-stop", "--json"])
-        step(rec, env, f"forced read after stop, {ACTION_LOGIN}", [*forced, ACTION_LOGIN])
-        step(rec, env, f"interweave-start, {ACTION_LOGIN}", [ctl, ACTION_LOGIN, "interweave-start", "--json"])
-        step(rec, env, f"forced read after start, {ACTION_LOGIN}", [*forced, ACTION_LOGIN])
+        step(rec, env, f"interweave-install, units up, {ACTION_LOGIN}", [ctl, ACTION_LOGIN, "interweave-install", "--json"], budget(ACTION_LOGIN, "interweave-install"))
+        step(rec, env, f"forced read after install, {ACTION_LOGIN}", [*forced, ACTION_LOGIN], budget(ACTION_LOGIN, "interweave"))
+        step(rec, env, f"interweave-stop, {ACTION_LOGIN}", [ctl, ACTION_LOGIN, "interweave-stop", "--json"], budget(ACTION_LOGIN, "interweave-stop"))
+        step(rec, env, f"forced read after stop, {ACTION_LOGIN}", [*forced, ACTION_LOGIN], budget(ACTION_LOGIN, "interweave"))
+        step(rec, env, f"interweave-start, {ACTION_LOGIN}", [ctl, ACTION_LOGIN, "interweave-start", "--json"], budget(ACTION_LOGIN, "interweave-start"))
+        step(rec, env, f"forced read after start, {ACTION_LOGIN}", [*forced, ACTION_LOGIN], budget(ACTION_LOGIN, "interweave"))
     rec.close()
     if rec.file_error:
         print(f"live_gate3: the record was not fully written ({rec.file_error})", file=sys.stderr)

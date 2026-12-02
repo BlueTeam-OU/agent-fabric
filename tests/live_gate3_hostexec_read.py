@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """NOT part of the suite (the name is not test_*): one read of fabric-ctl's carrier verb sent THROUGH hostexec to bin/fabric-op,
 whatever control_carrier says. fabric-ctl itself sends a read that way only for an account the carrier did not reach (ADR-064
-rule 14); gate 3's live check (tests/live_gate3.sh) needs the path forced, so this builds the same signed request fabric-ctl
+rule 14); gate 3's live check (tests/live_gate3.py) needs the path forced, so this builds the same signed request fabric-ctl
 builds (ctl._each_by_hostexec) and prints what came back: the operator's signing key signs it, so run it as the operator.
 
     live_gate3_hostexec_read.py <login> [<op>]      op defaults to the carrier read (control_link.CARRIER_NAME)
