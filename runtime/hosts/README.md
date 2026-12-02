@@ -24,7 +24,8 @@ host settings) through the operator's passwordless `sudo -n`, once the
 owner had granted it. The steps below say which hand ran each one there.
 
 `<host>` is the registry id, which is the host's short hostname. `<op>` is
-the operator login there (`op` on fabric-h2). `<address>` is the address
+the operator login there (`operator-fabric-h2` on fabric-h2
+since j1216; `op` before). `<address>` is the address
 the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 1. The machine
@@ -101,8 +102,8 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
      | field | what it holds | fabric-h2 |
      |---|---|---|
      | `platform` | os-release's ID, as the schema lists it | `almalinux` |
-     | `ssh` | the coordinator's ssh destination for the operator; `null` only for the coordinator's own host | `op@192.168.200.79` |
-     | `operator` | the login with sudo and the checkout | `op` |
+     | `ssh` | the coordinator's ssh destination for the operator; `null` only for the coordinator's own host | `operator-fabric-h2@192.168.200.79` (was `op@…` until j1216) |
+     | `operator` | the login with sudo and the checkout; on a host of more than one agent, `operator-<host id>` (ADR-010 rule 14) | `operator-fabric-h2` (was `op`) |
      | `fabric` | the operator's checkout | `~/projects/agent-fabric` |
      | `sshd` | `address`, `port`, and `host_keys`: the three public keys read above (ADR-048 rule 5) | the LAN address, port 22 |
      | `interweave_address` | the literal IP other hosts' profiles dial for accounts placed here (ADR-064 rule 1) | `195.69.140.18`, a public forward to the VM |
