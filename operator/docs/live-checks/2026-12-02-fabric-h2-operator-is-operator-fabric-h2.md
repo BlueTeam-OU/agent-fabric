@@ -53,6 +53,16 @@ branch at 67746a5f1, on top of main 54b843cad, which holds #752.
   `from="10.10.10.2",restrict ssh-ed25519 …`, then
   `command="/usr/local/libexec/agent-fabric/enter-ssh",restrict,pty ssh-ed25519 …`.
   `sshd -T`: `passwordauthentication no`.
+- `bin/fabric-secrets store names` as operator-fabric-h2 (~08:52Z, names
+  only, no value read): `AGENT_HOST`, `AGENT_LOGIN`,
+  `CLAUDE_BRIDGE_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `CODEX_CHATGPT_ACCESS_TOKEN`, `CODEX_CHATGPT_ACCOUNT_ID`,
+  `FABRIC_CONTROL_SIGNING_KEY`, `GH_TOKEN`, `GIT_GPG_PROGRAM`,
+  `GIT_SIGNING_KEY`, `GIT_USER_EMAIL`, `GIT_USER_NAME`, `OPENAI_API_KEY`,
+  `OPENROUTER_API_KEY`, `SSH_PRIVATE_KEY`, `SSH_PUBLIC_KEY`; and
+  `ssh-keygen -lf ~/.ssh/id_ed25519.pub` there gives the coordinator's
+  key's fingerprint, `SHA256:1M6QTE3I…`. Whether the API keys are its
+  own or copies was not compared.
 - `fabric-ssh-hosts check fabric-h2` on fabric-h2: `match`.
 - Control: `fabric-host fabric-h2 check` through main's registry (still
   `op`) is refused, `op@192.168.200.79: Permission denied (publickey)`.

@@ -220,7 +220,8 @@ registry, so once that commit is pulled every daemon trusts the new key
 and no longer op's. Read on fabric-h2 the same morning, by name only:
 the new login's store holds `FABRIC_CONTROL_SIGNING_KEY` beside the
 fleet's shared values (`SSH_PRIVATE_KEY`/`SSH_PUBLIC_KEY`, `GH_TOKEN`,
-`CLAUDE_BRIDGE_AUTH_TOKEN`), as `new_agent.py` gives every login, and
+`CLAUDE_BRIDGE_AUTH_TOKEN`), as `new_agent.py` gives every agent login
+(`store_step.py`: a human gets only the bridge token), and
 `sshd -T` says `passwordauthentication no` since ADR-048's off-Qubes
 apply (A 2026-12-01). The rows say so; Scope counts two logins on
 fabric-h2. op's own account and store are not yet retired; nothing in
