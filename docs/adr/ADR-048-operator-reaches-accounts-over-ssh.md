@@ -206,7 +206,7 @@ then the forced command.
    `enter-ssh` with its conf, a copy of itself and a `restore.sh` that
    runs it with the distribution's `/usr/bin/python3`; nothing staged
    lives in an account's home, and nothing under `/rw`. It refuses a
-   host with no placed login, one without moveto's `enter`
+   host with no placed login, or one without moveto's `enter`
    installed. Its apply installs `enter-ssh` and its conf, keeps what
    `/etc/ssh` held, writes the drop-in and every keys file into
    `/etc/ssh/authorized_keys/`, runs `sshd -t` and checks the

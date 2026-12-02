@@ -1,4 +1,4 @@
-# 2026-12-02 — fabric-h2's operator is operator-fabric-h2: one keys file, proved, op out
+# 2026-12-02 — fabric-h2's operator is operator-fabric-h2: coordinator's line proved, op out
 
 **Decides:** ADR-048's A 2026-12-02 (an operator that is also a placed
 login has one keys file, the coordinator's line first) and ADR-010
@@ -48,7 +48,11 @@ branch at 67746a5f1, on top of main 54b843cad, which holds #752.
 - `fabric-host fabric-h2 check`: `answers as fabric-h2`.
 - `run -- sudo -n true`: ok. `id -un`: `operator-fabric-h2`.
 - The drop-in reads `AllowUsers operator-fabric-h2 fabric-probe-h2`;
-  `/etc/ssh/authorized_keys/operator-fabric-h2` has 2 lines.
+  `/etc/ssh/authorized_keys/operator-fabric-h2` has 2 lines, read with
+  `sudo -n` and the keys cut after their type: first
+  `from="10.10.10.2",restrict ssh-ed25519 …`, then
+  `command="/usr/local/libexec/agent-fabric/enter-ssh",restrict,pty ssh-ed25519 …`.
+  `sshd -T`: `passwordauthentication no`.
 - `fabric-ssh-hosts check fabric-h2` on fabric-h2: `match`.
 - Control: `fabric-host fabric-h2 check` through main's registry (still
   `op`) is refused, `op@192.168.200.79: Permission denied (publickey)`.
@@ -57,8 +61,17 @@ branch at 67746a5f1, on top of main 54b843cad, which holds #752.
 
 - A signed control action from operator-fabric-h2's new `operator_key`:
   every daemon trusts it only after this PR is on main and pulled.
-- hostexec does not yet pass `IdentitiesOnly` (REQUEST 01a235e6); the
-  coordinator's host has no ssh-agent and no deck key under a default
-  identity name, so only its own key was offered.
+- The deck's line: no deck pane has entered `operator-fabric-h2`, nor
+  `fabric-probe-h2` since this re-apply.
+- hostexec does not yet pass `IdentitiesOnly` (REQUEST 01a235e6, queued
+  as python-dev-01's j285). Read on develop-qzapp the same morning: the
+  shell that ran these checks had no `SSH_AUTH_SOCK` and no
+  `~/.ssh/config`, and the deck key is not under a default identity
+  name, so ssh offered only the coordinator's key, as the proof's
+  fingerprint shows. The fleet deck's own agent
+  (`/run/user/1000/fabric-deck/agent.sock`, `ssh-add -l`) holds the deck
+  key, and the deck server carries that socket: a `fabric-host
+  fabric-h2` run from a shell that inherits it offers the deck key
+  first and meets the forced `enter-ssh` line. That case was not run.
 - op's account, sudoers entry and store are untouched; its retirement is
   a later step.

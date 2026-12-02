@@ -24,7 +24,8 @@ host settings) through the operator's passwordless `sudo -n`, once the
 owner had granted it. The steps below say which hand ran each one there.
 
 `<host>` is the registry id, which is the host's short hostname. `<op>` is
-the operator login there (`op` on fabric-h2). `<address>` is the address
+the operator login there (`operator-fabric-h2` on fabric-h2
+since j1216; `op` before). `<address>` is the address
 the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 ## 1. The machine
