@@ -23,7 +23,10 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     it back); the operator's file, the coordinator's key with restrict and
     from="<addr>" and NO forced command, because hostexec runs a command line
     (rule 8's one exception). It sits in coordinator_keys/, not authorized_keys/,
-    so the one-operator-key check of ssh_add_login.py never meets it.
+    so the one-operator-key check of ssh_add_login.py never meets it. An operator
+    that is also a placed login (ADR-048 amendment) has both: apply writes one
+    /etc/ssh/authorized_keys/<login> holding the coordinator's line, then the
+    deck's, and AllowUsers names it once.
   WHAT APPLY DOES  keeps what /etc/ssh held, writes the staged files, `sshd -t`,
     checks the effective configuration with `sshd -T`, restarts sshd, checks
     that it answers on its address, and puts the kept files back (and sshd
@@ -33,8 +36,10 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     operator from the coordinator's address with the coordinator's own key
     (sshd's journal, after the restart), and puts the old configuration back
     if none comes in --proof-timeout seconds. The coordinator's private key is
-    not on this host, so the owner runs `ssh <operator>@<address> true` (or
-    anything hostexec does) from the coordinator's host while it waits.
+    not on this host, so the owner runs `ssh -i <that key> -o IdentitiesOnly=yes
+    <operator>@<address> true` (or anything hostexec does) from the coordinator's
+    host while it waits: an agent-held deck key offered first would match the
+    deck line, and the proof would see the wrong fingerprint.
 
 CONTRACT
   stdout  --dry-run: every change, as `would …` lines
@@ -158,7 +163,13 @@ class Plan:
 
     @property
     def allow(self) -> list[str]:
-        return [self.operator, *self.logins]
+        # Once: an operator that is also placed (ADR-048 amendment, j1216) is in `logins` too.
+        return [self.operator, *(n for n in self.logins if n != self.operator)]
+
+    @property
+    def etc_keys(self) -> dict[str, str]:
+        """The files /etc/ssh/authorized_keys will hold, as apply writes them from the two staged directories."""
+        return merge_keys(self.deck_lines, {self.operator: self.coordinator_line})
 
 
 def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coordinator_addr: str, libexec: str = LIBEXEC) -> Plan:
@@ -188,9 +199,12 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
     for name in placed:
         if not LOGIN.fullmatch(name):
             raise Refused(f"{name!r} placed on {host} is not a plain login")
-    if user in placed:
-        raise Refused(f"{user} is both {host}'s operator and a placed login: two keys files for one name")
-    allow = [user, *placed]
+    # user may be placed too: one keys file then holds both lines (merge_keys), AllowUsers names it once.
+    allow = [user, *(n for n in placed if n != user)]
+    if deck_key == coordinator_key:
+        # With both lines in one file the unforced, from= line comes first: the deck's connection from the
+        # coordinator's address would match it and get a plain shell instead of enter-ssh.
+        raise Refused("the deck's key and the coordinator's are the same key")
     # Port is written although 22 is the default: the pin names it, and a drop-in that left it out would let a
     # distribution's own Port line decide what the pin means. No PerSourcePenaltyExemptList beyond loopback
     # (rule 1): the coordinator's address gets sshd's penalties, as any remote.
@@ -209,6 +223,19 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
 
 
 # ---- apply: staging -> /etc/ssh, with the old files kept ----------------------------------------------------------
+
+def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
+    """One keys file per login. The two staged directories stay apart (ssh_add_login.py's one-operator-key check reads
+    only authorized_keys/, and must never meet the coordinator's line); a login in both, an operator that is also
+    placed, gets the coordinator's line then the deck's, each ending in a newline so two lines never join into one."""
+    for n, text in (*deck.items(), *coord.items()):
+        if not text.endswith("\n"):
+            raise Refused(f"the staged keys file for {n} does not end in a newline")
+    for n in deck.keys() & coord.keys():
+        if deck[n].split()[-2:] == coord[n].split()[-2:]:
+            raise Refused(f"the staged deck line and coordinator line for {n} hold the same key")
+    return {n: coord.get(n, "") + deck.get(n, "") for n in sorted({*deck, *coord})}
+
 
 def _entries(directory: str) -> dict[str, str]:
     """Dotfiles skipped as every reader of these directories skips them (a killed run's temporary file)."""
@@ -336,8 +363,7 @@ def apply(stage: str, etc: str, tools: Tools, *, libexec: str = LIBEXEC,
         raise Refused(f"{drop_path} does not hold exactly one AllowUsers, ListenAddress and Port line")
     keys = _entries(os.path.join(stage, "authorized_keys"))
     coord = _entries(os.path.join(stage, "coordinator_keys"))
-    if keys.keys() & coord.keys():
-        raise Refused("a login has both a deck keys file and a coordinator one")
+    merged = merge_keys(keys, coord)
     allowed = m[0][1:]
     if sorted(allowed) != sorted({*keys, *coord}):
         raise Refused(f"AllowUsers names {' '.join(allowed)} but the staged keys files are for {' '.join(sorted({*keys, *coord}))}")
@@ -354,7 +380,7 @@ def apply(stage: str, etc: str, tools: Tools, *, libexec: str = LIBEXEC,
     touched = [os.path.join(etc, "authorized_keys"), os.path.join(etc, "sshd_config.d", DROPIN)]
     restarted = False
     try:
-        write_etc(etc, dropin, {**keys, **coord})
+        write_etc(etc, dropin, merged)
         if tools.restorecon:
             must([tools.restorecon, "-R", *touched], what="restorecon")
         must([tools.sshd, "-t"], what="sshd -t")
@@ -453,7 +479,7 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
     get = journal or read
 
     def wait(since: float) -> None:
-        print(f"ssh_host: now, from the coordinator's host: ssh {operator}@<this host> true — waiting up to {int(timeout_s)} s "
+        print(f"ssh_host: now, from the coordinator's host: ssh -i <the coordinator's key> -o IdentitiesOnly=yes {operator}@<this host> true — waiting up to {int(timeout_s)} s "
               f"for a fresh login of {operator} from {coord_addr} with key {fp}", file=sys.stderr)
         end = clock() + timeout_s
         while True:
@@ -550,13 +576,20 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
                 continue
             for ln in text.splitlines():
                 say(f"    {ln}")
-        for n in (*pl.logins, pl.operator):
-            say(f"would install {os.path.join(etc, 'authorized_keys', n)} (0644) from the staging")
+        # The order the dry run always had: the placed logins, then the operator.
+        for n in dict.fromkeys((*pl.logins, pl.operator)):
+            text = pl.etc_keys[n]
+            both = n == pl.operator and n in pl.deck_lines
+            say(f"would install {os.path.join(etc, 'authorized_keys', n)} (0644) from the staging"
+                + (", two lines, the coordinator's then the deck's:" if both else ""))
+            if both:
+                for ln in text.splitlines():
+                    say(f"    {ln}")
         say(f"would install {os.path.join(etc, 'sshd_config.d', DROPIN)} (0600) from the staging; sshd listens on {pl.address}:{pl.port}, "
             f"AllowUsers {' '.join(pl.allow)}")
         for n in ("enter-ssh", "enter-ssh.conf"):
             say(f"would install {os.path.join(libexec, n)} from the staging")
-        planned = {*pl.logins, pl.operator}
+        planned = set(pl.etc_keys)
         try:
             say("would remove from the staging: " + (", ".join(
                 sorted(os.path.join(d, n) for d, ok in ((os.path.join(stage, "authorized_keys"), set(pl.logins)),

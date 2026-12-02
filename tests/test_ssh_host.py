@@ -30,6 +30,7 @@ LIBEXEC = "/usr/local/libexec/agent-fabric"
 REGISTRY = {"hosts": {"h2": {"ssh": "op@192.168.200.79", "operator": "op", "sshd": {"address": "192.168.200.79", "port": 22, "host_keys": []}},
                       "home": {"ssh": None, "sshd": {"address": "127.0.0.1", "port": 22}}},
             "placement": {"probe-h2": "h2", "far": "home"}}
+OP_PLACED = {**REGISTRY, "placement": {"op": "h2", "probe-h2": "h2"}}
 T_OUT = ("passwordauthentication no\nauthorizedkeysfile /etc/ssh/authorized_keys/%u\npermitrootlogin no\npubkeyauthentication yes\n"
        "kbdinteractiveauthentication no\nauthenticationmethods publickey\ndisableforwarding yes\n")
 
@@ -153,6 +154,21 @@ class Render(unittest.TestCase):
         self.assertNotIn("ListenAddress 127.0.0.1", lines)
         self.assertEqual(sum(ln.startswith("AllowUsers ") for ln in lines), 1)
 
+    def test_an_operator_that_is_also_placed_has_one_keys_file_with_both_lines_and_is_allowed_once(self):
+        p = plan(registry=OP_PLACED)
+        deck = f'command="{LIBEXEC}/enter-ssh",restrict,pty {DECK}\n'
+        coord = f'from="10.10.10.3",restrict {COORD}\n'
+        self.assertEqual(p.etc_keys, {"op": coord + deck, "probe-h2": deck})
+        self.assertEqual(p.allow, ["op", "probe-h2"])
+        self.assertEqual([ln for ln in p.dropin.splitlines() if ln.startswith("AllowUsers ")], ["AllowUsers op probe-h2"])
+        self.assertEqual(plan().etc_keys, {"op": coord, "probe-h2": deck})    # the unplaced operator: as before
+
+    def test_a_deck_key_equal_to_the_coordinators_is_refused_with_the_other_key_as_the_positive_control(self):
+        for reg in (REGISTRY, OP_PLACED):
+            with self.subTest(placed=reg is OP_PLACED), self.assertRaisesRegex(sh.Refused, "same key"):
+                plan(registry=reg, deck_key=COORD)
+        plan(registry=OP_PLACED, deck_key=DECK)
+
     def test_refusals(self):
         def reg(**over):
             r = {"hosts": {"h2": {**REGISTRY["hosts"]["h2"], **over}}, "placement": dict(REGISTRY["placement"])}
@@ -166,7 +182,6 @@ class Render(unittest.TestCase):
             "unknown host": dict(host="nowhere"),
             "from a pattern": dict(coordinator_addr="10.10.10.*"),
             "from any": dict(coordinator_addr="0.0.0.0"),
-            "operator also placed": dict(registry={**reg(), "placement": {"op": "h2", "probe-h2": "h2"}}),
             "nobody placed": dict(registry={**reg(), "placement": {"far": "home"}}),
         }
         for label, kw in cases.items():
@@ -193,6 +208,48 @@ class Apply(Fixture):
         self.assertEqual(self.read(self.etc, "authorized_keys", "probe-h2"), f'command="{LIBEXEC}/enter-ssh",restrict,pty {DECK}\n')
         self.assertEqual(oct(os.stat(os.path.join(self.etc, "sshd_config.d", sh.DROPIN)).st_mode & 0o777), "0o600")
         self.assertEqual(self.sshd_calls(), ["sshd -t", "sshd -T", "systemctl enable sshd.service", "systemctl restart sshd.service"])
+
+    def stage_operator_placed(self) -> tuple[str, str]:
+        self.stage_it()
+        deck = f'command="{LIBEXEC}/enter-ssh",restrict,pty {DECK}\n'
+        self.write(os.path.join(self.stage, "authorized_keys"), "op", deck)
+        return f'from="10.10.10.3",restrict {COORD}\n', deck
+
+    def test_an_operator_that_is_also_placed_gets_one_keys_file_with_both_lines(self):
+        coord, deck = self.stage_operator_placed()
+        self.apply()
+        self.assertEqual(self.read(self.etc, "authorized_keys", "op"), coord + deck)
+        self.assertEqual(self.read(self.etc, "authorized_keys", "probe-h2"), deck)
+
+    def test_a_failed_proof_puts_the_old_file_back_over_the_two_line_one(self):
+        self.old_state()
+        self.stage_operator_placed()
+        with self.assertRaises(sh.Refused):
+            self.apply(proof=lambda since: (_ for _ in ()).throw(sh.Refused("no fresh login")))
+        self.assertEqual(self.read(self.etc, "authorized_keys", "op"), f"{OLD}\n")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.etc, "authorized_keys"))), ["op", "stale"])
+        self.assertEqual(sum("restart" in c for c in self.sshd_calls()), 2)
+
+    def test_a_staged_keys_file_without_a_final_newline_is_refused_before_a_write(self):
+        self.stage_operator_placed()
+        self.write(os.path.join(self.stage, "authorized_keys"), "op", "no newline")
+        with self.assertRaisesRegex(sh.Refused, "does not end in a newline"):
+            self.apply()
+        self.assertEqual(os.listdir(self.etc), [])
+
+    def test_a_coordinator_file_without_a_final_newline_is_refused_too_it_is_the_one_that_would_join_lines(self):
+        self.stage_operator_placed()
+        self.write(os.path.join(self.stage, "coordinator_keys"), "op", f'from="10.10.10.3",restrict {COORD}')
+        with self.assertRaisesRegex(sh.Refused, "does not end in a newline"):
+            self.apply()
+        self.assertEqual(os.listdir(self.etc), [])
+
+    def test_a_staged_deck_line_holding_the_coordinators_key_is_refused_before_a_write(self):
+        self.stage_operator_placed()
+        self.write(os.path.join(self.stage, "authorized_keys"), "op", f'command="{LIBEXEC}/enter-ssh",restrict,pty {COORD}\n')
+        with self.assertRaisesRegex(sh.Refused, "hold the same key"):
+            self.apply()
+        self.assertEqual(os.listdir(self.etc), [])
 
     def test_sshd_t_refusing_puts_the_old_files_back_and_never_restarts(self):
         self.old_state()
@@ -454,9 +511,9 @@ class Provision(Fixture):
         os.chmod(p, 0o755)
         return p
 
-    def provision(self, dry: bool, enter: str | None = None, **kw) -> tuple[int, str]:
+    def provision(self, dry: bool, enter: str | None = None, registry: dict = REGISTRY, **kw) -> tuple[int, str]:
         out: list[str] = []
-        rc = sh.provision(self.args(dry), self.tools, REGISTRY, "h2", say=out.append, stage=self.stage, etc=self.etc, libexec=LIBEXEC,
+        rc = sh.provision(self.args(dry), self.tools, registry, "h2", say=out.append, stage=self.stage, etc=self.etc, libexec=LIBEXEC,
                           enter=enter or self.enter(), checkout=HERE, sleep=lambda s: None, **kw)
         return rc, "\n".join(out)
 
@@ -474,6 +531,20 @@ class Provision(Fixture):
         self.assertTrue(opline and all("command=" not in ln for ln in opline))
         self.assertEqual(sorted(os.listdir(self.tmp)), before)
         self.assertEqual(os.listdir(self.stage), [])
+        self.assertEqual(os.listdir(self.etc), [])
+
+    def test_dry_run_of_an_operator_that_is_also_placed_prints_its_two_line_file(self):
+        self.args(True), self.enter()
+        rc, out = self.provision(True, registry=OP_PLACED)
+        self.assertEqual(rc, 0, out)
+        lines = out.splitlines()
+        at = lines.index(f"would install {self.etc}/authorized_keys/op (0644) from the staging, two lines, the coordinator's then the deck's:")
+        self.assertEqual(lines[at + 1:at + 3], [f'    from="10.10.10.3",restrict {COORD}', f'    command="{LIBEXEC}/enter-ssh",restrict,pty {DECK}'])
+        self.assertEqual(sum(ln.startswith(f"would install {self.etc}/authorized_keys/op ") for ln in lines), 1)
+        _, plain = self.provision(True)
+        order = [ln.split("/authorized_keys/")[1].split(" ")[0] for ln in plain.splitlines() if ln.startswith(f"would install {self.etc}/authorized_keys/")]
+        self.assertEqual(order, ["probe-h2", "op"])    # not placed: logins, then the operator, as before
+        self.assertIn("AllowUsers op probe-h2", out)
         self.assertEqual(os.listdir(self.etc), [])
 
     def test_dry_run_without_moveto_shows_everything_and_says_a_real_run_refuses(self):
