@@ -649,8 +649,10 @@ class Relay:
 def run_ctl(tc: unittest.TestCase, url: str, registry: str, args: list[str], extra_env: dict | None = None, timeout: float = 120) -> subprocess.CompletedProcess:
     home = tempfile.mkdtemp(prefix="ctl-home-")
     tc.addCleanup(lambda: __import__("shutil").rmtree(home, ignore_errors=True))
+    # A fresh environment does not inherit the module's FABRIC_CONTROL_CARRIER pin: these cases read the fake relay, and
+    # the committed control_carrier names InterWeave alone (ADR-029 A 2026-12-02). A case for another carrier passes it.
     env = {"PATH": os.environ["PATH"], "HOME": home, "CLAUDE_BRIDGE_URL": url, "CLAUDE_BRIDGE_AUTH_TOKEN": "tok", "FABRIC_CONTROL_CHANNEL": "test:control",
-           "AGENT_FABRIC_HOSTS_REGISTRY": registry, **(extra_env or {})}
+           "AGENT_FABRIC_HOSTS_REGISTRY": registry, "FABRIC_CONTROL_CARRIER": "relay", **(extra_env or {})}
     return subprocess.run([sys.executable, CTL, *args], capture_output=True, text=True, env=env, timeout=timeout, stdin=subprocess.DEVNULL, check=False)
 
 

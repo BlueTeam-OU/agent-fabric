@@ -13,6 +13,7 @@ the carrier is the only transport), through the real entry points with a real ca
 Plain script: prints ok/FAIL, exit 1 on any failure. The world is test_gzcoord_carrier_only_gate2's."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -95,11 +96,19 @@ def cases(w: G.World) -> None:
         # A damaged state file does not stop the send either.
         with open(mode.path(w.agent_dir), "w", encoding="utf-8") as fh:
             fh.write("not json")
-        mid, path = send_file(w, 39)
-        r = w.run([SEND, path])
-        check("a damaged state file: the presence ask, the one reader of the mode, refuses the send (exit 4, nothing posted)",
-              r.returncode == 4 and "presence is unknown" in r.stderr and not carried(w, mid),
-              f"{r.returncode} {r.stdout!r} {r.stderr!r}")
+        # The world runs control as the committed runtime/control/config.json says. Under the relay or dual the
+        # presence ask reads the mode (whether the relay may be asked) and refuses an unreadable one; with control on
+        # InterWeave alone it never reads it (control/presence.py), so the file stops nothing (ADR-029 A 2026-12-02).
+        with open(os.path.join(ROOT, "runtime", "control", "config.json"), encoding="utf-8") as fh:
+            committed = json.load(fh).get("control_carrier")
+        if committed in (None, "relay", "dual"):
+            mid, path = send_file(w, 39)
+            r = w.run([SEND, path])
+            check("a damaged state file: the presence ask, the one reader of the mode, refuses the send (exit 4, nothing posted)",
+                  r.returncode == 4 and "presence is unknown" in r.stderr and not carried(w, mid),
+                  f"{r.returncode} {r.stdout!r} {r.stderr!r}")
+        else:
+            sends_ok("a damaged state file, control on InterWeave alone: the presence ask reads no mode")
         sends_ok("a damaged state file, the presence ask skipped by --force", force=True)
         set_mode(w, mode.CARRIER_ONLY)
 
