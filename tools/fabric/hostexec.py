@@ -12,7 +12,7 @@ Two backends, chosen by the registry, never by the caller:
   local   the host this checkout is on (`ssh: null`): the command goes
           to the worker (tools/fabric/hostworker.py, run in this
           process) — today's direct sudo and filesystem access, unchanged.
-  ssh     any other host: `ssh -o BatchMode=yes <ssh destination> --
+  ssh     any other host: `ssh -o IdentitiesOnly=yes -o BatchMode=yes <ssh destination> --
           <fabric>/runtime/hostexec/worker ...`, the SAME worker on
           the target, as its operator, who holds sudo there. getent,
           passwd, PAM, /run/user, rootless containers and the account's
@@ -154,7 +154,9 @@ def main(argv: list[str]) -> int:
         # The worker as a program, as before: its own argv, its own exec.
         return hostworker.main(worker_args)
     ssh = (os.environ.get("SSH") or "ssh").split()
-    return hostworker.exec_or_say([*ssh, "-o", "BatchMode=yes", *(["-t"] if tty else []), dest, "--",
+    # IdentitiesOnly: on a host whose operator is also a placed login (ADR-048 rule 1) the operator's keys file also
+    # holds the deck's forced enter-ssh line; an ssh-agent key offered first would match it and land in enter-ssh.
+    return hostworker.exec_or_say([*ssh, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", *(["-t"] if tty else []), dest, "--",
                                    remote_line(fabric, worker_args)], who="hostexec")
 
 
