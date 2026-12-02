@@ -81,8 +81,16 @@ restarted at 15:00:15Z and said so in its journal: "agentd:
 develop-qzapp/user on InterWeave alone (fabric-control); the relay's
 control channel is not read or posted". python-dev-02 (j201) and
 python-dev-03 (j205) did the same on their own units in the same
-window; their asks from their side are in the j192 record
-(python-dev-02's pull request). The checkout was 2c564e45c (main
+window. python-dev-02's asks from its side are in the j192 record
+(python-dev-02's pull request). python-dev-03 reported (REPLY
+01a23757): the drop-in from 15:00:27Z, its journal saying "on
+InterWeave alone (fabric-control); the relay's control channel is
+not read or posted"; `control/queue.py pool-list` at 15:00:43Z, exit
+0, answered by the holder (`user`) with status ok; `control/presence.py
+check` for `develop-qzapp/user` at 15:01:05Z, exit 0, `checked: true`
+with no problems, its relay token empty, so the answer came without
+the relay's credential; the drop-in removed at 15:20:16Z and the
+unit's environment read back without the override at 15:20:23Z. The checkout was 2c564e45c (main
 68f711f87 merged). The reading process kept the override and the
 relay URL on the logging listener.
 
