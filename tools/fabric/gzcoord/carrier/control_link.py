@@ -596,7 +596,7 @@ class Child:
             self._pending.pop(send.ref, None)
             # Under a fan-out many sends are in flight at once and slow peers time out together while the child
             # answers others: a timeout counts only when the child answered nothing at all since this send was
-            # handed over; otherwise the child is draining and the tally restarts.
+            # handed over; otherwise the child is draining (its answer already cleared the tally, see _resolve).
             if self._answered_at < send.started:
                 self._timeouts += 1
             wedged, proc = self._timeouts >= WEDGED_AFTER, self._proc
