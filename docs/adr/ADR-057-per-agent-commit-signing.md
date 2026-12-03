@@ -138,6 +138,21 @@ judged.
    refused: it is re-made in a working copy and signed by its agent. A
    forge key is listed by its full fingerprint; a rotated key is a
    policy change, and until it lands the forge's commits are refused.
+9. Signing is agent-fabric's alone, on every host: `fabric-sign`, the
+   OpenTimestamps client it calls, its installation by the fabric's
+   host provisioning, and the readiness check below. No managed
+   project carries any of it. A repository is listed in
+   `policies/signing.json` only after every account that commits to it
+   has passed that check — given its key to `fabric-sign key` and had
+   `fabric-sign` sign and timestamp a test commit in a scratch
+   repository, writing no configuration — agent-fabric first, then the
+   others one at a time. The shared key's signing (gzapp's
+   `infra/signing/`: its wrapper, installer and timestamp-cache group)
+   is not moved here: it stays where it is, unchanged, until rule 1
+   removes the shared key, and then it is removed from that repository,
+   which keeps only its committed history anchors. Its two guarantees
+   are already `fabric-sign`'s: verification never consults a
+   timestamp, and signing fails without one.
 
 ## 6. Consequences
 
@@ -178,3 +193,4 @@ The body above reads current; each change's full note is in [history/ADR-057-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-10-20 | A commit the forge makes | §5 rule 8 (new), rule 1: a commit signed by a listed forge key passes rule 5 only as a clean two-parent merge or a Dependabot workflows-only commit; every other forge-signed commit refused |
+| 2026-12-03 | Signing is agent-fabric's | §5 rule 9 (new): the OpenTimestamps install and a fleet readiness check are the fabric's; a repository is listed only after every account committing to it passes the check, agent-fabric first; gzapp's shared-key wrapper stays unchanged until rule 1 removes the key, then goes |

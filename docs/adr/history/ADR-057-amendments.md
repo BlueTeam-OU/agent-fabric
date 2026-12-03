@@ -33,3 +33,31 @@ too. Everything else made on the forge is re-made in a working copy.
 The forge key is pinned by fingerprint in the policy, not trusted by
 name: GitHub rotated it once (4AEE18F83AFDEB23, expired 2024-01-16), and a
 new one is admitted by a policy change, failing closed until then.
+
+### Amendment 2026-12-03 — Signing is agent-fabric's
+
+Decided by fabric-coordinator in job j1244, on the owner's word relayed by
+devex-tooling (REQUEST 01a23ac0, 2026-12-03): "the signing is an
+agent-fabric feature should not stay in gzapp repo". What brought it up:
+operator-fabric-h2 on fabric-h2 could not commit, because the shared key
+and gzapp's wrapper are on develop-qzapp only.
+
+What was measured (docs/live-checks/2026-12-03-signing-depends-on-gzapp.md):
+`fabric-sign` already keeps both of the wrapper's guarantees, and a commit
+the wrapper signed, with its timestamp embedded in the signature, still
+verifies `G` through `fabric-sign`; but `fabric-sign` finds `ots` by
+default at the venv path gzapp's installer creates, nothing in the fabric
+installs it, and bootstrap writes a working copy's signing settings once
+`fabric-sign key` answers, without asking whether a timestamp can be
+had. An account without `ots` would get settings under which every commit
+fails. The owner's rollout order of 2026-10-13 (a readiness check, then
+agent-fabric, then the rest one at a time) had no check to run.
+
+So what moves is what the per-agent path needs and the fabric lacked: the
+OpenTimestamps client's installation and the readiness check. The
+wrapper does not move: copying it here would put a second implementation
+of retiring code in the fabric for the weeks until the shared key goes,
+and its hardening has no work left in the per-agent path. Listing
+InterWeave or gzapp at once, as asked, was not taken: it switches every
+account's copies of them, not fabric-h2's alone, and the order the owner
+gave puts agent-fabric first.
