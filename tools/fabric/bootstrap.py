@@ -911,7 +911,7 @@ class Bootstrap:
         stderr line, naming the step). Once per format and primary a run, as the key;
         never asked in a dry run (signing() says so)."""
         cache = self.__dict__.setdefault("_signing_ready", {})
-        if fmt not in cache:
+        if (fmt, primary) not in cache:
             try:
                 r = subprocess.run([self.src("bin/fabric-sign"), "ready", fmt, *([primary] if primary else [])], capture_output=True, check=False,
                                    timeout=300, stdin=subprocess.DEVNULL)

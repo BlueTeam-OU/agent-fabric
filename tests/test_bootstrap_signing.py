@@ -229,6 +229,23 @@ def main() -> None:
           and cfg(fresh, "gpg.ssh.program") is None and "left as they were" in err and b.failed == 1,
           ({k: cfg(fresh, k) for k in SETTINGS}, out, err))
 
+    print("readiness once a run, whatever the number of copies")
+    policy({"acme/widget": {"format": "ssh", "since": None}})
+    for label, not_ready in (("passing", None), ("failing", "cannot timestamp: /x/ots is not installed")):
+        if not_ready:
+            os.environ["FAKE_SIGN_NOT_READY"] = not_ready
+        copies = [working_copy(f"once-{label}-{i}") for i in (1, 2)]
+        open(LOG, "w").close()
+        one = bootstrap.Bootstrap(PROJECTS, False, root=FABRIC)
+        for c in copies:
+            run(c, "widget", b=one)
+        os.environ.pop("FAKE_SIGN_NOT_READY", None)
+        log = open(LOG).read().split("\n")
+        check(f"two copies not yet current, one Bootstrap, ready {label}: one ready call, one key call",
+              log.count("ready ssh") == 1 and log.count("key ssh") == 1, log)
+        check(f"...ready {label}: " + ("both copies written" if not not_ready else "neither copy written"),
+              all((cfg(c, "commit.gpgsign") == "true") == (not not_ready) for c in copies), [cfg(c, "commit.gpgsign") for c in copies])
+
     put(roots.policy("signing.json", engine=FABRIC), "{broken")
     b = bootstrap.Bootstrap(PROJECTS, False, root=FABRIC)
     b, out1, err1 = run(fresh, "widget", b=b)
