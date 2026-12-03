@@ -321,6 +321,30 @@ class ChildCases(Net):
             child.settle(newer[-1], 0)
         term.assert_called_once_with(proc)
 
+    def test_an_answered_older_sends_late_settle_does_not_wipe_the_newer_timeouts(self):
+        child, proc, logs = self._bare_child()
+        old = cc.Send("old")
+        child._pending["old"] = old
+        child._outbound({"status": "accepted", "ref": "old"})   # answered, then the child goes silent
+        newer = [cc.Send(f"n{i}") for i in range(cc.WEDGED_AFTER)]
+        with mock.patch.object(child, "_terminate") as term:
+            for s in newer[:-1]:
+                child.settle(s, 0)
+            self.assertEqual(child.settle(old, 0), (True, ""))
+            term.assert_not_called()
+            child.settle(newer[-1], 0)
+        term.assert_called_once_with(proc)
+
+    def test_a_late_answer_for_a_send_that_already_timed_out_saves_a_draining_child(self):
+        child, proc, logs = self._bare_child()
+        first = [cc.Send(f"t{i}") for i in range(cc.WEDGED_AFTER - 1)]
+        with mock.patch.object(child, "_terminate") as term:
+            for s in first:
+                child.settle(s, 0)
+            child._outbound({"status": "accepted", "ref": "t0"})   # no longer pending: no settle follows
+            child.settle(cc.Send("later"), 0)
+        term.assert_not_called()
+
     def test_an_answer_before_a_send_was_handed_over_does_not_excuse_its_timeout(self):
         child, proc, logs = self._bare_child()
         child._answered_at = time.monotonic() - 1

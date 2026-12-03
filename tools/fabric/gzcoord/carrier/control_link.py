@@ -587,9 +587,8 @@ class Child:
         supervisor restarts it), a restart that costs the lease only for a moment."""
         ok, why = send.wait(wait_s)
         # "self": a loopback never touched the child, so it neither counts toward nor resets its wedged tally.
-        if ok and send.ref not in ("-", "self"):
-            with self._lock:
-                self._timeouts = 0
+        # An answer clears the tally in _resolve when it arrives; a settle that returns late for an older send
+        # must not clear it again over the timeouts of sends handed over after that answer.
         if ok or send.ref in ("-", "self") or send._done.is_set():
             return ok, why
         with self._lock:
@@ -600,10 +599,10 @@ class Child:
             if self._answered_at < send.started:
                 self._timeouts += 1
             wedged, proc = self._timeouts >= WEDGED_AFTER, self._proc
+            if wedged and proc is not None:
+                self._timeouts = 0   # in the decision's own critical section: two settles never both end the child
         if wedged and proc is not None:
             self._log(f"the child answered nothing for {WEDGED_AFTER} sends: ended as wedged")
-            with self._lock:
-                self._timeouts = 0
             self.state = "restarting"
             self._terminate(proc)
         return False, why
