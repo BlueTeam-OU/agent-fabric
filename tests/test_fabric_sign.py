@@ -285,6 +285,13 @@ def run() -> None:
 
     shared = gen("shared <shared@example.invalid>", "cert,sign")      # [SC], no subkey: the owner's shape
     certonly = gen("certonly <certonly@example.invalid>", "cert")      # no S, no subkey
+    expired = gen("expired <expired@example.invalid>", "cert,sign")
+    subprocess.run(["gpg", "--batch", "--quiet", "--quick-set-expire", expired, "seconds=1"], env=genv, check=True, capture_output=True, timeout=60)
+    time.sleep(2.5)
+    for fmt in ("openpgp", "ssh"):
+        p = subprocess.run([SIGN, "key", fmt, expired], env=env(), capture_output=True, text=True, timeout=60)
+        check(f"`key {fmt} PRIMARY` of a primary that has expired is refused",
+              p.returncode == 1 and "primary cannot sign" in p.stderr and p.stdout == "", p.stdout + p.stderr)
     for fmt, want in (("openpgp", shared + "!"), ("ssh", "key::ssh-ed25519 ")):
         p = subprocess.run([SIGN, "key", fmt, shared], env=env(), capture_output=True, text=True, timeout=60)
         check(f"`key {fmt} PRIMARY` of a primary that can sign signs with the primary",
