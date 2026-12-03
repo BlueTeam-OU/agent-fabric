@@ -590,10 +590,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-27 — a consuming inbox read is never piped; a guard refuses it (r3).
 - A 2026-11-27 — launch sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`;
   pressure reap off; deaf idle restart is ADR-029 r20 (r13).
+- A 2026-12-03 — squash- or cherry-landed branches and worktrees swept:
+  `git cherry` all `-`, no merge, same tree, or a merged PR's head (r11).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
-  gave up, exit 5, deaf, pressure reap, bg shell, reap.
+  gave up, exit 5, deaf, pressure reap, bg shell, reap,
+  squash-merged, cherry-pick, git cherry, landed.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
