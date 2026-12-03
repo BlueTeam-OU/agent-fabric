@@ -21,15 +21,18 @@ CONTRACT
             as python_pin.py's overrides are. Nothing else is read.
   installs  <prefix>: a venv of the interpreter, then exactly the wheels
             REQUIREMENTS names, each checked against its sha256 (pip
-            --require-hashes, --no-deps: a transitive package no line names
-            is refused, not fetched). pip's own cache and version check are
+            --require-hashes, --no-deps: pip resolves nothing itself, so a
+            dependency no line names is not fetched, and `pip check` after
+            the install fails the run when any installed package's
+            requirement is missing). pip's own cache and version check are
             off, so a root run leaves nothing in a home.
   idempotent  when <prefix>/bin/ots already prints this pin's version and the
             venv's Python is the interpreter's version, nothing is touched
             (stdout "already in place"). Otherwise the venv is made anew over
             the old one (`venv --clear`): a venv's scripts carry its own path
             in their shebangs, so a copy built elsewhere cannot be renamed in;
-            a failed rebuild leaves no `ots`, which fabric-sign says, and
+            a failed rebuild leaves no `ots` (one pip installed before a
+            later step failed is removed), which fabric-sign says, and
             `fabric-sign ready` fails on.
   stdout    one line: installed (the path, the version) or already in place
   exit      0 done; 1 not root (when the prefix is the real one), the
@@ -44,6 +47,7 @@ WHY
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -83,7 +87,9 @@ def _run(argv: list[str], what: str, env: Mapping[str, str] | None = None, timeo
     except subprocess.TimeoutExpired:
         raise Failed(f"{what}: no answer within {timeout:g} s") from None
     if p.returncode != 0:
-        tail = p.stderr.decode(errors="replace").strip().splitlines()[-1:] or [f"exit {p.returncode}"]
+        # pip check says what is broken on stdout, and nothing on stderr.
+        tail = (p.stderr.decode(errors="replace").strip().splitlines()[-1:]
+                or p.stdout.decode(errors="replace").strip().splitlines()[-1:] or [f"exit {p.returncode}"])
         raise Failed(f"{what} failed ({tail[0]})")
     return p.stdout.decode(errors="replace")
 
@@ -119,21 +125,33 @@ def install(prefix: str, python: str, requirements: str = REQUIREMENTS, find_lin
     if in_place(prefix, python):
         return False
     _run([python, "-m", "venv", "--clear", prefix], "venv")
-    # Hash-pinned requirements through a file: pip reads no hash from argv.
-    req = os.path.join(prefix, ".requirements.txt")
-    with open(req, "w", encoding="utf-8") as f:
-        f.write(requirements)
+    venv_python = os.path.join(prefix, "bin", "python3")
+    pip_env = {"PATH": "/usr/bin:/bin", "HOME": os.devnull, "LANG": "C.UTF-8", "PIP_CONFIG_FILE": os.devnull}
     try:
-        argv = [os.path.join(prefix, "bin", "python3"), "-m", "pip", "install", "--require-hashes", "--no-deps",
-                "--no-cache-dir", "--disable-pip-version-check", "-r", req]
-        if find_links is not None:
-            argv[argv.index("-r"):argv.index("-r")] = ["--no-index", "--find-links", find_links]
-        _run(argv, "pip install", {"PATH": "/usr/bin:/bin", "HOME": os.devnull, "LANG": "C.UTF-8", "PIP_CONFIG_FILE": os.devnull})
-    finally:
-        os.unlink(req)
-    got = _run([os.path.join(prefix, "bin", "ots"), "--version"], "ots --version", timeout=PROBE_TIMEOUT_S).strip()
-    if got != f"v{VERSION}":
-        raise Failed(f"ots --version said {got!r}, not v{VERSION}")
+        # Hash-pinned requirements through a file: pip reads no hash from argv.
+        req = os.path.join(prefix, ".requirements.txt")
+        with open(req, "w", encoding="utf-8") as f:
+            f.write(requirements)
+        try:
+            argv = [venv_python, "-m", "pip", "install", "--require-hashes", "--no-deps",
+                    "--no-cache-dir", "--disable-pip-version-check", "-r", req]
+            if find_links is not None:
+                argv[argv.index("-r"):argv.index("-r")] = ["--no-index", "--find-links", find_links]
+            _run(argv, "pip install", pip_env)
+        finally:
+            os.unlink(req)
+        # --no-deps skips a dependency REQUIREMENTS forgot without a word, and
+        # ots --version imports too little to notice it: the first stamp would.
+        _run([venv_python, "-m", "pip", "check", "--disable-pip-version-check"], "pip check", pip_env)
+        got = _run([os.path.join(prefix, "bin", "ots"), "--version"], "ots --version", timeout=PROBE_TIMEOUT_S).strip()
+        if got != f"v{VERSION}":
+            raise Failed(f"ots --version said {got!r}, not v{VERSION}")
+    except BaseException:
+        # An `ots` on disk is what fabric-sign runs: none beats one whose
+        # install did not finish.
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(prefix, "bin", "ots"))
+        raise
     return True
 
 

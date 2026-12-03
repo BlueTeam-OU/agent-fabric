@@ -5,7 +5,8 @@ real wheels need the network; their hashes are checked live, docs/live-checks).
 What is proved: a venv holding an `ots` that prints the pinned version is made
 under the prefix; a second run touches nothing; a different version in the
 venv is rebuilt; a wheel whose hash is not the pinned one is refused and no
-`ots` results; a missing interpreter and a bad argument are said in one line
+`ots` results; a dependency no requirement line names fails the run (pip
+check) and leaves no `ots`; a missing interpreter and a bad argument are said in one line
 and write nothing; the real pin names exactly one hash per pure wheel and two
 for the compiled one."""
 from __future__ import annotations
@@ -28,13 +29,14 @@ import install_ots  # noqa: E402
 SCRIPT = os.path.join(HERE, "tools", "fabric", "provisioning", "install_ots.py")
 
 
-def make_wheel(directory: str, version: str) -> str:
-    """A wheel of one module whose console script `ots` prints v<version>; returns its sha256."""
+def make_wheel(directory: str, version: str, requires: str | None = None) -> str:
+    """A wheel of one module whose console script `ots` prints v<version>, needing `requires` when given; returns its sha256."""
     name = f"opentimestamps_client-{version}-py3-none-any.whl"
     dist = f"opentimestamps_client-{version}.dist-info"
     files = {
         "otsfixture.py": f"def main():\n    print('v{version}')\n",
-        f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: opentimestamps-client\nVersion: {version}\n",
+        f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: opentimestamps-client\nVersion: {version}\n"
+                            + (f"Requires-Dist: {requires}\n" if requires else ""),
         f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         f"{dist}/entry_points.txt": "[console_scripts]\nots = otsfixture:main\n",
     }
@@ -100,6 +102,17 @@ class InstallOts(unittest.TestCase):
         self.assertTrue(p.stderr.startswith("install_ots: pip install failed"), p.stderr)
         self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.prefix, "bin", "ots")), "an unverified client is installed")
+
+    def test_a_dependency_no_line_names_fails_the_run_and_leaves_no_ots(self):
+        # --no-deps installs the client without it and exits 0; only pip check sees the gap.
+        os.remove(os.path.join(self.wheels, f"opentimestamps_client-{install_ots.VERSION}-py3-none-any.whl"))
+        self.write_reqs(make_wheel(self.wheels, install_ots.VERSION, requires="otsfixture-missing-dep"))
+        p = self.run_cmd()
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertTrue(p.stderr.startswith("install_ots: pip check failed ("), p.stderr)
+        self.assertIn("otsfixture-missing-dep", p.stderr)
+        self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.prefix, "bin", "ots")), "a client missing a dependency is left to run")
 
     def test_a_missing_interpreter_writes_nothing(self):
         p = self.run_cmd(python=os.path.join(self.t, "no-python"))
