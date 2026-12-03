@@ -43,7 +43,9 @@ Writes, idempotently, and only machine-local files:
   <working copy>/.git/config         core.hooksPath; and, where policies/signing.json names the
                                      copy's repository (agent-fabric ADR-057), gpg.format,
                                      gpg.program and gpg.ssh.program = ~/.local/bin/fabric-sign,
-                                     user.signingkey (`fabric-sign key <format>`), commit.gpgsign;
+                                     user.signingkey (`fabric-sign key <format> [<policy key>]`), commit.gpgsign,
+                                     written only when `fabric-sign ready <format> [<policy key>]` passes
+                                     (a copy already on them is not asked);
                                      a notes.rewriteRef naming refs/notes/fabric-ots removed
   <units>/agent-fabric-agentd.service
                                      the control agent (runtime/control/), enabled and started
@@ -166,8 +168,11 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                runtime/claude-code/retire-doppler.py [--dry-run],
                tools/fabric/install_agent_files.py
                [--dry-run]; bash runtime/langid/install.sh [--dry-run];
-               bin/fabric-sign key ssh|openpgp (once per format, only for a
-               copy the signing policy covers, a dry run too: it writes nothing);
+               bin/fabric-sign key|ready <format> [<policy key>] (key once
+               per format and policy key, for every copy the signing policy
+               covers; ready once per format and policy key, only in a real
+               run, only for a covered copy not yet current); neither writes git configuration, and
+               ready ssh may list the key's keygrip in gpg-agent's sshcontrol;
                git (through git.py): config --get / config core.hooksPath,
                config --local for the signing settings,
                rev-parse --is-inside-work-tree; systemctl --user
@@ -882,23 +887,39 @@ class Bootstrap:
                 self._signing_policy = None
         return self._signing_policy
 
-    def signing_key(self, fmt: str) -> tuple[str | None, str]:
-        """(user.signingkey's value, "") from `fabric-sign key <fmt>`, or
-        (None, why). Once per format a run: it is the account's one key."""
+    def signing_key(self, fmt: str, primary: str | None = None) -> tuple[str | None, str]:
+        """(user.signingkey's value, "") from `fabric-sign key <fmt> [PRIMARY]`, or
+        (None, why). Once per format and primary a run: it is the account's one key
+        for that policy entry."""
         cache = self.__dict__.setdefault("_signing_keys", {})
-        if fmt not in cache:
+        if (fmt, primary) not in cache:
             try:
-                r = subprocess.run([self.src("bin/fabric-sign"), "key", fmt], capture_output=True, check=False,
+                r = subprocess.run([self.src("bin/fabric-sign"), "key", fmt, *([primary] if primary else [])], capture_output=True, check=False,
                                    timeout=120, stdin=subprocess.DEVNULL)
                 out = r.stdout.decode("utf-8", "replace").strip()
                 tail = (r.stderr.decode("utf-8", "replace").strip().splitlines() or [f"exit {r.returncode}"])[-1]
                 if r.returncode != 0 or len(out.splitlines()) != 1:
-                    cache[fmt] = (None, tail if r.returncode != 0 else f"it printed {len(out.splitlines())} lines, not one")
+                    cache[(fmt, primary)] = (None, tail if r.returncode != 0 else f"it printed {len(out.splitlines())} lines, not one")
                 else:
-                    cache[fmt] = (out, "")
+                    cache[(fmt, primary)] = (out, "")
             except (OSError, subprocess.SubprocessError) as e:
-                cache[fmt] = (None, f"{type(e).__name__}: {e}")
-        return cache[fmt]
+                cache[(fmt, primary)] = (None, f"{type(e).__name__}: {e}")
+        return cache[(fmt, primary)]
+
+    def signing_ready(self, fmt: str, primary: str | None = None) -> str | None:
+        """None when `fabric-sign ready <fmt> [PRIMARY]` passes, else why not (its
+        stderr line, naming the step). Once per format and primary a run, as the key;
+        never asked in a dry run (signing() says so)."""
+        cache = self.__dict__.setdefault("_signing_ready", {})
+        if (fmt, primary) not in cache:
+            try:
+                r = subprocess.run([self.src("bin/fabric-sign"), "ready", fmt, *([primary] if primary else [])], capture_output=True, check=False,
+                                   timeout=300, stdin=subprocess.DEVNULL)
+                tail = (r.stderr.decode("utf-8", "replace").strip().splitlines() or [f"exit {r.returncode}"])[-1]
+                cache[(fmt, primary)] = None if r.returncode == 0 else tail
+            except (OSError, subprocess.SubprocessError) as e:
+                cache[(fmt, primary)] = f"{type(e).__name__}: {e}"
+        return cache[(fmt, primary)]
 
     def local_config(self, repo: str, key: str) -> str | None:
         try:
@@ -909,7 +930,8 @@ class Bootstrap:
 
     def signing(self, wc: str, pid: str, registry: dict) -> None:
         # 5c. A working copy of a repository policies/signing.json names
-        #     signs with this account's own key, in the format the policy
+        #     signs with the key the policy entry names, else this
+        #     account's own key, in the format the policy
         #     gives it, through fabric-sign (ADR-057 §5 rules 2-3: no other
         #     place sets the format). A repo config, as the hooks path; one
         #     the policy does not name keeps whatever it has. Never
@@ -931,7 +953,7 @@ class Bootstrap:
             warn(f"  !  {wc} ({pid}): {program} is not this fabric's fabric-sign; its signing settings left as they are")
             self.failed += 1
             return
-        value, why = self.signing_key(fmt)
+        value, why = self.signing_key(fmt, entry.get("key"))
         if value is None:
             # Never a half config: without the key nothing is written, and
             # the copy signs as it did (a commit refused for a key that
@@ -948,6 +970,24 @@ class Bootstrap:
             say(f"  =  {wc} ({pid}): signing ({fmt})")
             self.same += 1
             return
+        unchecked = ""
+        if have != want and self.dry_run:
+            # The check stamps over the public calendars (up to a minute) and
+            # ready ssh may write gpg-agent's sshcontrol; a dry run writes
+            # nothing and fabric-drift bounds it at 60 s, so it says the
+            # write it would plan and that the check is left to a real run.
+            unchecked = " (readiness not checked in a dry run)"
+        elif have != want:
+            # Settings under which every commit fails (no ots, a key gpg-agent
+            # will not use) are worse than none: a copy that signs as it did
+            # keeps working, and the next bootstrap tries again. A copy
+            # already on these settings is not asked: the check calls the
+            # public calendars, and bootstrap runs often.
+            not_ready = self.signing_ready(fmt, entry.get("key"))
+            if not_ready is not None:
+                warn(f"  !  {wc} ({pid}): this account cannot sign yet ({not_ready}); its signing settings left as they are")
+                self.failed += 1
+                return
         if not self.dry_run:
             done: list[str] = []
             try:
@@ -972,7 +1012,7 @@ class Bootstrap:
                 return
         shown = value if len(value) <= 48 else value[:44] + "..."
         say(f"  +  {wc} ({pid}): signing = {fmt}, {shown}, through {program}"
-            + (" (notes.rewriteRef for the proofs removed)" if stale_rewrite else ""))
+            + (" (notes.rewriteRef for the proofs removed)" if stale_rewrite else "") + unchecked)
         self.changed += 1
 
     def working_copy_hooks(self) -> list[str]:

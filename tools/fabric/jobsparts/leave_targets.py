@@ -6,7 +6,9 @@ Contract. Only the old job's `worktree` field is read: never its `working copy` 
 a field at, above or below one is refused), only a linked worktree, nothing outside the login's home, nothing when the field is unset or the directory is
 gone. In it, each directory named `target` beside a Cargo.toml, at most 4 levels below the worktree, is removed — links are
 never followed (a `target` that is one is kept), and a filesystem boundary is never crossed (a `target` holding another mount
-is kept whole). One is kept, with the reason, when a process of this uid stands in it, when its `.cargo-lock` is held (a build
+is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open (j210, as tidy; not the
+session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open does not keep it
+either, j212), when its `.cargo-lock` is held (a build
 is running), when a cargo configuration at or above it points the target directory outside the worktree, when git tracks a file
 under it or cannot be asked, or when a file in it belongs to another uid. Whatever cannot
 be told is kept: unknown is never "free to remove". One line per directory; a failure is a warning line, never a refusal:
@@ -18,6 +20,7 @@ import fcntl
 import os
 import shutil
 from fabric_jobs import vcs
+from fabric_jobs.base import session_proc
 
 MAX_DEPTH = 4
 CARGO = (("target", "Cargo.toml"),)
@@ -112,6 +115,55 @@ def live_procs() -> list[tuple[int, str, str]]:
     if not procs:
         raise Unknown("no process of this uid shows its directory, not even this one")
     return procs
+
+
+def ancestors() -> set[int]:
+    """This process and its parents up to the top of its pid namespace, from /proc/<pid>/stat; the chain stops, unchanged so far,
+    where a stat cannot be read."""
+    chain = {os.getpid()}
+    pid = os.getppid()
+    # `> 0`, not `> 1`: in a pid namespace (bwrap, a container) the session's parent can be pid 1, standing in the worktree
+    # being left, and it is no more a user of the build output than any other parent. A ppid of 0 is the top (parent outside
+    # the namespace, or none).
+    while pid > 0 and pid not in chain:
+        chain.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                # comm may hold spaces and parentheses: the fields after its last ")" are state, ppid, ...
+                pid = int(f.read().rsplit(b")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return chain
+
+
+def session_tree(pids: list[int]) -> set[int]:
+    """Those of `pids` that are the harness session running `switch` or descend from it: its MCP servers, an inbox watch, a
+    shell standing in the worktree. Empty when no session is found above this process or /proc shows a break in the chain:
+    unknown exempts nothing beyond ancestors(), so the target is kept, never removed on a guess."""
+    session = session_proc.nearest_session(os.getppid())
+    if session is None:
+        # nearest_session never answers pid 1 (fabric-fresh signals what it finds). A harness that is itself pid 1 of its
+        # namespace (docker run, unshare -p -f) is the session all the same: pid 1 with no parent in this /proc.
+        # Only when this process descends from it: a `switch` entered from outside (docker exec, nsenter) has ppid 0, and
+        # the harness there is no session of its own.
+        top = session_proc.read_stat(1)
+        if 1 not in ancestors() or top is None or top[1] != 0 or not session_proc.is_session(1, top[0]):
+            return set()
+        session = 1
+    inside_tree, outside = {session}, set()
+    for start in pids:
+        path, pid = [], start
+        for _ in range(session_proc.MAX_HOPS):
+            if pid in inside_tree or pid in outside or pid <= 1:
+                break
+            stat = session_proc.read_stat(pid)
+            path.append(pid)
+            if stat is None:
+                pid = 0      # gone since the listing: not shown to descend from the session
+                break
+            pid = stat[1]
+        (inside_tree if pid in inside_tree else outside).update(path)
+    return inside_tree
 
 
 def live_cwds() -> list[str]:
@@ -346,13 +398,26 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
         if not found:
             return lines
         dev = os.lstat(root).st_dev
+        busy = None
         try:
+            # Read once per run, as tidy does (j206): a subagent building in the left worktree stands at its crate, not in target/.
             cwds, why_blind = live_cwds(), ""
+            # The session that runs `switch` is leaving the job and stands in its worktree (ADR-022 rule 12): it and its parents
+            # (shell, harness) do not use the build output, or no switch would ever clear anything. Its other children keep
+            # the target only by standing inside it, by a file under it open or running from it (a subagent's build) or by
+            # its lock; one that only stands elsewhere in the checkout does not (session_tree, below). An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
+            gone = ancestors()
+            procs, files = live_procs(), live_files()
+            # A process of the session's own tree that merely stands in the checkout (an MCP server, the inbox watch, an idle
+            # shell) does not keep the target; one of them with a file under it open, or running from it, still does: that is
+            # a build the session started (j211/j212). The lock and the scan of target/ stay as they were.
+            mine = session_tree([p[0] for p in procs])
+            busy = ([p for p in procs if p[0] not in gone and p[0] not in mine], [f for f in files if f[0] not in gone])
         except Unknown as e:
-            cwds, why_blind = [], str(e)
+            cwds, why_blind = [], str(e)      # unknown keeps everything, as in tidy
         for t in found:
             try:
-                lines.append(one(t, root, dev, cwds, why_blind))
+                lines.append(one(t, root, dev, cwds, why_blind, busy))
             except Exception as e:      # one target's failure is its own line: the others are still judged
                 lines.append(f"warning: {t} not cleared: {type(e).__name__}: {e}")
         return lines
@@ -360,8 +425,9 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
         return lines + [f"warning: cargo targets of {worktree} not cleared: {type(e).__name__}: {e}"]
 
 
-def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str) -> str:
-    return judge(target, root, dev, cwds, why_blind)[0]
+def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str,
+        busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> str:
+    return judge(target, root, dev, cwds, why_blind, busy=busy)[0]
 
 
 def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,

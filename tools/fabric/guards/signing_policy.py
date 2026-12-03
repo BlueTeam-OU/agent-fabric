@@ -5,8 +5,8 @@ which commit rule 5 applies, which keys are the forge's) and lint
 (agent-fabric ADR-057 §5 rules 1, 3, 5, 8).
 
 CONTRACT
-  file      {"default": {"format", "since"}, "repositories": {"<owner>/<name>":
-            {"format"?, "since"?}}, "forge_keys"?: {"<FINGERPRINT>": "<what>"}};
+  file      {"default": {"format", "since", "key"?}, "repositories": {"<owner>/<name>":
+            {"format"?, "since"?, "key"?}}, "forge_keys"?: {"<FINGERPRINT>": "<what>"}};
             identities/schemas/signing.schema.json is its shape. A repository
             entry's missing key is the default's.
   format    "ssh" | "openpgp": the one format git signs in there and the one
@@ -15,6 +15,9 @@ CONTRACT
             old signing: it and what it reaches keep their signatures, rule 5
             judges everything else. null: not cut over, nothing is refused
             under rule 5.
+  key       the full uppercase fingerprint of the OpenPGP primary every
+            account signs with there (ADR-057 rule 1, deferred A 2026-12-03:
+            the owner's shared key); absent, each account's own store key.
   forge_keys  the keys the forge signs its own commits with (rule 8), each by
             its full uppercase primary-key fingerprint, its public key
             committed as policies/forge-keys/<FINGERPRINT>.asc. Absent or
@@ -74,13 +77,15 @@ def load(path: str) -> dict[str, Any]:
 def _entry_problems(where: str, entry: object, *, partial: bool) -> list[str]:
     if not isinstance(entry, dict):
         return [f"{where} is not an object"]
-    out = [f"{where}: unknown key {k!r}" for k in sorted(entry) if k not in ("format", "since")]
+    out = [f"{where}: unknown key {k!r}" for k in sorted(entry) if k not in ("format", "since", "key")]
     if not partial:
         out += [f"{where}: no {k}" for k in ("format", "since") if k not in entry]
     if "format" in entry and entry["format"] not in FORMATS:
         out.append(f"{where}: format {entry['format']!r} is not one of {', '.join(FORMATS)}")
     if "since" in entry and entry["since"] is not None and not (isinstance(entry["since"], str) and SHA_RE.match(entry["since"])):
         out.append(f"{where}: since {entry['since']!r} is neither null nor a full lowercase commit sha")
+    if "key" in entry and not (isinstance(entry["key"], str) and FPR_RE.match(entry["key"])):
+        out.append(f"{where}: key {entry['key']!r} is not a full uppercase 40-hex OpenPGP fingerprint")
     return out
 
 

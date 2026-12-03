@@ -39,9 +39,18 @@ into other lanes' pull requests, which delete-on-merge never removes): after the
 origin/<default>, and that heads no OPEN pull request (`gh pr list --head <b> --state open`; a merged or closed one heads
 none). The plain report lists them, "on origin, on main, would delete"; `--sweep` deletes them, one `git push origin
 --delete` each, leased to the tip it judged, so a push since is kept. A branch with a commit off the default branch is
-never touched (a squash-merged one stays: accepted). gh missing, unauthenticated or not answering ends the step, said,
+never touched, unless it has landed by another road (below). gh missing, unauthenticated or not answering ends the step, said,
 and the rest of the sweep goes on as before: an unknown PR state is never none. A refused delete is named, the rest
 go on, and the status is 1. Not with `--sweep --worktrees`, which deletes no branch.
+
+Landed by another road (the owner, 2026-12-03: 23 branches and 4 worktrees, all squash-merged or cherry-picked onto the default
+branch, stayed for ever): besides ancestry a commit counts as on the default branch when (a) `git cherry <base> <tip>` lists
+every commit of the branch with `-` (a patch-equivalent each) and the range holds no merge commit, or (b) the tip is the head
+commit (headRefOid) of a MERGED pull request into the default branch, found by `gh pr list --state merged --search <sha>`
+(a list that reached its limit is not read as complete). That holds for a local branch, for a clean worktree whose commits are
+on no remote (the other checks stand), and for this login's own branches of origin. A failed git or gh read keeps the branch
+and says why; the first failed gh read ends the pull-request rule for the run. The sweep names the rule on a line of its own
+after each deletion (`  because ...`), never on the `deleted <b> (<sha>)` line the control agent parses.
 
 What a sweep removes, and why (the owner, 2026-10-19: pushed drains, job checkouts and review-head
 checkouts piled up, 39 and 530 MB on one login in a day):
@@ -117,7 +126,8 @@ working copy, and the deletion of what is provably merged (agent-fabric
 ADR-022).
 
   fabric-branches            report every local branch and worktree
-  fabric-branches --sweep    report, then delete what shows 0, and this login's merged branches on origin
+  fabric-branches --sweep    report, then delete what shows 0 or has landed (patch-equivalent, or the head of a
+                             merged pull request), and this login's such branches on origin
   fabric-branches --sweep --all   the same in every working copy of this login
                              beside this one
   fabric-branches --sweep --worktrees   the worktrees and the sessions' scratch only:
@@ -137,12 +147,13 @@ ignored files (Python bytecode excepted) and no lock, its commit is on a
 remote (the default branch, or a pushed branch), it is not the one
 this runs in and no live job of this login names it; it also removes the scratch of this login's ended Claude
 Code sessions. What it keeps it says, with the reason; what it removes,
-with its size. Anything with commits off it is reported
+with its size. Anything with commits off it that have not
+landed (patch-equivalent on the default branch, or the head of a merged pull request) is reported
 with its commits and its pull request, and kept: it is work still owed,
 or the person's decision. The current branch and the default branch are
 never touched.
 
-On origin, --sweep deletes only this login's own branches that are on the default branch and head no open
+On origin, --sweep deletes only this login's own branches that are on the default branch (or landed there, below) and head no open
 pull request (the report lists them first); no other login's branch, no push of work. A branch tracking another
 agent's remote branch is only a local copy, deleted like any other when it shows 0.
 
@@ -504,7 +515,8 @@ def unpushed(head: str, refs: list[str] | None = None) -> str:
     return n if r.returncode == 0 and re.fullmatch(r"[0-9]+", n) else "?"
 
 
-def worktree_state(wt: dict, base: str, top: str, refs: list[str] | None = None) -> tuple[str, str]:
+def worktree_state(wt: dict, base: str, top: str, refs: list[str] | None = None,
+                   landing: Landing | None = None) -> tuple[str, str]:
     """(commits not on base, why it is kept or "") for a linked worktree: kept whatever its count when it has
     changes, ignored files other than bytecode (a .env, a build) that removal deletes, commits on no remote, a
     lock (someone is using it), when it is the one this runs in, or when the caller names it in use."""
@@ -522,6 +534,13 @@ def worktree_state(wt: dict, base: str, top: str, refs: list[str] | None = None)
         if n_ignored:
             why = f"{why + ', ' if why else ''}{n_ignored} ignored path(s)"
     loose = unpushed(wt["head"], refs)
+    if loose not in ("0", "?") and landing is not None and not changes and changes is not None:
+        # Its commits are on no remote but have landed on the default branch by another road than ancestry: removing the
+        # directory loses nothing. Asked only of a clean tree, so that a dirty one costs no GitHub read.
+        landed = landing.rule(wt["head"], wt["branch"] or wt["path"])
+        if landed:
+            landing.worktree_rules[path] = landed
+            loose = "0"
     if loose != "0":
         why = f"{why + ', ' if why else ''}{'commits on no remote unreadable' if loose == '?' else f'{loose} commit(s) on no remote'}"
     if wt["locked"]:
@@ -766,7 +785,9 @@ def report_json(top: str, current: str, dirty: int) -> int:
 
     def count(n: str):
         return int(n) if n.isdigit() else None
-    # The count of what a sweep would remove is the sweep's own: it keeps every worktree when the registry cannot be read, and the
+    # No Landing here (no GitHub read, nothing fetched), so a worktree or branch that only landed by cherry-pick or squash is not
+    # counted removable although a sweep would remove it: this undercounts. Apart from that, the count of what a sweep would
+    # remove is the sweep's own by the registry rule: every worktree is kept when the registry cannot be read, and the
     # control agent reads this object to say how many are removable.
     global REGISTRY_UNREADABLE
     REGISTRY_UNREADABLE = live_sessions() is None
@@ -787,22 +808,36 @@ def report_json(top: str, current: str, dirty: int) -> int:
     return 0
 
 
-def sweep_one(b: str, checked_out: set[str], base: str) -> str:
-    """Delete branch `b` if, counted again now, it is wholly on `base`,
-    and say what was done in the report's words. Anything else — a count
-    that is not 0 or cannot be had, a sha that cannot be read, a name git
-    would take for an option, a refusal by git — is KEPT."""
+def sweep_one(b: str, checked_out: set[str], base: str, landing: Landing | None = None) -> str:
+    """Delete branch `b` if, counted again now, it is wholly on `base` or has landed there by another road (Landing),
+    and say what was done in the report's words. Anything else — a count that cannot be had, a branch that is neither,
+    a sha that cannot be read, a name git would take for an option, a branch that moved while it was judged, a
+    refusal by git — is KEPT."""
     if b in checked_out:
         return f"KEPT {b} — checked out in a worktree that stays"
-    sha = ""
+    sha = full = ""
     if not b.startswith("-"):
         try:
             s = git.run(".", "rev-parse", "--short", b, check=False)
             sha = s.stdout.strip() if s.returncode == 0 else ""
+            f = git.run(".", "rev-parse", "--verify", f"refs/heads/{b}^{{commit}}", check=False)
+            full = f.stdout.strip() if f.returncode == 0 else ""
         except git.GitError:
-            sha = ""
-    if not sha or ahead(b, base) != "0":
+            sha = full = ""
+    if not sha or not full:
         return f"KEPT {b}"
+    # Counted again now, by the rule that said so before: ancestry, else the landing rules (the branch may have moved).
+    n = ahead(b, base)
+    rule = f"on {base} (ancestry)" if n == "0" else (landing.rule(full, b) if landing and n != "?" else None)
+    if not rule:
+        if not landing or n in ("0", "?"):
+            return f"KEPT {b}"
+        # A read that failed is "not known", said on stderr; only an answered "no" is "no longer landed".
+        return f"KEPT {b} — its landing is not known (see stderr)" if landing.unknown else f"KEPT {b} — no longer landed when asked again"
+    # The landing rules can wait on GitHub: a branch moved meanwhile was not judged.
+    again = git.run(".", "rev-parse", "--verify", f"refs/heads/{b}^{{commit}}", check=False)
+    if again.returncode != 0 or again.stdout.strip() != full:
+        return f"KEPT {b} — it moved while it was judged ({full[:7]} -> {again.stdout.strip()[:7] or 'gone'})"
     try:
         d = git.run(".", "branch", "-q", "-D", b, check=False)
     except git.GitError as e:
@@ -813,12 +848,13 @@ def sweep_one(b: str, checked_out: set[str], base: str) -> str:
             sys.stdout.flush()
             print(d.stderr, end="", file=sys.stderr, flush=True)
         return f"KEPT {b}"
-    return f"deleted {b} ({sha})"
+    # The rule on its own line: the control agent's parser reads `deleted <b> (<sha>)` whole (control/branches_op.py).
+    return f"deleted {b} ({sha})\n  because {rule}"
 
 
-def remote_merged(base: str, mine: str, default: str) -> list[tuple[str, str]]:
-    """(branch, tip) of every branch of origin under `mine` that `git ls-remote` has now and whose tip is an
-    ancestor of `base`. The tip is the remote's, not the fetched ref's (a fetch without --prune keeps a ref the
+def remote_merged(base: str, mine: str, default: str, landing: Landing) -> list[tuple[str, str, str]]:
+    """(branch, tip, rule) of every branch of origin under `mine` that `git ls-remote` has now and whose tip is an
+    ancestor of `base`, or has landed by another road (Landing). The tip is the remote's, not the fetched ref's (a fetch without --prune keeps a ref the
     host deleted, and a push since the fetch moved the branch): a tip this clone does not have is not on `base`.
     An ls-remote that fails, or an ancestry git cannot answer, is said and drops the branch: unknown is not merged."""
     try:
@@ -829,7 +865,7 @@ def remote_merged(base: str, mine: str, default: str) -> list[tuple[str, str]]:
     if r.returncode != 0:
         say(f"origin's branches cannot be listed (git ls-remote exit {r.returncode}); none removed there")
         return []
-    found: list[tuple[str, str]] = []
+    found: list[tuple[str, str, str]] = []
     for line in lines_of(r.stdout):
         sha, _, ref = line.partition("\t")
         name = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
@@ -841,8 +877,12 @@ def remote_merged(base: str, mine: str, default: str) -> list[tuple[str, str]]:
             say(f"could not tell whether {name} is on {base}: {e.reason}")
             continue
         if a.returncode == 0:
-            found.append((name, sha))
-        elif a.returncode not in (1, 128):  # 128: the tip is not in this clone, so not on base
+            found.append((name, sha, f"on {base} (ancestry)"))
+        elif a.returncode in (1, 128):  # 128: the tip is not in this clone, so not on base by ancestry
+            rule = landing.rule(sha, name)
+            if rule:
+                found.append((name, sha, rule))
+        else:
             say(f"could not tell whether {name} is on {base}: exit {a.returncode}")
     return sorted(found)
 
@@ -856,17 +896,105 @@ def open_pull_request(branch: str) -> bool:
     return bool(rows)
 
 
-def remote_sweep(base: str, mine: str, default: str, delete: bool) -> int:
-    """The section "on origin, on main": this login's branches of origin that are on `base` and head no open
+class Landing:
+    """Whether a commit reached the default branch other than by ancestry (the owner, 2026-12-03: a squash or a
+    cherry-pick leaves the branch's own commits off the default branch, and 23 such branches and 4 worktrees of one
+    login stayed for ever). Two rules, each a fact and never a guess:
+      cherry  `git cherry <base> <tip>` lists every commit with `-` (each has a patch-equivalent on base) and the
+              range has no merge commit, which cherry does not judge;
+      pull    the tip is the head commit of a MERGED pull request into the default branch (gh pr list, searched by the
+              sha and compared on headRefOid, never read from a list that may have been cut at its limit).
+    Unknown is not landed: a git or GitHub read that fails says why and the commit stays. A GitHub read that failed
+    ends the pull rule for the rest of the run, as the open-pull-request check does for origin."""
+
+    SEARCH_LIMIT = 100
+
+    def __init__(self, base: str, default: str):
+        self.base, self.default = base, default
+        self.gh_down = False
+        # Whether the last rule() call met a read it could not make: its None is then "not known", never "no".
+        self.unknown = False
+        # worktree path -> the rule that let its unpushed commits go, for the removal line.
+        self.worktree_rules: dict[str, str] = {}
+
+    def cherry(self, sha: str, name: str) -> str | None:
+        try:
+            if git.run(".", "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode != 0:
+                return None  # not in this clone: nothing to compare, and not a failure to say
+            merges = git.run(".", "rev-list", "--merges", "--count", f"{self.base}..{sha}", check=False)
+            listed = git.run(".", "cherry", self.base, sha, check=False)
+        except git.GitError as e:
+            say(f"could not tell whether {name} is patch-equivalent on {self.base}: {e.reason}")
+            self.unknown = True
+            return None
+        if merges.returncode != 0 or listed.returncode != 0 or merges.stdout.strip() != "0":
+            if merges.returncode != 0 or listed.returncode != 0:
+                say(f"could not tell whether {name} is patch-equivalent on {self.base}: git cherry failed")
+                self.unknown = True
+            return None
+        rows = lines_of(listed.stdout)
+        if not (rows and all(r.startswith("- ") for r in rows)):
+            return None
+        # git's patch-id ignores whitespace, so `-` also marks a commit whose indentation differs from the one on base, which
+        # for Python is another program. Merging the tip into base must change nothing: the same tree as base, or it is kept.
+        try:
+            merged = git.run(".", "merge-tree", "--write-tree", self.base, sha, check=False)
+            tree = git.run(".", "rev-parse", "--verify", "-q", f"{self.base}^{{tree}}", check=False)
+        except git.GitError as e:
+            say(f"could not tell whether {name} changes {self.base}: {e.reason}")
+            self.unknown = True
+            return None
+        # merge-tree exits 1 for a conflict, which is an answer; any other failure (129: a git before 2.38 has no --write-tree) is not.
+        if merged.returncode not in (0, 1) or tree.returncode != 0:
+            say(f"could not tell whether {name} changes {self.base}: git merge-tree exit {merged.returncode}, rev-parse exit {tree.returncode}")
+            self.unknown = True
+            return None
+        if merged.returncode == 0 and merged.stdout.strip() == tree.stdout.strip():
+            return f"every commit has a patch-equivalent on {self.base} and merging the tip changes nothing (git cherry, git merge-tree)"
+        return None
+
+    def merged_pull_request(self, sha: str, name: str) -> str | None:
+        if self.gh_down:
+            self.unknown = True
+            return None
+        try:
+            rows = json.loads(gh.run(["pr", "list", "--state", "merged", "--search", sha, "--limit", str(self.SEARCH_LIMIT),
+                                      "--json", "number,headRefOid,baseRefName"], what="gh pr list"))
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                raise ValueError("not a list of objects")
+        except (gh.GhError, ValueError) as e:
+            self.gh_down = True
+            say(f"merged pull requests cannot be read ({e}); no branch is judged landed by its pull request, "
+                f"and {name} is kept")
+            self.unknown = True
+            return None
+        for r in rows:
+            if r.get("headRefOid") == sha and r.get("baseRefName") == self.default and isinstance(r.get("number"), int):
+                return f"its tip is the head of merged pull request #{r['number']} (squash-landed)"
+        if len(rows) >= self.SEARCH_LIMIT:
+            say(f"{self.SEARCH_LIMIT} pull requests answered the search for {name}: the list may be cut, so it is kept")
+            self.unknown = True
+        return None
+
+    def rule(self, sha: str, name: str) -> str | None:
+        """The rule that calls `sha` landed, or None; `sha` is a full commit id."""
+        self.unknown = False
+        if not re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+            return None
+        return self.cherry(sha, name) or self.merged_pull_request(sha, name)
+
+
+def remote_sweep(base: str, mine: str, default: str, delete: bool, landing: Landing) -> int:
+    """The section "on origin, on main": this login's branches of origin that are on `base` or have landed there (Landing) and head no open
     pull request, listed, and with `delete` removed. Returns how many deletions were refused. Nothing is printed
     when there is none; gh failing ends the step, said, with nothing deleted past that point."""
-    candidates = remote_merged(base, mine, default)
+    candidates = remote_merged(base, mine, default, landing)
     if not candidates:
         return 0
     echo()
     echo(f"on origin, on {default}, would delete:" if not delete else f"on origin, on {default}, deleting:")
     refused = 0
-    for name, sha in candidates:
+    for name, sha, rule in candidates:
         try:
             if open_pull_request(name):
                 echo(f"  KEPT origin/{name} — heads an open pull request")
@@ -876,6 +1004,7 @@ def remote_sweep(base: str, mine: str, default: str, delete: bool) -> int:
             return refused
         if not delete:
             echo(f"  {name}")
+            echo(f"    because {rule}")
             continue
         try:
             d = git.run(".", "push", "-q", "origin", f"--force-with-lease=refs/heads/{name}:{sha}",
@@ -886,6 +1015,7 @@ def remote_sweep(base: str, mine: str, default: str, delete: bool) -> int:
             ok, why = False, e.reason
         if ok:
             echo(f"  deleted origin/{name} ({sha[:7]})")
+            echo(f"    because {rule}")
         else:
             refused += 1
             echo(f"  KEPT origin/{name} — the delete was refused ({why})")
@@ -1019,6 +1149,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
         say(f"no {base} here")
         return 2
     refs = remote_refs(f"refs/remotes/{base}")
+    landing = Landing(base, default)
     registry = live_sessions()
     LIVE_CWDS[:] = registry[1] if registry is not None else []
     global REGISTRY_UNREADABLE
@@ -1050,7 +1181,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
         if path == main_wt:
             continue
         wt_count += 1
-        n, why = worktree_state(wt, base, top, refs)
+        n, why = worktree_state(wt, base, top, refs, landing)
         echo(f"  {n:<3} {path}  {wt['branch'] or '(detached)'}  {why or 'clean'}")
         if not why:
             wt_remove.append(path)
@@ -1060,6 +1191,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
     echo()
     echo(f"branches (commits not on {base}):")
     zero: list[str] = []
+    landed: dict[str, str] = {}
     kept: list[str] = []
     for b in lines_of(read("for-each-ref", "--format=%(refname:short)", "refs/heads/")):
         if b == default:
@@ -1087,7 +1219,21 @@ def run(argv: list[str], scratch: bool = True) -> int:
         if n == "0" and b != current:
             zero.append(b)
         elif n != "0":
-            kept.append(b)
+            rule = None
+            if n != "?" and b != current and not b.startswith("-"):
+                tip = git.run(".", "rev-parse", "--verify", "-q", f"refs/heads/{b}^{{commit}}", check=False)
+                rule = landing.rule(tip.stdout.strip(), b) if tip.returncode == 0 else None
+            if rule:
+                landed[b] = rule
+            else:
+                kept.append(b)
+
+    if landed:
+        echo()
+        echo(f"landed on {default} without being on it (squash or cherry-pick), "
+             f"{'deleting' if sweep else 'would delete'}:")
+        for b, rule in landed.items():
+            echo(f"  {b} — {rule}")
 
     for b in kept:
         echo()
@@ -1107,11 +1253,11 @@ def run(argv: list[str], scratch: bool = True) -> int:
         except git.GitError as e:
             say(f"could not list the commits of {b}: {e.reason}")
 
-    remote_refused = remote_sweep(base, mine, default, delete=False) if branches and not sweep else 0
+    remote_refused = remote_sweep(base, mine, default, False, landing) if branches and not sweep else 0
     if not sweep:
         echo()
         echo(f"safe to delete (0): {' '.join(zero) or 'none'}; worktrees: {' '.join(wt_remove) or 'none'}. "
-             "fabric-branches --sweep deletes exactly those, and the list of origin above.")
+             "fabric-branches --sweep deletes exactly those, the landed ones above, and the list of origin above.")
         return 0
 
     echo()
@@ -1119,7 +1265,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
         removed = False
         # Counted again now: a worktree that changed since the report is kept, with what changed.
         fresh = [w for w in worktrees() if w["path"] == p]
-        why = worktree_state(fresh[0], base, top, refs)[1] if fresh else "gone"
+        why = worktree_state(fresh[0], base, top, refs, landing)[1] if fresh else "gone"
         size = tree_bytes(p) if not why else 0
         if not why:
             try:
@@ -1134,6 +1280,8 @@ def run(argv: list[str], scratch: bool = True) -> int:
         if removed:
             echo(f"removed worktree {p}")
             echo(f"  freed {human(size)}")
+            if p in landing.worktree_rules:
+                echo(f"  because its commits are on no remote but have landed: {landing.worktree_rules[p]}")
         else:
             echo(f"KEPT worktree {p}")
             if why:
@@ -1149,10 +1297,10 @@ def run(argv: list[str], scratch: bool = True) -> int:
     except Refused as e:
         say(f"{e}: no branch was deleted")
         return 2
-    for b in zero if branches else []:
-        echo(sweep_one(b, checked_out, base))
+    for b in [*zero, *landed] if branches else []:
+        echo(sweep_one(b, checked_out, base, landing))
     if branches:
-        remote_refused = remote_sweep(base, mine, default, delete=True)
+        remote_refused = remote_sweep(base, mine, default, True, landing)
     if kept:
         echo(f"kept, with commits off {default}: {' '.join(kept)} — work still owed, or the person's decision")
     if scratch:

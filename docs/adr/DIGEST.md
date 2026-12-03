@@ -1418,16 +1418,20 @@ its record disagree, the record wins. Look it up, never read it whole:
 ### ADR-057 — Each agent signs its own commits, in the format a forge asks for; one key, one timestamp, one checker (Accepted)
 
 - Each account signs with its own agent key's signing subkey, never the
-  shared key (§5 rule 1).
-- `fabric-sign` signs OpenPGP or SSH with that one subkey, by
-  `policies/signing.json` per forge or repository (§5 rules 2-3).
+  shared key (§5 rule 1) — deferred (A 2026-12-03): the owner's shared
+  key for now.
+- `fabric-sign` signs OpenPGP or SSH with that one subkey, or the primary
+  of a key the policy names, by `policies/signing.json` per forge or
+  repository (§5 rules 2-3).
 - Every signature timestamped; proof in `refs/notes/fabric-ots`, pushed
   with the branch (§5 rule 4).
 - One checker: admitted format, lineage-certified key, role held, proof
   present — hooks, CI, suite (§5 rule 5). Keys on GitHub as signing keys;
   one shared author stays (§5 rules 6-7).
 - A 2026-10-20 — a forge-signed commit passes rule 5 only as a clean merge or a Dependabot workflows-only bump (§5 rule 8).
-- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot.
+- A 2026-12-03 — signing is the fabric's alone: the OpenTimestamps install and a readiness check, writing no git configuration, move here (§5 rule 9).
+- A 2026-12-03 — one shared key for now, the owner's, in OpenPGP through fabric-sign; rollout staged by host, only copies passing the check switch; fabric-h2 and InterWeave first; gzapp's wrapper goes when develop-qzapp signs through fabric-sign (§5 r1, r2, r9, §6).
+- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots.
 
 ### ADR-058 — A reflection pass turns an agent's own messages into memory candidates (Accepted)
 

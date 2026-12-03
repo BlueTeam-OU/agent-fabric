@@ -72,6 +72,14 @@ def main() -> None:
           ("acme/widget", {"format": "openpgp", "since": SHA}))
     check("a missing key is the default's; a project is found by any of its names",
           sp.entry_for(doc, "neworg/thing", REGISTRY, pr) == ("oldorg/thing", {"format": "ssh", "since": None}))
+    keyed = {"default": {"format": "ssh", "since": None, "key": "A" * 40},
+             "repositories": {"acme/widget": {"key": "B" * 40}, "oldorg/thing": {"since": None}}}
+    write(keyed)
+    kdoc = sp.load(POLICY)
+    check("an entry's key wins, the default's key is an entry's missing one",
+          sp.entry_for(kdoc, "acme/widget", REGISTRY, pr)[1].get("key") == "B" * 40
+          and sp.entry_for(kdoc, "neworg/thing", REGISTRY, pr)[1].get("key") == "A" * 40)
+    write(good)
     check("case does not matter (GitHub's names do not)",
           sp.entry_for(doc, "ACME/Widget", REGISTRY, pr)[0] == "acme/widget")
     # Mutation: signing_policy.py:159 `{k.lower(): k for k in repos}` -> `{k: k for k in repos}` (a policy key in mixed case)
@@ -107,6 +115,8 @@ def main() -> None:
     for label, bad in (("not JSON", "{oops"), ("a format no forge takes", {**good, "default": {"format": "x509", "since": None}}),
                        ("a since that is not a full sha", {**good, "repositories": {"acme/widget": {"since": "abc123"}}}),
                        ("an unknown key", {**good, "forges": {}}),
+                       ("a key that is not a full uppercase fingerprint", {**good, "repositories": {"acme/widget": {"key": "abcdef"}}}),
+                       ("a lowercase fingerprint", {**good, "default": {"format": "ssh", "since": None, "key": "a" * 40}}),
                        ("a default since that is a sha", {**good, "default": {"format": "ssh", "since": SHA}}),
                        ("a default without since", {"default": {"format": "ssh"}, "repositories": {}})):
         write(bad)
@@ -235,6 +245,7 @@ def main() -> None:
     finally:
         rule.GPG = saved
     check("(control) the same with gpg: clean", findings(listed) == [], findings(listed))
+
 
 
 try:
