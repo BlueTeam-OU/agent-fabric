@@ -533,6 +533,11 @@ class Follower(Tmp):
             with open(path, "w") as fh:
                 json.dump({"control_carrier": carrier} if carrier else {}, fh)
         write(start)
+        # The carrier must come from the file this test rewrites, not from a runner's or an earlier test's environment.
+        for name in ("FABRIC_CONTROL_CARRIER", "FABRIC_STATE_READ"):
+            saved = os.environ.pop(name, None)
+            if saved is not None:
+                self.addCleanup(os.environ.__setitem__, name, saved)
         old = os.environ.get("FABRIC_CONTROL_CONFIG")
         os.environ["FABRIC_CONTROL_CONFIG"] = path
         self.addCleanup(lambda: os.environ.__setitem__("FABRIC_CONTROL_CONFIG", old) if old is not None else os.environ.pop("FABRIC_CONTROL_CONFIG"))
