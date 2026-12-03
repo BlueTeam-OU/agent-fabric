@@ -256,7 +256,7 @@ Why these choices:
        because a left worktree sits unused, and a job that resumes
        pays a rebuild. The cleanup never reaches the job's main working
        copy and never follows a symlink. It keeps, and names, a target
-       that a running process is inside or whose build lock is held.
+       in use, by ADR-010 §5 rule 13 (A 2026-12-03).
        `--keep-targets` skips it for a job the agent will resume within
        the hour. A failure here warns and never undoes the settlement.
     2. **The next job starts in a fresh session**, as rule 3 says.
@@ -445,3 +445,4 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-11-19 | A conflicting merge goes to the fresh session | §5 rule 10 step 3: a default branch that conflicts with the job's existing branch is undone and handed to the job's fresh session, which merges it first; `switch` no longer refuses it; built in #662 |
 | 2026-11-21 | start --despite; an own job: blocker read from the own list | §5 rule 8 and the rule-14 row into `active`: `start --despite` waives a peer's unmet `job:` blocker with a reason, logged, `switch` never; `job:<me>/j<n>` is read from this login's own list; built in #553 and #543 |
 | 2026-11-22 | A request closed with no artifact is not work | §5 rule 3: its log entries are flagged `unfenced`; the job copy guard and the fresh verdict skip them, `switch`'s settling and reply count read them |
+| 2026-12-03 | Switch keeps a target in use, by ADR-010 | §5 rule 10 step 1: which target is in use is ADR-010 rule 13's, no longer restated here; no decision changed |

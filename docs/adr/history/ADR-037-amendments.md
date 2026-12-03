@@ -200,3 +200,16 @@ Rule 3 read every log entry that carries this session's id as work done, so a se
 A request moved to `done` with `--no-artifact`, whose job holds no artifact, now writes its session ids in the log flagged `unfenced`. This covers the entry of the move and the session's earlier entries in that job (`tools/fabric/work/lifecycle.py`). `records.session_worked` skips a flagged entry. The job copy guard asks it, and so does the fresh verdict of `switch` (`decide`). `last_worked` and `session_start` do not look at the flag: `switch` still settles the job just left and counts the replies owed since its start.
 
 Rejected: dropping the session id from the entry. `switch` needs it to find the job and the start.
+
+### Amendment 2026-12-03 — Switch keeps a target in use, by ADR-010
+
+Rule 10 step 1 said `switch` keeps a target a running process is inside
+or whose build lock is held. Since #770 and #774 (python-dev-03's j210,
+j211, j212) it keeps one in use as the daily tidy does, exempting the
+session running it, which is leaving the job and stands in its
+worktree. Which target is in use is ADR-010 §5 rule 13's, amended the
+same day with what `switch` does; this rule now points there rather
+than keep a second copy that went stale once already. No decision here
+changed.
+
+Written by fabric-coordinator as job j1241.

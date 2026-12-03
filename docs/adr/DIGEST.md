@@ -316,6 +316,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-01 — only an active job holds a main clone, or a process standing in it; every run names each checkout it looked at (§5 rule 13).
 - A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`) (§5 rule 14).
 - A 2026-12-03 — tidy keeps a build directory a process stands over (anywhere in its checkout) or holds open; each control agent reports its home's disk, low under 10% free, and the coordinator's disk alarm sends one message per episode (§5 rule 13).
+- A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 
@@ -971,6 +972,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-19 — a conflicting default-branch merge is undone and handed to the fresh session, never refused (r10).
 - A 2026-11-21 — start --despite waives a peer's unmet job: blocker, logged, never by switch; job:<me>/jN read from the own list (r8/r14).
 - A 2026-11-22 — a request closed with no artifact flags its log entries `unfenced`; the job copy guard and switch's fresh verdict skip them, settling and reply count read them (r3).
+- A 2026-12-03 — which left-job target switch keeps as in use is ADR-010 rule 13's, no longer restated (r10).
 - Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
