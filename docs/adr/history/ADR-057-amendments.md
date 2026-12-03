@@ -68,3 +68,36 @@ over the public calendars, and `ready ssh` may list the key's keygrip in
 gpg-agent's sshcontrol, as any ssh signing through gpg-agent does. So
 bootstrap asks it only in a real run, for a copy not yet on its settings;
 a dry run says the check was not run.
+
+### Amendment 2026-12-03 — One shared key for now, staged by host
+
+The owner's words, later the same day, in fabric-coordinator's session
+(job j1244): "the signing should be done from agent-fabric not from
+gzapp, and having fabric-h2 host agents signing is a maximum priority",
+then "use the same key for all agents (mine), in a future we will move
+to a per agent one". Asked the same day, the owner chose OpenPGP, the
+whole key carried to fabric-h2's accounts as it is on develop-qzapp, and
+a rollout staged by host in place of the 2026-10-13 order (every
+account passes the check first).
+
+So rule 1's per-agent subkeys are deferred, not dropped: `fabric-sign`
+signs with the key `policies/signing.json` names, the shared key, whose
+primary signs itself (it has no signing subkey; a key named by policy
+may sign with its primary, a store key still may not). `since` stays
+null, so rule 5's checker, which admits only agent subkeys, refuses
+nothing until per-agent keys return.
+
+Staging by host is safe because of the earlier amendment's gate:
+bootstrap writes a copy's settings only when its account passes
+`fabric-sign ready`, and `fabric-sign` takes `ots` only from the fabric's
+own venv. A host where root has not run `install_ots.py` fails the check,
+and its copies keep signing as they did. An earlier draft of this
+amendment kept gzapp's wrapper until rule 1 removed the shared key; with
+the shared key kept, the wrapper instead goes once develop-qzapp's copies
+sign through `fabric-sign`.
+
+Done the same day on fabric-h2, recorded in
+docs/live-checks/2026-12-03-fabric-sign-ready-on-develop-qzapp.md: the
+key imported into operator-fabric-h2 and fabric-probe-h2, both of which
+sign with it, and `install_ots.py` run as root there against the real
+pinned wheels.
