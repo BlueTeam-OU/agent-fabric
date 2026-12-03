@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """tools/fabric/provisioning/install_ots.py, run as the real command with a
-minimal environment, offline: the client is a fixture wheel built here (the
-real wheels need the network; their hashes are checked live, docs/live-checks).
+minimal environment, offline: the client is a fixture wheel built here. The
+real wheels need the network; they are exercised by a root run on a host,
+not by this test.
 What is proved: a venv holding an `ots` that prints the pinned version is made
 under the prefix; a second run touches nothing; a different version in the
 venv is rebuilt, as is one without this REQUIREMENTS' marker (another
