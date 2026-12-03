@@ -307,6 +307,20 @@ class ChildCases(Net):
         term.assert_called_once_with(proc)
         self.assertTrue(any("wedged" in l for l in logs), logs)
 
+    def test_an_older_sends_timeout_settled_late_does_not_wipe_the_newer_timeouts(self):
+        child, proc, logs = self._bare_child()
+        older = cc.Send("old")
+        child._pending["old"] = older
+        child._outbound({"status": "accepted", "ref": "other"})   # the child's last answer, then it wedges
+        newer = [cc.Send(f"n{i}") for i in range(cc.WEDGED_AFTER)]
+        with mock.patch.object(child, "_terminate") as term:
+            for s in newer[:-1]:
+                child.settle(s, 0)
+            child.settle(older, 0)   # handed over before the answer: excused, and says nothing about the tally
+            term.assert_not_called()
+            child.settle(newer[-1], 0)
+        term.assert_called_once_with(proc)
+
     def test_an_answer_before_a_send_was_handed_over_does_not_excuse_its_timeout(self):
         child, proc, logs = self._bare_child()
         child._answered_at = time.monotonic() - 1
