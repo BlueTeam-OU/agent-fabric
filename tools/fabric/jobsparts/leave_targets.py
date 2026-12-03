@@ -116,10 +116,14 @@ def live_procs() -> list[tuple[int, str, str]]:
 
 
 def ancestors() -> set[int]:
-    """This process and its parents up to init, from /proc/<pid>/stat; the chain stops, unchanged so far, where a stat cannot be read."""
+    """This process and its parents up to the top of its pid namespace, from /proc/<pid>/stat; the chain stops, unchanged so far,
+    where a stat cannot be read."""
     chain = {os.getpid()}
     pid = os.getppid()
-    while pid > 1 and pid not in chain:
+    # `> 0`, not `> 1`: in a pid namespace (bwrap, a container) the session's parent can be pid 1, standing in the worktree
+    # being left, and it is no more a user of the build output than any other parent. A ppid of 0 is the top (parent outside
+    # the namespace, or none).
+    while pid > 0 and pid not in chain:
         chain.add(pid)
         try:
             with open(f"/proc/{pid}/stat", "rb") as f:

@@ -2220,6 +2220,28 @@ def main() -> int:
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        # j211: the parent is pid 1 of a pid namespace (bwrap, container) and stands in the left worktree. A real namespace,
+        # since a patched getppid would not prove that /proc inside it is read as the code reads it.
+        ns = ["unshare", "-U", "-r", "-p", "-f", "--mount-proc", "sh", "-c",
+              'cd "$1" && "$2" -c "$3" "$4" "$5" "$6"; true', "sh", left, sys.executable,
+              "import importlib.util,os,sys\n"
+              "sp=importlib.util.spec_from_file_location('jobs_in_ns',os.path.join(sys.argv[3],'tools','fabric','jobs.py'))\n"
+              "sp.loader.exec_module(importlib.util.module_from_spec(sp))\n"
+              "from fabric_jobs.leave_targets import clean_targets\n"
+              "out=clean_targets(sys.argv[1],sys.argv[2])\n"
+              "print('PPID', os.getppid()); print(out[0] if out else '')",
+              left, w.repo, ROOT]
+        ns_env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+        probe = subprocess.run(["unshare", "-U", "-r", "-p", "-f", "--mount-proc", "true"], capture_output=True, timeout=60)
+        if probe.returncode != 0:
+            print("SKIP j211: no user+pid namespace on this host:", probe.stderr.decode(errors="replace").strip())
+        else:
+            r = subprocess.run(ns, capture_output=True, text=True, timeout=120, env=ns_env)
+            check("j211: a parent that is pid 1 of a pid namespace, standing at the worktree root, does not keep the target",
+                  "PPID 1" in r.stdout and not os.path.exists(os.path.join(left, "target")), r.stdout + r.stderr)
+
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
         git_in(left, "add", "-f", "target/debug/big.o")
         git_in(left, "commit", "-q", "-m", "oops: build output committed")
         rc, out, err = leave(w, j)
