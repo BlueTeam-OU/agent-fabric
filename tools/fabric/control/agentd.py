@@ -413,8 +413,9 @@ def keep_accounts(keeper: AccountsKeeper, accounts_present: Callable[[], Any] = 
     """One keeper tick: read every observed sign-in (which renews it) and say which did not read; then record each
     template's weekly reset in the store (usage_resets.py), which does not depend on any sign-in: the record's source
     is the templates, and a sign-in that reads no-report or is absent leaves it unchanged. The record is the tick's last
-    step and never raises: a store that is absent here (only the coordinator's account has one to write) must not stop
-    the next read."""
+    step and never raises. On an account whose store holds no template (every account but the one that keeps the
+    templates) it returns at once, before the store's lock, the network or any line; elsewhere a store failure is its
+    one line and must not stop the next read."""
     if accounts_present():
         try:
             r = keeper.refresh()

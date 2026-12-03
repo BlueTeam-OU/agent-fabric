@@ -20,7 +20,8 @@ Contract
           between reads) written YYYY-MM-DDTHH:MMZ; equality is judged on it. The weekday is lower case.
   unknown a template with no token, a probe that read nothing, or a reset that does not parse leaves the field as it was:
           unknown is not a reset of nothing. A file the key cannot be spliced into is refused by name and left alone.
-  failure never raised into the keeper: a store that is missing, moved, or refused is one stderr line, the reads go on.
+  none    an account with no store, or whose store names no template, records nothing: no lock, no probe, no line.
+  failure never raised into the keeper: a store that moved or refused is one stderr line, the reads go on.
   secrets the tokens go to the probe's one header and nowhere else; no value of theirs is in a say() line or the file.
 """
 from __future__ import annotations
@@ -87,18 +88,22 @@ def _push_ahead() -> None:
     _push_if_ahead(store_dir())
 
 
-def _store_present() -> bool:
-    from secretstore.core import store_dir
-    return os.path.isdir(store_dir())
+def _templates_present() -> bool:
+    """Whether the store holds any template, from its entry names alone. Every agent account has a store (ADR-038),
+    and the write lock fetches and rebases it from its remote: an account with no template must not pay that, nor
+    print a line when its remote is away, for a record that has nothing to write."""
+    from secretstore import entries
+    return any(n.startswith(observe.TEMPLATE_PREFIX) for n in entries.names())
 
 
 def record(*, tokens: Callable[[], dict[str, str | None]] = observe.store_tokens, probe: Callable[..., dict] = observe.usage.probe_account,
            path_of: Callable[[str], str] = observe.account_path, put: Callable[..., dict] = observe.store_put,
            locked: Callable[[], Any] = observe._locked, push_ahead: Callable[[], None] = lambda: _push_ahead(),
-           present: Callable[[], bool] = _store_present,
+           present: Callable[[], bool] = _templates_present,
            say: Callable[[str], None] = lambda m: print(m, file=sys.stderr, flush=True)) -> dict[str, str]:
     """Probe every template and write what the probes say; returns slug → "created" | "updated" | "unchanged" |
-    "refused: why". Never raises. An account with no store has nothing to record and says nothing."""
+    "refused: why". Never raises. An account with no store, or a store with no template, has nothing to record: it
+    takes no lock, probes nothing and says nothing."""
     result: dict[str, str] = {}
     try:
         if not present():

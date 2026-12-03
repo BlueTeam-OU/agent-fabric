@@ -225,6 +225,32 @@ class Record(Store):
                        say=self.said.append)
         self.assertEqual((out, probed, self.said), ({}, [], []))
 
+    def test_a_store_with_no_template_takes_no_lock_and_says_nothing(self):
+        # Every agent account has a store; the lock fetches and rebases it, so the answer must come before the lock.
+        env = os.path.join(self.dir, "store", "env")
+        os.makedirs(env)
+        open(os.path.join(env, "GH_TOKEN.gpg"), "w").close()
+        locks, probed = [], []
+
+        @contextlib.contextmanager
+        def locked():
+            locks.append(1)
+            yield "head-1"
+        old = os.environ.get("AGENT_FABRIC_SECRET_STORE")
+        os.environ["AGENT_FABRIC_SECRET_STORE"] = os.path.join(self.dir, "store")
+        try:
+            run = lambda: R.record(tokens=lambda: {}, probe=lambda t: probed.append(t) or reading(), path_of=self.path,  # noqa: E731
+                                   put=self.put, locked=locked, push_ahead=lambda: None, say=self.said.append)
+            self.assertEqual((run(), locks, probed, self.said), ({}, [], [], []))
+            open(os.path.join(env, "CLAUDE_ACCOUNT_A.gpg"), "w").close()
+            run()
+            self.assertEqual(locks, [1], "positive control: a store that names a template is read under the lock")
+        finally:
+            if old is None:
+                os.environ.pop("AGENT_FABRIC_SECRET_STORE", None)
+            else:
+                os.environ["AGENT_FABRIC_SECRET_STORE"] = old
+
 
 class Review(Store):
     def test_a_deeply_nested_file_is_refused_by_name_and_the_others_are_written(self):
