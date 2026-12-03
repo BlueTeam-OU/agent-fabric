@@ -241,7 +241,9 @@ protect it: rust-ui-dev-02 reported (REPLY 01a237bd) that a bare
 removal. A process of the account standing anywhere in the checkout
 (the nearest directory above the build directory with a `.git`), or
 holding a file under it open or running from it, now keeps it, and the
-kept line names `process <pid> (<comm>)`, in the dry run too. A process
+kept line names `process <pid> (<comm>)` when the process was found in
+the checkout or by an open file, in the dry run too (a process inside
+the target, or a held `.cargo-lock`, keeps the older line). A process
 table whose open files cannot be listed keeps everything, as an
 unreadable process table already did.
 
@@ -266,7 +268,10 @@ python-dev-03 built both as j206 (agent-fabric #761), and the units'
 install as a supply onto fabric-coordinator's branch. Read back on
 2026-12-03 (`docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md`): every account of
 both hosts reports its disk, none low. Not measured: a low reading and
-the alarm's message, which no host was full enough to give.
+the alarm's message, which no host was full enough to give; the in-use
+rule on a live build (held by `tests/test_jobs_tidy.py`); and the
+timer's installation, which follows this branch's merge and the
+coordinator's bootstrap.
 
 Written by fabric-coordinator as job j841.
 
