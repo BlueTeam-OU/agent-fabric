@@ -284,6 +284,20 @@ class Alarm(unittest.TestCase):
         ledger, said, _ = self.poll([row("a", "end@1")], {}, sent, dry_run=True)
         self.assertEqual((sent, ledger, len(said)), ([], {}, 1))
 
+    def test_main_dry_run_leaves_the_ledger_file_byte_identical(self) -> None:
+        from unittest import mock
+        from control.ops import util
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            path = os.path.join(d, deaf_alarm.LEDGER)
+            for dry, changed in ((True, False), (False, True)):      # the live run is the positive control: it drops the recovered
+                deaf_alarm.write_ledger(path, {"a": "end@1"})
+                with open(path, "rb") as fh:
+                    before = fh.read()
+                with mock.patch.object(util, "state_dir", return_value=d), mock.patch.object(deaf_alarm, "read_rows", return_value=[row("a", None)]):
+                    deaf_alarm.main(["--to", "h/user", "--no-restart"] + (["--dry-run"] if dry else []))
+                with open(path, "rb") as fh:
+                    self.assertEqual(fh.read() != before, changed, dry)
+
     def test_ledger_round_trip_and_a_corrupt_one_is_refused(self) -> None:
         with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
             path = os.path.join(d, "sub", deaf_alarm.LEDGER)

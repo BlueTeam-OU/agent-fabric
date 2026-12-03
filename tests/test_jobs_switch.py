@@ -2188,6 +2188,38 @@ def main() -> int:
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        standing = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=left)
+        try:
+            rc, out, err = leave(w, j)
+            kept_busy = os.path.exists(os.path.join(left, "target", "debug", "big.o"))
+        finally:
+            standing.kill()
+            standing.wait()
+        check("j210: a process standing at the worktree root (not in target/, no lock) keeps the target on switch, naming it",
+              rc == 0 and kept_busy and re.search(rf"kept {re.escape(left)}/target: process {standing.pid} \(\S+\) stands in the checkout holding it", out), out + err)
+        said = _clean(left, w.repo)
+        check("j210: …positive control: the process gone, the same target is removed", said and said[0].startswith("removed "), said)
+
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        here = os.getcwd()
+        os.chdir(left)      # the leaving session's shell stands in the worktree it leaves (ADR-022 rule 12) ...
+        try:
+            pid = os.fork()
+            if pid == 0:      # ... and `switch` runs as its child: the parent, not this pid (users() skips that alone), must be excluded
+                try:
+                    out = _clean(left, w.repo)
+                    os._exit(0 if out and out[0].startswith("removed ") else 1)
+                finally:
+                    os._exit(2)
+            _, status = os.waitpid(pid, 0)
+        finally:
+            os.chdir(here)
+        check("j210: a parent standing at the worktree root does not keep the target (the session is leaving)",
+              os.waitstatus_to_exitcode(status) == 0 and not os.path.exists(os.path.join(left, "target")), status)
+
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
         git_in(left, "add", "-f", "target/debug/big.o")
         git_in(left, "commit", "-q", "-m", "oops: build output committed")
         rc, out, err = leave(w, j)

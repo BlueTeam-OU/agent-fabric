@@ -463,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     for u in unreadable:
         print(f"deaf_alarm: restart ledger: {u}", file=sys.stderr)
-    if new != ledger:
+    if new != ledger and not a.dry_run:      # a dry run only prints, as disk_alarm.py
         try:
             write_ledger(path, new)
         except OSError as e:
