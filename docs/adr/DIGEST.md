@@ -315,6 +315,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-17 — build output belongs to the job that holds its tree: a daily tidy on every account, switch cleans the left job's cargo targets, 85% warning, disk read via fabric-ctl (§5 rule 13).
 - A 2026-12-01 — only an active job holds a main clone, or a process standing in it; every run names each checkout it looked at (§5 rule 13).
 - A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`) (§5 rule 14).
+- A 2026-12-02 — tidy keeps a build directory a process stands over (anywhere in its checkout) or holds open; each control agent reports its home's disk, low under 10% free, and the coordinator's disk alarm sends one message per episode (§5 rule 13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 
