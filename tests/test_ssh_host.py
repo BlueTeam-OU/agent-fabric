@@ -163,6 +163,13 @@ class Render(unittest.TestCase):
         self.assertEqual([ln for ln in p.dropin.splitlines() if ln.startswith("AllowUsers ")], ["AllowUsers op probe-h2"])
         self.assertEqual(plan().etc_keys, {"op": coord, "probe-h2": deck})    # the unplaced operator: as before
 
+    def test_the_same_key_is_found_whatever_comment_or_options_come_with_it(self):
+        for reg in (REGISTRY, OP_PLACED):
+            for deck in (COORD + " deck@h1", f'command="a b",restrict {COORD} x y'):
+                with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "same key"):
+                    plan(registry=reg, deck_key=deck)
+        plan(deck_key=DECK + " same comment", coordinator_key=COORD + " same comment")
+
     def test_a_deck_key_equal_to_the_coordinators_is_refused_with_the_other_key_as_the_positive_control(self):
         for reg in (REGISTRY, OP_PLACED):
             with self.subTest(placed=reg is OP_PLACED), self.assertRaisesRegex(sh.Refused, "same key"):
@@ -250,6 +257,16 @@ class Apply(Fixture):
         with self.assertRaisesRegex(sh.Refused, "hold the same key"):
             self.apply()
         self.assertEqual(os.listdir(self.etc), [])
+
+    def test_staged_lines_differing_only_in_comment_or_options_hold_the_same_key(self):
+        for deck in (f'command="{LIBEXEC}/enter-ssh",restrict,pty {COORD} deck@h1\n',
+                     f'command="{LIBEXEC}/enter-ssh",restrict,pty {COORD}\n'):
+            self.stage_operator_placed()
+            self.write(os.path.join(self.stage, "authorized_keys"), "op", deck)
+            self.write(os.path.join(self.stage, "coordinator_keys"), "op", f'from="10.10.10.3",restrict {COORD} coord@h2\n')
+            with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "hold the same key"):
+                self.apply()
+            self.assertEqual(os.listdir(self.etc), [])
 
     def test_sshd_t_refusing_puts_the_old_files_back_and_never_restarts(self):
         self.old_state()

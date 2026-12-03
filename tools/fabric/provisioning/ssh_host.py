@@ -134,6 +134,28 @@ def put(path: str, text: str, mode: int, *, group: int = 0) -> None:
         raise
 
 
+def key_identity(line: str) -> tuple[str, str] | None:
+    """(type, base64 blob) of an authorized_keys line, whatever options precede it or comment follows. Fields split on
+    whitespace outside double quotes, as sshd does: a command="a b" option holds spaces. None when no field is a key."""
+    fields: list[str] = []
+    cur, quoted = "", False
+    for ch in line:
+        if ch == '"':
+            quoted = not quoted
+        if ch.isspace() and not quoted:
+            if cur:
+                fields.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur:
+        fields.append(cur)
+    for i in range(len(fields) - 1):
+        if KEY.fullmatch(f"{fields[i]} {fields[i + 1]}"):
+            return fields[i], fields[i + 1]
+    return None
+
+
 def read_key(path: str) -> str:
     """`<type> <base64>` of a file holding exactly one bare key line: options of its own would put two
     option lists on one key (ssh-operator.sh's rule), and the comment is dropped."""
@@ -201,7 +223,7 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
             raise Refused(f"{name!r} placed on {host} is not a plain login")
     # user may be placed too: one keys file then holds both lines (merge_keys), AllowUsers names it once.
     allow = [user, *(n for n in placed if n != user)]
-    if deck_key == coordinator_key:
+    if deck_key == coordinator_key or (di := key_identity(deck_key)) is not None and di == key_identity(coordinator_key):
         # With both lines in one file the unforced, from= line comes first: the deck's connection from the
         # coordinator's address would match it and get a plain shell instead of enter-ssh.
         raise Refused("the deck's key and the coordinator's are the same key")
@@ -224,6 +246,10 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
 
 # ---- apply: staging -> /etc/ssh, with the old files kept ----------------------------------------------------------
 
+def _line_keys(text: str) -> set[tuple[str, str]]:
+    return {k for ln in text.splitlines() if (k := key_identity(ln)) is not None}
+
+
 def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
     """One keys file per login. The two staged directories stay apart (ssh_add_login.py's one-operator-key check reads
     only authorized_keys/, and must never meet the coordinator's line); a login in both, an operator that is also
@@ -232,7 +258,7 @@ def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
         if not text.endswith("\n"):
             raise Refused(f"the staged keys file for {n} does not end in a newline")
     for n in deck.keys() & coord.keys():
-        if deck[n].split()[-2:] == coord[n].split()[-2:]:
+        if _line_keys(deck[n]) & _line_keys(coord[n]):
             raise Refused(f"the staged deck line and coordinator line for {n} hold the same key")
     return {n: coord.get(n, "") + deck.get(n, "") for n in sorted({*deck, *coord})}
 
