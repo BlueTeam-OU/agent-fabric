@@ -120,9 +120,10 @@ def _pin_digest(requirements: str) -> str:
 def in_place(prefix: str, python: str, requirements: str = REQUIREMENTS) -> bool:
     """True when the venv already is this pin's: the client's version and the
     interpreter's both read back from the files, and the marker naming this
-    REQUIREMENTS. The versions alone would accept a venv another installer
-    made at the same prefix (a managed project's own shim uses this path)
-    whose wheels no hash here ever checked."""
+    REQUIREMENTS. The versions alone would accept a venv built from an older
+    REQUIREMENTS (a dependency pin moved under the same client version),
+    or one another tool made at the prefix, whose wheels no hash here
+    checked."""
     try:
         with open(os.path.join(prefix, MARKER), encoding="utf-8") as f:
             if f.read().strip() != _pin_digest(requirements):
