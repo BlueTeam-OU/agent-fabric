@@ -2197,6 +2197,14 @@ def main() -> int:
             kept_busy = os.path.exists(os.path.join(left, "target", "debug", "big.o"))
         finally:
             os.kill(stray, 9)
+            for _ in range(200):      # not our child: nothing to wait on, so read /proc until it is gone or a zombie
+                try:
+                    with open(f"/proc/{stray}/stat") as fh:
+                        if fh.read().rpartition(")")[2].split()[0] == "Z":
+                            break
+                except OSError:
+                    break
+                time.sleep(0.05)
         check("j210: a process standing at the worktree root (not in target/, no lock) keeps the target on switch, naming it",
               rc == 0 and kept_busy and re.search(rf"kept {re.escape(left)}/target: process {stray} \(\S+\) stands in the checkout holding it", out), out + err)
         said = _clean(left, w.repo)
@@ -2273,7 +2281,8 @@ def main() -> int:
             "        k.wait()\n")
 
         def as_session(left_dir: str, repo: str, mode: str) -> str:
-            r = subprocess.run([sys.executable, "-c", SESSION, "claude", left_dir, repo, ROOT, mode], capture_output=True, text=True,
+            ns_wrap = ["unshare", "-U", "-r", "-p", "-f", "--mount-proc"] if mode == "ns" else []      # the harness is pid 1
+            r = subprocess.run([*ns_wrap, sys.executable, "-c", SESSION, "claude", left_dir, repo, ROOT, "0" if mode == "ns" else mode], capture_output=True, text=True,
                                timeout=150, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
             return r.stdout + r.stderr
 
@@ -2292,6 +2301,13 @@ def main() -> int:
         out = as_session(left, w.repo, "2")
         check("j212: …a process standing there that is outside the session's tree (reparented away) keeps it: the exemption is the session's own",
               out.startswith("kept ") and "stands in the checkout" in out and os.path.exists(os.path.join(left, "target")), out)
+
+        if probe.returncode == 0:
+            w = World(under=home)
+            j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+            out = as_session(left, w.repo, "ns")
+            check("j212: …the harness itself pid 1 of its namespace is the session: its sibling standing there does not keep the target",
+                  out.startswith("removed ") and not os.path.exists(os.path.join(left, "target")), out)
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
