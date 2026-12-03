@@ -275,7 +275,7 @@ BACKUP_UNIT = "agent-fabric-state-backup"
 RELAY_BACKUP_UNIT = "agent-fabric-relay-backup"
 TIDY_UNIT = "agent-fabric-tidy"
 # The timers whose work is the coordinator's: each files a job or a message only a
-# coordinator acts on (the drain, a red nightly's fixes to contract, a deaf session).
+# coordinator acts on (the drain, a red nightly's fixes to contract, a deaf session, a full disk).
 COORDINATOR_UNITS = ("agent-fabric-drain", "agent-fabric-scheduled-red", "agent-fabric-deaf-alarm", "agent-fabric-disk-alarm")
 COORDINATOR_ROLE = "fabric-coordinator"
 HARNESS_UNIT = "agent-fabric-harness"
