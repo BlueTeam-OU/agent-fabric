@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """agentd records each account's weekly usage reset (tools/fabric/control/usage_resets.py, wired by agentd.keep_accounts):
-one key, "usage_resets", set in the store's account file, every other byte kept; a read that carries no reset leaves the
-field as it was. The store is faked at its three seams (path, lock, put); the sign-in report's shape is read_account's."""
+one key, usage_resets.weekly, set in the store's account file from each template's probe, every other byte kept (sibling
+keys under usage_resets too); a probe that carries no reset leaves the field as it was. The store is faked at its seams
+(tokens, probe, path, lock, put); the probe's shape is usage.probe_account's."""
 from __future__ import annotations
 
 import contextlib
@@ -23,14 +24,16 @@ OWNER_FILE = (
     '    "payment": {"card": "visa \\u2022\\u2022\\u2022\\u2022 4242",   "note": "caf\\u00e9"},\n'
     '    "api_credit": 12.50\n'
     '}\n')
-WEEKLY = {"weekday": "thursday", "time_utc": "12:00", "next": "2026-10-01T12:00:00.000Z"}
+WEEKLY = {"weekday": "thursday", "time_utc": "12:00", "next": "2026-10-01T12:00Z"}
 
 
-def row(slug="claude-a", status="ok", resets="2026-10-01T12:00:00.000Z", kind="weekly_all"):
-    return {"slug": slug, "status": status, "limits": [
-        {"kind": "session", "percent": 4, "resets_at": "2026-09-24T23:00:00.000Z", "model": None},
-        {"kind": kind, "percent": 76, "resets_at": resets, "model": None},
-        {"kind": "weekly_scoped", "percent": 1, "resets_at": "2026-10-02T00:00:00.000Z", "model": "Fable"}]}
+def reading(resets="2026-10-01T12:00:00.000Z", status="ok"):
+    """What usage.probe_account gives: the windows from the headers."""
+    if status != "ok":
+        return {"status": status}
+    return {"status": "ok", "five_hour": {"utilization": 0.04, "resets_at": "2026-09-24T23:00:00.000Z"},
+            "seven_day": {"utilization": 0.76, "resets_at": resets}, "organization_id": "org", "workspace_id": None,
+            "overage": {"status": None, "disabled_reason": None}}
 
 
 class Store(unittest.TestCase):
@@ -67,19 +70,30 @@ class Store(unittest.TestCase):
     def locked(self):
         yield "head-1"
 
-    def record(self, rows, **kw):
+    def record(self, readings, **kw):
+        """`readings`: slug → a probe reading (dict), None for a template with no token, or an exception to raise."""
         self.pushed = 0
+        self.probed: list[str] = []
 
         def push():
             self.pushed += 1
-        return R.record(rows, path_of=self.path, put=kw.pop("put", self.put), locked=kw.pop("locked", self.locked),
-                        push_ahead=kw.pop("push_ahead", push), say=self.said.append)
+
+        def probe(tok):
+            self.probed.append(tok)
+            r = readings[tok[len("tok-"):]]
+            if isinstance(r, Exception):
+                raise r
+            return r
+        tokens = {slug: (None if r is None else "tok-" + slug) for slug, r in readings.items()}
+        return R.record(tokens=lambda: tokens, probe=probe, path_of=self.path, put=kw.pop("put", self.put),
+                        locked=kw.pop("locked", self.locked), push_ahead=kw.pop("push_ahead", push),
+                        present=lambda: True, say=self.said.append)
 
 
 class Record(Store):
-    def test_a_read_with_a_reset_writes_usage_resets_and_keeps_every_other_byte(self):
+    def test_a_template_with_a_reset_writes_usage_resets_and_keeps_every_other_byte(self):
         self.seed("claude-a", OWNER_FILE)
-        self.assertEqual(self.record({"accounts": [row()]}), {"claude-a": "updated"})
+        self.assertEqual(self.record({"claude-a": reading()}), {"claude-a": "updated"})
         out = self.text("claude-a")
         self.assertEqual(json.loads(out)["usage_resets"], {"weekly": WEEKLY})
         self.assertTrue(out.startswith(OWNER_FILE[:OWNER_FILE.index("\n}")] + ",\n    \"usage_resets\""), out)
@@ -87,49 +101,97 @@ class Record(Store):
         self.assertIn('4242",   "note"', out)
         self.assertEqual({k: v for k, v in json.loads(out).items() if k != "usage_resets"}, json.loads(OWNER_FILE))
 
-    def test_a_read_without_a_reset_leaves_the_file_and_the_field_as_they_were(self):
+    def test_an_account_with_a_template_and_no_sign_in_is_written(self):
+        # No sign-in is consulted anywhere in record(): the template is the whole source.
+        self.assertEqual(self.record({"claude-b": reading()}), {"claude-b": "created"})
+        self.assertEqual(json.loads(self.text("claude-b")), {"account": "claude-b", "usage_resets": {"weekly": WEEKLY}})
+
+    def test_every_template_in_the_store_is_written_not_one_slug(self):
+        out = self.record({"claude-a": reading(), "claude-b": reading(), "claude-c": reading("2026-10-02T09:30:00.000Z")})
+        self.assertEqual(out, {"claude-a": "created", "claude-b": "created", "claude-c": "created"})
+        self.assertEqual(len(self.puts), 1)
+        self.assertEqual(json.loads(self.text("claude-c"))["usage_resets"]["weekly"],
+                         {"weekday": "friday", "time_utc": "09:30", "next": "2026-10-02T09:30Z"})
+
+    def test_a_sign_in_reading_no_report_does_not_stop_its_templates_write(self):
+        # agentd.keep_accounts: the sign-in read fails and says so, and the record still runs.
+        class Keeper:
+            def refresh(self):
+                return {"accounts": [{"slug": "claude-a", "status": "no-report", "error": "no report"}]}
+        said, got = [], []
+        agentd.keep_accounts(Keeper(), lambda: True, lambda: got.append(self.record({"claude-a": reading()})), said.append)
+        self.assertEqual(said, ["agentd: account claude-a: no-report (no report)"])
+        self.assertEqual(got, [{"claude-a": "created"}])
+        self.assertEqual(json.loads(self.text("claude-a"))["usage_resets"]["weekly"], WEEKLY)
+
+    def test_next_is_the_reset_to_the_minute_in_the_owners_shape(self):
+        for at, nxt in (("2026-12-10T17:59:59.620Z", "2026-12-10T18:00Z"), ("2026-12-10T18:00:00.160Z", "2026-12-10T18:00Z"),
+                        ("2026-12-10T18:00:29.000Z", "2026-12-10T18:00Z"), ("2026-12-10T18:00:31.000Z", "2026-12-10T18:01Z")):
+            with self.subTest(at=at):
+                self.puts.clear()
+                self.record({"claude-n": reading(at)})
+                self.assertEqual(json.loads(self.text("claude-n"))["usage_resets"]["weekly"]["next"], nxt)
+                os.remove(self.path("claude-n"))
+
+    def test_two_reads_that_differ_by_sub_second_jitter_make_one_write(self):
+        self.record({"claude-a": reading("2026-12-10T17:59:59.620Z")})
+        self.assertEqual(self.record({"claude-a": reading("2026-12-10T18:00:00.160Z")}), {"claude-a": "unchanged"})
+        self.assertEqual(len(self.puts), 1)
+        self.assertEqual(self.record({"claude-a": reading("2026-12-17T18:00:00.160Z")}), {"claude-a": "updated"})
+        self.assertEqual(len(self.puts), 2, "positive control: the next week's reset is a new value")
+
+    def test_sibling_keys_under_usage_resets_survive_byte_for_byte(self):
+        sib = ('{\n  "account": "claude-a",\n  "usage_resets": {\n    "five_hour": {"next": "x",  "n": 1e3},\n'
+               '    "measured_on": "2026-10-24",\n    "weekly": {"old": 1},\n    "source": "owner"\n  },\n  "z": 1\n}\n')
+        self.seed("claude-a", sib)
+        self.record({"claude-a": reading()})
+        want = sib.replace('{"old": 1}', '{\n        "weekday": "thursday",\n        "time_utc": "12:00",\n        "next": "2026-10-01T12:00Z"\n    }')
+        self.assertEqual(self.text("claude-a"), want)
+        # a usage_resets with no weekly gets it appended, the siblings untouched
+        self.seed("claude-a", sib.replace('    "weekly": {"old": 1},\n', ""))
+        self.record({"claude-a": reading()})
+        out = self.text("claude-a")
+        self.assertIn('"five_hour": {"next": "x",  "n": 1e3}', out)
+        self.assertEqual(json.loads(out)["usage_resets"]["weekly"], WEEKLY)
+        self.assertEqual(json.loads(out)["usage_resets"]["source"], "owner")
+
+    def test_a_usage_resets_that_is_not_an_object_is_refused_by_name(self):
+        for v in ('[1]', '"x"', 'null', '3'):
+            with self.subTest(v=v):
+                text = '{"account": "claude-a", "usage_resets": %s}\n' % v
+                self.seed("claude-a", text)
+                self.assertEqual(self.record({"claude-a": reading()}), {"claude-a": "refused: the key 'usage_resets' is not an object"})
+                self.assertEqual(self.text("claude-a"), text)
+        self.assertEqual(self.puts, [])
+
+    def test_a_probe_without_a_reset_leaves_the_file_and_the_field_as_they_were(self):
         keep = OWNER_FILE.replace('"api_credit": 12.50', '"api_credit": 12.50,\n    "usage_resets": {"weekly": {"old": 1}}')
-        for no_reset in (row(status="failed"), row(status="busy"), row(status="not-signed-in"), row(kind="session2"),
-                         row(resets=None), row(resets="soon"), row(resets=12345), {"slug": "claude-a", "status": "ok"},
-                         {"slug": "claude-a", "status": "ok", "limits": "x"}, "junk", None):
-            with self.subTest(no_reset=no_reset):
+        for none in (reading(status="read-failed"), {"status": "ok"}, {"status": "ok", "seven_day": None},
+                     reading(resets=None), reading(resets="soon"), reading(resets=12345), None, RuntimeError("tok-claude-a"),
+                     "junk", reading("99999999999-01-01T00:00:00Z")):
+            with self.subTest(none=none):
                 self.seed("claude-a", keep)
-                self.assertEqual(self.record({"accounts": [no_reset]}), {})
+                self.assertEqual(self.record({"claude-a": none}), {})
                 self.assertEqual(self.text("claude-a"), keep)
         self.assertEqual(self.puts, [])
-        for rows in (None, [], {"accounts": "x"}, {"status": "none"}):
-            self.assertEqual(self.record(rows), {})
-        self.assertEqual(self.puts, [])
+        self.assertEqual(self.said, [], "a failed probe's exception, which may quote the token, is dropped unsaid")
+        self.assertEqual(self.record({}), {})
 
-    def test_positive_control_the_same_file_changes_when_the_read_carries_a_reset(self):
+    def test_positive_control_the_same_file_changes_when_the_probe_carries_a_reset(self):
         keep = OWNER_FILE.replace('"api_credit": 12.50', '"api_credit": 12.50,\n    "usage_resets": {"weekly": {"old": 1}}')
         self.seed("claude-a", keep)
-        self.record({"accounts": [row()]})
+        self.record({"claude-a": reading()})
         self.assertEqual(json.loads(self.text("claude-a"))["usage_resets"], {"weekly": WEEKLY})
 
-    def test_an_unchanged_reset_makes_no_commit(self):
-        self.seed("claude-a", OWNER_FILE)
-        self.record({"accounts": [row()]})
-        self.assertEqual(self.record({"accounts": [row()]}), {"claude-a": "unchanged"})
-        self.assertEqual(len(self.puts), 1)
-        self.record({"accounts": [row(resets="2026-10-08T12:00:00.000Z")]})
-        self.assertEqual(len(self.puts), 2, "the next week's reset is a new value")
-        self.assertEqual(json.loads(self.text("claude-a"))["usage_resets"]["weekly"]["next"], "2026-10-08T12:00:00.000Z")
-
-    def test_the_report_s_59_second_is_rounded_to_the_hour(self):
-        self.seed("claude-a", OWNER_FILE)
-        self.record({"accounts": [row(resets="2026-09-28T15:59:59Z")]})
+    def test_the_probe_s_59_second_is_rounded_to_the_hour(self):
+        self.record({"claude-a": reading("2026-09-28T15:59:59Z")})
         w = json.loads(self.text("claude-a"))["usage_resets"]["weekly"]
-        self.assertEqual((w["weekday"], w["time_utc"], w["next"]), ("monday", "16:00", "2026-09-28T15:59:59Z"))
-
-    def test_a_missing_file_is_created_with_the_account_and_the_key_only(self):
-        self.assertEqual(self.record({"accounts": [row("claude-b")]}), {"claude-b": "created"})
-        self.assertEqual(json.loads(self.text("claude-b")), {"account": "claude-b", "usage_resets": {"weekly": WEEKLY}})
+        self.assertEqual((w["weekday"], w["time_utc"], w["next"]), ("monday", "16:00", "2026-09-28T16:00Z"))
 
     def test_one_commit_for_every_changed_file_and_a_refused_file_does_not_stop_the_others(self):
         self.seed("claude-a", OWNER_FILE)
         self.seed("claude-c", "{ not json")
-        out = self.record({"accounts": [row("claude-a"), row("claude-c"), row("claude-b"), row("claude-d", status="failed")]})
+        out = self.record({"claude-a": reading(), "claude-c": reading(), "claude-b": reading(), "claude-d": reading(status="read-failed")})
         self.assertEqual(out, {"claude-a": "updated", "claude-b": "created", "claude-c": "refused: not valid JSON"})
         self.assertEqual(len(self.puts), 1)
         self.assertEqual(sorted(self.puts[0]), ["claude-a.json", "claude-b.json"])
@@ -137,7 +199,7 @@ class Record(Store):
         self.assertEqual(self.said, ["agentd: usage resets: claude-c: refused: not valid JSON"])
 
     def test_a_slug_that_is_no_file_name_is_ignored(self):
-        self.assertEqual(self.record({"accounts": [row("../x"), row("A b"), row("")]}), {})
+        self.assertEqual(self.record({"../x": reading(), "A b": reading(), "": reading()}), {})
         self.assertEqual(self.puts, [])
 
     def test_a_store_failure_is_one_line_and_never_raised(self):
@@ -145,7 +207,7 @@ class Record(Store):
 
         def boom(tree, expect_head=None):
             raise RuntimeError("the store moved while the files were being prepared; nothing written")
-        self.assertEqual(self.record({"accounts": [row()]}, put=boom), {})
+        self.assertEqual(self.record({"claude-a": reading()}, put=boom), {})
         self.assertEqual(self.text("claude-a"), OWNER_FILE)
         self.assertEqual(len(self.said), 1)
         self.assertIn("nothing written", self.said[0])
@@ -154,14 +216,20 @@ class Record(Store):
         def no_store():
             raise OSError("no store")
             yield
-        self.assertEqual(self.record({"accounts": [row()]}, locked=no_store), {})
+        self.assertEqual(self.record({"claude-a": reading()}, locked=no_store), {})
         self.assertEqual(len(self.said), 2)
+
+    def test_an_account_with_no_store_says_nothing_and_probes_nothing(self):
+        probed = []
+        out = R.record(tokens=lambda: {"claude-a": "tok"}, probe=lambda t: probed.append(t) or reading(), present=lambda: False,
+                       say=self.said.append)
+        self.assertEqual((out, probed, self.said), ({}, [], []))
 
 
 class Review(Store):
     def test_a_deeply_nested_file_is_refused_by_name_and_the_others_are_written(self):
         self.seed("claude-a", '{"a": ' + "[" * 200000 + "]" * 200000 + "}")
-        out = self.record({"accounts": [row("claude-a"), row("claude-b")]})
+        out = self.record({"claude-a": reading(), "claude-b": reading()})
         self.assertEqual(out, {"claude-a": "refused: not valid JSON", "claude-b": "created"})
         self.assertEqual(sorted(self.puts[0]), ["claude-b.json"])
         self.assertEqual(self.said, ["agentd: usage resets: claude-a: refused: not valid JSON"])
@@ -187,19 +255,19 @@ class Review(Store):
 
         def push_failed(tree, expect_head=None):
             raise RuntimeError("git push failed")
-        self.record({"accounts": [row()]}, put=push_failed)
+        self.record({"claude-a": reading()}, put=push_failed)
         self.assertTrue(self.said[-1].endswith("(a commit may be made but not pushed)"), self.said)
 
     def test_a_tick_with_nothing_changed_still_pushes_a_commit_left_ahead(self):
         self.seed("claude-a", OWNER_FILE)
-        self.record({"accounts": [row()]})
+        self.record({"claude-a": reading()})
         self.assertEqual(self.pushed, 0, "a write pushes in settings_put")
-        self.record({"accounts": [row()]})
+        self.record({"claude-a": reading()})
         self.assertEqual(self.pushed, 1)
 
         def bad_push():
             raise RuntimeError("remote down")
-        self.assertEqual(self.record({"accounts": [row()]}, push_ahead=bad_push), {})
+        self.assertEqual(self.record({"claude-a": reading()}, push_ahead=bad_push), {})
         self.assertIn("remote down", self.said[-1])
 
 
@@ -216,26 +284,26 @@ class Keep(unittest.TestCase):
 
     def run_keep(self, keeper, present=True, record=None):
         said, got = [], []
-        agentd.keep_accounts(keeper, lambda: present, record or got.append, said.append)
+        agentd.keep_accounts(keeper, lambda: present, record or (lambda: got.append("recorded")), said.append)
         return said, got
 
-    def test_the_read_goes_to_the_record_and_a_failed_row_is_said(self):
-        r = {"accounts": [row(), {"slug": "claude-b", "status": "failed", "error": "boom"}]}
+    def test_a_failed_sign_in_row_is_said_and_the_record_runs(self):
+        r = {"accounts": [{"slug": "claude-a", "status": "ok"}, {"slug": "claude-b", "status": "failed", "error": "boom"}]}
         said, got = self.run_keep(self.Keeper(r))
-        self.assertEqual(got, [r])
+        self.assertEqual(got, ["recorded"])
         self.assertEqual(said, ["agentd: account claude-b: failed (boom)"])
 
-    def test_no_sign_in_reads_nothing_and_records_nothing(self):
-        k = self.Keeper({"accounts": [row()]})
+    def test_no_sign_in_reads_nothing_and_still_records_the_templates(self):
+        k = self.Keeper({"accounts": []})
         said, got = self.run_keep(k, present=False)
-        self.assertEqual((k.n, said, got), (0, [], []))
+        self.assertEqual((k.n, said, got), (0, [], ["recorded"]))
 
-    def test_a_failed_read_records_nothing(self):
+    def test_a_failed_sign_in_read_is_said_and_the_record_runs(self):
         said, got = self.run_keep(self.Keeper(exc=RuntimeError("x")))
-        self.assertEqual((said, got), (["agentd: accounts: x"], []))
+        self.assertEqual((said, got), (["agentd: accounts: x"], ["recorded"]))
 
     def test_a_record_that_raises_does_not_end_the_tick(self):
-        def bad(r):
+        def bad():
             raise RuntimeError("no store")
         said, _ = self.run_keep(self.Keeper({"accounts": []}), record=bad)
         self.assertEqual(said, ["agentd: usage resets: no store"])
@@ -248,35 +316,35 @@ class Background(unittest.TestCase):
         import threading
         started, release, calls, said = threading.Event(), threading.Event(), [], []
 
-        def stalled(r):
-            calls.append(r)
+        def stalled():
+            calls.append(len(calls))
             started.set()
             release.wait(30)
         start = agentd.background_record(stalled, said.append)
         try:
-            start("first")                      # returns while stalled() is still blocked
+            start()                      # returns while stalled() is still blocked
             self.assertTrue(started.wait(10))
-            start("second")
-            self.assertEqual(calls, ["first"])
-            self.assertEqual(said, ["agentd: usage resets: the last record is still running; this read is not recorded"])
+            start()
+            self.assertEqual(calls, [0])
+            self.assertEqual(said, ["agentd: usage resets: the last record is still running; this tick is not recorded"])
         finally:
             release.set()
         start.wait(10)
-        start("third")                          # positive control: a free store records again
+        start()                          # positive control: a free store records again
         start.wait(10)
-        self.assertEqual(calls, ["first", "third"])
+        self.assertEqual(calls, [0, 1])
 
     def test_a_raising_record_is_one_line_and_the_next_runs(self):
         said, n = [], []
 
-        def bad(r):
-            n.append(r)
+        def bad():
+            n.append(1)
             raise RuntimeError("no store")
         start = agentd.background_record(bad, said.append)
-        for r in ("a", "b"):
-            start(r)
+        for _ in range(2):
+            start()
             start.wait(10)
-        self.assertEqual((n, said), (["a", "b"], ["agentd: usage resets: no store"] * 2))
+        self.assertEqual((n, said), ([1, 1], ["agentd: usage resets: no store"] * 2))
 
 
 if __name__ == "__main__":

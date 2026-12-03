@@ -295,6 +295,7 @@ class Send:
 
     def __init__(self, ref: str) -> None:
         self.ref = ref
+        self.started = time.monotonic()
         self._done = threading.Event()
         self.ok = False
         self.why = ""
@@ -401,6 +402,8 @@ class Child:
         self._pending: dict[str, Send] = {}
         self._n = 0
         self._timeouts = 0
+        # When the child last reported any outbound or refusal, for any send: proof it is draining its input.
+        self._answered_at = 0.0
         self._thread = threading.Thread(target=self._supervise, name="control-carrier-child", daemon=True)
 
     def start(self) -> None:
@@ -497,7 +500,8 @@ class Child:
         if kind == "session":
             if ev.get("session") == "ready":
                 self.state = "ok"
-                self._timeouts = 0
+                with self._lock:
+                    self._timeouts = 0
                 return True
             self.state = "restarting"
             self._log(f"session {js.string(ev.get('session'))}")
@@ -512,6 +516,10 @@ class Child:
     # -- sends ---------------------------------------------------------
     def _resolve(self, ref: Any, ok: bool, why: str = "") -> None:
         with self._lock:
+            # The answer itself clears the tally: a timeout settled later for an older send must not wipe the
+            # timeouts of sends handed over after this answer.
+            self._answered_at = time.monotonic()
+            self._timeouts = 0
             send = self._pending.pop(ref, None) if isinstance(ref, str) else None
         if send is not None:   # the child prints each outbound twice: the second finds nothing, and is ignored
             send.finish(ok, why)
@@ -579,17 +587,22 @@ class Child:
         supervisor restarts it), a restart that costs the lease only for a moment."""
         ok, why = send.wait(wait_s)
         # "self": a loopback never touched the child, so it neither counts toward nor resets its wedged tally.
-        if ok and send.ref not in ("-", "self"):
-            self._timeouts = 0
+        # An answer clears the tally in _resolve when it arrives; a settle that returns late for an older send
+        # must not clear it again over the timeouts of sends handed over after that answer.
         if ok or send.ref in ("-", "self") or send._done.is_set():
             return ok, why
         with self._lock:
             self._pending.pop(send.ref, None)
-            self._timeouts += 1
+            # Under a fan-out many sends are in flight at once and slow peers time out together while the child
+            # answers others: a timeout counts only when the child answered nothing at all since this send was
+            # handed over; otherwise the child is draining (its answer already cleared the tally, see _resolve).
+            if self._answered_at < send.started:
+                self._timeouts += 1
             wedged, proc = self._timeouts >= WEDGED_AFTER, self._proc
+            if wedged and proc is not None:
+                self._timeouts = 0   # in the decision's own critical section: two settles never both end the child
         if wedged and proc is not None:
             self._log(f"the child answered nothing for {WEDGED_AFTER} sends: ended as wedged")
-            self._timeouts = 0
             self.state = "restarting"
             self._terminate(proc)
         return False, why
