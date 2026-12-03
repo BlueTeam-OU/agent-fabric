@@ -38,7 +38,8 @@ CONTRACT
                                       key's keygrip in gpg-agent's sshcontrol,
                                       as any ssh signing does (idempotent).
   env     FABRIC_SIGN_GPG, FABRIC_SIGN_SSH_KEYGEN, FABRIC_SIGN_OTS name the
-          programs (gpg, ssh-keygen, ots); FABRIC_SIGN_SPOOL the directory a
+          programs (gpg, ssh-keygen, ots; ots defaults to proof.py's
+          OTS_DEFAULT, never one on PATH); FABRIC_SIGN_SPOOL the directory a
           proof waits in (proof.py); GNUPGHOME is gpg's, inherited. `ready`
           drops GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY
           and GIT_COMMON_DIR for its scratch repository's git.

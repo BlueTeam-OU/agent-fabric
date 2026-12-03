@@ -76,7 +76,11 @@ def matches(signature: bytes, proof: bytes) -> bool:
 
 
 def ots_command(env: dict[str, str]) -> str:
-    return env.get("FABRIC_SIGN_OTS") or (OTS_DEFAULT if os.access(OTS_DEFAULT, os.X_OK) else "ots")
+    # No `ots` from PATH: on a host the shared-key wrapper set up, PATH's
+    # `ots` is that wrapper's unpinned client, and a fallback to it would
+    # let `fabric-sign ready` pass where install_ots.py never ran (ADR-057
+    # rule 9). A missing client fails loudly instead.
+    return env.get("FABRIC_SIGN_OTS") or OTS_DEFAULT
 
 
 def stamp(signature: bytes, env: dict[str, str]) -> bytes:

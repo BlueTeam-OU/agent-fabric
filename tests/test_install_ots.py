@@ -158,6 +158,11 @@ class InstallOts(unittest.TestCase):
         # Two literals in two files; a prefix moved in one alone would leave fabric-sign saying "not installed".
         self.assertEqual(os.path.join(install_ots.PREFIX, "bin", "ots"), proof.OTS_DEFAULT)
 
+    def test_fabric_sign_takes_no_ots_from_path(self):
+        # PATH's ots is the shared-key wrapper's unpinned client on hosts it set up.
+        self.assertEqual(proof.ots_command({"PATH": "/usr/local/bin:/usr/bin"}), proof.OTS_DEFAULT)
+        self.assertEqual(proof.ots_command({"FABRIC_SIGN_OTS": "/x/ots"}), "/x/ots")
+
     def test_the_prefix_is_not_the_shared_key_wrappers_venv(self):
         # A rebuild there would take ots-git-gpg-wrapper away from every account still signing through it.
         self.assertNotEqual(os.path.realpath(install_ots.PREFIX), "/usr/local/share/opentimestamps-venv")
