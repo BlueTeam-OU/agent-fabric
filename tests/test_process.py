@@ -129,8 +129,11 @@ def case_group_error_ends_tree() -> None:
 
 
 def case_group_ends_setsid_helper() -> None:
-    # `setsid sleep` from a non-leader execs in place, so $! is the sleeper, in a session the group KILL cannot reach.
-    argv = ["sh", "-c", f"setsid sleep 300 & echo $! > {TMP}/sh.tmp; mv {TMP}/sh.tmp {TMP}/sh; wait"]
+    # The helper writes its own pid, after setsid has run: the shell's `$!` is taken right after fork, before the
+    # child has exec'd setsid, so under load getsid(pid) could still read the shell's session (stripped nightly 2026-11-28).
+    # `setsid` from a non-leader execs in place, so the inner sh is in a session the group KILL cannot reach.
+    inner = f"echo $$ > {TMP}/sh.tmp; mv {TMP}/sh.tmp {TMP}/sh; exec sleep 300"
+    argv = ["sh", "-c", f"setsid sh -c '{inner}' & wait"]
     try:
         with process.group(argv) as p:
             pid = pid_from(os.path.join(TMP, "sh"))
