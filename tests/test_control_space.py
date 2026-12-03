@@ -246,6 +246,31 @@ class Alarm(unittest.TestCase):
         disk_alarm.alarm([row("a", True, fs="8:1"), row("b", True, fs="8:1")], ledger, "h/user", False, send)
         self.assertEqual(sent, ["h|", "h|8:1"])
 
+    def test_a_host_only_episode_is_not_dropped_while_its_account_says_nothing(self) -> None:
+        sent: list = []
+        send = lambda g, d, t: sent.append(g)  # noqa: E731
+        ledger, _, _ = disk_alarm.alarm([row("a", True), row("b", True, fs="8:1")], {}, "h/user", False, send)
+        self.assertEqual(sent, ["h|", "h|8:1"])
+        ledger, _, _ = disk_alarm.alarm([row("a", None), row("b", True, fs="8:1")], ledger, "h/user", False, send)
+        self.assertIn("h|", ledger)      # a is unknown: not recovered
+        disk_alarm.alarm([row("a", True), row("b", True, fs="8:1")], ledger, "h/user", False, send)
+        self.assertEqual(len(sent), 2)      # the same fill is not told again
+        # positive control: when every row of the host speaks and none names the host-only group, its entry goes
+        ledger, _, _ = disk_alarm.alarm([row("a", True, fs="8:1"), row("b", True, fs="8:1")], {"h|": "low"}, "h/user", False, send)
+        self.assertNotIn("h|", ledger)
+
+    def test_an_old_account_entry_does_not_hold_the_fill_after_its_group_recovered(self) -> None:
+        sent: list = []
+        send = lambda g, d, t: sent.append(g)  # noqa: E731
+        ledger, _, _ = disk_alarm.alarm([row("a", True, fs="8:1"), row("b", True, fs="8:1")], {"a": "low"}, "h/user", False, send)
+        ledger, _, _ = disk_alarm.alarm([row("a", None), row("b", False, fs="8:1")], ledger, "h/user", False, send)      # a says nothing
+        self.assertEqual(ledger, {})
+        disk_alarm.alarm([row("a", True, fs="8:1"), row("b", True, fs="8:1")], ledger, "h/user", False, send)
+        self.assertEqual(sent, ["h|8:1"])      # the refill is a new episode
+        # positive control: while the group stays low, the old entry of an account that says nothing is kept
+        ledger, _, _ = disk_alarm.alarm([row("a", None), row("b", True, fs="8:1")], {"a": "low", "h|8:1": "low"}, "h/user", False, send)
+        self.assertEqual((len(sent), ledger.get("a")), (1, "low"))
+
     def test_a_pending_file_kept_under_an_account_by_the_old_code_is_removed(self) -> None:
         from control import deaf_alarm
         with tempfile.TemporaryDirectory() as d:

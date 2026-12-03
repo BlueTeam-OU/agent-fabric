@@ -92,15 +92,18 @@ def message(group: str, d: dict) -> tuple[str, str, str]:
 def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = False,
           send_one: Callable[[str, dict, str], None] | None = None, pending_dir: str | None = None,
           save: Callable[[dict[str, str]], None] | None = None) -> tuple[dict[str, str], list[str], list[str]]:
-    """(the new ledger, the lines said, the failures). Apart from `send_one` its only effect is removing a recovered group's pending file."""
+    """(the new ledger, the lines said, the failures). Apart from `send_one` its only effect is removing pending files: a recovered group's, and those the
+    code before j204 kept under an account's key."""
     from control import deaf_alarm
     new = dict(ledger)
     said: list[str] = []
     failed: list[str] = []
     groups: dict[str, dict[str, list[str]]] = {}      # group -> {"low": [accounts], "ok": [accounts]}
+    silent: dict[str, list[str]] = {}      # host -> accounts whose row says nothing this run
     for row in sorted(rows, key=lambda r: r["account"]):
         low = verdict(row)
         if low is None:
+            silent.setdefault(str(row.get("host")), []).append(row["account"])
             continue
         groups.setdefault(group_of(row), {"low": [], "ok": []})["low" if low else "ok"].append(row["account"])
     def drop_account_pending(account: str) -> None:
@@ -118,6 +121,9 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
             drop_account_pending(account)
         if not lows:
             new.pop(key, None)
+            for account in silent.get(key.split("|", 1)[0], []):
+                new.pop(account, None)      # the episode is over: a pre-j204 entry of an account that said nothing must not hold the next fill
+            # (the entry of a "<host>|" group that has no row says nothing about the host either way: see the cleanup below)
             if pending_dir and not dry_run:
                 try:
                     deaf_alarm.drop_pending(pending_dir, key)
@@ -151,9 +157,10 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
                     pass      # main's final write covers it, and reports when that fails too
         said.append(f"{host}: disk under 10% free, {len(lows)} account{'s' if len(lows) != 1 else ''} ({', '.join(lows)}) -> {to}")
     named = {k.split("|", 1)[0] for k in groups if not k.endswith("|")}
-    for key in [k for k in new if k.endswith("|") and k not in groups and k.split("|", 1)[0] in named]:
-        del new[key]      # "<host>|" entries made while no record named a filesystem: the host's records now do, and a stale one would hold back a real new fill
-
+    for key in [k for k in new if k.endswith("|") and k not in groups and k.split("|", 1)[0] in named and k.split("|", 1)[0] not in silent]:
+        # "<host>|" entries made while no record named a filesystem: the host's records now do, and a stale one would hold back a real new
+        # fill. Not while a row of the host says nothing: that row may be the one holding it, and unknown is not recovered.
+        del new[key]
     return new, said, failed
 
 
