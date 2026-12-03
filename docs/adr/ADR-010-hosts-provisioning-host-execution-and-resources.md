@@ -155,11 +155,14 @@ that killed the host without privilege and without anything going stale.
     the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
-    A build directory in use is never removed (A 2026-12-03): a process
-    of the account standing anywhere in the checkout that holds it (a
-    build at its crate, a subagent in its worktree), or holding a file
-    under it open or running from it, keeps it, and the kept line names
-    that process; open files that cannot be listed keep everything. A
+    The daily tidy never removes a build directory in use (A 2026-12-03):
+    a process of the account standing anywhere in the checkout that holds
+    it (a build at its crate, a subagent in its worktree), or holding a
+    file under it open or running from it, keeps it, and the kept line
+    names that process when it was found in the checkout or by an open
+    file; a process table whose open files cannot be listed keeps
+    everything. `switch` does not apply this check yet: it keeps only a
+    target a process stands inside, or one whose `.cargo-lock` is held. A
     full disk is said, not found by a red suite: each account's control
     agent reports the filesystem holding its `$HOME`, low under 10% free
     to an unprivileged writer, and the coordinator's

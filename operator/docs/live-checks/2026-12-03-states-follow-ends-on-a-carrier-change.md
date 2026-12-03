@@ -20,19 +20,24 @@ Run as python-dev-03 from the j209 working copy, with `FABRIC_CONTROL_CONFIG` na
    33 `unknown` (31 develop-qzapp, 2 fabric-h2): the Deck's failure, the relay read while nobody posts to it.
 2. The copy rewritten to `interweave`. Within one 55 s relay wait the follower printed on stderr
    `fabric-ctl: control_carrier moved from 'dual': the state readers' choice changed (relay -> op) — exiting to be restarted`
-   and exited 3.
-3. The restart a parent does, `fabric-ctl all states --follow --json` under the copy now `interweave`: 35 rows in 25 s,
+   and exited 3. That wording is from the branch's head at the time of the run. The merged #766 says
+   `fabric-ctl: the control config changed under control_carrier …: state readers relay -> op — exiting to be restarted`,
+   with the same exit 3.
+3. The restart a parent does, `fabric-ctl all states --follow --json` under the copy now `interweave`: 35 rows (rows, not
+   accounts: a changed state prints again) in 25 s,
    27 `idle`, 7 `working`, 1 `none`, none `unknown`; fabric-h2: 1 `idle`, 1 `none`.
 
 ## The Deck restarts its child (fabric-coordinator)
 
 4. Before #766, on the live Deck: `kill -TERM 187057` (by exact pid). Within a second fabric-deck (pid 186758) had started
    pid 2718951, the same command line, as `WATCH_BACKOFF_S` in herdr's `fleet-deck/fabric_deck.py` says. A 20 s
-   `fabric-ctl all states --follow --json` then gave develop-qzapp 6 `working`, 26 `idle`, and fabric-h2 1 `idle`
-   (operator-fabric-h2) and 1 `none` (fabric-probe-h2). The restart therefore holds for both hosts. Any exit of the
+   `fabric-ctl all states --follow --json` then printed rows (a row is printed again when an account's state changes,
+   so these are rows, not accounts): develop-qzapp 6 `working`, 26 `idle`, and fabric-h2 1 `idle`
+   (operator-fabric-h2) and 1 `none` (fabric-probe-h2), none `unknown`. The restart therefore holds for both hosts. Any exit of the
    follower is enough for the Deck to restart it, and #766 makes the follower exit on a carrier change.
 
 ## What this decides
 
 A long-lived state reader never outlives a carrier switch: it exits, and its parent restarts it under the new choice.
-Not measured: #766's own exit under the live Deck. That comes at the next carrier change.
+The exit on a change is #766's (merged as 55295f5d, distributed 2026-12-03); the Deck's follower was restarted onto
+that code at 03:14. Not measured: #766's own exit under the live Deck. That comes at the next carrier change.
