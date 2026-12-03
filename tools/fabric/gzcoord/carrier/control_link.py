@@ -112,6 +112,8 @@ BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
 SEND_WAIT_S = 10.0         # a reply's send; a request's is its ttl_s
 WRITE_WAIT_S = 5.0         # a line the child's pipe cannot take in this long: the child is not reading
 WEDGED_AFTER = 3           # consecutive sends that got no outbound at all: the child is not draining
+# An ask held by the Server in agentd's start-up window and not served within its budget: nothing was handed to the child.
+NOT_READY = "agentd's InterWeave leg was not ready"
 OUT_OF_TIME = "the time ran out before this send was handed to the child"
 SOCKET_NAME = "control.sock"
 EARLY_HOLD_S = 30.0        # how long a reply waits for its fabric-ctl's session to register
@@ -793,8 +795,12 @@ class Server:
 
     def __init__(self, path: str, carrier: Carrier, me: str, log: Callable[[str], None] = say,
                  hold: Callable[[], Callable[[], None] | None] | None = None,
-                 refused_ops: frozenset[str] = RELAY_ONLY_OPS) -> None:
+                 refused_ops: frozenset[str] = RELAY_ONLY_OPS, ready: threading.Event | None = None) -> None:
         self.path, self.carrier, self.me, self._log = path, carrier, me, log
+        # Set by the caller once the InterWeave leg is ready (or its wait is spent). The socket is bound before that, because a
+        # refused connect is a failure the ask cannot tell from "no agentd" and no caller retries it (j202); an ask that arrives
+        # earlier is held here, inside its own wait. None: a leg that is always ready (the tests' own nodes).
+        self._ready = ready
         # Defaults to the larger set: a Server built without the Carrier's own choice refuses more, never less.
         self._refused_ops = refused_ops
         self._hold = hold
@@ -819,11 +825,10 @@ class Server:
             finally:
                 probe.close()
         s = socket.socket(socket.AF_UNIX)
-        old = os.umask(0o177)
-        try:
-            s.bind(self.path)
-        finally:
-            os.umask(old)
+        # No os.umask() around the bind (j202): the umask is the whole process's, and the socket is now bound while the child is
+        # being spawned, so a child started in that window inherited 0o177 and made its own directories without the x bit. The
+        # directory above is 0700 and nobody else can reach the path before the chmod below.
+        s.bind(self.path)
         os.chmod(self.path, 0o600)
         s.listen(8)
         self._sock = s
@@ -968,6 +973,21 @@ class Server:
             ttl = rec.get("ttl_s")
             budget = min(wait_s, float(ttl)) if isinstance(ttl, (int, float)) and not isinstance(ttl, bool) and ttl > 0 else wait_s
             targets = list(dict.fromkeys(req["to"]))
+            if self._ready is not None:
+                held_from = time.monotonic()
+                while not self._ready.is_set() and not self._stop.is_set() and time.monotonic() - held_from < budget:
+                    self._ready.wait(min(0.2, budget - (time.monotonic() - held_from)))
+                if not self._ready.is_set():
+                    # Unsent for certain: the budget went on the wait, so nothing was handed to the child and the relay carries it.
+                    why = f"{NOT_READY} within the ask's {budget:g} s"
+                    for address in targets:
+                        put({"event": "sent", "to": address, "ok": False, "why": why})
+                    put({"event": "sent-all"})
+                    put({"event": "end"})
+                    return
+                # Only the send budget loses the held time: the reply window stays the ask's whole wait_s, which fabric-ctl's own
+                # --timeout counts from after the hand-off (a window cut by the hold dropped late replies as no-waiter).
+                budget -= time.monotonic() - held_from
             for address, (ok, why) in self.carrier.send_to(targets, rec, budget).items():
                 put({"event": "sent", "to": address, "ok": ok, "why": why})
             put({"event": "sent-all"})
@@ -1078,7 +1098,7 @@ class Session:
             self._conn.close()
 
 
-_NEVER_SENT = (OUT_OF_TIME, "this account", "no roster row", "the InterWeave channel is", "the child's input is closed", "the child does not drain")
+_NEVER_SENT = (OUT_OF_TIME, NOT_READY, "this account", "no roster row", "the InterWeave channel is", "the child's input is closed", "the child does not drain")
 
 
 def never_sent(why: str) -> bool:
@@ -1201,14 +1221,17 @@ def program_check(env: dict[str, str] | None = None) -> Callable[[], str | None]
 class Running:
     """What agentd holds while it carries on InterWeave: the router, fabric-ctl's socket, and the way out."""
 
-    def __init__(self, carrier: Carrier, server: Server | None) -> None:
+    def __init__(self, carrier: Carrier, server: Server | None, ready: threading.Event | None = None) -> None:
         self.carrier, self.server = carrier, server
+        self.ready = ready or threading.Event()
 
     def reply(self, request: dict, reply: dict) -> None:
         self.carrier.reply(request, reply)
 
     def begin(self) -> None:
         self.carrier.begin_inbox()
+        # Held asks are released only now: the caller holds this Running (agentd stores it before begin), so the reply to a held own-account ask finds its second carrier.
+        self.ready.set()
 
     def stop(self) -> None:
         if self.server is not None:
@@ -1250,7 +1273,7 @@ def start_for_agentd(*, me: str, on_request: Callable[[dict, str], None], placed
     second carrier alone) there is no relay to fall back to: fabric-ctl cannot send, and what the child does without the socket is its own.
 
     The leg is READY before this returns, within `ready_wait_s` (j163): the roster is verified (the child starts meanwhile) and the child
-    has its session, and only then is fabric-ctl's socket bound and the caller free to take requests. Before, agentd answered requests
+    has its session, and only then is the caller free to take requests. fabric-ctl's socket is bound at once and an ask that arrives meanwhile is held by the Server until then, within its own wait (j202: a refused connect after a restart was a 15 s failure with no retry anywhere). Before, agentd answered requests
     within a second of its restart while the first send still verified the roster inside its own 10 s budget: after every `upgrade fabric`,
     the InterWeave replies of its first minute came late (5-91 s) or never, and a fabric-ctl that connected meanwhile lost its session.
     A leg not ready in time is said and the relay carries; the supervisor and the socket go on regardless. With `begin` False the
@@ -1269,30 +1292,36 @@ def start_for_agentd(*, me: str, on_request: Callable[[dict, str], None], placed
     if on_started is not None:
         # The child holds the profile's lease: whoever leaves during the wait below must still stop it.
         on_started(carrier.stop)
-    if ready_wait_s > 0:
-        t0 = time.monotonic()
-        checked: list[float] = []
-        # On a thread so the bound holds: the check runs git and gpg, each with a timeout of its own, and a slow one must not hold the relay loop past it.
-        warm = threading.Thread(target=lambda: checked.append(carrier.directory.warm()), name="control-carrier-roster", daemon=True)
-        warm.start()
-        warm.join(ready_wait_s)
-        state = carrier.wait_ready(ready_wait_s - (time.monotonic() - t0))
-        roster = f"roster verified in {checked[0]:.1f} s" if checked else "roster not verified"
-        log(f"InterWeave leg: {roster}, child {state} after {time.monotonic() - t0:.1f} s"
-            + ("" if checked and state != "restarting" else f"; not ready in {ready_wait_s:g} s, the relay carries until it is"))
     server: Server | None = None
     path = socket_path(env)
+    ready = threading.Event()
     if path is None:
         log("XDG_RUNTIME_DIR is not set: fabric-ctl has no socket to hand its sends to, and "
             + ("fabric-ctl cannot send to this account's agentd" if relay_off else "sends by the relay alone"))
     else:
-        server = Server(path, carrier, me, log, hold, carrier.refused_ops)
+        # Bound before the leg is ready (j202): a fabric-ctl that connects in the window is held by the Server until `ready`, inside its own wait.
+        server = Server(path, carrier, me, log, hold, carrier.refused_ops, ready)
         try:
             server.start()
         except OSError as e:
             log(f"fabric-ctl's socket cannot be served ({e}); " + ("fabric-ctl cannot send to this account's agentd" if relay_off else "fabric-ctl sends by the relay alone"))
             server = None
-    return Running(carrier, server)
+    try:
+        if ready_wait_s > 0:
+            t0 = time.monotonic()
+            checked: list[float] = []
+            # On a thread so the bound holds: the check runs git and gpg, each with a timeout of its own, and a slow one must not hold the relay loop past it.
+            warm = threading.Thread(target=lambda: checked.append(carrier.directory.warm()), name="control-carrier-roster", daemon=True)
+            warm.start()
+            warm.join(ready_wait_s)
+            state = carrier.wait_ready(ready_wait_s - (time.monotonic() - t0))
+            roster = f"roster verified in {checked[0]:.1f} s" if checked else "roster not verified"
+            log(f"InterWeave leg: {roster}, child {state} after {time.monotonic() - t0:.1f} s"
+                + ("" if checked and state != "restarting" else f"; not ready in {ready_wait_s:g} s, the relay carries until it is"))
+    finally:
+        if begin:
+            ready.set()   # with begin False, Running.begin() releases the held asks once the caller holds the Running
+    return Running(carrier, server, ready)
 
 
 # ── fabric-ctl's merge of the two carriers' copies ───────────────────

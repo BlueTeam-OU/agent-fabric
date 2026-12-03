@@ -50,6 +50,7 @@ CONTRACT
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import dataclasses
 import ipaddress
@@ -134,6 +135,66 @@ def put(path: str, text: str, mode: int, *, group: int = 0) -> None:
         raise
 
 
+_BLOB = re.compile(r"AAAA[A-Za-z0-9+/]+=*")
+
+
+# sshd's sshkey_type_from_name reads these signature-algorithm names as the RSA key type, so a line may carry either.
+_RSA_NAMES = {"rsa-sha2-256": "ssh-rsa", "rsa-sha2-512": "ssh-rsa",
+              "rsa-sha2-256-cert-v01@openssh.com": "ssh-rsa-cert-v01@openssh.com",
+              "rsa-sha2-512-cert-v01@openssh.com": "ssh-rsa-cert-v01@openssh.com"}
+
+
+def _blob_type(field: str, blob: str) -> str | None:
+    """The key type a blob carries, when `field` names it. A blob opens with its own type as a length-prefixed string
+    (RFC 4253 6.6) and sshd's sshkey_read compares that with the type named on the line: an options field such as
+    no-pty before a bare blob names none, whatever characters it is made of. The embedded type is the identity, so
+    `ssh-rsa X` and `rsa-sha2-512 X`, one key to sshd, compare equal."""
+    if not _BLOB.fullmatch(blob):
+        return None
+    try:
+        raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+        embedded = raw[4:4 + int.from_bytes(raw[:4], "big")]
+        if len(embedded) != int.from_bytes(raw[:4], "big"):
+            return None
+        embedded_type = embedded.decode("ascii")
+    except ValueError:
+        return None
+    return embedded_type if field in (embedded_type, *(n for n, t in _RSA_NAMES.items() if t == embedded_type)) else None
+
+
+def key_identity(line: str) -> tuple[str, str] | None:
+    """(type, base64 blob) of an authorized_keys line, whatever options precede it or comment follows. Read as sshd
+    reads it, not as the provisioning whitelist KEY does, so a key type this tool never writes (ssh-rsa) is still
+    compared: fields split on space and tab only, a double-quoted option holds spaces, a backslash escapes only a
+    quote, the key is field 0, or field 1 when field 0 is the options, and a line starting with # is no key."""
+    if line.lstrip(" \t").startswith("#"):
+        return None
+    fields: list[str] = []
+    cur, quoted, i = "", False, 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and line[i + 1:i + 2] == '"':
+            # sshd's sshkey_advance_past_options: a backslash is special only before a quote, and both are skipped.
+            cur += line[i:i + 2]
+            i += 2
+            continue
+        i += 1
+        if ch == '"':
+            quoted = not quoted
+        elif ch in " \t" and not quoted:
+            if cur:
+                fields.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    if cur:
+        fields.append(cur)
+    for i in (0, 1):
+        if len(fields) > i + 1 and (key_type := _blob_type(fields[i], fields[i + 1])) is not None:
+            return key_type, fields[i + 1]
+    return None
+
+
 def read_key(path: str) -> str:
     """`<type> <base64>` of a file holding exactly one bare key line: options of its own would put two
     option lists on one key (ssh-operator.sh's rule), and the comment is dropped."""
@@ -201,7 +262,7 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
             raise Refused(f"{name!r} placed on {host} is not a plain login")
     # user may be placed too: one keys file then holds both lines (merge_keys), AllowUsers names it once.
     allow = [user, *(n for n in placed if n != user)]
-    if deck_key == coordinator_key:
+    if deck_key == coordinator_key or (di := key_identity(deck_key)) is not None and di == key_identity(coordinator_key):
         # With both lines in one file the unforced, from= line comes first: the deck's connection from the
         # coordinator's address would match it and get a plain shell instead of enter-ssh.
         raise Refused("the deck's key and the coordinator's are the same key")
@@ -224,6 +285,10 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
 
 # ---- apply: staging -> /etc/ssh, with the old files kept ----------------------------------------------------------
 
+def _line_keys(text: str) -> set[tuple[str, str]]:
+    return {k for ln in text.split("\n") if (k := key_identity(ln)) is not None}
+
+
 def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
     """One keys file per login. The two staged directories stay apart (ssh_add_login.py's one-operator-key check reads
     only authorized_keys/, and must never meet the coordinator's line); a login in both, an operator that is also
@@ -232,7 +297,7 @@ def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
         if not text.endswith("\n"):
             raise Refused(f"the staged keys file for {n} does not end in a newline")
     for n in deck.keys() & coord.keys():
-        if deck[n].split()[-2:] == coord[n].split()[-2:]:
+        if _line_keys(deck[n]) & _line_keys(coord[n]):
             raise Refused(f"the staged deck line and coordinator line for {n} hold the same key")
     return {n: coord.get(n, "") + deck.get(n, "") for n in sorted({*deck, *coord})}
 

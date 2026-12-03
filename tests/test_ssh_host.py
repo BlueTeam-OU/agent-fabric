@@ -163,6 +163,56 @@ class Render(unittest.TestCase):
         self.assertEqual([ln for ln in p.dropin.splitlines() if ln.startswith("AllowUsers ")], ["AllowUsers op probe-h2"])
         self.assertEqual(plan().etc_keys, {"op": coord, "probe-h2": deck})    # the unplaced operator: as before
 
+    def test_the_same_key_is_found_whatever_comment_or_options_come_with_it(self):
+        for reg in (REGISTRY, OP_PLACED):
+            for deck in (COORD + " deck@h1", f'command="a b",restrict {COORD} x y'):
+                with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "same key"):
+                    plan(registry=reg, deck_key=deck)
+        plan(deck_key=DECK + " same comment", coordinator_key=COORD + " same comment")
+
+    def test_key_identity_reads_a_line_as_sshd_does(self):
+        blob = COORD.split()[1]
+        rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
+        same = {
+            "escaped quote hides nothing": f'command="echo \\"",restrict {COORD}',
+            "escaped quote and comment": f'command="/x \\"a",restrict,pty {COORD} deck@h1',
+            "tab separated": f"restrict\t{COORD.replace(' ', chr(9))}\tc",
+            "a key type outside the whitelist": f'from="a b",restrict {rsa} c',
+        }
+        for name, line in same.items():
+            with self.subTest(name):
+                self.assertIsNotNone(sh.key_identity(line))
+        self.assertEqual(sh.key_identity(f'command="echo \\"",restrict {COORD}'), tuple(COORD.split()))
+        self.assertEqual(sh.key_identity(f'command="x {COORD}" {DECK}'), tuple(DECK.split()))  # quoted key text is no key
+        # sshd: the first backslash is literal, \" is skipped, the quote stays open, the options end after y"
+        self.assertEqual(sh.key_identity(f'command="x\\\\" y" {COORD} c'), tuple(COORD.split()))
+        for option in ("restrict", "no-pty", "cert-authority", "ssh-rsa"):     # no type, or a type its blob does not carry
+            with self.subTest(option=option):
+                self.assertIsNone(sh.key_identity(f"{option} {blob}"))
+        self.assertEqual(sh.key_identity(f'x\\" {COORD} c'), tuple(COORD.split()))   # sshd skips \" outside quotes too
+        rsa_blob = "AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
+        self.assertEqual(sh.key_identity(f"rsa-sha2-512 {rsa_blob} c"), ("ssh-rsa", rsa_blob))   # one key to sshd as ssh-rsa
+        self.assertIsNone(sh.key_identity(f"rsa-sha2-512 {blob}"))
+        self.assertIsNone(sh.key_identity("ssh-rsa AAAAEHNzaC1yc2E="))    # the blob claims more bytes than it holds
+        self.assertIsNone(sh.key_identity(f"# {COORD}"))
+        self.assertIsNone(sh.key_identity(f"restrict {DECK.split()[0]} comment {blob}"))
+        self.assertIsNone(sh.key_identity(""))
+
+    def test_a_non_whitelisted_key_type_and_escaped_quotes_are_still_the_same_key(self):
+        rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
+        for deck, coord in ((f"{rsa} a\n", f'from="10.10.10.3",restrict {rsa} b\n'),
+                            (f'command="e \\"",restrict,pty {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n'),
+                            (f'command="x\\\\" y" {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n'),
+                            (f"rsa-sha2-512 {rsa.split()[1]} a\n", f'from="10.10.10.3",restrict rsa-sha2-512 {rsa.split()[1]}\n'),
+                            (f"{rsa} a\n", f'from="10.10.10.3",restrict rsa-sha2-256 {rsa.split()[1]}\n')):
+            with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "hold the same key"):
+                sh.merge_keys({"op": deck}, {"op": coord})
+
+    def test_distinct_keys_are_not_the_same_key_for_any_comment_shape(self):
+        for deck in (f'command="x {COORD}" {DECK}\n', f"# {COORD}\n{DECK} c\n", "\n"):
+            with self.subTest(deck=deck):
+                sh.merge_keys({"op": deck}, {"op": f'from="10.10.10.3",restrict {COORD}\n'})
+
     def test_a_deck_key_equal_to_the_coordinators_is_refused_with_the_other_key_as_the_positive_control(self):
         for reg in (REGISTRY, OP_PLACED):
             with self.subTest(placed=reg is OP_PLACED), self.assertRaisesRegex(sh.Refused, "same key"):
@@ -250,6 +300,16 @@ class Apply(Fixture):
         with self.assertRaisesRegex(sh.Refused, "hold the same key"):
             self.apply()
         self.assertEqual(os.listdir(self.etc), [])
+
+    def test_staged_lines_differing_only_in_comment_or_options_hold_the_same_key(self):
+        for deck in (f'command="{LIBEXEC}/enter-ssh",restrict,pty {COORD} deck@h1\n',
+                     f'command="{LIBEXEC}/enter-ssh",restrict,pty {COORD}\n'):
+            self.stage_operator_placed()
+            self.write(os.path.join(self.stage, "authorized_keys"), "op", deck)
+            self.write(os.path.join(self.stage, "coordinator_keys"), "op", f'from="10.10.10.3",restrict {COORD} coord@h2\n')
+            with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "hold the same key"):
+                self.apply()
+            self.assertEqual(os.listdir(self.etc), [])
 
     def test_sshd_t_refusing_puts_the_old_files_back_and_never_restarts(self):
         self.old_state()

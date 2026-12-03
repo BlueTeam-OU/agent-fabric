@@ -2413,14 +2413,16 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             if me["address"] not in agentd.operator_addresses(registry) and me["address"] not in agentd.account_addresses(registry):
                 err(f"fabric-ctl: {me['address']} is not placed in runtime/hosts/registry.json — no agent would answer; not sent")
                 return 2
-            return states(args, expected, call=None, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep, ask=asker)
+            return states(args, expected, call=None, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep, ask=asker,
+                          reading=states_reading(cfg, agentd.control_config, agentd.control_config_path()))
         # A read of the channel, not a request: no daemon is asked and none
         # answers, so no operator check — the relay token is the gate.
         if not tok:
             err("fabric-ctl: no CLAUDE_BRIDGE_AUTH_TOKEN (fabric-secrets sync)")
             return 3
         # states reads milliseconds (Date.now, Date.parse); this clock counts seconds.
-        return states(args, expected, call=api_call, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep)
+        return states(args, expected, call=api_call, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep,
+                      reading=states_reading(cfg, agentd.control_config, agentd.control_config_path()))
     # What the daemons will answer: an operator anything, a placed account a public op (agentd accept()).
     if me["address"] not in agentd.operator_addresses(registry) and not (args["op"] in PUBLIC_OPS and me["address"] in agentd.account_addresses(registry)):
         err(f"fabric-ctl: {me['address']} is not a host operator in runtime/hosts/registry.json — no agent would answer; not sent")
@@ -3062,12 +3064,50 @@ def printable(v: Any) -> str:
 STATES_ASK_EVERY_S = 5
 
 
+def states_reading(cfg: dict, reread: Callable[[], dict], path: str) -> Callable[[], str | None]:
+    """For a --follow that outlives a change of carrier: None while the config `reread` gives is read the way `cfg` was (the
+    op or the relay, and which relay and channel), else the line that says what changed. A follower decides this once at
+    its start, so after control_carrier moved to the second carrier alone it kept reading a relay channel nobody posts to: every
+    account unknown (j209). agentd ends itself on a config change and its unit restarts it; the follower does the same, its
+    parent (the Deck) restarting it, rather than switching readers mid-run, where a half-switched state would be shown as rows.
+    `path` is the file control_config reads (FABRIC_CONTROL_CONFIG or the committed one): control_config answers the defaults
+    for a committed file it cannot parse, which here would read as "relay" and as no change, so a file that is there and
+    cannot be read is a change of its own, said as such: unknown stays unknown. A file that is absent is the defaults, as at start."""
+    def decided(c: dict) -> tuple:
+        return (state_read.use_op(c, say=lambda m: None), c.get("relay_url"), c.get("state_channel"))
+    start = decided(cfg)
+    names = ("state readers", "relay_url", "state_channel")
+
+    def changed() -> str | None:
+        try:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    js.json_parse(fh.read())
+            except FileNotFoundError:
+                pass
+            now_ = decided(reread())
+        except Exception as e:  # noqa: BLE001 — any failure to re-read is one line, exit 3
+            return f"fabric-ctl: control config {path} cannot be read again ({e}) — exiting to be restarted"
+        if now_ == start:
+            return None
+        what = "; ".join(f"{n} {'op' if i == 0 and o else 'relay' if i == 0 else o} -> {'op' if i == 0 and v else 'relay' if i == 0 else v}"
+                         for i, (n, o, v) in enumerate(zip(names, start, now_)) if o != v)
+        return f"fabric-ctl: the control config changed under control_carrier {cfg.get('control_carrier')!r}: {what} — exiting to be restarted"
+    return changed
+
+
 def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: dict, out: Callable[[str], None] = _out,
            err: Callable[[str], None] = _err, now: Callable[[], float] | None = None, sleep: Callable[[float], None] = time.sleep,
-           forever: bool = True, ask: Callable[[list], dict] | None = None) -> int:
+           forever: bool = True, ask: Callable[[list], dict] | None = None, reading: Callable[[], str | None] | None = None) -> int:
     """With `ask` (state_read.ask, bound to this account) the records are asked of the accounts, never read from the
     channel: an account that gives none is a row of unknown with the reason it gave, and --follow asks again every
-    STATES_ASK_EVERY_S, the op having no stream to wait on."""
+    STATES_ASK_EVERY_S, the op having no stream to wait on. `reading` (states_reading) is asked once per cycle of --follow; a
+    line from it ends the follow with exit 3."""
+    def moved() -> bool:
+        why = reading() if reading else None
+        if why:
+            err(why)
+        return bool(why)
     clock = now or (lambda: time.time() * 1000)
     want = {e["address"] for e in expected}
     channel = cfg["state_channel"]
@@ -3134,6 +3174,8 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
             return 0 if all(a in latest for a in want) else 1
         while True:
             sleep(STATES_ASK_EVERY_S)
+            if moved():
+                return 3
             try:
                 asked()
             except Exception as e:  # noqa: BLE001
@@ -3154,6 +3196,8 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
         return 0 if all(a in latest for a in want) else 1
     down = False
     while True:
+        if moved():
+            return 3
         # Only the relay calls are in the try: an outage is said as one, and
         # nothing a record holds can be mistaken for it.
         w = None
