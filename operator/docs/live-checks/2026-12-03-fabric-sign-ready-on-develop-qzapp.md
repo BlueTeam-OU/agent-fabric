@@ -78,7 +78,7 @@ host's working copies switch once root ran `install_ots.py` there and
 the account passes `fabric-sign ready`; fabric-h2 and
 BlueTeam-OU/InterWeave go first. What this record shows toward that:
 `ready` gives a pass and a fail that follow the client (items 1, 2),
-here it fails at the head until `install_ots.py` has run (item 5), and
+here it failed at b0346d07d, with no policy key, for want of the client (item 5), and
 `install_ots.py` ran as root on fabric-h2 (item 7). No account has been
 shown to pass `ready` after `install_ots.py`; that is the measurement
 each host still owes before its copies switch.
