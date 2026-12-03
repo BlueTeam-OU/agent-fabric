@@ -220,7 +220,7 @@ check that failed and changing nothing:
   another job, is refused and said. No link is followed, no filesystem crossed. One target is kept, and
   the line says why, when a process of this uid stands in it, its `.cargo-lock` is held, or a cargo configuration (the directory
   and every parent up to the root, `$CARGO_HOME`) sends the target directory outside the worktree, or (j210, as `tidy`, ADR-010 rule 13)
-  a process of this uid stands anywhere in the checkout around the target or holds a file under it open, the line naming the process;
+  a process of this uid stands anywhere in the checkout around the target or holds a file under it open (not the session running `switch` nor its parents), the line naming the process;
   what cannot be told, the process table included, is kept. One
   line per directory; a failure is a warning, never a refusal. `--keep-targets` skips it, for a job to be resumed within the hour (a
   paused or blocked job pays a rebuild). A target is also kept when git tracks a file under it (or cannot be asked) or when a file

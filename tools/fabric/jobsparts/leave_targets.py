@@ -368,7 +368,7 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
             cwds, why_blind = live_cwds(), ""
             # The session that runs `switch` is leaving the job and stands in its worktree (ADR-022 rule 12): it and its parents
             # (shell, harness) do not use the build output, or no switch would ever clear anything. Its other children, a
-            # subagent's build among them, still keep the target. An ancestry that cannot be read leaves only this process out.
+            # subagent's build among them, still keep the target. An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
             gone = ancestors()
             procs, files = live_procs(), live_files()
             busy = ([p for p in procs if p[0] not in gone], [f for f in files if f[0] not in gone])

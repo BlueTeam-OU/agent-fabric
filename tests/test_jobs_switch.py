@@ -2203,13 +2203,20 @@ def main() -> int:
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
         here = os.getcwd()
-        os.chdir(left)      # the leaving session stands in the worktree it leaves (ADR-022 rule 12): it is not a user of the target
+        os.chdir(left)      # the leaving session's shell stands in the worktree it leaves (ADR-022 rule 12) ...
         try:
-            said = _clean(left, w.repo)
+            pid = os.fork()
+            if pid == 0:      # ... and `switch` runs as its child: the parent, not this pid (users() skips that alone), must be excluded
+                try:
+                    out = _clean(left, w.repo)
+                    os._exit(0 if out and out[0].startswith("removed ") else 1)
+                finally:
+                    os._exit(2)
+            _, status = os.waitpid(pid, 0)
         finally:
             os.chdir(here)
-        check("j210: the calling process standing at the worktree root does not keep the target (the session is leaving)",
-              said and said[0].startswith("removed "), said)
+        check("j210: a parent standing at the worktree root does not keep the target (the session is leaving)",
+              os.waitstatus_to_exitcode(status) == 0 and not os.path.exists(os.path.join(left, "target")), status)
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
