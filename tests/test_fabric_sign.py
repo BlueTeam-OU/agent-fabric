@@ -286,6 +286,12 @@ def run() -> None:
     check("...it left no proof in the account's spool, no file in TMPDIR, no commit in the repository",
           spooled() == [] and sorted(os.listdir(SCRATCH)) == before[1] and head_or_none() == before[0],
           (spooled(), os.listdir(SCRATCH)))
+    # Run from a git hook or alias, ready inherits the outer repository's GIT_DIR and its kin.
+    outer = {"GIT_DIR": f"{REPO}/.git", "GIT_WORK_TREE": REPO, "GIT_INDEX_FILE": f"{REPO}/.git/index",
+             "GIT_OBJECT_DIRECTORY": f"{REPO}/.git/objects", "GIT_COMMON_DIR": f"{REPO}/.git"}
+    p = subprocess.run([SIGN, "ready", "openpgp", PRIMARY], env=env(**outer), capture_output=True, text=True, timeout=180)
+    check("ready under an inherited GIT_DIR and its kin passes in its own scratch repository, the outer one untouched",
+          p.returncode == 0 and head_or_none() == before[0] and sorted(os.listdir(SCRATCH)) == before[1], p.stdout + p.stderr)
     p = subprocess.run([SIGN, "ready", "openpgp", PRIMARY], env=env(FABRIC_SIGN_OTS=f"{T}/no-such-ots"), capture_output=True, text=True, timeout=180)
     check("ready with no ots: exit 1 naming step 3 and the missing client",
           p.returncode == 1 and "step 3 sign and timestamp" in p.stderr and "not installed" in p.stderr and p.stdout == "", p.stdout + p.stderr)

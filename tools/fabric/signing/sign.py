@@ -39,7 +39,9 @@ CONTRACT
                                       as any ssh signing does (idempotent).
   env     FABRIC_SIGN_GPG, FABRIC_SIGN_SSH_KEYGEN, FABRIC_SIGN_OTS name the
           programs (gpg, ssh-keygen, ots); FABRIC_SIGN_SPOOL the directory a
-          proof waits in (proof.py); GNUPGHOME is gpg's, inherited.
+          proof waits in (proof.py); GNUPGHOME is gpg's, inherited. `ready`
+          drops GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY
+          and GIT_COMMON_DIR for its scratch repository's git.
   exit    the signer's own status when it failed; 1 when the timestamp could
           not be obtained (the signature is withheld: OpenPGP stdout stays
           empty and the BUFFER.sig ssh-keygen wrote is removed: git does not
@@ -312,6 +314,9 @@ def _last_line(raw: bytes, fallback: str) -> str:
     return (own or lines or [fallback])[-1].removeprefix("fabric-sign: ")
 
 
+_OUTER_REPOSITORY_ENV = frozenset({"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"})
+
+
 def cmd_ready(args: list[str], env: dict[str, str]) -> int:
     """The same signing path a commit takes, once, in a scratch repository
     whose git configuration is its own: nothing of the account's is written
@@ -331,7 +336,9 @@ def cmd_ready(args: list[str], env: dict[str, str]) -> int:
         # Git's own configuration is the account's and the machine's: the
         # check names every setting it needs, so a setting of theirs cannot
         # make it pass or fail for another reason than the signing path.
-        genv = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+        # Run from a git hook or alias, the environment names the outer
+        # repository: git init and commit would act there, not in scratch.
+        genv = {**{k: v for k, v in env.items() if k not in _OUTER_REPOSITORY_ENV}, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
                 "FABRIC_SIGN_SPOOL": os.path.join(scratch, "spool"), "GIT_TERMINAL_PROMPT": "0",
                 # git older than 2.48 leaves a .git_signing_key_tmp* in TMPDIR for each literal-key ssh signature.
                 "TMPDIR": scratch}
