@@ -186,7 +186,10 @@ class Render(unittest.TestCase):
         self.assertEqual(sh.key_identity(f'command="x {COORD}" {DECK}'), tuple(DECK.split()))  # quoted key text is no key
         # sshd: the first backslash is literal, \" is skipped, the quote stays open, the options end after y"
         self.assertEqual(sh.key_identity(f'command="x\\\\" y" {COORD} c'), tuple(COORD.split()))
-        self.assertIsNone(sh.key_identity(f"restrict {blob}"))     # no type: not a key
+        for option in ("restrict", "no-pty", "cert-authority", "ssh-rsa"):     # no type, or a type its blob does not carry
+            with self.subTest(option=option):
+                self.assertIsNone(sh.key_identity(f"{option} {blob}"))
+        self.assertEqual(sh.key_identity(f'x\\" {COORD} c'), tuple(COORD.split()))   # sshd skips \" outside quotes too
         self.assertIsNone(sh.key_identity(f"# {COORD}"))
         self.assertIsNone(sh.key_identity(f"restrict {DECK.split()[0]} comment {blob}"))
         self.assertIsNone(sh.key_identity(""))

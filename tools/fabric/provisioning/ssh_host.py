@@ -50,6 +50,7 @@ CONTRACT
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import dataclasses
 import ipaddress
@@ -134,9 +135,20 @@ def put(path: str, text: str, mode: int, *, group: int = 0) -> None:
         raise
 
 
-# Every sshd key type has a hyphen; an options field such as `restrict` has none and is never taken for a type.
-_KEY_FIELDS = re.compile(r"[a-z0-9]+-[a-z0-9@.-]*")
 _BLOB = re.compile(r"AAAA[A-Za-z0-9+/]+=*")
+
+
+def _is_key(key_type: str, blob: str) -> bool:
+    """A blob opens with its own type as a length-prefixed string (RFC 4253 6.6), and sshd's sshkey_read checks that:
+    an options field such as no-pty before a bare blob is no key type, whatever characters it is made of."""
+    if not _BLOB.fullmatch(blob):
+        return False
+    try:
+        raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+    except ValueError:
+        return False
+    n = int.from_bytes(raw[:4], "big")
+    return raw[4:4 + n] == key_type.encode("ascii", "replace") and len(raw) >= 4 + n
 
 
 def key_identity(line: str) -> tuple[str, str] | None:
@@ -167,7 +179,7 @@ def key_identity(line: str) -> tuple[str, str] | None:
     if cur:
         fields.append(cur)
     for i in (0, 1):
-        if len(fields) > i + 1 and _KEY_FIELDS.fullmatch(fields[i]) and _BLOB.fullmatch(fields[i + 1]):
+        if len(fields) > i + 1 and _is_key(fields[i], fields[i + 1]):
             return fields[i], fields[i + 1]
     return None
 
