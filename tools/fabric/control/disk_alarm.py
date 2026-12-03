@@ -23,9 +23,11 @@ full disk is a message per five minutes, and a disk stays full for hours.
   - an account that did not answer, has no record, or whose record carries no `disk_low` (a control agent from before it, or a
     filesystem that could not be asked) says nothing: unknown is not recovered, and is not an alarm either;
   - the ledger before j204 was {account: "low"}. Such an entry holds the episode of the group its account is now low in (the owner was
-    told once; no second message for the same fill), and is replaced by the group's entry. One whose account says not low is dropped,
-    as it always was; one whose account says nothing stays. A group entry whose filesystem no row names any more (the home moved) stays
-    too: it holds nothing back, since another filesystem is another key.
+    told once; no second message for the same fill) and stays beside the group's entry until its account says not low: the group's key
+    changes from "<host>|" to "<host>|<fs>" when a control agent starts to say disk_fs, and then only the account entries still hold
+    the episode. One whose account says not low is dropped, as it always was; one whose account says nothing stays. A "<host>|" entry
+    that no row names any more, once the host's records name a filesystem, is dropped; a group entry whose filesystem no row names
+    any more (the home moved) stays: it holds nothing back, since another filesystem is another key.
 
 EXIT  0 read; each new episode's message sent (or, with --dry-run, printed)
       3 the accounts could not be read, or a message could not be confirmed sent (the others still went)
@@ -101,10 +103,19 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
         if low is None:
             continue
         groups.setdefault(group_of(row), {"low": [], "ok": []})["low" if low else "ok"].append(row["account"])
+    def drop_account_pending(account: str) -> None:
+        """A message kept under an account's key by the code before j204 is that account's; the group's message now says it."""
+        if pending_dir and not dry_run:
+            try:
+                deaf_alarm.drop_pending(pending_dir, account)
+            except OSError as e:
+                failed.append(f"{account}: its pending file cannot be removed: {e}")
+
     for key in sorted(groups):
         lows, oks = groups[key]["low"], groups[key]["ok"]
         for account in oks:
             new.pop(account, None)      # a pre-j204 entry whose account says not low: dropped, as it always was
+            drop_account_pending(account)
         if not lows:
             new.pop(key, None)
             if pending_dir and not dry_run:
@@ -116,9 +127,11 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
         held_before = [a for a in lows if new.get(a) == EPISODE]
         if new.get(key) == EPISODE or held_before:
             if not dry_run:
-                for a in held_before:
-                    new.pop(a, None)
+                # The account entries stay (until their account says not low): the group's key changes from "<host>|" to "<host>|<fs>"
+                # when a control agent starts to say disk_fs, and only the account entries still hold the episode across that change.
                 new[key] = EPISODE
+                for a in lows:
+                    drop_account_pending(a)
             continue
         host = key.split("|", 1)[0]
         if not dry_run:
@@ -129,12 +142,18 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
                 failed.append(f"{key}: {e}")
                 continue
             new[key] = EPISODE
+            for a in lows:
+                drop_account_pending(a)
             if save:
                 try:
                     save(new)      # after each confirmed send: a run stopped part-way must not send these again
                 except OSError:
                     pass      # main's final write covers it, and reports when that fails too
         said.append(f"{host}: disk under 10% free, {len(lows)} account{'s' if len(lows) != 1 else ''} ({', '.join(lows)}) -> {to}")
+    named = {k.split("|", 1)[0] for k in groups if not k.endswith("|")}
+    for key in [k for k in new if k.endswith("|") and k not in groups and k.split("|", 1)[0] in named]:
+        del new[key]      # "<host>|" entries made while no record named a filesystem: the host's records now do, and a stale one would hold back a real new fill
+
     return new, said, failed
 
 

@@ -226,10 +226,39 @@ class Alarm(unittest.TestCase):
         rows = [row("a", True, fs="8:1"), row("b", True, fs="8:1"), row("c", False, fs="8:1"), row("e", None)]
         ledger, said, failed = disk_alarm.alarm(rows, {"a": "low", "c": "low", "e": "low", "gone": "low"}, "h/user", False, send)
         self.assertEqual((sent, said, failed), ([], [], []))      # a was told once: no second message for the same fill
-        self.assertEqual(ledger, {"h|8:1": "low", "e": "low", "gone": "low"})      # a replaced, c dropped (not low), unknown and absent kept
+        self.assertEqual(ledger, {"a": "low", "h|8:1": "low", "e": "low", "gone": "low"})      # a stays beside the group's entry, c dropped (not low), unknown and absent kept
         # positive control: with no old entry for a low account the group is sent
         disk_alarm.alarm(rows, {}, "h/user", False, send)
         self.assertEqual(sent, ["h|8:1"])
+
+    def test_a_filesystem_that_appears_mid_episode_does_not_send_the_held_fill_again(self) -> None:
+        sent: list = []
+        send = lambda g, d, t: sent.append(g)  # noqa: E731
+        old = {"a": "low", "b": "low"}      # the ledger of the code before disk_fs
+        ledger, _, _ = disk_alarm.alarm([row("a", True), row("b", True)], old, "h/user", False, send)      # control agents not yet restarted
+        ledger, _, _ = disk_alarm.alarm([row("a", True, fs="8:1"), row("b", True, fs="8:1")], ledger, "h/user", False, send)
+        self.assertEqual(sent, [])
+        self.assertNotIn("h|", ledger)      # the host-only entry no row names any more would hold back a real new fill
+        # positive control: it is the account entries that hold it. From an empty ledger nothing says the host-only group and the
+        # filesystem are one, and the fill is told once under each key (the brief's rule for a mixed fleet).
+        sent.clear()
+        ledger, _, _ = disk_alarm.alarm([row("a", True), row("b", True)], {}, "h/user", False, send)
+        disk_alarm.alarm([row("a", True, fs="8:1"), row("b", True, fs="8:1")], ledger, "h/user", False, send)
+        self.assertEqual(sent, ["h|", "h|8:1"])
+
+    def test_a_pending_file_kept_under_an_account_by_the_old_code_is_removed(self) -> None:
+        from control import deaf_alarm
+        with tempfile.TemporaryDirectory() as d:
+            kept = deaf_alarm.pending_path(d, "a", "low")
+            for episode_rows, ledger in (([row("a", False, fs="8:1")], {}), ([row("a", True, fs="8:1")], {"a": "low"})):
+                with open(kept, "w") as fh:
+                    fh.write("kept")
+                disk_alarm.alarm(episode_rows, ledger, "h/user", False, lambda g, dd, t: None, pending_dir=d)
+                self.assertFalse(os.path.exists(kept), episode_rows)
+            with open(kept, "w") as fh:
+                fh.write("kept")
+            disk_alarm.alarm([row("a", False, fs="8:1")], {}, "h/user", True, pending_dir=d)      # a dry run removes nothing
+            self.assertTrue(os.path.exists(kept))
 
     def test_a_dry_run_prints_one_line_per_filesystem_and_changes_nothing(self) -> None:
         rows = [row("a", True, fs="8:1"), row("b", True, fs="8:1"), row("c", True, fs="8:2")]
