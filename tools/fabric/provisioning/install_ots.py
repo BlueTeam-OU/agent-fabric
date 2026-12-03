@@ -116,13 +116,13 @@ def in_place(prefix: str, python: str, requirements: str = REQUIREMENTS) -> bool
     """True when the venv already is this pin's: the client's version and the
     interpreter's both read back from the files, and the marker naming this
     REQUIREMENTS. The versions alone would accept a venv another installer
-    made at the prefix (gzapp's install-shim.sh uses the same path) whose
-    wheels no hash here ever checked."""
+    made at the same prefix (a managed project's own shim uses this path)
+    whose wheels no hash here ever checked."""
     try:
         with open(os.path.join(prefix, MARKER), encoding="utf-8") as f:
             if f.read().strip() != _pin_digest(requirements):
                 return False
-    except OSError:
+    except (OSError, ValueError):
         return False
     ots_version = None
     try:
