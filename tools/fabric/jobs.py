@@ -229,8 +229,9 @@ paused or blocked job (a delivered job is not open here; a main clone named, in 
 said. In the others each `target` beside a Cargo.toml and `node_modules` beside a package.json (at any depth, unlike `switch`'s 4 levels; the keep rules above)
 goes; one line per directory, a directory that cannot be listed or is another filesystem said as well (never read as holding no build output), then `freed: <size>` (`would free:` under --dry-run, which removes nothing). Exit 1, nothing removed,
 and the reason on stderr when the job list (an entry that is no job or has an unknown state included) or ~/projects cannot be
-read; a missing ~/projects is exit 0, "nothing to tidy". A process standing beside a `node_modules` (a dev server at the package
-root) does not protect it: only one standing in it does (a main clone no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
+read; a missing ~/projects is exit 0, "nothing to tidy". A process standing anywhere in the checkout that holds a build directory (the nearest directory above it with a `.git`: a
+build at its crate, a dev server at the package root, a subagent in its worktree), or with a file under it open or running from it, keeps it, the
+line naming `process <pid> (<comm>)` (j206; open files that cannot be listed keep everything; a main clone no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
 the account, which must resolve the same state directory the sessions use. A tree kept because an open job holds it says how much build output
 it keeps (measured, never removed; a directory that cannot be listed makes the size "could not be measured", never a smaller number), and
 when the filesystem under ~/projects is 85% full or more a `warning:` line follows `freed:` as the last line. The run says `looking at N checkout(s) under <projects>` and, for a tree with no build output, `checked <tree>: no build output`. The first line says `job list: <path>`, and an absent list

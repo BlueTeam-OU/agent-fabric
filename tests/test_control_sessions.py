@@ -186,7 +186,7 @@ def run() -> int:
         os.remove(file)
         posts, t = [], [1_000_000.0]
         w = cs.StateWatcher(address="h/x", post=posts.append, file=file, agent=AGENT, proc=proc, now=lambda: t[0],
-                            heartbeat_ms=60_000, log=lambda m: None)
+                            heartbeat_ms=60_000, log=lambda m: None, disk_low=lambda: None)      # not this host's disk (j206)
         check("the first tick says what there is", w.tick() is True)
         check("...a State, the binding's role and project",
               posts[0] == {"v": 1, "kind": "state", "from": "h/x", "ts": "1970-01-01T00:16:40.000Z", "sessions": [], "role": "backend-dev",

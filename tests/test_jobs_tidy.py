@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -550,6 +551,82 @@ def main() -> int:
         check("a queued job's main clone is kept when the processes cannot be listed, and the line says so, not the job",
               rc == 0 and os.path.isdir(os.path.join(t, "target")) and f"kept {t}: process table unreadable (processes cannot be listed" in out
               and "unreadable stands" not in out and "open job" not in out, out + err)
+
+        print("fabric-jobs tidy: a target in use is never tidied (j206)")
+        # rust-ui-dev-02's case: a build in a subagent's worktree stands at the crate (not in target/) and holds files under target/.
+        def sleeper(cwd: str, hold: str | None = None) -> "subprocess.Popen":
+            code = "import time\n" + (f"f = open({hold!r}, 'rb')\n" if hold else "") + "print('up', flush=True)\ntime.sleep(60)"
+            p = subprocess.Popen([sys.executable, "-c", code], cwd=cwd, stdout=subprocess.PIPE)
+            p.stdout.readline()      # the open file is held from here on
+            return p
+
+        def stop(p: "subprocess.Popen") -> None:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+        t = tree("app/Cargo.toml", "app/target/debug/a.o")
+        proc = sleeper(os.path.join(t, "app"))
+        try:
+            rc, out, err = tidy("--dry-run")
+        finally:
+            stop(proc)
+        check("a process standing at the crate that owns a target (not inside target/) keeps it, the dry run naming pid, comm and why",
+              rc == 0 and re.search(rf"kept {re.escape(t)}/app/target: process {proc.pid} \(\S+\) stands in the checkout holding it", out) and "would remove " + t + "/app/target" not in out, out + err)
+        t = tree("app/Cargo.toml", "app/target/debug/a.o")
+        proc = sleeper(tmp, hold=os.path.join(t, "app", "target", "debug", "a.o"))
+        try:
+            rc, out, err = tidy()
+        finally:
+            stop(proc)
+        check("a process with an open file under a target (its directory elsewhere) keeps it, said",
+              rc == 0 and os.path.isfile(os.path.join(t, "app", "target", "debug", "a.o"))
+              and re.search(rf"kept {re.escape(t)}/app/target: process {proc.pid} \(\S+\) has {re.escape(t)}/app/target/debug/a.o open", out), out + err)
+        rc, out, err = tidy()
+        check("…positive control: with both processes gone the same targets go", rc == 0 and not os.path.exists(os.path.join(t, "app", "target")), out + err)
+        t = tree("target/debug/a.o")
+        sub = os.path.join(t, ".claude", "worktrees", "agent-x")
+        git(t, "worktree", "add", "-q", "-b", "agent-x", sub)
+        write(os.path.join(sub, "target", "debug", "a.o"))
+        proc = sleeper(os.path.join(sub, "src") if os.makedirs(os.path.join(sub, "src"), exist_ok=True) is None else sub)
+        try:
+            rc, out, err = tidy("--dry-run")
+        finally:
+            stop(proc)
+        check("a subagent's worktree inside a tree, a process standing in it: its target is kept, said",
+              rc == 0 and re.search(rf"kept {re.escape(sub)}/target: process {proc.pid} \(\S+\) stands in the checkout holding it", out), out + err)
+        rc, out, err = tidy("--dry-run")
+        check("…positive control: with the process gone the dry run would remove it", rc == 0 and f"would remove {sub}/target (" in out, out + err)
+        proc = sleeper(t)
+        try:
+            rc, out, err = tidy("--dry-run")
+        finally:
+            stop(proc)
+        check("the nearest checkout decides: a process in the outer tree keeps the outer target, not a nested worktree's",
+              rc == 0 and re.search(rf"kept {re.escape(t)}/target: process {proc.pid} ", out) and f"would remove {sub}/target (" in out, out + err)
+        own = [(os.getpid(), "self", os.path.join(t, "x"))]
+        check("a process is not its own user: tidy's own directory and files keep nothing",
+              lt.users(os.path.join(t, "target"), t, own, [(os.getpid(), "self", os.path.join(t, "target", "f"))]) is None
+              and lt.users(os.path.join(t, "target"), t, [(os.getpid() + 1, "other", os.path.join(t, "x"))], []) is not None)
+        real_procs = lt.live_procs
+        lt.live_procs = lambda: [(os.getpid(), "self", t)]
+        try:
+            check("standing(): tidy's own process in a clone is not a process standing there", tidy_mod.standing(os.path.realpath(t)) is None)
+            lt.live_procs = lambda: [(os.getpid() + 1, "other", t)]
+            check("…positive control: another process in it is named", (tidy_mod.standing(os.path.realpath(t)) or "").startswith(f"process {os.getpid() + 1} (other)"))
+        finally:
+            lt.live_procs = real_procs
+        real_files = lt.live_files
+
+        def blind_files() -> list:
+            raise lt.Unknown("open files cannot be listed")
+        lt.live_files = blind_files
+        try:
+            rc, out, err = tidy("--dry-run")
+        finally:
+            lt.live_files = real_files
+        check("open files that cannot be listed keep every target, said", rc == 0 and f"would remove {sub}/target" not in out and "open files cannot be listed" in out, out + err)
+        shutil.rmtree(os.path.join(t, "target"), ignore_errors=True)
+        shutil.rmtree(os.path.join(sub, "target"), ignore_errors=True)
 
         print("fabric-jobs tidy: what was looked at (j199)")
         listing()

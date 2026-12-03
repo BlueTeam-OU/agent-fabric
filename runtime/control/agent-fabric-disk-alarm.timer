@@ -1,0 +1,13 @@
+# runtime/control/agent-fabric-disk-alarm.timer — every 5 minutes, for agent-fabric-disk-alarm.service. A full disk stops every agent of
+# the host, so a poll every 5 says it within 5 plus the state record's own cadence; the ledger keeps one message per episode however
+# often this runs. Not Persistent: a host that was off has no disk filling, and the first run after boot reads the accounts.
+[Unit]
+Description=agent-fabric: every 5 minutes, look for accounts whose home's disk is nearly full
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

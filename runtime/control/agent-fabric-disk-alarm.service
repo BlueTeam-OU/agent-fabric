@@ -1,0 +1,18 @@
+# runtime/control/agent-fabric-disk-alarm.service — one INFO to the coordinator for each account whose home's filesystem has less than
+# 10 % free (tools/fabric/control/disk_alarm.py; j206), run by agent-fabric-disk-alarm.timer. The deaf alarm's twin: a systemd USER unit,
+# installed by bootstrap.py (COORDINATOR_UNITS) on the fabric-coordinator account(s) only, because fabric-ctl all answers only from an
+# operator's account. Oneshot: exit 3 (the accounts unreadable, or a message not sent) fails the unit, which is the journal's; the next
+# run tries again, and the ledger holds what went, so a retry never repeats a message.
+[Unit]
+Description=agent-fabric: tell the coordinator of accounts whose home's disk is nearly full
+
+[Service]
+Type=oneshot
+Environment=AGENT_FABRIC_ROOT=%h/projects/agent-fabric
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/projects/agent-fabric
+ExecStart=/usr/local/bin/fabric-python %h/projects/agent-fabric/tools/fabric/control/disk_alarm.py
+# fabric-ctl waits up to 3 min for the accounts, and each send up to 1 min.
+TimeoutStartSec=10min
+Nice=10
+NoNewPrivileges=yes

@@ -79,7 +79,7 @@ if sys.path and os.path.realpath(sys.path[0] or ".") == os.path.dirname(os.path.
     sys.path[0] = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 else:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from control import js  # noqa: E402
+from control import js, space  # noqa: E402
 
 STATE_FILE = "session-state.json"
 STATE_POLL_MS = 2000
@@ -436,6 +436,8 @@ def state_record(address: str, said: dict, ts: str | None = None) -> dict:
     # Present even when empty: "holds no pool claim" is an answer, a record without the key is none (an agent from before it).
     if said.get("claims") is not None:
         rec["claims"] = said["claims"]
+    if isinstance(said.get("disk_low"), bool):
+        rec["disk_low"] = said["disk_low"]
     return rec
 
 
@@ -477,7 +479,8 @@ class StateWatcher:
     def __init__(self, *, address: str, post: Callable[[dict], object], file: str, agent: str | None = None,
                  jobs: str | None = None, proc: str = "/proc", now: Callable[[], float] = lambda: time.time() * 1000,
                  heartbeat_ms: float = STATE_HEARTBEAT_MS, log: Callable[[str], None] = lambda m: print(m, file=sys.stderr),
-                 config_dir: str | None = None):
+                 config_dir: str | None = None, disk_low: Callable[[], bool | None] | None = None):
+        self.disk_low = disk_low or space.low_flag
         self.address, self.post, self.file, self.agent, self.jobs = address, post, file, agent, jobs
         self.proc, self.now, self.heartbeat_ms, self.log, self.config_dir = proc, now, heartbeat_ms, log, config_dir
         self.last_key, self.last_at, self.busy, self.failing = None, 0.0, False, False
@@ -533,6 +536,9 @@ class StateWatcher:
                     **(_bound(self.agent, self.config_dir) if self.agent else
                        {"role": None, "project": None, "last_session": None, "resumable": False}),
                     "waits_on": self._waits_now(), "claims": claims(self.jobs)}
+            low = self.disk_low()
+            if low is not None:
+                said["disk_low"] = low
             key = json.dumps(said, sort_keys=False, ensure_ascii=True)
             if key == self.last_key and now_ms - self.last_at < self.heartbeat_ms:
                 return False
