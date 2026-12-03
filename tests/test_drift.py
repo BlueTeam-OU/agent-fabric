@@ -398,12 +398,17 @@ class FabricStatus(unittest.TestCase):
                 fh.write("#!/bin/sh\necho '9.9.9 (Claude Code)'\n")
             os.chmod(claude, 0o755)
             env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT_FABRIC_", "GITHUB_", "CLAUDE", "ANTHROPIC_")) and k != "GIT_DIR"}
-            env.update(HOME=home, AGENT_FABRIC_STATE_DIR=os.path.join(tmp, "state"), AGENT_FABRIC_ROOT=HERE)
+            # The transport mode defaults to carrier-only, whose position is read from the carrier socket under
+            # XDG_RUNTIME_DIR: an inherited one reads the live carrier of the account running the suite (j289).
+            # An empty runtime dir is "no carrier here", the case this test claims.
+            runtime = os.path.join(tmp, "run")
+            os.makedirs(runtime, mode=0o700)
+            env.update(HOME=home, AGENT_FABRIC_STATE_DIR=os.path.join(tmp, "state"), AGENT_FABRIC_ROOT=HERE, XDG_RUNTIME_DIR=runtime)
             r = subprocess.run([os.path.join(HERE, "bin", "fabric-status"), "--json"], env=env, cwd=tmp, capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr[-300:])
             tools = json.loads(r.stdout)["host_tools"]
             self.assertEqual((tools["claude"]["status"], tools["claude"]["installed"]), ("drift" if tools["claude"].get("pinned") else "unpinned", "9.9.9"))
-            self.assertIn(tools["inbox"]["status"], ("unknown", "none"), "no token in the scratch home: nothing is read, nothing guessed")
+            self.assertIn(tools["inbox"]["status"], ("unknown", "none"), "no carrier socket and no token in the scratch dirs: nothing is read, nothing guessed")
             r2 = subprocess.run([os.path.join(HERE, "bin", "fabric-status")], env=env, cwd=tmp, capture_output=True, text=True, timeout=120)
             self.assertRegex(r2.stdout, r"(?m)^claude       (DRIFT: installed 9\.9\.9|9\.9\.9)")
             self.assertRegex(r2.stdout, r"(?m)^inbox        (UNKNOWN|no GZCoord channel)")
