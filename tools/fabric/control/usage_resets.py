@@ -1,21 +1,27 @@
 """tools/fabric/control/usage_resets.py — agentd records each account's weekly usage reset in the coordinator's store.
 
-Owner 2026-10-24: an account's weekly reset (weekday, UTC hour, the next reset time) is account metadata.
+Owner 2026-10-24: an account's weekly reset (weekday, UTC hour, the next reset time) is account metadata, read from the
+account's template (docs/live-checks/2026-10-24-account-metadata-from-api.md); the observer sign-ins are not its source
+(owner 2026-12-03: one of three accounts had a sign-in, and it read no-report).
 
 Contract
-  input   the rows of one accounts read (ops.accounts(): {"accounts": [{slug, status, limits: [{kind, resets_at, …}]}]}),
-          read by agentd's keeper from the observer sign-ins.
+  input   none from the caller. The store's templates (account_observe.store_tokens: every CLAUDE_ACCOUNT_<slug>), each
+          read with the template probe (ops/usage.py probe_account, the read account_observe makes), one inference call
+          per template per record. A template whose probe gives no seven_day reset is unknown, whatever the sign-in says.
   reads   settings/accounts/<slug>.json of the store, on the remote's head (account_observe._locked).
-  writes  ONE key, "usage_resets", in that slug's file, every other byte kept (account_observe.set_key); a file that
-          does not exist is created with "account" and "usage_resets" only. All changed files go in one settings-put
-          commit; a file whose value is already what the read says is not touched, so a four-hourly read makes a commit
-          once a week, not six a day.
-  value   {"weekly": {"weekday": "thursday", "time_utc": "12:00", "next": "<the read's resets_at>"}}. The weekday and
-          hour are the minute nearest the report's 15:59:59 end (account_observe.weekly_reset); "next" is the report's text.
-  unknown a row that is not ok, or whose weekly_all meter carries no parseable reset, leaves the field as it was: unknown
-          is not a reset of nothing. A file the key cannot be spliced into is refused by name and left alone.
+  writes  ONE key under ONE key: usage_resets.weekly in that slug's file; every other byte of the file, and of
+          usage_resets (five_hour, measured_on, source, …), kept (account_observe.set_nested_key). A file without
+          usage_resets gets {"weekly": …}; one that does not exist is created with "account" and "usage_resets" only; a
+          usage_resets that is not an object is refused by name. All changed files go in one settings-put commit; a
+          file whose weekly is already what the probe says is not touched, so the store gains one commit per account
+          per weekly reset, not one per read.
+  value   {"weekday": "thursday", "time_utc": "12:00", "next": "2026-12-10T12:00Z"}. "next" is the reset rounded to the
+          minute (the report ends windows at 15:59:59, the headers at 16:00:00, and the header's sub-second varies
+          between reads) written YYYY-MM-DDTHH:MMZ; equality is judged on it. The weekday is lower case.
+  unknown a template with no token, a probe that read nothing, or a reset that does not parse leaves the field as it was:
+          unknown is not a reset of nothing. A file the key cannot be spliced into is refused by name and left alone.
   failure never raised into the keeper: a store that is missing, moved, or refused is one stderr line, the reads go on.
-  secrets none held: the rows are the sign-ins' reports, whose figures carry no token.
+  secrets the tokens go to the probe's one header and nowhere else; no value of theirs is in a say() line or the file.
 """
 from __future__ import annotations
 
@@ -23,6 +29,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 if sys.path and os.path.realpath(sys.path[0] or ".") == os.path.dirname(os.path.realpath(__file__)):
@@ -32,28 +39,36 @@ else:
 import control.account_observe as observe  # noqa: E402
 
 KEY = "usage_resets"
-WEEKLY_KIND = "weekly_all"
+FIELD = "weekly"
 
 
-def weekly_of(row: Mapping[str, Any]) -> dict | None:
-    """The row's weekly reset, or None where the row gives none."""
-    if row.get("status") != "ok" or not isinstance(row.get("slug"), str):
+def weekly_of(reading: Any) -> dict | None:
+    """The weekly reset one template probe gives, or None where it gives none."""
+    seven = reading.get("seven_day") if isinstance(reading, dict) and reading.get("status") == "ok" else None
+    at = seven.get("resets_at") if isinstance(seven, dict) else None
+    ms = observe.util.date_parse_ms(at) if isinstance(at, str) else None
+    reset = observe.weekly_reset({"resets_at": at}) if ms is not None else None
+    if reset is None:
         return None
-    for lim in row.get("limits") if isinstance(row.get("limits"), list) else []:
-        if isinstance(lim, dict) and lim.get("kind") == WEEKLY_KIND:
-            at = lim.get("resets_at")
-            reset = observe.weekly_reset({"resets_at": at}) if isinstance(at, str) else None
-            return None if reset is None else {**reset, "next": at}
-    return None
+    try:
+        nxt = datetime.fromtimestamp(int(round(ms / 60000)) * 60, timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    except (OverflowError, OSError, ValueError):
+        return None
+    return {**reset, "next": nxt}
 
 
-def wanted(rows: Any) -> dict[str, dict]:
-    """slug → the value of usage_resets, for the rows that carry a reset. A slug twice keeps the first row's."""
+def read_templates(tokens: Mapping[str, str | None], probe: Callable[..., dict]) -> dict[str, dict]:
+    """slug → {"weekly": …} for each template whose probe carries a reset."""
     out: dict[str, dict] = {}
-    for row in rows.get("accounts") if isinstance(rows, dict) and isinstance(rows.get("accounts"), list) else []:
-        w = weekly_of(row) if isinstance(row, dict) else None
-        if w is not None and observe.usage.ACCOUNT_SLUG.fullmatch(row["slug"]):
-            out.setdefault(row["slug"], {"weekly": w})
+    for slug, tok in sorted(tokens.items()):
+        if not tok or not observe.usage.ACCOUNT_SLUG.fullmatch(slug):
+            continue
+        try:
+            w = weekly_of(probe(tok))
+        except Exception:  # noqa: BLE001 — one template's failed probe is its own unknown; the exception may quote the token
+            continue
+        if w is not None:
+            out[slug] = w
     return out
 
 
@@ -61,8 +76,9 @@ def _current(text: str | None) -> Any:
     try:
         v = json.loads(text) if text is not None else None
     except (ValueError, RecursionError):
-        return None   # set_key refuses the file by name; here only "not equal"
-    return v.get(KEY) if isinstance(v, dict) else None
+        return None   # set_nested_key refuses the file by name; here only "not equal"
+    ur = v.get(KEY) if isinstance(v, dict) else None
+    return ur.get(FIELD) if isinstance(ur, dict) else None
 
 
 def _push_ahead() -> None:
@@ -71,25 +87,40 @@ def _push_ahead() -> None:
     _push_if_ahead(store_dir())
 
 
-def record(rows: Any, *, path_of: Callable[[str], str] = observe.account_path, put: Callable[..., dict] = observe.store_put,
+def _store_present() -> bool:
+    from secretstore.core import store_dir
+    return os.path.isdir(store_dir())
+
+
+def record(*, tokens: Callable[[], dict[str, str | None]] = observe.store_tokens, probe: Callable[..., dict] = observe.usage.probe_account,
+           path_of: Callable[[str], str] = observe.account_path, put: Callable[..., dict] = observe.store_put,
            locked: Callable[[], Any] = observe._locked, push_ahead: Callable[[], None] = lambda: _push_ahead(),
+           present: Callable[[], bool] = _store_present,
            say: Callable[[str], None] = lambda m: print(m, file=sys.stderr, flush=True)) -> dict[str, str]:
-    """Write what `rows` say; returns slug → "created" | "updated" | "unchanged" | "refused: why". Never raises."""
-    want = wanted(rows)
-    if not want:
-        return {}
+    """Probe every template and write what the probes say; returns slug → "created" | "updated" | "unchanged" |
+    "refused: why". Never raises. An account with no store has nothing to record and says nothing."""
     result: dict[str, str] = {}
     try:
+        if not present():
+            return {}
+        # The lock is let go for the network probes (as `fabric-accounts observe --write` does): a stalled probe must
+        # not hold the store. The write below pins the head it is made on; a token rotated in between only means the
+        # probe read the account through its old token, and the reset is the account's, not the token's.
+        with locked():
+            held = tokens()
+        want = read_templates(held, probe)
+        if not want:
+            return {}
         with locked() as head, tempfile.TemporaryDirectory(prefix="usage-resets-") as tree:
             os.makedirs(os.path.join(tree, "accounts"), mode=0o700)
-            for slug, value in sorted(want.items()):
+            for slug, weekly in sorted(want.items()):
                 try:
                     text = observe.read_text(path_of(slug))
-                    if _current(text) == value:
+                    if _current(text) == weekly:
                         result[slug] = "unchanged"
                         continue
-                    body = json.dumps({"account": slug, KEY: value}, indent=2, ensure_ascii=False, allow_nan=False) + "\n" \
-                        if text is None else observe.set_key(text, KEY, value)
+                    body = json.dumps({"account": slug, KEY: {FIELD: weekly}}, indent=2, ensure_ascii=False, allow_nan=False) + "\n" \
+                        if text is None else observe.set_nested_key(text, KEY, FIELD, weekly)
                 except observe.FileRefused as e:
                     result[slug] = f"refused: {e}"
                     continue
