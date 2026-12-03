@@ -144,3 +144,44 @@ owner approved the convention in session on 2026-11-15. It is a
 convention (rule 3): a hand-off that answers the recipient's own
 `REQUEST` stays the supplier's `REPLY`; no field, grammar rule or meaning
 of a message changes, and a reader accepts and rejects exactly what it did before.
+
+### Amendment 2026-12-04 — A host-addressed scope declined
+
+The owner's idea of 2026-12-04: a message addressed to a host, for a
+notice about a resource every account on it shares (a disk, the
+machine). Weighed and declined; the four files do not change.
+
+The evidence offered was 31 `INFO`s of 2026-12-03 16:45:58Z to
+16:46:34Z (`01a23ccc-*`), one per account, each saying that the
+filesystem holding that account's home was under 10 % free. All 31 went
+`TO` one address, the coordinator's, and all described the one `/home`
+on one host. The flood was the sender's: `disk_alarm.py` keyed its
+episode ledger and its message by account, never by filesystem. No
+recipient was missed and no addressing could have reduced the count; a
+host scope would have delivered the same 31 messages to every session
+on the host. The fix is in the sender — one message per host filesystem
+naming its accounts — contracted to python-dev (REQUEST `01a23d99`).
+
+Why not a field, under this record's rules:
+
+- **As a fourth addressing field** (`TO-HOST: <host>`), it breaks SPEC
+  §7.1's exactly-one rule outward: a message carrying only `TO-HOST` is
+  one every earlier GZCOORD/1 reader rejects for having no addressee,
+  so the core accepted set widens, which rule 4 forbids within
+  GZCOORD/1.
+- **As a qualifier beside `BROADCAST: true`**, an old reader preserves
+  the unknown field and reads the message as everyone's, a new reader
+  as one host's: they disagree about who reads the body (SPEC §15) of a
+  message both accept, which rule 5 makes `GZCOORD/2`.
+- **What a host notice asks is an assignment** — free space, tidy your
+  targets — and an assignment goes `TO` one instance (SPEC §13); a host
+  scope reopens the one-job-many-takers failure §13 closed.
+- **Rule 6 is not met**: one occurrence, and a sender's defect rather
+  than an interoperability failure between peers.
+
+What would reopen it: a second, independent need for a host scope that
+per-instance `TO` messages, or one `TO` to whoever acts for the host,
+cannot serve — and then the shape that survives rules 4 and 5 is the
+one to weigh, `GZCOORD/2` included. No field, grammar rule or meaning
+of a message changes; a reader accepts and rejects exactly what it did
+before.
