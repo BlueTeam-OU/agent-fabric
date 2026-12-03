@@ -21,7 +21,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | fabric-ref; a project's CI red from a fabric push; landing a drain | ADR-011 |
 | secrets, keys, tokens; Doppler; reporting a leaked secret | ADR-012 |
 | where knowledge lives; memory classes; the drain; INDEX.md; hygiene | ADR-013 |
-| a drain stopped by a collision; supersede, keep-both, drop; merge_target | ADR-014 |
+| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link in a slice | ADR-014 |
 | what a comment is for; stale comments; the stronger executable form | ADR-015 |
 | writing a SKILL.md; dates and PR numbers in skills; skill-creator | ADR-016 |
 | live checks; read-back; evidence; a prompt change before pushing | ADR-017 |
@@ -400,9 +400,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   the correction keeps its own heading (§5 rules 7–8).
 - A 2026-10-10 — a retitle replaces only the section it names; a body-less
   `merge_target` retires a section (rules 4, 7, ADR-050); built (the report's `retitles` list too, #252).
+- A 2026-12-03 — dead links are reported, never rewritten; a
+  *References* `ADR-NNN` is the slice's own repository's record, a PR or
+  path no link (rule 11).
 - Keywords: collision, SUPERSEDING, supersede, keep-both, drop,
   --collision-decisions, same-agent, retitle, merge_target, correction,
-  observed, idempotent, budget part.
+  observed, idempotent, budget part, dead link, unresolved_links,
+  References, citation.
 
 ### ADR-015 — Code is memory (Accepted)
 

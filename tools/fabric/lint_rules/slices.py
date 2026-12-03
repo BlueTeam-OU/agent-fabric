@@ -129,7 +129,9 @@ def link_warnings(corpus: str, label: str, fabric_root: str, project_corpus: str
              if f.endswith(".md") and f not in ("README.md", "RUBRIC.md")]
     dead: dict[str, list[str]] = defaultdict(list)
     for row in unresolved_links(files, [corpus], fabric_root, project_corpus, other_corpora, set()):
-        dead[row["slice"]].append(f"[[{row['target']}]] ({row['why']})")
+        # A References entry is a citation, not a written link: shown as one, a cited record read as a missing [[link]] (j680).
+        shown = f"[[{row['target']}]]" if row["in"] == "link" else f"References {row['target']}"
+        dead[row["slice"]].append(f"{shown} ({row['why']})")
     for rel, targets in sorted(dead.items()):
         WARNINGS.append(f"{label}/{rel}: links to no slice its reader has: {', '.join(targets)}")
 
