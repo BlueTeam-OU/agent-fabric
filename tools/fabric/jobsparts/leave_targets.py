@@ -7,7 +7,8 @@ a field at, above or below one is refused), only a linked worktree, nothing outs
 gone. In it, each directory named `target` beside a Cargo.toml, at most 4 levels below the worktree, is removed — links are
 never followed (a `target` that is one is kept), and a filesystem boundary is never crossed (a `target` holding another mount
 is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open (j210, as tidy; not the
-session that runs `switch` nor its parents), when its `.cargo-lock` is held (a build
+session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open does not keep it
+either, j212), when its `.cargo-lock` is held (a build
 is running), when a cargo configuration at or above it points the target directory outside the worktree, when git tracks a file
 under it or cannot be asked, or when a file in it belongs to another uid. Whatever cannot
 be told is kept: unknown is never "free to remove". One line per directory; a failure is a warning line, never a refusal:
@@ -19,6 +20,7 @@ import fcntl
 import os
 import shutil
 from fabric_jobs import vcs
+from fabric_jobs.base import session_proc
 
 MAX_DEPTH = 4
 CARGO = (("target", "Cargo.toml"),)
@@ -132,6 +134,29 @@ def ancestors() -> set[int]:
         except (OSError, ValueError, IndexError):
             break
     return chain
+
+
+def session_tree(pids: list[int]) -> set[int]:
+    """Those of `pids` that are the harness session running `switch` or descend from it: its MCP servers, an inbox watch, a
+    shell standing in the worktree. Empty when no session is found above this process or /proc shows a break in the chain:
+    unknown exempts nothing beyond ancestors(), so the target is kept, never removed on a guess."""
+    session = session_proc.nearest_session(os.getppid())
+    if session is None:
+        return set()
+    inside_tree, outside = {session}, set()
+    for start in pids:
+        path, pid = [], start
+        for _ in range(session_proc.MAX_HOPS):
+            if pid in inside_tree or pid in outside or pid <= 1:
+                break
+            stat = session_proc.read_stat(pid)
+            path.append(pid)
+            if stat is None:
+                pid = 0      # gone since the listing: not shown to descend from the session
+                break
+            pid = stat[1]
+        (inside_tree if pid in inside_tree else outside).update(path)
+    return inside_tree
 
 
 def live_cwds() -> list[str]:
@@ -375,7 +400,11 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
             # subagent's build among them, still keep the target. An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
             gone = ancestors()
             procs, files = live_procs(), live_files()
-            busy = ([p for p in procs if p[0] not in gone], [f for f in files if f[0] not in gone])
+            # A process of the session's own tree that merely stands in the checkout (an MCP server, the inbox watch, an idle
+            # shell) does not keep the target; one of them with a file under it open, or running from it, still does: that is
+            # a build the session started (j211/j212). The lock and the scan of target/ stay as they were.
+            mine = session_tree([p[0] for p in procs])
+            busy = ([p for p in procs if p[0] not in gone and p[0] not in mine], [f for f in files if f[0] not in gone])
         except Unknown as e:
             cwds, why_blind = [], str(e)      # unknown keeps everything, as in tidy
         for t in found:

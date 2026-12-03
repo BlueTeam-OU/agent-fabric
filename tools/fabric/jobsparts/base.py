@@ -66,6 +66,11 @@ work = _load("fabric_by_path", os.path.join(HERE, "by_path.py")).load_package("f
 PROJECT_SLUG = _load("fabric_registry_id", os.path.join(HERE, "registry_id.py")).REGISTRY_ID
 
 
+# Which process is the harness session, loaded by path for the same reason (leave_targets.py asks it who the session's own
+# processes are).
+session_proc = _load("fabric_session_proc", os.path.join(HERE, "session_proc.py"))
+
+
 # The fleet hold's reader (ADR-037 rule 13), loaded by path for the same reason.
 hold_view = _load("fabric_hold_view", os.path.join(HERE, "hold_view.py"))
 

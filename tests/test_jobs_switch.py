@@ -2188,15 +2188,17 @@ def main() -> int:
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
-        standing = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=left)
+        # Reparented away (j212): a child of this test would sit in the tree of any harness session the suite runs under, which
+        # `switch` rightly lets go; a stray one is outside every session, as a build the operator started by hand is.
+        stray = int(subprocess.run(["sh", "-c", 'cd "$1" && (exec sleep 60 >/dev/null 2>&1 & echo $!)', "sh", left],
+                                   capture_output=True, text=True, check=True, timeout=30).stdout)
         try:
             rc, out, err = leave(w, j)
             kept_busy = os.path.exists(os.path.join(left, "target", "debug", "big.o"))
         finally:
-            standing.kill()
-            standing.wait()
+            os.kill(stray, 9)
         check("j210: a process standing at the worktree root (not in target/, no lock) keeps the target on switch, naming it",
-              rc == 0 and kept_busy and re.search(rf"kept {re.escape(left)}/target: process {standing.pid} \(\S+\) stands in the checkout holding it", out), out + err)
+              rc == 0 and kept_busy and re.search(rf"kept {re.escape(left)}/target: process {stray} \(\S+\) stands in the checkout holding it", out), out + err)
         said = _clean(left, w.repo)
         check("j210: …positive control: the process gone, the same target is removed", said and said[0].startswith("removed "), said)
 
@@ -2239,6 +2241,57 @@ def main() -> int:
             r = subprocess.run(ns, capture_output=True, text=True, timeout=120, env=ns_env)
             check("j211: a parent that is pid 1 of a pid namespace, standing at the worktree root, does not keep the target",
                   "PPID 1" in r.stdout and not os.path.exists(os.path.join(left, "target")), r.stdout + r.stderr)
+
+        # j212: the session's other children (MCP servers, the inbox watch) stand in the worktree it leaves; `switch` is one
+        # more child of the harness, so they are siblings, never ancestors. A harness is a process named `claude` (prctl).
+        SESSION = (
+            "import ctypes, os, subprocess, sys, time\n"
+            "name, left, repo, root, hold = sys.argv[1:6]\n"
+            "if name:\n"
+            "    ctypes.CDLL(None).prctl(15, name.encode(), 0, 0, 0)\n"
+            "kids = [] if hold == '2' else [subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], cwd=left)]\n"
+            "stray = 0\n"
+            "try:\n"
+            "    if hold == '2':\n"
+            "        stray = int(subprocess.run(['sh', '-c', 'cd \"$1\" && (sleep 120 >/dev/null 2>&1 & echo $!)', 'sh', left], capture_output=True, text=True, check=True).stdout)\n"
+            "    if hold == '1':\n"
+            "        b = subprocess.Popen([sys.executable, '-c', 'import sys, time; f = open(sys.argv[1]); print(1, flush=True); time.sleep(120)',\n"
+            "                              os.path.join(left, 'target', 'debug', 'big.o')], cwd='/', stdout=subprocess.PIPE, text=True)\n"
+            "        kids.append(b)\n"
+            "        b.stdout.readline()\n"
+            "    caller = ('import importlib.util, os, sys\\n'\n"
+            "              'sp = importlib.util.spec_from_file_location(\"jobs_in_s\", os.path.join(sys.argv[3], \"tools\", \"fabric\", \"jobs.py\"))\\n'\n"
+            "              'sp.loader.exec_module(importlib.util.module_from_spec(sp))\\n'\n"
+            "              'from fabric_jobs.leave_targets import clean_targets\\n'\n"
+            "              'print(clean_targets(sys.argv[1], sys.argv[2])[0])')\n"
+            "    subprocess.run([sys.executable, '-c', caller, left, repo, root], check=True, timeout=100)\n"
+            "finally:\n"
+            "    if stray:\n"
+            "        os.kill(stray, 9)\n"
+            "    for k in kids:\n"
+            "        k.kill()\n"
+            "        k.wait()\n")
+
+        def as_session(left_dir: str, repo: str, mode: str) -> str:
+            r = subprocess.run([sys.executable, "-c", SESSION, "claude", left_dir, repo, ROOT, mode], capture_output=True, text=True,
+                               timeout=150, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+            return r.stdout + r.stderr
+
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        out = as_session(left, w.repo, "0")
+        check("j212: a sibling of the switch caller (a child of the session) merely standing in the worktree does not keep the target",
+              out.startswith("removed ") and not os.path.exists(os.path.join(left, "target")), out)
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        out = as_session(left, w.repo, "1")
+        check("j212: …a second sibling holding a file under target open keeps it, naming that file",
+              out.startswith("kept ") and "big.o open" in out and os.path.exists(os.path.join(left, "target", "debug", "big.o")), out)
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        out = as_session(left, w.repo, "2")
+        check("j212: …a process standing there that is outside the session's tree (reparented away) keeps it: the exemption is the session's own",
+              out.startswith("kept ") and "stands in the checkout" in out and os.path.exists(os.path.join(left, "target")), out)
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
