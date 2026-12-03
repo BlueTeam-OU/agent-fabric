@@ -166,15 +166,19 @@ class Record(Store):
 
     def test_a_probe_without_a_reset_leaves_the_file_and_the_field_as_they_were(self):
         keep = OWNER_FILE.replace('"api_credit": 12.50', '"api_credit": 12.50,\n    "usage_resets": {"weekly": {"old": 1}}')
-        for none in (reading(status="read-failed"), {"status": "ok"}, {"status": "ok", "seven_day": None},
-                     reading(resets=None), reading(resets="soon"), reading(resets=12345), None, RuntimeError("tok-claude-a"),
-                     "junk", reading("99999999999-01-01T00:00:00Z")):
+        failed = "agentd: usage resets: claude-a: the probe gave no reading"
+        for none, line in ((reading(status="read-failed"), failed), ({"status": "read-failed", "http": 401}, failed + " (HTTP 401)"),
+                           ({"status": "ok"}, None), ({"status": "ok", "seven_day": None}, None), (reading(resets=None), None),
+                           (reading(resets="soon"), None), (reading(resets=12345), None), (None, None),
+                           (RuntimeError("tok-claude-a"), failed), ("junk", failed), (reading("99999999999-01-01T00:00:00Z"), None)):
             with self.subTest(none=none):
+                self.said.clear()
                 self.seed("claude-a", keep)
                 self.assertEqual(self.record({"claude-a": none}), {})
                 self.assertEqual(self.text("claude-a"), keep)
+                self.assertEqual(self.said, [line] if line else [])
+                self.assertFalse(any("tok-" in m for m in self.said), "an exception's text may quote the token")
         self.assertEqual(self.puts, [])
-        self.assertEqual(self.said, [], "a failed probe's exception, which may quote the token, is dropped unsaid")
         self.assertEqual(self.record({}), {})
 
     def test_positive_control_the_same_file_changes_when_the_probe_carries_a_reset(self):
@@ -196,7 +200,8 @@ class Record(Store):
         self.assertEqual(len(self.puts), 1)
         self.assertEqual(sorted(self.puts[0]), ["claude-a.json", "claude-b.json"])
         self.assertEqual(self.text("claude-c"), "{ not json")
-        self.assertEqual(self.said, ["agentd: usage resets: claude-c: refused: not valid JSON"])
+        self.assertEqual(self.said, ["agentd: usage resets: claude-d: the probe gave no reading",
+                                     "agentd: usage resets: claude-c: refused: not valid JSON"])
 
     def test_a_slug_that_is_no_file_name_is_ignored(self):
         self.assertEqual(self.record({"../x": reading(), "A b": reading(), "": reading()}), {})

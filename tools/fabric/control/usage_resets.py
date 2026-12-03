@@ -19,7 +19,8 @@ Contract
           minute (the report ends windows at 15:59:59, the headers at 16:00:00, and the header's sub-second varies
           between reads) written YYYY-MM-DDTHH:MMZ; equality is judged on it. The weekday is lower case.
   unknown a template with no token, a probe that read nothing, or a reset that does not parse leaves the field as it was:
-          unknown is not a reset of nothing. A file the key cannot be spliced into is refused by name and left alone.
+          unknown is not a reset of nothing. A probe that raised or read nothing is one line naming the slug and, when
+          known, the HTTP status; never the exception's text. A file the key cannot be spliced into is refused by name and left alone.
   none    an account with no store, or whose store names no template, records nothing: no lock, no probe, no line.
   failure never raised into the keeper: a store that moved or refused is one stderr line, the reads go on.
   secrets the tokens go to the probe's one header and nowhere else; no value of theirs is in a say() line or the file.
@@ -58,16 +59,31 @@ def weekly_of(reading: Any) -> dict | None:
     return {**reset, "next": nxt}
 
 
-def read_templates(tokens: Mapping[str, str | None], probe: Callable[..., dict]) -> dict[str, dict]:
-    """slug → {"weekly": …} for each template whose probe carries a reset."""
+def _no_reading(slug: str, reading: Any) -> str:
+    """The line for a probe that gave no reading. Fixed text and the HTTP status only: an exception's or a body's text
+    may quote the token."""
+    http = reading.get("http") if isinstance(reading, dict) else None
+    status = f" (HTTP {http})" if isinstance(http, int) and not isinstance(http, bool) else ""
+    return f"agentd: usage resets: {slug}: the probe gave no reading{status}"
+
+
+def read_templates(tokens: Mapping[str, str | None], probe: Callable[..., dict],
+                   say: Callable[[str], None] = lambda m: None) -> dict[str, dict]:
+    """slug → {"weekly": …} for each template whose probe carries a reset. A probe that raised or read nothing is said,
+    one line per template: every token revoked must not look like a week with no reset to record."""
     out: dict[str, dict] = {}
     for slug, tok in sorted(tokens.items()):
         if not tok or not observe.usage.ACCOUNT_SLUG.fullmatch(slug):
             continue
         try:
-            w = weekly_of(probe(tok))
+            r = probe(tok)
         except Exception:  # noqa: BLE001 — one template's failed probe is its own unknown; the exception may quote the token
+            say(_no_reading(slug, None))
             continue
+        if not (isinstance(r, dict) and r.get("status") == "ok"):
+            say(_no_reading(slug, r))
+            continue
+        w = weekly_of(r)
         if w is not None:
             out[slug] = w
     return out
@@ -113,7 +129,7 @@ def record(*, tokens: Callable[[], dict[str, str | None]] = observe.store_tokens
         # probe read the account through its old token, and the reset is the account's, not the token's.
         with locked():
             held = tokens()
-        want = read_templates(held, probe)
+        want = read_templates(held, probe, say)
         if not want:
             return {}
         with locked() as head, tempfile.TemporaryDirectory(prefix="usage-resets-") as tree:
