@@ -294,3 +294,33 @@ restart, is ADR-029 rule 20. It is the one exception to rule 12's
 "nothing restarts a session on its own", because a deaf idle session
 has no turn in which to act, and the restart that rule 12 refuses is a
 job switch the agent did not choose.
+
+### Amendment 2026-12-03 — A branch landed by squash or cherry-pick is swept
+
+rust-ui-dev-02 reported (REPLY 01a230d6) 23 `worktree-agent-*` branches
+and 4 worktrees in its InterWeave checkout, every one's work on main by
+a squash or a cherry-pick, that `fabric-branches --sweep` kept for ever:
+rule 11 counted only ancestry, and the 2026-10-28 amendment had accepted
+that a squash-merged branch stays. Removing them by hand took a forced
+`git worktree remove`, which auto mode refused on that account, rightly.
+fabric-coordinator decided the rule (j1190) and contracted it to
+python-dev-04 (REQUEST 01a23bbc-c158, its j181); #776 landed it
+(c2e9f4b98, 2026-12-03).
+
+Besides ancestry, a commit counts as on the default branch when either
+holds, each a fact read from git or GitHub and never a guess:
+`git cherry <base> <tip>` marks every commit of the range `-` (a
+patch-equivalent each), the range holds no merge commit (cherry does not
+judge one), and `git merge-tree --write-tree` of base and the tip gives
+base's own tree, since patch-id ignores whitespace and an indentation
+change is another Python program; or the tip is the `headRefOid` of a
+merged pull request whose base is the default branch, searched by the
+sha and never read from a list cut at its limit. It applies to a local
+branch, to a clean worktree whose commits are on no remote (every other
+keep reason stands), and to the login's own origin branches, where the
+open-PR check is unchanged. Unknown is not landed: a git or `gh` read
+that fails keeps the branch and says why, and the first failed `gh` read
+ends the pull-request rule for the run. Each deletion is followed by a
+`  because <rule>` line; the `deleted <b> (<sha>)` line stays whole for
+the control agent's parser. The JSON report the control agent reads
+makes no GitHub read, so it undercounts what a sweep would remove.

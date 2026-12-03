@@ -155,12 +155,18 @@ the same command asks on one account and not on another.
 11. Each working copy's local branches are swept weekly with
     `fabric-branches --sweep`, after a plain fetch: the agent deletes on
     its own what is wholly on the remote's default branch (`origin/HEAD`,
-    else the project registry's; unknown, it refuses), and every linked
+    else the project registry's; unknown, it refuses) or has landed
+    there by another road: every commit of it has a patch-equivalent
+    there (`git cherry`), the range holds no merge commit and merging
+    its tip changes nothing, or its tip is the head of a merged pull
+    request into that branch; a read that fails keeps it, said, and the
+    deletion names its rule (A 2026-12-03); and every linked
     worktree with no changes, no untracked or ignored files (Python
     bytecode does not count) and no lock whose HEAD is on a branch the
     remote still has (reachable from a remote-tracking ref that
     `git ls-remote` shows by name and commit; that ref alone is no
-    proof, a fetch without prune keeps a deleted branch's), attached or
+    proof, a fetch without prune keeps a deleted branch's) or has so
+    landed, attached or
     detached, never the one it runs in nor one a live session stands in
     (by the session registry below, or `AGENT_FABRIC_BRANCHES_KEEP`),
     nor one a queued, active, paused or blocked job of the login names
@@ -177,8 +183,8 @@ the same command asks on one account and not on another.
     Never another login's. What it keeps it names with the reason, what it removes
     with its size (A 2026-10-19). On origin it deletes only the login's own
     branches (`<host>/<login>/`) whose tip, as `git ls-remote` gives it
-    now, is an ancestor of the default branch and that head no open pull
-    request, each with a push leased to that tip; the report lists them
+    now, is an ancestor of the default branch, or has so landed, and
+    that head no open pull request, each with a push leased to that tip; the report lists them
     first, `gh` unavailable ends that step with a line, and no other
     login's branch is deleted or anything pushed (A 2026-10-28).
     At a job's end `fabric-jobs switch` runs the worktree half
@@ -290,3 +296,4 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-11-27 | A watch that gave up on the relay is run again | §5 rule 2: exit 5 joins delivery, quiet end and timeout; every other non-zero exit is still read, not re-run |
 | 2026-11-27 | A consuming inbox read is never piped | §5 rule 3: the drain, `--wait`, `--until-delivery` and `--follow` reach the session or a file whole; `inbox-pipe-guard.py` refuses a pipe after one |
 | 2026-11-27 | The harness's pressure reap is switched off at launch | §5 rule 13: `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` on every launch path (#693); a deaf idle session restarted from outside is ADR-029 rule 20, rule 12's one exception |
+| 2026-12-03 | A branch landed by squash or cherry-pick is swept | §5 rule 11: every commit patch-equivalent on the default branch with no merge and an unchanged merged tree, or the tip a merged PR's head; locally, in a clean worktree and on origin; unknown keeps it (#776) |
