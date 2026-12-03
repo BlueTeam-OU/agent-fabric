@@ -275,6 +275,16 @@ def run() -> None:
     p = subprocess.run([SIGN, "key", "x509"], env=env(), capture_output=True, text=True, timeout=60)
     check("an unknown format is a usage error", p.returncode == 2, p.stderr)
 
+    nokeyring = f"{T}/no-keyring-home"
+    os.makedirs(nokeyring)  # so that gpg, if it ran, could create .gnupg
+    for fmt in ("openpgp", "ssh"):
+        p = subprocess.run([SIGN, "key", fmt, PRIMARY], env=env(GNUPGHOME=f"{nokeyring}/.gnupg"), capture_output=True, text=True, timeout=60)
+        check(f"`key {fmt}` with no keyring is refused, naming the path, and creates none",
+              p.returncode == 1 and f"no keyring at {nokeyring}/.gnupg" in p.stderr and p.stdout == "" and not os.path.exists(f"{nokeyring}/.gnupg"), p.stdout + p.stderr)
+    p = subprocess.run([SIGN, "key", "openpgp", PRIMARY], env={k: v for k, v in env(HOME=nokeyring).items() if k != "GNUPGHOME"},
+                       capture_output=True, text=True, timeout=60)
+    check("…and without GNUPGHOME the path is ~/.gnupg", p.returncode == 1 and f"no keyring at {nokeyring}/.gnupg" in p.stderr and not os.path.exists(f"{nokeyring}/.gnupg"), p.stdout + p.stderr)
+
     print("a named primary that signs itself (a shared key)")
     genv = {**os.environ, "GNUPGHOME": GNUPG}
 

@@ -310,6 +310,11 @@ def key_value(args: list[str], env: dict[str, str]) -> str:
     if not args or args[0] not in ("openpgp", "ssh") or len(args) > 2:
         raise Failure(USAGE, 2)
     gpg = _program(env, "FABRIC_SIGN_GPG", "gpg")
+    # gpg creates its home directory on first use; a helper that only reads keys must not leave a keyring behind
+    # (a bootstrap dry run runs this in an account that has none).
+    gnupg = env.get("GNUPGHOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".gnupg")
+    if not os.path.isdir(gnupg):
+        raise Failure(f"fabric-sign key: there is no keyring at {gnupg}")
     if len(args) == 2:
         primary = args[1]
     else:
