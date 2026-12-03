@@ -96,11 +96,13 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
      sudo /usr/local/bin/fabric-python ~/projects/agent-fabric/tools/fabric/provisioning/install_ots.py
      ```
 
-     It builds `/usr/local/share/opentimestamps-venv` from hash-pinned
-     wheels. Without it every account's `fabric-sign ready` fails at
-     step 3 and bootstrap writes no working copy's signing settings.
+     It builds `/usr/local/share/fabric-ots-venv` from hash-pinned
+     wheels. It never touches `/usr/local/share/opentimestamps-venv`,
+     which the shared-key wrapper runs from. Without it every account's
+     `fabric-sign ready` fails at step 3 and bootstrap writes no working
+     copy's signing settings.
      - Check: it prints `opentimestamps-client <version> installed to
-       /usr/local/share/opentimestamps-venv`, and a second run
+       /usr/local/share/fabric-ots-venv`, and a second run
        `already in place`.
      - Not measured yet: no host has run it against the real wheels.
 

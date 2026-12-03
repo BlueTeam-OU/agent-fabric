@@ -13,7 +13,7 @@ there (signing/proof.py OTS_DEFAULT).
 
 CONTRACT
   argv      none; -h/--help usage. Anything else: exit 2.
-  env       OTS_PREFIX replaces /usr/local/share/opentimestamps-venv and
+  env       OTS_PREFIX replaces /usr/local/share/fabric-ots-venv and
             OTS_PYTHON the interpreter (/usr/local/bin/fabric-python), and
             OTS_FIND_LINKS a directory of wheels pip reads instead of the
             index (offline) and OTS_REQUIREMENTS a file read instead of
@@ -58,7 +58,12 @@ import sys
 from collections.abc import Mapping
 
 VERSION = "0.7.2"
-PREFIX = "/usr/local/share/opentimestamps-venv"
+# Not /usr/local/share/opentimestamps-venv: the shared-key wrapper's installer
+# made that one, and the wrapper runs ots-git-gpg-wrapper from it. A rebuild
+# there (venv --clear) would stop every account signing through the wrapper
+# until it finished, or for good if it failed. ADR-057 rule 9 keeps that
+# wrapper until the shared key goes.
+PREFIX = "/usr/local/share/fabric-ots-venv"
 PYTHON = "/usr/local/bin/fabric-python"
 # Resolved from PyPI on 2026-12-03 for `opentimestamps-client==0.7.2`; every
 # line is one wheel that install needs on Python 3.14, x86_64 and aarch64

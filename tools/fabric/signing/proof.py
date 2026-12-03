@@ -34,7 +34,7 @@ import time
 MAGIC = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94"
 VERSION = b"\x01"
 OP_SHA256 = b"\x08"
-OTS_DEFAULT = "/usr/local/share/opentimestamps-venv/bin/ots"
+OTS_DEFAULT = "/usr/local/share/fabric-ots-venv/bin/ots"
 # The public calendars answer in about two seconds, and `ots` waits 5 s per
 # calendar; a stamp that takes longer than this is a network that is down,
 # which is a refusal to sign and not a wait the committer sits through.
