@@ -2241,7 +2241,7 @@ def main() -> int:
               "out=clean_targets(sys.argv[1],sys.argv[2])\n"
               "print('PPID', os.getppid()); print(out[0] if out else '')",
               left, w.repo, ROOT]
-        ns_env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+        ns_env = {**os.environ, "PYTHONPATH": os.pathsep.join(dict.fromkeys(sys.path))}
         probe = subprocess.run(["unshare", "-U", "-r", "-p", "-f", "--mount-proc", "true"], capture_output=True, timeout=60)
         if probe.returncode != 0:
             print("SKIP j211: no user+pid namespace on this host:", probe.stderr.decode(errors="replace").strip())
@@ -2283,7 +2283,7 @@ def main() -> int:
         def as_session(left_dir: str, repo: str, mode: str) -> str:
             ns_wrap = ["unshare", "-U", "-r", "-p", "-f", "--mount-proc"] if mode == "ns" else []      # the harness is pid 1
             r = subprocess.run([*ns_wrap, sys.executable, "-c", SESSION, "claude", left_dir, repo, ROOT, "0" if mode == "ns" else mode], capture_output=True, text=True,
-                               timeout=150, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+                               timeout=150, env={**os.environ, "PYTHONPATH": os.pathsep.join(dict.fromkeys(sys.path))})
             return r.stdout + r.stderr
 
         w = World(under=home)
@@ -2308,6 +2308,42 @@ def main() -> int:
             out = as_session(left, w.repo, "ns")
             check("j212: …the harness itself pid 1 of its namespace is the session: its sibling standing there does not keep the target",
                   out.startswith("removed ") and not os.path.exists(os.path.join(left, "target")), out)
+
+        if probe.returncode == 0 and shutil.which("nsenter"):
+            # ...and a `switch` that entered that namespace from outside (docker exec, nsenter) has no parent there: the harness is
+            # not above it, so nothing is known of a session and the sibling keeps the target.
+            HARNESS = ("import ctypes, subprocess, sys, time\n"
+                       "ctypes.CDLL(None).prctl(15, b'claude', 0, 0, 0)\n"
+                       "k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], cwd=sys.argv[1])\n"
+                       "print('ready', flush=True)\n"
+                       "time.sleep(120)\n")
+            CALLER2 = ("import importlib.util, os, sys\n"
+                       "sp = importlib.util.spec_from_file_location('jobs_in_e', os.path.join(sys.argv[3], 'tools', 'fabric', 'jobs.py'))\n"
+                       "sp.loader.exec_module(importlib.util.module_from_spec(sp))\n"
+                       "from fabric_jobs.leave_targets import clean_targets\n"
+                       "print('PPID', os.getppid(), clean_targets(sys.argv[1], sys.argv[2])[0])")
+            w = World(under=home)
+            j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+            ns_env2 = {**os.environ, "PYTHONPATH": os.pathsep.join(dict.fromkeys(sys.path))}
+            h = subprocess.Popen(["unshare", "-U", "-r", "-p", "-f", "--mount-proc", sys.executable, "-c", HARNESS, left],
+                                 stdout=subprocess.PIPE, text=True, env=ns_env2)
+            pid1 = 0
+            ready, out = "", ""
+            try:
+                ready = h.stdout.readline()
+                with open(f"/proc/{h.pid}/task/{h.pid}/children") as fh:
+                    pid1 = int(fh.read().split()[0])
+                r = subprocess.run(["nsenter", "-t", str(pid1), "-U", "-p", "-m", "--preserve-credentials", sys.executable, "-c", CALLER2, left, w.repo, ROOT],
+                                   capture_output=True, text=True, timeout=120, env=ns_env2)
+                out = r.stdout + r.stderr
+            finally:
+                if pid1:
+                    os.kill(pid1, 9)
+                h.kill()
+                h.wait()
+            check("j212: ...entered from outside (ppid 0), the pid-1 harness is not known to be above `switch`: its sibling keeps the target",
+                  ready.startswith("ready") and "PPID 0 kept " in out and "stands in the checkout" in out
+                  and os.path.exists(os.path.join(left, "target")), out)
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")

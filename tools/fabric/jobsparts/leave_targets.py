@@ -144,8 +144,10 @@ def session_tree(pids: list[int]) -> set[int]:
     if session is None:
         # nearest_session never answers pid 1 (fabric-fresh signals what it finds). A harness that is itself pid 1 of its
         # namespace (docker run, unshare -p -f) is the session all the same: pid 1 with no parent in this /proc.
+        # Only when this process descends from it: a `switch` entered from outside (docker exec, nsenter) has ppid 0, and
+        # the harness there is no session of its own.
         top = session_proc.read_stat(1)
-        if top is None or top[1] != 0 or not session_proc.is_session(1, top[0]):
+        if 1 not in ancestors() or top is None or top[1] != 0 or not session_proc.is_session(1, top[0]):
             return set()
         session = 1
     inside_tree, outside = {session}, set()
@@ -402,8 +404,8 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
             cwds, why_blind = live_cwds(), ""
             # The session that runs `switch` is leaving the job and stands in its worktree (ADR-022 rule 12): it and its parents
             # (shell, harness) do not use the build output, or no switch would ever clear anything. Its other children keep
-            # the target only by a file under it open or running from it (a subagent's build) or by its lock; one that only
-            # stands in the checkout does not (session_tree, below). An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
+            # the target only by standing inside it, by a file under it open or running from it (a subagent's build) or by
+            # its lock; one that only stands elsewhere in the checkout does not (session_tree, below). An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
             gone = ancestors()
             procs, files = live_procs(), live_files()
             # A process of the session's own tree that merely stands in the checkout (an MCP server, the inbox watch, an idle
