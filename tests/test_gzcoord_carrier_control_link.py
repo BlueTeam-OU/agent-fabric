@@ -275,6 +275,47 @@ class ChildCases(Net):
         self.assertTrue(until(lambda: n.child._proc is not None and n.child._proc.pid != pid and n.child.state == "ok"), n.logs)
         self.assertTrue(any("wedged" in l for l in n.logs))
 
+    def _bare_child(self):
+        logs = []
+        child = cc.Child(["x"], {}, lambda m: None, log=logs.append)
+        proc = mock.Mock()
+        child._proc = proc
+        return child, proc, logs
+
+    def test_a_burst_of_timeouts_while_the_child_answers_others_does_not_end_it(self):
+        child, proc, logs = self._bare_child()
+        sends = []
+        for _ in range(30):
+            s = cc.Send(f"r{len(sends)}")
+            child._pending[s.ref] = s
+            sends.append(s)
+        child._outbound({"status": "accepted", "ref": "r0"})   # the child answers one peer while the rest are in flight
+        with mock.patch.object(child, "_terminate") as term:
+            for s in sends[1:]:
+                self.assertEqual(child.settle(s, 0)[0], False)
+        term.assert_not_called()
+        self.assertFalse(any("wedged" in l for l in logs), logs)
+
+    def test_a_child_answering_nothing_is_still_ended_after_wedged_after_timeouts(self):
+        child, proc, logs = self._bare_child()
+        sends = [cc.Send(f"r{i}") for i in range(cc.WEDGED_AFTER + 2)]
+        with mock.patch.object(child, "_terminate") as term:
+            for s in sends[: cc.WEDGED_AFTER - 1]:
+                child.settle(s, 0)
+            term.assert_not_called()
+            child.settle(sends[cc.WEDGED_AFTER - 1], 0)
+        term.assert_called_once_with(proc)
+        self.assertTrue(any("wedged" in l for l in logs), logs)
+
+    def test_an_answer_before_a_send_was_handed_over_does_not_excuse_its_timeout(self):
+        child, proc, logs = self._bare_child()
+        child._answered_at = time.monotonic() - 1
+        sends = [cc.Send(f"r{i}") for i in range(cc.WEDGED_AFTER)]
+        with mock.patch.object(child, "_terminate") as term:
+            for s in sends:
+                child.settle(s, 0)
+        term.assert_called_once()
+
     def test_a_child_that_stops_reading_is_ended_and_does_not_hold_the_callers_or_its_own_reader(self):
         n = self.node("alice", extra_env={"FAKE_DEAF": "1"})
         pid = n.child._proc.pid
