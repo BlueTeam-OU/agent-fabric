@@ -615,12 +615,17 @@ class PendingNamed(unittest.TestCase):
         self.assertTrue(why.endswith(": Bash fabric-pr gate for 20 min"), why)
         self.assertEqual(self.why(use("t1", "Bash", {"command": "cargo test --all"})).split(": ")[1], "Bash cargo test")
         self.assertEqual(self.why(use("t1", "Bash", {"command": "make"})).split(": ")[1], "Bash make")
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "fabric-pr gate 1"})).split(": ")[1], "Bash fabric-pr gate")
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "echo hello"})).split(": ")[1], "Bash echo")
 
     def test_an_argument_never_appears(self) -> None:
         secret = "ghp_AbC123xyz456SECRET"
         for cmd in (f"curl -H 'Authorization: {secret}' https://x/y", f"git {secret}", f"echo {secret}", f"tool --token={secret}",
-                    f"a-b {secret}", f"ssh user@host {secret}"):
-            self.assertNotIn(secret, self.why(use("t1", "Bash", {"command": cmd})), cmd)
+                    f"a-b {secret}", f"ssh user@host {secret}", "echo correct-horse-battery", "cat secrets", "ssh prodbox", "cd client-acme",
+                    "mysql\nhunter", "git\nhunter", "AKIAIOSFODNN7EXAMPLE x"):
+            w = self.why(use("t1", "Bash", {"command": cmd})).split(": ", 1)[1]
+            for word in ("secret", "horse", "prodbox", "client", "hunter", "AKIA", secret):
+                self.assertNotIn(word, w, cmd)
         self.assertNotIn("SECRET", self.why(use("t1", "mcp__x__y", {"token": secret})))
         self.assertNotIn("SECRET", self.why(use("t1", "Agent", {"subagent_type": "code-low", "prompt": secret})))
 
@@ -639,9 +644,9 @@ class PendingNamed(unittest.TestCase):
         uses = [use(f"t{i}", "Bash", {"command": f"w{'abcde'[i]} s"}) for i in range(5)]
         extra = [rec("user", [{"type": "tool_result", "tool_use_id": "t0", "content": "x"}])]
         why = self.why(*uses[:4], extra=extra)   # t0 answered: three pending remain
-        self.assertEqual(why.split(": ", 1)[1], "Bash wd s, Bash wc s, Bash wb s")
+        self.assertEqual(why.split(": ", 1)[1], "Bash wd, Bash wc, Bash wb")
         why = self.why(*uses[:5], extra=extra)   # four pending
-        self.assertEqual(why.split(": ", 1)[1], "Bash we s, Bash wd s, Bash wc s, and 1 more")
+        self.assertEqual(why.split(": ", 1)[1], "Bash we, Bash wd, Bash wc, and 1 more")
 
     def test_a_sidechain_call_is_ignored(self) -> None:
         r = deaf.judge_transcript(ENDED + [{**use("s1", "Bash", {"command": "rm -rf x"}), "isSidechain": True}])
@@ -695,6 +700,10 @@ class Idle(Scratch):
         # a later end_turn record does not clear a call that never got its result
         self.transcript(PENDING_TOOL + [rec("assistant", [{"type": "text", "text": "x"}], "end_turn")])
         self.assertEqual(self.idle()[0], False)
+
+    def test_the_age_reaches_the_production_path(self) -> None:
+        self.transcript([rec("user", "go"), use("t1", "Bash", {"command": "cargo test -p x"}, iso(-1200))])
+        self.assertTrue(self.idle()[1].endswith(": Bash cargo test for 20 min"), self.idle()[1])
 
     def test_a_recent_write_or_an_unanswered_prompt_is_a_turn(self) -> None:
         self.transcript(ENDED, age_s=30)
