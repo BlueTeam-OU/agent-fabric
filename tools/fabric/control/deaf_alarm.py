@@ -90,16 +90,16 @@ def write_ledger(path: str, ledger: dict[str, str]) -> None:
         raise
 
 
-def read_rows(run: Callable[..., Any] = subprocess.run) -> list[dict]:
+def read_rows(run: Callable[..., Any] = subprocess.run, op: str = "deaf") -> list[dict]:
     try:
-        r = run(["fabric-ctl", "all", "deaf", "--json"], capture_output=True, text=True, timeout=CTL_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
+        r = run(["fabric-ctl", "all", op, "--json"], capture_output=True, text=True, timeout=CTL_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.SubprocessError) as e:
-        raise RuntimeError(f"fabric-ctl all deaf: {e.__class__.__name__}: {e}") from e
+        raise RuntimeError(f"fabric-ctl all {op}: {e.__class__.__name__}: {e}") from e
     # fabric-ctl prints one JSON object per account per line, and exits 1 when any account did not answer while still printing
     # that account's row ("no answer"): the rows of the others are the answer, and an unanswering account is what the ledger keeps.
     # Any other code, or output that is not rows, is a failed read.
     if r.returncode not in (0, 1):
-        raise RuntimeError(f"fabric-ctl all deaf exited {r.returncode}: {(r.stderr or '').strip()[-200:]}")
+        raise RuntimeError(f"fabric-ctl all {op} exited {r.returncode}: {(r.stderr or '').strip()[-200:]}")
     rows = []
     for line in r.stdout.splitlines():
         if not line.strip():
@@ -107,12 +107,12 @@ def read_rows(run: Callable[..., Any] = subprocess.run) -> list[dict]:
         try:
             row = json.loads(line)
         except ValueError as e:
-            raise RuntimeError(f"fabric-ctl all deaf printed a line that is not JSON ({e})") from e
+            raise RuntimeError(f"fabric-ctl all {op} printed a line that is not JSON ({e})") from e
         if not isinstance(row, dict) or not isinstance(row.get("account"), str):
-            raise RuntimeError("fabric-ctl all deaf printed a line that is not an account's row")
+            raise RuntimeError(f"fabric-ctl all {op} printed a line that is not an account's row")
         rows.append(row)
     if not rows:
-        raise RuntimeError(f"fabric-ctl all deaf printed no rows (exit {r.returncode}: {(r.stderr or '').strip()[-200:]})")
+        raise RuntimeError(f"fabric-ctl all {op} printed no rows (exit {r.returncode}: {(r.stderr or '').strip()[-200:]})")
     return rows
 
 
@@ -299,7 +299,14 @@ def _kept_to(path: str) -> str | None:
     return None
 
 
-def send(account: str, d: dict, to: str, run: Callable[..., Any] = subprocess.run, pending_dir: str | None = None) -> None:
+def deaf_message(account: str, d: dict) -> tuple[str, str, str]:
+    """(subject, CONTEXT, NOTES) of the deaf INFO."""
+    context, notes = body(account, d)
+    return f"{account}: session idle and deaf ({d.get('watch')})", context, notes
+
+
+def send(account: str, d: dict, to: str, run: Callable[..., Any] = subprocess.run, pending_dir: str | None = None,
+         message: Callable[[str, dict], tuple[str, str, str]] = deaf_message) -> None:
     """Compose and post the INFO. With `pending_dir` the composed file is kept there while gzcoord-send's last exit was 3, and the
     next attempt for the same episode posts THAT file again instead of composing another.
 
@@ -312,10 +319,9 @@ def send(account: str, d: dict, to: str, run: Callable[..., Any] = subprocess.ru
     if kept and os.path.exists(kept) and _kept_to(kept) == to:
         _post(run, kept, keep=True)
         return
-    context, notes = body(account, d)
+    subject, context, notes = message(account, d)
     with tempfile.TemporaryDirectory(prefix="deaf-alarm-") as tmp:
         path = os.path.join(tmp, "message.txt")
-        subject = f"{account}: session idle and deaf ({d.get('watch')})"
         r = run(["gzcoord-compose", "INFO", "--to", to, "--subject", subject, "-o", path], capture_output=True, text=True,
                 timeout=SEND_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
         if r.returncode != 0:
