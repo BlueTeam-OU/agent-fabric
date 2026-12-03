@@ -2414,7 +2414,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
                 err(f"fabric-ctl: {me['address']} is not placed in runtime/hosts/registry.json — no agent would answer; not sent")
                 return 2
             return states(args, expected, call=None, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep, ask=asker,
-                          reading=states_reading(cfg, agentd.control_config, os.environ.get("FABRIC_CONTROL_CONFIG") or agentd.CONFIG))
+                          reading=states_reading(cfg, agentd.control_config, agentd.control_config_path()))
         # A read of the channel, not a request: no daemon is asked and none
         # answers, so no operator check — the relay token is the gate.
         if not tok:
@@ -2422,7 +2422,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             return 3
         # states reads milliseconds (Date.now, Date.parse); this clock counts seconds.
         return states(args, expected, call=api_call, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep,
-                      reading=states_reading(cfg, agentd.control_config, os.environ.get("FABRIC_CONTROL_CONFIG") or agentd.CONFIG))
+                      reading=states_reading(cfg, agentd.control_config, agentd.control_config_path()))
     # What the daemons will answer: an operator anything, a placed account a public op (agentd accept()).
     if me["address"] not in agentd.operator_addresses(registry) and not (args["op"] in PUBLIC_OPS and me["address"] in agentd.account_addresses(registry)):
         err(f"fabric-ctl: {me['address']} is not a host operator in runtime/hosts/registry.json — no agent would answer; not sent")

@@ -647,7 +647,7 @@ class MainFollow(Tmp):
                 self.addCleanup(os.environ.__setitem__, name, saved)
         old = os.environ.get("FABRIC_CONTROL_CONFIG")
         os.environ["FABRIC_CONTROL_CONFIG"] = self.cfg_path
-        self.addCleanup(lambda: os.environ.__setitem__("FABRIC_CONTROL_CONFIG", old) if old is not None else os.environ.pop("FABRIC_CONTROL_CONFIG"))
+        self.addCleanup(lambda: os.environ.__setitem__("FABRIC_CONTROL_CONFIG", old) if old is not None else os.environ.pop("FABRIC_CONTROL_CONFIG", None))
         self.write("interweave")
 
     def write(self, carrier):
@@ -676,6 +676,26 @@ class MainFollow(Tmp):
         rc, out, err = self.follow(refuse)
         self.assertEqual(rc, 3, (out, err))
         self.assertTrue(any("state readers op -> relay" in e for e in err), err)
+
+    def test_a_broken_committed_file_ends_the_follow_through_main(self):
+        # No FABRIC_CONTROL_CONFIG: control_config answers defaults for a committed file it cannot parse, so only the follower's own read of that file says so
+        os.environ.pop("FABRIC_CONTROL_CONFIG")
+        self.addCleanup(setattr, agentd, "CONFIG", agentd.CONFIG)
+        agentd.CONFIG = self.cfg_path
+        n = [0]
+
+        def sleep(_s):
+            n[0] += 1
+            if n[0] == 1:
+                with open(self.cfg_path, "w") as fh:
+                    fh.write("{")
+            if n[0] > 6:
+                raise AssertionError("the follow outlived the broken file")
+        out, err = [], []
+        rc = ctl.main(["a", "states", "--follow", "--json"], registry=self.reg, call=lambda path, **_k: {"messages": []},
+                      who={"host": "h", "agent": "op"}, token="t", out=out.append, err=err.append, sleep=sleep, now=lambda: __import__("time").time())
+        self.assertEqual(rc, 3, (out, err))
+        self.assertTrue(any("cannot be read again" in e for e in err), err)
 
     def test_the_relay_branch_ends_when_the_config_moves_to_the_second_carrier_alone(self):
         self.write("dual")

@@ -165,6 +165,13 @@ def number_of(v: Any) -> float:
     return js.number(js.string(v))
 
 
+def control_config_path(env: dict[str, str] | None = None) -> str:
+    """The file control_config reads when none is passed: the one place the choice is made, so a reader that must watch that
+    file (the daemon's restart, a follower's re-read) cannot name another."""
+    env = os.environ if env is None else env
+    return env.get("FABRIC_CONTROL_CONFIG") or CONFIG
+
+
 def control_config(env: dict[str, str] | None = None, file: str | None = None) -> dict:
     env = os.environ if env is None else env
     own: Any = {}
@@ -172,7 +179,7 @@ def control_config(env: dict[str, str] | None = None, file: str | None = None) -
     # does the registry: a suite with a fixture registry must not take the
     # live file's pool_holder, which wins over that registry's operator.
     override = env.get("FABRIC_CONTROL_CONFIG") if file is None else None
-    path = file if file is not None else (override or CONFIG)
+    path = file if file is not None else control_config_path(env)
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             own = js.json_parse(fh.read())
@@ -709,7 +716,7 @@ def loaded_sources() -> list[str]:
     imported from the code root, and the control plane's configuration."""
     root = roots.code_root()
     # What control_config() reads is what a change must restart on.
-    files = {os.environ.get("FABRIC_CONTROL_CONFIG") or CONFIG}
+    files = {control_config_path()}
     for m in list(sys.modules.values()):
         f = getattr(m, "__file__", None)
         if isinstance(f, str) and f.endswith(".py") and os.path.realpath(f).startswith(root + os.sep):
