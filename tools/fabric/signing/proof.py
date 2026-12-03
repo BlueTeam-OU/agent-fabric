@@ -99,6 +99,11 @@ def stamp(signature: bytes, env: dict[str, str]) -> bytes:
         except FileNotFoundError:
             raise StampError(f"cannot timestamp: {ots} is not installed (OpenTimestamps client; as root, "
                              "tools/fabric/provisioning/install_ots.py installs it; FABRIC_SIGN_OTS names another)") from None
+        except OSError as e:
+            # Present but not runnable (permissions, a bad interpreter in its shebang): the same fact for the
+            # person, the same fix, and never a traceback out of a signer git is waiting on.
+            raise StampError(f"cannot timestamp: {ots} cannot be run ({e.strerror or e}; the OpenTimestamps client; as root, "
+                             "tools/fabric/provisioning/install_ots.py installs it; FABRIC_SIGN_OTS names another)") from None
         except subprocess.TimeoutExpired:
             raise StampError(f"cannot timestamp: the calendars did not answer within {STAMP_TIMEOUT_S} s "
                              "(network?)") from None

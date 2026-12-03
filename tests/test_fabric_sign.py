@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from git_env import scrub_process_env  # noqa: E402
 scrub_process_env()
 from signing_fixture import drop_key, make_agent_key  # noqa: E402
-from signing import notes, proof  # noqa: E402
+from signing import notes, proof, sign as signmod  # noqa: E402
 
 SIGN = os.path.join(HERE, "bin", "fabric-sign")
 T = tempfile.mkdtemp(prefix="test_fabric_sign.")
@@ -273,6 +273,69 @@ def run() -> None:
         check(f"`key {fmt}` prints the subkey's value for user.signingkey", p.returncode == 0 and p.stdout.strip().startswith(want.upper() if fmt == "openpgp" else want) , p.stdout + p.stderr)
     p = subprocess.run([SIGN, "key", "x509"], env=env(), capture_output=True, text=True, timeout=60)
     check("an unknown format is a usage error", p.returncode == 2, p.stderr)
+
+    print("a named primary that signs itself (a shared key)")
+    genv = {**os.environ, "GNUPGHOME": GNUPG}
+
+    def gen(uid: str, usage: str) -> str:
+        subprocess.run(["gpg", "--batch", "--quiet", "--passphrase", "", "--quick-gen-key", uid, "ed25519", usage, "never"],
+                       env=genv, check=True, capture_output=True, timeout=60)
+        out = subprocess.run(["gpg", "--batch", "--with-colons", "--list-keys", uid], env=genv, check=True, capture_output=True, text=True, timeout=30).stdout
+        return next(l.split(":")[9] for l in out.splitlines() if l.startswith("fpr:"))
+
+    shared = gen("shared <shared@example.invalid>", "cert,sign")      # [SC], no subkey: the owner's shape
+    certonly = gen("certonly <certonly@example.invalid>", "cert")      # no S, no subkey
+    expired = gen("expired <expired@example.invalid>", "cert,sign")
+    subprocess.run(["gpg", "--batch", "--quiet", "--quick-set-expire", expired, "seconds=1"], env=genv, check=True, capture_output=True, timeout=60)
+    time.sleep(2.5)
+    for fmt in ("openpgp", "ssh"):
+        p = subprocess.run([SIGN, "key", fmt, expired], env=env(), capture_output=True, text=True, timeout=60)
+        check(f"`key {fmt} PRIMARY` of a primary that has expired is refused",
+              p.returncode == 1 and "primary cannot sign" in p.stderr and p.stdout == "", p.stdout + p.stderr)
+    for fmt, want in (("openpgp", shared + "!"), ("ssh", "key::ssh-ed25519 ")):
+        p = subprocess.run([SIGN, "key", fmt, shared], env=env(), capture_output=True, text=True, timeout=60)
+        check(f"`key {fmt} PRIMARY` of a primary that can sign signs with the primary",
+              p.returncode == 0 and p.stdout.strip().startswith(want), p.stdout + p.stderr)
+        p = subprocess.run([SIGN, "key", fmt, certonly], env=env(), capture_output=True, text=True, timeout=60)
+        check(f"`key {fmt} PRIMARY` of a primary without S and without a subkey is refused",
+              p.returncode == 1 and "primary cannot sign" in p.stderr and p.stdout == "", p.stdout + p.stderr)
+    fresh_repo()
+    for fmt in ("openpgp", "ssh"):
+        p = subprocess.run([SIGN, "ready", fmt, shared], env=env(), capture_output=True, text=True, timeout=180)
+        check(f"`ready {fmt} PRIMARY` signs and timestamps a test commit with the primary", p.returncode == 0 and "signed and timestamped" in p.stdout, p.stdout + p.stderr)
+        p = subprocess.run([SIGN, "ready", fmt, certonly], env=env(), capture_output=True, text=True, timeout=180)
+        check(f"`ready {fmt}` of a primary without S: exit 1, step 1", p.returncode == 1 and "step 1 key" in p.stderr and p.stdout == "", p.stdout + p.stderr)
+    # The same key as the account's store key (no explicit PRIMARY) keeps the ADR-038 refusal.
+    import secretstore.keys as store_keys
+    real = store_keys.key_of_store
+    store_keys.key_of_store = lambda: shared
+    try:
+        try:
+            signmod.key_value(["openpgp"], env())
+            check("the store key without a signing subkey is refused", False, "it printed a key")
+        except signmod.Failure as e:
+            check("the store key without a signing subkey is refused", "0 usable Ed25519 signing subkeys, not one" in str(e), str(e))
+    finally:
+        store_keys.key_of_store = real
+    # A subkey, when the named primary has one, still wins over the primary.
+    subprocess.run(["gpg", "--batch", "--quiet", "--passphrase", "", "--quick-add-key", shared, "ed25519", "sign", "never"],
+                   env=genv, check=True, capture_output=True, timeout=60)
+    p = subprocess.run([SIGN, "key", "openpgp", shared], env=env(), capture_output=True, text=True, timeout=60)
+    check("a named primary that has a signing subkey signs with the subkey, not itself",
+          p.returncode == 0 and p.stdout.strip() != shared + "!" and p.stdout.strip().endswith("!"), p.stdout + p.stderr)
+
+    print("an ots that exists and cannot be run")
+    unrunnable = f"{T}/ots-noexec"
+    shutil.copy(FAKE_OTS, unrunnable)
+    os.chmod(unrunnable, 0o644)
+    fresh_repo()
+    before = head_or_none()
+    for fmt in ("openpgp", "ssh"):
+        r = commit(fmt, "noexec" + fmt, e=env(FABRIC_SIGN_OTS=unrunnable))
+        check(f"[{fmt}] the commit fails with one line naming the client and the installer, no traceback",
+              r.returncode != 0 and unrunnable in r.stderr and "cannot be run" in r.stderr and "install_ots.py" in r.stderr
+              and "Traceback" not in r.stderr and head_or_none() == before, r.stderr)
+    check("no proof was kept for it", spooled() == [], str(spooled()))
 
     print("the readiness check (`ready`)")
     fresh_repo()

@@ -22,7 +22,12 @@ CONTRACT
                                       the value for user.signingkey: the agent
                                       key's signing subkey, `<fpr>!` or
                                       `key::ssh-ed25519 ...` (PRIMARY defaults
-                                      to the account's store key)
+                                      to the account's store key). A PRIMARY
+                                      given on the command line with no usable
+                                      signing subkey but a primary that can
+                                      sign itself (S, not expired or revoked)
+                                      signs with the primary: a shared key a
+                                      policy names. The store key never does.
     fabric-sign ready openpgp|ssh [PRIMARY]
                                       readiness of this account to sign in that
                                       format: `key`, then a signed and
@@ -257,19 +262,43 @@ def cmd_note(revs: list[str], env: dict[str, str]) -> int:
     return worst
 
 
-def signing_subkey(primary: str, env: dict[str, str]) -> str:
+def signing_subkey(primary: str, env: dict[str, str], *, primary_may_sign: bool = False) -> str:
     """The fingerprint of the one usable Ed25519 signing subkey of `primary` (ADR-038 rule 1);
-    the roster commands sign with it too, so one rule picks the key."""
+    the roster commands sign with it too, so one rule picks the key.
+
+    primary_may_sign: a key the caller NAMED (a shared key a policy gives, not the account's store
+    key) that has no such subkey but whose primary can itself sign (its own S capability, not
+    expired, revoked, invalid or disabled) is the signing key: its own fingerprint. A subkey, when
+    there is one, still wins. The store key never gets this: its shape is ADR-038's, and a store
+    key without a subkey is broken, not a shared key."""
     gpg = _program(env, "FABRIC_SIGN_GPG", "gpg")
     listing = _checked([gpg, "--batch", "--with-colons", "--list-keys", primary], env, f"gpg --list-keys {primary}")
     subs, capture = [], None
+    pubs: list[list] = []   # [fingerprint or None, usable-for-signing]
+    after_pub = False
     for line in listing.splitlines():
         f = line.split(":")
+        if f[0] == "pub":
+            # Lowercase capability letters are this key's own; uppercase ones are the whole key's.
+            pubs.append([None, f[1] not in ("r", "e", "i", "d") and "s" in f[11]])
+            after_pub = True
+            continue
         if f[0] == "sub":
             capture = f if f[3] == "22" and "s" in f[11] and f[1] not in ("r", "e", "i", "d") else None
         elif f[0] == "fpr" and capture is not None:
             subs.append(f[9])
             capture = None
+        elif f[0] == "fpr" and after_pub and pubs[-1][0] is None:
+            pubs[-1][0] = f[9]
+        after_pub = False
+    if len(subs) == 0 and primary_may_sign:
+        if len(pubs) != 1:
+            raise Failure(f"fabric-sign key: {primary} names {len(pubs)} keys, not one")
+        fpr, can_sign = pubs[0]
+        if not fpr or not can_sign:
+            raise Failure(f"fabric-sign key: {primary} has no usable Ed25519 signing subkey and its primary cannot sign "
+                          "(no S capability, or it is expired, revoked or disabled)")
+        return fpr
     if len(subs) != 1:
         raise Failure(f"fabric-sign key: {primary} has {len(subs)} usable Ed25519 signing subkeys, not one")
     return subs[0]
@@ -289,7 +318,8 @@ def key_value(args: list[str], env: dict[str, str]) -> str:
             primary = keys.key_of_store()
         except Exception as e:  # StoreError: the message says what is missing
             raise Failure(f"fabric-sign key: {e}") from None
-    sub = signing_subkey(primary, env)
+    # An explicit PRIMARY is a key someone chose (a policy's shared key); only that may sign from its primary.
+    sub = signing_subkey(primary, env, primary_may_sign=len(args) == 2)
     if args[0] == "openpgp":
         return sub + "!"
     exported = _checked([gpg, "--batch", "--export-ssh-key", sub + "!"], env, "gpg --export-ssh-key").split()
