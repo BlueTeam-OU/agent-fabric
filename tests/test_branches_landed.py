@@ -12,7 +12,9 @@ Mutations planted on the source as formatted, each caught by the case named:
                              complete (a_search_that_reached_its_limit_is_not_complete); the worktree rule applied to a dirty tree
                              (a_dirty_worktree_stays); the rule not carried to the worktree (a_clean_worktree_of_a_landed_branch_goes);
                              the rule not applied to origin (origin_branches_follow_the_same_rule); the rule line dropped from the sweep
-                             (every_deletion_names_its_rule).
+                             (every_deletion_names_its_rule); the merge-tree comparison dropped
+                             (a_clean_merge_that_changes_the_tree_stays; a_commit_that_differs_from_main_only_in_whitespace_stays is the case the comparison is for); the deletion trusting the earlier rule
+                             (the_landing_is_asked_again_at_deletion); the moved-tip check dropped (a_branch_that_moved_while_it_was_judged_stays).
 
 The environment is built from scratch: PATH (a fake gh first, so no case reaches GitHub), HOME, LANG, TMPDIR, the state directory."""
 from __future__ import annotations
@@ -41,7 +43,12 @@ MINE = f"{HOST}/{LOGIN}/"
 FAKE_GH = """#!/bin/sh
 [ -n "$GH_FAIL" ] && { echo "gh: HTTP 502 (https://api.github.com/graphql)" >&2; exit 1; }
 case "$*" in
-  *"--search"*) cat "$GH_MERGED_FILE" 2>/dev/null || echo '[]' ;;
+  *"--search"*)
+    # $GH_ONCE: GitHub answers the first search only, as a head that stopped being the merged one would.
+    n=$(cat "$GH_COUNT_FILE" 2>/dev/null || echo 0); echo $((n + 1)) > "$GH_COUNT_FILE"
+    # $GH_MOVE_TO: someone moves the branch during the second read, which still answers for the old tip.
+    [ -n "$GH_MOVE_TO" ] && [ "$n" -gt 0 ] && git -C "$GH_MOVE_REPO" update-ref "refs/heads/$GH_MOVE_BRANCH" "$GH_MOVE_TO"
+    if [ -n "$GH_ONCE" ] && [ "$n" -gt 0 ]; then echo '[]'; else cat "$GH_MERGED_FILE" 2>/dev/null || echo '[]'; fi ;;
   *) echo '[]' ;;
 esac
 """
@@ -74,7 +81,7 @@ class Landed(unittest.TestCase):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": self.t, "LANG": "C.UTF-8", "TMPDIR": self.tmp,
                "AGENT_FABRIC_STATE_DIR": os.path.join(self.t, "state"), "GH_REPO": "o/r", "GIT_CONFIG_GLOBAL": os.devnull,
                "PYTHONDONTWRITEBYTECODE": "1", "CLAUDE_CONFIG_DIR": self.cfg, "CLAUDE_CODE_TMPDIR": self.tmp,
-               "GH_MERGED_FILE": getattr(self, "merged", "")}
+               "GH_MERGED_FILE": getattr(self, "merged", ""), "GH_COUNT_FILE": os.path.join(self.t, "count") if hasattr(self, "t") else ""}
         env.update(extra)
         return env
 
@@ -139,7 +146,7 @@ class Landed(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertNotIn("picked", self.branches(), out)
         self.assertIn("deleted picked (", out)
-        self.assertIn("because every commit has a patch-equivalent on origin/main (git cherry)", out)
+        self.assertIn("because every commit has a patch-equivalent on origin/main and merging the tip changes nothing (git cherry, git merge-tree)", out)
 
     def test_one_unmatched_commit_stays(self):
         tip = self.commit("partly", [("a", "1\n"), ("b", "2\n")])
@@ -149,10 +156,67 @@ class Landed(unittest.TestCase):
         self.assertIn("partly", self.branches(), out)
         self.assertNotIn("deleted partly", out)
 
+    def test_a_commit_that_differs_from_main_only_in_whitespace_stays(self):
+        # git cherry marks it `-`: its patch-id ignores whitespace. A positive control is test_every_commit_cherry_equivalent_is_deleted.
+        self.commit("indent", [("a.py", "def f():\n    return 2\n")])
+        self.git("checkout", "-q", "--detach", "origin/main")
+        with open(os.path.join(self.wc, "a.py"), "w", encoding="utf-8") as fh:
+            fh.write("def f():\nreturn 2\n")
+        self.git("add", "a.py")
+        self.git("commit", "-q", "-m", "main's own spelling")
+        self.git("push", "-q", "origin", "HEAD:main")
+        self.assertTrue(self.git("cherry", "origin/main", "indent").startswith("-"), "the premise: cherry calls it equivalent")
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("indent", self.branches(), out)
+
+    def test_the_landing_is_asked_again_at_deletion(self):
+        tip = self.commit("squashed", [("a", "1\n"), ("b", "2\n")])
+        self.main_gains(squash_of="squashed")
+        self.merged_pr(tip)
+        rc, out, err = self.run_cmd("--sweep", GH_ONCE="1")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("squashed", self.branches(), out)
+        self.assertIn("KEPT squashed", out)
+
+    def test_a_branch_that_moved_while_it_was_judged_stays(self):
+        tip = self.commit("squashed", [("a", "1\n"), ("b", "2\n")])
+        other = self.commit("elsewhere", [("z", "9\n")])
+        self.git("branch", "-q", "-D", "elsewhere")   # a branch of its own would be judged first and take the fake's one move
+        self.main_gains(squash_of="squashed")
+        self.merged_pr(tip)
+        rc, out, err = self.run_cmd("--sweep", GH_MOVE_TO=other, GH_MOVE_REPO=self.wc, GH_MOVE_BRANCH="squashed")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.git("rev-parse", "squashed"), other, "the moved branch is not deleted, nor changed")
+        self.assertIn("KEPT squashed", out)
+
+    def test_a_clean_merge_that_changes_the_tree_stays(self):
+        # A clean merge of a branch whose commits are all `-` is not known to leave main's tree changed; the comparison is a second
+        # fact asked of git, so it is pinned with git's answer replaced for merge-tree alone.
+        import unittest.mock
+        tip = self.commit("picked", [("a", "1\n")])
+        self.main_gains(tip)
+        sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+        import branches
+        real = branches.git.run
+
+        def run(repo, *args, **kw):
+            if args[:1] == ("merge-tree",):
+                return subprocess.CompletedProcess(args, 0, stdout="0" * 40 + "\n", stderr="")
+            return real(repo, *args, **kw)
+        here = os.getcwd()
+        os.chdir(self.wc)
+        self.addCleanup(os.chdir, here)
+        sha = self.git("rev-parse", "picked")
+        landing = branches.Landing("origin/main", "main")
+        self.assertIsNotNone(landing.cherry(sha, "picked"), "the control: the real answers call it landed")
+        with unittest.mock.patch.object(branches.git, "run", run):
+            self.assertIsNone(landing.cherry(sha, "picked"))
+
     def test_a_merge_commit_in_the_range_stays(self):
         # A merge's own resolution is not a patch cherry compares: with every other commit matched, it is still unjudged, so kept.
         self.commit("side", [("s", "1\n")])
-        tip = self.commit("merged-in", [("a", "1\n")])
+        self.commit("merged-in", [("a", "1\n")])
         self.git("checkout", "-q", "merged-in")
         self.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
         self.git("checkout", "-q", "--detach")
@@ -209,7 +273,7 @@ class Landed(unittest.TestCase):
         self.assertNotIn("squashed", self.branches(), "the same state with GitHub answering is deleted")
 
     def test_a_search_that_reached_its_limit_is_not_complete(self):
-        tip = self.commit("squashed", [("a", "1\n"), ("b", "2\n")])
+        self.commit("squashed", [("a", "1\n"), ("b", "2\n")])
         self.main_gains(squash_of="squashed")
         with open(self.merged, "w", encoding="utf-8") as fh:
             json.dump([{"number": n, "headRefOid": "1" * 40, "baseRefName": "main"} for n in range(100)], fh)

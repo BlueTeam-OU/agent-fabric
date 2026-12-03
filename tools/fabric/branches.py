@@ -126,7 +126,8 @@ working copy, and the deletion of what is provably merged (agent-fabric
 ADR-022).
 
   fabric-branches            report every local branch and worktree
-  fabric-branches --sweep    report, then delete what shows 0, and this login's merged branches on origin
+  fabric-branches --sweep    report, then delete what shows 0 or has landed (patch-equivalent, or the head of a
+                             merged pull request), and this login's such branches on origin
   fabric-branches --sweep --all   the same in every working copy of this login
                              beside this one
   fabric-branches --sweep --worktrees   the worktrees and the sessions' scratch only:
@@ -152,7 +153,7 @@ with its commits and its pull request, and kept: it is work still owed,
 or the person's decision. The current branch and the default branch are
 never touched.
 
-On origin, --sweep deletes only this login's own branches that are on the default branch and head no open
+On origin, --sweep deletes only this login's own branches that are on the default branch (or landed there, below) and head no open
 pull request (the report lists them first); no other login's branch, no push of work. A branch tracking another
 agent's remote branch is only a local copy, deleted like any other when it shows 0.
 
@@ -784,7 +785,8 @@ def report_json(top: str, current: str, dirty: int) -> int:
 
     def count(n: str):
         return int(n) if n.isdigit() else None
-    # The count of what a sweep would remove is the sweep's own: it keeps every worktree when the registry cannot be read, and the
+    # No Landing here (no GitHub read, nothing fetched): a worktree or branch that only landed by cherry-pick or squash is counted as a
+    # sweep would not count it, so this undercounts removable ones. The count of what a sweep would remove is the sweep's own: it keeps every worktree when the registry cannot be read, and the
     # control agent reads this object to say how many are removable.
     global REGISTRY_UNREADABLE
     REGISTRY_UNREADABLE = live_sessions() is None
@@ -806,10 +808,10 @@ def report_json(top: str, current: str, dirty: int) -> int:
 
 
 def sweep_one(b: str, checked_out: set[str], base: str, landing: Landing | None = None) -> str:
-    """Delete branch `b` if, counted again now, it is wholly on `base`,
-    and say what was done in the report's words. Anything else — a count
-    that is not 0 or cannot be had, a sha that cannot be read, a name git
-    would take for an option, a refusal by git — is KEPT."""
+    """Delete branch `b` if, counted again now, it is wholly on `base` or has landed there by another road (Landing),
+    and say what was done in the report's words. Anything else — a count that cannot be had, a branch that is neither,
+    a sha that cannot be read, a name git would take for an option, a branch that moved while it was judged, a
+    refusal by git — is KEPT."""
     if b in checked_out:
         return f"KEPT {b} — checked out in a worktree that stays"
     sha = full = ""
@@ -824,8 +826,13 @@ def sweep_one(b: str, checked_out: set[str], base: str, landing: Landing | None 
     if not sha or not full:
         return f"KEPT {b}"
     # Counted again now, by the rule that said so before: ancestry, else the landing rules (the branch may have moved).
-    rule = f"on {base} (ancestry)" if ahead(b, base) == "0" else (landing.rule(full, b) if landing else None)
+    n = ahead(b, base)
+    rule = f"on {base} (ancestry)" if n == "0" else (landing.rule(full, b) if landing and n != "?" else None)
     if not rule:
+        return f"KEPT {b}"
+    # The landing rules can wait on GitHub: a branch moved meanwhile was not judged.
+    again = git.run(".", "rev-parse", "--verify", f"refs/heads/{b}^{{commit}}", check=False)
+    if again.returncode != 0 or again.stdout.strip() != full:
         return f"KEPT {b}"
     try:
         d = git.run(".", "branch", "-q", "-D", b, check=False)
@@ -918,8 +925,18 @@ class Landing:
                 say(f"could not tell whether {name} is patch-equivalent on {self.base}: git cherry failed")
             return None
         rows = lines_of(listed.stdout)
-        if rows and all(r.startswith("- ") for r in rows):
-            return f"every commit has a patch-equivalent on {self.base} (git cherry)"
+        if not (rows and all(r.startswith("- ") for r in rows)):
+            return None
+        # git's patch-id ignores whitespace, so `-` also marks a commit whose indentation differs from the one on base, which
+        # for Python is another program. Merging the tip into base must change nothing: the same tree as base, or it is kept.
+        try:
+            merged = git.run(".", "merge-tree", "--write-tree", self.base, sha, check=False)
+            tree = git.run(".", "rev-parse", "--verify", "-q", f"{self.base}^{{tree}}", check=False)
+        except git.GitError as e:
+            say(f"could not tell whether {name} changes {self.base}: {e.reason}")
+            return None
+        if merged.returncode == 0 and tree.returncode == 0 and merged.stdout.strip() == tree.stdout.strip():
+            return f"every commit has a patch-equivalent on {self.base} and merging the tip changes nothing (git cherry, git merge-tree)"
         return None
 
     def merged_pull_request(self, sha: str, name: str) -> str | None:
@@ -950,7 +967,7 @@ class Landing:
 
 
 def remote_sweep(base: str, mine: str, default: str, delete: bool, landing: Landing) -> int:
-    """The section "on origin, on main": this login's branches of origin that are on `base` and head no open
+    """The section "on origin, on main": this login's branches of origin that are on `base` or have landed there (Landing) and head no open
     pull request, listed, and with `delete` removed. Returns how many deletions were refused. Nothing is printed
     when there is none; gh failing ends the step, said, with nothing deleted past that point."""
     candidates = remote_merged(base, mine, default, landing)
