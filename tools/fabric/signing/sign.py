@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -362,8 +363,12 @@ def cmd_ready(args: list[str], env: dict[str, str]) -> int:
     program = os.path.join(os.path.dirname(os.path.dirname(HERE)), "bin", "fabric-sign")
     if not os.access(program, os.X_OK):
         raise NotReady(3, "sign and timestamp", f"{program} is not executable")
-    scratch = tempfile.mkdtemp(prefix="fabric-sign-ready-")
+    # Python's default SIGTERM action ends the process without running the finally below; a caller that
+    # bounds bootstrap (moveto's run_bounded) kills with SIGTERM, which would leave the scratch directory.
+    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    scratch = None
     try:
+        scratch = tempfile.mkdtemp(prefix="fabric-sign-ready-")
         # Git's own configuration is the account's and the machine's: the
         # check names every setting it needs, so a setting of theirs cannot
         # make it pass or fail for another reason than the signing path.
@@ -390,7 +395,9 @@ def cmd_ready(args: list[str], env: dict[str, str]) -> int:
         if len(proofs) != 1:
             raise NotReady(3, "sign and timestamp", f"the commit was signed but {len(proofs)} timestamp proofs were kept, not one")
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        signal.signal(signal.SIGTERM, previous)
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
     print(f"fabric-sign ready: {fmt}: signed and timestamped a test commit")
     return 0
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -344,6 +345,34 @@ def run() -> None:
     check("an ots whose shebang interpreter is missing: cannot be run, its interpreter, the installer, no traceback",
           r.returncode != 0 and badshebang in r.stderr and "cannot be run (its interpreter is missing" in r.stderr
           and "not installed" not in r.stderr and "install_ots.py" in r.stderr and "Traceback" not in r.stderr, r.stderr)
+
+    print("`ready` killed with SIGTERM (a bounded bootstrap)")
+    sleeper = f"{T}/ots-sleeps"
+    started = f"{T}/ots-sleeps.started"
+    with open(sleeper, "w", encoding="utf-8") as f:
+        f.write(f"#!{sys.executable}\nimport time\nopen({started!r}, 'w').close()\ntime.sleep(20)\n")
+    os.chmod(sleeper, 0o755)
+    before = sorted(os.listdir(SCRATCH))
+    proc = subprocess.Popen([SIGN, "ready", "openpgp", PRIMARY], env=env(FABRIC_SIGN_OTS=sleeper), stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(300):
+        if os.path.exists(started):
+            break
+        time.sleep(0.1)
+    during = [n for n in os.listdir(SCRATCH) if n.startswith("fabric-sign-ready-")]
+    proc.terminate()   # the signer alone: its children are not what is under test
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)   # the sleeper and git, left running by design
+    except ProcessLookupError:
+        pass
+    left = [n for n in os.listdir(SCRATCH) if n.startswith("fabric-sign-ready-")]
+    check("control: while the stand-in ots sleeps the scratch directory exists", len(during) == 1, str(during))
+    check("SIGTERM to `ready` removes its scratch directory and ends it 143", left == [] and proc.returncode == 143,
+          f"{left} rc={proc.returncode}")
 
     print("the readiness check (`ready`)")
     fresh_repo()
