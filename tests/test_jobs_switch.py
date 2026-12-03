@@ -2202,6 +2202,17 @@ def main() -> int:
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        here = os.getcwd()
+        os.chdir(left)      # the leaving session stands in the worktree it leaves (ADR-022 rule 12): it is not a user of the target
+        try:
+            said = _clean(left, w.repo)
+        finally:
+            os.chdir(here)
+        check("j210: the calling process standing at the worktree root does not keep the target (the session is leaving)",
+              said and said[0].startswith("removed "), said)
+
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
         git_in(left, "add", "-f", "target/debug/big.o")
         git_in(left, "commit", "-q", "-m", "oops: build output committed")
         rc, out, err = leave(w, j)

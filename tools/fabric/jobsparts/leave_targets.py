@@ -6,7 +6,8 @@ Contract. Only the old job's `worktree` field is read: never its `working copy` 
 a field at, above or below one is refused), only a linked worktree, nothing outside the login's home, nothing when the field is unset or the directory is
 gone. In it, each directory named `target` beside a Cargo.toml, at most 4 levels below the worktree, is removed — links are
 never followed (a `target` that is one is kept), and a filesystem boundary is never crossed (a `target` holding another mount
-is kept whole). One is kept, with the reason, when a process of this uid stands in it, when its `.cargo-lock` is held (a build
+is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open (j210, as tidy; not the
+session that runs `switch` nor its parents), when its `.cargo-lock` is held (a build
 is running), when a cargo configuration at or above it points the target directory outside the worktree, when git tracks a file
 under it or cannot be asked, or when a file in it belongs to another uid. Whatever cannot
 be told is kept: unknown is never "free to remove". One line per directory; a failure is a warning line, never a refusal:
@@ -112,6 +113,21 @@ def live_procs() -> list[tuple[int, str, str]]:
     if not procs:
         raise Unknown("no process of this uid shows its directory, not even this one")
     return procs
+
+
+def ancestors() -> set[int]:
+    """This process and its parents up to init, from /proc/<pid>/stat; the chain stops, unchanged so far, where a stat cannot be read."""
+    chain = {os.getpid()}
+    pid = os.getppid()
+    while pid > 1 and pid not in chain:
+        chain.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                # comm may hold spaces and parentheses: the fields after its last ")" are state, ppid, ...
+                pid = int(f.read().rsplit(b")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return chain
 
 
 def live_cwds() -> list[str]:
@@ -350,7 +366,12 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
         try:
             # Read once per run, as tidy does (j206): a subagent building in the left worktree stands at its crate, not in target/.
             cwds, why_blind = live_cwds(), ""
-            busy = (live_procs(), live_files())
+            # The session that runs `switch` is leaving the job and stands in its worktree (ADR-022 rule 12): it and its parents
+            # (shell, harness) do not use the build output, or no switch would ever clear anything. Its other children, a
+            # subagent's build among them, still keep the target. An ancestry that cannot be read leaves only this process out.
+            gone = ancestors()
+            procs, files = live_procs(), live_files()
+            busy = ([p for p in procs if p[0] not in gone], [f for f in files if f[0] not in gone])
         except Unknown as e:
             cwds, why_blind = [], str(e)      # unknown keeps everything, as in tidy
         for t in found:
