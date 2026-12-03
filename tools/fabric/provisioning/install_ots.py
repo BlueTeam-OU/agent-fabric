@@ -26,6 +26,8 @@ CONTRACT
             the install fails the run when any installed package's
             requirement is missing). pip's own cache and version check are
             off, so a root run leaves nothing in a home.
+  umask     0022 while it builds, whatever the caller's: the venv is run by every
+            account, a root shell's umask must not decide who may.
   idempotent  when <prefix>/bin/ots already prints this pin's version, the
             venv's Python is the interpreter's version, and
             <prefix>/.fabric-requirements.sha256 holds the sha256 of this
@@ -148,6 +150,17 @@ def install(prefix: str, python: str, requirements: str = REQUIREMENTS, find_lin
                      "/usr/bin/python3 <agent-fabric>/tools/fabric/python_pin.py install")
     if in_place(prefix, python, requirements):
         return False
+    # Every account runs this venv, and a root shell under umask 077 would
+    # build one only root can enter: fabric-sign would then say "cannot be run".
+    previous = os.umask(0o022)
+    try:
+        _build(prefix, python, requirements, find_links)
+    finally:
+        os.umask(previous)
+    return True
+
+
+def _build(prefix: str, python: str, requirements: str, find_links: str | None) -> None:
     _run([python, "-m", "venv", "--clear", prefix], "venv")
     venv_python = os.path.join(prefix, "bin", "python3")
     pip_env = {"PATH": "/usr/bin:/bin", "HOME": os.devnull, "LANG": "C.UTF-8", "PIP_CONFIG_FILE": os.devnull}
@@ -178,7 +191,6 @@ def install(prefix: str, python: str, requirements: str = REQUIREMENTS, find_lin
         with contextlib.suppress(FileNotFoundError):
             os.unlink(os.path.join(prefix, "bin", "ots"))
         raise
-    return True
 
 
 def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None) -> int:

@@ -66,9 +66,9 @@ def put(path: str, content: str, mode: int | None = None) -> None:
         os.chmod(path, mode)
 
 
-def policy(repos: dict) -> None:
-    put(roots.policy("signing.json", engine=FABRIC),
-        json.dumps({"default": {"format": "ssh", "since": None}, "repositories": repos}))
+def policy(repos: dict, default_key: str | None = None) -> None:
+    default = {"format": "ssh", "since": None, **({"key": default_key} if default_key else {})}
+    put(roots.policy("signing.json", engine=FABRIC), json.dumps({"default": default, "repositories": repos}))
 
 
 def git(repo: str, *args: str) -> subprocess.CompletedProcess:
@@ -140,6 +140,22 @@ def main() -> None:
     check("notes.rewriteRef for the proofs is removed, another kept (rule 4)",
           cfg(wc, "notes.rewriteRef") == "refs/notes/commits" and "notes.rewriteRef for the proofs removed" in out,
           (cfg(wc, "notes.rewriteRef"), out))
+
+    print("a key the policy names")
+    shared = "ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+    for label, repos, default_key in (("an entry's own key", {"acme/widget": {"format": "ssh", "key": shared}}, None),
+                                      ("the default's key, an entry without one", {"acme/widget": {"format": "ssh"}}, shared)):
+        policy(repos, default_key)
+        git(wc, "config", "--local", "user.signingkey", "stale")   # a copy that must be written, so readiness is asked too
+        open(LOG, "w").close()
+        b, out, err = run(wc, "widget")
+        check(f"{label} is given to fabric-sign key and ready as PRIMARY",
+              open(LOG).read().split("\n")[:2] == [f"key ssh {shared}", f"ready ssh {shared}"], (open(LOG).read(), out, err))
+    policy({"acme/widget": {"format": "ssh", "since": None}, "oldorg/thing": {"format": "openpgp"}})
+    git(wc, "config", "--local", "user.signingkey", "stale")
+    open(LOG, "w").close()
+    run(wc, "widget")
+    check("no key in the policy: no PRIMARY, as before", open(LOG).read().split("\n")[:2] == ["key ssh", "ready ssh"], open(LOG).read())
 
     print("the format is the policy's, under the project's any name")
     moved = working_copy("thing")

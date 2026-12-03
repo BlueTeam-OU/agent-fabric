@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import functools
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -28,6 +30,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "provisioning"))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import install_ots  # noqa: E402
+import python_pin  # noqa: E402
 from signing import proof  # noqa: E402
 
 SCRIPT = os.path.join(HERE, "tools", "fabric", "provisioning", "install_ots.py")
@@ -54,6 +57,34 @@ def make_wheel(directory: str, version: str, requires: str | None = None) -> str
         return hashlib.sha256(f.read()).hexdigest()
 
 
+@functools.cache
+def venv_with_pip_problem() -> str | None:
+    """Why this interpreter cannot make a venv that has pip (None: it can). A distribution's python without
+    ensurepip (Debian's, with python3-venv absent) cannot; the installer then has nothing to be tested on."""
+    with tempfile.TemporaryDirectory(prefix="iots-probe-") as t:
+        probe = os.path.join(t, "venv")
+        for argv in ([sys.executable, "-m", "venv", probe], [os.path.join(probe, "bin", "python3"), "-m", "pip", "--version"]):
+            p = subprocess.run(argv, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+                               env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": os.devnull})
+            if p.returncode != 0:
+                return (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1]
+    return None
+
+
+def needs_venv_with_pip(test):
+    """Skip, naming why, a test that builds a venv when this interpreter cannot make one with pip, and never
+    on the fleet's pinned build: there a failure is the installer's or the pin's, not the image's."""
+    @functools.wraps(test)
+    def wrapper(self):
+        why = venv_with_pip_problem()
+        if why is not None:
+            if platform.python_version() == python_pin.pin()["python"]:
+                self.fail(f"the pinned Python {platform.python_version()} cannot make a venv with pip: {why}")
+            self.skipTest(f"{sys.executable} cannot make a venv with pip ({why})")
+        return test(self)
+    return wrapper
+
+
 class InstallOts(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp(prefix="iots-")
@@ -77,6 +108,7 @@ class InstallOts(unittest.TestCase):
     def ots(self) -> str:
         return subprocess.run([os.path.join(self.prefix, "bin", "ots")], capture_output=True, text=True, timeout=30).stdout.strip()
 
+    @needs_venv_with_pip
     def test_install_then_idempotent_then_rebuilt(self):
         p = self.run_cmd()
         self.assertEqual((p.returncode, p.stderr), (0, ""), p.stdout)
@@ -99,6 +131,7 @@ class InstallOts(unittest.TestCase):
         self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
         self.assertFalse(os.path.exists(sentinel), "a stale venv was kept")
 
+    @needs_venv_with_pip
     def test_a_venv_this_pin_did_not_build_is_rebuilt(self):
         # Another installer's venv at the same prefix: the right versions, but no hash here ever checked its wheels.
         marker = os.path.join(self.prefix, install_ots.MARKER)
@@ -122,6 +155,7 @@ class InstallOts(unittest.TestCase):
                 self.assertFalse(os.path.exists(sentinel), "a venv without this pin's marker was kept")
                 self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
 
+    @needs_venv_with_pip
     def test_a_wheel_that_is_not_the_pinned_one_is_refused(self):
         self.write_reqs("0" * 64)
         p = self.run_cmd()
@@ -130,6 +164,7 @@ class InstallOts(unittest.TestCase):
         self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.prefix, "bin", "ots")), "an unverified client is installed")
 
+    @needs_venv_with_pip
     def test_a_dependency_no_line_names_fails_the_run_and_leaves_no_ots(self):
         # --no-deps installs the client without it and exits 0; only pip check sees the gap.
         os.remove(os.path.join(self.wheels, f"opentimestamps_client-{install_ots.VERSION}-py3-none-any.whl"))
@@ -140,6 +175,30 @@ class InstallOts(unittest.TestCase):
         self.assertIn("otsfixture-missing-dep", p.stderr)
         self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.prefix, "bin", "ots")), "a client missing a dependency is left to run")
+
+    @needs_venv_with_pip
+    def test_the_venv_is_runnable_by_every_account_whatever_the_umask(self):
+        # A root shell under umask 077 builds a venv only root can enter; the installer sets its own.
+        for umask in (0o077, 0o027):
+            with self.subTest(umask=oct(umask)):
+                shutil.rmtree(self.prefix, ignore_errors=True)
+                env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "OTS_PREFIX": self.prefix, "OTS_PYTHON": sys.executable,
+                       "OTS_FIND_LINKS": self.wheels, "OTS_REQUIREMENTS": self.reqs, "PYTHONDONTWRITEBYTECODE": "1"}
+                p = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True, env=env, timeout=300,
+                                   stdin=subprocess.DEVNULL, preexec_fn=lambda m=umask: os.umask(m))
+                self.assertEqual((p.returncode, p.stderr), (0, ""), p.stdout)
+                lacking = []
+                for root, dirs, files in os.walk(self.prefix):
+                    for n in dirs + files:
+                        path = os.path.join(root, n)
+                        if os.path.islink(path):
+                            continue
+                        mode = os.stat(path).st_mode
+                        need = 0o005 if os.path.isdir(path) or n == "ots" else 0o004
+                        if mode & need != need:
+                            lacking.append(f"{oct(mode & 0o777)} {os.path.relpath(path, self.prefix)}")
+                self.assertEqual(lacking, [], "files other accounts cannot read or enter")
+                self.assertEqual(os.stat(self.prefix).st_mode & 0o005, 0o005)
 
     def test_a_missing_interpreter_writes_nothing(self):
         p = self.run_cmd(python=os.path.join(self.t, "no-python"))
@@ -162,6 +221,20 @@ class InstallOts(unittest.TestCase):
         # PATH's ots is the shared-key wrapper's unpinned client on hosts it set up.
         self.assertEqual(proof.ots_command({"PATH": "/usr/local/bin:/usr/bin"}), proof.OTS_DEFAULT)
         self.assertEqual(proof.ots_command({"FABRIC_SIGN_OTS": "/x/ots"}), "/x/ots")
+        # On a host where the fabric venv IS installed OTS_DEFAULT exists, and a fallback that prefers PATH only
+        # when it does not would pass the line above: aim the default at nothing, with an `ots` on PATH to be taken.
+        with tempfile.TemporaryDirectory(prefix="iots-path-") as t:
+            ots = os.path.join(t, "ots")
+            with open(ots, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(ots, 0o755)
+            missing = os.path.join(t, "no-venv", "bin", "ots")
+            real = proof.OTS_DEFAULT
+            proof.OTS_DEFAULT = missing
+            try:
+                self.assertEqual(proof.ots_command({"PATH": t}), missing)
+            finally:
+                proof.OTS_DEFAULT = real
 
     def test_the_prefix_is_not_the_shared_key_wrappers_venv(self):
         # A rebuild there would take ots-git-gpg-wrapper away from every account still signing through it.

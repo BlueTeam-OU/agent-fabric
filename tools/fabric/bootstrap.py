@@ -887,38 +887,39 @@ class Bootstrap:
                 self._signing_policy = None
         return self._signing_policy
 
-    def signing_key(self, fmt: str) -> tuple[str | None, str]:
-        """(user.signingkey's value, "") from `fabric-sign key <fmt>`, or
-        (None, why). Once per format a run: it is the account's one key."""
+    def signing_key(self, fmt: str, primary: str | None = None) -> tuple[str | None, str]:
+        """(user.signingkey's value, "") from `fabric-sign key <fmt> [PRIMARY]`, or
+        (None, why). Once per format and primary a run: it is the account's one key
+        for that policy entry."""
         cache = self.__dict__.setdefault("_signing_keys", {})
-        if fmt not in cache:
+        if (fmt, primary) not in cache:
             try:
-                r = subprocess.run([self.src("bin/fabric-sign"), "key", fmt], capture_output=True, check=False,
+                r = subprocess.run([self.src("bin/fabric-sign"), "key", fmt, *([primary] if primary else [])], capture_output=True, check=False,
                                    timeout=120, stdin=subprocess.DEVNULL)
                 out = r.stdout.decode("utf-8", "replace").strip()
                 tail = (r.stderr.decode("utf-8", "replace").strip().splitlines() or [f"exit {r.returncode}"])[-1]
                 if r.returncode != 0 or len(out.splitlines()) != 1:
-                    cache[fmt] = (None, tail if r.returncode != 0 else f"it printed {len(out.splitlines())} lines, not one")
+                    cache[(fmt, primary)] = (None, tail if r.returncode != 0 else f"it printed {len(out.splitlines())} lines, not one")
                 else:
-                    cache[fmt] = (out, "")
+                    cache[(fmt, primary)] = (out, "")
             except (OSError, subprocess.SubprocessError) as e:
-                cache[fmt] = (None, f"{type(e).__name__}: {e}")
-        return cache[fmt]
+                cache[(fmt, primary)] = (None, f"{type(e).__name__}: {e}")
+        return cache[(fmt, primary)]
 
-    def signing_ready(self, fmt: str) -> str | None:
-        """None when `fabric-sign ready <fmt>` passes, else why not (its
-        stderr line, naming the step). Once per format a run, as the key;
+    def signing_ready(self, fmt: str, primary: str | None = None) -> str | None:
+        """None when `fabric-sign ready <fmt> [PRIMARY]` passes, else why not (its
+        stderr line, naming the step). Once per format and primary a run, as the key;
         never asked in a dry run (signing() says so)."""
         cache = self.__dict__.setdefault("_signing_ready", {})
         if fmt not in cache:
             try:
-                r = subprocess.run([self.src("bin/fabric-sign"), "ready", fmt], capture_output=True, check=False,
+                r = subprocess.run([self.src("bin/fabric-sign"), "ready", fmt, *([primary] if primary else [])], capture_output=True, check=False,
                                    timeout=300, stdin=subprocess.DEVNULL)
                 tail = (r.stderr.decode("utf-8", "replace").strip().splitlines() or [f"exit {r.returncode}"])[-1]
-                cache[fmt] = None if r.returncode == 0 else tail
+                cache[(fmt, primary)] = None if r.returncode == 0 else tail
             except (OSError, subprocess.SubprocessError) as e:
-                cache[fmt] = f"{type(e).__name__}: {e}"
-        return cache[fmt]
+                cache[(fmt, primary)] = f"{type(e).__name__}: {e}"
+        return cache[(fmt, primary)]
 
     def local_config(self, repo: str, key: str) -> str | None:
         try:
@@ -951,7 +952,7 @@ class Bootstrap:
             warn(f"  !  {wc} ({pid}): {program} is not this fabric's fabric-sign; its signing settings left as they are")
             self.failed += 1
             return
-        value, why = self.signing_key(fmt)
+        value, why = self.signing_key(fmt, entry.get("key"))
         if value is None:
             # Never a half config: without the key nothing is written, and
             # the copy signs as it did (a commit refused for a key that
@@ -981,7 +982,7 @@ class Bootstrap:
             # keeps working, and the next bootstrap tries again. A copy
             # already on these settings is not asked: the check calls the
             # public calendars, and bootstrap runs often.
-            not_ready = self.signing_ready(fmt)
+            not_ready = self.signing_ready(fmt, entry.get("key"))
             if not_ready is not None:
                 warn(f"  !  {wc} ({pid}): this account cannot sign yet ({not_ready}); its signing settings left as they are")
                 self.failed += 1
