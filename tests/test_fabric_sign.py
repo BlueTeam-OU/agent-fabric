@@ -278,10 +278,11 @@ def run() -> None:
     fresh_repo()
     before = (head_or_none(), sorted(os.listdir(SCRATCH)))
     for fmt in ("openpgp", "ssh"):
+        open(OTS_LOG, "w").close()
         p = subprocess.run([SIGN, "ready", fmt, PRIMARY], env=env(), capture_output=True, text=True, timeout=180)
         check(f"ready {fmt}: key and ots present -> exit 0, one line", p.returncode == 0 and len(p.stdout.splitlines()) == 1
               and "signed and timestamped" in p.stdout, p.stdout + p.stderr)
-    check("...it asked ots for one stamp per run", len(ots_calls()) >= 2)
+        check(f"...ready {fmt} asked ots for exactly one stamp", len(ots_calls()) == 1, str(ots_calls()))
     check("...it left no proof in the account's spool, no file in TMPDIR, no commit in the repository",
           spooled() == [] and sorted(os.listdir(SCRATCH)) == before[1] and head_or_none() == before[0],
           (spooled(), os.listdir(SCRATCH)))
