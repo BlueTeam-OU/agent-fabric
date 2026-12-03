@@ -43,8 +43,8 @@ Writes, idempotently, and only machine-local files:
   <working copy>/.git/config         core.hooksPath; and, where policies/signing.json names the
                                      copy's repository (agent-fabric ADR-057), gpg.format,
                                      gpg.program and gpg.ssh.program = ~/.local/bin/fabric-sign,
-                                     user.signingkey (`fabric-sign key <format>`), commit.gpgsign,
-                                     written only when `fabric-sign ready <format>` passes
+                                     user.signingkey (`fabric-sign key <format> [<policy key>]`), commit.gpgsign,
+                                     written only when `fabric-sign ready <format> [<policy key>]` passes
                                      (a copy already on them is not asked);
                                      a notes.rewriteRef naming refs/notes/fabric-ots removed
   <units>/agent-fabric-agentd.service
@@ -168,10 +168,10 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                runtime/claude-code/retire-doppler.py [--dry-run],
                tools/fabric/install_agent_files.py
                [--dry-run]; bash runtime/langid/install.sh [--dry-run];
-               bin/fabric-sign key ssh|openpgp (once per format, for every
-               copy the signing policy covers) and ready ssh|openpgp (once
-               per format, only in a real run, only for a covered copy not
-               yet on its settings); neither writes git configuration, and
+               bin/fabric-sign key|ready <format> [<policy key>] (key once
+               per format and policy key, for every copy the signing policy
+               covers; ready once per format and policy key, only in a real
+               run, only for a covered copy not yet current); neither writes git configuration, and
                ready ssh may list the key's keygrip in gpg-agent's sshcontrol;
                git (through git.py): config --get / config core.hooksPath,
                config --local for the signing settings,
@@ -930,7 +930,8 @@ class Bootstrap:
 
     def signing(self, wc: str, pid: str, registry: dict) -> None:
         # 5c. A working copy of a repository policies/signing.json names
-        #     signs with this account's own key, in the format the policy
+        #     signs with the key the policy entry names, else this
+        #     account's own key, in the format the policy
         #     gives it, through fabric-sign (ADR-057 §5 rules 2-3: no other
         #     place sets the format). A repo config, as the hooks path; one
         #     the policy does not name keeps whatever it has. Never

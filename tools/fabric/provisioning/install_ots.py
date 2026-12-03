@@ -64,7 +64,7 @@ VERSION = "0.7.2"
 # made that one, and the wrapper runs ots-git-gpg-wrapper from it. A rebuild
 # there (venv --clear) would stop every account signing through the wrapper
 # until it finished, or for good if it failed. ADR-057 rule 9 keeps that
-# wrapper until the shared key goes.
+# wrapper until develop-qzapp signs through fabric-sign.
 PREFIX = "/usr/local/share/fabric-ots-venv"
 PYTHON = "/usr/local/bin/fabric-python"
 # Resolved from PyPI on 2026-12-03 for `opentimestamps-client==0.7.2`; every

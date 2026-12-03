@@ -83,9 +83,10 @@ judged.
    `fabric-sign`, in OpenPGP; `policies/signing.json` names that key
    (`key`), and `since` stays null, so rule 5 refuses nothing meanwhile.
 2. `fabric-sign` is git's signing program for both formats
-   (`gpg.program` and `gpg.ssh.program`); it signs with the subkey in
-   the format git asks for, and fails, never signs without a timestamp
-   request having succeeded (the wrapper's rule today, kept).
+   (`gpg.program` and `gpg.ssh.program`); it signs with the subkey, or
+   the primary of a key the policy names (A 2026-12-03), in the format
+   git asks for, and fails, never signs without a timestamp request
+   having succeeded (the wrapper's rule today, kept).
 3. Which format a working copy signs in is `policies/signing.json`, by
    forge or by repository, `openpgp` or `ssh`; bootstrap writes the git
    settings it implies (`gpg.format`, `user.signingkey`). No other
@@ -164,9 +165,11 @@ judged.
 
 ## 6. Consequences
 
-- GitHub shows each agent's commits "Verified", and the lane a commit
-  claims is checked against the key that signed it.
-- The shared key stops signing the fleet's work.
+- Once per-agent keys return (A 2026-12-03), GitHub shows each agent's
+  commits "Verified", and the lane a commit claims is checked against
+  the key that signed it.
+- Once per-agent keys return (A 2026-12-03), the shared key stops
+  signing the fleet's work.
 - A proof travels as a note: a clone without `refs/notes/fabric-ots`
   has signed commits without their timestamps; CI fetches both.
 - The signing command, the checker and the hooks are new code
@@ -204,4 +207,4 @@ The body above reads current; each change's full note is in [history/ADR-057-ame
 |---|---|---|
 | 2026-10-20 | A commit the forge makes | §5 rule 8 (new), rule 1: a commit signed by a listed forge key passes rule 5 only as a clean two-parent merge or a Dependabot workflows-only commit; every other forge-signed commit refused |
 | 2026-12-03 | Signing is agent-fabric's | §5 rule 9 (new): the OpenTimestamps install and a readiness check are the fabric's |
-| 2026-12-03 | One shared key for now, staged by host | §5 rule 1 deferred, rule 9, §8: every account signs with the owner's key through `fabric-sign` in OpenPGP; a repository is listed per host once its client is installed, bootstrap switching only copies that pass the check; fabric-h2 and InterWeave first; gzapp's wrapper goes once develop-qzapp signs through `fabric-sign` |
+| 2026-12-03 | One shared key for now, staged by host | §5 rule 1 deferred, rule 2, rule 9, §6, §8: every account signs with the owner's key through `fabric-sign` in OpenPGP; a repository is listed per host once its client is installed, bootstrap switching only copies that pass the check; fabric-h2 and InterWeave first; gzapp's wrapper goes once develop-qzapp signs through `fabric-sign` |
