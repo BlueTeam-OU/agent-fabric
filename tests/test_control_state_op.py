@@ -520,5 +520,94 @@ class States(Tmp):
         self.assertEqual([r["state"] for r in rows if r["address"] == A], ["working", "unknown"])
 
 
+class Follower(Tmp):
+    """j209: a `states --follow` decides op or relay at its start and must not outlive a change of control_carrier. Accounts of
+    two hosts (h, g), as the Deck's follower reads them. The config is the file FABRIC_CONTROL_CONFIG names, rewritten while the
+    follower sleeps, as an operator's change is; the unchanged-config cases are the controls."""
+    ADDRS = ("h/a", "g/x")
+
+    def run_follow(self, start: str, then, extra_cycles: int = 1):
+        path = os.path.join(self.dir, "config.json")
+
+        def write(carrier):
+            with open(path, "w") as fh:
+                json.dump({"control_carrier": carrier} if carrier else {}, fh)
+        write(start)
+        old = os.environ.get("FABRIC_CONTROL_CONFIG")
+        os.environ["FABRIC_CONTROL_CONFIG"] = path
+        self.addCleanup(lambda: os.environ.__setitem__("FABRIC_CONTROL_CONFIG", old) if old is not None else os.environ.pop("FABRIC_CONTROL_CONFIG"))
+        cfg = agentd.control_config()
+        out, err, cycles = [], [], [0]
+        asked, waited = [], []
+
+        def ask(addresses):
+            asked.append(1)
+            return {a: {"record": record(a)} for a in addresses}
+
+        def wait_call(p, **_k):
+            waited.append(p)
+            if "/api/wait" in p:
+                tick()   # the relay's long poll is this reader's pause
+                return {"messages": []}
+            return {"messages": [{"id": "1", "content": js.stringify({**record(a), "from": a})} for a in self.ADDRS]}
+
+        def tick():
+            cycles[0] += 1
+            if cycles[0] == 1:
+                then(write)
+            if cycles[0] > 6:   # a follower that outlived the change would loop for ever
+                raise AssertionError("the follow outlived the change of carrier")
+        sleep = lambda _s: tick()  # noqa: E731
+        op = state_read.use_op(cfg, env={}, say=lambda m: None)
+        rc = ctl.states({"json": True, "follow": True}, [{"address": a} for a in self.ADDRS], call=wait_call, cfg=cfg, out=out.append,
+                        err=err.append, now=lambda: NOW_MS, sleep=sleep, ask=ask if op else None,
+                        reading=ctl.states_reading(cfg, agentd.control_config))
+        return rc, out, err, asked, waited
+
+    def test_dual_to_the_second_carrier_alone_ends_the_follow_with_a_line(self):
+        rc, out, err, asked, waited = self.run_follow("dual", lambda write: write("interweave"))
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(len(out), 2)   # the two hosts' rows, once
+        self.assertTrue(any("control_carrier" in e and "relay -> op" in e for e in err), err)
+
+    def test_the_second_carrier_alone_to_dual_ends_the_follow_too(self):
+        rc, out, err, asked, _ = self.run_follow("interweave", lambda write: write("dual"))
+        self.assertEqual((rc, len(asked)), (3, 1), err)
+        self.assertTrue(any("op -> relay" in e for e in err), err)
+
+    def test_an_unreadable_config_is_a_line_and_exit_3_never_the_old_reader(self):
+        def break_it(write):
+            with open(os.environ["FABRIC_CONTROL_CONFIG"], "w") as fh:
+                fh.write("{")
+        rc, _, err, *_ = self.run_follow("dual", break_it)
+        self.assertEqual(rc, 3)
+        self.assertTrue(any("cannot be read again" in e for e in err), err)
+
+    def test_control_an_unchanged_config_keeps_following(self):
+        # dual -> relay reads the relay either way: no restart, and the follow goes on until the fixture ends it
+        class Done(Exception):
+            pass
+
+        def end(write):
+            write("relay")
+        path = os.path.join(self.dir, "config.json")
+        with self.assertRaises(Done):
+            orig = ctl.states_reading
+            self.addCleanup(setattr, ctl, "states_reading", orig)
+            n = [0]
+
+            def stop_after_two(*a, **k):
+                inner = orig(*a, **k)
+
+                def changed():
+                    n[0] += 1
+                    if n[0] > 2:
+                        raise Done
+                    return inner()
+                return changed
+            ctl.states_reading = stop_after_two
+            self.run_follow("dual", end)
+
+
 if __name__ == "__main__":
     unittest.main()
