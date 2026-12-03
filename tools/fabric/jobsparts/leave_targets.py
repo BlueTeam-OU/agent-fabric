@@ -346,13 +346,16 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
         if not found:
             return lines
         dev = os.lstat(root).st_dev
+        busy = None
         try:
+            # Read once per run, as tidy does (j206): a subagent building in the left worktree stands at its crate, not in target/.
             cwds, why_blind = live_cwds(), ""
+            busy = (live_procs(), live_files())
         except Unknown as e:
-            cwds, why_blind = [], str(e)
+            cwds, why_blind = [], str(e)      # unknown keeps everything, as in tidy
         for t in found:
             try:
-                lines.append(one(t, root, dev, cwds, why_blind))
+                lines.append(one(t, root, dev, cwds, why_blind, busy))
             except Exception as e:      # one target's failure is its own line: the others are still judged
                 lines.append(f"warning: {t} not cleared: {type(e).__name__}: {e}")
         return lines
@@ -360,8 +363,9 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
         return lines + [f"warning: cargo targets of {worktree} not cleared: {type(e).__name__}: {e}"]
 
 
-def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str) -> str:
-    return judge(target, root, dev, cwds, why_blind)[0]
+def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str,
+        busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> str:
+    return judge(target, root, dev, cwds, why_blind, busy=busy)[0]
 
 
 def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,

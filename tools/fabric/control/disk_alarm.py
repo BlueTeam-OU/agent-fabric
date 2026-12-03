@@ -122,7 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     new, said, failed = alarm(rows, ledger, to, a.dry_run, pending_dir=pending_dir, save=lambda s: deaf_alarm.write_ledger(path, s))
     for line in said:
         print(line)
-    if new != ledger:
+    # A dry run only prints: alarm() still drops a recovered account from `new`, and that must not reach the file.
+    if new != ledger and not a.dry_run:
         try:
             deaf_alarm.write_ledger(path, new)
         except OSError as e:

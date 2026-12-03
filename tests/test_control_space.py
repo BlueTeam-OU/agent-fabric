@@ -117,6 +117,19 @@ class Alarm(unittest.TestCase):
         (ledger, said, _), sent = self.run_alarm([row("a", True)], dry=True)
         self.assertEqual((sent, ledger, len(said)), ([], {}, 1))
 
+    def test_a_dry_run_leaves_the_ledger_file_byte_identical(self) -> None:
+        from unittest import mock
+        from control import deaf_alarm
+        from control.ops import util
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, disk_alarm.LEDGER)
+            deaf_alarm.write_ledger(path, {"a": "low"})
+            before = open(path, "rb").read()
+            for dry, changed in ((True, False), (False, True)):      # the live run is the positive control: it does drop the recovered
+                with mock.patch.object(util, "state_dir", return_value=d), mock.patch.object(deaf_alarm, "read_rows", return_value=[row("a", False)]):
+                    self.assertEqual(disk_alarm.main(["--to", "h/user"] + (["--dry-run"] if dry else [])), 0)
+                self.assertEqual(open(path, "rb").read() != before, changed, dry)
+
     def test_a_failed_send_is_not_recorded(self) -> None:
         def boom(a, d, t):
             raise RuntimeError("gzcoord-send exited 1")

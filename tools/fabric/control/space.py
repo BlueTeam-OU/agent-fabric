@@ -1,6 +1,6 @@
 """tools/fabric/control/space.py — the free space of the filesystem that holds $HOME, said by the account's own control agent (j206).
 
-WHY. /home on the host filled three times in a day (2026-10-20, 2026-11-13, 2026-12-02) with cargo `target/` directories, and each
+WHY. /home on the host filled twice (2026-10-20, 2026-11-13) with cargo `target/` directories, and each
 time it surfaced as a red suite ("No space left on device"), not as an alarm: nothing watched the one resource that stops every
 agent of the host at once. The reading is cheap (one statvfs), so it is a `space` section of `status` and a flag in the account's
 state record, which disk_alarm.py (on the coordinator, beside the deaf alarm) turns into one message per episode.

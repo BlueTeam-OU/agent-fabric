@@ -2188,6 +2188,20 @@ def main() -> int:
 
         w = World(under=home)
         j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
+        standing = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=left)
+        try:
+            rc, out, err = leave(w, j)
+            kept_busy = os.path.exists(os.path.join(left, "target", "debug", "big.o"))
+        finally:
+            standing.kill()
+            standing.wait()
+        check("j210: a process standing at the worktree root (not in target/, no lock) keeps the target on switch, naming it",
+              rc == 0 and kept_busy and re.search(rf"kept {re.escape(left)}/target: process {standing.pid} \(\S+\) stands in the checkout holding it", out), out + err)
+        said = _clean(left, w.repo)
+        check("j210: …positive control: the process gone, the same target is removed", said and said[0].startswith("removed "), said)
+
+        w = World(under=home)
+        j, left = cargo_job(w, "Cargo.toml", "target/debug/big.o")
         git_in(left, "add", "-f", "target/debug/big.o")
         git_in(left, "commit", "-q", "-m", "oops: build output committed")
         rc, out, err = leave(w, j)
