@@ -19,6 +19,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import git_env  # noqa: E402
+import run as suite_run  # noqa: E402
 import stripped_run  # noqa: E402
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
@@ -41,9 +42,15 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 assert os.path.isfile(os.path.join(root, "operator", "projects", "registry.json")), "no operator/ in this tree"
 print("ok")
 """
+READS_ENV = """import os
+assert os.environ.get("FABRIC_CONTROL_CARRIER") == "relay", os.environ.get("FABRIC_CONTROL_CARRIER")
+assert os.environ.get("AGENT_FABRIC_SUITE_RUN") == "1", "run.py's suite marker missing"
+print("ok")
+"""
 READS_FIXTURE = """import json, os, sys, tempfile
 open(os.path.join(tempfile.gettempdir(), "left-by-the-test"), "w").close()
-assert not any(k.startswith(("AGENT_FABRIC_", "GITHUB_", "CLAUDE", "ANTHROPIC_")) for k in os.environ), "a session variable reached the test"
+PINS = {"AGENT_FABRIC_SUITE_RUN", "AGENT_FABRIC_MANAGED_ETC"}   # tests/run.py's, not the session's
+assert not any(k.startswith(("AGENT_FABRIC_", "GITHUB_", "CLAUDE", "ANTHROPIC_")) and k not in PINS for k in os.environ), "a session variable reached the test"
 assert not [k for k in os.environ if k.startswith("GIT_") and not k.startswith("GIT_CONFIG_")], [k for k in os.environ if k.startswith("GIT_")]
 assert os.environ.get("GIT_CONFIG_KEY_0") == "commit.gpgsign" and os.environ.get("GIT_CONFIG_VALUE_0") == "false", "signing not pinned off"
 assert os.path.isdir(".git"), "the copy is not a git repository"
@@ -132,6 +139,19 @@ def main() -> int:
         stripped_run.run(tree, ["tests/test_reads_history.py"], out=history.append)
         check("the copy keeps the tree's history: an old commit is readable from it",
               history == ["tests/test_reads_history.py: ok"], history)
+        # The per-file environment carries run.py's pins whatever the caller exports; a file that reads them is the proof.
+        write(tree, "tests/test_reads_env.py", READS_ENV)
+        os.environ["FABRIC_CONTROL_CARRIER"] = "interweave"
+        try:
+            pinned: list[str] = []
+            stripped_run.run(tree, ["tests/test_reads_env.py"], out=pinned.append)
+            fenv = stripped_run.file_env(dict(os.environ), "/scratch")
+        finally:
+            del os.environ["FABRIC_CONTROL_CARRIER"]
+        check("a file's environment pins the relay carrier over the caller's, as run.py does", pinned == ["tests/test_reads_env.py: ok"], pinned)
+        want = suite_run.run_environment(stripped_run.ci_env(dict(os.environ)), "/scratch")
+        check("...and equals run_environment on every key that function sets",
+              fenv["FABRIC_CONTROL_CARRIER"] == "relay" and all(fenv.get(k) == v for k, v in want.items()), fenv)
         check("a test that reads the live registry fails on the stripped copy", "tests/test_reads_live.py: FAILED (exit 1)" in lines, lines)
         check("...said with its failing line", any("AssertionError" in ln or "FileNotFoundError" in ln for ln in lines), lines)
         r = subprocess.run([sys.executable, "-B", "tests/test_reads_operator.py"], cwd=tree, capture_output=True, text=True, timeout=60)

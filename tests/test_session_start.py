@@ -988,8 +988,11 @@ def says_the_job_list(tmp: str, relays: list) -> None:
     # queue.py reads the hosts registry before it calls the relay; a stripped copy has none, so the case would
     # prove nothing there (ADR-045 §5 rule 3).
     hosts = write_json(os.path.join(tmp, "hosts-registry.json"), HOSTS_REGISTRY)
+    # The relay control is pinned here too: with the committed control_carrier on "interweave", queue.py waits asks the
+    # state op, never the relay, so the listener sees nothing when this file runs directly or on a stripped copy (tests/run.py
+    # pins it for the suite only).
     wired = {**stubbed, "HOME": bare_home, "AGENT_FABRIC_HOSTS_REGISTRY": hosts, "CLAUDE_BRIDGE_URL": f"http://127.0.0.1:{relay.getsockname()[1]}",
-             "CLAUDE_BRIDGE_AUTH_TOKEN": "t"}
+             "CLAUDE_BRIDGE_AUTH_TOKEN": "t", "FABRIC_CONTROL_CARRIER": "relay"}
     cache_path = os.path.join(state, "agents", id_un(), "jobs-blockers.json")
     before = open(cache_path, encoding="utf-8").read()
     started = time.monotonic()
