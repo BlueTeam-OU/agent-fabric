@@ -591,6 +591,74 @@ ENDED = [rec("user", "go"), rec("assistant", [{"type": "text", "text": "done"}],
 PENDING_TOOL = [rec("user", "go"), rec("assistant", [{"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}], "tool_use")]
 
 
+def use(i: str, name: str, inp: dict, stamp: str | None = None) -> dict:
+    return rec("assistant", [{"type": "tool_use", "id": i, "name": name, "input": inp}], "tool_use", **({"timestamp": stamp} if stamp else {}))
+
+
+class PendingNamed(unittest.TestCase):
+    """j203: judge_transcript names what is pending, and nothing of the input beyond the allow-rule words."""
+    PREFIX = "a tool call is pending (held at a permission prompt or in a long call)"
+
+    def why(self, *uses, now=None, extra=()):
+        r = deaf.judge_transcript([rec("user", "go"), *uses, *extra], now)
+        self.assertEqual(r[0], False)
+        self.assertTrue(r[1].startswith(self.PREFIX), r[1])
+        return r[1]
+
+    def test_no_pending_call_keeps_the_old_values(self) -> None:
+        self.assertEqual(deaf.judge_transcript(ENDED), (True, "the last assistant turn ended"))
+        self.assertEqual(deaf.judge_transcript([rec("user", "go")]), (False, "in a turn (the last record has not ended its turn)"))
+        self.assertEqual(deaf.judge_transcript([]), ("unknown", "the transcript has no user or assistant record"))
+
+    def test_a_bash_call_names_two_words_and_its_age(self) -> None:
+        why = self.why(use("t1", "Bash", {"command": "fabric-pr gate 12 --json"}, iso(-1200)), now=NOW)
+        self.assertTrue(why.endswith(": Bash fabric-pr gate for 20 min"), why)
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "cargo test --all"})).split(": ")[1], "Bash cargo test")
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "make"})).split(": ")[1], "Bash make")
+
+    def test_an_argument_never_appears(self) -> None:
+        secret = "ghp_AbC123xyz456SECRET"
+        for cmd in (f"curl -H 'Authorization: {secret}' https://x/y", f"git {secret}", f"echo {secret}", f"tool --token={secret}",
+                    f"a-b {secret}", f"ssh user@host {secret}"):
+            self.assertNotIn(secret, self.why(use("t1", "Bash", {"command": cmd})), cmd)
+        self.assertNotIn("SECRET", self.why(use("t1", "mcp__x__y", {"token": secret})))
+        self.assertNotIn("SECRET", self.why(use("t1", "Agent", {"subagent_type": "code-low", "prompt": secret})))
+
+    def test_an_assignment_expansion_or_path_led_command_is_not_named(self) -> None:
+        for cmd in ("TOKEN=abc123 fabric-pr gate", "$HOME/bin/x run", "./run.sh go", "/usr/bin/env x", "`x` y", "(cd /x)", "", "  ", 7):
+            self.assertTrue(self.why(use("t1", "Bash", {"command": cmd})).endswith(": Bash (command not named)"), cmd)
+        self.assertTrue(self.why(use("t1", "Bash", {})).endswith(": Bash (command not named)"))
+
+    def test_an_mcp_tool_and_an_agent_are_named(self) -> None:
+        self.assertTrue(self.why(use("t1", "mcp__fabric-memory__memory_find", {"q": "x"})).endswith(": mcp__fabric-memory__memory_find"))
+        self.assertTrue(self.why(use("t1", "Agent", {"subagent_type": "code-review", "prompt": "p"})).endswith(": Agent code-review"))
+        self.assertTrue(self.why(use("t1", "Agent", {"prompt": "p"})).endswith(": Agent"))
+        self.assertTrue(self.why(use("t1", "Bad name!", {})).endswith(": a tool (name not readable)"))
+
+    def test_four_pending_name_three_newest_first_and_answered_ones_are_left_out(self) -> None:
+        uses = [use(f"t{i}", "Bash", {"command": f"w{'abcde'[i]} s"}) for i in range(5)]
+        extra = [rec("user", [{"type": "tool_result", "tool_use_id": "t0", "content": "x"}])]
+        why = self.why(*uses[:4], extra=extra)   # t0 answered: three pending remain
+        self.assertEqual(why.split(": ", 1)[1], "Bash wd s, Bash wc s, Bash wb s")
+        why = self.why(*uses[:5], extra=extra)   # four pending
+        self.assertEqual(why.split(": ", 1)[1], "Bash we s, Bash wd s, Bash wc s, and 1 more")
+
+    def test_a_sidechain_call_is_ignored(self) -> None:
+        r = deaf.judge_transcript(ENDED + [{**use("s1", "Bash", {"command": "rm -rf x"}), "isSidechain": True}])
+        self.assertEqual(r, (True, "the last assistant turn ended"))
+
+    def test_the_alarm_action_line_carries_the_why_unchanged(self) -> None:
+        why = self.why(use("t1", "Bash", {"command": "cargo test -p x"}))
+        sent: list = []
+        tmp = tempfile.TemporaryDirectory(prefix="deaf-test-")
+        self.addCleanup(tmp.cleanup)
+        d = row("a", "end@1")["deaf"]
+        d.update(idle=False, idle_why=why)
+        deaf_alarm.alarm([{**row("a", "end@1"), "deaf": d}], {}, "h/user", False, lambda a, dd, t: sent.append(dd), None,
+                          deaf_alarm.Restarter(os.path.join(tmp.name, "r.json"), "me", ctl=lambda a: ("restarted", ""), clock=lambda: NOW))
+        self.assertEqual(sent[0]["action"], f"Not restarted: idle is false ({why}); read its pane.")
+
+
 class Idle(Scratch):
     """j1061: the idle gate, over a real transcript file under a scratch home; the age is the file's mtime."""
 

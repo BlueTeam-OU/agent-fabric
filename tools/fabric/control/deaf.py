@@ -33,7 +33,9 @@ true | false | "unknown" with `idle_why`, read from the session's own transcript
 idle <=> exactly one session runs (the restart stops every claude of the login, and only the binding's transcript is read), AND the
 transcript has had no write for MIN_AGE_S, AND its last user or assistant record is an assistant one that ended its turn (ENDED_TURN
 stop_reasons), AND no tool_use is left without a tool_result. A transcript with only user records is "in a turn", not unknown. A pending tool_use is NOT idle: that is a session held at a permission prompt or inside a long foreground
-call, and a restart would throw its pending work away (rust-ui-dev-02, 2026-11-27 16:58Z, held at the dispatch guard's prompt). A transcript
+call, and a restart would throw its pending work away (rust-ui-dev-02, 2026-11-27 16:58Z, held at the dispatch guard's prompt).
+The why names the pending calls (j203): newest first, at most three, each by tool name, with for Bash only a plain command word and a plain
+subcommand word, for Agent its subagent_type, and how long since its record's timestamp; never an argument, path or any other input. A transcript
 that cannot be found or read, or has no user or assistant record, is "unknown", never idle. NOT COVERED: a background shell or
 agent still running after an ended turn reads as idle.
 
@@ -47,6 +49,7 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import time
 from typing import Any, Callable, Mapping
 
@@ -146,9 +149,57 @@ def read_tail(path: str) -> list[dict]:
     return out
 
 
-def judge_transcript(records: list[dict]) -> tuple[bool | str, str]:
-    """(idle, why) from a transcript's records: pure."""
-    uses: set[str] = set()
+# What the session's own allow rules would read of a Bash command: a plain command word, then a plain lowercase subcommand word.
+# Anything else (assignment, expansion, path, quote, flag, digit-bearing word) is never copied: the alarm crosses the relay and a
+# command line can carry a secret, so a word is named only when its shape cannot be one.
+_CMD_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+._-]{0,31}")
+_SUB_WORD = re.compile(r"[a-z][a-z-]{0,23}")
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
+MAX_NAMED = 3
+
+
+def _bash_name(command: Any) -> str:
+    words = command.split(None, 2) if isinstance(command, str) else []
+    if not words or not _CMD_WORD.fullmatch(words[0]):
+        return "Bash (command not named)"
+    if len(words) > 1 and _SUB_WORD.fullmatch(words[1]):
+        return f"Bash {words[0]} {words[1]}"
+    return f"Bash {words[0]}"
+
+
+def _pending_name(block: dict) -> str:
+    name = block.get("name")
+    if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
+        return "a tool (name not readable)"
+    inp = block.get("input")
+    if name == "Bash":
+        return _bash_name(inp.get("command") if isinstance(inp, dict) else None)
+    if name == "Agent" and isinstance(inp, dict) and isinstance(inp.get("subagent_type"), str) and _TOOL_NAME.fullmatch(inp["subagent_type"]):
+        return f"Agent {inp['subagent_type']}"
+    return name   # an mcp__ tool is named in full; nothing of any input
+
+
+def _span(seconds: int) -> str:
+    if seconds < 120:
+        return f"{seconds} s"
+    if seconds < 7200:
+        return f"{seconds // 60} min"
+    return f"{seconds // 3600} h {seconds % 3600 // 60} min"
+
+
+def _pending_why(pending: dict[str, tuple[dict, Any]], now: float | None) -> str:
+    named = []
+    for block, stamp in list(pending.values())[::-1][:MAX_NAMED]:   # newest first
+        t = parse_t(stamp) if isinstance(stamp, str) else None
+        age = f" for {_span(int(now - t))}" if now is not None and t is not None and now >= t else ""
+        named.append(_pending_name(block) + age)
+    more = f", and {len(pending) - MAX_NAMED} more" if len(pending) > MAX_NAMED else ""
+    return f"a tool call is pending (held at a permission prompt or in a long call): {', '.join(named)}{more}"
+
+
+def judge_transcript(records: list[dict], now: float | None = None) -> tuple[bool | str, str]:
+    """(idle, why) from a transcript's records: pure. `now` only dates a pending call from its record's own timestamp."""
+    uses: dict[str, tuple[dict, Any]] = {}   # insertion order is the transcript's
     results: set[str] = set()
     last: dict | None = None
     for rec in records:
@@ -159,13 +210,14 @@ def judge_transcript(records: list[dict]) -> tuple[bool | str, str]:
         content = msg.get("content")
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("id"), str):
-                uses.add(block["id"])
+                uses[block["id"]] = (block, rec.get("timestamp"))
             elif isinstance(block, dict) and block.get("type") == "tool_result" and isinstance(block.get("tool_use_id"), str):
                 results.add(block["tool_use_id"])
     if last is None:
         return "unknown", "the transcript has no user or assistant record"
-    if uses - results:
-        return False, "a tool call is pending (held at a permission prompt or in a long call)"
+    pending = {k: v for k, v in uses.items() if k not in results}
+    if pending:
+        return False, _pending_why(pending, now)
     reason = last["message"].get("stop_reason")
     if reason in ENDED_TURN:
         return True, "the last assistant turn ended"
@@ -181,7 +233,7 @@ def idle_of(session: Callable[[], str | None], home: str, now: float, min_age_s:
         age = now - os.stat(path).st_mtime
         if age < min_age_s:
             return False, f"in a turn (the transcript was written {max(int(age), 0)} s ago)"
-        return judge_transcript(read_tail(path))
+        return judge_transcript(read_tail(path), now)
     except (OSError, ValueError, ImportError) as e:   # ValueError: identity refused the binding, or the transcript is not one
         return "unknown", f"the transcript cannot be read ({e.__class__.__name__}: {str(e)[:120]})"
 
