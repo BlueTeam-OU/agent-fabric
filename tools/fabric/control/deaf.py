@@ -155,17 +155,19 @@ def read_tail(path: str) -> list[dict]:
 # command line can carry a secret. Only the first line is read: a later line is another command.
 _CMD_WORD = re.compile(r"[a-z][a-z0-9+._-]{0,31}")
 _SUB_WORD = re.compile(r"[a-z][a-z-]{0,23}")
-SUBCOMMAND_COMMANDS = frozenset({"git", "gh", "cargo", "rustup", "npm", "npx", "pnpm", "yarn", "docker", "podman", "systemctl", "journalctl",
-                                 "kubectl", "pip", "pip3", "uv", "go", "dotnet", "brew", "apt", "apt-get", "dnf", "make", "just"})
+SUBCOMMAND_COMMANDS = frozenset({"git", "gh", "cargo", "rustup", "npm", "npx", "pnpm", "yarn", "docker", "podman", "systemctl",
+                                 "kubectl", "pip", "pip3", "uv", "go", "dotnet", "brew", "apt", "apt-get", "dnf", "make", "just",
+                                 # fabric tools whose first word is a verb; the others (fabric-secret-run NAME, fabric-lease NAME, ...) take a value there
+                                 "fabric-pr", "fabric-adr", "fabric-review", "fabric-secrets", "fabric-jobs", "fabric-branches", "fabric-ctl"})
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 MAX_NAMED = 3
 
 
 def _bash_name(command: Any) -> str:
-    words = command.lstrip().split("\n", 1)[0].split(None, 2) if isinstance(command, str) else []
+    words = (command.lstrip().splitlines() or [""])[0].split(None, 2) if isinstance(command, str) else []
     if not words or not _CMD_WORD.fullmatch(words[0]):
         return "Bash (command not named)"
-    if len(words) > 1 and (words[0] in SUBCOMMAND_COMMANDS or words[0].startswith("fabric-")) and _SUB_WORD.fullmatch(words[1]):
+    if len(words) > 1 and (words[0] in SUBCOMMAND_COMMANDS) and _SUB_WORD.fullmatch(words[1]):
         return f"Bash {words[0]} {words[1]}"
     return f"Bash {words[0]}"
 
