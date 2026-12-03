@@ -63,15 +63,22 @@ operator-fabric-h2 (its `sudo -n` needs no password):
 
 - `install_ots.py` on develop-qzapp. It has not run here.
 - `fabric-sign ready` on fabric-h2: the shared key's primary-key
-  signing is not in fabric-sign yet at this tree.
-- Any other account, and fabric-h2 (AlmaLinux) at all.
+  signing is not in fabric-sign yet at b0346d07d.
+- Any account other than `user` here and the two fabric-h2 accounts.
 - What `sshcontrol` held before the run. Only its modification time
   was read.
-- A bootstrap run with the readiness gate. `policies/signing.json` lists
-  no repository, so bootstrap never reaches the gate.
+- A bootstrap run with the readiness gate. At 59e82eb80 signing.json
+  listed no repository, so bootstrap never reached the gate; a bootstrap
+  run with the gate is still not measured.
 
 ## What it decides
 
-On this account, the check gives the answer rule 9 needs from it, pass
-or fail. The listing in j1247 still waits on `install_ots.py` and on
-`ready` passing on every account that commits to agent-fabric.
+ADR-057 rule 9, as amended 2026-12-03, stages the rollout by host: a
+host's working copies switch once root ran `install_ots.py` there and
+the account passes `fabric-sign ready`; fabric-h2 and
+BlueTeam-OU/InterWeave go first. What this record shows toward that:
+`ready` gives a pass and a fail that follow the client (items 1, 2),
+here it fails at the head until `install_ots.py` has run (item 5), and
+`install_ots.py` ran as root on fabric-h2 (item 7). No account has been
+shown to pass `ready` after `install_ots.py`; that is the measurement
+each host still owes before its copies switch.
