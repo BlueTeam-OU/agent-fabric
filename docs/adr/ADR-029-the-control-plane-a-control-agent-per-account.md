@@ -104,7 +104,7 @@ sudo are in the loop.
 | `interweave-evidence` | *signed read*, arguments `section` (`arrivals`, `deliveries`, `shown`, `acks`, `backfills` or `watch`), `since` and `until` (`YYYY-MM-DDTHH:MM:SSZ`, `since` before `until`), nothing else; the files ADR-064 rule 11's parity report is computed from: the account's `gzcoord-arrivals.jsonl` lines with `t` in the window, or its InterWeave delivery records with `queued` in it, oldest first, and for arrivals the kind (direct, role, broadcast) of each message from the account's journal, opened read-only. For the relay-outage drill (A 2026-11-08), `shown` is the lines of `gzcoord-shown.jsonl` without the text hash, and `acks` the lines of `gzcoord-acks.jsonl` (MESSAGE-ID, addressee, time, whether the relay answered); a line whose MESSAGE-ID is not a UUIDv7 is left out of both. For its fourth property (A 2026-11-13), `backfills` is the lines of `gzcoord-backfill.jsonl` with `at` in the window (MESSAGE-ID, outcome `posted`, `present` or `over-age`, `at`, `delay_s`, channel): the sender's record of what became of each message the carrier alone delivered once the relay returned: posted, found already present, or over the age bound and not posted; any other line is skipped and counted, and a non-UUIDv7 MESSAGE-ID left out. For the drill's restarts and give-ups (A 2026-11-15), `watch` is the lines of `gzcoord-watch.jsonl` with `t` in the window: one `start` line when a watch began and one `end` line when it ended, rebuilt from the keys `t`, `event`, `pid`, `reason` and `code`, the reason from a closed set; any other line is left out and counted. Beside the log's lines, `backfills` carries one derived row per outbound message the account's journal holds as accepted by the relay with its send time in the window (MESSAGE-ID, outcome `relay-took-send`, `at`, channel null, no `delay_s`): the relay had it from the send, so the log holds no line for it, and a log line claiming that outcome is skipped like any other; the reply's `send_rows` says `ok`, `absent` or `unreadable` of the journal the rows came from, and `fabric-ctl` records in the collection whether every page said `ok` (A 2026-11-14). A failure of the backfills or the watch section ends only it, and of the shown and acks only them: the account's arrivals and deliveries still make a report. Rows are built key by key from a closed list, each value a short string but for the booleans `ok` (acks) and `pending` and `flagged` (shown, present only when true), a backfill row's `delay_s`, a finite number (absent from a derived row), and its channel, a short string or null; a body never leaves the account. A page is at most 64 KiB of rows, cut on a whole second; `next` is the `since` of the following page, and `fabric-ctl` pages every account to completion. Refused: an argument other than the three, a section other than the six, a time not in that form, a window that is empty, a second holding more than a page (`tools/fabric/control/carrier_evidence.py`, `evidence_collect.py`) |
 | `interweave-mode` | *action*, one argument `mode` (`relay-record`, `carrier-record` or `carrier-only`), nothing else: the account's GZCoord transport mode (ADR-064 §7), written to the account's own state as the login its control agent runs as and never to a committed file, the record naming the operator who signed it; the reply gives the mode set and the one before (`null` when the file could not be read, which the action rewrites). `fabric-ctl` refuses `carrier-only`, sending nothing, while any placed account reports `relay-record` or does not report, a check only the fleet's view can make; an account that does not answer is not moved, and is named. The `interweave` read shows the mode, who set it and when, and an unreadable file as unknown, never as the default. Refused: a missing or unknown mode, any other argument, a request that does not say who signed it (`tools/fabric/control/transport_mode.py`, `tools/fabric/gzcoord/transport/mode.py`) |
 | `pool-add` | *action*, on the pool's holder only: a job on a role's pool (ADR-037 rule 9) |
-| `status` | identity, usage, keys, fabric, session and `deaf` together |
+| `status` | identity, usage, keys, fabric, session, `deaf` and `space` together; `space` is the filesystem holding the account's `$HOME`, low under 10% free to an unprivileged writer, `unknown` when it cannot be asked (`tools/fabric/control/space.py`, #761) (A 2026-12-03) |
 
 - **The switch controller** (ADR-052) runs in the coordinator's control
   agent, on the host operator's account only: a timer every `interval_s`
@@ -330,6 +330,9 @@ with Doppler (ADR-038 §5 rule 8).
     live read-back
     `operator/docs/live-checks/2026-11-23-ctl-state-op-under-dual.md`)
     (A 2026-11-25).
+    The record also carries `disk_low`, the `space` section's verdict,
+    left out when the disk could not be asked, never `false` for unknown
+    (A 2026-12-03).
 17. `secrets-selftest` is an action that proves the account can add,
     use and delete a secret of its own: it runs `fabric-secrets selftest
     --json` as the login (`selftest.py`), which sets a canary name in
@@ -509,6 +512,17 @@ with Doppler (ADR-038 §5 rule 8).
     - says in its message what it did and the reply `restart` gave;
     - restarts nothing under `--no-restart` or `--dry-run`.
     Built by python-dev-03's j192 (#722).
+21. The coordinator's disk alarm (`tools/fabric/control/disk_alarm.py`,
+    every 5 minutes on the coordinator's account) reads every account's
+    `state` record and sends one INFO per account and episode of a low
+    disk, an episode lasting from the first record with `disk_low` true
+    to the first with it false; an account with no answer or no
+    `disk_low` keeps its episode open, unknown being neither an alarm
+    nor a recovery (A 2026-12-03). It keeps its own ledger and pending
+    files (`disk-alarm.json`, `disk-alarm-pending`) through the deaf
+    alarm's code and send rules, and records an episode only after the
+    send is confirmed. It restarts nothing. Built by python-dev-03's
+    j206 (#761); the rule it says is ADR-010 §5 rule 13.
 
 ## 6. Consequences
 
@@ -629,3 +643,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-11-27 | A deaf idle session is restarted from outside | §2 table: `deaf` and `restart` rows, `status` names its `deaf` section (#714); §5 rule 20: the deaf alarm restarts a deaf idle session, the ledger written first, once per episode and twice a day at most, never its own account nor a session at a prompt (j1061, the owner's word of 2026-11-23) |
 | 2026-11-29 | upgrade fabric carries a roster change to running carriers; under InterWeave alone the operator's own runs last | §5 rule 18: two bullets, the re-render of a running pair's config and the operator's own `upgrade fabric` by local hostexec after collection under InterWeave alone |
 | 2026-12-02 | Gate 3: control rides InterWeave alone | §2: the second-carrier bullet; §5 rule 18: the relay-only ops bullet (under InterWeave alone the actions by hostexec to `fabric-op`, the read by the carrier, else hostexec) and the record bullet (InterWeave the record, the way back `dual`); §8; `runtime/control/config.json` `control_carrier` names InterWeave alone; Evidence: `2026-12-02-gate-3-state-readers-off-the-relay.md`, `2026-12-02-gate-3-relay-only-ops-by-hostexec.md` (j1106) |
+| 2026-12-03 | A low disk is said: the `space` section, `disk_low`, the disk alarm | §2 table: `status` names its `space` section; §5 rule 16: the record's `disk_low`; §5 rule 21: the coordinator's disk alarm, one message per account and episode (#761, j841) |

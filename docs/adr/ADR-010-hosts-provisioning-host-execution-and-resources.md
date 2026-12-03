@@ -155,7 +155,7 @@ that killed the host without privilege and without anything going stale.
     the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
-    A build directory in use is never removed (A 2026-12-02): a process
+    A build directory in use is never removed (A 2026-12-03): a process
     of the account standing anywhere in the checkout that holds it (a
     build at its crate, a subagent in its worktree), or holding a file
     under it open or running from it, keeps it, and the kept line names
@@ -236,4 +236,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-11-17 | Build output belongs to the job that holds its tree | §5 rule 13: the daily tidy, switch, and the coordinator's disk reads |
 | 2026-12-01 | Only an active job holds a main clone; tidy names every checkout it looked at | §5 rule 13 |
 | 2026-12-02 | One operator per multi-agent host, an agent of its own | §5 rule 14 |
-| 2026-12-02 | A build directory in use is never tidied; a low disk raises an alarm | §5 rule 13 |
+| 2026-12-03 | A build directory in use is never tidied; a low disk raises an alarm | §5 rule 13 |

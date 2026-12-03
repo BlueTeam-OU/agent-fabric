@@ -229,7 +229,7 @@ of the same day for fabric-h2's: "operator-" and the full host id.
 
 Written by fabric-coordinator as job j1216.
 
-### Amendment 2026-12-02 — A build directory in use is never tidied; a low disk raises an alarm
+### Amendment 2026-12-03 — A build directory in use is never tidied; a low disk raises an alarm
 
 §5 rule 13. Two additions to the daily tidy and the disk reads.
 
@@ -245,9 +245,9 @@ kept line names `process <pid> (<comm>)`, in the dry run too. A process
 table whose open files cannot be listed keeps everything, as an
 unreadable process table already did.
 
-A low disk is said. `/home` on develop-qzapp filled on 2026-10-20,
-2026-11-13 and 2026-12-02 with cargo `target/` directories (rust-ui-dev-01
-167G, rust-ui-dev-02 64G, p2p-network-dev-01 49G on 11-13), and each
+A low disk is said. `/home` on develop-qzapp filled on 2026-10-20 and
+2026-11-13 with cargo `target/` directories (rust-ui-dev-01 167G,
+rust-ui-dev-02 64G, p2p-network-dev-01 49G on 11-13), and each
 time it surfaced as "No space left on device" in some suite. Each
 account's control agent now reports the filesystem holding its `$HOME`
 (a `space` section of `status`, a `disk_low` flag in its state record):
