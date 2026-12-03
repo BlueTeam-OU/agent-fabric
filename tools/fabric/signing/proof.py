@@ -93,8 +93,8 @@ def stamp(signature: bytes, env: dict[str, str]) -> bytes:
             p = subprocess.run([ots, "--no-bitcoin", "--no-cache", "stamp", path], capture_output=True,
                                timeout=STAMP_TIMEOUT_S, env=env, stdin=subprocess.DEVNULL)
         except FileNotFoundError:
-            raise StampError(f"cannot timestamp: {ots} is not installed (OpenTimestamps client; "
-                             "FABRIC_SIGN_OTS names another)") from None
+            raise StampError(f"cannot timestamp: {ots} is not installed (OpenTimestamps client; as root, "
+                             "tools/fabric/provisioning/install_ots.py installs it; FABRIC_SIGN_OTS names another)") from None
         except subprocess.TimeoutExpired:
             raise StampError(f"cannot timestamp: the calendars did not answer within {STAMP_TIMEOUT_S} s "
                              "(network?)") from None

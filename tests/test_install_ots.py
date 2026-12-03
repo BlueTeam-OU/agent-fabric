@@ -25,7 +25,9 @@ import zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "provisioning"))
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import install_ots  # noqa: E402
+from signing import proof  # noqa: E402
 
 SCRIPT = os.path.join(HERE, "tools", "fabric", "provisioning", "install_ots.py")
 
@@ -150,6 +152,10 @@ class InstallOts(unittest.TestCase):
         p = self.run_cmd("--help")
         self.assertEqual(p.returncode, 0)
         self.assertFalse(os.path.exists(self.prefix))
+
+    def test_the_installed_ots_is_where_fabric_sign_looks(self):
+        # Two literals in two files; a prefix moved in one alone would leave fabric-sign saying "not installed".
+        self.assertEqual(os.path.join(install_ots.PREFIX, "bin", "ots"), proof.OTS_DEFAULT)
 
     def test_the_real_pin_is_hashed_for_every_wheel(self):
         lines = install_ots.REQUIREMENTS.splitlines()
