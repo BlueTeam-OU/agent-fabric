@@ -138,17 +138,28 @@ def put(path: str, text: str, mode: int, *, group: int = 0) -> None:
 _BLOB = re.compile(r"AAAA[A-Za-z0-9+/]+=*")
 
 
-def _is_key(key_type: str, blob: str) -> bool:
-    """A blob opens with its own type as a length-prefixed string (RFC 4253 6.6), and sshd's sshkey_read checks that:
-    an options field such as no-pty before a bare blob is no key type, whatever characters it is made of."""
+# sshd's sshkey_type_from_name reads these signature-algorithm names as the RSA key type, so a line may carry either.
+_RSA_NAMES = {"rsa-sha2-256": "ssh-rsa", "rsa-sha2-512": "ssh-rsa",
+              "rsa-sha2-256-cert-v01@openssh.com": "ssh-rsa-cert-v01@openssh.com",
+              "rsa-sha2-512-cert-v01@openssh.com": "ssh-rsa-cert-v01@openssh.com"}
+
+
+def _blob_type(field: str, blob: str) -> str | None:
+    """The key type a blob carries, when `field` names it. A blob opens with its own type as a length-prefixed string
+    (RFC 4253 6.6) and sshd's sshkey_read compares that with the type named on the line: an options field such as
+    no-pty before a bare blob names none, whatever characters it is made of. The embedded type is the identity, so
+    `ssh-rsa X` and `rsa-sha2-512 X`, one key to sshd, compare equal."""
     if not _BLOB.fullmatch(blob):
-        return False
+        return None
     try:
         raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+        embedded = raw[4:4 + int.from_bytes(raw[:4], "big")]
+        if len(embedded) != int.from_bytes(raw[:4], "big"):
+            return None
+        embedded_type = embedded.decode("ascii")
     except ValueError:
-        return False
-    n = int.from_bytes(raw[:4], "big")
-    return raw[4:4 + n] == key_type.encode("ascii", "replace") and len(raw) >= 4 + n
+        return None
+    return embedded_type if field in (embedded_type, *(n for n, t in _RSA_NAMES.items() if t == embedded_type)) else None
 
 
 def key_identity(line: str) -> tuple[str, str] | None:
@@ -179,8 +190,8 @@ def key_identity(line: str) -> tuple[str, str] | None:
     if cur:
         fields.append(cur)
     for i in (0, 1):
-        if len(fields) > i + 1 and _is_key(fields[i], fields[i + 1]):
-            return fields[i], fields[i + 1]
+        if len(fields) > i + 1 and (key_type := _blob_type(fields[i], fields[i + 1])) is not None:
+            return key_type, fields[i + 1]
     return None
 
 

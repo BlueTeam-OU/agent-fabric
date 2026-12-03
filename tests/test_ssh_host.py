@@ -190,6 +190,10 @@ class Render(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertIsNone(sh.key_identity(f"{option} {blob}"))
         self.assertEqual(sh.key_identity(f'x\\" {COORD} c'), tuple(COORD.split()))   # sshd skips \" outside quotes too
+        rsa_blob = "AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
+        self.assertEqual(sh.key_identity(f"rsa-sha2-512 {rsa_blob} c"), ("ssh-rsa", rsa_blob))   # one key to sshd as ssh-rsa
+        self.assertIsNone(sh.key_identity(f"rsa-sha2-512 {blob}"))
+        self.assertIsNone(sh.key_identity("ssh-rsa AAAAEHNzaC1yc2E="))    # the blob claims more bytes than it holds
         self.assertIsNone(sh.key_identity(f"# {COORD}"))
         self.assertIsNone(sh.key_identity(f"restrict {DECK.split()[0]} comment {blob}"))
         self.assertIsNone(sh.key_identity(""))
@@ -198,7 +202,9 @@ class Render(unittest.TestCase):
         rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
         for deck, coord in ((f"{rsa} a\n", f'from="10.10.10.3",restrict {rsa} b\n'),
                             (f'command="e \\"",restrict,pty {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n'),
-                            (f'command="x\\\\" y" {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n')):
+                            (f'command="x\\\\" y" {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n'),
+                            (f"rsa-sha2-512 {rsa.split()[1]} a\n", f'from="10.10.10.3",restrict rsa-sha2-512 {rsa.split()[1]}\n'),
+                            (f"{rsa} a\n", f'from="10.10.10.3",restrict rsa-sha2-256 {rsa.split()[1]}\n')):
             with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "hold the same key"):
                 sh.merge_keys({"op": deck}, {"op": coord})
 
