@@ -184,6 +184,9 @@ class Render(unittest.TestCase):
                 self.assertIsNotNone(sh.key_identity(line))
         self.assertEqual(sh.key_identity(f'command="echo \\"",restrict {COORD}'), tuple(COORD.split()))
         self.assertEqual(sh.key_identity(f'command="x {COORD}" {DECK}'), tuple(DECK.split()))  # quoted key text is no key
+        # sshd: the first backslash is literal, \" is skipped, the quote stays open, the options end after y"
+        self.assertEqual(sh.key_identity(f'command="x\\\\" y" {COORD} c'), tuple(COORD.split()))
+        self.assertIsNone(sh.key_identity(f"restrict {blob}"))     # no type: not a key
         self.assertIsNone(sh.key_identity(f"# {COORD}"))
         self.assertIsNone(sh.key_identity(f"restrict {DECK.split()[0]} comment {blob}"))
         self.assertIsNone(sh.key_identity(""))
@@ -191,7 +194,8 @@ class Render(unittest.TestCase):
     def test_a_non_whitelisted_key_type_and_escaped_quotes_are_still_the_same_key(self):
         rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
         for deck, coord in ((f"{rsa} a\n", f'from="10.10.10.3",restrict {rsa} b\n'),
-                            (f'command="e \\"",restrict,pty {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n')):
+                            (f'command="e \\"",restrict,pty {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n'),
+                            (f'command="x\\\\" y" {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n')):
             with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "hold the same key"):
                 sh.merge_keys({"op": deck}, {"op": coord})
 

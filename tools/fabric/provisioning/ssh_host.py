@@ -134,25 +134,29 @@ def put(path: str, text: str, mode: int, *, group: int = 0) -> None:
         raise
 
 
-_KEY_FIELDS = re.compile(r"[a-z0-9][a-z0-9@.-]*")
+# Every sshd key type has a hyphen; an options field such as `restrict` has none and is never taken for a type.
+_KEY_FIELDS = re.compile(r"[a-z0-9]+-[a-z0-9@.-]*")
 _BLOB = re.compile(r"AAAA[A-Za-z0-9+/]+=*")
 
 
 def key_identity(line: str) -> tuple[str, str] | None:
     """(type, base64 blob) of an authorized_keys line, whatever options precede it or comment follows. Read as sshd
     reads it, not as the provisioning whitelist KEY does, so a key type this tool never writes (ssh-rsa) is still
-    compared: fields split on space and tab only, a double-quoted option holds spaces and a backslash escapes a quote
-    inside it, the key is field 0, or field 1 when field 0 is the options, and a line starting with # is no key."""
+    compared: fields split on space and tab only, a double-quoted option holds spaces, a backslash escapes only a
+    quote, the key is field 0, or field 1 when field 0 is the options, and a line starting with # is no key."""
     if line.lstrip(" \t").startswith("#"):
         return None
     fields: list[str] = []
-    cur, quoted, escaped = "", False, False
-    for ch in line:
-        if quoted and escaped:
-            escaped = False
-        elif quoted and ch == "\\":
-            escaped = True
-        elif ch == '"':
+    cur, quoted, i = "", False, 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and line[i + 1:i + 2] == '"':
+            # sshd's sshkey_advance_past_options: a backslash is special only before a quote, and both are skipped.
+            cur += line[i:i + 2]
+            i += 2
+            continue
+        i += 1
+        if ch == '"':
             quoted = not quoted
         elif ch in " \t" and not quoted:
             if cur:
