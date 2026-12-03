@@ -250,7 +250,8 @@ class Alarm(unittest.TestCase):
         from control import deaf_alarm
         with tempfile.TemporaryDirectory() as d:
             kept = deaf_alarm.pending_path(d, "a", "low")
-            for episode_rows, ledger in (([row("a", False, fs="8:1")], {}), ([row("a", True, fs="8:1")], {"a": "low"})):
+            for episode_rows, ledger in (([row("a", False, fs="8:1")], {}), ([row("a", True, fs="8:1")], {"a": "low"}),
+                                         ([row("a", True, fs="8:1")], {})):      # recovered; held by its old entry; told now
                 with open(kept, "w") as fh:
                     fh.write("kept")
                 disk_alarm.alarm(episode_rows, ledger, "h/user", False, lambda g, dd, t: None, pending_dir=d)
