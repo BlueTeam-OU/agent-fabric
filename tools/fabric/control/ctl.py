@@ -2414,7 +2414,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
                 err(f"fabric-ctl: {me['address']} is not placed in runtime/hosts/registry.json — no agent would answer; not sent")
                 return 2
             return states(args, expected, call=None, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep, ask=asker,
-                          reading=states_reading(cfg, agentd.control_config))
+                          reading=states_reading(cfg, agentd.control_config, os.environ.get("FABRIC_CONTROL_CONFIG") or agentd.CONFIG))
         # A read of the channel, not a request: no daemon is asked and none
         # answers, so no operator check — the relay token is the gate.
         if not tok:
@@ -2422,7 +2422,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             return 3
         # states reads milliseconds (Date.now, Date.parse); this clock counts seconds.
         return states(args, expected, call=api_call, cfg=cfg, out=out, err=err, now=lambda: now() * 1000, sleep=sleep,
-                      reading=states_reading(cfg, agentd.control_config))
+                      reading=states_reading(cfg, agentd.control_config, os.environ.get("FABRIC_CONTROL_CONFIG") or agentd.CONFIG))
     # What the daemons will answer: an operator anything, a placed account a public op (agentd accept()).
     if me["address"] not in agentd.operator_addresses(registry) and not (args["op"] in PUBLIC_OPS and me["address"] in agentd.account_addresses(registry)):
         err(f"fabric-ctl: {me['address']} is not a host operator in runtime/hosts/registry.json — no agent would answer; not sent")
@@ -3064,26 +3064,35 @@ def printable(v: Any) -> str:
 STATES_ASK_EVERY_S = 5
 
 
-def states_reading(cfg: dict, reread: Callable[[], dict]) -> Callable[[], str | None]:
+def states_reading(cfg: dict, reread: Callable[[], dict], path: str) -> Callable[[], str | None]:
     """For a --follow that outlives a change of carrier: None while the config `reread` gives is read the way `cfg` was (the
-    op or the relay, and which relay and channel), else the line that says why it no longer is. A follower decides this once at
+    op or the relay, and which relay and channel), else the line that says what changed. A follower decides this once at
     its start, so after control_carrier moved to the second carrier alone it kept reading a relay channel nobody posts to: every
     account unknown (j209). agentd ends itself on a config change and its unit restarts it; the follower does the same, its
     parent (the Deck) restarting it, rather than switching readers mid-run, where a half-switched state would be shown as rows.
-    A config that cannot be read now is a change too: unknown stays unknown."""
+    `path` is the file control_config reads (FABRIC_CONTROL_CONFIG or the committed one): control_config answers the defaults
+    for a committed file it cannot parse, which here would read as "relay" and as no change, so a file that is there and
+    cannot be read is a change of its own, said as such: unknown stays unknown. A file that is absent is the defaults, as at start."""
     def decided(c: dict) -> tuple:
         return (state_read.use_op(c, say=lambda m: None), c.get("relay_url"), c.get("state_channel"))
     start = decided(cfg)
+    names = ("state readers", "relay_url", "state_channel")
 
     def changed() -> str | None:
         try:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    js.json_parse(fh.read())
+            except FileNotFoundError:
+                pass
             now_ = decided(reread())
         except Exception as e:  # noqa: BLE001 — any failure to re-read is one line, exit 3
-            return f"control config cannot be read again ({e})"
+            return f"fabric-ctl: control config {path} cannot be read again ({e}) — exiting to be restarted"
         if now_ == start:
             return None
-        return (f"control_carrier moved from {cfg.get('control_carrier')!r}: the state readers' choice changed"
-                f" ({'op' if start[0] else 'relay'} -> {'op' if now_[0] else 'relay'}) — exiting to be restarted")
+        what = "; ".join(f"{n} {'op' if i == 0 and o else 'relay' if i == 0 else o} -> {'op' if i == 0 and v else 'relay' if i == 0 else v}"
+                         for i, (n, o, v) in enumerate(zip(names, start, now_)) if o != v)
+        return f"fabric-ctl: the control config changed under control_carrier {cfg.get('control_carrier')!r}: {what} — exiting to be restarted"
     return changed
 
 
@@ -3097,7 +3106,7 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
     def moved() -> bool:
         why = reading() if reading else None
         if why:
-            err(f"fabric-ctl: {why}")
+            err(why)
         return bool(why)
     clock = now or (lambda: time.time() * 1000)
     want = {e["address"] for e in expected}
