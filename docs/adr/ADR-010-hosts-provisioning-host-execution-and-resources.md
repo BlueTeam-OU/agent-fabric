@@ -7,7 +7,7 @@
 **Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md
+**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md, docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md
 
 ## 1. Context and Problem
 
@@ -155,6 +155,19 @@ that killed the host without privilege and without anything going stale.
     the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
+    The daily tidy never removes a build directory in use (A 2026-12-03):
+    a process of the account standing anywhere in the checkout that holds
+    it (a build at its crate, a subagent in its worktree), or holding a
+    file under it open or running from it, keeps it, and the kept line
+    names that process when it was found in the checkout or by an open
+    file; a process table whose open files cannot be listed keeps
+    everything. `switch` does not apply this check yet: it keeps only a
+    target a process stands inside, or one whose `.cargo-lock` is held. A
+    full disk is said, not found by a red suite: each account's control
+    agent reports the filesystem holding its `$HOME`, low under 10% free
+    to an unprivileged writer, and the coordinator's
+    `agent-fabric-disk-alarm.timer`, installed by bootstrap, sends one
+    message per account and episode of a low disk.
 14. **A host that holds more than one agent has exactly one operator,
     an agent of its own named `operator-<host id>`** (A 2026-12-02):
     the login its registry entry names `operator`, holding sudo and the
@@ -226,3 +239,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-11-17 | Build output belongs to the job that holds its tree | §5 rule 13: the daily tidy, switch, and the coordinator's disk reads |
 | 2026-12-01 | Only an active job holds a main clone; tidy names every checkout it looked at | §5 rule 13 |
 | 2026-12-02 | One operator per multi-agent host, an agent of its own | §5 rule 14 |
+| 2026-12-03 | A build directory in use is never tidied; a low disk raises an alarm | §5 rule 13 |

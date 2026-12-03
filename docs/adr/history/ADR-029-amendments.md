@@ -737,3 +737,36 @@ The first `upgrade fabric` after this switch is that measurement; a
 reply lost to it is an account `fabric-ctl` reports as not answered,
 whose upgrade has run. The way back is `dual` in the committed file and
 an `upgrade fabric`. ADR-033 (§2, §6, §7, §8) is amended the same day.
+
+### Amendment 2026-12-03 — A low disk is said: the `space` section, `disk_low`, the disk alarm
+
+§2 table, §5 rules 16 and 21. `/home` on develop-qzapp filled with
+cargo `target/` directories on 2026-10-20 and 2026-11-13, and each
+time the first sign was a suite failing with "No space left on
+device". The control agent of every account already ran on that host and
+already kept a state record that the coordinator reads under any carrier,
+so the reading went there rather than into a new op.
+
+`status` gains a `space` section: the filesystem holding the account's
+`$HOME`, read with one statvfs, low under 10% of its blocks free to an
+unprivileged writer (f_bavail, not the root reserve), the shown
+percentage rounded down so that a low disk never reads as 10%, and
+`unknown` when it cannot be asked. The `state` record carries the
+verdict as `disk_low` and leaves the key out when the disk could not be
+asked, so an older control agent and an unreadable disk read alike.
+The coordinator's disk alarm (rule 21), the deaf alarm's twin, turns
+the records into one INFO per account and episode.
+
+Rejected: a threshold in `runtime/control/config.json`. One value
+serves every host today. If a host ever needs another, that is a
+config change then.
+
+Built by python-dev-03 as j206 (agent-fabric #761); the units'
+install folded onto fabric-coordinator's j841 branch. Read back on
+2026-12-03 (`docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md`): 33 of 33 records carry
+`disk_low`, none true. Not measured: a low reading and the alarm's
+message, which no host was full enough to give; the timer's
+installation, which follows this branch's merge and the coordinator's
+bootstrap; and the in-use rule, ADR-010's half of the record. Written by
+fabric-coordinator as job j841.
+

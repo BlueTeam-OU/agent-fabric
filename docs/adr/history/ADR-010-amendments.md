@@ -228,3 +228,50 @@ reading, "Exactly one, own agent". The name follows the owner's word
 of the same day for fabric-h2's: "operator-" and the full host id.
 
 Written by fabric-coordinator as job j1216.
+
+### Amendment 2026-12-03 — A build directory in use is never tidied; a low disk raises an alarm
+
+§5 rule 13. Two additions to the daily tidy and the disk reads.
+
+A build directory in use is kept. The old rule kept a `target/` only
+when a process stood *inside* it, so a build that stands at its crate
+and holds its outputs open, or a subagent in its worktree, did not
+protect it: rust-ui-dev-02 reported (REPLY 01a237bd) that a bare
+`fabric-jobs tidy` listed a running subagent worktree's target for
+removal. A process of the account standing anywhere in the checkout
+(the nearest directory above the build directory with a `.git`), or
+holding a file under it open or running from it, now keeps it, and the
+kept line names `process <pid> (<comm>)` when the process was found in
+the checkout or by an open file, in the dry run too (a process inside
+the target, or a held `.cargo-lock`, keeps the older line). A process
+table whose open files cannot be listed keeps everything, as an
+unreadable process table already did.
+
+A low disk is said. `/home` on develop-qzapp filled on 2026-10-20 and
+2026-11-13 with cargo `target/` directories (rust-ui-dev-01 167G,
+rust-ui-dev-02 64G, p2p-network-dev-01 49G on 11-13), and each
+time it surfaced as "No space left on device" in some suite. Each
+account's control agent now reports the filesystem holding its `$HOME`
+(a `space` section of `status`, a `disk_low` flag in its state record):
+low under 10% of its blocks free to an unprivileged writer, unknown
+(never "not low") when it cannot be asked. On the coordinator,
+`agent-fabric-disk-alarm.timer` (every 5 minutes, installed by
+bootstrap) reads every account's state record and sends one INFO per
+account and episode, which lasts from the first low record to the first
+that is not low.
+
+Rejected: a df threshold kept in `runtime/control/config.json`. The
+constant lives with the rule in `control/space.py`, and a configurable
+threshold is a change for when one host needs another value.
+
+python-dev-03 built both as j206 (agent-fabric #761), and the units'
+install as a supply onto fabric-coordinator's branch. Read back on
+2026-12-03 (`docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md`): every account of
+both hosts reports its disk, none low. Not measured: a low reading and
+the alarm's message, which no host was full enough to give; the in-use
+rule on a live build (held by `tests/test_jobs_tidy.py`); and the
+timer's installation, which follows this branch's merge and the
+coordinator's bootstrap.
+
+Written by fabric-coordinator as job j841.
+

@@ -78,6 +78,16 @@ member is ignored.
   same login on another host is not carried.
   `TO-ROLE` and `BROADCAST` are every other valid roster member. An
   address with no valid row is not carried (relay alone).
+- A send to this agent itself: a direct `TO` naming the sender's own
+  address, without `BROADCAST: true`, while the carrier holds a verified
+  row for this agent, is not put on the wire. The roster never lists an
+  agent as its own recipient, because a peer does not dial itself. The
+  carrier keeps the message as an arrival, exactly as it keeps one from a
+  peer (§5; its verdict is `mismatch` when `FROM` is not this agent), and
+  answers `carried: 1, queued: 1, posted: 0`. A journal that cannot keep
+  it is a refusal before any record (`ok:false`, `queued: 0`), so the
+  message stays unsent and is never counted as carried. A retired message
+  type takes the ordinary path (#754).
 - One delivery per (MESSAGE-ID, recipient), its transport `message_id`s
   minted once and kept across retries and restarts in
   `<state>/agents/<login>/interweave/deliveries.jsonl`.
@@ -145,6 +155,10 @@ refuse.
 - `{"op":"send","message_id":<id>,"text":<message>}` ->
   `{"ok":true,"carried":<n recipients>,"queued":<n durably recorded>,
   "posted":<n the daemon accepted so far>}` or `{"ok":false,"error":<why>}`.
+  A send to this agent itself (§4) answers `carried: 1, queued: 1,
+  posted: 0`: the arrival is durable in the journal and its spool, and
+  the daemon was never asked. If the journal cannot keep it, the answer
+  is `ok:false` with `queued: 0`.
   The call returns once the delivery records are fsync'd (within 10 s), not
   on receipt. `ok:true` means every recipient's record is durable
   (`queued == carried`); a call that durably recorded only some of them
