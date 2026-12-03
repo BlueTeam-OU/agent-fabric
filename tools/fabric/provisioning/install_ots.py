@@ -26,8 +26,11 @@ CONTRACT
             the install fails the run when any installed package's
             requirement is missing). pip's own cache and version check are
             off, so a root run leaves nothing in a home.
-  idempotent  when <prefix>/bin/ots already prints this pin's version and the
-            venv's Python is the interpreter's version, nothing is touched
+  idempotent  when <prefix>/bin/ots already prints this pin's version, the
+            venv's Python is the interpreter's version, and
+            <prefix>/.fabric-requirements.sha256 holds the sha256 of this
+            REQUIREMENTS (written last by a run that finished, so a venv
+            another installer made at the prefix has none), nothing is touched
             (stdout "already in place"). Otherwise the venv is made anew over
             the old one (`venv --clear`): a venv's scripts carry its own path
             in their shebangs, so a copy built elsewhere cannot be renamed in;
@@ -48,6 +51,7 @@ WHY
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import subprocess
 import sys
@@ -73,6 +77,7 @@ PySocks==1.7.1 --hash=sha256:2725bd0a9925919b9b51739eea5f9e2bae91e83288108a9ad33
 """
 STEP_TIMEOUT_S = 600
 PROBE_TIMEOUT_S = 30
+MARKER = ".fabric-requirements.sha256"
 
 
 class Failed(Exception):
@@ -103,9 +108,22 @@ def _version_of(interpreter: str) -> str | None:
     return p.stdout.decode().strip() if p.returncode == 0 else None
 
 
-def in_place(prefix: str, python: str) -> bool:
+def _pin_digest(requirements: str) -> str:
+    return hashlib.sha256(requirements.encode("utf-8")).hexdigest()
+
+
+def in_place(prefix: str, python: str, requirements: str = REQUIREMENTS) -> bool:
     """True when the venv already is this pin's: the client's version and the
-    interpreter's both read back from the files, never from a stamp."""
+    interpreter's both read back from the files, and the marker naming this
+    REQUIREMENTS. The versions alone would accept a venv another installer
+    made at the prefix (gzapp's install-shim.sh uses the same path) whose
+    wheels no hash here ever checked."""
+    try:
+        with open(os.path.join(prefix, MARKER), encoding="utf-8") as f:
+            if f.read().strip() != _pin_digest(requirements):
+                return False
+    except OSError:
+        return False
     ots_version = None
     try:
         p = subprocess.run([os.path.join(prefix, "bin", "ots"), "--version"], capture_output=True,
@@ -122,7 +140,7 @@ def install(prefix: str, python: str, requirements: str = REQUIREMENTS, find_lin
     if not os.access(python, os.X_OK):
         raise Failed(f"{python} is not installed (the fleet's pinned Python); as root: "
                      "/usr/bin/python3 <agent-fabric>/tools/fabric/python_pin.py install")
-    if in_place(prefix, python):
+    if in_place(prefix, python, requirements):
         return False
     _run([python, "-m", "venv", "--clear", prefix], "venv")
     venv_python = os.path.join(prefix, "bin", "python3")
@@ -146,6 +164,8 @@ def install(prefix: str, python: str, requirements: str = REQUIREMENTS, find_lin
         got = _run([os.path.join(prefix, "bin", "ots"), "--version"], "ots --version", timeout=PROBE_TIMEOUT_S).strip()
         if got != f"v{VERSION}":
             raise Failed(f"ots --version said {got!r}, not v{VERSION}")
+        with open(os.path.join(prefix, MARKER), "w", encoding="utf-8") as f:
+            f.write(_pin_digest(requirements) + "\n")
     except BaseException:
         # An `ots` on disk is what fabric-sign runs: none beats one whose
         # install did not finish.

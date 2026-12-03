@@ -4,7 +4,8 @@ minimal environment, offline: the client is a fixture wheel built here (the
 real wheels need the network; their hashes are checked live, docs/live-checks).
 What is proved: a venv holding an `ots` that prints the pinned version is made
 under the prefix; a second run touches nothing; a different version in the
-venv is rebuilt; a wheel whose hash is not the pinned one is refused and no
+venv is rebuilt, as is one without this REQUIREMENTS' marker (another
+installer's at the same prefix); a wheel whose hash is not the pinned one is refused and no
 `ots` results; a dependency no requirement line names fails the run (pip
 check) and leaves no `ots`; a missing interpreter and a bad argument are said in one line
 and write nothing; the real pin names exactly one hash per pure wheel and two
@@ -79,13 +80,13 @@ class InstallOts(unittest.TestCase):
         self.assertIn("installed to", p.stdout)
         self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
         self.assertFalse(os.path.exists(os.path.join(self.prefix, ".requirements.txt")), "the requirements file is left behind")
-        marker = os.path.join(self.prefix, "marker")
-        with open(marker, "w") as f:
+        sentinel = os.path.join(self.prefix, "sentinel")
+        with open(sentinel, "w") as f:
             f.write("x")
         p = self.run_cmd()
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("already in place", p.stdout)
-        self.assertTrue(os.path.exists(marker), "an installed venv was rebuilt")
+        self.assertTrue(os.path.exists(sentinel), "an installed venv was rebuilt")
         # A client of another version in the venv (a moved pin) is not "in place".
         with open(os.path.join(self.prefix, "bin", "ots"), "w") as f:
             f.write("#!/bin/sh\necho v0.0.1\n")
@@ -93,7 +94,30 @@ class InstallOts(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("installed to", p.stdout)
         self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
-        self.assertFalse(os.path.exists(marker), "a stale venv was kept")
+        self.assertFalse(os.path.exists(sentinel), "a stale venv was kept")
+
+    def test_a_venv_this_pin_did_not_build_is_rebuilt(self):
+        # Another installer's venv at the same prefix: the right versions, but no hash here ever checked its wheels.
+        marker = os.path.join(self.prefix, install_ots.MARKER)
+        with open(self.reqs, encoding="utf-8") as f:
+            want = hashlib.sha256(f.read().encode()).hexdigest()
+        for foreign in (None, "0" * 64 + "\n"):
+            with self.subTest(marker=foreign):
+                p = self.run_cmd()
+                self.assertEqual(p.returncode, 0, p.stderr)
+                with open(marker, encoding="utf-8") as f:
+                    self.assertEqual(f.read().strip(), want, "the marker names this REQUIREMENTS")
+                os.remove(marker)
+                if foreign is not None:
+                    with open(marker, "w", encoding="utf-8") as f:
+                        f.write(foreign)
+                sentinel = os.path.join(self.prefix, "sentinel")
+                open(sentinel, "w").close()
+                p = self.run_cmd()
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn("installed to", p.stdout)
+                self.assertFalse(os.path.exists(sentinel), "a venv without this pin's marker was kept")
+                self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
 
     def test_a_wheel_that_is_not_the_pinned_one_is_refused(self):
         self.write_reqs("0" * 64)
