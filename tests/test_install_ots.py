@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""tools/fabric/provisioning/install_ots.py, run as the real command with a
+minimal environment, offline: the client is a fixture wheel built here (the
+real wheels need the network; their hashes are checked live, docs/live-checks).
+What is proved: a venv holding an `ots` that prints the pinned version is made
+under the prefix; a second run touches nothing; a different version in the
+venv is rebuilt; a wheel whose hash is not the pinned one is refused and no
+`ots` results; a missing interpreter and a bad argument are said in one line
+and write nothing; the real pin names exactly one hash per pure wheel and two
+for the compiled one."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "provisioning"))
+import install_ots  # noqa: E402
+
+SCRIPT = os.path.join(HERE, "tools", "fabric", "provisioning", "install_ots.py")
+
+
+def make_wheel(directory: str, version: str) -> str:
+    """A wheel of one module whose console script `ots` prints v<version>; returns its sha256."""
+    name = f"opentimestamps_client-{version}-py3-none-any.whl"
+    dist = f"opentimestamps_client-{version}.dist-info"
+    files = {
+        "otsfixture.py": f"def main():\n    print('v{version}')\n",
+        f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: opentimestamps-client\nVersion: {version}\n",
+        f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        f"{dist}/entry_points.txt": "[console_scripts]\nots = otsfixture:main\n",
+    }
+    record = "".join(f"{n},sha256={base64.urlsafe_b64encode(hashlib.sha256(c.encode()).digest()).rstrip(b'=').decode()},{len(c)}\n"
+                     for n, c in files.items()) + f"{dist}/RECORD,,\n"
+    with zipfile.ZipFile(os.path.join(directory, name), "w") as z:
+        for n, c in files.items():
+            z.writestr(n, c)
+        z.writestr(f"{dist}/RECORD", record)
+    with open(os.path.join(directory, name), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+class InstallOts(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="iots-")
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.wheels = os.path.join(self.t, "wheels")
+        os.makedirs(self.wheels)
+        self.prefix = os.path.join(self.t, "venv")
+        self.digest = make_wheel(self.wheels, install_ots.VERSION)
+        self.write_reqs(self.digest)
+
+    def write_reqs(self, digest: str) -> None:
+        self.reqs = os.path.join(self.t, "requirements.txt")
+        with open(self.reqs, "w", encoding="utf-8") as f:
+            f.write(f"opentimestamps-client=={install_ots.VERSION} --hash=sha256:{digest}\n")
+
+    def run_cmd(self, *argv, python=None, **extra):
+        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "OTS_PREFIX": self.prefix, "OTS_PYTHON": python or sys.executable,
+               "OTS_FIND_LINKS": self.wheels, "OTS_REQUIREMENTS": self.reqs, "PYTHONDONTWRITEBYTECODE": "1", **extra}
+        return subprocess.run([sys.executable, SCRIPT, *argv], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL)
+
+    def ots(self) -> str:
+        return subprocess.run([os.path.join(self.prefix, "bin", "ots")], capture_output=True, text=True, timeout=30).stdout.strip()
+
+    def test_install_then_idempotent_then_rebuilt(self):
+        p = self.run_cmd()
+        self.assertEqual((p.returncode, p.stderr), (0, ""), p.stdout)
+        self.assertIn("installed to", p.stdout)
+        self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
+        self.assertFalse(os.path.exists(os.path.join(self.prefix, ".requirements.txt")), "the requirements file is left behind")
+        marker = os.path.join(self.prefix, "marker")
+        with open(marker, "w") as f:
+            f.write("x")
+        p = self.run_cmd()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("already in place", p.stdout)
+        self.assertTrue(os.path.exists(marker), "an installed venv was rebuilt")
+        # A client of another version in the venv (a moved pin) is not "in place".
+        with open(os.path.join(self.prefix, "bin", "ots"), "w") as f:
+            f.write("#!/bin/sh\necho v0.0.1\n")
+        p = self.run_cmd()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("installed to", p.stdout)
+        self.assertEqual(self.ots(), f"v{install_ots.VERSION}")
+        self.assertFalse(os.path.exists(marker), "a stale venv was kept")
+
+    def test_a_wheel_that_is_not_the_pinned_one_is_refused(self):
+        self.write_reqs("0" * 64)
+        p = self.run_cmd()
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertTrue(p.stderr.startswith("install_ots: pip install failed"), p.stderr)
+        self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.prefix, "bin", "ots")), "an unverified client is installed")
+
+    def test_a_missing_interpreter_writes_nothing(self):
+        p = self.run_cmd(python=os.path.join(self.t, "no-python"))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("the fleet's pinned Python", p.stderr)
+        self.assertFalse(os.path.exists(self.prefix))
+
+    def test_usage(self):
+        p = self.run_cmd("now")
+        self.assertEqual((p.returncode, p.stdout), (2, ""), p.stderr)
+        p = self.run_cmd("--help")
+        self.assertEqual(p.returncode, 0)
+        self.assertFalse(os.path.exists(self.prefix))
+
+    def test_the_real_pin_is_hashed_for_every_wheel(self):
+        lines = install_ots.REQUIREMENTS.splitlines()
+        self.assertTrue(lines[0].startswith(f"opentimestamps-client=={install_ots.VERSION} "))
+        for line in lines:
+            hashes = re.findall(r"--hash=sha256:([0-9a-f]{64})\b", line)
+            self.assertEqual(len(hashes), 2 if line.startswith("pycryptodomex") else 1, line)
+            self.assertRegex(line, r"^[A-Za-z0-9_.-]+==[0-9][0-9.]* ")
+
+
+if __name__ == "__main__":
+    unittest.main()

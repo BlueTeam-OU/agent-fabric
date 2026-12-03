@@ -108,6 +108,7 @@ def main() -> None:
     put(os.path.join(FABRIC, "bin", "fabric-sign"),
         "#!/bin/sh\n"
         'echo "$*" >> "$FAKE_SIGN_LOG"\n'
+        '[ "$1" = ready ] && { [ -n "$FAKE_SIGN_NOT_READY" ] && { echo "fabric-sign ready: step 3 sign and timestamp: $FAKE_SIGN_NOT_READY" >&2; exit 1; }; exit 0; }\n'
         '[ "$FAKE_SIGN_FAIL" = 1 ] && { echo "fabric-sign key: no store key for this account" >&2; exit 1; }\n'
         f'[ "$2" = ssh ] && echo "{SSH_KEY}" || echo "{PGP_KEY}"\n', 0o755)
     put(roots.projects_registry(engine=FABRIC), json.dumps(REGISTRY))
@@ -123,10 +124,16 @@ def main() -> None:
           got == {"gpg.format": "ssh", "gpg.program": LINK, "gpg.ssh.program": LINK, "user.signingkey": SSH_KEY,
                   "commit.gpgsign": "true"}, got)
     check("...said with +, counted written", out.startswith(f"  +  {wc} (widget): signing = ssh") and b.changed == 1, out + err)
-    check("...the key asked of fabric-sign key ssh", open(LOG).read().split("\n")[0] == "key ssh", open(LOG).read())
+    check("...the key asked of fabric-sign key ssh, then readiness", open(LOG).read().split("\n")[:2] == ["key ssh", "ready ssh"], open(LOG).read())
+    open(LOG, "w").close()
     b, out, err = run(wc, "widget")
     check("a second run: said =, nothing written", out == f"  =  {wc} (widget): signing (ssh)\n" and b.changed == 0
           and b.same == 1, out + err)
+    check("...and readiness not asked again (it calls the public calendars)", "ready" not in open(LOG).read(), open(LOG).read())
+    os.environ["FAKE_SIGN_NOT_READY"] = "cannot timestamp: /x/ots is not installed"
+    b, out, err = run(wc, "widget")
+    del os.environ["FAKE_SIGN_NOT_READY"]
+    check("...even with ots now missing: current settings stay, said =", out.startswith("  =  ") and b.failed == 0, out + err)
     git(wc, "config", "--local", "--add", "notes.rewriteRef", "refs/notes/commits")
     git(wc, "config", "--local", "--add", "notes.rewriteRef", "refs/notes/fabric-ots")
     b, out, err = run(wc, "widget")
@@ -160,6 +167,20 @@ def main() -> None:
     check("a key fabric-sign cannot give: said, counted NOT written, nothing written",
           all(cfg(fresh, k) is None for k in SETTINGS) and "fabric-sign key ssh gave no key" in err
           and "no store key" in err and b.failed == 1, (out, err))
+    os.environ["FAKE_SIGN_NOT_READY"] = "cannot timestamp: /x/ots is not installed"
+    b, out, err = run(fresh, "widget")
+    check("ots missing (the check fails): no signing setting written, said with the step, counted NOT written",
+          all(cfg(fresh, k) is None for k in SETTINGS) and "cannot sign yet" in err and "step 3 sign and timestamp" in err
+          and "is not installed" in err and b.failed == 1 and b.changed == 0, (out, err))
+    b, out, err = run(fresh, "widget", dry=True)
+    check("...a dry run reports the same, writes nothing", all(cfg(fresh, k) is None for k in SETTINGS)
+          and "cannot sign yet" in err and b.failed == 1, (out, err))
+    del os.environ["FAKE_SIGN_NOT_READY"]
+    b, out, err = run(fresh, "widget")
+    check("positive control: the same copy, check passing, is written", cfg(fresh, "commit.gpgsign") == "true"
+          and b.changed == 1, (out, err))
+    for k in SETTINGS:
+        git(fresh, "config", "--local", "--unset-all", k)
     os.remove(LINK)
     os.symlink("/usr/bin/true", LINK)
     b, out, err = run(fresh, "widget")

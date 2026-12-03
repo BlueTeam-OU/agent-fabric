@@ -43,7 +43,9 @@ Writes, idempotently, and only machine-local files:
   <working copy>/.git/config         core.hooksPath; and, where policies/signing.json names the
                                      copy's repository (agent-fabric ADR-057), gpg.format,
                                      gpg.program and gpg.ssh.program = ~/.local/bin/fabric-sign,
-                                     user.signingkey (`fabric-sign key <format>`), commit.gpgsign;
+                                     user.signingkey (`fabric-sign key <format>`), commit.gpgsign,
+                                     written only when `fabric-sign ready <format>` passes
+                                     (a copy already on them is not asked);
                                      a notes.rewriteRef naming refs/notes/fabric-ots removed
   <units>/agent-fabric-agentd.service
                                      the control agent (runtime/control/), enabled and started
@@ -166,8 +168,9 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                runtime/claude-code/retire-doppler.py [--dry-run],
                tools/fabric/install_agent_files.py
                [--dry-run]; bash runtime/langid/install.sh [--dry-run];
-               bin/fabric-sign key ssh|openpgp (once per format, only for a
-               copy the signing policy covers, a dry run too: it writes nothing);
+               bin/fabric-sign key ssh|openpgp and ready ssh|openpgp (each once
+               per format, only for a copy the signing policy covers whose
+               settings are not yet current, a dry run too: they write nothing);
                git (through git.py): config --get / config core.hooksPath,
                config --local for the signing settings,
                rev-parse --is-inside-work-tree; systemctl --user
@@ -900,6 +903,20 @@ class Bootstrap:
                 cache[fmt] = (None, f"{type(e).__name__}: {e}")
         return cache[fmt]
 
+    def signing_ready(self, fmt: str) -> str | None:
+        """None when `fabric-sign ready <fmt>` passes, else why not (its
+        stderr line, naming the step). Once per format a run, as the key."""
+        cache = self.__dict__.setdefault("_signing_ready", {})
+        if fmt not in cache:
+            try:
+                r = subprocess.run([self.src("bin/fabric-sign"), "ready", fmt], capture_output=True, check=False,
+                                   timeout=300, stdin=subprocess.DEVNULL)
+                tail = (r.stderr.decode("utf-8", "replace").strip().splitlines() or [f"exit {r.returncode}"])[-1]
+                cache[fmt] = None if r.returncode == 0 else tail
+            except (OSError, subprocess.SubprocessError) as e:
+                cache[fmt] = f"{type(e).__name__}: {e}"
+        return cache[fmt]
+
     def local_config(self, repo: str, key: str) -> str | None:
         try:
             r = gitcmd.run(repo, "config", "--local", "--get", key, check=False)
@@ -948,6 +965,17 @@ class Bootstrap:
             say(f"  =  {wc} ({pid}): signing ({fmt})")
             self.same += 1
             return
+        if have != want:
+            # Settings under which every commit fails (no ots, a key gpg-agent
+            # will not use) are worse than none: a copy that signs as it did
+            # keeps working, and the next bootstrap tries again. A copy
+            # already on these settings is not asked: the check calls the
+            # public calendars, and bootstrap runs often.
+            not_ready = self.signing_ready(fmt)
+            if not_ready is not None:
+                warn(f"  !  {wc} ({pid}): this account cannot sign yet ({not_ready}); its signing settings left as they are")
+                self.failed += 1
+                return
         if not self.dry_run:
             done: list[str] = []
             try:

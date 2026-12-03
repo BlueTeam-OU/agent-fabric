@@ -23,6 +23,20 @@ CONTRACT
                                       key's signing subkey, `<fpr>!` or
                                       `key::ssh-ed25519 ...` (PRIMARY defaults
                                       to the account's store key)
+    fabric-sign ready openpgp|ssh [PRIMARY]
+                                      readiness of this account to sign in that
+                                      format: `key`, then a signed and
+                                      timestamped test commit in a scratch
+                                      repository. Writes no git configuration
+                                      and keeps no proof or repository; stdout
+                                      one line on success, stderr `fabric-sign
+                                      ready: step N <name>: <what failed>`
+                                      and exit 1 on the first failed step
+                                      (1 key, 2 scratch repository, 3 sign and
+                                      timestamp). It asks the public calendars
+                                      for one stamp. The ssh format lists the
+                                      key's keygrip in gpg-agent's sshcontrol,
+                                      as any ssh signing does (idempotent).
   env     FABRIC_SIGN_GPG, FABRIC_SIGN_SSH_KEYGEN, FABRIC_SIGN_OTS name the
           programs (gpg, ssh-keygen, ots); FABRIC_SIGN_SPOOL the directory a
           proof waits in (proof.py); GNUPGHOME is gpg's, inherited.
@@ -50,8 +64,10 @@ WHY
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if HERE not in sys.path:
@@ -62,7 +78,7 @@ from signing import notes, proof  # noqa: E402
 # failed signature, not a commit that never returns.
 SIGN_TIMEOUT_S = 120
 HELPER_TIMEOUT_S = 30
-USAGE = ("usage: fabric-sign note [REV...] | key openpgp|ssh [PRIMARY]   "
+USAGE = ("usage: fabric-sign note [REV...] | key|ready openpgp|ssh [PRIMARY]   "
          "(or git's own gpg.program / gpg.ssh.program arguments)")
 
 
@@ -256,7 +272,8 @@ def signing_subkey(primary: str, env: dict[str, str]) -> str:
     return subs[0]
 
 
-def cmd_key(args: list[str], env: dict[str, str]) -> int:
+def key_value(args: list[str], env: dict[str, str]) -> str:
+    """What `fabric-sign key` prints, as a value (Failure when there is none)."""
     if not args or args[0] not in ("openpgp", "ssh") or len(args) > 2:
         raise Failure(USAGE, 2)
     gpg = _program(env, "FABRIC_SIGN_GPG", "gpg")
@@ -271,12 +288,72 @@ def cmd_key(args: list[str], env: dict[str, str]) -> int:
             raise Failure(f"fabric-sign key: {e}") from None
     sub = signing_subkey(primary, env)
     if args[0] == "openpgp":
-        print(sub + "!")
-        return 0
+        return sub + "!"
     exported = _checked([gpg, "--batch", "--export-ssh-key", sub + "!"], env, "gpg --export-ssh-key").split()
     if len(exported) < 2:
         raise Failure(f"fabric-sign key: gpg cannot export {sub} as an SSH key")
-    print(f"key::{exported[0]} {exported[1]}")
+    return f"key::{exported[0]} {exported[1]}"
+
+
+def cmd_key(args: list[str], env: dict[str, str]) -> int:
+    print(key_value(args, env))
+    return 0
+
+
+class NotReady(Failure):
+    def __init__(self, step: int, name: str, why: str):
+        super().__init__(f"fabric-sign ready: step {step} {name}: {why}")
+
+
+def _last_line(raw: bytes, fallback: str) -> str:
+    """The line that says why: git ends its failure with its own "fatal:" after the signer's line."""
+    lines = raw.decode(errors="replace").strip().splitlines()
+    own = [l for l in lines if l.startswith("fabric-sign:")]
+    return (own or lines or [fallback])[-1].removeprefix("fabric-sign: ")
+
+
+def cmd_ready(args: list[str], env: dict[str, str]) -> int:
+    """The same signing path a commit takes, once, in a scratch repository
+    whose git configuration is its own: nothing of the account's is written
+    (the proof waits in the scratch spool, which goes with it)."""
+    try:
+        value = key_value(args, env)
+    except Failure as e:
+        if e.code == 2:
+            raise
+        raise NotReady(1, "key", str(e).removeprefix("fabric-sign ")) from None
+    # git must be given the shim, not this file: the shim is what runs the pinned Python.
+    program = os.path.join(os.path.dirname(os.path.dirname(HERE)), "bin", "fabric-sign")
+    if not os.access(program, os.X_OK):
+        raise NotReady(3, "sign and timestamp", f"{program} is not executable")
+    scratch = tempfile.mkdtemp(prefix="fabric-sign-ready-")
+    try:
+        # Git's own configuration is the account's and the machine's: the
+        # check names every setting it needs, so a setting of theirs cannot
+        # make it pass or fail for another reason than the signing path.
+        genv = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                "FABRIC_SIGN_SPOOL": os.path.join(scratch, "spool"), "GIT_TERMINAL_PROMPT": "0",
+                # git older than 2.48 leaves a .git_signing_key_tmp* in TMPDIR for each literal-key ssh signature.
+                "TMPDIR": scratch}
+        repo = os.path.join(scratch, "repo")
+        init = _run(["git", "init", "-q", repo], genv)
+        if init.returncode != 0:
+            raise NotReady(2, "scratch repository", _last_line(init.stderr, f"git init exit {init.returncode}"))
+        fmt = args[0]
+        commit = _run(["git", "-C", repo, "-c", f"gpg.format={fmt}", "-c", f"gpg.program={program}",
+                       "-c", f"gpg.ssh.program={program}", "-c", f"user.signingkey={value}",
+                       "-c", "commit.gpgsign=true", "-c", "user.name=fabric-sign ready",
+                       "-c", "user.email=ready@fabric-sign.invalid", "commit", "-q", "--allow-empty",
+                       "-m", "fabric-sign ready"], genv, timeout=SIGN_TIMEOUT_S + proof.STAMP_TIMEOUT_S + HELPER_TIMEOUT_S)
+        if commit.returncode != 0:
+            raise NotReady(3, "sign and timestamp", _last_line(commit.stderr or commit.stdout, f"git commit exit {commit.returncode}"))
+        proofs = [n for n in os.listdir(os.path.join(scratch, "spool")) if n.endswith(".ots")] \
+            if os.path.isdir(os.path.join(scratch, "spool")) else []
+        if len(proofs) != 1:
+            raise NotReady(3, "sign and timestamp", f"the commit was signed but {len(proofs)} timestamp proofs were kept, not one")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    print(f"fabric-sign ready: {fmt}: signed and timestamped a test commit")
     return 0
 
 
@@ -289,6 +366,8 @@ def main(argv: list[str], env: dict[str, str]) -> int:
             return cmd_note(argv[1:], env)
         if argv[0] == "key":
             return cmd_key(argv[1:], env)
+        if argv[0] == "ready":
+            return cmd_ready(argv[1:], env)
         if argv[0] == "-Y":
             if argv[1:2] == ["sign"]:
                 return sign_ssh(argv, env)

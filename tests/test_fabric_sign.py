@@ -112,6 +112,11 @@ def head() -> str:
     return git("rev-parse", "HEAD").stdout.strip()
 
 
+def head_or_none() -> str | None:
+    p = git("rev-parse", "--verify", "-q", "HEAD")
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
 def spooled() -> list[str]:
     return sorted(os.listdir(SPOOL)) if os.path.isdir(SPOOL) else []
 
@@ -268,6 +273,31 @@ def run() -> None:
         check(f"`key {fmt}` prints the subkey's value for user.signingkey", p.returncode == 0 and p.stdout.strip().startswith(want.upper() if fmt == "openpgp" else want) , p.stdout + p.stderr)
     p = subprocess.run([SIGN, "key", "x509"], env=env(), capture_output=True, text=True, timeout=60)
     check("an unknown format is a usage error", p.returncode == 2, p.stderr)
+
+    print("the readiness check (`ready`)")
+    fresh_repo()
+    before = (head_or_none(), sorted(os.listdir(SCRATCH)))
+    for fmt in ("openpgp", "ssh"):
+        p = subprocess.run([SIGN, "ready", fmt, PRIMARY], env=env(), capture_output=True, text=True, timeout=180)
+        check(f"ready {fmt}: key and ots present -> exit 0, one line", p.returncode == 0 and len(p.stdout.splitlines()) == 1
+              and "signed and timestamped" in p.stdout, p.stdout + p.stderr)
+    check("...it asked ots for one stamp per run", len(ots_calls()) >= 2)
+    check("...it left no proof in the account's spool, no file in TMPDIR, no commit in the repository",
+          spooled() == [] and sorted(os.listdir(SCRATCH)) == before[1] and head_or_none() == before[0],
+          (spooled(), os.listdir(SCRATCH)))
+    p = subprocess.run([SIGN, "ready", "openpgp", PRIMARY], env=env(FABRIC_SIGN_OTS=f"{T}/no-such-ots"), capture_output=True, text=True, timeout=180)
+    check("ready with no ots: exit 1 naming step 3 and the missing client",
+          p.returncode == 1 and "step 3 sign and timestamp" in p.stderr and "not installed" in p.stderr and p.stdout == "", p.stdout + p.stderr)
+    p = subprocess.run([SIGN, "ready", "ssh", PRIMARY], env=env(FABRIC_SIGN_OTS=f"{T}/no-such-ots"), capture_output=True, text=True, timeout=180)
+    check("...in the ssh format as well", p.returncode == 1 and "step 3 sign and timestamp" in p.stderr, p.stdout + p.stderr)
+    p = subprocess.run([SIGN, "ready", "openpgp", PRIMARY], env=env(FAKE_OTS_MODE="fail"), capture_output=True, text=True, timeout=180)
+    check("ready with a stamp that fails: exit 1, step 3", p.returncode == 1 and "step 3 sign and timestamp" in p.stderr, p.stdout + p.stderr)
+    p = subprocess.run([SIGN, "ready", "openpgp", "0" * 40], env=env(), capture_output=True, text=True, timeout=180)
+    check("ready with no key: exit 1 naming step 1", p.returncode == 1 and "step 1 key" in p.stderr and p.stdout == "", p.stdout + p.stderr)
+    p = subprocess.run([SIGN, "ready", "x509"], env=env(), capture_output=True, text=True, timeout=60)
+    check("ready with an unknown format is a usage error", p.returncode == 2, p.stderr)
+    check("every failed run left the same: no spool, no TMPDIR file", spooled() == [] and sorted(os.listdir(SCRATCH)) == before[1],
+          (spooled(), os.listdir(SCRATCH)))
 
     print("the spool")
     sp = proof.Spool(f"{T}/spool2")
