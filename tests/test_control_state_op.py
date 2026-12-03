@@ -520,5 +520,202 @@ class States(Tmp):
         self.assertEqual([r["state"] for r in rows if r["address"] == A], ["working", "unknown"])
 
 
+class Follower(Tmp):
+    """j209: a `states --follow` decides op or relay at its start and must not outlive a change of control_carrier. Accounts of
+    two hosts (h, g), as the Deck's follower reads them. The config is the file FABRIC_CONTROL_CONFIG names, rewritten while the
+    follower sleeps, as an operator's change is; the unchanged-config cases are the controls."""
+    ADDRS = ("h/a", "g/x")
+
+    def run_follow(self, start: str, then, committed: bool = False):
+        path = os.path.join(self.dir, "config.json")
+
+        def write(carrier):
+            with open(path, "w") as fh:
+                json.dump({"control_carrier": carrier} if carrier else {}, fh)
+        write(start)
+        # The carrier must come from the file this test rewrites, not from a runner's or an earlier test's environment.
+        for name in ("FABRIC_CONTROL_CARRIER", "FABRIC_STATE_READ"):
+            saved = os.environ.pop(name, None)
+            if saved is not None:
+                self.addCleanup(os.environ.__setitem__, name, saved)
+        old = os.environ.pop("FABRIC_CONTROL_CONFIG", None)
+        if old is not None:
+            self.addCleanup(os.environ.__setitem__, "FABRIC_CONTROL_CONFIG", old)
+        if committed:   # the file agentd.control_config reads when nothing names another: it answers defaults for one it cannot parse
+            self.addCleanup(setattr, agentd, "CONFIG", agentd.CONFIG)
+            agentd.CONFIG = path
+        else:
+            os.environ["FABRIC_CONTROL_CONFIG"] = path
+            self.addCleanup(os.environ.pop, "FABRIC_CONTROL_CONFIG", None)
+        self.config_path = path
+        cfg = agentd.control_config()
+        out, err, cycles = [], [], [0]
+        asked, waited = [], []
+
+        def ask(addresses):
+            asked.append(1)
+            return {a: {"record": record(a)} for a in addresses}
+
+        def wait_call(p, **_k):
+            waited.append(p)
+            if "/api/wait" in p:
+                tick()   # the relay's long poll is this reader's pause
+                return {"messages": []}
+            return {"messages": [{"id": "1", "content": js.stringify({**record(a), "from": a})} for a in self.ADDRS]}
+
+        def tick():
+            cycles[0] += 1
+            if cycles[0] == 1:
+                then(write)
+            if cycles[0] > 6:   # a follower that outlived the change would loop for ever
+                raise AssertionError("the follow outlived the change of carrier")
+        sleep = lambda _s: tick()  # noqa: E731
+        op = state_read.use_op(cfg, env={}, say=lambda m: None)
+        rc = ctl.states({"json": True, "follow": True}, [{"address": a} for a in self.ADDRS], call=wait_call, cfg=cfg, out=out.append,
+                        err=err.append, now=lambda: NOW_MS, sleep=sleep, ask=ask if op else None,
+                        reading=ctl.states_reading(cfg, agentd.control_config, path))
+        return rc, out, err, asked, waited
+
+    def test_dual_to_the_second_carrier_alone_ends_the_follow_with_a_line(self):
+        rc, out, err, asked, waited = self.run_follow("dual", lambda write: write("interweave"))
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(len(out), 2)   # the two hosts' rows, once
+        self.assertTrue(any("state readers relay -> op" in e for e in err), err)
+
+    def test_the_second_carrier_alone_to_dual_ends_the_follow_too(self):
+        rc, out, err, asked, _ = self.run_follow("interweave", lambda write: write("dual"))
+        self.assertEqual((rc, len(asked)), (3, 1), err)
+        self.assertTrue(any("op -> relay" in e for e in err), err)
+
+    def test_an_unreadable_config_is_a_line_and_exit_3_never_the_old_reader(self):
+        def break_it(write):
+            with open(self.config_path, "w") as fh:
+                fh.write("{")
+        for committed in (False, True):   # the committed file answers defaults to control_config, which reads as "relay", not as unreadable
+            for start in ("dual", "interweave"):
+                with self.subTest(committed=committed, start=start):
+                    rc, _, err, *_ = self.run_follow(start, break_it, committed=committed)
+                    self.assertEqual(rc, 3)
+                    self.assertTrue(any("cannot be read again" in e for e in err), err)
+
+    def test_a_changed_relay_url_is_named_as_that_and_not_as_a_carrier_move(self):
+        def move(write):
+            with open(self.config_path, "w") as fh:
+                json.dump({"control_carrier": "dual", "relay_url": "http://127.0.0.1:2"}, fh)
+        rc, _, err, *_ = self.run_follow("dual", move)
+        self.assertEqual(rc, 3)
+        self.assertTrue(any("relay_url" in e and "state readers" not in e for e in err), err)
+
+    def test_control_an_unchanged_config_keeps_following(self):
+        # dual -> relay reads the relay either way: no restart, and the follow goes on until the fixture ends it
+        class Done(Exception):
+            pass
+
+        def end(write):
+            write("relay")
+        with self.assertRaises(Done):
+            orig = ctl.states_reading
+            self.addCleanup(setattr, ctl, "states_reading", orig)
+            n = [0]
+
+            def stop_after_two(*a, **k):
+                inner = orig(*a, **k)
+
+                def changed():
+                    n[0] += 1
+                    if n[0] > 2:
+                        raise Done
+                    return inner()
+                return changed
+            ctl.states_reading = stop_after_two
+            self.run_follow("dual", end)
+
+
+class MainFollow(Tmp):
+    """j209 through fabric-ctl's own entry: main() must hand the follower its re-read of the config, on the op branch and on
+    the relay branch; a states() called by a test with its own `reading=` cannot show that."""
+
+    def setUp(self):
+        super().setUp()
+        self.reg = os.path.join(self.dir, "registry.json")
+        with open(self.reg, "w") as fh:
+            json.dump({"hosts": {"h": {"operator": "op"}}, "placement": {"a": "h", "op": "h"}}, fh)
+        self.cfg_path = os.path.join(self.dir, "config.json")
+        for name in ("FABRIC_CONTROL_CARRIER", "FABRIC_STATE_READ"):
+            saved = os.environ.pop(name, None)
+            if saved is not None:
+                self.addCleanup(os.environ.__setitem__, name, saved)
+        old = os.environ.get("FABRIC_CONTROL_CONFIG")
+        os.environ["FABRIC_CONTROL_CONFIG"] = self.cfg_path
+        self.addCleanup(lambda: os.environ.__setitem__("FABRIC_CONTROL_CONFIG", old) if old is not None else os.environ.pop("FABRIC_CONTROL_CONFIG", None))
+        self.write("interweave")
+
+    def write(self, carrier):
+        with open(self.cfg_path, "w") as fh:
+            json.dump({"control_carrier": carrier, "relay_url": "http://127.0.0.1:1"}, fh)
+
+    def follow(self, call):
+        out, err, n = [], [], [0]
+
+        def sleep(_s):
+            n[0] += 1
+            if n[0] == 1:
+                self.write("dual" if call is refuse else "interweave")
+            if n[0] > 6:
+                raise AssertionError("the follow outlived the change of carrier")
+        real_ms = __import__("time").time() * 1000
+        fresh = {**record("h/a"), "ts": iso(real_ms)}
+        orig = state_read.ask
+        self.addCleanup(setattr, state_read, "ask", orig)
+        state_read.ask = lambda addrs, **kw: orig(addrs, **{**kw, "wait_s": 0.2, "open_leg": lambda r, to, w: FakeLeg([("h/a", reply_of("h/a", fresh))])})
+        rc = ctl.main(["a", "states", "--follow", "--json"], registry=self.reg, call=call if call is not refuse else refuse, who={"host": "h", "agent": "op"},
+                      token="t", out=out.append, err=err.append, sleep=sleep, now=lambda: __import__("time").time())
+        return rc, out, err
+
+    def test_the_op_branch_ends_when_the_config_moves_to_the_relay(self):
+        rc, out, err = self.follow(refuse)
+        self.assertEqual(rc, 3, (out, err))
+        self.assertTrue(any("state readers op -> relay" in e for e in err), err)
+
+    def test_a_broken_committed_file_ends_the_follow_through_main(self):
+        # No FABRIC_CONTROL_CONFIG: control_config answers defaults for a committed file it cannot parse, so only the follower's own read of that file says so
+        # The relay branch, which the `call` stub below serves: the op branch would ask the real agentd socket of whatever account runs the suite.
+        self.write("dual")
+        os.environ.pop("FABRIC_CONTROL_CONFIG")
+        self.addCleanup(setattr, agentd, "CONFIG", agentd.CONFIG)
+        agentd.CONFIG = self.cfg_path
+        n = [0]
+
+        def sleep(_s):
+            n[0] += 1
+            if n[0] == 1:
+                with open(self.cfg_path, "w") as fh:
+                    fh.write("{")
+            if n[0] > 6:
+                raise AssertionError("the follow outlived the broken file")
+        out, err = [], []
+        rc = ctl.main(["a", "states", "--follow", "--json"], registry=self.reg, call=lambda path, **_k: {"messages": []},
+                      who={"host": "h", "agent": "op"}, token="t", out=out.append, err=err.append, sleep=sleep, now=lambda: __import__("time").time())
+        self.assertEqual(rc, 3, (out, err))
+        self.assertTrue(any("cannot be read again" in e for e in err), err)
+
+    def test_the_relay_branch_ends_when_the_config_moves_to_the_second_carrier_alone(self):
+        self.write("dual")
+        n = [0]
+
+        def sleep(_s):   # an empty channel has nothing to wait after: the follower pauses here, as a quiet relay's does
+            n[0] += 1
+            if n[0] == 1:
+                self.write("interweave")
+            if n[0] > 6:
+                raise AssertionError("the follow outlived the change of carrier")
+        out, err = [], []
+        rc = ctl.main(["a", "states", "--follow", "--json"], registry=self.reg, call=lambda path, **_k: {"messages": []},
+                      who={"host": "h", "agent": "op"}, token="t",
+                      out=out.append, err=err.append, sleep=sleep, now=lambda: __import__("time").time())
+        self.assertEqual(rc, 3, (out, err))
+        self.assertTrue(any("state readers relay -> op" in e for e in err), err)
+
+
 if __name__ == "__main__":
     unittest.main()
