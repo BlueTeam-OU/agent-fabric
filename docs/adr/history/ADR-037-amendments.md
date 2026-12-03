@@ -213,3 +213,46 @@ than keep a second copy that went stale once already. No decision here
 changed.
 
 Written by fabric-coordinator as job j1241.
+
+### Amendment 2026-12-04 — Where rule 14 is silent
+
+When python-dev-04 built rule 14's table as one module (j101, #521),
+five cases fell where a row said nothing, and the code chose a reading
+of each (REPLY 01a1becc). Rule 14 now says them; four describe what was
+built, and one changes the record to fit the code.
+
+- Out of `blocked`, the row's need is every *checkable* blocker cleared.
+  A job blocked only on an owner's decision (`owner: …`) has none, so
+  `start <id>` or `switch <id>` takes it on the agent's word that the
+  decision came; a bare `switch` or `next` never picks it, since its
+  blockers never read cleared (`jobsparts/needs.py` `_blockers_cleared`,
+  `jobsparts/verbs.py` `switch`).
+- `pause` needs a branch to hold the work: a job with none recorded,
+  paused from the default branch or outside a checkout, is refused
+  (`jobsparts/verbs.py` `branch_here`, `jobsparts/settle.py` `_pushed`).
+- `deliver` on a job already `delivered` adds artifacts, each held to
+  the row's need, an open artifact; no row takes `delivered` to itself,
+  so it is listed with the field edits that are no transition. On a
+  `done` job it adds evidence, as that list already said
+  (`jobsparts/verbs.py` `more_artifacts`, `evidence_only`).
+- The `done` test refuses an artifact that names no repository
+  ("gzcoord#3", "MR 3") for `done` as `sweep` always did; `done` had
+  read it as nothing. A bare `#N` stays apart: `done` reads it in the
+  job's own repository, and `sweep`, at no checkout, leaves the job
+  delivered (`jobsparts/artifacts.py`, `jobsparts/needs.py` `_done_test`).
+- The decision: R3's need was "a title and project", and a job added
+  where no checkout resolves its project is made without one. Rule 14
+  would call that a finding against the code. The need is relaxed
+  instead, to the project where one resolves: refusing the add would
+  lose the job, a job with no project starts with no working copy as it
+  always did (`jobsparts/needs.py` `_working_copy`), and `fabric-jobs
+  project` names one when its work needs a checkout.
+
+Rejected: keeping R3 as written and sending python-dev the finding.
+What would the refusal protect? Nothing reads a job's project before it
+starts, and the refusal would drop work an agent was asked to do.
+
+The table's rows are unchanged; `tools/fabric/work/table.py` and
+`tests/test_work_table.py` need nothing.
+
+Written by fabric-coordinator as job j697.
