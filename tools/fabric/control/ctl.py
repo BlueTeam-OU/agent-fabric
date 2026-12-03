@@ -3025,6 +3025,9 @@ def state_record_of(rec: Any, want: set) -> dict | None:
     dl = r.get("disk_low", UNDEFINED)
     if dl is not UNDEFINED and not isinstance(dl, bool):
         return None
+    df = r.get("disk_fs", UNDEFINED)
+    if df is not UNDEFINED and not _str(df):
+        return None
     sessions = r.get("sessions")
     if sessions == UNREADABLE:
         return r          # the account says it cannot read its session state (j68): a string, nothing to check inside it

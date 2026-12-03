@@ -73,6 +73,33 @@ class Record(unittest.TestCase):
         self.watcher(lambda: None, posts).tick()
         self.assertNotIn("disk_low", posts[0])
 
+    def test_the_record_carries_the_filesystem_beside_the_flag_and_only_then(self) -> None:
+        posts: list = []
+        d = tempfile.mkdtemp(prefix="space-test-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+
+        def mk(low, fs):
+            return sessions.StateWatcher(address="h/x", post=posts.append, file=os.path.join(d, "none.json"), proc=d, now=lambda: 0.0,
+                                         log=lambda m: None, disk_low=lambda: low, disk_fs=lambda: fs)
+        mk(True, "8:1").tick()
+        mk(True, None).tick()
+        mk(None, "8:1").tick()      # no measurement of the disk: no filesystem either
+        self.assertEqual([(p.get("disk_low"), p.get("disk_fs")) for p in posts], [(True, "8:1"), (True, None), (None, None)])
+        self.assertIn("disk_fs", protocol.ENVELOPE_KEYS["state"]["optional"])
+
+    def test_fs_id_is_major_minor_of_the_home_and_none_when_unreadable(self) -> None:
+        self.assertRegex(space.fs_id(tempfile.gettempdir()), r"^\d+:\d+$")
+        self.assertEqual(space.fs_id("/x", stat=lambda p: os.stat_result((0,) * 10)) , "0:0")
+        def boom(p):
+            raise OSError("no")
+        self.assertIsNone(space.fs_id("/x", stat=boom))
+
+    def test_a_reader_holds_the_filesystem_to_a_string(self) -> None:
+        rec = {"v": 1, "kind": "state", "from": "h/x", "ts": "2026-12-02T00:00:00.000Z", "sessions": []}
+        ok = lambda r: ctl.state_record_of({"content": json.dumps(r)}, {"h/x"})  # noqa: E731
+        self.assertIsNotNone(ok({**rec, "disk_fs": "8:1"}))
+        self.assertIsNone(ok({**rec, "disk_fs": 8}))
+
     def test_a_reader_holds_the_flag_to_a_bool(self) -> None:
         rec = {"v": 1, "kind": "state", "from": "h/x", "ts": "2026-12-02T00:00:00.000Z", "sessions": []}
         ok = lambda r: ctl.state_record_of({"content": json.dumps(r)}, {"h/x"})  # noqa: E731
@@ -80,10 +107,12 @@ class Record(unittest.TestCase):
         self.assertIsNone(ok({**rec, "disk_low": "yes"}))
 
 
-def row(account: str, low, host: str = "h", address: str | None = None) -> dict:
+def row(account: str, low, host: str = "h", address: str | None = None, fs: str | None = None) -> dict:
     rec = {"v": 1, "kind": "state", "from": address or f"{host}/{account}", "ts": "t", "sessions": []}
     if low is not None:
         rec["disk_low"] = low
+    if fs is not None:
+        rec["disk_fs"] = fs
     return {"account": account, "host": host, "status": "ok", "state": {"address": address or f"{host}/{account}", "state": rec}}
 
 
@@ -95,7 +124,7 @@ class Alarm(unittest.TestCase):
 
     def test_low_is_said_once_per_episode_and_a_recovery_ends_it(self) -> None:
         (ledger, said, failed), sent = self.run_alarm([row("a", True), row("b", False)])
-        self.assertEqual((sent, ledger, failed), ([("a", "h/user")], {"a": "low"}, []))
+        self.assertEqual((sent, ledger, failed), ([("h|", "h/user")], {"h|": "low"}, []))
         self.assertEqual(len(said), 1)
         (ledger2, _, _), sent2 = self.run_alarm([row("a", True)], ledger)
         self.assertEqual(sent2, [])      # the same episode is not said again
@@ -105,8 +134,8 @@ class Alarm(unittest.TestCase):
         self.assertEqual(len(sent4), 1)      # the next fill is a new episode
 
     def test_unknown_is_neither_an_alarm_nor_a_recovery(self) -> None:
-        (ledger, _, _), sent = self.run_alarm([row("a", None), {"account": "b", "host": "h", "status": "no answer"}], {"a": "low", "b": "low"})
-        self.assertEqual((sent, ledger), ([], {"a": "low", "b": "low"}))
+        (ledger, _, _), sent = self.run_alarm([row("a", None), {"account": "b", "host": "h", "status": "no answer"}], {"h|": "low", "b": "low"})
+        self.assertEqual((sent, ledger), ([], {"h|": "low", "b": "low"}))
 
     def test_a_record_that_is_not_the_rows_own_is_ignored(self) -> None:
         _, sent = self.run_alarm([row("a", True, address="h/other")])
@@ -123,7 +152,7 @@ class Alarm(unittest.TestCase):
         from control.ops import util
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, disk_alarm.LEDGER)
-            deaf_alarm.write_ledger(path, {"a": "low"})
+            deaf_alarm.write_ledger(path, {"h|": "low"})
             before = open(path, "rb").read()
             for dry, changed in ((True, False), (False, True)):      # the live run is the positive control: it does drop the recovered
                 with mock.patch.object(util, "state_dir", return_value=d), mock.patch.object(deaf_alarm, "read_rows", return_value=[row("a", False)]):
@@ -149,9 +178,64 @@ class Alarm(unittest.TestCase):
                 with open(argv[1]) as fh:
                     seen["text"] = fh.read()
             return subprocess.CompletedProcess(argv, 0, "", "")
-        deaf_alarm.send("a", {"episode": "low"}, "h/user", run, message=disk_alarm.message)
-        self.assertIn("under 10% free", seen["subject"])
+        deaf_alarm.send("h|", {"episode": "low", "host": "h", "accounts": ["a", "b"]}, "h/user", run, message=disk_alarm.message)
+        self.assertEqual(seen["subject"], "h: /home under 10% free (2 accounts)")
+        self.assertIn("a, b", seen["text"])
         self.assertIn("fabric-jobs tidy --dry-run", seen["text"])
+
+    def test_31_low_accounts_on_one_filesystem_are_one_message_naming_all(self) -> None:
+        rows = [row(f"acct{i:02d}", True, host="develop-qzapp", fs="8:1") for i in range(31)]
+        seen: list = []
+        ledger, said, failed = disk_alarm.alarm(rows, {}, "h/user", False, lambda g, d, t: seen.append((g, d)))
+        self.assertEqual((len(seen), len(said), failed, ledger), (1, 1, [], {"develop-qzapp|8:1": "low"}))
+        self.assertEqual(len(seen[0][1]["accounts"]), 31)
+        subject, context, _ = disk_alarm.message(*seen[0])
+        self.assertEqual(subject, "develop-qzapp: /home under 10% free (31 accounts)")
+        self.assertTrue(all(f"acct{i:02d}" in context for i in range(31)))
+        _, again, _ = disk_alarm.alarm(rows, ledger, "h/user", False, lambda g, d, t: seen.append((g, d)))
+        self.assertEqual((len(seen), again), (1, []))      # the same episode is not said again
+
+    def test_two_filesystems_on_one_host_are_two_messages_and_hosts_are_apart(self) -> None:
+        rows = [row("a", True, fs="8:1"), row("b", True, fs="8:2"), row("c", True, fs="8:1"), row("d", True, host="g", fs="8:1")]
+        seen: list = []
+        ledger, _, _ = disk_alarm.alarm(rows, {}, "h/user", False, lambda g, d, t: seen.append((g, d["accounts"])))
+        self.assertEqual(seen, [("g|8:1", ["d"]), ("h|8:1", ["a", "c"]), ("h|8:2", ["b"])])
+        self.assertEqual(sorted(ledger), ["g|8:1", "h|8:1", "h|8:2"])
+
+    def test_a_group_that_recovers_and_refills_is_a_new_episode(self) -> None:
+        sent: list = []
+        send = lambda g, d, t: sent.append(g)  # noqa: E731
+        ledger, _, _ = disk_alarm.alarm([row("a", True, fs="8:1")], {}, "h/user", False, send)
+        ledger, _, _ = disk_alarm.alarm([row("a", False, fs="8:1"), row("b", False, fs="8:1")], ledger, "h/user", False, send)
+        self.assertEqual(ledger, {})
+        self.assertEqual(disk_alarm.alarm([row("a", False, fs="8:1"), row("b", True, fs="8:1")], ledger, "h/user", False, send)[1:], (["h: disk under 10% free, 1 account (b) -> h/user"], []))
+        self.assertEqual(sent, ["h|8:1", "h|8:1"])
+        # a group where one account is still low has not recovered
+        ledger2, _, _ = disk_alarm.alarm([row("a", False, fs="8:1"), row("b", True, fs="8:1")], {"h|8:1": "low"}, "h/user", False, send)
+        self.assertEqual((ledger2, len(sent)), ({"h|8:1": "low"}, 2))
+
+    def test_a_row_without_a_filesystem_groups_by_host_alone(self) -> None:
+        seen: list = []
+        rows = [row("a", True), row("b", True), row("c", True, fs="8:1"), row("d", True, fs="not-a-dev")]
+        disk_alarm.alarm(rows, {}, "h/user", False, lambda g, d, t: seen.append((g, d["accounts"])))
+        self.assertEqual(seen, [("h|", ["a", "b", "d"]), ("h|8:1", ["c"])])      # a malformed disk_fs is no filesystem
+
+    def test_a_ledger_from_before_the_filesystem_key_is_read_and_holds_its_episode(self) -> None:
+        sent: list = []
+        send = lambda g, d, t: sent.append(g)  # noqa: E731
+        rows = [row("a", True, fs="8:1"), row("b", True, fs="8:1"), row("c", False, fs="8:1"), row("e", None)]
+        ledger, said, failed = disk_alarm.alarm(rows, {"a": "low", "c": "low", "e": "low", "gone": "low"}, "h/user", False, send)
+        self.assertEqual((sent, said, failed), ([], [], []))      # a was told once: no second message for the same fill
+        self.assertEqual(ledger, {"h|8:1": "low", "e": "low", "gone": "low"})      # a replaced, c dropped (not low), unknown and absent kept
+        # positive control: with no old entry for a low account the group is sent
+        disk_alarm.alarm(rows, {}, "h/user", False, send)
+        self.assertEqual(sent, ["h|8:1"])
+
+    def test_a_dry_run_prints_one_line_per_filesystem_and_changes_nothing(self) -> None:
+        rows = [row("a", True, fs="8:1"), row("b", True, fs="8:1"), row("c", True, fs="8:2")]
+        ledger, said, _ = disk_alarm.alarm(rows, {"x": "low"}, "h/user", True)
+        self.assertEqual((len(said), ledger), (2, {"x": "low"}))
+        self.assertIn("2 accounts (a, b)", said[0])
 
     def test_rows_are_read_with_the_state_verb(self) -> None:
         from control import deaf_alarm
