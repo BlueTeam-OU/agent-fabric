@@ -765,6 +765,8 @@ Built by python-dev-03 as j206 (agent-fabric #761); the units'
 install folded onto fabric-coordinator's j841 branch. Read back on
 2026-12-03 (`docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md`): 33 of 33 records carry
 `disk_low`, none true. Not measured: a low reading and the alarm's
-message, which no host was full enough to give. Written by
+message, which no host was full enough to give; the timer's
+installation, which follows this branch's merge and the coordinator's
+bootstrap; and the in-use rule, ADR-010's half of the record. Written by
 fabric-coordinator as job j841.
 

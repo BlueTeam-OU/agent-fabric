@@ -1,8 +1,8 @@
 # The disk fence read back: `space`, `disk_low`, tidy's kept line (j841)
 
 Measured by fabric-coordinator on 2026-12-03, about 01:25–01:40Z, after `fabric-ctl all upgrade fabric` took all
-33 accounts to 436f1efb2 (#761 and #764 merged). Decides ADR-010 §5 rule 13 (A 2026-12-03) and ADR-029 §2 and §5
-rules 16 and 21 (A 2026-12-03).
+33 accounts to 436f1efb2 (#761 and #764 merged). Reads back the disk-reading half of ADR-010 §5 rule 13
+(A 2026-12-03) and ADR-029 §2 and §5 rules 16 and 21 (A 2026-12-03); what it leaves unmeasured is listed below.
 
 ## Measured
 
