@@ -112,6 +112,8 @@ BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
 SEND_WAIT_S = 10.0         # a reply's send; a request's is its ttl_s
 WRITE_WAIT_S = 5.0         # a line the child's pipe cannot take in this long: the child is not reading
 WEDGED_AFTER = 3           # consecutive sends that got no outbound at all: the child is not draining
+# An ask held by the Server in agentd's start-up window and not served within its budget: nothing was handed to the child.
+NOT_READY = "agentd's InterWeave leg was not ready"
 OUT_OF_TIME = "the time ran out before this send was handed to the child"
 SOCKET_NAME = "control.sock"
 EARLY_HOLD_S = 30.0        # how long a reply waits for its fabric-ctl's session to register
@@ -978,14 +980,15 @@ class Server:
                     self._ready.wait(min(0.2, budget - (time.monotonic() - held_from)))
                 if not self._ready.is_set():
                     # Unsent for certain: the budget went on the wait, so nothing was handed to the child and the relay carries it.
-                    why = f"agentd's InterWeave leg was not ready within the ask's {budget:g} s"
+                    why = f"{NOT_READY} within the ask's {budget:g} s"
                     for address in targets:
                         put({"event": "sent", "to": address, "ok": False, "why": why})
                     put({"event": "sent-all"})
                     put({"event": "end"})
                     return
+                # Only the send budget loses the held time: the reply window stays the ask's whole wait_s, which fabric-ctl's own
+                # --timeout counts from after the hand-off (a window cut by the hold dropped late replies as no-waiter).
                 budget -= time.monotonic() - held_from
-                wait_s -= time.monotonic() - held_from
             for address, (ok, why) in self.carrier.send_to(targets, rec, budget).items():
                 put({"event": "sent", "to": address, "ok": ok, "why": why})
             put({"event": "sent-all"})
@@ -1096,7 +1099,7 @@ class Session:
             self._conn.close()
 
 
-_NEVER_SENT = (OUT_OF_TIME, "this account", "no roster row", "the InterWeave channel is", "the child's input is closed", "the child does not drain")
+_NEVER_SENT = (OUT_OF_TIME, NOT_READY, "this account", "no roster row", "the InterWeave channel is", "the child's input is closed", "the child does not drain")
 
 
 def never_sent(why: str) -> bool:
@@ -1219,14 +1222,17 @@ def program_check(env: dict[str, str] | None = None) -> Callable[[], str | None]
 class Running:
     """What agentd holds while it carries on InterWeave: the router, fabric-ctl's socket, and the way out."""
 
-    def __init__(self, carrier: Carrier, server: Server | None) -> None:
+    def __init__(self, carrier: Carrier, server: Server | None, ready: threading.Event | None = None) -> None:
         self.carrier, self.server = carrier, server
+        self.ready = ready or threading.Event()
 
     def reply(self, request: dict, reply: dict) -> None:
         self.carrier.reply(request, reply)
 
     def begin(self) -> None:
         self.carrier.begin_inbox()
+        # Held asks are released only now: the caller holds this Running (agentd stores it before begin), so the reply to a held own-account ask finds its second carrier.
+        self.ready.set()
 
     def stop(self) -> None:
         if self.server is not None:
@@ -1314,8 +1320,9 @@ def start_for_agentd(*, me: str, on_request: Callable[[dict, str], None], placed
             log(f"InterWeave leg: {roster}, child {state} after {time.monotonic() - t0:.1f} s"
                 + ("" if checked and state != "restarting" else f"; not ready in {ready_wait_s:g} s, the relay carries until it is"))
     finally:
-        ready.set()
-    return Running(carrier, server)
+        if begin:
+            ready.set()   # with begin False, Running.begin() releases the held asks once the caller holds the Running
+    return Running(carrier, server, ready)
 
 
 # ── fabric-ctl's merge of the two carriers' copies ───────────────────

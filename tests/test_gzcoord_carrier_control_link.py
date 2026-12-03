@@ -484,12 +484,24 @@ class LegReady(Net):
         th.start()
         self.addCleanup(th.join)
         self.assertTrue(until(lambda: os.path.exists(self.sock)), "socket not bound in the window")
-        s = cc.Session(self.sock, request(rid="w1", frm="h/alice", to=["h/alice"]), ["h/alice"], 10)
+        # A peer, not this account: the own account is answered in-process and never needs the child, so it could not tell a held ask from a served one.
+        s = cc.Session(self.sock, request(rid="w1", frm="h/alice", to=["h/bob"]), ["h/bob"], 10)
         self.addCleanup(s.close)
+        t0 = time.monotonic()
         s.wait_sent(15)
+        self.assertTrue(os.path.exists(self.ready_file), "sent-all was written before the leg was up")
+        self.assertGreaterEqual(time.monotonic() - t0, 0.3, "the ask was not held")
         th.join()
         self.assertEqual(out["r"][0].carrier.child.state, "ok")
-        self.assertEqual(s.sent["h/alice"][0], True, s.sent)
+        # No node answers for bob on the fake net: the daemon's own refusal shows the send reached an in-session child; an early release gets the child's "not ready" instead.
+        self.assertEqual(s.sent["h/bob"], (False, "the daemon refused it: route-unavailable"))
+
+    def test_with_begin_false_the_held_asks_are_released_by_begin_not_by_the_start(self):
+        # the caller must hold its Running before a request is handled: agentd stores it, then begins
+        running, _d, _l, _c, _s = self.start(ready_wait_s=0.3, begin=False)
+        self.assertFalse(running.server._ready.is_set())
+        running.begin()
+        self.assertTrue(running.server._ready.is_set())
 
     def test_an_ask_in_the_window_that_outlasts_its_wait_fails_unsent_and_says_why(self):
         # positive control of the case above: the leg never comes up
@@ -501,6 +513,7 @@ class LegReady(Net):
         s.wait_sent(5)
         self.assertEqual(s.sent["h/alice"][0], False)
         self.assertIn("not ready within", s.sent["h/alice"][1])
+        self.assertTrue(cc.never_sent(s.sent["h/alice"][1]), "consumers read this reason as certainly unsent")
 
     def test_a_leg_not_ready_in_time_is_said_and_the_socket_is_still_served(self):
         # the positive control of the case above: the same child, its ready file never made
