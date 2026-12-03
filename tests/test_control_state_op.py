@@ -590,7 +590,6 @@ class Follower(Tmp):
 
         def end(write):
             write("relay")
-        path = os.path.join(self.dir, "config.json")
         with self.assertRaises(Done):
             orig = ctl.states_reading
             self.addCleanup(setattr, ctl, "states_reading", orig)
