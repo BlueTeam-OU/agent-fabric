@@ -172,9 +172,12 @@ def main() -> None:
     check("ots missing (the check fails): no signing setting written, said with the step, counted NOT written",
           all(cfg(fresh, k) is None for k in SETTINGS) and "cannot sign yet" in err and "step 3 sign and timestamp" in err
           and "is not installed" in err and b.failed == 1 and b.changed == 0, (out, err))
+    open(LOG, "w").close()
     b, out, err = run(fresh, "widget", dry=True)
-    check("...a dry run reports the same, writes nothing", all(cfg(fresh, k) is None for k in SETTINGS)
-          and "cannot sign yet" in err and b.failed == 1, (out, err))
+    check("...a dry run does not ask readiness (it stamps over the network), writes nothing, says so with +",
+          all(cfg(fresh, k) is None for k in SETTINGS) and "ready" not in open(LOG).read()
+          and out.startswith(f"  +  {fresh} (widget): signing = ssh") and "readiness not checked in a dry run" in out
+          and b.changed == 1 and b.failed == 0, (out, err, open(LOG).read()))
     del os.environ["FAKE_SIGN_NOT_READY"]
     b, out, err = run(fresh, "widget")
     check("positive control: the same copy, check passing, is written", cfg(fresh, "commit.gpgsign") == "true"

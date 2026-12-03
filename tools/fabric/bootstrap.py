@@ -168,9 +168,11 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                runtime/claude-code/retire-doppler.py [--dry-run],
                tools/fabric/install_agent_files.py
                [--dry-run]; bash runtime/langid/install.sh [--dry-run];
-               bin/fabric-sign key ssh|openpgp and ready ssh|openpgp (each once
-               per format, only for a copy the signing policy covers whose
-               settings are not yet current, a dry run too: they write nothing);
+               bin/fabric-sign key ssh|openpgp (once per format, for every
+               copy the signing policy covers) and ready ssh|openpgp (once
+               per format, only in a real run, only for a covered copy not
+               yet on its settings); neither writes git configuration, and
+               ready ssh may list the key's keygrip in gpg-agent's sshcontrol;
                git (through git.py): config --get / config core.hooksPath,
                config --local for the signing settings,
                rev-parse --is-inside-work-tree; systemctl --user
@@ -905,7 +907,8 @@ class Bootstrap:
 
     def signing_ready(self, fmt: str) -> str | None:
         """None when `fabric-sign ready <fmt>` passes, else why not (its
-        stderr line, naming the step). Once per format a run, as the key."""
+        stderr line, naming the step). Once per format a run, as the key;
+        never asked in a dry run (signing() says so)."""
         cache = self.__dict__.setdefault("_signing_ready", {})
         if fmt not in cache:
             try:
@@ -965,7 +968,14 @@ class Bootstrap:
             say(f"  =  {wc} ({pid}): signing ({fmt})")
             self.same += 1
             return
-        if have != want:
+        unchecked = ""
+        if have != want and self.dry_run:
+            # The check stamps over the public calendars (up to a minute) and
+            # ready ssh may write gpg-agent's sshcontrol; a dry run writes
+            # nothing and fabric-drift bounds it at 60 s, so it says the
+            # write it would plan and that the check is left to a real run.
+            unchecked = " (readiness not checked in a dry run)"
+        elif have != want:
             # Settings under which every commit fails (no ots, a key gpg-agent
             # will not use) are worse than none: a copy that signs as it did
             # keeps working, and the next bootstrap tries again. A copy
@@ -1000,7 +1010,7 @@ class Bootstrap:
                 return
         shown = value if len(value) <= 48 else value[:44] + "..."
         say(f"  +  {wc} ({pid}): signing = {fmt}, {shown}, through {program}"
-            + (" (notes.rewriteRef for the proofs removed)" if stale_rewrite else ""))
+            + (" (notes.rewriteRef for the proofs removed)" if stale_rewrite else "") + unchecked)
         self.changed += 1
 
     def working_copy_hooks(self) -> list[str]:

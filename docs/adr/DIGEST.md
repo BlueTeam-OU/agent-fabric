@@ -1427,7 +1427,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   present — hooks, CI, suite (§5 rule 5). Keys on GitHub as signing keys;
   one shared author stays (§5 rules 6-7).
 - A 2026-10-20 — a forge-signed commit passes rule 5 only as a clean merge or a Dependabot workflows-only bump (§5 rule 8).
-- A 2026-12-03 — signing is the fabric's alone: the OpenTimestamps install and a readiness check move here; a repository is listed only after its accounts pass the check, agent-fabric first; gzapp's shared-key wrapper stays until the key goes (§5 rule 9).
+- A 2026-12-03 — signing is the fabric's alone: the OpenTimestamps install and a readiness check, writing no git configuration, move here; a repository is listed only after its accounts pass the check, agent-fabric first; gzapp's shared-key wrapper stays until the key goes (§5 rule 9).
 - Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing.
 
 ### ADR-058 — A reflection pass turns an agent's own messages into memory candidates (Accepted)

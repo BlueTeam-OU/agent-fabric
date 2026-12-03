@@ -145,7 +145,7 @@ judged.
    `policies/signing.json` only after every account that commits to it
    has passed that check — given its key to `fabric-sign key` and had
    `fabric-sign` sign and timestamp a test commit in a scratch
-   repository, writing no configuration — agent-fabric first, then the
+   repository, writing no git configuration — agent-fabric first, then the
    others one at a time. The shared key's signing (gzapp's
    `infra/signing/`: its wrapper, installer and timestamp-cache group)
    is not moved here: it stays where it is, unchanged, until rule 1

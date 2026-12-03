@@ -61,3 +61,10 @@ and its hardening has no work left in the per-agent path. Listing
 InterWeave or gzapp at once, as asked, was not taken: it switches every
 account's copies of them, not fabric-h2's alone, and the order the owner
 gave puts agent-fabric first.
+
+The check writes no git configuration: its test commit is made in a
+scratch repository. It is not free of effects all the same: it stamps
+over the public calendars, and `ready ssh` may list the key's keygrip in
+gpg-agent's sshcontrol, as any ssh signing through gpg-agent does. So
+bootstrap asks it only in a real run, for a copy not yet on its settings;
+a dry run says the check was not run.
