@@ -785,8 +785,9 @@ def report_json(top: str, current: str, dirty: int) -> int:
 
     def count(n: str):
         return int(n) if n.isdigit() else None
-    # No Landing here (no GitHub read, nothing fetched): a worktree or branch that only landed by cherry-pick or squash is counted as a
-    # sweep would not count it, so this undercounts removable ones. The count of what a sweep would remove is the sweep's own: it keeps every worktree when the registry cannot be read, and the
+    # No Landing here (no GitHub read, nothing fetched), so a worktree or branch that only landed by cherry-pick or squash is not
+    # counted removable although a sweep would remove it: this undercounts. Apart from that, the count of what a sweep would
+    # remove is the sweep's own by the registry rule: every worktree is kept when the registry cannot be read, and the
     # control agent reads this object to say how many are removable.
     global REGISTRY_UNREADABLE
     REGISTRY_UNREADABLE = live_sessions() is None
@@ -829,11 +830,11 @@ def sweep_one(b: str, checked_out: set[str], base: str, landing: Landing | None 
     n = ahead(b, base)
     rule = f"on {base} (ancestry)" if n == "0" else (landing.rule(full, b) if landing and n != "?" else None)
     if not rule:
-        return f"KEPT {b}"
+        return f"KEPT {b}" + (" — no longer landed when asked again" if landing and n not in ("0", "?") else "")
     # The landing rules can wait on GitHub: a branch moved meanwhile was not judged.
     again = git.run(".", "rev-parse", "--verify", f"refs/heads/{b}^{{commit}}", check=False)
     if again.returncode != 0 or again.stdout.strip() != full:
-        return f"KEPT {b}"
+        return f"KEPT {b} — it moved while it was judged ({full[:7]} -> {again.stdout.strip()[:7] or 'gone'})"
     try:
         d = git.run(".", "branch", "-q", "-D", b, check=False)
     except git.GitError as e:
@@ -935,7 +936,11 @@ class Landing:
         except git.GitError as e:
             say(f"could not tell whether {name} changes {self.base}: {e.reason}")
             return None
-        if merged.returncode == 0 and tree.returncode == 0 and merged.stdout.strip() == tree.stdout.strip():
+        # merge-tree exits 1 for a conflict, which is an answer; any other failure (129: a git before 2.38 has no --write-tree) is not.
+        if merged.returncode not in (0, 1) or tree.returncode != 0:
+            say(f"could not tell whether {name} changes {self.base}: git merge-tree exit {merged.returncode}, rev-parse exit {tree.returncode}")
+            return None
+        if merged.returncode == 0 and merged.stdout.strip() == tree.stdout.strip():
             return f"every commit has a patch-equivalent on {self.base} and merging the tip changes nothing (git cherry, git merge-tree)"
         return None
 

@@ -188,7 +188,7 @@ class Landed(unittest.TestCase):
         rc, out, err = self.run_cmd("--sweep", GH_MOVE_TO=other, GH_MOVE_REPO=self.wc, GH_MOVE_BRANCH="squashed")
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.git("rev-parse", "squashed"), other, "the moved branch is not deleted, nor changed")
-        self.assertIn("KEPT squashed", out)
+        self.assertIn("KEPT squashed — it moved while it was judged", out)
 
     def test_a_clean_merge_that_changes_the_tree_stays(self):
         # A clean merge of a branch whose commits are all `-` is not known to leave main's tree changed; the comparison is a second
@@ -212,6 +212,17 @@ class Landed(unittest.TestCase):
         self.assertIsNotNone(landing.cherry(sha, "picked"), "the control: the real answers call it landed")
         with unittest.mock.patch.object(branches.git, "run", run):
             self.assertIsNone(landing.cherry(sha, "picked"))
+
+        def old_git(repo, *args, **kw):
+            if args[:1] == ("merge-tree",):
+                return subprocess.CompletedProcess(args, 129, stdout="", stderr="usage: git merge-tree")
+            return real(repo, *args, **kw)
+        import contextlib
+        import io
+        said = io.StringIO()
+        with unittest.mock.patch.object(branches.git, "run", old_git), contextlib.redirect_stderr(said):
+            self.assertIsNone(landing.cherry(sha, "picked"))
+        self.assertIn("could not tell whether picked changes origin/main: git merge-tree exit 129", said.getvalue())
 
     def test_a_merge_commit_in_the_range_stays(self):
         # A merge's own resolution is not a patch cherry compares: with every other commit matched, it is still unjudged, so kept.
