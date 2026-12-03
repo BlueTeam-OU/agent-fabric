@@ -336,6 +336,14 @@ def run() -> None:
               r.returncode != 0 and unrunnable in r.stderr and "cannot be run" in r.stderr and "install_ots.py" in r.stderr
               and "Traceback" not in r.stderr and head_or_none() == before, r.stderr)
     check("no proof was kept for it", spooled() == [], str(spooled()))
+    badshebang = f"{T}/ots-badshebang"
+    with open(badshebang, "w") as f:
+        f.write("#!/nonexistent/python3\n")
+    os.chmod(badshebang, 0o755)
+    r = commit("openpgp", "badshebang", e=env(FABRIC_SIGN_OTS=badshebang))
+    check("an ots whose shebang interpreter is missing: cannot be run, its interpreter, the installer, no traceback",
+          r.returncode != 0 and badshebang in r.stderr and "cannot be run (its interpreter is missing" in r.stderr
+          and "not installed" not in r.stderr and "install_ots.py" in r.stderr and "Traceback" not in r.stderr, r.stderr)
 
     print("the readiness check (`ready`)")
     fresh_repo()
