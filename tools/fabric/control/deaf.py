@@ -157,8 +157,8 @@ _CMD_WORD = re.compile(r"[a-z][a-z0-9+._-]{0,31}")
 _SUB_WORD = re.compile(r"[a-z][a-z-]{0,23}")
 SUBCOMMAND_COMMANDS = frozenset({"git", "gh", "cargo", "rustup", "npm", "npx", "pnpm", "yarn", "docker", "podman", "systemctl",
                                  "kubectl", "pip", "pip3", "uv", "go", "dotnet", "brew", "apt", "apt-get", "dnf", "make", "just",
-                                 # fabric tools whose first word is a verb; the others (fabric-secret-run NAME, fabric-lease NAME, ...) take a value there
-                                 "fabric-pr", "fabric-adr", "fabric-review", "fabric-secrets", "fabric-jobs", "fabric-branches", "fabric-ctl"})
+                                 # fabric tools whose first word is a verb; the others (fabric-secret-run NAME, fabric-lease NAME, fabric-ctl LOGIN, ...) take a value there
+                                 "fabric-pr", "fabric-adr", "fabric-review", "fabric-secrets", "fabric-jobs"})
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 MAX_NAMED = 3
 

@@ -622,9 +622,9 @@ class PendingNamed(unittest.TestCase):
         secret = "ghp_AbC123xyz456SECRET"
         for cmd in (f"curl -H 'Authorization: {secret}' https://x/y", f"git {secret}", f"echo {secret}", f"tool --token={secret}",
                     f"a-b {secret}", f"ssh user@host {secret}", "echo correct-horse-battery", "cat secrets", "ssh prodbox", "cd client-acme",
-                    "mysql\nhunter", "git\nhunter", "git\rhunter", "fabric-secret-run github-token", "fabric-genimage sunset", "journalctl secret", "AKIAIOSFODNN7EXAMPLE x"):
+                    "mysql\nhunter", "git\nhunter", "git\rhunter", "fabric-secret-run github-token", "fabric-genimage sunset", "journalctl hunter", "fabric-ctl alice status", "AKIAIOSFODNN7EXAMPLE x"):
             w = self.why(use("t1", "Bash", {"command": cmd})).split(": ", 1)[1]
-            for word in ("secrets", "github-token", "github", "sunset", "horse", "prodbox", "client", "hunter", "AKIA", secret):
+            for word in ("secrets", "github-token", "github", "sunset", "horse", "prodbox", "client", "hunter", "alice", "AKIA", secret):
                 self.assertNotIn(word, w, cmd)
         self.assertNotIn("SECRET", self.why(use("t1", "mcp__x__y", {"token": secret})))
         self.assertNotIn("SECRET", self.why(use("t1", "Agent", {"subagent_type": "code-low", "prompt": secret})))
