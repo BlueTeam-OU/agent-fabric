@@ -871,6 +871,16 @@ class SocketCases(Net):
         self.server.start()
         self.addCleanup(self.server.stop)
 
+    def test_binding_the_socket_never_changes_the_process_umask(self):
+        # j202: the bind runs while the child is spawned; a child that inherits a restrictive umask makes directories it cannot use
+        self.server.stop()
+        server = cc.Server(self.path, self.nodes["op"].carrier, "h/op", log=self.nodes["op"].logs.append)
+        with mock.patch.object(cc.os, "umask", wraps=os.umask) as um:
+            server.start()
+        self.addCleanup(server.stop)
+        self.assertEqual(um.call_args_list, [])
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
     def test_the_socket_is_owner_only_in_an_owner_only_directory(self):
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(os.stat(self.sock_dir).st_mode), 0o700)

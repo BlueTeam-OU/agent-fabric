@@ -825,11 +825,10 @@ class Server:
             finally:
                 probe.close()
         s = socket.socket(socket.AF_UNIX)
-        old = os.umask(0o177)
-        try:
-            s.bind(self.path)
-        finally:
-            os.umask(old)
+        # No os.umask() around the bind (j202): the umask is the whole process's, and the socket is now bound while the child is
+        # being spawned, so a child started in that window inherited 0o177 and made its own directories without the x bit. The
+        # directory above is 0700 and nobody else can reach the path before the chmod below.
+        s.bind(self.path)
         os.chmod(self.path, 0o600)
         s.listen(8)
         self._sock = s
