@@ -89,6 +89,22 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
      `runtime/python.json` (`Python 3.14.9` on fabric-h2), and
      `python_pin.py check` exits 0.
    - Live check: `2026-11-11-fabric-h2-registered.md`.
+   - **Then the OpenTimestamps client** `fabric-sign` stamps every
+     signature with (ADR-057 §5 rule 9), root, from that pin:
+
+     ```sh
+     sudo /usr/local/bin/fabric-python ~/projects/agent-fabric/tools/fabric/provisioning/install_ots.py
+     ```
+
+     It builds `/usr/local/share/fabric-ots-venv` from hash-pinned
+     wheels. It never touches `/usr/local/share/opentimestamps-venv`,
+     which the shared-key wrapper runs from. Without it every account's
+     `fabric-sign ready` fails at step 3 and bootstrap writes no working
+     copy's signing settings.
+     - Check: it prints `opentimestamps-client <version> installed to
+       /usr/local/share/fabric-ots-venv`, and a second run
+       `already in place`.
+     - Not measured yet: no host has run it against the real wheels.
 
 ## 3. The registry entry
 

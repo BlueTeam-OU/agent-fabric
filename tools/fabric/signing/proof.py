@@ -34,7 +34,7 @@ import time
 MAGIC = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94"
 VERSION = b"\x01"
 OP_SHA256 = b"\x08"
-OTS_DEFAULT = "/usr/local/share/opentimestamps-venv/bin/ots"
+OTS_DEFAULT = "/usr/local/share/fabric-ots-venv/bin/ots"
 # The public calendars answer in about two seconds, and `ots` waits 5 s per
 # calendar; a stamp that takes longer than this is a network that is down,
 # which is a refusal to sign and not a wait the committer sits through.
@@ -76,7 +76,11 @@ def matches(signature: bytes, proof: bytes) -> bool:
 
 
 def ots_command(env: dict[str, str]) -> str:
-    return env.get("FABRIC_SIGN_OTS") or (OTS_DEFAULT if os.access(OTS_DEFAULT, os.X_OK) else "ots")
+    # No `ots` from PATH: on a host the shared-key wrapper set up, PATH's
+    # `ots` is that wrapper's unpinned client, and a fallback to it would
+    # let `fabric-sign ready` pass where install_ots.py never ran (ADR-057
+    # rule 9). A missing client fails loudly instead.
+    return env.get("FABRIC_SIGN_OTS") or OTS_DEFAULT
 
 
 def stamp(signature: bytes, env: dict[str, str]) -> bytes:
@@ -93,8 +97,17 @@ def stamp(signature: bytes, env: dict[str, str]) -> bytes:
             p = subprocess.run([ots, "--no-bitcoin", "--no-cache", "stamp", path], capture_output=True,
                                timeout=STAMP_TIMEOUT_S, env=env, stdin=subprocess.DEVNULL)
         except FileNotFoundError:
-            raise StampError(f"cannot timestamp: {ots} is not installed (OpenTimestamps client; "
-                             "FABRIC_SIGN_OTS names another)") from None
+            # execve says ENOENT for the file and for its shebang's interpreter alike; the path tells them apart.
+            if os.path.exists(ots):
+                raise StampError(f"cannot timestamp: {ots} cannot be run (its interpreter is missing; the OpenTimestamps client; as root, "
+                                 "tools/fabric/provisioning/install_ots.py installs it; FABRIC_SIGN_OTS names another)") from None
+            raise StampError(f"cannot timestamp: {ots} is not installed (OpenTimestamps client; as root, "
+                             "tools/fabric/provisioning/install_ots.py installs it; FABRIC_SIGN_OTS names another)") from None
+        except OSError as e:
+            # Present but not runnable (permissions, not an executable format): the same fact for the
+            # person, the same fix, and never a traceback out of a signer git is waiting on.
+            raise StampError(f"cannot timestamp: {ots} cannot be run ({e.strerror or e}; the OpenTimestamps client; as root, "
+                             "tools/fabric/provisioning/install_ots.py installs it; FABRIC_SIGN_OTS names another)") from None
         except subprocess.TimeoutExpired:
             raise StampError(f"cannot timestamp: the calendars did not answer within {STAMP_TIMEOUT_S} s "
                              "(network?)") from None

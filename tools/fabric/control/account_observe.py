@@ -147,8 +147,8 @@ _DECODER = json.JSONDecoder(parse_constant=_no_constant)
 _WS = " \t\r\n"
 
 
-def set_key(text: str, key: str, value: Any) -> str:
-    """`text` (a JSON object) with `key` set to `value`, every other byte as it was."""
+def _members(text: str) -> tuple[int, int, list[tuple[str, int, int]]]:
+    """(index of the opening brace, index of the first key or the closing brace, [(key, start of value, end of value)])."""
     def skip(i: int) -> int:
         while i < len(text) and text[i] in _WS:
             i += 1
@@ -159,7 +159,7 @@ def set_key(text: str, key: str, value: Any) -> str:
         if i >= len(text) or text[i] != "{":
             raise FileRefused("not a JSON object")
         open_at, i = i, skip(i + 1)
-        members: list[tuple[str, int, int]] = []   # key, start of value, end of value
+        members: list[tuple[str, int, int]] = []
         first_key_at = i
         while i < len(text) and text[i] != "}":
             if members:
@@ -178,6 +178,12 @@ def set_key(text: str, key: str, value: Any) -> str:
             raise FileRefused("not valid JSON")
     except (ValueError, RecursionError):   # a document nested past the decoder's stack is a bad document
         raise FileRefused("not valid JSON") from None
+    return open_at, first_key_at, members
+
+
+def set_key(text: str, key: str, value: Any) -> str:
+    """`text` (a JSON object) with `key` set to `value`, every other byte as it was."""
+    open_at, first_key_at, members = _members(text)
     same = [m for m in members if m[0] == key]
     if len(same) > 1:
         raise FileRefused(f"the key {key!r} is there twice")
@@ -194,6 +200,20 @@ def set_key(text: str, key: str, value: Any) -> str:
         return text[:open_at + 1] + "\n" + indent + member + "\n" + text[open_at + 1:]
     end = members[-1][2]
     return text[:end] + "," + ("\n" + indent if pretty else " ") + member + text[end:]
+
+
+def set_nested_key(text: str, key: str, subkey: str, value: Any) -> str:
+    """`text` with `key`'s object holding `subkey` = `value`, every other byte of the file and of that object as it was.
+    A file without `key` gets {subkey: value}; a `key` that is not an object is refused, not replaced."""
+    _, _, members = _members(text)
+    same = [m for m in members if m[0] == key]
+    if len(same) != 1:
+        return set_key(text, key, {subkey: value})   # absent, or twice (set_key refuses it by name)
+    _, vs, ve = same[0]
+    inner = text[vs:ve]
+    if not inner.startswith("{"):
+        raise FileRefused(f"the key {key!r} is not an object")
+    return text[:vs] + set_key(inner, subkey, value) + text[ve:]
 
 
 def new_file(slug: str, value: Any) -> str:

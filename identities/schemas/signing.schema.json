@@ -45,6 +45,11 @@
             {"type": "null"},
             {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"}
           ]
+        },
+        "key": {
+          "description": "The full uppercase fingerprint of the OpenPGP primary every account signs with there (ADR-057 rule 1, deferred A 2026-12-03: the owner's shared key until per-agent keys return). bootstrap hands it to fabric-sign key and ready; a key named here may sign with its primary when it has no signing subkey. Absent: each account's own store key.",
+          "type": "string",
+          "pattern": "^[0-9A-F]{40}$"
         }
       }
     }

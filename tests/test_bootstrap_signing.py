@@ -66,9 +66,9 @@ def put(path: str, content: str, mode: int | None = None) -> None:
         os.chmod(path, mode)
 
 
-def policy(repos: dict) -> None:
-    put(roots.policy("signing.json", engine=FABRIC),
-        json.dumps({"default": {"format": "ssh", "since": None}, "repositories": repos}))
+def policy(repos: dict, default_key: str | None = None) -> None:
+    default = {"format": "ssh", "since": None, **({"key": default_key} if default_key else {})}
+    put(roots.policy("signing.json", engine=FABRIC), json.dumps({"default": default, "repositories": repos}))
 
 
 def git(repo: str, *args: str) -> subprocess.CompletedProcess:
@@ -108,6 +108,7 @@ def main() -> None:
     put(os.path.join(FABRIC, "bin", "fabric-sign"),
         "#!/bin/sh\n"
         'echo "$*" >> "$FAKE_SIGN_LOG"\n'
+        '[ "$1" = ready ] && { [ -n "$FAKE_SIGN_NOT_READY" ] && { echo "fabric-sign ready: step 3 sign and timestamp: $FAKE_SIGN_NOT_READY" >&2; exit 1; }; exit 0; }\n'
         '[ "$FAKE_SIGN_FAIL" = 1 ] && { echo "fabric-sign key: no store key for this account" >&2; exit 1; }\n'
         f'[ "$2" = ssh ] && echo "{SSH_KEY}" || echo "{PGP_KEY}"\n', 0o755)
     put(roots.projects_registry(engine=FABRIC), json.dumps(REGISTRY))
@@ -123,16 +124,38 @@ def main() -> None:
           got == {"gpg.format": "ssh", "gpg.program": LINK, "gpg.ssh.program": LINK, "user.signingkey": SSH_KEY,
                   "commit.gpgsign": "true"}, got)
     check("...said with +, counted written", out.startswith(f"  +  {wc} (widget): signing = ssh") and b.changed == 1, out + err)
-    check("...the key asked of fabric-sign key ssh", open(LOG).read().split("\n")[0] == "key ssh", open(LOG).read())
+    check("...the key asked of fabric-sign key ssh, then readiness", open(LOG).read().split("\n")[:2] == ["key ssh", "ready ssh"], open(LOG).read())
+    open(LOG, "w").close()
     b, out, err = run(wc, "widget")
     check("a second run: said =, nothing written", out == f"  =  {wc} (widget): signing (ssh)\n" and b.changed == 0
           and b.same == 1, out + err)
+    check("...and readiness not asked again (it calls the public calendars)", "ready" not in open(LOG).read(), open(LOG).read())
+    os.environ["FAKE_SIGN_NOT_READY"] = "cannot timestamp: /x/ots is not installed"
+    b, out, err = run(wc, "widget")
+    del os.environ["FAKE_SIGN_NOT_READY"]
+    check("...even with ots now missing: current settings stay, said =", out.startswith("  =  ") and b.failed == 0, out + err)
     git(wc, "config", "--local", "--add", "notes.rewriteRef", "refs/notes/commits")
     git(wc, "config", "--local", "--add", "notes.rewriteRef", "refs/notes/fabric-ots")
     b, out, err = run(wc, "widget")
     check("notes.rewriteRef for the proofs is removed, another kept (rule 4)",
           cfg(wc, "notes.rewriteRef") == "refs/notes/commits" and "notes.rewriteRef for the proofs removed" in out,
           (cfg(wc, "notes.rewriteRef"), out))
+
+    print("a key the policy names")
+    shared = "ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+    for label, repos, default_key in (("an entry's own key", {"acme/widget": {"format": "ssh", "key": shared}}, None),
+                                      ("the default's key, an entry without one", {"acme/widget": {"format": "ssh"}}, shared)):
+        policy(repos, default_key)
+        git(wc, "config", "--local", "user.signingkey", "stale")   # a copy that must be written, so readiness is asked too
+        open(LOG, "w").close()
+        b, out, err = run(wc, "widget")
+        check(f"{label} is given to fabric-sign key and ready as PRIMARY",
+              open(LOG).read().split("\n")[:2] == [f"key ssh {shared}", f"ready ssh {shared}"], (open(LOG).read(), out, err))
+    policy({"acme/widget": {"format": "ssh", "since": None}, "oldorg/thing": {"format": "openpgp"}})
+    git(wc, "config", "--local", "user.signingkey", "stale")
+    open(LOG, "w").close()
+    run(wc, "widget")
+    check("no key in the policy: no PRIMARY, as before", open(LOG).read().split("\n")[:2] == ["key ssh", "ready ssh"], open(LOG).read())
 
     print("the format is the policy's, under the project's any name")
     moved = working_copy("thing")
@@ -160,6 +183,23 @@ def main() -> None:
     check("a key fabric-sign cannot give: said, counted NOT written, nothing written",
           all(cfg(fresh, k) is None for k in SETTINGS) and "fabric-sign key ssh gave no key" in err
           and "no store key" in err and b.failed == 1, (out, err))
+    os.environ["FAKE_SIGN_NOT_READY"] = "cannot timestamp: /x/ots is not installed"
+    b, out, err = run(fresh, "widget")
+    check("ots missing (the check fails): no signing setting written, said with the step, counted NOT written",
+          all(cfg(fresh, k) is None for k in SETTINGS) and "cannot sign yet" in err and "step 3 sign and timestamp" in err
+          and "is not installed" in err and b.failed == 1 and b.changed == 0, (out, err))
+    open(LOG, "w").close()
+    b, out, err = run(fresh, "widget", dry=True)
+    check("...a dry run does not ask readiness (it stamps over the network), writes nothing, says so with +",
+          all(cfg(fresh, k) is None for k in SETTINGS) and "ready" not in open(LOG).read()
+          and out.startswith(f"  +  {fresh} (widget): signing = ssh") and "readiness not checked in a dry run" in out
+          and b.changed == 1 and b.failed == 0, (out, err, open(LOG).read()))
+    del os.environ["FAKE_SIGN_NOT_READY"]
+    b, out, err = run(fresh, "widget")
+    check("positive control: the same copy, check passing, is written", cfg(fresh, "commit.gpgsign") == "true"
+          and b.changed == 1, (out, err))
+    for k in SETTINGS:
+        git(fresh, "config", "--local", "--unset-all", k)
     os.remove(LINK)
     os.symlink("/usr/bin/true", LINK)
     b, out, err = run(fresh, "widget")
@@ -188,6 +228,23 @@ def main() -> None:
           cfg(fresh, "gpg.program") == "/old/program" and cfg(fresh, "gpg.format") is None
           and cfg(fresh, "gpg.ssh.program") is None and "left as they were" in err and b.failed == 1,
           ({k: cfg(fresh, k) for k in SETTINGS}, out, err))
+
+    print("readiness once a run, whatever the number of copies")
+    policy({"acme/widget": {"format": "ssh", "since": None}})
+    for label, not_ready in (("passing", None), ("failing", "cannot timestamp: /x/ots is not installed")):
+        if not_ready:
+            os.environ["FAKE_SIGN_NOT_READY"] = not_ready
+        copies = [working_copy(f"once-{label}-{i}") for i in (1, 2)]
+        open(LOG, "w").close()
+        one = bootstrap.Bootstrap(PROJECTS, False, root=FABRIC)
+        for c in copies:
+            run(c, "widget", b=one)
+        os.environ.pop("FAKE_SIGN_NOT_READY", None)
+        log = open(LOG).read().split("\n")
+        check(f"two copies not yet current, one Bootstrap, ready {label}: one ready call, one key call",
+              log.count("ready ssh") == 1 and log.count("key ssh") == 1, log)
+        check(f"...ready {label}: " + ("both copies written" if not not_ready else "neither copy written"),
+              all((cfg(c, "commit.gpgsign") == "true") == (not not_ready) for c in copies), [cfg(c, "commit.gpgsign") for c in copies])
 
     put(roots.policy("signing.json", engine=FABRIC), "{broken")
     b = bootstrap.Bootstrap(PROJECTS, False, root=FABRIC)

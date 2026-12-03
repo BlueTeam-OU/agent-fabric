@@ -409,46 +409,48 @@ def accounts_keeper(read: Callable[[], Any] | None = None, now: Callable[[], flo
 
 
 def keep_accounts(keeper: AccountsKeeper, accounts_present: Callable[[], Any] = lambda: ops.account_slugs(ops.accounts_dir()),
-                  record: Callable[[Any], Any] = usage_resets.record, say: Callable[[str], None] = _stderr) -> None:
-    """One keeper tick: read every observed sign-in (which renews it), say which did not read, and record each weekly
-    reset the read gave in the store (usage_resets.py). The record is the tick's last step and never raises: a
-    store that is absent here (only the coordinator's account has one to write) must not stop the next read."""
-    if not accounts_present():
-        return
+                  record: Callable[[], Any] = usage_resets.record, say: Callable[[str], None] = _stderr) -> None:
+    """One keeper tick: read every observed sign-in (which renews it) and say which did not read; then record each
+    template's weekly reset in the store (usage_resets.py), which does not depend on any sign-in: the record's source
+    is the templates, and a sign-in that reads no-report or is absent leaves it unchanged. The record is the tick's last
+    step and never raises. On an account whose store holds no template (every account but the one that keeps the
+    templates) it returns at once, before the store's lock, the network or any line; elsewhere a store failure is its
+    one line and must not stop the next read."""
+    if accounts_present():
+        try:
+            r = keeper.refresh()
+        except Exception as e:  # noqa: BLE001
+            say(f"agentd: accounts: {e}")
+            r = None
+        for a in (r.get("accounts") if isinstance(r, dict) and isinstance(r.get("accounts"), list) else []):
+            if a.get("status") != "ok":
+                say(f"agentd: account {a.get('slug')}: {a.get('status')}{' (' + js.string(a['error']) + ')' if js.truthy(a.get('error', js.UNDEFINED)) else ''}")
     try:
-        r = keeper.refresh()
-    except Exception as e:  # noqa: BLE001
-        say(f"agentd: accounts: {e}")
-        return
-    for a in (r.get("accounts") if isinstance(r, dict) and isinstance(r.get("accounts"), list) else []):
-        if a.get("status") != "ok":
-            say(f"agentd: account {a.get('slug')}: {a.get('status')}{' (' + js.string(a['error']) + ')' if js.truthy(a.get('error', js.UNDEFINED)) else ''}")
-    try:
-        record(r)
+        record()
     except Exception as e:  # noqa: BLE001
         say(f"agentd: usage resets: {str(e)[:160]}")
 
 
-def background_record(record: Callable[[Any], Any], say: Callable[[str], None] = _stderr) -> Callable[[Any], None]:
+def background_record(record: Callable[[], Any], say: Callable[[str], None] = _stderr) -> Callable[[], None]:
     """`record` on a thread of its own, one at a time. The store's git fetch and push have no timeout, so a stalled
     remote must hold this thread and not the keeper's tick: the next read renews the 8 h sign-ins (ADR-031 rule 7)
     whether or not the last record ever returned. A tick that finds the last record still running skips its own and
-    says so; the skipped read's value is recorded by the next tick that finds the store free. Not in the restart's
+    says so; the next tick that finds the store free probes again. Not in the restart's
     `inflight`: a hung git must not hold a source-change restart, and the cost is the dirty store settings.py names."""
     state: dict[str, threading.Thread | None] = {"t": None}
 
-    def run(r: Any) -> None:
+    def run() -> None:
         try:
-            record(r)
+            record()
         except Exception as e:  # noqa: BLE001
             say(f"agentd: usage resets: {str(e)[:160]}")
 
-    def start(r: Any) -> None:
+    def start() -> None:
         t = state["t"]
         if t is not None and t.is_alive():
-            say("agentd: usage resets: the last record is still running; this read is not recorded")
+            say("agentd: usage resets: the last record is still running; this tick is not recorded")
             return
-        state["t"] = threading.Thread(target=run, args=(r,), name="agentd-usage-resets", daemon=True)
+        state["t"] = threading.Thread(target=run, name="agentd-usage-resets", daemon=True)
         state["t"].start()
 
     def wait(timeout: float) -> None:
