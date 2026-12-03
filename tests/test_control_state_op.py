@@ -679,6 +679,8 @@ class MainFollow(Tmp):
 
     def test_a_broken_committed_file_ends_the_follow_through_main(self):
         # No FABRIC_CONTROL_CONFIG: control_config answers defaults for a committed file it cannot parse, so only the follower's own read of that file says so
+        # The relay branch, which the `call` stub below serves: the op branch would ask the real agentd socket of whatever account runs the suite.
+        self.write("dual")
         os.environ.pop("FABRIC_CONTROL_CONFIG")
         self.addCleanup(setattr, agentd, "CONFIG", agentd.CONFIG)
         agentd.CONFIG = self.cfg_path
