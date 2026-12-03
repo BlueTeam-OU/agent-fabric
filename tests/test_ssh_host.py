@@ -170,6 +170,36 @@ class Render(unittest.TestCase):
                     plan(registry=reg, deck_key=deck)
         plan(deck_key=DECK + " same comment", coordinator_key=COORD + " same comment")
 
+    def test_key_identity_reads_a_line_as_sshd_does(self):
+        blob = COORD.split()[1]
+        rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
+        same = {
+            "escaped quote hides nothing": f'command="echo \\"",restrict {COORD}',
+            "escaped quote and comment": f'command="/x \\"a",restrict,pty {COORD} deck@h1',
+            "tab separated": f"restrict\t{COORD.replace(' ', chr(9))}\tc",
+            "a key type outside the whitelist": f'from="a b",restrict {rsa} c',
+        }
+        for name, line in same.items():
+            with self.subTest(name):
+                self.assertIsNotNone(sh.key_identity(line))
+        self.assertEqual(sh.key_identity(f'command="echo \\"",restrict {COORD}'), tuple(COORD.split()))
+        self.assertEqual(sh.key_identity(f'command="x {COORD}" {DECK}'), tuple(DECK.split()))  # quoted key text is no key
+        self.assertIsNone(sh.key_identity(f"# {COORD}"))
+        self.assertIsNone(sh.key_identity(f"restrict {DECK.split()[0]} comment {blob}"))
+        self.assertIsNone(sh.key_identity(""))
+
+    def test_a_non_whitelisted_key_type_and_escaped_quotes_are_still_the_same_key(self):
+        rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7"
+        for deck, coord in ((f"{rsa} a\n", f'from="10.10.10.3",restrict {rsa} b\n'),
+                            (f'command="e \\"",restrict,pty {COORD} c\n', f'from="10.10.10.3",restrict {COORD}\n')):
+            with self.subTest(deck=deck), self.assertRaisesRegex(sh.Refused, "hold the same key"):
+                sh.merge_keys({"op": deck}, {"op": coord})
+
+    def test_distinct_keys_are_not_the_same_key_for_any_comment_shape(self):
+        for deck in (f'command="x {COORD}" {DECK}\n', f"# {COORD}\n{DECK} c\n", "\n"):
+            with self.subTest(deck=deck):
+                sh.merge_keys({"op": deck}, {"op": f'from="10.10.10.3",restrict {COORD}\n'})
+
     def test_a_deck_key_equal_to_the_coordinators_is_refused_with_the_other_key_as_the_positive_control(self):
         for reg in (REGISTRY, OP_PLACED):
             with self.subTest(placed=reg is OP_PLACED), self.assertRaisesRegex(sh.Refused, "same key"):

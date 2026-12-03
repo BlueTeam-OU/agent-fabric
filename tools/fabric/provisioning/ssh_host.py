@@ -134,24 +134,36 @@ def put(path: str, text: str, mode: int, *, group: int = 0) -> None:
         raise
 
 
+_KEY_FIELDS = re.compile(r"[a-z0-9][a-z0-9@.-]*")
+_BLOB = re.compile(r"AAAA[A-Za-z0-9+/]+=*")
+
+
 def key_identity(line: str) -> tuple[str, str] | None:
-    """(type, base64 blob) of an authorized_keys line, whatever options precede it or comment follows. Fields split on
-    whitespace outside double quotes, as sshd does: a command="a b" option holds spaces. None when no field is a key."""
+    """(type, base64 blob) of an authorized_keys line, whatever options precede it or comment follows. Read as sshd
+    reads it, not as the provisioning whitelist KEY does, so a key type this tool never writes (ssh-rsa) is still
+    compared: fields split on space and tab only, a double-quoted option holds spaces and a backslash escapes a quote
+    inside it, the key is field 0, or field 1 when field 0 is the options, and a line starting with # is no key."""
+    if line.lstrip(" \t").startswith("#"):
+        return None
     fields: list[str] = []
-    cur, quoted = "", False
+    cur, quoted, escaped = "", False, False
     for ch in line:
-        if ch == '"':
+        if quoted and escaped:
+            escaped = False
+        elif quoted and ch == "\\":
+            escaped = True
+        elif ch == '"':
             quoted = not quoted
-        if ch.isspace() and not quoted:
+        elif ch in " \t" and not quoted:
             if cur:
                 fields.append(cur)
             cur = ""
-        else:
-            cur += ch
+            continue
+        cur += ch
     if cur:
         fields.append(cur)
-    for i in range(len(fields) - 1):
-        if KEY.fullmatch(f"{fields[i]} {fields[i + 1]}"):
+    for i in (0, 1):
+        if len(fields) > i + 1 and _KEY_FIELDS.fullmatch(fields[i]) and _BLOB.fullmatch(fields[i + 1]):
             return fields[i], fields[i + 1]
     return None
 
@@ -247,7 +259,7 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
 # ---- apply: staging -> /etc/ssh, with the old files kept ----------------------------------------------------------
 
 def _line_keys(text: str) -> set[tuple[str, str]]:
-    return {k for ln in text.splitlines() if (k := key_identity(ln)) is not None}
+    return {k for ln in text.split("\n") if (k := key_identity(ln)) is not None}
 
 
 def merge_keys(deck: dict[str, str], coord: dict[str, str]) -> dict[str, str]:
