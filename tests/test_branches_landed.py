@@ -48,6 +48,7 @@ case "$*" in
     n=$(cat "$GH_COUNT_FILE" 2>/dev/null || echo 0); echo $((n + 1)) > "$GH_COUNT_FILE"
     # $GH_MOVE_TO: someone moves the branch during the second read, which still answers for the old tip.
     [ -n "$GH_MOVE_TO" ] && [ "$n" -gt 0 ] && git -C "$GH_MOVE_REPO" update-ref "refs/heads/$GH_MOVE_BRANCH" "$GH_MOVE_TO"
+    [ -n "$GH_FAIL_AFTER" ] && [ "$n" -ge "$GH_FAIL_AFTER" ] && { echo "gh: HTTP 502 (https://api.github.com/graphql)" >&2; exit 1; }
     if [ -n "$GH_ONCE" ] && [ "$n" -gt 0 ]; then echo '[]'; else cat "$GH_MERGED_FILE" 2>/dev/null || echo '[]'; fi ;;
   *) echo '[]' ;;
 esac
@@ -190,6 +191,25 @@ class Landed(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "squashed"), other, "the moved branch is not deleted, nor changed")
         self.assertIn("KEPT squashed — it moved while it was judged", out)
 
+    def test_a_landing_that_could_not_be_read_is_not_known_never_no_longer_landed(self):
+        tip = self.commit("squashed", [("a", "1\n"), ("b", "2\n")])
+        self.main_gains(squash_of="squashed")
+        self.merged_pr(tip)
+        # The first search answers (the report lists it); the second fails: GH_FAIL_AFTER is the fake's count at which it starts to fail.
+        rc, out, err = self.run_cmd("--sweep", GH_FAIL_AFTER="1")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("KEPT squashed — its landing is not known (see stderr)", out)
+        self.assertNotIn("no longer landed", out)
+        self.assertIn("merged pull requests cannot be read", err)
+
+    def test_a_landing_that_is_answered_no_at_deletion_says_so(self):
+        tip = self.commit("squashed", [("a", "1\n"), ("b", "2\n")])
+        self.main_gains(squash_of="squashed")
+        self.merged_pr(tip)
+        rc, out, err = self.run_cmd("--sweep", GH_ONCE="1")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("KEPT squashed — no longer landed when asked again", out)
+
     def test_a_clean_merge_that_changes_the_tree_stays(self):
         # A clean merge of a branch whose commits are all `-` is not known to leave main's tree changed; the comparison is a second
         # fact asked of git, so it is pinned with git's answer replaced for merge-tree alone.
@@ -223,6 +243,15 @@ class Landed(unittest.TestCase):
         with unittest.mock.patch.object(branches.git, "run", old_git), contextlib.redirect_stderr(said):
             self.assertIsNone(landing.cherry(sha, "picked"))
         self.assertIn("could not tell whether picked changes origin/main: git merge-tree exit 129", said.getvalue())
+        # "Not known" belongs to one call: the next call that gets an answer, here a plain no, is not tainted by it.
+        with unittest.mock.patch.object(branches.git, "run", old_git), contextlib.redirect_stderr(said), \
+                unittest.mock.patch.object(branches.gh, "run", lambda *a, **k: "[]"):
+            landing.rule(sha, "picked")
+        self.assertTrue(landing.unknown)
+        other = self.commit("unmatched", [("u", "1\n")])
+        with unittest.mock.patch.object(branches.gh, "run", lambda *a, **k: "[]"):
+            self.assertIsNone(landing.rule(other, "unmatched"))
+        self.assertFalse(landing.unknown)
 
     def test_a_merge_commit_in_the_range_stays(self):
         # A merge's own resolution is not a patch cherry compares: with every other commit matched, it is still unjudged, so kept.

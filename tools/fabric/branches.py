@@ -830,7 +830,10 @@ def sweep_one(b: str, checked_out: set[str], base: str, landing: Landing | None 
     n = ahead(b, base)
     rule = f"on {base} (ancestry)" if n == "0" else (landing.rule(full, b) if landing and n != "?" else None)
     if not rule:
-        return f"KEPT {b}" + (" — no longer landed when asked again" if landing and n not in ("0", "?") else "")
+        if not landing or n in ("0", "?"):
+            return f"KEPT {b}"
+        # A read that failed is "not known", said on stderr; only an answered "no" is "no longer landed".
+        return f"KEPT {b} — its landing is not known (see stderr)" if landing.unknown else f"KEPT {b} — no longer landed when asked again"
     # The landing rules can wait on GitHub: a branch moved meanwhile was not judged.
     again = git.run(".", "rev-parse", "--verify", f"refs/heads/{b}^{{commit}}", check=False)
     if again.returncode != 0 or again.stdout.strip() != full:
@@ -909,6 +912,8 @@ class Landing:
     def __init__(self, base: str, default: str):
         self.base, self.default = base, default
         self.gh_down = False
+        # Whether the last rule() call met a read it could not make: its None is then "not known", never "no".
+        self.unknown = False
         # worktree path -> the rule that let its unpushed commits go, for the removal line.
         self.worktree_rules: dict[str, str] = {}
 
@@ -920,10 +925,12 @@ class Landing:
             listed = git.run(".", "cherry", self.base, sha, check=False)
         except git.GitError as e:
             say(f"could not tell whether {name} is patch-equivalent on {self.base}: {e.reason}")
+            self.unknown = True
             return None
         if merges.returncode != 0 or listed.returncode != 0 or merges.stdout.strip() != "0":
             if merges.returncode != 0 or listed.returncode != 0:
                 say(f"could not tell whether {name} is patch-equivalent on {self.base}: git cherry failed")
+                self.unknown = True
             return None
         rows = lines_of(listed.stdout)
         if not (rows and all(r.startswith("- ") for r in rows)):
@@ -935,10 +942,12 @@ class Landing:
             tree = git.run(".", "rev-parse", "--verify", "-q", f"{self.base}^{{tree}}", check=False)
         except git.GitError as e:
             say(f"could not tell whether {name} changes {self.base}: {e.reason}")
+            self.unknown = True
             return None
         # merge-tree exits 1 for a conflict, which is an answer; any other failure (129: a git before 2.38 has no --write-tree) is not.
         if merged.returncode not in (0, 1) or tree.returncode != 0:
             say(f"could not tell whether {name} changes {self.base}: git merge-tree exit {merged.returncode}, rev-parse exit {tree.returncode}")
+            self.unknown = True
             return None
         if merged.returncode == 0 and merged.stdout.strip() == tree.stdout.strip():
             return f"every commit has a patch-equivalent on {self.base} and merging the tip changes nothing (git cherry, git merge-tree)"
@@ -946,6 +955,7 @@ class Landing:
 
     def merged_pull_request(self, sha: str, name: str) -> str | None:
         if self.gh_down:
+            self.unknown = True
             return None
         try:
             rows = json.loads(gh.run(["pr", "list", "--state", "merged", "--search", sha, "--limit", str(self.SEARCH_LIMIT),
@@ -956,16 +966,19 @@ class Landing:
             self.gh_down = True
             say(f"merged pull requests cannot be read ({e}); no branch is judged landed by its pull request, "
                 f"and {name} is kept")
+            self.unknown = True
             return None
         for r in rows:
             if r.get("headRefOid") == sha and r.get("baseRefName") == self.default and isinstance(r.get("number"), int):
                 return f"its tip is the head of merged pull request #{r['number']} (squash-landed)"
         if len(rows) >= self.SEARCH_LIMIT:
             say(f"{self.SEARCH_LIMIT} pull requests answered the search for {name}: the list may be cut, so it is kept")
+            self.unknown = True
         return None
 
     def rule(self, sha: str, name: str) -> str | None:
         """The rule that calls `sha` landed, or None; `sha` is a full commit id."""
+        self.unknown = False
         if not re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
             return None
         return self.cherry(sha, name) or self.merged_pull_request(sha, name)
