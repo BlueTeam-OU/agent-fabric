@@ -246,6 +246,15 @@ def main() -> None:
         rule.GPG = saved
     check("(control) the same with gpg: clean", findings(listed) == [], findings(listed))
 
+    # The committed policy itself, which bootstrap and the checker load: a field the reader does not know refuses
+    # the whole file on every account (the policy's "key" landed before the reader took it, #772). Absent in a
+    # stripped copy, where there is no instance policy to read.
+    committed = os.path.join(HERE, "policies", "signing.json")
+    if os.path.exists(committed):
+        with open(committed, encoding="utf-8") as f:
+            real = json.load(f)
+        check("the committed policy is clean to the reader", sp.shape_problems(real) == [], sp.shape_problems(real))
+
 
 try:
     main()
