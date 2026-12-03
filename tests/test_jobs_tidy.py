@@ -607,6 +607,14 @@ def main() -> int:
         check("a process is not its own user: tidy's own directory and files keep nothing",
               lt.users(os.path.join(t, "target"), t, own, [(os.getpid(), "self", os.path.join(t, "target", "f"))]) is None
               and lt.users(os.path.join(t, "target"), t, [(os.getpid() + 1, "other", os.path.join(t, "x"))], []) is not None)
+        real_procs = lt.live_procs
+        lt.live_procs = lambda: [(os.getpid(), "self", t)]
+        try:
+            check("standing(): tidy's own process in a clone is not a process standing there", tidy_mod.standing(os.path.realpath(t)) is None)
+            lt.live_procs = lambda: [(os.getpid() + 1, "other", t)]
+            check("…positive control: another process in it is named", (tidy_mod.standing(os.path.realpath(t)) or "").startswith(f"process {os.getpid() + 1} (other)"))
+        finally:
+            lt.live_procs = real_procs
         real_files = lt.live_files
 
         def blind_files() -> list:
