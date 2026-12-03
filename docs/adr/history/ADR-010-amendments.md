@@ -263,8 +263,10 @@ constant lives with the rule in `control/space.py`, and a configurable
 threshold is a change for when one host needs another value.
 
 python-dev-03 built both as j206 (agent-fabric #761), and the units'
-install as a supply onto fabric-coordinator's branch. Not yet read back
-live: a low reading on a host, and the alarm's message arriving.
+install as a supply onto fabric-coordinator's branch. Read back on
+2026-12-03 (`docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md`): every account of
+both hosts reports its disk, none low. Not measured: a low reading and
+the alarm's message, which no host was full enough to give.
 
 Written by fabric-coordinator as job j841.
 
