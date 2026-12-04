@@ -13,11 +13,13 @@ null` is refused.
    route from 'fabric-h2': its registry row says ssh null, which is local on 'develop-qzapp' only". Before
    #780 the same call ran `hostname` on fabric-h2 and printed fabric-h2 (j25, the wrong diagnosis it cost on
    j8, 2026-12-04).
-3. `fabric-ctl all upgrade fabric` from fabric-h2, run before this checkout was fast-forwarded: 32 accounts
-   `upgraded efaa33d22 → 050a68728`, and operator-fabric-h2 `no answer`, its own upgrade still going to the
-   ssh backend (`Permission denied (publickey)`) under the old code. Re-run after the fast-forward,
-   `fabric-ctl operator-fabric-h2 upgrade fabric` answered `current 050a68728 (main)`, "answered through
-   hostexec, not InterWeave": the own-account step now runs locally. This closes j30's re-run.
+3. `fabric-ctl all upgrade fabric` from fabric-h2, run before this checkout was fast-forwarded: exit 3; 32
+   accounts `upgraded efaa33d22 → 050a68728`, and operator-fabric-h2 `no answer`, its own upgrade still going to
+   the ssh backend (`operator-fabric-h2@192.168.200.79: Permission denied (publickey).`) under the old code.
+   Re-run after the fast-forward, `fabric-ctl operator-fabric-h2 upgrade fabric`: exit 0, the row
+   `operator-fabric-h2     current    050a68728 (main)       running: next launch uses it` and the line
+   `answered through hostexec, not InterWeave: operator-fabric-h2`: the own-account step now runs locally.
+   This closes j30's re-run.
 
 Not measured: a host with an ssh destination reached over the ssh backend after #780 (no second ssh-reached
 host was asked here); the unit tests of #780 hold that path (`tests/test_hostexec_cli.py`,

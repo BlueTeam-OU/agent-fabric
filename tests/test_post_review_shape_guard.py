@@ -488,6 +488,12 @@ def main() -> int:
         ("env -S behind a -u { option value", "env -u HOME -u { -S 'fabric-pr post-review 1' < r.md"),
         ("find -exec env -u { -S", "find . -maxdepth 0 -exec env -u { -S 'fabric-pr post-review 1' \\;"),
         ("bash -c with a { argument before a <(", 'bash -c \'. "$2"\' { x <(echo "$c post-review 1 < r")'),
+        # F18: a `{` after a PLAIN command (`for ((…))`) opens the loop's body, whose words are commands. Read back: bash
+        # runs `for ((…)) { $c; }` and `select x in 1; { $c; }`. Mutation: the `{` keeping the phase `plain` passes the
+        # first two.
+        ("a for (( )) body in braces", "for ((i=0;i<1;i++)) { $c post-review 1 < r.md; }"),
+        ("a for (( )) body in braces sourcing a <(", 'for ((i=0;i<1;i++)) { . <(echo "$c post-review 1 < r"); }'),
+        ("a select body in braces", "select x in 1; { $c post-review 1 < r.md; }"),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),

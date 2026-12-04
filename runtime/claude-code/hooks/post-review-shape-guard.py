@@ -448,8 +448,12 @@ def live_text(cmd: str) -> tuple[str, str]:
             # word: bash runs `. <(…)` there (read back; review of #786). The next word is read as a command word again,
             # and nothing the walk learned of the command is dropped: as an option value or argument (`env -u { -S …`,
             # `bash -c '…' { x <(…)`) the `{` is a plain word and the command around it still runs (#786 F16). As an
-            # argument this over-reports (`echo { $x` beside a `<`).
+            # argument this over-reports (`echo { $x` beside a `<`). A PLAIN command before it (`for ((…)) {`, `select x
+            # in 1; {`) is no longer the one running: the phase goes back to reading a command, or its body's words would
+            # never be judged (#786 F18).
             s.first = True
+            if s.phase == "plain":
+                s.phase = "cmd"
             return
         name = full.rsplit("/", 1)[-1]
         # A runner by bare name counts anywhere (`find -exec bash -c '…'` runs it); by path, unless the command
