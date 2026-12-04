@@ -1,0 +1,353 @@
+diff --git a/policies/repo-lifecycle/SKILL.md b/policies/repo-lifecycle/SKILL.md
+index ffb2200f7..8f7672b77 100644
+--- a/policies/repo-lifecycle/SKILL.md
++++ b/policies/repo-lifecycle/SKILL.md
+@@ -112,6 +112,24 @@ repository on the fleet default (hence steps 6 and 7); an auto-mode
+ policy that dropped the old name blocked unmoved clones (step 4). Compare
+ earlier moves with `grep -n moved_from projects/registry.json`.
+ 
++### Renaming a project's id, and a project's program names
++
++A repository's rename changes its remotes (above); the project's *id* is a separate name, stored where nobody rewrites it
++(other logins' job rows, memory anchors `<id>:<path>`, slices' `origin`, a taxonomy's `project`, a working copy's marker), so
++renaming it keeps the old one resolvable. In the project's registry entry:
++
++- `renamed_from: [<old id>, …]`: the ids the project had. `workingcopy.canonical_project` maps an old id to the current one, and
++  every reader that takes an id as input goes through it (`fabric-jobs --project`, `fabric-ctl clone`, anchors, the drain's
++  `--project`, `fabric-memory` filters, `fabric-history --project`, a marker). Nothing emits an old id: a job, a clone
++  directory or a slice's origin is written with the current one. Lint refuses an old id that is malformed, is the current id
++  of a project, is the project's own, or is listed by two projects; `fabric-project import --id` refuses it as a new id.
++- `programs: [<name>, …]`: the names of the project's own binaries and config (a project whose id is also its
++  program's name is the usual case). The generic-file rule (agent-fabric ADR-004 §5 rule 2) does not count a declared program name
++  as naming the project; an id that is not declared, or that continues a declared name (`proj.part` after a program
++  `proj`), is still refused, and a program may not be another project's id.
++
++The old id is not added to the generic-file rule: upstream's name for a fork stays writable.
++
+ ## B. Importing a repository (making it a managed project)
+ 
+ Why this order: the registry entry is what makes a working copy a project
+diff --git a/projects/schemas/taxonomy.schema.json b/projects/schemas/taxonomy.schema.json
+index 2afbe3f3c..9d683cd7f 100644
+--- a/projects/schemas/taxonomy.schema.json
++++ b/projects/schemas/taxonomy.schema.json
+@@ -8,7 +8,7 @@
+   "additionalProperties": false,
+   "properties": {
+     "version": { "type": "integer", "minimum": 1 },
+-    "project": { "type": "string", "pattern": "^[a-z][a-z0-9.-]*$", "description": "The logical project id from projects/registry.json." },
++    "project": { "type": "string", "pattern": "^[a-z][a-z0-9.-]*$", "description": "The logical project id from projects/registry.json, or an id the project was renamed from (its renamed_from there): a taxonomy written before a rename keeps resolving." },
+     "note": { "type": "string" },
+     "multi_tag_note": { "type": "string" },
+     "projects": {
+diff --git a/tools/fabric/adr.py b/tools/fabric/adr.py
+index 511c8695c..60b290076 100644
+--- a/tools/fabric/adr.py
++++ b/tools/fabric/adr.py
+@@ -93,7 +93,10 @@ def foreign_projects(root: str) -> set[str]:
+     """The ids projects/registry.json knows, but this one: a citation named
+     with one of them ("<project>'s ADR-075") is that project's, not ours."""
+     try:
+-        ids = set((json.load(open(roots.projects_registry(root, engine=ROOT), encoding="utf-8")).get("projects") or {}).keys())
++        registry = json.load(open(roots.projects_registry(root, engine=ROOT), encoding="utf-8"))
++        # A citation written before a rename names the old id, and is that project's still.
++        ids = set((registry.get("projects") or {}).keys()) | {old for olds in
++                  [e.get("renamed_from") or [] for e in (registry.get("projects") or {}).values() if isinstance(e, dict)] for old in olds}
+     except (OSError, ValueError):
+         ids = set()
+     return {i.lower() for i in ids} - {"agent-fabric"}
+diff --git a/tools/fabric/layout.py b/tools/fabric/layout.py
+index b709ac6b6..c7efa9811 100755
+--- a/tools/fabric/layout.py
++++ b/tools/fabric/layout.py
+@@ -59,6 +59,7 @@ import sys
+ 
+ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+ import roots  # noqa: E402
++import workingcopy  # noqa: E402
+ 
+ FABRIC_ROOT = roots.engine_root()
+ 
+@@ -134,6 +135,46 @@ def project_ids() -> list[str]:
+         return []
+ 
+ 
++_REGISTRY_READ: dict[str, tuple[tuple[int, int], dict]] = {}
++
++
++def _registry() -> dict | None:
++    """The projects registry, re-read only when its file changes: a memory index asks once per anchor. None when it cannot be read."""
++    path = roots.projects_registry(engine=FABRIC_ROOT)
++    try:
++        st = os.stat(path)
++        stamp = (st.st_mtime_ns, st.st_size)
++        if _REGISTRY_READ.get(path, (None,))[0] != stamp:
++            _REGISTRY_READ[path] = (stamp, workingcopy.load_registry(path))
++        return _REGISTRY_READ[path][1]
++    except (OSError, ValueError):
++        return None
++
++
++def current_project(project: str | None) -> str | None:
++    """`project` as the registry names it now: an old id (`renamed_from`) is the project it became, and anything else is
++    returned as given — an id the registry does not hold, or a registry that cannot be read, is for the caller to judge."""
++    if not project:
++        return project
++    registry = _registry()
++    return (workingcopy.canonical_project(project, registry) if registry is not None else None) or project
++
++
++def project_aliases(project: str) -> list[str]:
++    """The current id of `project` and every id it was renamed from, current first; just `[project]` when the registry does not know it.
++    For a reader of rows recorded under the id of their day."""
++    now = current_project(project) or project
++    olds = sorted(old for old, new in workingcopy.renamed_ids(_registry() or {}).items() if new == now)
++    return [now, *olds]
++
++
++def known_project_ids() -> list[str]:
++    """`project_ids` and every id they were renamed from: the ids an anchor or a slice's origin may still carry, as stored
++    where nobody rewrites it. Only readers that resolve what they find use it (`current_project`); nothing emits an old id."""
++    registry = _registry() or {}
++    return sorted(set(project_ids()) | set(workingcopy.renamed_ids(registry)))
++
++
+ def roles_dir() -> str:
+     return roots.roles_dir(engine=FABRIC_ROOT)
+ 
+@@ -207,7 +248,11 @@ def explicit_working_copies() -> dict[str, str]:
+ 
+ 
+ def working_copy_for(project: str) -> str | None:
+-    """The checkout holding `project`'s .agent-fabric/, if this run knows one."""
++    """The checkout holding `project`'s .agent-fabric/, if this run knows one. An old id (`renamed_from`) is asked as the
++    current one."""
++    if project in _WORKING_COPIES:
++        return _WORKING_COPIES[project]
++    project = current_project(project)
+     if project in _WORKING_COPIES:
+         return _WORKING_COPIES[project]
+     # The fabric's own .agent-fabric/ is in the checkout that is running,
+diff --git a/tools/fabric/lint.py b/tools/fabric/lint.py
+index c2132afe6..c5ed45925 100755
+--- a/tools/fabric/lint.py
++++ b/tools/fabric/lint.py
+@@ -86,7 +86,7 @@ from fabric_lint_rules.docs import SKILL_PR_RE, adr_findings, agent_source_findi
+ from fabric_lint_rules.docs import check_durable_references, class_doc_findings, doc_path_findings  # noqa: E402, F401
+ from fabric_lint_rules.docs import fabric_ref_findings, harness_source_findings, hygiene_findings  # noqa: E402, F401
+ from fabric_lint_rules.docs import client_findings, key_lineage_findings, license_findings, parse_frontmatter, project_tools_findings, settings_repo_findings  # noqa: E402, F401
+-from fabric_lint_rules.docs import payload_shape_findings, project_name_findings  # noqa: E402, F401
++from fabric_lint_rules.docs import payload_shape_findings, project_name_findings, project_rename_findings  # noqa: E402, F401
+ from fabric_lint_rules.docs import review_lens_findings, skill_findings  # noqa: E402, F401
+ from fabric_lint_rules.prompts import BUDGET_TOKENS, BUDGET_TOLERANCE, CHARS_PER_TOKEN  # noqa: E402, F401
+ from fabric_lint_rules.prompts import HARNESS_BUDGET_TOKENS, LOCALE_BUDGET_FACTOR, LOCALE_DIRNAME  # noqa: E402, F401
+@@ -780,9 +780,12 @@ def _main() -> int:
+     project_ids: list[str] = []
+     taxonomy_roles: dict[str, set[str]] = {}   # project id -> the roles its taxonomy binds
+     registry_ids: list[str] = []
++    aliases: dict[str, list[str]] = {}   # project id -> the ids it was renamed from
+     try:
+-        registry_ids = sorted((json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
+-                               .get("projects") or {}).keys())
++        registry_doc = json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
++        registry_ids = sorted((registry_doc.get("projects") or {}).keys())
++        for old, new in workingcopy.renamed_ids(registry_doc).items():
++            aliases.setdefault(new, []).append(old)
+     except (OSError, ValueError):
+         pass
+     bound_here_ids = [d for d in (sorted(os.listdir(projects_root)) if os.path.isdir(projects_root) else [])
+@@ -803,7 +806,8 @@ def _main() -> int:
+                 continue
+             if taxonomy_schema:
+                 findings += validate_json(taxonomy_schema, tax, where)
+-            if tax.get("project") not in (None, pid):
++            # A taxonomy written before a rename names the id of its day; that is this project (workingcopy.canonical_project).
++            if tax.get("project") not in (None, pid, *aliases.get(pid, ())):
+                 findings.append(f"{where}: names project {tax.get('project')!r} but lives under {pid}/")
+             for r in tax.get("roles", []) or []:
+                 rid = r.get("id") if isinstance(r, dict) else None
+@@ -822,6 +826,7 @@ def _main() -> int:
+     # --- licenses ----------------------------------------------------------
+     findings += license_findings(root)
+     findings += client_findings(root)
++    findings += project_rename_findings(root)
+     findings += settings_repo_findings(root)
+     findings += project_tools_findings(root)
+ 
+diff --git a/tools/fabric/lint_rules/docs.py b/tools/fabric/lint_rules/docs.py
+index a780bbf45..ab8895c35 100644
+--- a/tools/fabric/lint_rules/docs.py
++++ b/tools/fabric/lint_rules/docs.py
+@@ -13,7 +13,7 @@ import sys
+ import warnings
+ from typing import Any
+ 
+-from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots
++from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots, workingcopy
+ 
+ 
+ # The generic patterns plus every visible project's own list (its working
+@@ -470,6 +470,67 @@ def client_findings(root: str) -> list[str]:
+     return findings
+ 
+ 
++def _registry_projects(root: str) -> dict[str, Any] | None:
++    try:
++        with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
++            projects = json.load(fh).get("projects") or {}
++    except (OSError, ValueError, AttributeError):
++        return None  # the registry's own parse is reported elsewhere
++    return projects if isinstance(projects, dict) else None
++
++
++def project_rename_findings(root: str) -> list[str]:
++    """`renamed_from` (the ids a project had) and `programs` (the names of the project's own binaries, which a generic file may
++    name) of projects/registry.json. An old id resolves to exactly one project (workingcopy.canonical_project), so it is a
++    well-formed id, no project's current id (a new project registered under it would be shadowed, or would shadow), not the
++    project's own and not another project's `renamed_from`. A program is a name, listed once, and never another project's id or
++    old id: the exemption it gives a generic file must not cover a project that did not declare it."""
++    projects = _registry_projects(root)
++    if not projects:
++        return []
++    from registry_id import REGISTRY_ID
++    findings: list[str] = []
++    owner_of_old: dict[str, str] = {}
++    for pid, entry in sorted(projects.items()):
++        olds = entry.get("renamed_from") if isinstance(entry, dict) else None
++        if olds is None:
++            continue
++        if not isinstance(olds, list) or not all(isinstance(o, str) for o in olds):
++            findings.append(f"projects/registry.json: project {pid!r}: renamed_from is not a list of ids")
++            continue
++        for old in olds:
++            if not REGISTRY_ID.fullmatch(old):
++                findings.append(f"projects/registry.json: project {pid!r}: renamed_from {old!r} is not a project id")
++            elif old == pid:
++                findings.append(f"projects/registry.json: project {pid!r}: renamed_from lists its own id")
++            elif old in projects:
++                findings.append(f"projects/registry.json: project {pid!r}: renamed_from {old!r} is the current id of another project")
++            elif old in owner_of_old and owner_of_old[old] != pid:
++                findings.append(f"projects/registry.json: renamed_from {old!r} is listed by {owner_of_old[old]!r} and {pid!r}")
++            elif olds.count(old) > 1:
++                findings.append(f"projects/registry.json: project {pid!r}: renamed_from lists {old!r} twice")
++            owner_of_old.setdefault(old, pid)
++    held = set(projects) | set(owner_of_old)
++    for pid, entry in sorted(projects.items()):
++        programs = entry.get("programs") if isinstance(entry, dict) else None
++        if programs is None:
++            continue
++        if not isinstance(programs, list) or not all(isinstance(p, str) and PROGRAM_NAME.fullmatch(p) for p in programs):
++            findings.append(f"projects/registry.json: project {pid!r}: programs is not a list of program names ({PROGRAM_NAME.pattern})")
++            continue
++        for program in programs:
++            if programs.count(program) > 1:
++                findings.append(f"projects/registry.json: project {pid!r}: programs lists {program!r} twice")
++            if program in held and program != pid:
++                findings.append(f"projects/registry.json: project {pid!r}: program {program!r} is the id of another project, "
++                                "which a program's exemption would hide from the generic-file rule")
++    return findings
++
++
++# A binary or config name: what a command line or a unit file spells, no path and no space.
++PROGRAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
++
++
+ def _settings_repo_name(v: str) -> bool:
+     # Same test as arm_policy.is_repo_name (REPO_NAME, no "." or ".." part).
+     return re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", v) is not None and all(x not in (".", "..") for x in v.split("/"))
+@@ -728,6 +789,18 @@ def skill_findings(root: str) -> list[str]:
+     return findings
+ 
+ 
++def declared_programs(root: str) -> list[re.Pattern]:
++    """One pattern per program name a project's registry entry declares (`programs`), matched as `project_name_findings` matches an id,
++    so removing a name from a line never leaves a longer id (`proj.part` from a program `proj`) half-removed and unseen.
++    A malformed `programs` declares nothing: project_rename_findings reports it, and a name nobody can read is no exemption."""
++    out: dict[str, None] = {}
++    for entry in (_registry_projects(root) or {}).values():
++        programs = entry.get("programs") if isinstance(entry, dict) else None
++        if isinstance(programs, list):
++            out.update((p, None) for p in programs if isinstance(p, str) and PROGRAM_NAME.fullmatch(p))
++    return [re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9.])") for p in sorted(out, key=len, reverse=True)]
++
++
+ def project_name_findings(root: str) -> list[str]:
+     """A managed project's id (projects/registry.json) must not appear in
+     a generic file: a role's skills, the provisioning, the harness
+@@ -743,6 +816,7 @@ def project_name_findings(root: str) -> list[str]:
+     ids = [i for i in ids if i not in (layout.FABRIC_PROJECT_ID, OPERATOR_PROJECT_ID)]
+     if not ids:
+         return findings
++    programs = declared_programs(root)
+     pats = []
+     for pid in ids:
+         pats.append(re.compile(r"(?<![A-Za-z0-9])" + re.escape(pid) + r"(?![A-Za-z0-9.])", re.I))
+@@ -771,6 +845,8 @@ def project_name_findings(root: str) -> list[str]:
+                     probe = line
+                     for exempt in FABRIC_SELF + CARRIER_FENCE:
+                         probe = probe.replace(exempt, "")
++                    for rx in programs:
++                        probe = rx.sub("", probe)
+                     for pat in pats:
+                         m = pat.search(probe)
+                         if m:
+diff --git a/tools/fabric/workingcopy.py b/tools/fabric/workingcopy.py
+index 934f538a6..92c6194c2 100755
+--- a/tools/fabric/workingcopy.py
++++ b/tools/fabric/workingcopy.py
+@@ -148,6 +148,35 @@ def load_registry(path: str | None = None) -> dict[str, Any]:
+         return json.load(fh)
+ 
+ 
++def renamed_ids(registry: dict[str, Any]) -> dict[str, str]:
++    """{old id: current id} from each project's `renamed_from`. An id two projects both list, or one that is also a current id,
++    is a declaration lint refuses; here the first reading never lets an old id shadow a current one (`canonical_project`
++    tries current ids first), and a duplicate old id is left out so it resolves to neither rather than to the wrong project."""
++    out: dict[str, str] = {}
++    clash: set[str] = set()
++    for pid, entry in (registry.get("projects") or {}).items():
++        olds = entry.get("renamed_from") if isinstance(entry, dict) else None
++        for old in olds if isinstance(olds, list) else []:
++            if isinstance(old, str):
++                if old in out and out[old] != pid:
++                    clash.add(old)
++                out[old] = pid
++    return {old: new for old, new in out.items() if old not in clash}
++
++
++def canonical_project(project: str | None, registry: dict[str, Any]) -> str | None:
++    """The current id of the project `project` names, an old id (`renamed_from`) included; None when the registry holds
++    neither, which stays unknown: a caller that refuses an unknown id refuses it, and one that passes it on passes it as
++    given. Ids are stored where nobody rewrites them (other logins' job rows, memory anchors, slices' origin), so every
++    reader that takes an id resolves it here; nothing writes an old id."""
++    if not project:
++        return None
++    held = registry.get("projects") or {}
++    if project in held:
++        return project
++    return renamed_ids(registry).get(project)
++
++
+ def project_for_remote(url: str | None, registry: dict[str, Any]) -> str | None:
+     wanted = canonical_remote(url) if url else None
+     if not wanted:
+@@ -215,15 +244,17 @@ def resolve(path: str, registry: dict[str, Any] | None = None, timeout: float |
+         with open(marker, encoding="utf-8") as fh:
+             declared = fh.read().strip()
+         known = registry.get("projects") or {}
++        # A marker committed before a rename still names the old id; it resolves, and the project is the current one.
++        current = canonical_project(declared, registry)
+         if not declared:
+             raise SystemExit(f"workingcopy: {marker} is empty; it must name a project id from "
+                              f"projects/registry.json ({', '.join(sorted(known)) or 'none registered'}), "
+                              "or be removed so the remote decides")
+-        if declared not in known:
++        if current is None:
+             raise SystemExit(f"workingcopy: {marker} names project {declared!r}, which projects/registry.json "
+                              f"does not know ({', '.join(sorted(known)) or 'none registered'}). Fix the marker, "
+                              "register the project, or remove the marker so the remote decides")
+-        project, source = declared, "marker"
++        project, source = current, "marker"
+     if project is None:
+         project = project_for_remote(remote, registry)
+         source = "remote" if project else None
