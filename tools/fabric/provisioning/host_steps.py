@@ -32,7 +32,7 @@ UNPACKAGED_BUILD = {"paperkey": "runtime/provisioning/platform/build_paperkey.py
 def unpackaged_how(unpackaged: list[str], root: str) -> str:
     """What the audit says to do about tools no package provides: the command
     where a build script exists, "install by hand" for any other."""
-    cmds = [f"python3 -I {root.rstrip('/') + '/' if root else ''}{UNPACKAGED_BUILD[t]}" for t in unpackaged if t in UNPACKAGED_BUILD]
+    cmds = [f"/usr/local/bin/fabric-python -I {root.rstrip('/') + '/' if root else ''}{UNPACKAGED_BUILD[t]}" for t in unpackaged if t in UNPACKAGED_BUILD]
     by_hand = [t for t in unpackaged if t not in UNPACKAGED_BUILD]
     parts = [f"build it: {c}" for c in dict.fromkeys(cmds)]
     if by_hand:

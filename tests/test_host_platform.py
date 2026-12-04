@@ -88,9 +88,9 @@ def main() -> int:
               and "present" in hs.audit("fedora", "1", "x", "24", []))
         rooted = hs.audit("almalinux", "1", al.pkg_install_hint, "24", [], unpackaged=["paperkey"], root="/srv/af/")
         check("a tool with no package is told to the operator as the build command, with the checkout's path where the worker has it",
-              "build it: python3 -I runtime/provisioning/platform/build_paperkey.py\n" in one
-              and "build it: python3 -I /srv/af/runtime/provisioning/platform/build_paperkey.py\n" in rooted
-              and "by hand" not in one and "build it: python3 -I" in both
+              "build it: /usr/local/bin/fabric-python -I runtime/provisioning/platform/build_paperkey.py\n" in one
+              and "build it: /usr/local/bin/fabric-python -I /srv/af/runtime/provisioning/platform/build_paperkey.py\n" in rooted
+              and "by hand" not in one and "build it: /usr/local/bin/fabric-python -I" in both
               and os.path.isfile(os.path.join(HERE, hs.UNPACKAGED_BUILD["paperkey"])))
         check("an unpackaged tool with no build script is still 'install … by hand'",
               "install foo by hand" in hs.audit("almalinux", "1", "x", "24", [], unpackaged=["foo"]))

@@ -26,6 +26,7 @@ import hashlib  # noqa: E402
 
 ALMA = 'ID="almalinux"\nID_LIKE="rhel centos fedora"\n'
 PRE_INSTALLED = ["bash.x86_64", "glibc.x86_64", "libgcc.x86_64", "make.x86_64"]
+PRE_VERSIONS = {"bash.x86_64": "5-1", "glibc.x86_64": "2.39-1", "libgcc.x86_64": "13-1", "make.x86_64": "4-1"}
 # What the fake transaction adds: gcc's dependencies, a glibc upgrade (same
 # name, so not an addition) and a key it imports (not a package).
 ADDED = ["cpp.x86_64", "gcc.x86_64", "glibc-devel.x86_64"]
@@ -36,16 +37,25 @@ FAKE_DNF = """#!/bin/sh
 D="{d}"
 echo "$*" >> "$D/dnf.log"
 case "$1" in
-install) printf '%s\\n' gcc.x86_64 cpp.x86_64 glibc-devel.x86_64 'gpg-pubkey.(none)' >> "$D/rpm-state"
+install) printf '%s\\n' gcc.x86_64=13-1 cpp.x86_64=13-1 glibc-devel.x86_64=2.39-2 'gpg-pubkey.(none)=1-1' >> "$D/rpm-state"
+         sed -i 's/^glibc.x86_64=.*/glibc.x86_64=2.39-2/' "$D/rpm-state"
          sort -u "$D/rpm-state" -o "$D/rpm-state"
          [ -e "$D/fail-install-after" ] && exit 1
          exit 0 ;;
 remove) [ -e "$D/fail-remove" ] && exit 1
+        [ -e "$D/remove-takes-bash" ] && {{ grep -v '^bash.x86_64=' "$D/rpm-state" > "$D/rpm-state.n"; mv "$D/rpm-state.n" "$D/rpm-state"; }}
         shift
-        for a in "$@"; do case "$a" in -*) ;; *) grep -vxF "$a" "$D/rpm-state" > "$D/rpm-state.n"; mv "$D/rpm-state.n" "$D/rpm-state" ;; esac; done
+        for a in "$@"; do case "$a" in -*) ;; *) grep -v "^$a=" "$D/rpm-state" > "$D/rpm-state.n"; mv "$D/rpm-state.n" "$D/rpm-state" ;; esac; done
         exit 0 ;;
 esac
 exit 3
+"""
+# rpm-state holds name.arch=version; --qf picks the format, as rpm's does.
+FAKE_RPM = """#!/bin/sh
+case "$*" in
+*'%{{NAME}}.%{{ARCH}}'*) sed 's/=.*//' "{d}/rpm-state" ;;
+*) sed 's/=/-/' "{d}/rpm-state" ;;
+esac
 """
 FAKE_MAKE = """#!/bin/sh
 case "$1" in
@@ -70,7 +80,7 @@ def main() -> int:
     # suite runs on may itself have a paperkey, which must not be found.
     tools = os.path.join(root, "tools")
     os.mkdir(tools)
-    for tool in ("sh", "bash", "env", "install", "gpg", "gpgconf", "gpg-agent", "sort", "grep", "mv", "cat", "chmod", "rm", "mkdir", "dirname"):
+    for tool in ("sh", "bash", "env", "install", "gpg", "gpgconf", "gpg-agent", "sort", "grep", "mv", "cat", "sed", "chmod", "rm", "mkdir", "dirname"):
         found = shutil.which(tool, path="/usr/bin:/bin")
         if found:
             os.symlink(found, os.path.join(tools, tool))
@@ -147,7 +157,7 @@ def main() -> int:
             for p in (self.fake, self.scratch, self.bindir):
                 os.mkdir(p)
             for name, body in (("dnf", FAKE_DNF.format(d=self.fake)), ("make", FAKE_MAKE.format(d=self.fake)),
-                               ("rpm", f'#!/bin/sh\ncat "{self.fake}/rpm-state"\n'), ("sudo", '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n')):
+                               ("rpm", FAKE_RPM.format(d=self.fake)), ("sudo", '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n')):
                 with open(os.path.join(self.fake, name), "w") as fh:
                     fh.write(body)
                 os.chmod(os.path.join(self.fake, name), 0o755)
@@ -156,7 +166,7 @@ def main() -> int:
                     fh.write(f'#!/bin/sh\necho "paperkey {installed} (fixture)"\n')
                 os.chmod(os.path.join(self.fake, "paperkey"), 0o755)
             with open(os.path.join(self.fake, "rpm-state"), "w") as fh:
-                fh.write("\n".join(PRE_INSTALLED) + "\n")
+                fh.write("\n".join(f"{n}={PRE_VERSIONS[n]}" for n in PRE_INSTALLED) + "\n")
             for s in switches:
                 open(os.path.join(self.fake, s), "w").close()
             with open(os.path.join(self.d, "os-release"), "w") as fh:
@@ -189,7 +199,7 @@ def main() -> int:
                 return []
 
         def state(self) -> list[str]:
-            return sorted(open(os.path.join(self.fake, "rpm-state")).read().split())
+            return sorted(ln.split("=")[0] for ln in open(os.path.join(self.fake, "rpm-state")).read().split())
 
         def clean(self) -> bool:
             return os.listdir(self.scratch) == []
@@ -214,7 +224,7 @@ def main() -> int:
               "(upgraded, not added), not the key dnf imported",
               removes and removes[0].split()[1:] == ["-y", "--setopt=clean_requirements_on_remove=False", *ADDED], str(removes))
         check("the host holds what it held before, plus the key dnf imported (a key is not a package), and the scratch is gone", b.state() == AFTER_DNF and b.clean(), str(b.state()))
-        check("the sources checked are fetched in the order: tarball, sig, sources, key (all four)", len(b.calls) == 4, str(b.calls))
+        check("the four sources are fetched: tarball, sig, sources, key", b.calls == [base, base + ".sig", f"{dg}/sources", f"{dg}/{pins.key_file}"], str(b.calls))
         pg = subprocess.run(["pgrep", "-f", b.scratch], capture_output=True)
         check("no process still holds the throwaway gnupg home", pg.returncode == 1, pg.stdout.decode())
         sub_sig = good.sign(tar, subkey=True)
@@ -264,7 +274,7 @@ def main() -> int:
             "SHA-512 of the tarball differs from dist-git's, the signature and the .sig's hash are good":
                 (fixtures(sources=sources(tar + b"x", sig)), "not dist-git's"),
             "SHA-512 of the .sig differs from dist-git's": (fixtures(sig=sig + b"\0"), "not dist-git's"),
-            "dist-git's sources has no entry for the tarball": (fixtures(sources=sources(tar, sig).splitlines(True)[1]), "no"),
+            "dist-git's sources has no entry for the tarball": (fixtures(sources=sources(tar, sig).splitlines(True)[1]), "0 SHA512 entries"),
             "dist-git's sources lists the tarball twice": (fixtures(sources=sources(tar, sig) + sources(tar, sig).splitlines(True)[0]), "not one"),
             "dist-git's sources is not parseable": (fixtures(sources=b"garbage\n"), "not one"),
         }
@@ -340,7 +350,7 @@ def main() -> int:
         code, out, err = bb.go()
         removes = [ln for ln in bb.dnf_log() if ln.startswith("remove")]
         check("make check fails: exit 1, nothing installed, the packages the transaction added are still removed",
-              code == 1 and "make check" in err and not os.path.exists(os.path.join(bb.bindir, "paperkey"))
+              code == 1 and "make check failed" in err and not os.path.exists(os.path.join(bb.bindir, "paperkey"))
               and len(removes) == 1 and bb.state() == AFTER_DNF, f"{code} {err}\n{bb.dnf_log()}")
         bb = Box(fixtures(), switches=("fail-install-after",))
         code, out, err = bb.go()
@@ -350,6 +360,29 @@ def main() -> int:
         code, out, err = bb.go()
         check("a removal that fails: exit 1, the packages left behind are named",
               code == 1 and all(p in err for p in ADDED) and "left installed" in err, f"{code} {err}")
+        bb = Box(fixtures(), switches=("remove-takes-bash",))
+        code, out, err = bb.go()
+        check("a removal that also took a package the host had: exit 1, names it",
+              code == 1 and "also took packages the host had: bash.x86_64" in err, f"{code} {err}")
+        bb = Box(fixtures())
+        real_run = bp.run
+
+        def interrupted(cmd, env, **kw):
+            if cmd[:2] == ["make", "check"]:
+                raise KeyboardInterrupt
+            return real_run(cmd, env, **kw)
+
+        bp.run = interrupted
+        try:
+            try:
+                bb.go()
+                raised = False
+            except KeyboardInterrupt:
+                raised = True
+        finally:
+            bp.run = real_run
+        check("an interrupt during make check still removes what the transaction added, and is not swallowed",
+              raised and bb.state() == AFTER_DNF and any(ln.startswith("remove") for ln in bb.dnf_log()), str(bb.state()))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

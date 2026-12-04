@@ -3,7 +3,8 @@
 paperkey on AlmaLinux 10, where no repository of the release carries it
 (almalinux.sh PLATFORM_NO_PACKAGE; runtime/hosts/README.md step 8).
 
-    python3 -I build_paperkey.py          run as the operator, who has sudo -n
+    /usr/local/bin/fabric-python -I build_paperkey.py    as the operator, who has sudo -n
+                                          (the fleet's pinned Python, ADR-040 rule 1; stdlib only)
 
 CONTRACT
   1. Platform: refuses anywhere but a plain AlmaLinux (os-release ID, no
@@ -253,8 +254,11 @@ def check_signature(env: Env, pins: Pins, key_asc: bytes, tarball: str, sig: str
             raise Refused(f"{os.path.basename(sig)}: {problem}")
     finally:
         # gpg may have started an agent in the throwaway home; it must not outlive it.
-        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], env=genv, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+        try:
+            subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], env=genv, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # the refusal above, not this, is what the operator must read
         shutil.rmtree(home, ignore_errors=True)
 
 
@@ -283,6 +287,21 @@ def rpm_names(env: Env, genv: Mapping[str, str]) -> set[str]:
     # gpg-pubkey entries are keys dnf imports during a transaction, not
     # packages it installed: removing one is not what the transaction added.
     return {ln for ln in out.split() if not ln.startswith("gpg-pubkey.")}
+
+
+def remove_added(env: Env, genv: Mapping[str, str], before: set[str], added: list[str], problem: Exception | None) -> None:
+    say(f"removing what the transaction added: {' '.join(added)}")
+    first = f"{problem}\n" if problem else ""
+    try:
+        run_ok(["sudo", "-n", "dnf", "remove", "-y", "--setopt=clean_requirements_on_remove=False", *added], genv,
+               "dnf remove", timeout=900)
+    except Refused as exc:
+        raise Refused(f"{first}packages left installed by the build: {' '.join(added)}\n{exc}") from exc
+    # dnf remove also takes what depends on the named packages: nothing the
+    # host had may be gone.
+    lost = sorted(before - rpm_names(env, genv))
+    if lost:
+        raise Refused(f"{first}the removal also took packages the host had: {' '.join(lost)}")
 
 
 def build(env: Env, pins: Pins, tarball: str, tmp: str) -> str:
@@ -316,14 +335,11 @@ def build(env: Env, pins: Pins, tarball: str, tmp: str) -> str:
         run_ok([*sudo, "install", "-m", "0755", os.path.join(tree, "paperkey"), dest], genv, "install paperkey")
     except Refused as exc:
         problem = exc
-    if added:
-        say(f"removing what the transaction added: {' '.join(added)}")
-        try:
-            run_ok([*sudo, "dnf", "remove", "-y", "--setopt=clean_requirements_on_remove=False", *added], genv,
-                   "dnf remove", timeout=900)
-        except Refused as exc:
-            first = f"{problem}\n" if problem else ""
-            raise Refused(f"{first}packages left installed by the build: {' '.join(added)}\n{exc}") from exc
+    finally:
+        # Also on an interrupt: the packages are on the host whatever ended
+        # the run, and a removal that cannot happen names them.
+        if added:
+            remove_added(env, genv, before, added, problem)
     if problem:
         raise problem
     return os.path.join(env.bindir, "paperkey")
