@@ -217,6 +217,26 @@ class Hooks(unittest.TestCase):
         self.assertIn("z.txt (blob", r.stdout)
         self.assertIn(": FAKE_PASS", r.stdout)
 
+    def test_a_partial_clone_is_scanned_without_fetching_and_the_audit_says_what_it_did_not_read(self):
+        # j22: on fabric-h2 each absent blob was fetched over ssh, ~2.2 s apiece, and a push outran the 120 s budget. The
+        # clone's remote is then pointed at nowhere, so a lazy fetch fails the scan instead of passing unseen.
+        origin = Repo({"old.txt": f"held by the remote {VALUE}\n"}, name="origin")
+        self.addCleanup(origin.cleanup)
+        origin.git("config", "uploadpack.allowFilter", "true")
+        clone = os.path.join(origin.root, "clone")
+        subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", f"file://{origin.path}", clone],
+                       check=True, capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", os.path.join(origin.root, "gone")], check=True, timeout=60)
+        subprocess.run(["git", "-C", clone, "commit", "-q", "--allow-empty", "-m", f"local {VALUE}"], check=True, timeout=60,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                            "GIT_COMMITTER_EMAIL": "t@t"})
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "guards", "secret_values.py"), "history"], cwd=clone,
+                           env={**os.environ, "HOME": self.fabric.home}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"commit [0-9a-f]{12}: FAKE_TOKEN")
+        self.assertNotIn("old.txt", r.stdout)
+        self.assertIn("history: 1 objects are held only by the promisor remote and were not read", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,8 @@ CONTRACT
                         line: what follows it is `commit -v`'s diff, which shows a removed value as well as an added one
             objects     every commit, tag and blob `git rev-list --objects <revs>` names (a commit's and a tag's whole
                         object, so the message and the headers; a blob's bytes and the path it was reached by) — what a
-                        push adds (pre-push), or the whole history (the `history` verb, an audit)
+                        push adds (pre-push), or the whole history (the `history` verb, an audit). In a partial clone an
+                        object the promisor remote holds is not here, not fetched and not read; `history` says how many
   output    a finding names the VARIABLE and where: `<path>: GH_TOKEN (base64)`, `commit <oid> message: GH_TOKEN`; a
             value found in a path's name is reported without the path, which would print it. Never a value, never a
             needle. A hook shows the first 20 findings; `history` shows every one. No value is ever on git's argv: git is asked for object ids and names, and Python searches the bytes.
@@ -45,6 +46,11 @@ MIN_CHARS = 8
 IGNORE = frozenset({"AGENT_LOGIN"})
 SECRETS_FILE = (".config", "agent-fabric", "secrets.env")
 GIT_TIMEOUT_S = 120
+# In a partial clone an absent object is fetched on first touch, one ssh round trip each, serially: on fabric-h2 a push
+# whose range held an estimated 125 absent blobs spent 4m38s against a 120 s budget fetching them. An absent
+# object is one the promisor remote already holds, so this account's push cannot be what put a value there, and the
+# guard never asks git for one: rev-list skips them (--missing=allow-promisor) and no call may fetch (GIT_NO_LAZY_FETCH).
+NO_LAZY_FETCH = {"GIT_NO_LAZY_FETCH": "1"}   # docs/live-checks/2026-12-04-fabric-h2-partial-clone-lazy-fetch.md
 SCISSORS = "# ------------------------ >8 ------------------------"
 GITLINK = "160000"
 
@@ -127,8 +133,13 @@ def _name_hits(path: str, ns: list[tuple[str, str, bytes]]) -> list[str]:
             for name, how in find(os.fsencode(path), ns)]
 
 
+def _git_env() -> dict[str, str]:
+    # Read at each call, not at import: a hook and a test both set HOME after this module loads.
+    return {**os.environ, **NO_LAZY_FETCH}
+
+
 def _git(*args: str, binary: bool = False) -> subprocess.CompletedProcess:
-    r = subprocess.run(["git", *args], capture_output=True, timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL)
+    r = subprocess.run(["git", *args], capture_output=True, timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL, env=_git_env())
     if r.returncode != 0:
         raise CannotJudge(f"git {args[0]} failed: {r.stderr.decode('utf-8', 'replace').strip()}")
     return r if binary else subprocess.CompletedProcess(r.args, 0, r.stdout.decode("utf-8", "surrogateescape"), "")
@@ -139,7 +150,7 @@ def _cat(oids: list[str]):
     so a long list cannot fill both pipes at once."""
     if not oids:
         return
-    p = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_git_env(),
                          stderr=subprocess.DEVNULL)
 
     def feed() -> None:
@@ -226,7 +237,10 @@ def scan_objects(revs: list[str], ns: list[tuple[str, str, bytes]]) -> list[str]
     """Every commit, tag and blob reachable from revs (rev-list's own syntax: `a..b`, `x --not --remotes`, `--all`)."""
     if not ns:
         return []
-    listing = _git("rev-list", "--objects", *revs).stdout
+    # allow-promisor leaves out an object the promisor remote holds and still fails on any other absent one, which is
+    # damage the guard cannot judge past. What it leaves out goes unread, its path's name included: that name is in a
+    # tree that is read, but rev-list prints the name only beside an object it lists.
+    listing = _git("rev-list", "--objects", "--missing=allow-promisor", *revs).stdout
     paths: dict[str, list[str]] = {}
     order: list[str] = []
     for line in listing.split("\n"):
@@ -256,12 +270,17 @@ def scan_objects(revs: list[str], ns: list[tuple[str, str, bytes]]) -> list[str]
     return out
 
 
+def absent(revs: list[str]) -> int:
+    """How many objects reachable from revs are not here: in a partial clone, those scan_objects leaves unread."""
+    return sum(1 for line in _git("rev-list", "--objects", "--missing=print", *revs).stdout.split("\n") if line.startswith("?"))
+
+
 def _git_batch_check(oids: list[str]) -> list[str]:
     """`<oid> <type>` for each object, ids on stdin."""
     if not oids:
         return []
     r = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"], input="".join(o + "\n" for o in oids),
-                       capture_output=True, text=True, timeout=GIT_TIMEOUT_S)
+                       capture_output=True, text=True, timeout=GIT_TIMEOUT_S, env=_git_env())
     if r.returncode != 0:
         raise CannotJudge("git cat-file --batch-check failed")
     return [line for line in r.stdout.split("\n") if line and not line.endswith(" missing")]
@@ -283,14 +302,18 @@ def main(argv: list[str]) -> int:
         if not ns:
             print(f"history: no value to search for ({secrets_path()} holds none of {MIN_CHARS}+ characters)")
             return 0
-        findings = scan_objects(argv[1:] or ["--all"], ns)
+        revs = argv[1:] or ["--all"]
+        findings = scan_objects(revs, ns)
+        unread = absent(revs)
     except (CannotJudge, OSError, subprocess.SubprocessError) as e:
         print(f"history: could not judge ({e})", file=sys.stderr)
         return 2
+    # A partial clone's audit is partial: said on both outcomes, so "none found" is never read as the whole history.
+    note = f"\nhistory: {unread} objects are held only by the promisor remote and were not read" if unread else ""
     if findings:
-        print(refusal("the history", findings, cap=None))
+        print(refusal("the history", findings, cap=None) + note)
         return 1
-    print(f"history: none of {len({n for n, _, _ in ns})} values found")
+    print(f"history: none of {len({n for n, _, _ in ns})} values found" + note)
     return 0
 
 
