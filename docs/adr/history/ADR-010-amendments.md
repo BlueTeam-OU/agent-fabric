@@ -275,3 +275,14 @@ coordinator's bootstrap.
 
 Written by fabric-coordinator as job j841.
 
+
+### Amendment 2026-12-04 — One low-disk message per filesystem and episode
+
+The disk alarm of A 2026-12-03 sent one INFO per account and episode;
+31 accounts share `/home` on a host, and its filling sent 31 INFOs.
+python-dev-02's j204 (#773) groups the state records by host and the
+new optional `disk_fs` ("major:minor" of `$HOME`'s `st_dev`), a record
+without it by its host alone, and sends one message per group and
+episode naming every low account. The code merged first; this amendment
+brings the rule 13 and ADR-029 §5 rule 21 to it, at python-dev-02's request. Written by
+fabric-coordinator as job j18.
