@@ -52,6 +52,7 @@ class Resolver(unittest.TestCase):
         reg = {"projects": {"a": {"renamed_from": ["b", "dup"]}, "b": {}, "c": {"renamed_from": ["dup"]}}}
         self.assertEqual(wc.canonical_project("b", reg), "b")
         self.assertIsNone(wc.canonical_project("dup", reg))
+        self.assertEqual(wc.renamed_ids(reg), {}, "a current id is no project's old id, a twice-listed one nobody's")
 
     def test_a_marker_that_names_an_old_id_is_the_current_project_and_a_typo_still_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,6 +87,12 @@ class Readers(unittest.TestCase):
         self.assertEqual(layout.project_aliases("older-deck"), ["deck", "old-deck", "older-deck"])
         self.assertEqual(layout.project_ids(), ["deck", "other"], "the current ids alone: nothing is written under an old one")
         self.assertEqual(layout.known_project_ids(), ["deck", "old-deck", "older-deck", "other"])
+
+    def test_a_current_id_listed_as_another_projects_old_id_is_no_alias_of_it(self):
+        write_registry(os.path.join(self.operator, "projects"), {"projects": {"a": {"renamed_from": ["b", "c"]}, "b": {}}})
+        self.assertEqual(layout.project_aliases("a"), ["a", "c"])
+        self.assertEqual(layout.project_aliases("b"), ["b"])
+        self.assertEqual(layout.known_project_ids(), ["a", "b", "c"])
 
     def test_an_anchor_naming_an_old_id_names_a_project_and_one_naming_nothing_held_does_not(self):
         known = frozenset(layout.known_project_ids())

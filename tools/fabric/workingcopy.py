@@ -150,11 +150,13 @@ def load_registry(path: str | None = None) -> dict[str, Any]:
 
 def renamed_ids(registry: dict[str, Any]) -> dict[str, str]:
     """{old id: current id} from each project's `renamed_from`. An id two projects both list, or one that is also a current id,
-    is a declaration lint refuses; here the first reading never lets an old id shadow a current one (`canonical_project`
-    tries current ids first), and a duplicate old id is left out so it resolves to neither rather than to the wrong project."""
+    is a declaration lint refuses; here both are left out: a current id is that project and never an alias of another
+    (`project_aliases` and `known_project_ids` read this map directly), and an old id two projects list resolves to neither
+    rather than to the wrong project."""
     out: dict[str, str] = {}
-    clash: set[str] = set()
-    for pid, entry in (registry.get("projects") or {}).items():
+    projects = registry.get("projects") or {}
+    clash: set[str] = set(projects)
+    for pid, entry in projects.items():
         olds = entry.get("renamed_from") if isinstance(entry, dict) else None
         for old in olds if isinstance(olds, list) else []:
             if isinstance(old, str):
