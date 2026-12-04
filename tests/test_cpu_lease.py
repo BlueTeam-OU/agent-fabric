@@ -101,7 +101,7 @@ def main() -> int:
                 fh.write(doc if isinstance(doc, str) else json.dumps(doc))
 
         write_policy({"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: {"cpu_slots": 2}}})
-        J = NPROC // 2
+        J = max(1, NPROC // 2)   # the tool's own floor: CpuPolicy.jobs
         seq = [0]
 
         def env(**extra: str) -> dict[str, str]:
@@ -324,11 +324,11 @@ def main() -> int:
         check("the children gone: both slots are free", rc2 == 0 and all(x.startswith("free: ") for x in lines), f"{rc2} {lines}")
 
         # ---- the child environment: a lower bound is kept, a higher one lowered with a line
-        p = shim("cargo", "test", AGENT_FABRIC_TEST_JOBS=str(J + 7), MAKEFLAGS="-j1")
+        p = shim("cargo", "test", AGENT_FABRIC_TEST_JOBS=str(J + 7), MAKEFLAGS="-k")
         rc, _o, errs = finish(p)
         ran = started(p)
         check("AGENT_FABRIC_TEST_JOBS above the budget is lowered, with a line; MAKEFLAGS set is kept",
-              ran.get("AGENT_FABRIC_TEST_JOBS") == str(J) and ran.get("MAKEFLAGS") == "-j1"
+              ran.get("AGENT_FABRIC_TEST_JOBS") == str(J) and ran.get("MAKEFLAGS") == "-k"
               and f"AGENT_FABRIC_TEST_JOBS={J + 7} lowered to {J}" in errs, f"{ran} {errs}")
         p = shim("cargo", "test", AGENT_FABRIC_TEST_JOBS="9" * 5000)
         rc, _o, errs = finish(p)
@@ -352,11 +352,13 @@ def main() -> int:
         check("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently; an empty MAKEFLAGS is unset; CARGO_BUILD_JOBS is set to J",
               ran.get("AGENT_FABRIC_TEST_JOBS") == "1" and ran.get("MAKEFLAGS") == f"-j{J}" and ran.get("CARGO_BUILD_JOBS") == str(J) and errs == "",
               f"{ran} {errs}")
+        if J == 1:
+            skipped("AGENT_FABRIC_TEST_JOBS=1 is below the budget (its part of the check above)", f"J={J}: 1 is the budget, kept or set alike")
         # "1" is below J on any host with two or more slots' worth of cores; 0, empty and junk are no bound.
         p = shim("cargo", "test", CARGO_BUILD_JOBS="1", DOTNET_PROCESSOR_COUNT="1")
         rc, _o, errs = finish(p)
         ran = started(p)
-        # The tool reads the host's cores itself, so with fewer than four cores (J = 1) there is no value below the budget to keep.
+        # The tool reads the host's cores itself, so with fewer than four cores (J = 1, the tool's floor) there is no value below the budget to keep.
         if J > 1:
             check("CARGO_BUILD_JOBS and DOTNET_PROCESSOR_COUNT below the budget are kept, silently",
                   ran.get("CARGO_BUILD_JOBS") == "1" and ran.get("DOTNET_PROCESSOR_COUNT") == "1" and errs == "",
@@ -492,7 +494,7 @@ def main() -> int:
         pol = lease.CpuPolicy(HOST, NPROC, 2, 1500)
         one = lease.acquire_cpu(leases, pol, "tests-run", 0)
         two = lease.acquire_cpu(leases, pol, "tests-run", 0)
-        check("in-process holders take slots 1 and 2", (one.k, two.k) == (1, 2) and one.n == 2 and one.jobs == NPROC // 2)
+        check("in-process holders take slots 1 and 2", (one.k, two.k) == (1, 2) and one.n == 2 and one.jobs == max(1, NPROC // 2))
         check("the slot's descriptor is not inheritable until hold_and_exec hands it on", not os.get_inheritable(one.fd))
         clock = [1000.0]
         sleeps: list[float] = []
@@ -536,7 +538,7 @@ def main() -> int:
         slot, code = run_wait(130, free_at=7)
         check("a slot freed during the wait is taken, with the grant line naming the wait",
               slot is not None and slot.k == 2 and 6 <= slot.waited_s <= 9
-              and re.fullmatch(rf"fabric-lease: cpu slot 2/2 after {slot.waited_s}s, jobs={NPROC // 2}\n", said[-1][1]) is not None, f"{slot} {said}")
+              and re.fullmatch(rf"fabric-lease: cpu slot 2/2 after {slot.waited_s}s, jobs={max(1, NPROC // 2)}\n", said[-1][1]) is not None, f"{slot} {said}")
         if slot:
             slot.release()
         one.release()
