@@ -132,10 +132,10 @@ name is
     reads `$( (…) …)` instead, and the walk names none of it. The same holds
     for a `(( … ))` command where a word begins (`((echo a) )` is `( (echo a)
     )`), for `$[ … ]`, and for `${ … }`, where a `<<` is a pattern and a `#` no
-    comment but a `<( … )` runs (j39). `${ ` and `${|`, bash 5.3's command
-    substitutions, open nothing: their text is live, but its words belong to
-    the enclosing command (`echo ${ $c …; }` is an echo), a gap bash 5.2,
-    which refuses them, does not have;
+    comment but a `<( … )` runs (j39); within `"…"` no `<(` is parsed. `${ `
+    and `${|` are a matched pair to bash 5.2 (a bad substitution, then the
+    next line runs) and a command substitution to bash 5.3: the walk follows
+    neither, so such a word is one it cannot name (#786);
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -224,9 +224,9 @@ EXPANSION_CHARS = set("_{@*#?$!-")
 # The walk's stack kinds that are bash's matched pairs, not command text: $(( )) and (( )), $[ ], ${ } (P, or Q in
 # double quotes) (live_text).
 OPAQUE = "ARPQ"
-# After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its heredocs: it
-# opens no group, so its text stays live and its heredocs are read, but its words are the enclosing command's, never a
-# command of their own (bash 5.2 refuses it; review of #786).
+# After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its commands and
+# heredocs; bash 5.2 reads the same text as a matched pair, says "bad substitution" and runs the next line. The walk
+# opens no group for it and names nothing (live_text; review of #786).
 FUNSUB_NEXT = ("", " ", "\t", "\n", "|")
 # Programs that feed their command line from elsewhere: what follows is the command, or the stdin is its arguments.
 FEEDERS = {"xargs", "parallel"}
