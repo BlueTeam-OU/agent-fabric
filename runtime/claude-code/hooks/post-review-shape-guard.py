@@ -129,7 +129,11 @@ name is
     `$(( … ))` arithmetic closed by `))` (`$(( ($(date +%s)-s)/1000 ))` read as a
     subshell named `$(date …)-s` refused j22's probe; j36): bash runs no text of it
     but its own `$( … )`, which the walk reads as ever. Closed by a lone `)`, bash
-    reads `$( (…) …)` instead, and the walk names none of it;
+    reads `$( (…) …)` instead, and the walk names none of it. The same holds
+    for a `(( … ))` command where a word begins (`((echo a) )` is `( (echo a)
+    )`), for `$[ … ]`, and for `${ … }`, where a `<<` is a pattern and a `#` no
+    comment but a `<( … )` runs (j39); `${ ` and `${|`, bash 5.3's command
+    substitutions, are read as command text;
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -215,6 +219,11 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{"}
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # After `$`, what starts an expansion (a name or digit is tested apart): `${`, `$@`, `$?`, `$$`, `$!`, `$-`, `$#`, `$*`.
 EXPANSION_CHARS = set("_{@*#?$!-")
+# The walk's stack kinds that are bash's matched pairs, not command text: $(( )) and (( )), $[ ], ${ } (live_text).
+OPAQUE = "ARP"
+# After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its heredocs: the
+# walk reads it as plain command text, as before bash had it (bash 5.2 refuses it).
+FUNSUB_NEXT = ("", " ", "\t", "\n", "|")
 # Programs that feed their command line from elsewhere: what follows is the command, or the stdin is its arguments.
 FEEDERS = {"xargs", "parallel"}
 EXEC_FLAGS = {"-exec", "-execdir", "-ok", "-okdir"}
@@ -331,8 +340,11 @@ def live_text(cmd: str) -> tuple[str, str]:
     dynamic = ""
     plain = fabric_plain()      # once per walk, a set lookup per word: the suite's 100 000 `eval`s are timed
     states = [Simple()]
-    stack = ["N"]               # N: unquoted (top level, $( … ) or ` … `); D: inside "…"; A: inside $(( … ))
-    depth = [0]                 # open parentheses inside each $( … )
+    # N: unquoted (top level, $( … ) or ` … `); D: inside "…"; A: inside $(( … )) or a (( … )) command; R: inside
+    # $[ … ]; P: inside ${ … }. A, R and P are bash's matched pairs (parse_matched_pair, parse_arith_cmd): no `<` or `>`
+    # in them is a redirection or a heredoc, no `#` a comment, and no word a command (OPAQUE).
+    stack = ["N"]
+    depth = [0]                 # open parentheses inside each $( … ) and $(( … )), brackets inside each $[ … ]
     pending: list[tuple[str, bool, bool]] = []      # heredocs opened on this line: (delimiter, quoted, <<-)
     n, i = len(cmd), 0
 
@@ -366,7 +378,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         s = states[-1]
         if not s.word:
             return
-        if stack[-1] == "A":            # `$(( ($(date +%s)-s)/1000 ))`: arithmetic holds operands, never a command
+        if stack[-1] in OPAQUE:         # `$(( ($(date +%s)-s)/1000 ))`: arithmetic holds operands, never a command
             s.clear_word()
             return
         full = "".join(s.word)
@@ -437,19 +449,20 @@ def live_text(cmd: str) -> tuple[str, str]:
             dynamic = dynamic or "wrapper"
         s.reset()
 
-    def open_sub(kind: str) -> None:
-        mark()                              # the word holding the substitution is not text the walk can read
-        states[-1].word.append("")
+    def open_sub(kind: str, in_word: bool = True) -> None:
+        if in_word:                         # not for a `(( … ))` command, which is no part of a word
+            mark()                          # the word holding the substitution is not text the walk can read
+            states[-1].word.append("")
         states.append(Simple())
         stack.append(kind)
-        if kind in "SA":
+        if kind != "B":
             depth.append(0)
 
     def close_sub(kind: str) -> None:
         separator()
         states.pop()
         stack.pop()
-        if kind in "SA":
+        if kind != "B":
             depth.pop()
 
     while i < n:
@@ -498,6 +511,13 @@ def live_text(cmd: str) -> tuple[str, str]:
             add(cmd[i + 2:j])
             i = j + 1
             continue
+        if cmd.startswith("$[", i) or (cmd.startswith("${", i) and cmd[i + 2:i + 3] not in FUNSUB_NEXT):
+            # Matched pairs where bash reads `<<` as a shift or a pattern, never a heredoc whose delimiter swallowed
+            # the next line unwalked (PR 778 round-2 review §2, j39). The word holding them is unnamed, as for `$c`.
+            open_sub("R" if cmd[i + 1] == "[" else "P")
+            live.append(cmd[i:i + 2])
+            i += 2
+            continue
         if c == "$" and i + 1 < n and (cmd[i + 1].isalnum() or cmd[i + 1] in EXPANSION_CHARS):
             mark()
             add(c, True)
@@ -514,8 +534,8 @@ def live_text(cmd: str) -> tuple[str, str]:
             i = close + 1
             continue
         # Never in arithmetic: bash refuses `$((x #))` and runs the next line, where a comment would hold A open and
-        # clear every later command word (review of #778, F1).
-        if c == "#" and not s.word and top != "A":
+        # clear every later command word (review of #778, F1). Nor in `${#x}` or `${x:-# y}`, which bash expands.
+        if c == "#" and not s.word and top not in OPAQUE:
             nl = cmd.find("\n", i)
             i = n if nl == -1 else nl
             continue
@@ -525,9 +545,15 @@ def live_text(cmd: str) -> tuple[str, str]:
             s.word.append("")                            # a word has begun: a `#` after it is no comment
             i += 1
             continue
-        if top == "A" and c in "<>":
-            # A shift or a comparison (`<<`, `<=`, `>>`, `>=`), whole: no heredoc, no redirection. Ahead of their
-            # branches, which took `1 << 3` for a heredoc whose delimiter `3` swallowed the next line (review of #778, F2).
+        if top == "P" and c in "<>" and cmd[i + 1:i + 2] == "(":
+            open_sub("S")                       # `${x:-<(cmd)}`: bash runs a process substitution there
+            live.append(cmd[i:i + 2])
+            i += 2
+            continue
+        if top in OPAQUE and c in "<>":
+            # A shift or a comparison (`<<`, `<=`, `>>`, `>=`), whole: no heredoc, no redirection; in `${ }` a pattern
+            # or a word. Ahead of their branches, which took `1 << 3` for a heredoc whose delimiter `3` swallowed the
+            # next line (review of #778, F2; j39).
             end_word()
             j = i
             while j < n and cmd[j] in "<>":
@@ -606,6 +632,13 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c == "(" and s.uq and s.uq[-1] in "@+!?*":
             mark()                                      # `fabric-p@(r)`: an extglob, the shell picks the letters
+        if cmd.startswith("((", i) and top in "NSB" and not s.word and cmd[i - 1:i] not in ("<", ">"):
+            # `(( … ))` where a word begins is bash's arithmetic command (anywhere else bash refuses the line), read as
+            # `$(( … ))` is, lone-`)` reparse included: `((echo a) )` is `( (echo a) )` (j39).
+            open_sub("A", in_word=False)
+            live.append("((")
+            i += 2
+            continue
         if top == "A" and c == ")" and depth[-1] == 0:
             if cmd[i + 1:i + 2] == ")":                 # bash: `))` closes arithmetic, and never runs its text
                 close_sub("A")
@@ -629,6 +662,20 @@ def live_text(cmd: str) -> tuple[str, str]:
                 i += 1
                 continue
             depth[-1] -= 1
+        elif top == "R" and c == "[":
+            depth[-1] += 1                              # `$[ a[1] << 1 ]`: bash counts the brackets
+        elif top == "R" and c == "]":
+            if depth[-1] == 0:
+                close_sub("R")
+                live.append(c)
+                i += 1
+                continue
+            depth[-1] -= 1
+        elif top == "P" and c == "}":
+            close_sub("P")                              # the first `}`: `${x:-{a}b}` is `{a` then `b}`
+            live.append(c)
+            i += 1
+            continue
         elif top == "B" and c == "`":
             close_sub("B")
             live.append(c)

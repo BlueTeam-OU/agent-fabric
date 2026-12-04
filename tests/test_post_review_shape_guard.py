@@ -403,6 +403,23 @@ def main() -> int:
         ("a shift and a comparison in arithmetic, then an expanded command word beside a <",
          'echo $(( 1 << 3 )) $(( a < b ))\n$g -n "$x" f < g'),
     ]
+    # PR 778 round-2 review §2, j39: bash's other matched pairs hold `<<` as a shift or a pattern too, and bash 5.2 runs
+    # the next line after each (read back on fabric-h2, 2026-12-05). Mutations: the `((` branch dropped passes the first
+    # two; R or P never opened, or R's brackets uncounted, passes its case; `#` a comment in P passes `${#` and refuses
+    # the grep; P's `<(` branch dropped passes the process substitution. The lone-`)` case keeps a refusal the walk had.
+    unnameable += [
+        ("a shift in a (( )) command, then an expanded command word", "(( x = 1 << 3 ))\n$c post-review 1 < r"),
+        ("a # in a (( )) command, then an expanded command word", "(( a #)); $c post-review 1 < r"),
+        ("a shift in $[ ], then an expanded command word", "echo $[ a[1] << 3 ]\n$c post-review 1 < r"),
+        ("a << in ${ }, then an expanded command word", "echo ${x:-<<3}\n$c post-review 1 < r"),
+        ("a ${# }, a later } after the command word", "echo ${#x}\n$c post-review 1 < r\necho }"),
+        ("a process substitution in ${ } runs", "echo ${x:-<($c post-review 1 < r)}"),
+        ("a lone ) makes (( a subshell", "(($c post-review 1) < r)"),
+    ]
+    allowed += [
+        ("a (( )) command and a for (( )), beside a <", "(( n = 1 << 3 )) && for (( i=0; i<n; i++ )); do :; done < f"),
+        ("$[ ] and ${ } shapes, then a grep", 'echo $[ 1 << 3 ] ${x:-<<3} ${#x} ${x:-{a}b}\ngrep -n "$x" f < g'),
+    ]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
