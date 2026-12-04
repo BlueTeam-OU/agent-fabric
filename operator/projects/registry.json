@@ -377,9 +377,9 @@
                      "sha256": "df360c04e567ce2e56a8391a03dc677d794465848b5821f944d2de10f3f1f430", "member": "moli-v1.1.23-x86_64-unknown-linux-gnu/moli"}}
       ]
     },
-    "herdr": {
+    "agent-fabric-fleetdeck": {
       "client": "blueteam",
-      "title": "herdr — agent-fabric-fleetdeck (Agent Fabric FleetDeck; agent-fabric-herdr until 2026-10-11), BlueTeam-OU's public fork of herdrdev/herdr (renamed from gzapi-org/herdr on 2026-10-08, moved from gzapi-org on 2026-10-09; the old names are its moved_from), the base of Fleet Deck, the operator's console over the fleet",
+      "title": "agent-fabric-fleetdeck (Agent Fabric FleetDeck; project id herdr until 2026-12-04, its renamed_from; repository agent-fabric-herdr until 2026-10-11), BlueTeam-OU's public fork of herdrdev/herdr (renamed from gzapi-org/herdr on 2026-10-08, moved from gzapi-org on 2026-10-09; the old names are its moved_from), the base of Fleet Deck, the operator's console over the fleet",
       "remotes": [
         "git@github.com:BlueTeam-OU/agent-fabric-fleetdeck.git",
         "https://github.com/BlueTeam-OU/agent-fabric-fleetdeck",
@@ -398,10 +398,12 @@
         "git@github.com:gzapi-org/herdr.git",
         "https://github.com/gzapi-org/herdr"
       ],
+      "renamed_from": ["herdr"],
+      "programs": ["agent-fabric-fleetdeck"],
       "default_branch": "master",
       "taxonomy": ".agent-fabric/taxonomy.json",
       "memory": ".agent-fabric/memory",
-      "integration": "projects/herdr/integration",
+      "integration": "projects/agent-fabric-fleetdeck/integration",
       "license": "Apache-2.0",
       "note": "A Rust terminal multiplexer for coding agents; the owner opens one tab per agent account, each entered with moveto. Forked 2026-10-06 on the owner's word: a change general to herdr (a switch that turns its socket API off or limits it to the attached client) goes upstream to herdrdev/herdr as a pull request from this fork; everything the fabric needs of it (per-pane status from the control plane's presence, Fleet Deck's `fabric-deck`, which builds the workspace from the host registry, seeding a new host's first layout from the catalogue's groups; the layout is the operator's to arrange from then on (the name is the owner's, 2026-10-07), status for a pane whose agent runs as another login) stays in this fork. rust-ui-dev holds it beside InterWeave (the owner, 2026-10-06).",
       "tools": [

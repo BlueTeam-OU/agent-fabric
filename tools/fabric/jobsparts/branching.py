@@ -229,7 +229,7 @@ def checkout_of_project(path: str | None, project: str | None) -> bool | None:
     except (vcs.VcsError, OSError, ValueError):
         return None
     named = {wc.project_for_remote(r.stdout.strip(), registry) for r in urls if r.returncode == 0 and r.stdout.strip()} - {None}
-    if project in named:
+    if wc.canonical_project(project, registry) in named:
         return True
     return False if named else None
 

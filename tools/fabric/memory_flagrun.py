@@ -385,4 +385,4 @@ def main(argv: list[str]) -> int:
     except SystemExit:
         print("fabric-memory-check: usage: --flags [--project ID] [--send]", file=sys.stderr)
         return 2
-    return phase(a.project, send=a.send)
+    return phase(layout.current_project(a.project), send=a.send)

@@ -49,7 +49,9 @@ def session_of_binding(state_dir: str) -> tools.Session:
         return tools.Session()
     if not bound.present:
         return tools.Session()
-    return tools.Session(role=bound.role, project=bound.project, working_copy=bound.working_copy, state_dir=state_dir)
+    # The session stamps its marks and calls with this project: the current id, never an old one the binding still holds.
+    return tools.Session(role=bound.role, project=identity.current_project(bound.project), working_copy=bound.working_copy,
+                         state_dir=state_dir)
 
 
 class Server:

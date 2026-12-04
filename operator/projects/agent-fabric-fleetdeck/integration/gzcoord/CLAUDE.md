@@ -1,12 +1,12 @@
-# CLAUDE.md — herdr's use of GZCoord
+# CLAUDE.md — agent-fabric-fleetdeck's use of GZCoord
 
 The GZCoord agent communication protocol lives in agent-fabric
-(`communication/gzcoord/`). This file covers the state of herdr's
+(`communication/gzcoord/`). This file covers the state of agent-fabric-fleetdeck's
 integration with it, and the state is the first thing to know.
 
 ## GZCoord is ACTIVE — over the relay the coordinator hosts
 
-herdr's role, rust-ui-dev — gzapi-org's fork of herdrdev/herdr — is on
+The project's role, rust-ui-dev — BlueTeam-OU's fork of herdrdev/herdr — is on
 the fleet's coordination channel: the same
 relay and channel as every other project of the fleet (`config.json`
 beside this file), hosted on the coordinator's workspace

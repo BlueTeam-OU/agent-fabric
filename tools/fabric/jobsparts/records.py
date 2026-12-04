@@ -77,6 +77,7 @@ def working_copy_of(project: str) -> str | None:
     fabric in use is a worktree elsewhere. A job added from another
     project, or by the owner through the control agent, lands where the
     work is done; None when no checkout is found."""
+    project = current_project(project)
     here = identity.resolve_context()
     if own_project(here) == project and here.get("working_copy"):
         return here["working_copy"]
@@ -94,6 +95,19 @@ def working_copy_of(project: str) -> str | None:
     return None
 
 
+def current_project(project: str | None) -> str | None:
+    """The current id of the project `project` names (an old id the registry lists under `renamed_from` resolves), else `project`
+    as given: an unreadable registry or an id it does not know is for `registered` to judge, never made into another id. A job row
+    written before a rename still holds the old id, so every comparison and every new row goes through this."""
+    if not project:
+        return project
+    wc = _load("fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
+    try:
+        return wc.canonical_project(project, wc.load_registry()) or project
+    except (OSError, ValueError, AttributeError):
+        return project
+
+
 def registered(project: str | None) -> bool | None:
     """Whether the registry holds `project` as an id: None when the registry cannot say (unreadable), so only a registry that was read
     and does not list the id refuses it. A typo or a retired name stored on a job is a record nothing can repair by matching remotes."""
@@ -105,7 +119,7 @@ def registered(project: str | None) -> bool | None:
     except (OSError, ValueError, AttributeError):
         return None
     # A registry that lists no project is a stripped tree (ADR-045 §5 rule 3), not a verdict on the id.
-    return project in held if held else None
+    return wc.canonical_project(project, {"projects": held}) is not None if held else None
 
 
 def require_registered(project: str | None) -> None:
@@ -137,6 +151,7 @@ def new_job(doc: dict, title: str, *, topic=None, project=None, working_copy=Non
     title = " ".join(title.split())
     if not title:
         raise Refused("a job needs a title")
+    project = current_project(project)
     working_copy = named_working_copy(project, working_copy)
     ctx = identity.resolve_context(cwd=working_copy or os.getcwd())
     fields = {

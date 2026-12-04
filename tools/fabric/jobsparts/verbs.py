@@ -15,7 +15,7 @@ from fabric_jobs.branching import choose
 from fabric_jobs import blockers as bl
 from fabric_jobs.base import MESSAGE_ID, Job, hold_view, NothingQueued, OPEN, POOL_ID, PRIORITIES, Refused, TERMINAL, identity, mutate, work
 from fabric_jobs.ranking import effective_priority, named, queue_order, stored_priority, waiters
-from fabric_jobs.records import active, fetch_message, find, listed_request, named_working_copy, new_job, registered, require_registered, request_id_of, request_job, SENDER_ADD_LABEL, session_id, session_worked, transition
+from fabric_jobs.records import active, current_project, fetch_message, find, listed_request, named_working_copy, new_job, registered, require_registered, request_id_of, request_job, SENDER_ADD_LABEL, session_id, session_worked, transition
 from fabric_jobs.queue import stream_waits
 from fabric_jobs.pool import Unanswered, ask_pool, claim_generation, claimed_job, pool_job, pool_line, pool_offer, printable
 from fabric_jobs import needs
@@ -65,6 +65,7 @@ def add(args) -> int:
     # reason not to queue it (jobs.py), and the receiver's half queues the same message whatever the id.
     if not (args.owner and request_id_of(args.title or "")):
         require_registered(args.project)
+    args.project = current_project(args.project)
     if args.request:
         if args.title:
             raise Refused("--request takes its title from the message; give one or the other")
@@ -433,6 +434,7 @@ def repoint(args) -> int:
         # The one-job guard and the sweep key on these: a job with work in a checkout is that checkout's.
         held = [f"{k} {job[k]}" for k in ("branch", "worktree") if job.get(k)]
         require_registered(args.project)
+        args.project = current_project(args.project)
         if args.forget_checkout:
             # The one repair of a record that holds another repository's branch (j164): the worktree must be shown to be of another
             # repository than DIR, and DIR not shown to be of another repository than the project it is named with, so a job's own
@@ -451,7 +453,7 @@ def repoint(args) -> int:
         own = bool(job.get("worktree") and args.working_copy
                    and os.path.realpath(os.path.expanduser(args.working_copy)) == os.path.realpath(job["worktree"]))
         # …but only to sync those fields: a different project would leave the record at odds with the repository its branch is in.
-        own = own and args.project == job.get("project")
+        own = own and args.project == current_project(job.get("project"))
         # A recorded id the registry does not hold (a typo or a retired name) names no repository, so what the work sits in is judged by
         # the remote alone: re-pointed when the worktree and the working copy named are one repository that the target's registry entry lists.
         unnamed = (held and not own and registered(job.get("project")) is False and args.working_copy

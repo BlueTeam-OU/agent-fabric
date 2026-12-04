@@ -84,7 +84,9 @@ def query(conn: sqlite3.Connection, args) -> list[sqlite3.Row]:
     if args.until:
         where.append("happened_at <= ?"); params.append(args.until)
     if args.project:
-        where.append("project = ?"); params.append(args.project)
+        # Rows were recorded under the id of their day: the current one and every id it was renamed from are one project.
+        ids = layout.project_aliases(args.project)
+        where.append(f"project IN ({','.join('?' * len(ids))})"); params.extend(ids)
     if args.text:
         where.append("instr(lower(content), lower(?)) > 0"); params.append(args.text)
     if args.thread:

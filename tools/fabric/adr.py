@@ -93,7 +93,10 @@ def foreign_projects(root: str) -> set[str]:
     """The ids projects/registry.json knows, but this one: a citation named
     with one of them ("<project>'s ADR-075") is that project's, not ours."""
     try:
-        ids = set((json.load(open(roots.projects_registry(root, engine=ROOT), encoding="utf-8")).get("projects") or {}).keys())
+        registry = json.load(open(roots.projects_registry(root, engine=ROOT), encoding="utf-8"))
+        # A citation written before a rename names the old id, and is that project's still.
+        ids = set((registry.get("projects") or {}).keys()) | {old for olds in
+                  [e.get("renamed_from") or [] for e in (registry.get("projects") or {}).values() if isinstance(e, dict)] for old in olds}
     except (OSError, ValueError):
         ids = set()
     return {i.lower() for i in ids} - {"agent-fabric"}

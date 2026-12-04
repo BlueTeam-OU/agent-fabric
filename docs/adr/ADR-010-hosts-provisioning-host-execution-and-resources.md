@@ -161,8 +161,19 @@ that killed the host without privilege and without anything going stale.
     file under it open or running from it, keeps it, and the kept line
     names that process when it was found in the checkout or by an open
     file; a process table whose open files cannot be listed keeps
-    everything. `switch` does not apply this check yet: it keeps only a
-    target a process stands inside, or one whose `.cargo-lock` is held. A
+    everything. `switch` applies the same check to the left job's
+    targets, but the session that runs it is leaving the job and stands
+    in its worktree, so its own tree does not count as a user (A 2026-12-03):
+    `switch` and its parents, up to the top of their pid namespace, never
+    keep a target by standing in the checkout or by an open file; the
+    harness's other descendants (its MCP servers, the inbox watch, a
+    shell) do not keep one by standing in the checkout, and still keep it
+    by a file under it open or running from it, a build the session
+    started. A process standing inside the target, a held `.cargo-lock`
+    and any process outside the session's tree keep it as before. When
+    no session is found above `switch`, or its chain cannot be read, only
+    `switch` and its parents are exempt, so any other process of the
+    session standing in the checkout keeps the target. A
     full disk is said, not found by a red suite: each account's control
     agent reports the filesystem holding its `$HOME`, low under 10% free
     to an unprivileged writer, and the coordinator's
@@ -241,4 +252,5 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-01 | Only an active job holds a main clone; tidy names every checkout it looked at | §5 rule 13 |
 | 2026-12-02 | One operator per multi-agent host, an agent of its own | §5 rule 14 |
 | 2026-12-03 | A build directory in use is never tidied; a low disk raises an alarm | §5 rule 13 |
+| 2026-12-03 | Switch keeps a target in use; the session running it does not count | §5 rule 13: switch applies tidy's in-use check, exempting its own session's tree as built by #770 and #774 |
 | 2026-12-04 | One low-disk message per filesystem and episode | §5 rule 13 (#773, j204) |

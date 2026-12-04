@@ -439,7 +439,7 @@ def case_a_dead_link_is_a_warning_never_a_finding() -> None:
         assert ("warning: memory/domains/web-dev/domain/field.md: links to no slice its reader has: "
                 "[[the-local]] (other corpus), [[the-targte]] (no such topic)") in out, out
         assert ("/web-dev/solution/local.md: links to no slice its reader has: "
-                "[[no-such-memory]] (no such topic), [[gone-topic]] (no such topic)") in out, out
+                "[[no-such-memory]] (no such topic), References gone-topic (no such topic)") in out, out
         assert "target.md: links" not in out, f"a slice with no link warned:\n{out}"
 
 

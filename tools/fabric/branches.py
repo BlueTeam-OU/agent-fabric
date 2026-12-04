@@ -231,9 +231,11 @@ def default_branch() -> str | None:
                 project = fh.read().strip()
         except (OSError, UnicodeDecodeError) as e:
             raise Refused(f"{workingcopy.MARKER} cannot be read ({e})") from None
-        if project not in projects:
+        current = workingcopy.canonical_project(project, registry)
+        if current is None:
             raise Refused(f"{workingcopy.MARKER} names project {project!r}, which projects/registry.json does "
                           "not know; the default branch of origin is unknown")
+        project = current
     else:
         try:
             u = git.run(".", "remote", "get-url", "origin", check=False)

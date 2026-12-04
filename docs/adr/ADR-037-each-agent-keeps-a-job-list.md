@@ -256,7 +256,7 @@ Why these choices:
        because a left worktree sits unused, and a job that resumes
        pays a rebuild. The cleanup never reaches the job's main working
        copy and never follows a symlink. It keeps, and names, a target
-       that a running process is inside or whose build lock is held.
+       in use, by ADR-010 §5 rule 13 (A 2026-12-03).
        `--keep-targets` skips it for a job the agent will resume within
        the hour. A failure here warns and never undoes the settlement.
     2. **The next job starts in a fresh session**, as rule 3 says.
@@ -336,8 +336,9 @@ Why these choices:
     may make it; "needs" is what must be true when it is made, not
     later. A field edit that changes no state (a retitle by the drain,
     a rename's rewrite, `prio`, `retract`, evidence added to a closed
-    job, rule 8's re-point of an answered `request:` blocker) is no
-    transition (A 2026-11-09).
+    job, rule 8's re-point of an answered `request:` blocker
+    (A 2026-11-09), artifacts added by `deliver` to a job already
+    `delivered` (A 2026-12-04)) is no transition.
 
     | from | to | who | needs |
     |---|---|---|---|
@@ -346,15 +347,15 @@ Why these choices:
     | — | `queued` | the claimant's own `fabric-jobs pool-claim`, on the holder's `claimed` answer (rule 1: no other writer of its list) | the pool's job, by generation and id |
     | `claimed` in the pool | `closed` there | the pool holder's control agent (A 2026-11-09) | the claimant's state record, fresh within the stream's bound, reports that claim (the pool's generation and id) as a job `done` or `dropped`; `pool.json` keeps the claim with when and how it closed, never removing it, and refuses it to any `pool-claim`, its claimant's included |
     | `claimed` in the pool | `open` again | the pool holder's control agent (A 2026-11-09) | a day or more after the claim, the claimant's fresh state record reports its claims and holds none for this one; a missing, stale or unreadable record, or one that does not report claims, is unknown and reopens nothing |
-    | — | `queued` | `fabric-jobs add`; the inbox intake (rule 11); the control agent's `jobs-add` (rule 4) | a title and project; from a REQUEST, its id, once per id |
+    | — | `queued` | `fabric-jobs add`; the inbox intake (rule 11); the control agent's `jobs-add` (rule 4) | a title; the project, where one resolves (A 2026-12-04); from a REQUEST, its id, once per id |
     | — | any state, as exported | `fabric-jobs import` (rule 13) | an empty list; at most one job `active`; a list moved, not a job started |
-    | `queued`, `paused`, `blocked`, `delivered` | `active` | `fabric-jobs start` or `switch` only | no other job active; no hold (rule 13); a working copy, except by `start` for a job with no branch (A 2026-11-11); from `blocked`, every blocker cleared, or by `start` a peer's `job:` blocker waived with `--despite` and a reason, rule 8 (A 2026-11-21); by `switch`, a branch chosen (rule 10 step 3) |
-    | `active` | `paused` | `fabric-jobs pause` | a reason; the branch pushed, or, when the push fence (rule 3) refuses this session's pushes because it worked another job, the unpushed branch and its local head recorded on the job and in its log (A 2026-11-11) |
+    | `queued`, `paused`, `blocked`, `delivered` | `active` | `fabric-jobs start` or `switch` only | no other job active; no hold (rule 13); a working copy, except by `start` for a job with no branch (A 2026-11-11); from `blocked`, every checkable blocker cleared (A 2026-12-04), or by `start` a peer's `job:` blocker waived with `--despite` and a reason, rule 8 (A 2026-11-21); by `switch`, a branch chosen (rule 10 step 3) |
+    | `active` | `paused` | `fabric-jobs pause` | a reason; a branch recorded or checked out, never the default branch (A 2026-12-04); that branch pushed, or, when the push fence (rule 3) refuses this session's pushes because it worked another job, the unpushed branch and its local head recorded on the job and in its log (A 2026-11-11) |
     | `queued`, `active`, `paused`, `blocked` | `blocked` | `fabric-jobs block` | a blocker: checkable (rule 8) or a named owner's decision; on a blocked job, it replaces the wait |
     | `queued`, `paused`, `blocked` | `blocked` | `fabric-jobs switch` (rule 10 step 3) | the job needs a pull request not yet merged: `pr:` added to its blockers, never substituted |
     | `active`, `blocked` | `delivered` | `fabric-jobs deliver` | an artifact that is open: a pull request, a branch on origin not on the default branch, a sent REPLY |
     | `delivered` | `done` | `fabric-jobs sweep`, run by the agent or hourly by its control agent (rule 12) | rule 10's `done` test |
-    | `active`, `delivered` | `done` | `fabric-jobs done` | rule 10's `done` test: the artifact merged or on the default branch; or a recorded `--no-artifact` reason where the job names no artifact; artifacts named on the verb each landed, and are recorded (A 2026-11-10) |
+    | `active`, `delivered` | `done` | `fabric-jobs done` | rule 10's `done` test, which also refuses an artifact that names no repository (A 2026-12-04): the artifact merged or on the default branch; or a recorded `--no-artifact` reason where the job names no artifact; artifacts named on the verb each landed, and are recorded (A 2026-11-10) |
     | `queued`, `active`, `paused`, `blocked`, `delivered` | `dropped` | `fabric-jobs drop` | a reason; a REQUEST it came from answered |
 
     Both pool rows read a field the state record does not carry yet:
@@ -370,6 +371,24 @@ Why these choices:
     to push that branch and head first, from the job's checkout, and
     `switch` leaves such a pause only while the fence still holds and
     the branch's head is still the one recorded (A 2026-11-11).
+
+    Where a row is silent, the code reads it so, as python-dev-04's
+    j101 built it in #521 (A 2026-12-04). A job blocked only on an owner's decision
+    (`owner: <what is awaited>`) has no checkable blocker: `start <id>`
+    or `switch <id>` takes it, the agent's word that the decision came,
+    and a bare `switch` or `next` never picks it; a checkable blocker
+    still waiting or unknown refuses, `--despite` apart. A job with no
+    branch, paused from the default branch or outside a checkout, is
+    refused: nothing would hold its work. `deliver` on a job already
+    `delivered` adds artifacts held to the row's own need, an artifact
+    that is open; on a `done` job it adds evidence. The `done` test
+    refuses an artifact that names no repository ("gzcoord#3", "MR 3")
+    by `sweep` and `done` alike; a bare `#N` is read in the job's own
+    repository by `done`, and keeps the job delivered under `sweep`,
+    which stands at no checkout. A job added where no checkout resolves
+    its project is made without one, as it always was: refusing it
+    would lose the job, and `fabric-jobs project` names one when its
+    work needs a checkout.
 
     `done` and `dropped` are terminal: nothing reopens them, and new
     work is a new job. `switch` and `next` make no transition beyond
@@ -445,3 +464,5 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-11-19 | A conflicting merge goes to the fresh session | §5 rule 10 step 3: a default branch that conflicts with the job's existing branch is undone and handed to the job's fresh session, which merges it first; `switch` no longer refuses it; built in #662 |
 | 2026-11-21 | start --despite; an own job: blocker read from the own list | §5 rule 8 and the rule-14 row into `active`: `start --despite` waives a peer's unmet `job:` blocker with a reason, logged, `switch` never; `job:<me>/j<n>` is read from this login's own list; built in #553 and #543 |
 | 2026-11-22 | A request closed with no artifact is not work | §5 rule 3: its log entries are flagged `unfenced`; the job copy guard and the fresh verdict skip them, `switch`'s settling and reply count read them |
+| 2026-12-03 | Switch keeps a target in use, by ADR-010 | §5 rule 10 step 1: which target is in use is ADR-010 rule 13's, no longer restated here; no decision changed |
+| 2026-12-04 | Where rule 14 is silent | §5 rule 14: an owner's-decision block is taken by `start` or `switch <id>`, never picked; no branch, no pause; `deliver` on a delivered job adds artifacts, no transition; the done test refuses an artifact naming no repository; `add` needs a project only where one resolves |
