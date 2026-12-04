@@ -467,6 +467,11 @@ def main() -> int:
         (". reads one", '. <(echo "$c post-review 1 < r")'),
         ("a process substitution glued into the command word", "ec<(:)ho $c post-review 1 < r"),
         ("text glued after an argument's process substitution", "foo <(:)ho post-review 1 < r"),
+        # Round 6: a runner behind a wrapper's operand or an unlisted wrapper reads it too (read back: all three run).
+        # Mutation: `whole` keyed on `s.command` again passes the three.
+        ("setsid bash reads one", 'setsid bash <(echo "$c post-review 1 < r")'),
+        ("env -u HOME bash reads one", 'env -u HOME bash <(echo "$c post-review 1 < r")'),
+        ("timeout -s KILL 60 bash reads one", 'timeout -s KILL 60 bash <(echo "$c post-review 1 < r")'),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),

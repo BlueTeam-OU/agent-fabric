@@ -138,7 +138,13 @@ name is
     `'` is still a quote. `${ `
     and `${|` are a matched pair to bash 5.2 (a bad substitution, then the
     next line runs) and a command substitution to bash 5.3: the walk follows
-    neither, so such a word is one it cannot name (#786);
+    neither, so such a word is one it cannot name (#786). A `<( … )` is
+    a /dev/fd path that names nothing as a whole argument (`comm -12
+    <(sort a) <(sort b)`), but the script of a runner anywhere in the
+    command (`bash <(…)`, `setsid bash <(…)`, `source <(…)`, `. <(…)`)
+    or glued into a word it cannot be named; the cost: `source <(kubectl
+    completion bash)` and `bash <(curl …)` are refused, the `<(` being
+    the `<` (#786 F9);
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -274,7 +280,7 @@ class Simple:
     """The walk's state for one simple command and the word being read in it. A `$( … )` or backtick gets a fresh one
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
-                 "word", "uq", "wilds", "after_option", "operands")
+                 "word", "uq", "wilds", "after_option", "operands", "runs")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -296,6 +302,9 @@ class Simple:
         self.after_option = False   # the last word was an option of a wrapper: the next may be its value
         self.operands = 0           # positional words the wrapper in front still takes before its command
         self.fed = self.env = self.exec = self.redir = False
+        # A word of this command runs its arguments (RUNNERS, or `.`), wherever the walk put the command word: after a
+        # wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command` (#786 F9).
+        self.runs = False
 
 
 def fabric_plain() -> frozenset[str]:
@@ -424,6 +433,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         # only reads files (READERS says why).
         named = name in RUNNERS and ("/" not in full or s.command not in READERS)
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
+        s.runs = s.runs or named or (s.first and name == ".")
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
@@ -641,7 +651,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             # that names nothing (`comm -12 <(sort a) <(sort b)`, F8), unless a runner reads it as its script
             # (`bash <(…)`, `source`, `.`: F9) or it is the command word or glued to one; then it marks its word as any
             # substitution does. In a ${ } the P has marked it already.
-            whole = top in "NSB" and not s.word and not s.first and s.command not in RUNNERS and s.command != "."
+            whole = top in "NSB" and not s.word and not s.first and not s.runs
             open_sub("S", in_word=not whole)
             if whole:
                 quiet.add(len(stack))
