@@ -111,6 +111,24 @@ class Readers(unittest.TestCase):
         keys = memory_index.path_keys(section(()), "old-deck", "src/x.py")
         self.assertEqual(keys, {"path:deck:src/x.py"})
 
+    def test_a_memory_server_row_stamped_with_an_old_id_is_read_by_the_drain_of_the_current_one(self):
+        import memory_use
+        state = os.path.join(self.dir, "state")
+        os.makedirs(state)
+        mark = {"id": "p:a/b/c#1", "verdict": "stale", "note": ""}
+        with open(os.path.join(state, memory_use.MARKS), "w") as fh:
+            for t, project in (("2026-10-10T07:00:00Z", "old-deck"), ("2026-10-10T07:00:01Z", "deck"),
+                               ("2026-10-10T07:00:02Z", "other"), ("2026-10-10T07:00:03Z", ["old-deck"])):
+                fh.write(json.dumps({"t": t, **mark, "project": project}) + "\n")
+        with open(os.path.join(state, memory_use.CALLS), "w") as fh:
+            fh.write(json.dumps({"t": "2026-10-10T07:00:00Z", "tool": "memory_find", "hits": 0, "ids": [], "project": "older-deck"}) + "\n")
+        for asked in ("deck", "old-deck"):
+            marks, use = memory_use.read(state, 0, project=asked)
+            self.assertEqual([m["t"] for m in marks], ["2026-10-10T07:00:00Z", "2026-10-10T07:00:01Z"], asked)
+            self.assertEqual(use["calls"], {"memory_find": 1}, asked)
+        marks, _ = memory_use.read(state, 0, project="other")
+        self.assertEqual([m["t"] for m in marks], ["2026-10-10T07:00:02Z"])
+
     def test_a_job_made_by_any_route_is_stored_under_the_current_id(self):
         # new_job is the one maker (add, a REQUEST's intake, the CI job of scheduled_red, the pool's claim): the id is resolved there.
         saved = os.environ.pop("AGENT_FABRIC_ROOT", None)       # outranks the operator tree the fixture exports
