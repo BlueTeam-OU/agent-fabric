@@ -14,6 +14,7 @@ GZCoord address carries. The registry decides the backend:
 |---|---|---|
 | `null` (the host this checkout is on) | **local** | `runtime/hostexec/worker` directly: today's sudo and filesystem access, unchanged |
 | a destination (`op@host`) | **ssh** | `ssh -o IdentitiesOnly=yes -o BatchMode=yes <destination> -- <fabric>/runtime/hostexec/worker ...`: the same worker, on the target, as its operator; it offers only the identities ssh is told of (ADR-048 rule 1) |
+| a destination, called by that host's own operator, on that host | **local** | the same as `null`: ssh to one's own host needs a key the operator's account does not hold. Another login on the host, and any caller elsewhere, keep ssh |
 
 `worker [--as <login>] [--cwd <dir>] -- <cmd>` is the half that stands
 on the target: as the operator the command runs as is; as another

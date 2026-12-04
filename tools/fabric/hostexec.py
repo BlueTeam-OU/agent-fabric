@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import shlex
 import sys
 
@@ -97,8 +98,13 @@ def parse(argv: list[str]) -> tuple[str, str, str, bool, bool, list[str]] | int:
     return host, as_login, cwd, tty, resolve, argv[i:]
 
 
-def load_host(registry: str, host: str) -> tuple[str, str, str, str]:
-    """(backend, ssh destination or '-', operator, fabric) of `host`."""
+def load_host(registry: str, host: str, here: str = "", caller: str = "") -> tuple[str, str, str, str]:
+    """(backend, ssh destination or '-', operator, fabric) of `host`.
+
+    `here` is this machine's host id and `caller` the login running us. The operator of the host we stand on
+    takes the local backend whatever the row's ssh says: ssh to one's own host needs a key the operator's own
+    account does not hold, and the worker there is the same program. Any other login on that host, and any
+    caller elsewhere, keeps the row's backend. Empty `here` or `caller` is unknown, never a match."""
     try:
         with open(registry, encoding="utf-8") as fh:
             reg = json.load(fh)
@@ -112,7 +118,8 @@ def load_host(registry: str, host: str) -> tuple[str, str, str, str]:
     if not h:
         raise Refused(f"unknown host {host!r}; known: {', '.join(sorted(hosts)) or 'none'}")
     try:
-        return ("local" if h.get("ssh") is None else "ssh", h.get("ssh") or "-", h["operator"], h["fabric"])
+        own_operator = bool(here) and bool(caller) and host == here and h["operator"] == caller
+        return ("local" if h.get("ssh") is None or own_operator else "ssh", h.get("ssh") or "-", h["operator"], h["fabric"])
     except (KeyError, AttributeError, TypeError):
         raise Refused(f"host {host!r} in {registry} lacks its operator or fabric") from None
 
@@ -139,7 +146,9 @@ def main(argv: list[str]) -> int:
         import roots  # noqa: E402 — beside this file
         # The checkout's own operator/, never the exported AGENT_FABRIC_OPERATOR (environ={}): see the contract.
         registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY") or roots.hosts_registry(environ={}, engine=ROOT)
-        backend, dest, operator, fabric = load_host(registry, host)
+        sys.path.insert(0, os.path.join(ROOT, "runtime"))
+        import identity  # noqa: E402 — runtime/, the one reader of the host id
+        backend, dest, operator, fabric = load_host(registry, host, identity.current_host(), pwd.getpwuid(os.geteuid()).pw_name)
         if resolve:
             print(f"host {host}: backend {backend}, destination {dest}, operator {operator}, fabric {fabric}")
             return 0

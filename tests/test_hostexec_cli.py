@@ -274,6 +274,37 @@ def main() -> int:
         rc, out = run_with({"AGENT_FABRIC_PYTHON": os.path.join(sandbox, "absent")}, (), FH, "list")
         check("no pinned Python: 127 with the install command", rc == 127 and "python_pin.py install" in out, f"rc={rc}\n{out}")
 
+        print("hostexec: the operator of the host we stand on takes the local backend, whatever the row's ssh says")
+        sys.path.insert(0, os.path.join(ROOT, "runtime"))
+        sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+        import hostexec  # noqa: E402
+        import identity  # noqa: E402
+        own = os.path.join(sandbox, "own-registry.json")
+        with open(own, "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "hosts": {
+                "own-host": {"platform": "debian", "ssh": "op@own.example", "operator": ME, "fabric": ROOT},
+                "blank-op": {"platform": "debian", "ssh": "op@blank.example", "operator": "", "fabric": ROOT},
+                "other-op": {"platform": "debian", "ssh": "op@other.example", "operator": "someone-else", "fabric": ROOT}}}, fh)
+        check("the operator on its own host: local, though ssh is set", hostexec.load_host(own, "own-host", "own-host", ME)[0] == "local")
+        check("another login on that host keeps ssh", hostexec.load_host(own, "own-host", "own-host", "zz-other")[0] == "ssh")
+        check("the operator on another host keeps ssh", hostexec.load_host(own, "own-host", "elsewhere", ME)[0] == "ssh")
+        check("a host whose operator is someone else keeps ssh for us", hostexec.load_host(own, "other-op", "other-op", ME)[0] == "ssh")
+        check("an unknown host id or login never matches", hostexec.load_host(own, "own-host", "", ME)[0] == "ssh"
+              and hostexec.load_host(own, "own-host", "own-host", "")[0] == "ssh")
+        check("an unknown caller (empty) never matches an empty operator", hostexec.load_host(own, "blank-op", "blank-op", "")[0] == "ssh")
+        # The entry itself, in a child (both backends exec): current_host is faked there; the fake ssh must never run
+        # for the operator, and must run for the same call from another host.
+        def as_host(fake: str) -> int:
+            code = ("import sys; sys.path[:0] = [%r, %r]; import identity, hostexec; identity.current_host = lambda: %r; "
+                    "sys.exit(hostexec.main(['own-host', '--', 'true']))" % (os.path.join(ROOT, "runtime"), os.path.join(ROOT, "tools", "fabric"), fake))
+            return subprocess.run([sys.executable, "-I", "-c", code], env={**env, "AGENT_FABRIC_HOSTS_REGISTRY": own}, timeout=60,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode
+        clear(sshlog)
+        rc = as_host("own-host")
+        check("main: the operator's command ran with no ssh", rc == 0 and not log(sshlog), f"rc={rc} {log(sshlog)}")
+        as_host("not-own-host")
+        check("main: the same call from another host went through ssh (positive control)", "op@own.example" in log(sshlog), log(sshlog))
+
     print(f"\ntest_hostexec_cli: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0
 
