@@ -119,20 +119,23 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     merged["shared_slices"] = len(merged["shared_topics"])
     # An oversized entry of an earlier run of the stamp stands while the slice still holds that section over budget, whoever wrote it
     # (another bundle's claim, a kept-both pair, a slice this run did not touch). It goes when the section was rewritten under the
-    # budget, corrected away or its slice removed, and is replaced by this run's entry for the same section when it is still over:
-    # the earlier count would stand beside the new one. An entry whose heading the report did not yet record (written by an earlier
-    # version) is carried as before.
-    now = {(d.get("slice"), d.get("memory"), d.get("heading")) for d in current.get("oversized_claim_details") or [] if isinstance(d, dict)}
-
-    def stands(slice_: Any, memory: Any, heading: Any) -> bool:
-        return heading is None or ((slice_, memory, heading) not in now and oversized_holds(slice_, heading))
+    # budget, corrected away or its slice removed, and is replaced by this run's entry for the same claim (section and origins) when
+    # it is still over: the earlier count would stand beside the new one. An entry whose heading the report did not yet record
+    # (written by an earlier version) is carried as before; a line goes with the entries that name it.
+    def key_of(d: dict[str, Any]) -> tuple:
+        # With the origins: the two sides of a keep-both pair share slice, memory and heading and differ by who wrote them.
+        return (d.get("slice"), d.get("memory"), d.get("heading"), tuple(sorted(d.get("origins") or [])))
+    now = {key_of(d) for d in current.get("oversized_claim_details") or [] if isinstance(d, dict)}
+    before = [d for d in previous.get("oversized_claim_details") or [] if isinstance(d, dict)]
+    kept = [d for d in before if d.get("heading") is None or (key_of(d) not in now and oversized_holds(d.get("slice"), d["heading"]))]
+    triple = lambda d: (d.get("slice"), d.get("memory"), d.get("heading"))   # noqa: E731 — the three a report line names
+    gone = {triple(d) for d in before} - {triple(d) for d in kept}
 
     def line_stands(line: Any) -> bool:
         m = OVERSIZED_LINE_RE.match(line) if isinstance(line, str) else None
-        return m is None or stands(m.group(1), ast.literal_eval(m.group(2)), ast.literal_eval(m.group(3)))
+        return m is None or (m.group(1), ast.literal_eval(m.group(2)), ast.literal_eval(m.group(3))) not in gone
     earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or [] if line_stands(e)],
-               "oversized_claim_details": [e for e in previous.get("oversized_claim_details") or []
-                                           if not isinstance(e, dict) or stands(e.get("slice"), e.get("memory"), e.get("heading"))]}
+               "oversized_claim_details": [d for d in previous.get("oversized_claim_details") or [] if not isinstance(d, dict) or d in kept]}
     for key in REPORT_LISTS:
         seen = list(earlier.get(key) if key in earlier else previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]

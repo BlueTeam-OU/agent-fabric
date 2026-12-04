@@ -254,6 +254,10 @@ def report_section_held(project: str, rel: str, heading: str) -> bool:
         return True   # unknown stays unknown: a file that cannot be read keeps its writers, a visible failure elsewhere says why
 
 
+# What claim_block adds to a claim's body: the writer measures the body alone, so the check against the files must too.
+CLAIM_FOOTERS_RE = re.compile(r"(?:\n\n\*(?:References|Anchors|Observed)[^\n]*\*)+\s*\Z|^\n?> Learned outside this system[^\n]*\n")
+
+
 def oversized_holder(run: Run):
     """The test merge_reports asks of an earlier run's oversized entry: does the slice still hold that section over budget, as the
     files are now. A slice this run has no plan for cannot be read the way it was written, and stays unknown, which keeps the entry."""
@@ -269,7 +273,7 @@ def oversized_holder(run: Run):
                 # Per file: two files may hold the same heading (a kept-both pair), and one dict would keep the last.
                 sections[slice_] = [read_existing_slice(p)[1] for p in slice_candidates(run, role, klass, topic)]
         found = sections[slice_]
-        return found is None or any(len(text) > limit and (h == heading or re.fullmatch(re.escape(heading) + r" \(\d+\)", h))
+        return found is None or any(len(CLAIM_FOOTERS_RE.sub("", text)) > limit and (h == heading or re.fullmatch(re.escape(heading) + r" \(\d+\)", h))
                                     for part in found for h, text in part.items())
     return holds
 
