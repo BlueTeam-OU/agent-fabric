@@ -86,6 +86,14 @@ def main() -> int:
               "present" not in one and "lacks paperkey" in one and "dnf" not in one
               and "lacks gh: sudo dnf install -y epel-release && sudo dnf install gh\n" in both and "no package provides paperkey" in both
               and "present" in hs.audit("fedora", "1", "x", "24", []))
+        rooted = hs.audit("almalinux", "1", al.pkg_install_hint, "24", [], unpackaged=["paperkey"], root="/srv/af/")
+        check("a tool with no package is told to the operator as the build command, with the checkout's path where the worker has it",
+              "build it: python3 -I runtime/provisioning/platform/build_paperkey.py\n" in one
+              and "build it: python3 -I /srv/af/runtime/provisioning/platform/build_paperkey.py\n" in rooted
+              and "by hand" not in one and "build it: python3 -I" in both
+              and os.path.isfile(os.path.join(HERE, hs.UNPACKAGED_BUILD["paperkey"])))
+        check("an unpackaged tool with no build script is still 'install … by hand'",
+              "install foo by hand" in hs.audit("almalinux", "1", "x", "24", [], unpackaged=["foo"]))
         check("a name with no profile is the unknown profile", hp.profile("x").id == "unknown")
 
         def sh_det(release: str, env: dict) -> str:

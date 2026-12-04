@@ -20,7 +20,11 @@ the worker names one:
 too): the Fedora names, with `gh` (and the operator's `kitty`) in EPEL, so
 its install command enables EPEL first; `paperkey` is in no repository of
 the release, so the package list leaves it out and the host audit names it
-missing; its `python3` is 3.12, and
+missing and names `build_paperkey.py`, the one command that builds it
+from sources checked two independent ways or builds nothing (fetched
+from upstream; the SHA-512 must equal Fedora dist-git's `sources`, and
+the signature must verify against the key Fedora ships, in a throwaway
+GNUPGHOME; see `runtime/hosts/README.md` step 8); its `python3` is 3.12, and
 provisioning does not ask: the pin is the Python (measured on almalinux:10.2, 2026-11-11).
 
 **The fabric's host contract** — the commands its hooks, scripts and

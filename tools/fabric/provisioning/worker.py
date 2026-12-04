@@ -315,7 +315,7 @@ def prepare(w: Worker) -> int:
     # The operator's own tools are asked about for the operator's login (--human) only: no role account calls them.
     operator_missing = sorted({prof.pkg_for(t) for t in host_platform.FABRIC_OPERATOR_TOOLS if shutil.which(t) is None}) if a.human else []
     _log(hs.audit(prof.id, "1" if prof.persists_across_reboot else "0", prof.pkg_install_hint,
-                  str(len(host_platform.FABRIC_HOST_TOOLS)), missing, operator_missing=operator_missing, unpackaged=unpackaged,
+                  str(len(host_platform.FABRIC_HOST_TOOLS)), missing, operator_missing=operator_missing, unpackaged=unpackaged, root=w.root,
                   template=host_platform.template_name(prof) if (missing or operator_missing) else ""))
     # ---- 1. the account, its subordinate ids, home 700, the shared cache, linger
     if w.account_exists():

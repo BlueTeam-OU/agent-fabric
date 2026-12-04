@@ -24,8 +24,24 @@ def host_check(login: str) -> str:
     return name + ("account: present\n" if present else "account: absent\n")
 
 
+# A tool its platform has no package for, and the script in the checkout that
+# builds it from checked sources (runtime/hosts/README.md step 8).
+UNPACKAGED_BUILD = {"paperkey": "runtime/provisioning/platform/build_paperkey.py"}
+
+
+def unpackaged_how(unpackaged: list[str], root: str) -> str:
+    """What the audit says to do about tools no package provides: the command
+    where a build script exists, "install by hand" for any other."""
+    cmds = [f"python3 -I {root.rstrip('/') + '/' if root else ''}{UNPACKAGED_BUILD[t]}" for t in unpackaged if t in UNPACKAGED_BUILD]
+    by_hand = [t for t in unpackaged if t not in UNPACKAGED_BUILD]
+    parts = [f"build it: {c}" for c in dict.fromkeys(cmds)]
+    if by_hand:
+        parts.append(f"install {' '.join(by_hand)} by hand")
+    return "; ".join(parts)
+
+
 def audit(platform_id: str, persists: str, hint: str, n_tools: str, packages: list[str], *,
-          operator_missing: list[str] = (), unpackaged: list[str] = (), template: str = "") -> str:
+          operator_missing: list[str] = (), unpackaged: list[str] = (), template: str = "", root: str = "") -> str:
     """Step 0, the host: what the fabric's host contract (platform/detect.sh:
     FABRIC_HOST_TOOLS) finds missing, as the packages that hold it — what
     its hooks, scripts and provisioning call; the package each comes from,
@@ -46,13 +62,13 @@ def audit(platform_id: str, persists: str, hint: str, n_tools: str, packages: li
     if not packages and unpackaged:
         # Missing, yet nothing to install: "present" would be false.
         text = (f"new-agent: 0. {platform_id}: this host lacks {' '.join(unpackaged)}: no package provides "
-                f"{'it' if len(unpackaged) == 1 else 'them'} here; install by hand\n")
+                f"{'it' if len(unpackaged) == 1 else 'them'} here; {unpackaged_how(unpackaged, root)}\n")
     elif not packages:
         text = f"new-agent: 0. {platform_id}: host tools present ({n_tools}, the fabric's contract)\n"
     elif persists_on:
         text = f"new-agent: 0. {platform_id}: this host lacks {pkgs}: {hint} {pkgs}\n"
         if unpackaged:
-            text += f"new-agent: 0. {platform_id}: no package provides {' '.join(unpackaged)} here; install by hand\n"
+            text += f"new-agent: 0. {platform_id}: no package provides {' '.join(unpackaged)} here; {unpackaged_how(unpackaged, root)}\n"
     else:
         text = (f"new-agent: 0. {platform_id}: this AppVM lacks {pkgs} — a package does not survive a reboot here;\n"
                 f"new-agent:    {where} {pkgs}   (then restart this AppVM)\n")
