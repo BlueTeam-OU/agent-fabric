@@ -416,10 +416,32 @@ def main() -> int:
         ("a process substitution in ${ } runs", "echo ${x:-<($c post-review 1 < r)}"),
         ("a lone ) makes (( a subshell", "(($c post-review 1) < r)"),
     ]
+    # Review of #786, F1: a newline inside one of these groups is no end of line to bash, so a heredoc queued before the
+    # group has its body after it, and the walk read it inside (the same in $(( )), pre-existing). F2: bash pairs `$$`
+    # first, so `$${` and `$$[` open no group. And in double quotes `"${x:-"<<3"}"` is one word (pre-existing). Each read
+    # by bash 5.2 on fabric-h2, 2026-12-05. Mutations: the newline's `opaque <= floor` dropped passes the first four;
+    # either `$$` branch dropped passes its two; D's group branch dropped passes the last.
+    unnameable += [
+        ("a heredoc queued before a ${ } across a newline", "cat <<'E' ${x:-\n}\nE\n$c post-review 1 < r\necho }"),
+        ("a heredoc queued before a $[ ] across a newline", "cat <<'E' $[1+\n0]\nE\n$c post-review 1 < r\necho ]"),
+        ("a heredoc queued before a (( )) across a newline", "cat <<'E'; ((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
+        ("a heredoc queued before a $(( )) across a newline", "cat <<'E' $((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
+        ("$${ opens no group", "echo $${a; $c post-review 1 < r; echo }"),
+        ("$$[ opens no group", "echo $$[ ; $c post-review 1 < r; echo ]"),
+        ("$${ in double quotes opens no group", 'echo "$${a"; $c post-review 1 < r; echo "}"'),
+        ("$$[ in double quotes opens no group", 'echo "$$["; $c post-review 1 < r; echo "]"'),
+        ("quotes nested in a double-quoted ${ }", 'echo "${x:-"<<3"}"\n$c post-review 1 < r'),
+    ]
     allowed += [
+        ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
         ("a (( )) command and a for (( )), beside a <", "(( n = 1 << 3 )) && for (( i=0; i<n; i++ )); do :; done < f"),
         ("$[ ] and ${ } shapes, then a grep", 'echo $[ 1 << 3 ] ${x:-<<3} ${#x} ${x:-{a}b}\ngrep -n "$x" f < g'),
     ]
+    # A lone `)` makes `$((` a command substitution, no group: the newline after it ends the line, and a quoted heredoc
+    # queued there is inert. refused() cannot show it (the reparse names nothing, so a `<` refuses), live_text() can.
+    # Mutation: the reparse leaving `opaque` counted keeps the body live.
+    text, _ = g.live_text("cat <<'E' $((x) )\nINERT_BODY\nE")
+    check("a lone ) closes no group: the quoted heredoc after it stays inert", "INERT_BODY" not in text, text)
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
@@ -433,6 +455,8 @@ def main() -> int:
     for label, cmd in (("100 000 glued separators", ";" * 100000 + " fabric-pr post-review 1 | x"),
                        ("50 000 short commands", "x;" * 50000 + "fabric-pr post-review 1"),
                        ("20 000 unterminated heredocs", "<<a\n" * 20000 + "fabric-pr post-review 1|x"),
+                       ("20 000 heredocs queued inside one ${ }", "echo ${x:-" + "<<a\n" * 20000 + "}"),
+                       ("20 000 heredocs before a ${ } across a newline", "<<a " * 20000 + "${x:-\n" * 20000),
                        ("20 000 quoted heredocs and lines", "cat <<'E'\nx\nE\n" * 20000 + "fabric-pr post-review 1|x"),
                        ("100 000 nested evals", "eval " * 100000 + "fabric-pr post-review 1"),
                        ("100 000 spaces after the bare prefix", "fabric-pr post-review" + " " * 100000 + ";"),

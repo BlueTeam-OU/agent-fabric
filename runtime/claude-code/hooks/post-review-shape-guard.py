@@ -132,8 +132,10 @@ name is
     reads `$( (…) …)` instead, and the walk names none of it. The same holds
     for a `(( … ))` command where a word begins (`((echo a) )` is `( (echo a)
     )`), for `$[ … ]`, and for `${ … }`, where a `<<` is a pattern and a `#` no
-    comment but a `<( … )` runs (j39); `${ ` and `${|`, bash 5.3's command
-    substitutions, are read as command text;
+    comment but a `<( … )` runs (j39). `${ ` and `${|`, bash 5.3's command
+    substitutions, open nothing: their text is live, but its words belong to
+    the enclosing command (`echo ${ $c …; }` is an echo), a gap bash 5.2,
+    which refuses them, does not have;
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -221,8 +223,9 @@ ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 EXPANSION_CHARS = set("_{@*#?$!-")
 # The walk's stack kinds that are bash's matched pairs, not command text: $(( )) and (( )), $[ ], ${ } (live_text).
 OPAQUE = "ARP"
-# After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its heredocs: the
-# walk reads it as plain command text, as before bash had it (bash 5.2 refuses it).
+# After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its heredocs: it
+# opens no group, so its text stays live and its heredocs are read, but its words are the enclosing command's, never a
+# command of their own (bash 5.2 refuses it; review of #786).
 FUNSUB_NEXT = ("", " ", "\t", "\n", "|")
 # Programs that feed their command line from elsewhere: what follows is the command, or the stdin is its arguments.
 FEEDERS = {"xargs", "parallel"}
@@ -346,7 +349,19 @@ def live_text(cmd: str) -> tuple[str, str]:
     stack = ["N"]
     depth = [0]                 # open parentheses inside each $( … ) and $(( … )), brackets inside each $[ … ]
     pending: list[tuple[str, bool, bool]] = []      # heredocs opened on this line: (delimiter, quoted, <<-)
+    # How many A, R and P groups are open. bash reads a newline inside one as a character of the group, never the end
+    # of a line, so a heredoc queued outside it has its body after the group closes (review of #786, F1).
+    opaque = 0
+    floor = 0                   # the fewest of them open when a pending heredoc was queued
     n, i = len(cmd), 0
+
+    def group(at: int) -> str:
+        """The matched pair `$[` (R) or `${` (P) opening at `at`, or "". Not `${ ` or `${|`: bash 5.3 runs those."""
+        if cmd.startswith("$[", at):
+            return "R"
+        if cmd.startswith("${", at) and cmd[at + 2:at + 3] not in FUNSUB_NEXT:
+            return "P"
+        return ""
 
     def add(text: str, plain: bool = False) -> None:
         s = states[-1]
@@ -450,6 +465,8 @@ def live_text(cmd: str) -> tuple[str, str]:
         s.reset()
 
     def open_sub(kind: str, in_word: bool = True) -> None:
+        nonlocal opaque
+        opaque += kind in OPAQUE
         if in_word:                         # not for a `(( … ))` command, which is no part of a word
             mark()                          # the word holding the substitution is not text the walk can read
             states[-1].word.append("")
@@ -459,6 +476,8 @@ def live_text(cmd: str) -> tuple[str, str]:
             depth.append(0)
 
     def close_sub(kind: str) -> None:
+        nonlocal opaque
+        opaque -= kind in OPAQUE
         separator()
         states.pop()
         stack.pop()
@@ -476,6 +495,18 @@ def live_text(cmd: str) -> tuple[str, str]:
                 continue
             if c == '"':
                 stack.pop()
+            elif c == "$" and cmd.startswith("$$", i):
+                mark()                              # bash pairs `$$` first: `"$${"` opens no group (review of #786, F2)
+                add("$$")
+                live.append("$$")
+                i += 2
+                continue
+            elif c == "$" and group(i):
+                # `"${x:-"<<3"}"`: the inner quotes are the group's, not the end of the string (review of #786).
+                open_sub(group(i))
+                live.append(cmd[i:i + 2])
+                i += 2
+                continue
             elif cmd.startswith("$((", i):
                 open_sub("A")
                 live.append("$((")
@@ -511,10 +542,18 @@ def live_text(cmd: str) -> tuple[str, str]:
             add(cmd[i + 2:j])
             i = j + 1
             continue
-        if cmd.startswith("$[", i) or (cmd.startswith("${", i) and cmd[i + 2:i + 3] not in FUNSUB_NEXT):
+        if c == "$" and cmd.startswith("$$", i):
+            # bash pairs `$$` before anything: `$${a; …` opens no group, and `;` still ends the command (review of
+            # #786, F2).
+            mark()
+            add("$$", True)
+            live.append("$$")
+            i += 2
+            continue
+        if c == "$" and group(i):
             # Matched pairs where bash reads `<<` as a shift or a pattern, never a heredoc whose delimiter swallowed
             # the next line unwalked (PR 778 round-2 review §2, j39). The word holding them is unnamed, as for `$c`.
-            open_sub("R" if cmd[i + 1] == "[" else "P")
+            open_sub(group(i))
             live.append(cmd[i:i + 2])
             i += 2
             continue
@@ -585,11 +624,12 @@ def live_text(cmd: str) -> tuple[str, str]:
                 raw = cmd[j:k]
             delim = raw.replace("'", "").replace('"', "").replace("\\", "")
             if delim:
+                floor = opaque if not pending else min(floor, opaque)
                 pending.append((delim, raw != delim, dash))
             live.append(cmd[i:k])
             i = k
             continue
-        if c == "\n" and pending:
+        if c == "\n" and pending and opaque <= floor:
             separator()
             live.append(c)
             i += 1
@@ -650,6 +690,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             # The second `(` of `$((` was a subshell's, and this `)` closes it.
             dynamic = dynamic or "word"
             stack[-1] = top = "S"
+            opaque -= 1
             depth[-1] = 1
         if top in "SA" and c == "(":
             depth[-1] += 1
