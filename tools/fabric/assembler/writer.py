@@ -655,6 +655,7 @@ def write_role(run: Run, role: str) -> None:
         for topic, claims in topics:
             if not claims:
                 continue   # every claim dropped by the owner: the slice stays as it was
+            run.oversized_assembled.append(f"{role}/{klass}:{topic}")
             if multi:
                 restore_part_one(run, os.path.join(base, CLASS_FILES[klass]), topic, topic, role, holds_one_of(claims))
             # Both candidate layouts, because only the tree knows whether

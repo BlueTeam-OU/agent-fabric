@@ -91,7 +91,8 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     writers = {k: v for k, v in writers.items()
                if k not in gone and exists(k.partition("#")[0]) and holds(k.partition("#")[0], k.partition("#")[2])}
     writers.update(current.get("section_writers") or {})
-    current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves")}   # hand-offs to this merge, not a record
+    assembled = set(current.get("oversized_assembled") or [])
+    current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves", "oversized_assembled")}   # hand-offs to this merge, not a record
     # ADR-050 rule 10: every correction the drain applied, kept while the slice it corrected exists (the harvest reads them to
     # skip an applied correction and to name a superseded original), each once.
     applied: dict[tuple, dict[str, Any]] = {}
@@ -113,8 +114,14 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     merged["roles"] = sorted(set(previous.get("roles") or []) | set(current["roles"]))
     merged["shared_topics"] = sorted(set(previous.get("shared_topics") or []) | set(current["shared_topics"]))
     merged["shared_slices"] = len(merged["shared_topics"])
+    # A run of the stamp that assembled a slice is the truth for that slice's oversized entries: the earlier run's carry a token
+    # count that the rewrite changed, or a claim that is no longer over budget. Slices this run did not touch keep theirs.
+    earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or []
+                                    if not any(isinstance(e, str) and e.startswith(f"{s}: ") for s in assembled)],
+               "oversized_claim_details": [e for e in previous.get("oversized_claim_details") or []
+                                           if not (isinstance(e, dict) and e.get("slice") in assembled)]}
     for key in REPORT_LISTS:
-        seen = list(previous.get(key) or [])
+        seen = list(earlier.get(key) if key in earlier else previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]
         merged[key] = seen
     merged["files"] = [f for f in merged["files"] if exists(f)]

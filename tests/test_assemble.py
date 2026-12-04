@@ -3468,6 +3468,43 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
         layout._WORKING_COPIES.pop("demo-two", None)
 
 
+def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_assembled(tmp: str) -> None:
+    """The report of a stamp is merged run by run, and an oversized entry carries the token count: a rewrite that stayed over
+    budget left the old count beside the new one, and one that came under budget left the old entry standing, with a split
+    request for a claim that no longer needs one (a project's drain of 2026-12-04). The run that assembled a slice is the
+    truth for its entries; a slice it did not touch keeps them; another stamp replaces the whole report."""
+    big = {"class": "threads", "topic": "big", "title": "Big", "body": "x" * 9000, "evidence": ["ha"]}
+    # Its slice name starts with the first one's: an entry is matched by the whole name, not a prefix.
+    other = {"class": "threads", "topic": "big-too", "title": "Other", "body": "y" * 9000, "evidence": ["ha"]}
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [big, other])})
+    with_agents(drain, {"ha": "dev-01"})
+
+    def entries() -> tuple[list[str], list[tuple[str, int]], list[str]]:
+        rep = json.loads(read(report_path(out)))
+        assert "oversized_assembled" not in rep, "a hand-off to the merge is no record"
+        return (rep["oversized_claims"], sorted((d["slice"], d["tokens"]) for d in rep["oversized_claim_details"]),
+                sorted(c["slice"] for g in rep["oversized_by_origin"].values() for c in g["claims"]))
+
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    claim_lines, details, by_origin = entries()
+    assert details == [("alpha/threads:big", 2250), ("alpha/threads:big-too", 2250)] and len(claim_lines) == 2, entries()
+    # Same slice, rewritten, still over budget with another count: one entry, the new one, in both lists.
+    set_claims(claims_dir, "alpha", [{**big, "body": "x" * 6000}])
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    claim_lines, details, by_origin = entries()
+    assert details == [("alpha/threads:big", 1500), ("alpha/threads:big-too", 2250)], details
+    assert sum("alpha/threads:big:" in c for c in claim_lines) == 1 and "~1500 tokens" in " ".join(claim_lines), claim_lines
+    assert len(claim_lines) == 2, "the slice this run did not touch keeps its entry"
+    # Under budget: no entry in either list, and none grouped by origin; the untouched slice's entry stays.
+    set_claims(claims_dir, "alpha", [{**big, "body": "x" * 100}])
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    claim_lines, details, by_origin = entries()
+    assert details == [("alpha/threads:big-too", 2250)] and len(claim_lines) == 1 and by_origin == ["alpha/threads:big-too"], entries()
+    # Another stamp is another drain: its report replaces the whole.
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000", "--stamp", "2026-01-02").returncode == 0
+    assert entries() == ([], [], []), entries()
+
+
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from assembler.slices import shares_cue
@@ -4656,6 +4693,7 @@ def main() -> int:
         test_a_held_slice_takes_its_retitles_out_of_the_report,
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
+        test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_assembled,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
         test_a_flat_file_moved_in_is_deduplicated_by_text_and_restamped,
         test_every_role_the_project_binds_with_domain_slices_gets_an_index,
