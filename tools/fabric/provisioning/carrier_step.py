@@ -3,7 +3,7 @@ login's way onto the channel without the relay (agent-fabric ADR-064; the
 relay-free cutover's W14).
 
   7c  the pinned carrier release installed, as the account (account_carrier.py install)
-  7d  the account's roster row: valid already (a re-run after the coordinator
+  7d  the account's roster row (naming its host when that is not the coordinator's): valid already (a re-run after the coordinator
       countersigned it) or written out for the coordinator and the run left open
   7e  the account's control agent and carrier units started (account_carrier.py start)
 
@@ -35,6 +35,7 @@ import socket
 import subprocess
 
 import roots
+from provisioning import host_steps
 
 OPEN_EXIT = 3        # the worker's and new-agent's status for "every step ran; something is left for another login or a re-run"
 UNIT = "agent-fabric-agentd"
@@ -91,6 +92,27 @@ def row_file(w) -> str:
     return os.path.join(base, "agent-fabric", "new-agent", f"roster-row-{w.a.login}.json")
 
 
+def placement_host(w) -> str | None:
+    """The registry id the row must name as `host`, None for the coordinator's own host (ADR-064 rule 2: one spelling of
+    that host, no key; roster.valid_rows refuses the other). The host is this worker's own, the one the account is placed
+    on and the run reached as a registry id, never a name the operator typed. A registry that cannot be read, or that does
+    not hold this host, is a failed step: a row without its host would be admitted as the coordinator's."""
+    # Imported here: new_agent.py imports this module on every run, and only a row that is written needs the roster library.
+    from gzcoord.carrier import roster as rosterlib
+    here = host_steps.host_check(w.a.login).split("\n", 1)[0]    # `hostname -s`, the id the coordinator reached this host as
+    path = roots.hosts_registry(engine=w.root)
+    try:
+        hosts = rosterlib.load_hosts(path)
+        coordinator = rosterlib.coordinator_host(rosterlib.Roster("", "", (0, 0), (), hosts))
+    except rosterlib.RosterError as exc:
+        w.die(f"step failed: the host of {w.a.login}'s roster row could not be read from {path} ({exc}); nothing after it ran")
+    if here == coordinator:
+        return None
+    if here not in hosts:
+        w.die(f"step failed: this host, {here}, is not in the hosts registry {path}, so {w.a.login}'s roster row cannot name it; nothing after it ran")
+    return here
+
+
 def roster_row(w) -> list[str]:
     """7d. The account's row valid in its own clone's roster (render-config refuses otherwise), or the row written out."""
     login = w.a.login
@@ -119,6 +141,10 @@ def roster_row(w) -> list[str]:
         for ln in _tail(got.stderr):
             w.say(f"   {ln}")
         w.die(f"step failed: gzcoord-carrier roster-row as {login} (exit {got.returncode}); nothing after it ran")
+    # Not under login_signature, countersigned at admit with the rest (admit.py ROW_IN_KEYS), so adding it here is sound.
+    host = placement_host(w)
+    if host is not None:
+        row["host"] = host
     path = row_file(w)
     os.makedirs(os.path.dirname(path), mode=ROW_DIR_MODE, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ROW_MODE)

@@ -507,6 +507,8 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
         for f in ("tools/fabric/gzcoord/carrier/install_client.py", "runtime/interweave/client"):
             os.makedirs(os.path.dirname(f"{src}/{f}"), exist_ok=True)
             shutil.copy2(f"{ROOT}/{f}", f"{src}/{f}")
+        # Step 7d reads the roster library to name the coordinator's host, from the host's own checkout (the fixture's fabric).
+        shutil.copytree(f"{ROOT}/tools/fabric/gzcoord", f"{fab}/tools/fabric/gzcoord", ignore=shutil.ignore_patterns("__pycache__"))
         sh("git", "-C", src, "init", "-q", "-b", "main")
         sh("git", "-C", src, "add", "-A")
         sh("git", "-C", src, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q",
@@ -604,6 +606,7 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                 ok("7d: a row that is not countersigned: exit 3, the row file written 0644, the command to sign said",
                    rc3 == 3 and os.path.isfile(row) and (os.stat(row).st_mode & 0o777) == 0o644
                    and json.load(open(row, encoding="utf-8"))["login"] == "seq-login"
+                   and json.load(open(row, encoding="utf-8")).get("host") == ("far-host" if backend == "ssh" else None)
                    and f"gzcoord-carrier roster-admit {row} --port" in out3 and "open: roster row of seq-login" in out3, f"rc={rc3}\n{out3}")
                 ok("…the carrier and agentd are not started, the steps after still ran and the verification passed",
                    not any(ln.startswith("systemctl") or ln == "account_carrier start" for ln in acc)
