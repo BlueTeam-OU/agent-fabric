@@ -142,12 +142,34 @@ def test_a_stamp_only_rerun_lists_no_rehomed_file_and_a_body_line_quoting_a_stam
     assert "distilled_at: y" in ta.read(ta.proj(out, "alpha", "workflow.md"))
 
 
+def test_a_replay_keeps_the_cue_on_disk_so_it_stays_unwritten_and_unlisted(tmp: str) -> None:
+    """j216: two bundles hold one memory under their own titles; the description on disk is the other bundle's. A replay of
+    claims the slice already holds (same sections, evidence already recorded) must not move it back."""
+    d, c, out = drain(tmp, [A, B])
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-01-01").returncode == 0
+    path = ta.dom(out, "alpha", "domain.md") if os.path.exists(ta.dom(out, "alpha", "domain.md")) else ta.dom(out, "alpha", "domain", "b.md")
+    text = ta.read(path)
+    other = text.replace(next(ln for ln in text.splitlines() if ln.startswith("description:")), 'description: "The other bundle\'s title"')
+    assert other != text, "positive control: the cue differs from the one a replay would write"
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(other)
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-02-02").returncode == 0
+    assert ta.read(path) == other, "the slice is untouched: description and stamp as the other bundle left them"
+    assert not any(f.endswith(os.path.basename(path)) for f in rep(out)["files"]), rep(out)["files"]
+    # The INDEX follows the slice it lists (it is regenerated from disk, so it carries the kept cue).
+    # A claim that adds a section is still a change: written, listed, stamped.
+    ta.set_claims(c, "alpha", [A, {**B, "title": "Beta two", "body": "More."}])
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-03-03").returncode == 0
+    assert 'distilled_at: "2026-03-03"' in ta.read(path) and "Beta two" in ta.read(path)
+
+
 def main() -> int:
     cases = [test_a_rerun_with_a_later_stamp_and_no_new_claim_changes_nothing_and_lists_nothing,
              test_one_changed_slice_is_listed_with_its_index_and_stamped_anew_the_others_are_not,
              test_a_part_one_restored_from_a_lower_part_is_listed_and_stamped,
              test_a_path_this_run_changed_for_real_is_written_even_when_the_rest_differs_by_the_stamp_alone,
-             test_a_stamp_only_rerun_lists_no_rehomed_file_and_a_body_line_quoting_a_stamp_is_content]
+             test_a_stamp_only_rerun_lists_no_rehomed_file_and_a_body_line_quoting_a_stamp_is_content,
+             test_a_replay_keeps_the_cue_on_disk_so_it_stays_unwritten_and_unlisted]
     failures = 0
     for case in cases:
         with tempfile.TemporaryDirectory() as tmp:

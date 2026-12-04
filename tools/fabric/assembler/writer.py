@@ -337,6 +337,14 @@ def write_slice(
 
     carried = [h for h in previous_meta.get("derived_from", []) or []
                if isinstance(h, str)]
+    # A REPLAY MOVES NOTHING. Two agents' bundles hold the same memory under their own titles; a description taken from
+    # whichever bundle was drained last made every drain rewrite the file (j216: 2026-11-29, one file flipped between the
+    # two titles run after run, and the last flip left only the stamp changed). When every section this drain brings is
+    # already held as it is and its evidence is already recorded, the cue on disk stays.
+    if (previous_sections and list(blocks) == list(previous_sections) and blocks == previous_sections
+            and set(evidence) <= set(carried) and isinstance(previous_meta.get("description"), str)
+            and previous_meta["description"]):
+        description = meta["description"] = previous_meta["description"]
     meta["derived_from"] = sorted(set(evidence) | set(carried))
     # Origins must union with the carried evidence they belong to,
     # otherwise a preserved hash lists no clone or host and the trail it
