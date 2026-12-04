@@ -3478,112 +3478,6 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
         layout._WORKING_COPIES.pop("demo-two", None)
 
 
-def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_assembled(tmp: str) -> None:
-    """The report of a stamp is merged run by run, and an oversized entry carries the token count: a rewrite that stayed over
-    budget left the old count beside the new one, and one that came under budget left the old entry standing, with a split
-    request for a claim that no longer needs one (a project's drain of 2026-12-04). An earlier entry stands while the slice still
-    holds that section over budget and this run has no entry for the same claim; another stamp replaces the whole report."""
-    big = {"class": "threads", "topic": "big", "title": "Big", "body": "x" * 9000, "evidence": ["ha"]}
-    # Its slice name starts with the first one's: an entry is matched by the whole name, not a prefix.
-    other = {"class": "threads", "topic": "big-too", "title": "Other", "body": "y" * 9000, "evidence": ["ha"]}
-    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [big, other])})
-    with_agents(drain, {"ha": "dev-01"})
-
-    def entries() -> tuple[list[str], list[tuple[str, int]], list[str]]:
-        rep = json.loads(read(report_path(out)))
-        assert "oversized_assembled" not in rep, "a hand-off to the merge is no record"
-        return (rep["oversized_claims"], sorted((d["slice"], d["tokens"]) for d in rep["oversized_claim_details"]),
-                sorted(c["slice"] for g in rep["oversized_by_origin"].values() for c in g["claims"]))
-
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    claim_lines, details, by_origin = entries()
-    assert details == [("alpha/threads:big", 2250), ("alpha/threads:big-too", 2250)] and len(claim_lines) == 2, entries()
-    # Same slice, rewritten, still over budget with another count: one entry, the new one, in both lists.
-    set_claims(claims_dir, "alpha", [{**big, "body": "x" * 6000}])
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    claim_lines, details, by_origin = entries()
-    assert details == [("alpha/threads:big", 1500), ("alpha/threads:big-too", 2250)], details
-    assert sum("alpha/threads:big:" in c for c in claim_lines) == 1 and "~1500 tokens" in " ".join(claim_lines), claim_lines
-    assert len(claim_lines) == 2, "the slice this run did not touch keeps its entry"
-    # Under budget: no entry in either list, and none grouped by origin; the untouched slice's entry stays.
-    set_claims(claims_dir, "alpha", [{**big, "body": "x" * 100}])
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    claim_lines, details, by_origin = entries()
-    assert details == [("alpha/threads:big-too", 2250)] and len(claim_lines) == 1 and by_origin == ["alpha/threads:big-too"], entries()
-    # Another stamp is another drain: its report replaces the whole.
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000", "--stamp", "2026-01-02").returncode == 0
-    assert entries() == ([], [], []), entries()
-
-    # A drain across accounts is one run per bundle under one stamp: another bundle's small claim in the same slice does not
-    # erase the oversized section an earlier bundle left there (the slice still holds it).
-    drain, claims_dir, out = build(os.path.join(tmp, "bundles"), {"alpha": claims("alpha", [big])})
-    with_agents(drain, {"ha": "dev-01", "hb": "dev-02"})
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    set_claims(claims_dir, "alpha", [{**big, "title": "Small", "body": "z" * 6, "evidence": ["hb"]}])
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    assert entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1 and entries()[2] == ["alpha/threads:big"], entries()
-
-    # The same heading kept beside the older section (the owner's keep-both): the older oversized section stands in the slice, so
-    # does its entry, also on a rerun that no longer passes the decision.
-    decisions = os.path.join(tmp, "decisions.json")
-    with open(decisions, "w", encoding="utf-8") as fh:
-        json.dump({"alpha/threads:big#Big": "keep-both"}, fh)
-    drain, claims_dir, out = build(os.path.join(tmp, "keepboth"), {"alpha": claims("alpha", [big])})
-    with_agents(drain, {"ha": "dev-01", "hb": "dev-02"})
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    set_claims(claims_dir, "alpha", [{**big, "body": "z" * 6, "evidence": ["hb"]}])
-    proc = run_assemble(drain, claims_dir, out, "--budget", "1000", "--collision-decisions", decisions)
-    assert proc.returncode == 0, proc.stderr
-    assert entries()[1] == [("alpha/threads:big", 2250)], entries()
-    # The keep-both is remembered by the tree: the same bundle again, with no decisions file, leaves the older section and its entry.
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    assert entries()[1] == [("alpha/threads:big", 2250)], entries()
-
-    # Both sides of a keep-both pair oversized, by two agents: each keeps its split request.
-    drain, claims_dir, out = build(os.path.join(tmp, "bothbig"), {"alpha": claims("alpha", [big])})
-    with_agents(drain, {"ha": "dev-01", "hb": "dev-02"})
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    set_claims(claims_dir, "alpha", [{**big, "body": "w" * 9000, "evidence": ["hb"]}])
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000", "--collision-decisions", decisions).returncode == 0
-    both = json.loads(read(report_path(out)))
-    assert sorted(o for d in both["oversized_claim_details"] for o in d["origins"]) == ["dev-01", "dev-02"], both["oversized_claim_details"]
-    assert sorted(both["oversized_by_origin"]) == ["dev-01", "dev-02"], sorted(both["oversized_by_origin"])
-
-    # Just under the budget: the section in the file is longer than the body by the footer, and the old entry still goes.
-    drain, claims_dir, out = build(os.path.join(tmp, "justunder"), {"alpha": claims("alpha", [{**big, "observed_at": "2026-12-01"}])})
-    with_agents(drain, {"ha": "dev-01"})
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    assert len(entries()[1]) == 1, entries()
-    set_claims(claims_dir, "alpha", [{**big, "body": "x" * 3990, "observed_at": "2026-12-01"}])
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    assert entries() == ([], [], []), entries()
-
-    # A correction of the memory by another memory replaces the oversized section it names: its entry goes (no stale split request).
-    drain, claims_dir, out = build(os.path.join(tmp, "corrected"), {"alpha": claims("alpha", [big, {**big, "title": "Other large"}])})
-    with_agents(drain, {"ha": "dev-01", "hb": "dev-01"})
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    assert len(entries()[1]) == 2, entries()
-    set_claims(claims_dir, "alpha", [{"class": "threads", "topic": "fix", "title": "Big, corrected", "merge_target": "Big",
-                                      "body": "The corrected finding, written out in full with its reason.", "evidence": ["hb"]}])
-    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
-    assert "Big, corrected" in "".join(tree(out).values()) \
-        and entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1, entries()   # the section it did not correct keeps its entry
-
-
-def test_an_oversized_entry_an_earlier_version_wrote_is_carried_by_the_same_stamp_merge(tmp: str) -> None:
-    """An entry with no heading (written before the report recorded one) cannot be checked against a slice: it stays, as before,
-    whatever the tree says, in both lists."""
-    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
-    from assembler.slices import merge_reports
-    legacy_line = "alpha/threads:big: one claim is ~2250 tokens, over the 1000 budget; split the memory it came from"
-    previous = {"stamp": "s", "files": [], "roles": [], "shared_topics": [], "retitles": [], "telemetry_sources": {}, "oversized_claims": [legacy_line],
-                "oversized_claim_details": [{"slice": "alpha/threads:big", "memory": "big", "tokens": 2250}], "collision_decisions": []}
-    current = {"stamp": "s", "files": [], "roles": [], "shared_topics": [], "retitles": [], "telemetry_sources": {}, "oversized_claims": [],
-               "oversized_claim_details": [], "collision_decisions": []}
-    merged = merge_reports(previous, current, oversized_holds=lambda _s, _h: False)
-    assert merged["oversized_claims"] == [legacy_line] and len(merged["oversized_claim_details"]) == 1, merged
-
-
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from assembler.slices import shares_cue
@@ -4772,8 +4666,6 @@ def main() -> int:
         test_a_held_slice_takes_its_retitles_out_of_the_report,
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
-        test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_assembled,
-        test_an_oversized_entry_an_earlier_version_wrote_is_carried_by_the_same_stamp_merge,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
         test_a_flat_file_moved_in_is_deduplicated_by_text_and_restamped,
         test_every_role_the_project_binds_with_domain_slices_gets_an_index,
