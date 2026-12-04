@@ -33,6 +33,17 @@ def section(home: str | None = None, usage: Callable[[str], Any] = shutil.disk_u
             "low": u.free * 100 < u.total * LOW_FREE_PERCENT}
 
 
+def fs_id(home: str | None = None, stat: Callable[[str], Any] = os.stat) -> str | None:
+    """The filesystem holding $HOME as "major:minor" of its st_dev, or None when it cannot be asked (the key is then left out, never
+    guessed). The alarm groups accounts by it: one full filesystem is one event, however many accounts share it."""
+    path = os.path.expanduser("~") if home is None else home
+    try:
+        dev = stat(path).st_dev
+    except OSError:
+        return None
+    return f"{os.major(dev)}:{os.minor(dev)}"
+
+
 def low_flag(home: str | None = None, usage: Callable[[str], Any] = shutil.disk_usage) -> bool | None:
     """The state record's `disk_low`: True or False when measured, None (the key left out) when it could not be."""
     s = section(home, usage)
