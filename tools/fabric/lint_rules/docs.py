@@ -13,7 +13,7 @@ import sys
 import warnings
 from typing import Any
 
-from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots, workingcopy
+from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots
 
 
 # The generic patterns plus every visible project's own list (its working
