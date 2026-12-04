@@ -230,6 +230,9 @@ class Lint(unittest.TestCase):
                          {"deck": {"programs": ["a b"]}}, {"deck": {"programs": "deck"}}, {"deck": {"programs": ["x", "x"]}}):
             self.assertTrue(lint.project_rename_findings(self.tree(projects)), projects)
         self.assertEqual(lint.project_rename_findings(self.tree({"deck": {"programs": ["deck", "deck-bin"]}, "other": {}})), [])
+        # The project's own old id is its name too: a binary that kept it is no other project's.
+        self.assertEqual(lint.project_rename_findings(self.tree({"deck": {"renamed_from": ["old-deck"], "programs": ["old-deck"]},
+                                                                 "other": {}})), [])
 
     def write(self, root: str, text: str) -> None:
         path = os.path.join(root, "tools", "fabric", "uses.py")

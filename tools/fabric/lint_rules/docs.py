@@ -484,7 +484,9 @@ def project_rename_findings(root: str) -> list[str]:
     name) of projects/registry.json. An old id resolves to exactly one project (workingcopy.canonical_project), so it is a
     well-formed id, no project's current id (a new project registered under it would be shadowed, or would shadow), not the
     project's own and not another project's `renamed_from`. A program is a name, listed once, and never another project's id or
-    old id: the exemption it gives a generic file must not cover a project that did not declare it."""
+    old id: the exemption it gives a generic file must not cover a project that did not declare it. The project's own id or
+    old id may be a program (a binary keeps the name it shipped under): it is that project's name, and old ids are not
+    counted by the generic-file rule."""
     projects = _registry_projects(root)
     if not projects:
         return []
@@ -510,7 +512,8 @@ def project_rename_findings(root: str) -> list[str]:
             elif olds.count(old) > 1:
                 findings.append(f"projects/registry.json: project {pid!r}: renamed_from lists {old!r} twice")
             owner_of_old.setdefault(old, pid)
-    held = set(projects) | set(owner_of_old)
+    def holder(name: str) -> str | None:
+        return name if name in projects else owner_of_old.get(name)
     for pid, entry in sorted(projects.items()):
         programs = entry.get("programs") if isinstance(entry, dict) else None
         if programs is None:
@@ -521,7 +524,7 @@ def project_rename_findings(root: str) -> list[str]:
         for program in programs:
             if programs.count(program) > 1:
                 findings.append(f"projects/registry.json: project {pid!r}: programs lists {program!r} twice")
-            if program in held and program != pid:
+            if holder(program) not in (None, pid):
                 findings.append(f"projects/registry.json: project {pid!r}: program {program!r} is the id of another project, "
                                 "which a program's exemption would hide from the generic-file rule")
     return findings
