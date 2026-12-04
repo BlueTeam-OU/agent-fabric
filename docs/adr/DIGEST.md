@@ -1287,7 +1287,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   home paths; the drain runs per project; no local cross-host reads (§5
   rules 9-14). Amends ADR-013, ADR-014.
 - A 2026-10-20 — an anchor may name its project, `<project>:<path>` (§5 r1-2).
-- A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11; not yet built).
+- A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11).
+- A 2026-12-05 — that rewrite is built; a file a correction was applied into, and a drain bringing the topic more than one claim, keep the cue test (§5 r11).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report.
 
