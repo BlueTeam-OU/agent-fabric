@@ -349,11 +349,13 @@ def main() -> int:
         p = shim("cargo", "test", AGENT_FABRIC_TEST_JOBS="1", MAKEFLAGS="", CARGO_BUILD_JOBS="99")
         rc, _o, errs = finish(p)
         ran = started(p)
-        check("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently; an empty MAKEFLAGS is unset; CARGO_BUILD_JOBS is set to J",
-              ran.get("AGENT_FABRIC_TEST_JOBS") == "1" and ran.get("MAKEFLAGS") == f"-j{J}" and ran.get("CARGO_BUILD_JOBS") == str(J) and errs == "",
-              f"{ran} {errs}")
-        if J == 1:
-            skipped("AGENT_FABRIC_TEST_JOBS=1 is below the budget (its part of the check above)", f"J={J}: 1 is the budget, kept or set alike")
+        check("an empty MAKEFLAGS is unset; CARGO_BUILD_JOBS is set to J",
+              ran.get("MAKEFLAGS") == f"-j{J}" and ran.get("CARGO_BUILD_JOBS") == str(J), f"{ran} {errs}")
+        if J > 1:
+            check("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently",
+                  ran.get("AGENT_FABRIC_TEST_JOBS") == "1" and errs == "", f"{ran} {errs}")
+        else:
+            skipped("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently", f"J={J}: 1 is the budget, not below it")
         # "1" is below J on any host with two or more slots' worth of cores; 0, empty and junk are no bound.
         p = shim("cargo", "test", CARGO_BUILD_JOBS="1", DOTNET_PROCESSOR_COUNT="1")
         rc, _o, errs = finish(p)
