@@ -645,6 +645,7 @@ class Silent(unittest.TestCase):
         # another interpreter, or a script merely named agentd.py elsewhere, is not the unit's command line either
         self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table("python3 /home/a/projects/agent-fabric/tools/fabric/control/agentd.py")), "not running")
         self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table("vi /home/a/projects/agent-fabric/tools/fabric/control/agentd.py")), "not running")
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table("strace -f " + daemon)), "not running")      # a wrapper is not the unit
         # the one-shot beside the real daemon does not hide it
         self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table(daemon + " --once", daemon)), "running")
 
