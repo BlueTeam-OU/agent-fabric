@@ -244,7 +244,12 @@ def report_path_found(project: str, rel: str) -> str | None:
 def report_section_held(project: str, rel: str, heading: str) -> bool:
     """Whether the file the report names still holds a section under `heading`."""
     full = report_path_found(project, rel)
-    return full is not None and heading in read_existing_slice(full)[1]
+    if full is None:
+        return False
+    try:
+        return heading in read_existing_slice(full)[1]
+    except (OSError, UnicodeDecodeError):
+        return True   # unknown stays unknown: a file that cannot be read keeps its writers, a visible failure elsewhere says why
 
 
 def correction_holds(project: str, entry: dict[str, Any]) -> bool:

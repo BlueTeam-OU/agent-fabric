@@ -241,6 +241,7 @@ def check_collisions(run: Run) -> int | None:
             if t not in texts_by_heading[claim_heading(c)]:
                 texts_by_heading[claim_heading(c)].append(t)
         contested = {h for h, ts in texts_by_heading.items() if len(ts) > 1}
+        claims_of_topic = len(group)   # before an owner's drop below removes one: the rewrite rule is about what the drain brought
         for claim in list(group):
             heading = claim_heading(claim)
             rendered = undated(claim_block(claim).split("\n", 1)[1])
@@ -313,7 +314,7 @@ def check_collisions(run: Run) -> int | None:
             # memories share, so they never match an agent, and another agent's claim stays a new section.
             # The claim replaces the whole claim, siblings included, and takes its place and file.
             one_claim = len({re.sub(r" \(\d+\)$", "", h) for h in present}) == 1
-            if rival is None and heading not in present and not cue_mates and one_claim and len(group) == 1:
+            if rival is None and heading not in present and not cue_mates and one_claim and claims_of_topic == 1:
                 cue_mates = list(present)
             retitled = rival is None and heading not in present and author is not None and agent == author and bool(cue_mates)
             if rival is None and not retitled:

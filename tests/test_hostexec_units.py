@@ -119,9 +119,13 @@ def main() -> int:
     print("fabric-host")
     reg = {"hosts": {"a": {"platform": "debian", "ssh": None, "operator": "op"}}, "placement": {"x": "a", "y": "a", "z": "gone"}}
     check("list: a host with its sorted accounts, and the placements on an unknown host",
-          fabric_host.list_text(reg).splitlines() == [f"{'a':20} {'debian':14} operator {'op':12} this host (direct)",
+          fabric_host.list_text(reg, "a").splitlines() == [f"{'a':20} {'debian':14} operator {'op':12} this host (direct)",
                                                        "                     accounts: x, y", "placed on an unknown host: z"],
-          fabric_host.list_text(reg))
+          fabric_host.list_text(reg, "a"))
+    check("list: from another host, a null ssh is no route and a destination is ssh (the backend follows where hostexec runs)",
+          [l for l in fabric_host.list_text({"hosts": {"a": {"platform": "d", "ssh": None, "operator": "op"}, "b": {"platform": "d", "ssh": "op@b", "operator": "op"}}}, "b").splitlines() if "operator" in l]
+          == [f"{'a':20} {'d':14} operator {'op':12} no ssh route from here", f"{'b':20} {'d':14} operator {'op':12} this host (direct)"],
+          fabric_host.list_text({"hosts": {"a": {"platform": "d", "ssh": None, "operator": "op"}, "b": {"platform": "d", "ssh": "op@b", "operator": "op"}}}, "b"))
     check("usage is the synopsis block: the title, a blank line and every subcommand, ssh-pin included",
           fabric_host.usage_lines().startswith("bin/fabric-host") and "fabric-host ssh-pin <login>" in fabric_host.usage_lines()
           and "\n\n" in fabric_host.usage_lines() and "Every subcommand" not in fabric_host.usage_lines())

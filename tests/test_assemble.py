@@ -3504,6 +3504,15 @@ def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_as
     assert run_assemble(drain, claims_dir, out, "--budget", "1000", "--stamp", "2026-01-02").returncode == 0
     assert entries() == ([], [], []), entries()
 
+    # A drain across accounts is one run per bundle under one stamp: another bundle's small claim in the same slice does not
+    # erase the oversized section an earlier bundle left there (the slice still holds it).
+    drain, claims_dir, out = build(os.path.join(tmp, "bundles"), {"alpha": claims("alpha", [big])})
+    with_agents(drain, {"ha": "dev-01", "hb": "dev-02"})
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    set_claims(claims_dir, "alpha", [{**big, "title": "Small", "body": "z" * 6, "evidence": ["hb"]}])
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    assert entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1 and entries()[2] == ["alpha/threads:big"], entries()
+
 
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))

@@ -114,12 +114,14 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     merged["roles"] = sorted(set(previous.get("roles") or []) | set(current["roles"]))
     merged["shared_topics"] = sorted(set(previous.get("shared_topics") or []) | set(current["shared_topics"]))
     merged["shared_slices"] = len(merged["shared_topics"])
-    # A run of the stamp that assembled a slice is the truth for that slice's oversized entries: the earlier run's carry a token
-    # count that the rewrite changed, or a claim that is no longer over budget. Slices this run did not touch keep theirs.
+    # A run of the stamp that carried a section's claim is the truth for that section's oversized entry: the earlier run's carries a
+    # token count the rewrite changed, or a claim that is no longer over budget. Entries of sections it did not write or replace
+    # stand, also in a slice it assembled (another bundle's claim under a new heading leaves an earlier bundle's section there).
+    redone = {tuple(a.split("#", 2)) for a in assembled}
     earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or []
-                                    if not any(isinstance(e, str) and e.startswith(f"{s}: ") for s in assembled)],
+                                    if not any(isinstance(e, str) and e.startswith(f"{s}: one claim of memory {m!r} under {h!r} ") for s, m, h in redone)],
                "oversized_claim_details": [e for e in previous.get("oversized_claim_details") or []
-                                           if not (isinstance(e, dict) and e.get("slice") in assembled)]}
+                                           if not (isinstance(e, dict) and (e.get("slice"), e.get("memory"), e.get("heading")) in redone)]}
     for key in REPORT_LISTS:
         seen = list(earlier.get(key) if key in earlier else previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]

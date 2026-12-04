@@ -101,6 +101,8 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
     # never another project's same number.
     # An empty root names no tree: roots.adr_dir(root="") would read docs/adr of the current directory.
     project_adrs = adr.record_numbers(roots.adr_dir(root=os.path.dirname(os.path.dirname(project_root)))) if project_root else set()
+    # The fabric's own project slices live in the fabric repository, whose records include its operator tree, as the field's do.
+    fabric_project = bool(project_root) and os.path.realpath(os.path.dirname(os.path.dirname(project_root))) == os.path.realpath(fabric_root)
     rows: list[dict[str, str]] = []
     for rel in sorted(set(files)):
         if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":
@@ -116,7 +118,7 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
         is_field = os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir(engine=fabric_root)) + os.sep)
         reads = fabric if is_field else fabric | project
         unreachable = (project | elsewhere) if is_field else elsewhere
-        records = field_adrs if is_field else project_adrs
+        records = field_adrs if is_field or fabric_project else project_adrs
         for heading, target, source in links_of(text):
             if source == "references":
                 if PR_ENTRY_RE.fullmatch(target) or PATH_ENTRY_RE.fullmatch(target):

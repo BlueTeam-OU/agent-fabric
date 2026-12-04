@@ -419,6 +419,12 @@ def case_a_references_entry_is_resolved_by_its_kind() -> None:
             write(os.path.join(op, rel), body.replace("## S", "## F"))
             rows = links.unresolved_links([rel], [op], eng, proj_root, [], set())
             assert [r["target"] for r in rows if r["why"] == "no such record"] == ["ADR-001"], rows
+            # The fabric's own project slices sit in the fabric repository, whose records include the operator's: ADR-003 resolves
+            # there; ADR-001, which no tree here holds, is still missing (the control).
+            own = os.path.join(eng, ".agent-fabric", "memory")
+            write(os.path.join(own, "p", "solution", "a.md"), body)
+            rows = links.unresolved_links(["p/solution/a.md"], [own], eng, own, [], set())
+            assert [r["target"] for r in rows if r["why"] == "no such record"] == ["ADR-001"], rows
         # An empty root names no tree: the cwd's docs/adr, which holds ADR-001, is not read for it.
         here = os.getcwd()
         os.chdir(tree)

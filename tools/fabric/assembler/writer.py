@@ -655,7 +655,10 @@ def write_role(run: Run, role: str) -> None:
         for topic, claims in topics:
             if not claims:
                 continue   # every claim dropped by the owner: the slice stays as it was
-            run.oversized_assembled.append(f"{role}/{klass}:{topic}")
+            for c in claims:
+                # The headings a claim writes or takes the place of: its own, the section it corrects, the ones a retitle retires.
+                for h in {claim_heading(c), (c.get("merge_target") or "").strip(), *(c.get("_retire") or [])} - {""}:
+                    run.oversized_assembled.append(f"{role}/{klass}:{topic}#{c.get('topic') or topic}#{h}")
             if multi:
                 restore_part_one(run, os.path.join(base, CLASS_FILES[klass]), topic, topic, role, holds_one_of(claims))
             # Both candidate layouts, because only the tree knows whether
@@ -674,11 +677,12 @@ def write_role(run: Run, role: str) -> None:
             limit = run.args.budget * CHARS_PER_TOKEN
             for claim in claims:
                 if len(claim["body"]) > limit:
-                    run.oversized.append(f"{role}/{klass}:{topic}: one claim is ~{len(claim['body']) // CHARS_PER_TOKEN} tokens, "
+                    run.oversized.append(f"{role}/{klass}:{topic}: one claim of memory {claim.get('topic') or topic!r} under {claim_heading(claim)!r} is ~{len(claim['body']) // CHARS_PER_TOKEN} tokens, "
                                      f"over the {run.args.budget} budget; split the memory it came from")
                     run.oversized_details.append({
                         "slice": f"{role}/{klass}:{topic}",
                         "memory": claim.get("topic") or topic,
+                        "heading": claim_heading(claim),
                         # The harvest names a claim's topic after the memory (its frontmatter name, else the file's stem).
                         "source_file": f"{claim.get('topic') or topic}.md",
                         "tokens": len(claim["body"]) // CHARS_PER_TOKEN,
