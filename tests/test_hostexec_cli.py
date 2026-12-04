@@ -221,7 +221,7 @@ def main() -> int:
         op_tree = os.path.join(sandbox, "operator")
         os.makedirs(os.path.join(op_tree, "runtime", "hosts"))
         with open(os.path.join(op_tree, "runtime", "hosts", "registry.json"), "w", encoding="utf-8") as fh:
-            json.dump({"version": 1, "hosts": {"op-only-host": {"platform": "debian", "ssh": None, "operator": ME, "fabric": ROOT}},
+            json.dump({"version": 1, "hosts": {"op-only-host": {"platform": "debian", "ssh": "op@op-only.example", "operator": ME, "fabric": ROOT}},
                        "placement": {"zz-op-login": "op-only-host"}}, fh)
 
         # The checkout's own registry is an instance file (ADR-045): "the
@@ -273,6 +273,40 @@ def main() -> int:
               rc == 1 and "is unreadable" in out and "Traceback" not in out and "far-host" not in out, f"rc={rc}\n{out}")
         rc, out = run_with({"AGENT_FABRIC_PYTHON": os.path.join(sandbox, "absent")}, (), FH, "list")
         check("no pinned Python: 127 with the install command", rc == 127 and "python_pin.py install" in out, f"rc={rc}\n{out}")
+
+        print("hostexec: the host we stand on is local whatever its row says; another host with ssh null is no route")
+        sys.path.insert(0, os.path.join(ROOT, "runtime"))
+        sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+        own = os.path.join(sandbox, "own-registry.json")
+        with open(own, "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "hosts": {
+                "own-host": {"platform": "debian", "ssh": "op@own.example", "operator": "someone-else", "fabric": ROOT},
+                "null-host": {"platform": "debian", "ssh": None, "operator": ME, "fabric": ROOT}}}, fh)
+
+        def as_host(fake: str, host: str, *rest: str) -> tuple[int, str]:
+            # In a child, because both backends exec: current_host is faked there, never this machine's name.
+            code = ("import sys; sys.path[:0] = [%r, %r]; import identity, hostexec; identity.current_host = lambda: %r; "
+                    "sys.exit(hostexec.main(%r))" % (os.path.join(ROOT, "runtime"), os.path.join(ROOT, "tools", "fabric"), fake, [host, *rest]))
+            r = subprocess.run([sys.executable, "-I", "-c", code], env={**env, "AGENT_FABRIC_HOSTS_REGISTRY": own}, timeout=60,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            return r.returncode, r.stdout
+        clear(sshlog)
+        rc, out = as_host("own-host", "own-host", "--", "true")
+        check("own host with ssh set: local, the fake ssh never invoked (even for a caller who is not its operator)",
+              rc == 0 and not log(sshlog), f"rc={rc} {out} {log(sshlog)}")
+        rc, out = as_host("own-host", "--resolve", "own-host")
+        check("--resolve says local for it", "backend local" in out, out)
+        rc, out = as_host("null-host", "null-host", "--", "true")
+        check("own host with ssh null: local", rc == 0 and not log(sshlog), f"rc={rc} {out}")
+        rc, out = as_host("not-own-host", "own-host", "--", "true")
+        check("another host with ssh set: ssh (positive control for the two above)", "op@own.example" in log(sshlog), f"rc={rc} {out} {log(sshlog)}")
+        clear(sshlog)
+        rc, out = as_host("not-own-host", "null-host", "--", "sh", "-c", "echo ran-locally")
+        check("another host with ssh null: refused, exit 2, naming it, nothing run",
+              rc == 2 and "host 'null-host' has no ssh route from 'not-own-host'" in out and "ran-locally" not in out and not log(sshlog),
+              f"rc={rc} {out} {log(sshlog)}")
+        rc, out = as_host("not-own-host", "--resolve", "null-host")
+        check("--resolve refuses it too", rc == 2 and "no ssh route" in out, f"rc={rc} {out}")
 
     print(f"\ntest_hostexec_cli: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0

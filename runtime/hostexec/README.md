@@ -8,12 +8,14 @@ bin/fabric-host list | <host> check | <host> run ... | <host> moveto <login> [<c
 
 `<host>` is an id in `runtime/hosts/registry.json` — the host's short
 hostname, what `runtime/identity.py current_host()` returns and what a
-GZCoord address carries. The registry decides the backend:
+GZCoord address carries. The backend follows where the process runs and the registry row
+(`ssh: null` means local *on that host*, not on the host reading it):
 
-| `ssh` in the registry | backend | what runs |
+| `<host>` is | backend | what runs |
 |---|---|---|
-| `null` (the host this checkout is on) | **local** | `runtime/hostexec/worker` directly: today's sudo and filesystem access, unchanged |
-| a destination (`op@host`) | **ssh** | `ssh -o IdentitiesOnly=yes -o BatchMode=yes <destination> -- <fabric>/runtime/hostexec/worker ...`: the same worker, on the target, as its operator; it offers only the identities ssh is told of (ADR-048 rule 1) |
+| the host this process runs on (`current_host()`), whatever its row's `ssh` | **local** | `runtime/hostexec/worker` directly: today's sudo and filesystem access, unchanged. Ssh to one's own host would be refused by the coordinator-pinned key (ADR-048) |
+| another host, row `ssh` a destination (`op@host`) | **ssh** | `ssh -o IdentitiesOnly=yes -o BatchMode=yes <destination> -- <fabric>/runtime/hostexec/worker ...`: the same worker, on the target, as its operator; it offers only the identities ssh is told of (ADR-048 rule 1) |
+| another host, row `ssh` `null` | **refused** | exit 2, naming the host: it has no route from here, never a local run |
 
 `worker [--as <login>] [--cwd <dir>] -- <cmd>` is the half that stands
 on the target: as the operator the command runs as is; as another

@@ -7,17 +7,21 @@ boundary between the coordinator and the machines the agents live on.
   hostexec --resolve <host>          print the backend and destination, run nothing
 
 <host> is an id in runtime/hosts/registry.json (its short hostname).
-Two backends, chosen by the registry, never by the caller:
+Two backends, chosen by where this process runs (runtime/identity.py
+current_host()) and the registry, never by the caller:
 
-  local   the host this checkout is on (`ssh: null`): the command goes
+  local   <host> is the host this process runs on, whatever its row's
+          ssh says (the row is the coordinator's way in, and ssh to one's
+          own host is refused by the pinned key): the command goes
           to the worker (tools/fabric/hostworker.py, run in this
           process) — today's direct sudo and filesystem access, unchanged.
-  ssh     any other host: `ssh -o IdentitiesOnly=yes -o BatchMode=yes <ssh destination> --
+  ssh     any other host with a destination: `ssh -o IdentitiesOnly=yes -o BatchMode=yes <ssh destination> --
           <fabric>/runtime/hostexec/worker ...`, the SAME worker on
           the target, as its operator, who holds sudo there. getent,
           passwd, PAM, /run/user, rootless containers and the account's
           home are all host-local, so the work happens where they are;
-          nothing here makes a remote home look local.
+          nothing here makes a remote home look local. Another host
+          whose row says `ssh: null` has no route from here: a refusal.
 
 stdin flows through both backends (a token, a bundle); a secret never
 travels in argv. --tty asks for a terminal (an interactive shell such
@@ -38,8 +42,8 @@ Contract (ADR-040 Wave 9; ported from the bash hostexec, which this keeps):
             which does consult it, exports the answer.
   output    stdout/stderr and the exit status of the worker (local) or of
             ssh (remote); `--resolve` prints one line.
-  exit      2 for a usage error, an unknown host or an unreadable
-            registry; 127 when ssh is not found; otherwise the command's.
+  exit      2 for a usage error, an unknown host, a host with no ssh route
+            from here or an unreadable registry; 127 when ssh is not found; otherwise the command's.
 """
 from __future__ import annotations
 
@@ -97,8 +101,15 @@ def parse(argv: list[str]) -> tuple[str, str, str, bool, bool, list[str]] | int:
     return host, as_login, cwd, tty, resolve, argv[i:]
 
 
-def load_host(registry: str, host: str) -> tuple[str, str, str, str]:
-    """(backend, ssh destination or '-', operator, fabric) of `host`."""
+def load_host(registry: str, host: str, here: str) -> tuple[str, str, str, str]:
+    """(backend, ssh destination or '-', operator, fabric) of `host`, as seen from `here`, this machine's host id.
+
+    The registry is one file for the whole fleet, written from the coordinator's side: `ssh: null` means "local on
+    that host", and a destination is how the coordinator reaches it. Read as "local here" by every host, a call
+    from another host ran on the wrong machine with no error. So the backend follows where this process stands:
+    the host we are on is local whatever its row's ssh says (ssh to one's own host needs the coordinator's pinned
+    key, ADR-048), any other host is ssh to its destination, and another host with no destination has no route
+    from here: a refusal, never a local run."""
     try:
         with open(registry, encoding="utf-8") as fh:
             reg = json.load(fh)
@@ -112,9 +123,14 @@ def load_host(registry: str, host: str) -> tuple[str, str, str, str]:
     if not h:
         raise Refused(f"unknown host {host!r}; known: {', '.join(sorted(hosts)) or 'none'}")
     try:
-        return ("local" if h.get("ssh") is None else "ssh", h.get("ssh") or "-", h["operator"], h["fabric"])
+        ssh, operator, fabric = h.get("ssh"), h["operator"], h["fabric"]
     except (KeyError, AttributeError, TypeError):
         raise Refused(f"host {host!r} in {registry} lacks its operator or fabric") from None
+    if host == here:
+        return "local", "-", operator, fabric
+    if ssh is None:
+        raise Refused(f"host {host!r} has no ssh route from {here!r}: its registry row says ssh null, which is local on {host!r} only")
+    return "ssh", ssh, operator, fabric
 
 
 def remote_line(fabric: str, worker_args: list[str]) -> str:
@@ -139,7 +155,9 @@ def main(argv: list[str]) -> int:
         import roots  # noqa: E402 — beside this file
         # The checkout's own operator/, never the exported AGENT_FABRIC_OPERATOR (environ={}): see the contract.
         registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY") or roots.hosts_registry(environ={}, engine=ROOT)
-        backend, dest, operator, fabric = load_host(registry, host)
+        sys.path.insert(0, os.path.join(ROOT, "runtime"))
+        import identity  # noqa: E402 — runtime/, the one reader of the host id
+        backend, dest, operator, fabric = load_host(registry, host, identity.current_host())
         if resolve:
             print(f"host {host}: backend {backend}, destination {dest}, operator {operator}, fabric {fabric}")
             return 0

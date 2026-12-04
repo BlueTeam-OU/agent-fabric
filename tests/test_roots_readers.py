@@ -385,6 +385,56 @@ def case_the_memory_readers_handed_the_engine_root_ask_for_the_operators_tree() 
             assert [r["target"] for r in rows] == ["b-of-the-operator"], rows
 
 
+def case_a_references_entry_is_resolved_by_its_kind() -> None:
+    """A bare ADR-NNN resolves against the records of the slice's own repository, a PR or a path is no link,
+    anything else is a topic. A field slice reads the fabric's records; a [[link]] stays a memory link."""
+    from assembler import links
+    refs = "*References: ADR-001, ADR-002, ADR-003, #12, owner/repo#3, a/b.sql, tools/x, https://h/o/r/pull/3, real-topic, no-topic*\n"
+    body = "---\nname: a\n---\n\n## S\n\nText.\n\n" + refs
+    with tempfile.TemporaryDirectory() as tmp, unset_operator():
+        eng, tree = os.path.join(tmp, "engine"), os.path.join(tmp, "proj")
+        write(os.path.join(eng, "docs", "adr", "ADR-002-fabric-only.md"), "# ADR-002 — x\n")
+        write(os.path.join(tree, "docs", "adr", "ADR-001-own.md"), "# ADR-001 — x\n")
+        write(os.path.join(tree, "docs", "adr", "ADR-003-own.md"), "# ADR-003 — x\n")
+        write(os.path.join(tree, ".agent-fabric", "memory", "p", "solution", "a.md"), body)
+        write(os.path.join(tree, ".agent-fabric", "memory", "p", "solution", "real-topic.md"), "---\nname: real-topic\n---\n")
+        os.makedirs(roots.memory_dir(engine=eng, environ={}))
+        write(os.path.join(roots.memory_dir(engine=eng, environ={}), "domains", "x", "domain", "f.md"),
+              body.replace("## S", "## F") + "Also [[ADR-001]].\n")
+        proj_root = os.path.join(tree, ".agent-fabric", "memory")
+        rows = links.unresolved_links(["p/solution/a.md"], [proj_root], eng, proj_root, [], set())
+        assert [(r["target"], r["why"]) for r in rows] == [("ADR-002", "no such record"), ("no-topic", "no such topic")], rows
+        rel = os.path.relpath(os.path.join(roots.memory_dir(engine=eng, environ={}), "domains", "x", "domain", "f.md"), eng)
+        rows = links.unresolved_links([rel], [eng], eng, proj_root, [], set())
+        assert [(r["target"], r["why"], r["in"]) for r in rows] == [
+            ("ADR-001", "no such topic", "link"), ("ADR-001", "no such record", "references"),
+            ("ADR-003", "no such record", "references"), ("real-topic", "other corpus", "references"),
+            ("no-topic", "no such topic", "references")], rows
+        # The records that moved to the operator are the fabric's too.
+        op = os.path.join(tmp, "op")
+        write(os.path.join(op, "docs", "adr", "ADR-003-moved.md"), "# ADR-003 — x\n")
+        os.makedirs(os.path.join(op, "memory"))
+        with operator(op):
+            rel = os.path.join("memory", "f.md")
+            write(os.path.join(op, rel), body.replace("## S", "## F"))
+            rows = links.unresolved_links([rel], [op], eng, proj_root, [], set())
+            assert [r["target"] for r in rows if r["why"] == "no such record"] == ["ADR-001"], rows
+            # The fabric's own project slices sit in the fabric repository, whose records include the operator's: ADR-003 resolves
+            # there; ADR-001, which no tree here holds, is still missing (the control).
+            own = os.path.join(eng, ".agent-fabric", "memory")
+            write(os.path.join(own, "p", "solution", "a.md"), body)
+            rows = links.unresolved_links(["p/solution/a.md"], [own], eng, own, [], set())
+            assert [r["target"] for r in rows if r["why"] == "no such record"] == ["ADR-001"], rows
+        # An empty root names no tree: the cwd's docs/adr, which holds ADR-001, is not read for it.
+        here = os.getcwd()
+        os.chdir(tree)
+        try:
+            rows = links.unresolved_links(["p/solution/a.md"], [proj_root], eng, "", [], set())
+        finally:
+            os.chdir(here)
+        assert ("ADR-001", "no such record") in [(r["target"], r["why"]) for r in rows], rows
+
+
 class _Stop(Exception):
     pass
 

@@ -18,8 +18,9 @@
 
 Every subcommand is the same operation on every host: the local one is
 reached directly (today's sudo and filesystem access, unchanged), any
-other over ssh, with the same worker on the far side — the backend is
-the registry's choice, never the caller's. What the coordinator keeps
+other over ssh, with the same worker on the far side — the backend
+follows the host this runs on, never the caller (a row's ssh null is
+local on that host only). What the coordinator keeps
 to itself (its own store, the API keys) never goes through here; what is
 host-local (accounts, homes, installers, a shell, a rename, a drain)
 always does. A path given as @fabric/<rel> is under the fabric checkout
@@ -114,12 +115,13 @@ def load_registry(path: str, *, leave_unreadable_to_hostexec: bool = False) -> d
     return doc
 
 
-def list_text(reg: dict) -> str:
+def list_text(reg: dict, here: str) -> str:
+    """`here` is this machine's host id: the backend hostexec takes follows where it runs (a row's ssh null is local on that host only)."""
     hosts = reg.get("hosts") or {}
     placement = reg.get("placement") or {}
     out = []
     for hid, h in sorted(hosts.items()):
-        where = "this host (direct)" if h.get("ssh") is None else f"ssh {h['ssh']}"
+        where = "this host (direct)" if hid == here else f"ssh {h['ssh']}" if h.get("ssh") is not None else "no ssh route from here"
         for key in ("platform", "operator"):
             if not isinstance(h.get(key), str):
                 raise Refused(f"the hosts registry: host {hid} has no '{key}' (a string)", 1)
@@ -199,7 +201,9 @@ def main(argv: list[str]) -> int:
         # file more leniently, and a registry of the wrong shape is refused in one line; an unreadable file and hostexec's own argv
         # and --help handling stay hostexec's, as before.
         if argv[0] == "list":
-            sys.stdout.write(list_text(load_registry(registry)))
+            sys.path.insert(0, os.path.join(ROOT, "runtime"))
+            import identity
+            sys.stdout.write(list_text(load_registry(registry), identity.current_host()))
             return 0
         if argv[0] == "ssh-pin":
             if len(argv) != 2:
