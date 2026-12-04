@@ -258,7 +258,7 @@ def check_signature(env: Env, pins: Pins, key_asc: bytes, tarball: str, sig: str
             subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], env=genv, stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired):
-            pass  # the refusal above, not this, is what the operator must read
+            say("gpgconf could not stop the throwaway gpg-agent")  # said, not raised: the verdict above is what the operator must read
         shutil.rmtree(home, ignore_errors=True)
 
 
@@ -336,8 +336,9 @@ def build(env: Env, pins: Pins, tarball: str, tmp: str) -> str:
     except Refused as exc:
         problem = exc
     finally:
-        # Also on an interrupt: the packages are on the host whatever ended
-        # the run, and a removal that cannot happen names them.
+        # Also on an interrupt (Ctrl-C) or any exception; not on SIGTERM or
+        # SIGHUP, which end Python without unwinding. A removal that cannot
+        # happen names the packages.
         if added:
             remove_added(env, genv, before, added, problem)
     if problem:
