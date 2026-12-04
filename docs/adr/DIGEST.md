@@ -317,6 +317,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`) (§5 rule 14).
 - A 2026-12-03 — tidy keeps a build directory a process stands over (anywhere in its checkout) or holds open; each control agent reports its home's disk, low under 10% free, and the coordinator's disk alarm sends one message per episode (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
+- A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 

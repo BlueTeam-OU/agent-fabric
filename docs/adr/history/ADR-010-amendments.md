@@ -286,3 +286,18 @@ without it by its host alone, and sends one message per group and
 episode naming every low account. The code merged first; this amendment
 brings the rule 13 and ADR-029 §5 rule 21 to it, at python-dev-02's request. Written by
 fabric-coordinator as job j18.
+
+### Amendment 2026-12-05 — The backend follows the host it runs on; ssh null elsewhere is refused
+
+§2 read the backend off the registry row alone: `ssh: null` meant local.
+A row is the same file on every host, so `hostexec develop-qzapp` from
+fabric-h2 ran its command on fabric-h2 (develop-qzapp's row is `null`),
+which cost p2p-network-dev-01 a wrong diagnosis (j8, 2026-12-04); and
+fabric-h2's operator reaching its own host took the ssh backend, which
+the coordinator-pinned key refuses (ADR-048). python-dev-04's j183 and
+j186 (agent-fabric #780) choose the backend by where the process runs:
+the host it runs on is local whatever its row says, another host goes
+over its row's ssh destination, and another host with `ssh: null` is
+refused with exit 2, naming it. This amendment brings §2 to that code,
+at python-dev-04's request (REPLY 01a242d1, review of #780 F8). Written
+by fabric-coordinator on job j39's branch.
