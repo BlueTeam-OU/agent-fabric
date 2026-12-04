@@ -20,6 +20,7 @@ Role binding, secrets and anything a project owns beyond its clone (ports, toolc
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -32,6 +33,7 @@ from control.tools import MAX_BUFFER
 from control.upgrade import BOOTSTRAP_TIMEOUT_MS, last_line
 import project_clone
 import roots
+import workingcopy
 from registry_id import REGISTRY_ID
 
 # tools/fabric/control/ -> the checkout this code is in.
@@ -107,6 +109,11 @@ def clone(request: Any, root: str | None = None, home: str | None = None, run: C
             text = fh.read()
     except (OSError, ValueError) as e:
         return _failed(f"the registry could not be read: {util.node_error(e, ['registry'])}")
+    # An old id (`renamed_from`) names the project it became; the clone is made under the current id, the only one anything emits.
+    try:
+        pid = workingcopy.canonical_project(pid, json.loads(text)) or pid
+    except (ValueError, AttributeError):
+        pass
     remote = project_clone.registry_remote(text, pid)
     if remote is None:
         return {"status": "refused", "reason": f"the registry holds no project {pid} with a remote"}

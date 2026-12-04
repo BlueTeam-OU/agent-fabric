@@ -47,6 +47,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import layout  # noqa: E402
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 CTL = os.path.join(ROOT, "bin", "fabric-ctl")
@@ -217,7 +220,8 @@ def targets(logins: list[str], project: str | None, every: bool, run: Run) -> tu
         pres, why = op_result(rows[login], "presence")
         if pres is None:
             unknown[login] = f"no answer from its control agent ({why}), so nothing is known of it"
-        elif every or pres.get("project") == project:
+        # An account not yet upgraded past a rename still presents the old id; both sides are the project's current one.
+        elif every or layout.current_project(pres.get("project")) == layout.current_project(project):
             picked.append(login)
     if project:
         # A silent account's project is unknown, and unknown is not "not this one".

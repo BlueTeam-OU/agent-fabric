@@ -34,3 +34,23 @@ commit made with --no-verify, or before the check existed, while it is
 still local). A CI leg was planned and is not built: CI holds none of an
 account's values, so it would pass by never searching. The `history`
 verb is the audit of a repository's reachable objects.
+
+### Amendment 2026-12-04 — In a partial clone the scan leaves the promisor remote's objects unfetched and unread, and the audit says how many
+
+On fabric-h2 the pre-push scan in the interweave clone, a `blob:none`
+partial clone, refused pushes. Its `git rev-list --objects` took 4m38s
+of wall time and 6 s of CPU against a 120 s budget. The disk was not the
+cause: the whole-history walk with nothing fetched takes 3.2 s. Each
+absent blob was fetched lazily, one ssh round trip at about 2.2 s, one
+after another (docs/live-checks/2026-12-04-fabric-h2-partial-clone-lazy-fetch.md).
+Raising the budget would only have moved the limit.
+
+An object the promisor remote holds was put there by a push that has
+already happened, so a push from this account cannot be what leaks it.
+The walk therefore skips such objects (`--missing=allow-promisor`), and
+every git call runs with `GIT_NO_LAZY_FETCH`. A missing object the
+remote did not promise is damage, and it still refuses. The cost is that
+a path name reaching only such an object goes unread, which a commit
+adding that name could only do by reusing a blob it never fetched. A
+partial clone's audit is partial, so `history` says how many objects it
+did not read, whether or not it found anything.

@@ -22,7 +22,10 @@ import subprocess
 import sys
 from typing import Any
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+# identity.py executes this file afresh on every call (_workingcopy), and agentd asks it every 2 s: an insert that is
+# not idempotent grew the daemon's sys.path by one entry per tick (#779 review round 4 F14).
+if (_HERE := os.path.dirname(os.path.realpath(__file__))) not in sys.path:
+    sys.path.insert(0, _HERE)
 import roots  # noqa: E402
 
 FABRIC_ROOT = roots.engine_root()
@@ -148,6 +151,37 @@ def load_registry(path: str | None = None) -> dict[str, Any]:
         return json.load(fh)
 
 
+def renamed_ids(registry: dict[str, Any]) -> dict[str, str]:
+    """{old id: current id} from each project's `renamed_from`. An id two projects both list, or one that is also a current id,
+    is a declaration lint refuses; here both are left out: a current id is that project and never an alias of another
+    (`project_aliases` and `known_project_ids` read this map directly), and an old id two projects list resolves to neither
+    rather than to the wrong project."""
+    out: dict[str, str] = {}
+    projects = registry.get("projects") or {}
+    clash: set[str] = set(projects)
+    for pid, entry in projects.items():
+        olds = entry.get("renamed_from") if isinstance(entry, dict) else None
+        for old in olds if isinstance(olds, list) else []:
+            if isinstance(old, str):
+                if old in out and out[old] != pid:
+                    clash.add(old)
+                out[old] = pid
+    return {old: new for old, new in out.items() if old not in clash}
+
+
+def canonical_project(project: str | None, registry: dict[str, Any]) -> str | None:
+    """The current id of the project `project` names, an old id (`renamed_from`) included; None when the registry holds
+    neither, which stays unknown: a caller that refuses an unknown id refuses it, and one that passes it on passes it as
+    given. Ids are stored where nobody rewrites them (other logins' job rows, memory anchors, slices' origin), so every
+    reader that takes an id resolves it here; nothing writes an old id."""
+    if not project:
+        return None
+    held = registry.get("projects") or {}
+    if project in held:
+        return project
+    return renamed_ids(registry).get(project)
+
+
 def project_for_remote(url: str | None, registry: dict[str, Any]) -> str | None:
     wanted = canonical_remote(url) if url else None
     if not wanted:
@@ -215,15 +249,17 @@ def resolve(path: str, registry: dict[str, Any] | None = None, timeout: float | 
         with open(marker, encoding="utf-8") as fh:
             declared = fh.read().strip()
         known = registry.get("projects") or {}
+        # A marker committed before a rename still names the old id; it resolves, and the project is the current one.
+        current = canonical_project(declared, registry)
         if not declared:
             raise SystemExit(f"workingcopy: {marker} is empty; it must name a project id from "
                              f"projects/registry.json ({', '.join(sorted(known)) or 'none registered'}), "
                              "or be removed so the remote decides")
-        if declared not in known:
+        if current is None:
             raise SystemExit(f"workingcopy: {marker} names project {declared!r}, which projects/registry.json "
                              f"does not know ({', '.join(sorted(known)) or 'none registered'}). Fix the marker, "
                              "register the project, or remove the marker so the remote decides")
-        project, source = declared, "marker"
+        project, source = current, "marker"
     if project is None:
         project = project_for_remote(remote, registry)
         source = "remote" if project else None
