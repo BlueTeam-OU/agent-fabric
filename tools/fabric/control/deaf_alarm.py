@@ -40,14 +40,18 @@ THE UNANSWERED ACCOUNT (j205). Everything above reads the section of an account 
 status "no answer") keeps its ledger entry and says nothing, so a control agent stopped for 29 h (2026-11-30, after a control-stop) was no
 alarm at all. So each run also keeps <state>/deaf-silent.json {account: {since, told}}: `since` is the first run that saw the account
 unanswered (an account is "seen" only by this alarm's own runs, so the age is at most one poll short), `told` that its INFO went. Once an
-account has been unanswered for SILENT_AFTER_S it reads the account's agentd unit with units.is_active (hostexec: `id -u`, then
-`systemctl --user is-active`, nothing else) and sends one INFO per episode: the account, the state word and how long, with
-`fabric-ctl <login> control-start` as the remedy when the unit is stopped. An unreadable is-active is said once as "unknown" with why.
+account has been unanswered for SILENT_AFTER_S it looks for the account's control agent in its host's process table (hostexec, no sudo:
+`pgrep -u <login> -f tools/fabric/control/agentd.py`, the source presence reads; the coordinator's rule of 2026-12-04) and sends one INFO
+per episode: the account, "agentd running" or "not running" and how long, with `fabric-ctl <login> control-start` as the remedy when it
+is not running. WHY a process and not the unit's state: that needs `sudo -u <login> systemctl --user`, and this alarm's unit keeps
+NoNewPrivileges=yes, under which a setuid sudo refuses (measured: setpriv --no-new-privs sudo). A read needs no privilege.
+pgrep's exit 0 is running, 1 is not running, any other is "unknown" with its reason; so is a /proc mounted with hidepid, which hides other
+users' processes and would make every agent look stopped. It is a process, not a unit state, and is never called "unit inactive".
   - ALARM ONLY: nothing is started or restarted by this path; a control-stop may be deliberate, and what to do about one is the owner's;
   - the episode ends when the account answers again (its entry and pending file go); a row of any other status, or no row, keeps the
     entry: unknown is not recovered, here as above;
   - its own pending file (key "silent:<account>"), so exit 3 of gzcoord-send is handled as j190 does, apart from the deaf INFO's.
---dry-run reads the unit (a read) and prints what it would send, and records nothing.
+--dry-run looks (a read) and prints what it would send, and records nothing.
 
 Not decided here: what the coordinator does about an alarm-only account (reading its pane)."""
 from __future__ import annotations
@@ -457,15 +461,40 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
     return new, said, failed
 
 
-def unit_state(host: str, login: str, run: Callable[..., Any] | None = None) -> str:
-    """The account's agentd unit state word, read through hostexec. Only `id -u` and `systemctl --user is-active` run: this path starts
-    nothing. Raises units.StepFailed when the host could not be asked or answered no state."""
+AGENTD_PATTERN = "tools/fabric/control/agentd.py"
+RUNNING, NOT_RUNNING = "running", "not running"
+
+
+def _hidepid(mounts: str) -> bool:
+    """True when /proc is mounted so that other users' processes are hidden (hidepid=1, 2, invisible, noaccess, ptraceable)."""
+    for line in mounts.splitlines():
+        f = line.split()
+        if len(f) >= 4 and f[1] == "/proc" and f[2] == "proc":
+            for opt in f[3].split(","):
+                if opt.startswith("hidepid=") and opt[len("hidepid="):] not in ("0", "off"):
+                    return True
+    return False
+
+
+def agentd_state(host: str, login: str, run: Callable[..., Any] | None = None) -> str:
+    """RUNNING or NOT_RUNNING: whether the host's process table holds a process of `login` whose command line contains agentd.py. Two read-only
+    hostexec calls at most (`pgrep`, then `cat /proc/mounts` to tell "not running" from "hidden"), never sudo, and nothing is started.
+    Raises units.StepFailed (the INFO says "unknown") when the host could not be asked, pgrep failed, or /proc hides other users' processes."""
     from control import units
     if not units.LOGIN.fullmatch(login):
         raise units.StepFailed(f"{login!r} is not a login name")
     run = run or units.hostexec_run()
-    uid = units.user_uid(run, host, login, units.STEP_TIMEOUT_S)
-    return units.is_active(run, host, login, uid, units.STEP_TIMEOUT_S)
+    rc, out, err = units._call(run, host, ["pgrep", "-u", login, "-f", AGENTD_PATTERN], units.STEP_TIMEOUT_S, "pgrep")
+    if rc == 0:
+        return RUNNING
+    if rc != 1:      # 2 and 3 are pgrep's own failures: a command line it could not read is no answer
+        raise units.StepFailed(f"pgrep exit {rc}: {units._say(err) or units._say(out) or 'no output'}")
+    rc, out, err = units._call(run, host, ["cat", "/proc/mounts"], units.STEP_TIMEOUT_S, "cat /proc/mounts")
+    if rc != 0:
+        raise units.StepFailed(f"/proc/mounts unreadable (exit {rc}): {units._say(err) or 'no output'}")
+    if _hidepid(out):
+        raise units.StepFailed("/proc is mounted with hidepid: other users' processes are not visible, so none being found says nothing")
+    return NOT_RUNNING
 
 
 def silent_message(key: str, d: dict) -> tuple[str, str, str]:
@@ -475,22 +504,22 @@ def silent_message(key: str, d: dict) -> tuple[str, str, str]:
     minutes = int(d.get("age_s", 0)) // 60
     word = str(d.get("word"))
     if word == "unknown":
-        state = f"Its agentd unit could not be read ({d.get('why')})."
+        state = f"Whether its agentd runs could not be read ({d.get('why')})."
     else:
-        state = f"Its agentd unit reads: {word}."
+        state = f"Its agentd is {word} (the host's process table, for tools/fabric/control/agentd.py)."
     context = (f"{account}'s control agent has not answered `fabric-ctl all deaf` for {minutes} min (first missed at {d.get('since')}). {state} "
                "While it does not answer, no alarm of its session (deaf, disk, usage) can reach the coordinator.")
-    if word in units.STOPPED_STATES:
+    if word == NOT_RUNNING:
         notes = (f"Start it with `fabric-ctl {account} control-start`, unless it was stopped on purpose (`control-stop`). This alarm starts nothing. "
                  "One message per episode: it is not repeated while the account stays unanswered. Rule: tools/fabric/control/deaf_alarm.py.")
     elif word == "unknown":
-        notes = (f"Whether it is stopped is not known: if it is, `fabric-ctl {account} control-start` starts it (unless it was stopped on purpose); "
-                 f"if not, read its journal (`journalctl --user -u {units.UNIT}` as {account}). This alarm starts nothing. "
+        notes = (f"Whether it runs is not known: if it does not, `fabric-ctl {account} control-start` starts it (unless it was stopped on purpose); "
+                 f"if it does, read its journal (`journalctl --user -u {units.UNIT}` as {account}). This alarm starts nothing. "
                  "One message per episode. Rule: tools/fabric/control/deaf_alarm.py.")
     else:
-        notes = (f"The unit is not stopped, so `fabric-ctl {account} control-start` would change nothing: read its journal "
+        notes = (f"It runs but does not answer, so `fabric-ctl {account} control-start` would change nothing: read its journal "
                  f"(`journalctl --user -u {units.UNIT}` as {account}). This alarm starts nothing. One message per episode. Rule: tools/fabric/control/deaf_alarm.py.")
-    return f"{account}: control agent unanswered for {minutes} min (unit {word})", context, notes
+    return f"{account}: control agent unanswered for {minutes} min (agentd {word})", context, notes
 
 
 def silent(rows: list[dict], state: Mapping[str, dict], now: float, to: str, dry_run: bool = False,
@@ -519,7 +548,7 @@ def silent(rows: list[dict], state: Mapping[str, dict], now: float, to: str, dry
             continue
         host = str(row.get("host"))
         try:
-            word, why = (probe or unit_state)(host, account), ""
+            word, why = (probe or agentd_state)(host, account), ""
         except (units.StepFailed, OSError, subprocess.SubprocessError, ValueError) as e:
             word, why = "unknown", str(e)[:200]
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(entry["since"]))
@@ -536,7 +565,7 @@ def silent(rows: list[dict], state: Mapping[str, dict], now: float, to: str, dry
                     save(new)      # after each confirmed send, as alarm() does
                 except OSError:
                     pass      # main's final write covers it, and reports when that fails too
-        said.append(f"{account}: control agent unanswered {int(age) // 60} min since {since}, unit {word} -> {to}")
+        said.append(f"{account}: control agent unanswered {int(age) // 60} min since {since}, agentd {word} -> {to}")
     return new, said, failed
 
 

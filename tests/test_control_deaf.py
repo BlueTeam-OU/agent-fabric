@@ -511,7 +511,7 @@ class Silent(unittest.TestCase):
     """An account whose control agent stays unanswered (j205): one INFO per episode, from the unit's state word, starting nothing."""
     BOUND = deaf_alarm.SILENT_AFTER_S
 
-    def run_silent(self, rows, state, now, probe=lambda h, a: "inactive", dry=False):
+    def run_silent(self, rows, state, now, probe=lambda h, a: "not running", dry=False):
         sent: list = []
         probed: list = []
 
@@ -529,9 +529,9 @@ class Silent(unittest.TestCase):
         (state, said, failed), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND)
         self.assertEqual((len(sent), probed, failed), (1, [("h", "a")], []))
         key, d, to = sent[0]
-        self.assertEqual((key, to, d["word"]), ("silent:a", "h/user", "inactive"))
+        self.assertEqual((key, to, d["word"]), ("silent:a", "h/user", "not running"))
         subject, context, notes = deaf_alarm.silent_message(key, d)
-        self.assertIn("a: control agent unanswered for 30 min (unit inactive)", subject)
+        self.assertIn("a: control agent unanswered for 30 min (agentd not running)", subject)
         self.assertIn("Start it with `fabric-ctl a control-start`", notes)
         self.assertNotIn("would change nothing", notes)      # the running unit's note is the other one
         self.assertTrue(state["a"]["told"])
@@ -551,19 +551,19 @@ class Silent(unittest.TestCase):
         from control import units
 
         def boom(h, a):
-            raise units.StepFailed("systemctl --user is-active: no answer within 60 s")
+            raise units.StepFailed("pgrep: no answer within 60 s")
         (state, said, failed), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, boom)
         self.assertEqual((len(sent), failed), (1, []))
         subject, context, notes = deaf_alarm.silent_message(*sent[0][:2])
-        self.assertIn("(unit unknown)", subject)
-        self.assertIn("could not be read (systemctl --user is-active: no answer within 60 s)", context)
-        self.assertIn("Whether it is stopped is not known", notes)      # an unread unit is neither told to be started nor said to be running
-        self.assertNotIn("is not stopped", notes)
+        self.assertIn("(agentd unknown)", subject)
+        self.assertIn("Whether its agentd runs could not be read (pgrep: no answer within 60 s)", context)
+        self.assertIn("Whether it runs is not known", notes)      # an unread agent is neither told to be started nor said to be running
+        self.assertNotIn("It runs but does not answer", notes)
         (_, _, _), sent2, probed = self.run_silent([quiet("a")], state, NOW + 2 * self.BOUND, boom)
         self.assertEqual((sent2, probed), ([], []))
 
     def test_a_running_unit_that_does_not_answer_is_not_told_to_be_started(self) -> None:
-        (_, _, _), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, lambda h, a: "active")
+        (_, _, _), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, lambda h, a: "running")
         _, _, notes = deaf_alarm.silent_message(*sent[0][:2])
         self.assertIn("would change nothing", notes)
         self.assertNotIn("Start it with", notes)
@@ -572,7 +572,7 @@ class Silent(unittest.TestCase):
         def boom(k, d, t):
             raise RuntimeError("gzcoord-send exited 1")
         state = {"a": {"since": NOW, "told": False}}
-        new, said, failed = deaf_alarm.silent([quiet("a")], state, NOW + self.BOUND, "h/user", False, lambda h, a: "inactive", boom)
+        new, said, failed = deaf_alarm.silent([quiet("a")], state, NOW + self.BOUND, "h/user", False, lambda h, a: "not running", boom)
         self.assertEqual((new["a"]["told"], said, len(failed)), (False, [], 1))
 
     def test_a_row_of_another_status_or_no_row_keeps_the_entry(self) -> None:
@@ -600,21 +600,70 @@ class Silent(unittest.TestCase):
         (new, said, _), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND, dry=True)
         self.assertEqual((new, sent, probed, len(said)), (state, [], [("h", "a")], 1))
 
-    def test_the_unit_is_read_and_nothing_is_started(self) -> None:
+    PROC = "proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n"
+
+    @staticmethod
+    def host(pgrep_rc, mounts=PROC, mounts_rc=0, err=""):
         calls: list = []
 
         def run(host, argv, timeout):
             calls.append(argv)
-            return (0, "1001\n", "") if argv[0] == "id" else (3, "inactive\n", "")
-        self.assertEqual(deaf_alarm.unit_state("h", "a", run), "inactive")
-        verbs = [c[c.index("--user") + 1] for c in calls if "--user" in c]
-        self.assertEqual((calls[0][:2], verbs), (["id", "-u"], ["is-active"]))
-        for c in calls:
-            self.assertFalse({"start", "stop", "restart", "enable"} & set(c), c)
-        with self.assertRaises(Exception):      # positive control: an answer that is no state word is a failure to read, not a state
-            deaf_alarm.unit_state("h", "a", lambda h, a, t: (0, "1001\n", "") if a[0] == "id" else (1, "", "Failed to connect to bus"))
-        with self.assertRaises(Exception):
-            deaf_alarm.unit_state("h", "a b", run)      # a name that is no login is never passed to a host
+            return (pgrep_rc, "", err) if argv[0] == "pgrep" else (mounts_rc, mounts, "")
+        return run, calls
+
+    def test_agentd_is_looked_for_without_sudo_and_nothing_is_started(self) -> None:
+        from control import units
+        run, calls = self.host(0)
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", run), "running")
+        self.assertEqual(calls, [["pgrep", "-u", "a", "-f", "tools/fabric/control/agentd.py"]])
+        run, calls = self.host(1)
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", run), "not running")
+        self.assertEqual([c[0] for c in calls], ["pgrep", "cat"])
+        for c in calls:      # under the unit's NoNewPrivileges a setuid sudo refuses, and a read needs no privilege
+            self.assertFalse({"sudo", "systemctl", "start", "stop", "restart", "enable"} & set(c), c)
+        seen: list = []      # positive control: the path this replaced does name sudo, so the check above can fail
+        units.systemctl(lambda h, argv, t: seen.append(argv) or (0, "", ""), "h", "a", 1, "is-active", 1)
+        self.assertIn("sudo", seen[0])
+
+    def test_pgrep_exit_zero_is_running_one_is_not_running_and_anything_else_is_unknown(self) -> None:
+        from control import units
+        for rc in (2, 3, 127, -9):
+            with self.assertRaises(units.StepFailed) as ctx:
+                deaf_alarm.agentd_state("h", "a", self.host(rc, err="pgrep: invalid option")[0])
+            self.assertIn(f"pgrep exit {rc}: pgrep: invalid option", str(ctx.exception))
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(1)[0]), "not running")      # positive control
+
+    def test_a_proc_that_hides_other_users_is_unknown_not_not_running(self) -> None:
+        from control import units
+        for opts in ("rw,hidepid=2", "rw,hidepid=1,gid=100", "rw,hidepid=invisible", "rw,hidepid=noaccess"):
+            with self.assertRaises(units.StepFailed, msg=opts):
+                deaf_alarm.agentd_state("h", "a", self.host(1, mounts=f"proc /proc proc {opts} 0 0\n")[0])
+        for opts in ("rw,hidepid=0", "rw,hidepid=off", "rw"):      # positive controls: visible
+            self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(1, mounts=f"proc /proc proc {opts} 0 0\n")[0]), "not running", opts)
+        other = "tmpfs /tmp tmpfs rw,hidepid=2 0 0\n" + self.PROC      # another mount's option says nothing about /proc
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(1, mounts=other)[0]), "not running")
+        with self.assertRaises(units.StepFailed):
+            deaf_alarm.agentd_state("h", "a", self.host(1, mounts_rc=1)[0])      # unreadable mounts: not known either
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(0, mounts="proc /proc proc rw,hidepid=2 0 0\n")[0]), "running")      # found is found
+
+    def test_a_host_that_cannot_be_asked_or_a_bad_login_is_unknown_and_asks_nothing(self) -> None:
+        from control import units
+        for exc in (subprocess.TimeoutExpired("hostexec", 60), FileNotFoundError("hostexec"), PermissionError("hostexec")):
+            def boom(host, argv, timeout, exc=exc):
+                raise exc
+            with self.assertRaises(units.StepFailed):
+                deaf_alarm.agentd_state("h", "a", boom)
+        run, calls = self.host(0)
+        for bad in ("a b", "", "A", "-x", "a;b"):
+            with self.assertRaises(units.StepFailed, msg=bad):
+                deaf_alarm.agentd_state("h", bad, run)
+        self.assertEqual(calls, [])
+
+    def test_the_unit_keeps_no_new_privileges_because_the_read_needs_none(self) -> None:
+        with open(os.path.join(HERE, "runtime", "control", "agent-fabric-deaf-alarm.service"), encoding="utf-8") as fh:
+            live = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertIn("NoNewPrivileges=yes", live)      # the coordinator's decision of 2026-12-04: the alarm reads, it never needs sudo
+        self.assertIn("Type=oneshot", live)      # positive control: the unit's own lines are the ones read
 
     def test_the_state_file_round_trips_and_a_corrupt_one_is_refused(self) -> None:
         with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
