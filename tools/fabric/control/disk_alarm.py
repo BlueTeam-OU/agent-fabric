@@ -25,8 +25,9 @@ full disk is a message per five minutes, and a disk stays full for hours.
   - the ledger before j204 was {account: "low"}. Such an entry holds the episode of the group its account is now low in (the owner was
     told once; no second message for the same fill) and stays beside the group's entry until its account says not low: the group's key
     changes from "<host>|" to "<host>|<fs>" when a control agent starts to say disk_fs, and then only the account entries still hold
-    the episode. One whose account says not low is dropped, as it always was; one whose account says nothing stays. A "<host>|" entry
-    that no row names any more, once the host's records name a filesystem, is dropped; a group entry whose filesystem no row names
+    the episode. One whose account says not low is dropped, as it always was; one whose account says nothing stays until a group of its
+    host recovers. A "<host>|" entry that no row names any more, once the host's records name a filesystem and no row of the host
+    says nothing, is dropped; a group entry whose filesystem no row names
     any more (the home moved) stays: it holds nothing back, since another filesystem is another key.
 
 EXIT  0 read; each new episode's message sent (or, with --dry-run, printed)
