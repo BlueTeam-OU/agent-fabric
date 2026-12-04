@@ -108,7 +108,12 @@ at the secret boundary (ADR-002).
    cannot read the file refuses. CI holds no account's values, so the
    keyboard is where this is judged; `--no-verify` is a choice, and
    `secret_values.py history` is the audit that finds what passed
-   (`tools/fabric/guards/secret_values.py`) (A 2026-10-30).
+   (`tools/fabric/guards/secret_values.py`) (A 2026-10-30). In a partial
+   clone an object the promisor remote holds is neither fetched nor
+   read: a push cannot be what put a value there, and fetching it one
+   round trip at a time outran the check's time budget. Any other
+   absent object still refuses, and `history` says how many objects it
+   did not read (A 2026-12-04).
 
 ## 6. Consequences
 
@@ -153,3 +158,4 @@ The body above reads current; each change's full note is in [history/ADR-012-ame
 |---|---|---|
 | 2026-09-30 | The Doppler layout is replaced by each login's own store (ADR-038); rules 1-4 and 8 restated, 5-7 stand | §2, §4, §5 rules 1–4 and 8, §6, §8, Scope |
 | 2026-10-30 | A commit or a push holding a value of the account's own secrets is refused at the keyboard | §2, §5 rule 9, References |
+| 2026-12-04 | In a partial clone the scan leaves the promisor remote's objects unfetched and unread, and the audit says how many | §5 rule 9 |

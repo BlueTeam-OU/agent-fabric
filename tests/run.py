@@ -75,6 +75,9 @@ KILL_WAIT_S = 10.0
 LEASE_NAME = "full-suite"
 LEASE_OFF_VARIABLE = "AGENT_FABRIC_SUITE_LEASE"
 LEASE_LABEL = "tests-run"
+# A run's scratch holds one suite at a time (they run in sequence), and the largest, test_bootstrap_cli, peaked at 924 MB
+# alone (fabric-h2, 2026-12-04, j33): one fabric copy per account it builds, kept to its end. Twice that, for growth.
+SCRATCH_FLOOR_MB = 2048
 # A full run takes minutes, and a queue of them can be long; a wait that ends is exit 75, fabric-lease's for a timeout.
 LEASE_WAIT_S = 7200
 # The directory a watcher removes once the run is gone without cleanup (a KILL to the run's group).
@@ -123,14 +126,25 @@ class Signalled(BaseException):
     """A termination signal, raised so the `finally` that removes the run's directory runs."""
 
 
-def short_dir(environ: dict[str, str]) -> str:
+def free_mb(path: str) -> int:
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize // (1024 * 1024)
+
+
+def short_dir(environ: dict[str, str], free=free_mb) -> str:
     """The run's directories are made SHORT: a unix socket path is limited to 107 bytes, and the account's own TMPDIR
     (~/agent-fabric-tmp/…, /var/tmp/agent-fabric-<login>/… before 2026-10-17) plus a suite's nesting overflowed it for gpg's agent and the relay, and truncated
     paths in assertions (found by the 2026-10-11 parallel trial). The runtime directory is private to the account and
-    short; /tmp is the fallback."""
+    short; /tmp is the fallback, and also where the run goes when the runtime directory has less than SCRATCH_FLOOR_MB
+    free, said on stderr: it is a tmpfs logind sizes at 10% of RAM, and a small host's (768 MB on fabric-h2) is less than
+    one suite needs (j33)."""
     runtime = environ.get("XDG_RUNTIME_DIR", "")
     if runtime and os.path.isdir(runtime) and os.access(runtime, os.W_OK):
-        return runtime
+        room = free(runtime)
+        if room >= SCRATCH_FLOOR_MB:
+            return runtime
+        print(f"{PROG}: {runtime} has {room} MB free, under the {SCRATCH_FLOOR_MB} MB a run needs; scratch goes to /tmp",
+              file=sys.stderr, flush=True)
     return "/tmp"
 
 
