@@ -112,6 +112,24 @@ repository on the fleet default (hence steps 6 and 7); an auto-mode
 policy that dropped the old name blocked unmoved clones (step 4). Compare
 earlier moves with `grep -n moved_from projects/registry.json`.
 
+### Renaming a project's id, and a project's program names
+
+A repository's rename changes its remotes (above); the project's *id* is a separate name, stored where nobody rewrites it
+(other logins' job rows, memory anchors `<id>:<path>`, slices' `origin`, a taxonomy's `project`, a working copy's marker), so
+renaming it keeps the old one resolvable. In the project's registry entry:
+
+- `renamed_from: [<old id>, …]`: the ids the project had. `workingcopy.canonical_project` maps an old id to the current one, and
+  every reader that takes an id as input goes through it (`fabric-jobs --project`, `fabric-ctl clone`, anchors, the drain's
+  `--project`, `fabric-memory` filters, `fabric-history --project`, a marker). Nothing emits an old id: a job, a clone
+  directory or a slice's origin is written with the current one. Lint refuses an old id that is malformed, is the current id
+  of a project, is the project's own, or is listed by two projects; `fabric-project import --id` refuses it as a new id.
+- `programs: [<name>, …]`: the names of the project's own binaries and config (a project whose id is also its
+  program's name is the usual case). The generic-file rule (agent-fabric ADR-004 §5 rule 2) does not count a declared program name
+  as naming the project; an id that is not declared, or that continues a declared name (`proj.part` after a program
+  `proj`), is still refused, and a program may not be another project's id.
+
+The old id is not added to the generic-file rule: upstream's name for a fork stays writable.
+
 ## B. Importing a repository (making it a managed project)
 
 Why this order: the registry entry is what makes a working copy a project

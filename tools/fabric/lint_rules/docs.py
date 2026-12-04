@@ -13,7 +13,7 @@ import sys
 import warnings
 from typing import Any
 
-from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots
+from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots, workingcopy
 
 
 # The generic patterns plus every visible project's own list (its working
@@ -470,6 +470,67 @@ def client_findings(root: str) -> list[str]:
     return findings
 
 
+def _registry_projects(root: str) -> dict[str, Any] | None:
+    try:
+        with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
+            projects = json.load(fh).get("projects") or {}
+    except (OSError, ValueError, AttributeError):
+        return None  # the registry's own parse is reported elsewhere
+    return projects if isinstance(projects, dict) else None
+
+
+def project_rename_findings(root: str) -> list[str]:
+    """`renamed_from` (the ids a project had) and `programs` (the names of the project's own binaries, which a generic file may
+    name) of projects/registry.json. An old id resolves to exactly one project (workingcopy.canonical_project), so it is a
+    well-formed id, no project's current id (a new project registered under it would be shadowed, or would shadow), not the
+    project's own and not another project's `renamed_from`. A program is a name, listed once, and never another project's id or
+    old id: the exemption it gives a generic file must not cover a project that did not declare it."""
+    projects = _registry_projects(root)
+    if not projects:
+        return []
+    from registry_id import REGISTRY_ID
+    findings: list[str] = []
+    owner_of_old: dict[str, str] = {}
+    for pid, entry in sorted(projects.items()):
+        olds = entry.get("renamed_from") if isinstance(entry, dict) else None
+        if olds is None:
+            continue
+        if not isinstance(olds, list) or not all(isinstance(o, str) for o in olds):
+            findings.append(f"projects/registry.json: project {pid!r}: renamed_from is not a list of ids")
+            continue
+        for old in olds:
+            if not REGISTRY_ID.fullmatch(old):
+                findings.append(f"projects/registry.json: project {pid!r}: renamed_from {old!r} is not a project id")
+            elif old == pid:
+                findings.append(f"projects/registry.json: project {pid!r}: renamed_from lists its own id")
+            elif old in projects:
+                findings.append(f"projects/registry.json: project {pid!r}: renamed_from {old!r} is the current id of another project")
+            elif old in owner_of_old and owner_of_old[old] != pid:
+                findings.append(f"projects/registry.json: renamed_from {old!r} is listed by {owner_of_old[old]!r} and {pid!r}")
+            elif olds.count(old) > 1:
+                findings.append(f"projects/registry.json: project {pid!r}: renamed_from lists {old!r} twice")
+            owner_of_old.setdefault(old, pid)
+    held = set(projects) | set(owner_of_old)
+    for pid, entry in sorted(projects.items()):
+        programs = entry.get("programs") if isinstance(entry, dict) else None
+        if programs is None:
+            continue
+        if not isinstance(programs, list) or not all(isinstance(p, str) and PROGRAM_NAME.fullmatch(p) for p in programs):
+            findings.append(f"projects/registry.json: project {pid!r}: programs is not a list of program names ({PROGRAM_NAME.pattern})")
+            continue
+        for program in programs:
+            if programs.count(program) > 1:
+                findings.append(f"projects/registry.json: project {pid!r}: programs lists {program!r} twice")
+            if program in held and program != pid:
+                findings.append(f"projects/registry.json: project {pid!r}: program {program!r} is the id of another project, "
+                                "which a program's exemption would hide from the generic-file rule")
+    return findings
+
+
+# A binary or config name: what a command line or a unit file spells, no path and no space.
+PROGRAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
 def _settings_repo_name(v: str) -> bool:
     # Same test as arm_policy.is_repo_name (REPO_NAME, no "." or ".." part).
     return re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", v) is not None and all(x not in (".", "..") for x in v.split("/"))
@@ -728,6 +789,18 @@ def skill_findings(root: str) -> list[str]:
     return findings
 
 
+def declared_programs(root: str) -> list[re.Pattern]:
+    """One pattern per program name a project's registry entry declares (`programs`), matched as `project_name_findings` matches an id,
+    so removing a name from a line never leaves a longer id (`proj.part` from a program `proj`) half-removed and unseen.
+    A malformed `programs` declares nothing: project_rename_findings reports it, and a name nobody can read is no exemption."""
+    out: dict[str, None] = {}
+    for entry in (_registry_projects(root) or {}).values():
+        programs = entry.get("programs") if isinstance(entry, dict) else None
+        if isinstance(programs, list):
+            out.update((p, None) for p in programs if isinstance(p, str) and PROGRAM_NAME.fullmatch(p))
+    return [re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9.])") for p in sorted(out, key=len, reverse=True)]
+
+
 def project_name_findings(root: str) -> list[str]:
     """A managed project's id (projects/registry.json) must not appear in
     a generic file: a role's skills, the provisioning, the harness
@@ -743,6 +816,7 @@ def project_name_findings(root: str) -> list[str]:
     ids = [i for i in ids if i not in (layout.FABRIC_PROJECT_ID, OPERATOR_PROJECT_ID)]
     if not ids:
         return findings
+    programs = declared_programs(root)
     pats = []
     for pid in ids:
         pats.append(re.compile(r"(?<![A-Za-z0-9])" + re.escape(pid) + r"(?![A-Za-z0-9.])", re.I))
@@ -771,6 +845,8 @@ def project_name_findings(root: str) -> list[str]:
                     probe = line
                     for exempt in FABRIC_SELF + CARRIER_FENCE:
                         probe = probe.replace(exempt, "")
+                    for rx in programs:
+                        probe = rx.sub("", probe)
                     for pat in pats:
                         m = pat.search(probe)
                         if m:
