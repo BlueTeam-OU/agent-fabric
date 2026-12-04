@@ -9,7 +9,8 @@ counts over the calls. Query text is never in either file and never here.
 CONTRACT
   read(state_dir, since_ms, credential_hits, *, project, until_ms)  -> (marks, use)
       the rows of the window (after since_ms, up to until_ms: a row after the moment the harvest began scanning waits for the
-      next drain) written by sessions of `project` (a row names it; the log is the login's, which works in several)
+      next drain) written by sessions of `project` (a row names it; the log is the login's, which works in several; a row
+      that names an old id of the project, `renamed_from`, is the project's)
       marks   [{"t", "id", "verdict", "note"}], file order; a row in the window that is not a mark of the server's shape is
               dropped and counted in `unreadable_lines`
       use     {"since_ms", "until_ms", "calls": {tool: n}, "zero_hit_finds", "finds_followed_by_read", "ids_read": {id: n},

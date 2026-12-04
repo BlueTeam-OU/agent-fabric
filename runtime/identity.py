@@ -738,6 +738,7 @@ def _current_project(workingcopy, project):
     # A binding written before a rename (`renamed_from`) names the old id; the context is the project it became. The
     # record itself (`.binding`) stays the file as written. An id the registry does not hold, or a registry that cannot
     # be read, keeps the id as bound: a broken registry must not lose the binding's project (binding_record, #511 F15).
+    # AttributeError: a registry whose `projects` is no mapping; TypeError: a bound project that is no string.
     try:
         return workingcopy.canonical_project(project, workingcopy.load_registry()) or project
     except (OSError, ValueError, AttributeError, TypeError):

@@ -245,7 +245,7 @@ def named_trees(project: str, meta: dict, tree: str, own_project: str | None,
     named, project = project, _current(project)
     if project == _current(own_project):
         return [tree], []
-    given = (checkouts or {}).get(named) or (checkouts or {}).get(project)
+    given = (checkouts or {}).get(named) or next((d for k, d in (checkouts or {}).items() if _current(k) == project), None)
     if given and readable_dir(given):
         return [given], []
     names = list(dict.fromkeys((project, named)))

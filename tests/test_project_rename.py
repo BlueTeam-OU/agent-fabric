@@ -146,6 +146,7 @@ class Readers(unittest.TestCase):
         os.makedirs(sibling)
         self.assertEqual(memory_check.named_trees("old-deck", {}, tree, "other"), ([sibling], []))
         self.assertEqual(memory_check.named_trees("old-deck", {}, tree, "other", {"deck": tree}), ([tree], []))
+        self.assertEqual(memory_check.named_trees("deck", {}, tree, "other", {"old-deck": tree}), ([tree], []))
 
     def test_a_binding_that_names_an_old_id_is_the_current_project_and_its_working_copy(self):
         import importlib.util
