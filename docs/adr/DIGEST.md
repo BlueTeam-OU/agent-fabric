@@ -139,8 +139,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   (§5 rules 6–7). Brief is identifier-free, the remit anchored (§5 rule 8).
 - A 2026-10-17 — the holder's charter and brief addenda follow the role's (§5 rule 4, ADR-060).
 - A 2026-11-04 — bind and unbind read another host's binding to replace it (§5 rule 7).
+- A 2026-12-04 — a renamed project keeps its old id in `renamed_from`; every reader resolves it (§5 rule 10).
 - Keywords: identity, login, whoami, role, bind, launch prompt, charter,
-  brief, remit, drift, binding, dimensions.
+  brief, remit, drift, binding, dimensions, project id, renamed_from.
 
 ### ADR-003 — Per-agent state is one layer (Accepted)
 
@@ -183,8 +184,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   waits for the owner (§5 rule 5).
 - A failing intermediate state is fixed by landing the missing half,
   never by loosening the lint (§5 rule 6).
+- A 2026-12-04 — a name in a project's `programs` is not its name in a generic file (§5 rule 2).
 - Keywords: new role, onboarding, catalog, taxonomy, remit, INDEX, drain,
-  new-agent, merge queue, CI.
+  new-agent, merge queue, CI, programs, generic file.
 
 ### ADR-005 — Models are routed by capability class (Accepted)
 
