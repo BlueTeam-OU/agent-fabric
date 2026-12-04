@@ -396,6 +396,13 @@ def main() -> int:
         ("arithmetic left open over an expanded command word", "echo $(( x\n$c post-review 1 < r"),
     ]
     refused += [("the words inside arithmetic stay live text", "echo $((fabric-pr post-review 1))")]
+    # Review of #778, F2: in arithmetic a `<<` is a shift, never a heredoc whose delimiter swallows the next line; the
+    # passing grep above was vacuous without these. Mutation: the arithmetic `<>` branch dropped passes both.
+    unnameable += [
+        ("a shift in arithmetic, then an expanded command word", "echo $(( 1 << 3 ))\n$c post-review 1 < r"),
+        ("a shift and a comparison in arithmetic, then an expanded command word beside a <",
+         'echo $(( 1 << 3 )) $(( a < b ))\n$g -n "$x" f < g'),
+    ]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:

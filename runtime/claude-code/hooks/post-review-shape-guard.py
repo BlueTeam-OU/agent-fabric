@@ -525,6 +525,16 @@ def live_text(cmd: str) -> tuple[str, str]:
             s.word.append("")                            # a word has begun: a `#` after it is no comment
             i += 1
             continue
+        if top == "A" and c in "<>":
+            # A shift or a comparison (`<<`, `<=`, `>>`, `>=`), whole: no heredoc, no redirection. Ahead of their
+            # branches, which took `1 << 3` for a heredoc whose delimiter `3` swallowed the next line (review of #778, F2).
+            end_word()
+            j = i
+            while j < n and cmd[j] in "<>":
+                j += 1
+            live.append(cmd[i:j])
+            i = j
+            continue
         if cmd.startswith("<<<", i):
             # A here-string is one operator: stepping one character would leave `<< x` at i+1, read as a heredoc whose
             # body (the next lines, a live post-review among them) went inert (j830 mutation S10).
@@ -596,10 +606,6 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c == "(" and s.uq and s.uq[-1] in "@+!?*":
             mark()                                      # `fabric-p@(r)`: an extglob, the shell picks the letters
-        if top == "A" and c in "<>":
-            live.append(c)                              # a comparison or a shift: no redirection, no heredoc
-            i += 1
-            continue
         if top == "A" and c == ")" and depth[-1] == 0:
             if cmd[i + 1:i + 2] == ")":                 # bash: `))` closes arithmetic, and never runs its text
                 close_sub("A")
