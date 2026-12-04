@@ -35,7 +35,6 @@ import socket
 import subprocess
 
 import roots
-from provisioning import host_steps
 
 OPEN_EXIT = 3        # the worker's and new-agent's status for "every step ran; something is left for another login or a re-run"
 UNIT = "agent-fabric-agentd"
@@ -99,13 +98,17 @@ def placement_host(w) -> str | None:
     not hold this host, is a failed step: a row without its host would be admitted as the coordinator's."""
     # Imported here: new_agent.py imports this module on every run, and only a row that is written needs the roster library.
     from gzcoord.carrier import roster as rosterlib
+    from provisioning import host_steps
     here = host_steps.host_check(w.a.login).split("\n", 1)[0]    # `hostname -s`, the id the coordinator reached this host as
     path = roots.hosts_registry(engine=w.root)
     try:
-        hosts = rosterlib.load_hosts(path)
+        with open(path, encoding="utf-8") as fh:
+            hosts = json.load(fh)["hosts"]
+        if not isinstance(hosts, dict):
+            raise TypeError("hosts is not an object")
         coordinator = rosterlib.coordinator_host(rosterlib.Roster("", "", (0, 0), (), hosts))
-    except rosterlib.RosterError as exc:
-        w.die(f"step failed: the host of {w.a.login}'s roster row could not be read from {path} ({exc}); nothing after it ran")
+    except (OSError, ValueError, KeyError, TypeError, rosterlib.RosterError) as exc:
+        w.die(f"step failed: the hosts registry {path} cannot name the coordinator's host for {w.a.login}'s roster row ({type(exc).__name__}: {exc}); nothing after it ran")
     if here == coordinator:
         return None
     if here not in hosts:

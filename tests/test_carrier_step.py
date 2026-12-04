@@ -129,6 +129,8 @@ def main() -> int:
         ok("a row the coordinator has not countersigned is written 0644 and left open, with the command to sign",
            died is None and open_ and f"roster-admit {path} --port" in open_[0] and f"{path} on {socket.gethostname().split('.')[0]}" in open_[0] and json.load(open(path, encoding="utf-8")) == row
            and stat.S_IMODE(os.stat(path).st_mode) == 0o644, f"{open_} {died}")
+        ok("…and never signed by this module: the account's calls are render-config and roster-row only",
+           [a[0][-1] for a in w.ran] == ["render-config", "roster-row"], str(w.ran))
         ok("a row placed on the coordinator's host has no host key", "host" not in json.load(open(path, encoding="utf-8")))
         registry({"home-host": {"ssh": None}, here: {"ssh": "op@" + here}})
         w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
@@ -142,10 +144,8 @@ def main() -> int:
         os.unlink(f"{tmp}/registry.json")
         w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
         _, died = run(carrier_step.roster_row, w)
-        ok("an unreadable registry fails the step", died and "could not be read" in died, str(died))
+        ok("an unreadable registry fails the step", died and "FileNotFoundError" in died and "a roster row names" not in died, str(died))
         registry({here: {"ssh": None}, "far-host": {"ssh": "op@far"}})
-        ok("…and never signed by this module: the account's calls are render-config and roster-row only",
-           [a[0][-1] for a in w.ran] == ["render-config", "roster-row"], str(w.ran))
         w = stub({"render-config": (0, "")})
         ok("a valid row leaves nothing open and writes nothing", run(carrier_step.roster_row, w)[0] == [], str(w.said))
 
