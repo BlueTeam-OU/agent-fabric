@@ -201,6 +201,7 @@ def main(argv: list[str]) -> int:
     if every:
         projects = sorted(known)
     elif project:
+        project = workingcopy.canonical_project(project, reg) or project
         if project not in known:
             print(f"fabric-tools: {project} is not a project of projects/registry.json", file=sys.stderr)
             return 2

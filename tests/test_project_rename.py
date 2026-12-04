@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""A project's id renamed (`renamed_from` in projects/registry.json): the one resolver (workingcopy.canonical_project) and the
+readers that take an id as input, the lint rules for the field and for a project's `programs`, which the generic-file rule
+(agent-fabric ADR-004 §5 rule 2) does not count as naming the project. The old id is stored where nobody rewrites it (job
+rows, anchors, slices' origin, a marker), so it must keep resolving; nothing emits it."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+sys.path.insert(0, os.path.join(HERE, "tests"))
+import jobs_world  # noqa: E402
+from git_env import git_env, scrub_process_env  # noqa: E402
+from instance_fixtures import write_registry  # noqa: E402
+
+scrub_process_env()
+import anchors  # noqa: E402
+import layout  # noqa: E402
+import roots  # noqa: E402
+import workingcopy as wc  # noqa: E402
+import memory_index  # noqa: E402
+
+JOBS = os.path.join(HERE, "bin", "fabric-jobs")
+LINT = os.path.join(HERE, "tools", "fabric", "lint.py")
+REMOTE = "git@example.org:o/deck.git"
+REGISTRY = {"projects": {"deck": {"remotes": [REMOTE], "renamed_from": ["old-deck", "older-deck"], "programs": ["deck-bin"]},
+                         "other": {"remotes": ["git@example.org:o/other.git"]}}}
+
+
+def load_lint():
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Resolver(unittest.TestCase):
+    def test_an_old_id_is_the_current_one_and_unknown_stays_unknown(self):
+        for given, want in (("deck", "deck"), ("old-deck", "deck"), ("older-deck", "deck"), ("other", "other"),
+                            ("never", None), ("", None), (None, None)):
+            self.assertEqual(wc.canonical_project(given, REGISTRY), want, given)
+
+    def test_a_current_id_is_never_shadowed_and_a_twice_listed_old_id_resolves_to_neither(self):
+        reg = {"projects": {"a": {"renamed_from": ["b", "dup"]}, "b": {}, "c": {"renamed_from": ["dup"]}}}
+        self.assertEqual(wc.canonical_project("b", reg), "b")
+        self.assertIsNone(wc.canonical_project("dup", reg))
+
+    def test_a_marker_that_names_an_old_id_is_the_current_project_and_a_typo_still_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = os.path.join(tmp, "repo")
+            subprocess.run(["git", "init", "-q", repo], check=True, env=git_env())
+            marker = os.path.join(repo, wc.MARKER)
+            for text, want in (("old-deck\n", "deck"), ("deck\n", "deck")):
+                with open(marker, "w") as fh:
+                    fh.write(text)
+                got = wc.resolve(repo, REGISTRY)
+                self.assertEqual((got["project"], got["project_source"]), (want, "marker"), text)
+            with open(marker, "w") as fh:
+                fh.write("typo\n")
+            with self.assertRaises(SystemExit):
+                wc.resolve(repo, REGISTRY)
+
+
+class Readers(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="project-rename-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.operator = os.path.join(self.dir, "operator")
+        write_registry(os.path.join(self.operator, "projects"), REGISTRY)
+        saved = os.environ.get("AGENT_FABRIC_OPERATOR")
+        os.environ["AGENT_FABRIC_OPERATOR"] = self.operator
+        self.addCleanup(lambda: os.environ.__setitem__("AGENT_FABRIC_OPERATOR", saved) if saved is not None
+                        else os.environ.pop("AGENT_FABRIC_OPERATOR", None))
+
+    def test_layout_resolves_an_old_id_and_lists_every_id_an_anchor_may_still_carry(self):
+        self.assertEqual(layout.current_project("old-deck"), "deck")
+        self.assertEqual(layout.current_project("never"), "never", "an id the registry does not hold is the caller's to judge")
+        self.assertEqual(layout.project_aliases("older-deck"), ["deck", "old-deck", "older-deck"])
+        self.assertEqual(layout.project_ids(), ["deck", "other"], "the current ids alone: nothing is written under an old one")
+        self.assertEqual(layout.known_project_ids(), ["deck", "old-deck", "older-deck", "other"])
+
+    def test_an_anchor_naming_an_old_id_names_a_project_and_one_naming_nothing_held_does_not(self):
+        known = frozenset(layout.known_project_ids())
+        self.assertIsNone(anchors.registry_problem("old-deck:src/x.py::lit", known))
+        self.assertIn("which projects/registry.json does not", anchors.registry_problem("never:src/x.py", known))
+
+    def test_a_slice_whose_origin_names_an_old_id_is_the_asked_projects_and_the_filter_takes_either_id(self):
+        def section(projects):
+            return memory_index.Section(slice_id="s", heading="h", cue="c", kind="solution", scope="project", role="r", title="t",
+                                        position=1, shared_with=(), projects=projects, observed="", text="deck widget", home_project="")
+        corpus = memory_index.Index()
+        corpus.sections = [section(("other",)), section((layout.current_project("old-deck"),))]
+        for asked in ("deck", "old-deck"):
+            hits = corpus.find("widget", None, asked)
+            self.assertEqual(hits[0].section.projects, ("deck",), asked)
+        keys = memory_index.path_keys(section(()), "old-deck", "src/x.py")
+        self.assertEqual(keys, {"path:deck:src/x.py"})
+
+    def test_a_job_made_by_any_route_is_stored_under_the_current_id(self):
+        # new_job is the one maker (add, a REQUEST's intake, the CI job of scheduled_red, the pool's claim): the id is resolved there.
+        saved = os.environ.pop("AGENT_FABRIC_ROOT", None)       # outranks the operator tree the fixture exports
+        self.addCleanup(lambda: saved is None or os.environ.__setitem__("AGENT_FABRIC_ROOT", saved))
+        import jobs
+        self.assertEqual(jobs.new_job({"jobs": [], "next": 1}, "t", project="old-deck").get("project"), "deck")
+
+    def test_fabric_jobs_add_stores_the_current_id_for_an_old_one_and_refuses_what_nobody_held(self):
+        origins = os.path.join(self.dir, "origins")
+        repo = jobs_world.seeded(os.path.join(self.dir, "alpha"), origins)
+        store = os.path.join(self.dir, "store")
+        os.makedirs(store)
+        env = {**os.environ, "AGENT_FABRIC_STATE_DIR": os.path.join(self.dir, "state"), "AGENT_FABRIC_ROOT": HERE,
+               "HOME": os.path.join(self.dir, "home"), "AGENT_FABRIC_SECRET_STORE": store,
+               "AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(self.dir, "none.json"), **jobs_world.identity_env()}
+        os.makedirs(env["HOME"])
+
+        def run(*argv):
+            return subprocess.run([JOBS, *argv], cwd=repo, env=env, capture_output=True, text=True, timeout=120)
+        added = run("add", "a job", "--project", "old-deck")
+        self.assertEqual(added.returncode, 0, added.stderr)
+        rows = json.loads(run("list", "--all", "--json").stdout)
+        self.assertEqual([r["project"] for r in rows], ["deck"])
+        refused = run("add", "another job", "--project", "never-held")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not a project id in the registry", refused.stderr)
+
+
+class Lint(unittest.TestCase):
+    def tree(self, projects: dict) -> str:
+        root = tempfile.mkdtemp(prefix="project-rename-lint-")
+        self.addCleanup(shutil.rmtree, root, True)
+        write_registry(os.path.join(roots.operator_root(environ={}, engine=root), "projects"), {"projects": projects})
+        return root
+
+    def test_a_renamed_from_that_collides_is_refused_and_a_clean_one_is_not(self):
+        lint = load_lint()
+        clean = self.tree({"deck": {"renamed_from": ["old-deck"]}, "other": {}})
+        self.assertEqual(lint.project_rename_findings(clean), [])
+        for label, projects, needle in (
+                ("a current id", {"deck": {"renamed_from": ["other"]}, "other": {}}, "current id of another project"),
+                ("its own id", {"deck": {"renamed_from": ["deck"]}}, "its own id"),
+                ("two projects", {"deck": {"renamed_from": ["x"]}, "other": {"renamed_from": ["x"]}}, "listed by"),
+                ("twice", {"deck": {"renamed_from": ["x", "x"]}}, "twice"),
+                ("not an id", {"deck": {"renamed_from": ["Not An Id"]}}, "is not a project id"),
+                ("not a list", {"deck": {"renamed_from": "x"}}, "not a list")):
+            got = lint.project_rename_findings(self.tree(projects))
+            self.assertTrue(any(needle in f for f in got), (label, got))
+
+    def test_a_program_that_is_another_projects_id_or_old_id_is_refused(self):
+        lint = load_lint()
+        for projects in ({"deck": {"programs": ["other"]}, "other": {}},
+                         {"deck": {"programs": ["gone"]}, "other": {"renamed_from": ["gone"]}},
+                         {"deck": {"programs": ["a b"]}}, {"deck": {"programs": "deck"}}, {"deck": {"programs": ["x", "x"]}}):
+            self.assertTrue(lint.project_rename_findings(self.tree(projects)), projects)
+        self.assertEqual(lint.project_rename_findings(self.tree({"deck": {"programs": ["deck", "deck-bin"]}, "other": {}})), [])
+
+    def write(self, root: str, text: str) -> None:
+        path = os.path.join(root, "tools", "fabric", "uses.py")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+
+    def test_a_generic_file_naming_a_declared_program_passes_and_an_undeclared_project_id_still_fails(self):
+        lint = load_lint()
+        root = self.tree({"agent-fabric": {}, "deck": {"programs": ["deck", "deck-bin"]}, "other": {}})
+        self.write(root, "BIN = 'deck'\nUNIT = 'deck-bin.service'\n")
+        self.assertEqual(lint.project_name_findings(root), [])
+        self.write(root, "BIN = 'deck'\nNAMED = 'other'\n")
+        got = lint.project_name_findings(root)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("uses.py:2: names a managed project ('other')", got[0])
+        # The control: with nothing declared the same program name is the project's id and is refused.
+        undeclared = self.tree({"agent-fabric": {}, "deck": {}, "other": {}})
+        self.write(undeclared, "BIN = 'deck'\n")
+        self.assertEqual(len(lint.project_name_findings(undeclared)), 1)
+
+    def test_a_declared_program_does_not_hide_a_longer_id_that_continues_it(self):
+        lint = load_lint()
+        root = self.tree({"agent-fabric": {}, "gz": {"programs": ["gz"]}, "gz.decks": {}})
+        self.write(root, "A = 'gz'\nB = 'gz.decks'\n")
+        got = lint.project_name_findings(root)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("uses.py:2:", got[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

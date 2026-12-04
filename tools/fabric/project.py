@@ -236,6 +236,9 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
     projects = _load_json(reg_path).get("projects") or {}
     if args.id in projects:
         raise Refused(f"--id {args.id}: already registered in projects/registry.json")
+    renamed_to = workingcopy.renamed_ids({"projects": projects}).get(args.id)
+    if renamed_to:
+        raise Refused(f"--id {args.id}: the old id of {renamed_to} (renamed_from in projects/registry.json); an old id is never given to another project")
     # Whatever else projects/ holds (schemas/, registry.json, clients.json) is not an id;
     # a directory of only integration/ is a half-finished import, left to the per-file refusal.
     held = os.path.join(roots.projects_dir(engine=root), args.id)
@@ -249,6 +252,8 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
     engine_held = os.path.join(root, "projects", args.id)
     if os.path.lexists(engine_held) and engine_held != held:
         raise Refused(f"--id {args.id}: projects/{args.id} exists and is not a registered project")
+    # An old id names the project it became; the copy is made from, and says, the current one.
+    args.like = workingcopy.canonical_project(args.like, {"projects": projects}) or args.like
     if args.like not in projects:
         raise Refused(f"--like {args.like}: not a registered project")
     # The registry's own comparison (what resolves a clone to a project), so a

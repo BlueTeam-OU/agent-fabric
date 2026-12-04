@@ -110,7 +110,8 @@ def open_layout(args: argparse.Namespace) -> str:
         os.environ[layout.roots.ENV_OPERATOR] = layout.FABRIC_ROOT
     else:
         refuse_foreign_root()
-    project = args.project
+    project = layout.current_project(args.project)
+    args.project = project
     if args.working_copy:
         layout.set_working_copy(project, args.working_copy)
     try:
@@ -294,7 +295,7 @@ def read_claims(run: Run) -> int | None:
             elif len(listed) > anchors.ANCHORS_MAX:
                 anchor_violations.append(f"{who}: {len(listed)} anchors, at most {anchors.ANCHORS_MAX}")
             else:
-                known_projects = frozenset(layout.project_ids())
+                known_projects = frozenset(layout.known_project_ids())
                 for a in listed:
                     bad = anchors.problem(a) or anchors.registry_problem(a, known_projects)
                     if bad:
