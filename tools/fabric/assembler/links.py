@@ -6,6 +6,9 @@ targets.point_links repoints a link to a memory that moved into another slice, b
 misspelled name shipped silently (two project reviews, j112). This reports what still resolves to nothing, never rewrites:
 the author or the owner decides what a dead link should have been.
 
+A `*References:*` entry is read by its kind: a bare ADR-NNN is a decision record, checked against the slice's own repository's
+records, never another project's same number; a pull request (`#N`, `owner/repo#N`) and a repository path are no link and give no row.
+
 A name resolves by a slice's file name, as targets.written_stem builds it, or by its `topic:`; a shared slice is also known without its class prefix.
 A project slice reads its own project's corpus and the fabric's; a field slice (`memory/`) is copied into every repository and
 reads the fabric's alone, so a link from it to a project's slice is dead anywhere but where that slice is.
@@ -31,8 +34,8 @@ NO_SUCH_TOPIC = "no such topic"
 NO_SUCH_RECORD = "no such record"
 
 # A References line carries every citation kind a claim has, flattened (slices.claim_block), so an entry is read by its kind
-# (the rule is the requester's ADR-014 amendment, j680, pending on main): only a bare ADR-NNN and a topic are checked here. A pull request and a repository path are not links
-# into the memory corpus; memory_check owns a path's staleness.
+# or it warns as a dead topic for what is no topic at all: only a bare ADR-NNN and a topic are checked here. A pull request and
+# a repository path are not links into the memory corpus; memory_check owns a path's staleness.
 ADR_ENTRY_RE = re.compile(r"ADR-(\d{3})")
 PR_ENTRY_RE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+")
 PATH_ENTRY_RE = re.compile(r".*(?:/.*|\.[A-Za-z0-9]+)")
@@ -85,7 +88,7 @@ def links_of(text: str) -> list[tuple[str, str, str]]:
 def unresolved_links(files: list[str], bases: list[str], fabric_root: str, project_root: str, other_roots: list[str],
                      undrained: set[str]) -> list[dict[str, str]]:
     """One row per link or References topic of `files` (slices, named as the report names them) that no corpus its reader
-    has answers: {slice, heading, target, why, in}. `bases` are what a file's name is relative to. `project_root` is the project's `.agent-fabric/memory`; a file under
+    has answers, and per bare ADR-NNN whose record the slice's repository lacks (why "no such record"): {slice, heading, target, why, in}. `bases` are what a file's name is relative to. `project_root` is the project's `.agent-fabric/memory`; a file under
     the operator's memory (`roots.memory_dir(engine=fabric_root)`) is a field slice."""
     fabric = names_in(roots.memory_dir(engine=fabric_root))
     project = names_in(project_root) if os.path.isdir(project_root) else set()
