@@ -12,7 +12,8 @@ alignment only (the base64 offsets); a value under MIN_CHARS searched (the short
 printed with a name hit (the name case); a missing file raising (no-file case); an unreadable one admitting (unreadable case); the
 scissors' tail searched or comment lines dropped (the message cases); scan_objects reading blobs only (the history message case); a
 gitlink read (the submodule case); the history capped at twenty (the many-findings case); _cat joining its feeder before it ends
-git (the hang case, which then hangs), or the feeder's broken pipe uncaught (the same case, by its stderr)."""
+git (the hang case, which then hangs), or the feeder's broken pipe uncaught (the same case, by its stderr); the unread count
+left off the clean outcome (the clean partial-clone case)."""
 from __future__ import annotations
 
 import base64
@@ -25,7 +26,7 @@ import unittest
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from githook_fixtures import ROOT, Fabric, Repo  # noqa: E402
+from githook_fixtures import GIT_ENV, ROOT, Fabric, Repo  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("secret_values", os.path.join(ROOT, "tools", "fabric", "guards", "secret_values.py"))
 sv = importlib.util.module_from_spec(_spec)
@@ -217,24 +218,38 @@ class Hooks(unittest.TestCase):
         self.assertIn("z.txt (blob", r.stdout)
         self.assertIn(": FAKE_PASS", r.stdout)
 
-    def test_a_partial_clone_is_scanned_without_fetching_and_the_audit_says_what_it_did_not_read(self):
-        # j22: on fabric-h2 each absent blob was fetched over ssh, ~2.2 s apiece, and a push outran the 120 s budget. The
-        # clone's remote is then pointed at nowhere, so a lazy fetch fails the scan instead of passing unseen.
-        origin = Repo({"old.txt": f"held by the remote {VALUE}\n"}, name="origin")
+    def partial_clone_history(self, remote_text: str, message: str) -> subprocess.CompletedProcess:
+        """`history` in a blob:none clone of a one-blob origin, after a local commit of `message`. The clone's remote is
+        then pointed at nowhere, so a lazy fetch fails the scan instead of passing unseen. Its git runs under GIT_ENV, as
+        Repo's does, so the account's global config (commit signing) is not what the commit depends on."""
+        origin = Repo({"old.txt": remote_text}, name="origin")
         self.addCleanup(origin.cleanup)
         origin.git("config", "uploadpack.allowFilter", "true")
         clone = os.path.join(origin.root, "clone")
+        env = {**GIT_ENV, "HOME": origin.root}
         subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", f"file://{origin.path}", clone],
-                       check=True, capture_output=True, timeout=60)
-        subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", os.path.join(origin.root, "gone")], check=True, timeout=60)
-        subprocess.run(["git", "-C", clone, "commit", "-q", "--allow-empty", "-m", f"local {VALUE}"], check=True, timeout=60,
-                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-                            "GIT_COMMITTER_EMAIL": "t@t"})
-        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "guards", "secret_values.py"), "history"], cwd=clone,
-                           env={**os.environ, "HOME": self.fabric.home}, capture_output=True, text=True, timeout=60)
+                       check=True, capture_output=True, timeout=60, env=env)
+        subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", os.path.join(origin.root, "gone")], check=True,
+                       timeout=60, env=env)
+        subprocess.run(["git", "-C", clone, "commit", "-q", "--allow-empty", "-m", message], check=True, timeout=60, env=env)
+        return subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "guards", "secret_values.py"), "history"],
+                              cwd=clone, env={**os.environ, "HOME": self.fabric.home}, capture_output=True, text=True,
+                              timeout=60)
+
+    def test_a_partial_clone_is_scanned_without_fetching_and_the_audit_says_what_it_did_not_read(self):
+        # j22: on fabric-h2 each absent blob was fetched over ssh, ~2.2 s apiece, and a push outran the 120 s budget.
+        r = self.partial_clone_history(f"held by the remote {VALUE}\n", f"local {VALUE}")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"commit [0-9a-f]{12}: FAKE_TOKEN")
         self.assertNotIn("old.txt", r.stdout)
+        self.assertIn("history: 1 objects are held only by the promisor remote and were not read", r.stdout)
+
+    def test_a_clean_partial_clone_exits_0_and_says_what_it_did_not_read(self):
+        # Exit 0 is "none among what was read": the count is what keeps it from reading as the whole history (ADR-012
+        # §5 rule 9; review of #778, F4).
+        r = self.partial_clone_history("clean\n", "local")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("history: none of 2 values found", r.stdout)
         self.assertIn("history: 1 objects are held only by the promisor remote and were not read", r.stdout)
 
 

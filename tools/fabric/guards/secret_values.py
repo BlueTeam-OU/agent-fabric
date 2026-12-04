@@ -21,7 +21,9 @@ CONTRACT
   output    a finding names the VARIABLE and where: `<path>: GH_TOKEN (base64)`, `commit <oid> message: GH_TOKEN`; a
             value found in a path's name is reported without the path, which would print it. Never a value, never a
             needle. A hook shows the first 20 findings; `history` shows every one. No value is ever on git's argv: git is asked for object ids and names, and Python searches the bytes.
-  argv      history [<rev-args>...]      default --all; exit 0 clean, 1 found, 2 could not judge
+  argv      history [<rev-args>...]      default --all; exit 0 none found among what was read, 1 found, 2 could not
+            judge. In a partial clone either outcome names how many objects it did not read: exit 0 there is no
+            claim about them (ADR-012 §5 rule 9).
             The hooks import scan_staged, scan_message and scan_objects; see commit_hooks.py and githooks_prepush.py.
 
 CI holds no account's values, so this guard is the keyboard's: pre-commit, commit-msg and pre-push, in every repository
