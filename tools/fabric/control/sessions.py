@@ -438,6 +438,8 @@ def state_record(address: str, said: dict, ts: str | None = None) -> dict:
         rec["claims"] = said["claims"]
     if isinstance(said.get("disk_low"), bool):
         rec["disk_low"] = said["disk_low"]
+    if isinstance(said.get("disk_fs"), str) and said["disk_fs"]:
+        rec["disk_fs"] = said["disk_fs"]
     return rec
 
 
@@ -479,8 +481,10 @@ class StateWatcher:
     def __init__(self, *, address: str, post: Callable[[dict], object], file: str, agent: str | None = None,
                  jobs: str | None = None, proc: str = "/proc", now: Callable[[], float] = lambda: time.time() * 1000,
                  heartbeat_ms: float = STATE_HEARTBEAT_MS, log: Callable[[str], None] = lambda m: print(m, file=sys.stderr),
-                 config_dir: str | None = None, disk_low: Callable[[], bool | None] | None = None):
+                 config_dir: str | None = None, disk_low: Callable[[], bool | None] | None = None,
+                 disk_fs: Callable[[], str | None] | None = None):
         self.disk_low = disk_low or space.low_flag
+        self.disk_fs = disk_fs or space.fs_id
         self.address, self.post, self.file, self.agent, self.jobs = address, post, file, agent, jobs
         self.proc, self.now, self.heartbeat_ms, self.log, self.config_dir = proc, now, heartbeat_ms, log, config_dir
         self.last_key, self.last_at, self.busy, self.failing = None, 0.0, False, False
@@ -539,6 +543,9 @@ class StateWatcher:
             low = self.disk_low()
             if low is not None:
                 said["disk_low"] = low
+                fs = self.disk_fs()
+                if fs is not None:
+                    said["disk_fs"] = fs
             key = json.dumps(said, sort_keys=False, ensure_ascii=True)
             if key == self.last_key and now_ms - self.last_at < self.heartbeat_ms:
                 return False
