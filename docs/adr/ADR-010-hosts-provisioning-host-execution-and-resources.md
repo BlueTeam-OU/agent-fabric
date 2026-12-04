@@ -172,7 +172,8 @@ that killed the host without privilege and without anything going stale.
     started. A process standing inside the target, a held `.cargo-lock`
     and any process outside the session's tree keep it as before. When
     no session is found above `switch`, or its chain cannot be read, only
-    `switch` and its parents are exempt, so the target is kept. A
+    `switch` and its parents are exempt, so any other process of the
+    session standing in the checkout keeps the target. A
     full disk is said, not found by a red suite: each account's control
     agent reports the filesystem holding its `$HOME`, low under 10% free
     to an unprivileged writer, and the coordinator's

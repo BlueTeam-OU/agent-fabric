@@ -298,7 +298,8 @@ it and its descendants are exempt from standing in the checkout only,
 and one of them holding a file under the target open, or running from
 it, keeps the target, since that is a build the session started. When
 no session is found, or the chain breaks, only `switch` and its parents
-are exempt and the target is kept: unknown is never "free to remove". A
+are exempt, so any other process of the session standing in the
+checkout keeps the target: an unknown session exempts nothing more. A
 process standing inside the target, a held `.cargo-lock`, and any
 process outside the session's tree keep the target as before.
 
