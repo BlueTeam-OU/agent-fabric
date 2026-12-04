@@ -147,6 +147,33 @@ class Readers(unittest.TestCase):
         self.assertEqual(memory_check.named_trees("old-deck", {}, tree, "other"), ([sibling], []))
         self.assertEqual(memory_check.named_trees("old-deck", {}, tree, "other", {"deck": tree}), ([tree], []))
 
+    def test_a_binding_that_names_an_old_id_is_the_current_project_and_its_working_copy(self):
+        import importlib.util
+        state = os.path.join(self.dir, "state")
+        clone = os.path.join(self.dir, "deck-clone")
+        nowhere = os.path.join(self.dir, "nowhere")             # outside any repository: the binding decides the project
+        os.makedirs(nowhere)
+        # identity.py loads workingcopy.py from its FABRIC_ROOT, which must be this tree, not the session's checkout.
+        for name, value in (("AGENT_FABRIC_STATE_DIR", state), ("AGENT_FABRIC_ROOT", HERE)):
+            self.addCleanup(lambda n=name, v=os.environ.get(name): os.environ.__setitem__(n, v) if v is not None
+                            else os.environ.pop(n, None))
+            os.environ[name] = value
+        spec = importlib.util.spec_from_file_location("fabric_identity_rename", os.path.join(HERE, "runtime", "identity.py"))
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        path = identity.binding_path()
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w") as fh:
+            json.dump({"role": "python-dev", "project": "old-deck", "working_copy": clone}, fh)
+        ctx = identity.resolve_context(cwd=nowhere)
+        self.assertEqual((ctx.project.project, ctx.project.source), ("deck", "binding"))
+        self.assertEqual(ctx.binding.project, "old-deck", "the record is the file as written")
+        self.assertEqual(layout._binding_working_copy("deck"), clone)
+        # A registry that cannot be read keeps the binding's project as bound.
+        with open(os.path.join(self.operator, "projects", "registry.json"), "w") as fh:
+            fh.write("{not json")
+        self.assertEqual(identity.resolve_context(cwd=nowhere).project.project, "old-deck")
+
     def test_a_job_made_by_any_route_is_stored_under_the_current_id(self):
         # new_job is the one maker (add, a REQUEST's intake, the CI job of scheduled_red, the pool's claim): the id is resolved there.
         saved = os.environ.pop("AGENT_FABRIC_ROOT", None)       # outranks the operator tree the fixture exports

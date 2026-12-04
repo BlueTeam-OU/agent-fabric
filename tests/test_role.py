@@ -40,7 +40,7 @@ def build_fabric(root: str) -> None:
     registry = roots.projects_registry(engine=root)
     os.makedirs(os.path.dirname(registry))
     with open(registry, "w", encoding="utf-8") as fh:
-        json.dump({"version": 1, "projects": {"demo": {"remotes": ["git@example.com:org/demo.git"]}}}, fh)
+        json.dump({"version": 1, "projects": {"demo": {"remotes": ["git@example.com:org/demo.git"], "renamed_from": ["old-demo"]}}}, fh)
     for role, skills, commands in (
         ("flutter-dev", ["widget-testing", "ble-debugging"], ["run-emulator.md"]),
         ("backend-dev", ["migration-check"], []),
@@ -312,6 +312,13 @@ def test_explicit_project_binds_even_without_a_working_copy(f: Fixture, tmp: str
     # binding does not know: only the charter is reachable, and that is
     # said by the shape of the list, never by a guess at a location.
     assert [os.path.basename(p) for p in _tier1(f, "backend-dev", "demo")] == ["charter.md"]
+    # An old id (`renamed_from`) binds the project it became, and is no change to record; an id nobody holds is bound as given.
+    rows = len(f.history())
+    proc = f.run("backend-dev", "--project", "old-demo", workspace=parent)
+    assert proc.returncode == 0, proc.stderr
+    assert f.binding()["project"] == "demo" and len(f.history()) == rows, (f.binding(), f.history()[rows:])
+    proc = f.run("backend-dev", "--project", "never-held", workspace=parent)
+    assert proc.returncode == 0 and f.binding()["project"] == "never-held", (proc.stderr, f.binding())
     f.run("flutter-dev")
 
 

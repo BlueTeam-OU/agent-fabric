@@ -514,7 +514,12 @@ def _activate_locked(ctx: dict, role: str, workspace: str, force: bool, project:
     # context, and saying so beats silently keeping a stale one.
     if not project and ctx.get("project_source") == "working-copy":
         project = ctx["project"]
-    changed = binding.get("role") != role or binding.get("project") != project or bool(foreign_host)
+    # Nothing writes an old id (`renamed_from`): --project under one binds the project it became, and a binding
+    # that holds the old id is the same project, so rebinding it is no change to record.
+    project = layout.current_project(project)
+    bound = binding.get("project")
+    bound = layout.current_project(bound) if isinstance(bound, str) else bound
+    changed = binding.get("role") != role or bound != project or bool(foreign_host)
 
     # 2–4 are one transaction: stage the new copies, move the previous ones
     # out (never a sweep, never a delete), swap the staged ones in by rename,

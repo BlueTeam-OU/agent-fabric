@@ -237,7 +237,8 @@ def _binding_working_copy(project: str) -> str | None:
         binding = identity.binding_record()
     except Exception:  # noqa: BLE001
         return None
-    if binding.project == project and binding.working_copy:
+    # The caller's id is resolved (working_copy_for); a binding written before a rename names the old one.
+    if current_project(binding.project) == project and binding.working_copy:
         return binding.working_copy
     return None
 
