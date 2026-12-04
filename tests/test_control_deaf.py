@@ -508,7 +508,7 @@ def quiet(account: str, host: str = "h") -> dict:
 
 
 class Silent(unittest.TestCase):
-    """An account whose control agent stays unanswered (j205): one INFO per episode, from the unit's state word, starting nothing."""
+    """An account whose control agent stays unanswered (j205): one INFO per episode, from whether its agentd process is in its host's process table, starting nothing."""
     BOUND = deaf_alarm.SILENT_AFTER_S
 
     def run_silent(self, rows, state, now, probe=lambda h, a: "not running", dry=False):
@@ -521,7 +521,7 @@ class Silent(unittest.TestCase):
         out = deaf_alarm.silent(rows, state, now, "h/user", dry, p, lambda k, d, t: sent.append((k, d, t)))
         return out, sent, probed
 
-    def test_unanswered_past_the_bound_with_a_stopped_unit_is_one_info_per_episode(self) -> None:
+    def test_unanswered_past_the_bound_with_agentd_not_running_is_one_info_per_episode(self) -> None:
         (state, said, failed), sent, _ = self.run_silent([quiet("a")], {}, NOW)
         self.assertEqual((sent, said, failed, state), ([], [], [], {"a": {"since": NOW, "told": False}}))      # first seen: the age starts here
         (state, said, failed), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND - 1)
@@ -533,7 +533,7 @@ class Silent(unittest.TestCase):
         subject, context, notes = deaf_alarm.silent_message(key, d)
         self.assertIn("a: control agent unanswered for 30 min (agentd not running)", subject)
         self.assertIn("Start it with `fabric-ctl a control-start`", notes)
-        self.assertNotIn("would change nothing", notes)      # the running unit's note is the other one
+        self.assertNotIn("would change nothing", notes)      # the note of an agentd that runs is the other one
         self.assertTrue(state["a"]["told"])
         (state, _, _), sent, probed = self.run_silent([quiet("a")], state, NOW + 5 * self.BOUND)
         self.assertEqual((sent, probed), ([], []))      # not one per poll
@@ -547,7 +547,7 @@ class Silent(unittest.TestCase):
         _, sent, _ = self.run_silent([quiet("a")], state, NOW + 11 * self.BOUND)
         self.assertEqual(len(sent), 1)
 
-    def test_an_unreadable_unit_is_said_once_as_unknown(self) -> None:
+    def test_an_unreadable_agentd_state_is_said_once_as_unknown(self) -> None:
         from control import units
 
         def boom(h, a):
@@ -562,7 +562,7 @@ class Silent(unittest.TestCase):
         (_, _, _), sent2, probed = self.run_silent([quiet("a")], state, NOW + 2 * self.BOUND, boom)
         self.assertEqual((sent2, probed), ([], []))
 
-    def test_a_running_unit_that_does_not_answer_is_not_told_to_be_started(self) -> None:
+    def test_an_agentd_that_runs_but_does_not_answer_is_not_told_to_be_started(self) -> None:
         (_, _, _), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, lambda h, a: "running")
         _, _, notes = deaf_alarm.silent_message(*sent[0][:2])
         self.assertIn("would change nothing", notes)
@@ -595,7 +595,7 @@ class Silent(unittest.TestCase):
             deaf_alarm.silent(ok, state, NOW, "h/user", False, pending_dir=d)
             self.assertEqual((os.path.exists(kept), os.path.exists(other)), (False, True))
 
-    def test_a_dry_run_reads_the_unit_and_records_nothing(self) -> None:
+    def test_a_dry_run_looks_for_agentd_and_records_nothing(self) -> None:
         state = {"a": {"since": NOW, "told": False}}
         (new, said, _), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND, dry=True)
         self.assertEqual((new, sent, probed, len(said)), (state, [], [("h", "a")], 1))
