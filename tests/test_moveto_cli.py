@@ -354,7 +354,10 @@ def main() -> int:
         check_absent("…and no resume", "fabric-resume", after)
         _, _, after = entered("--bogus", None)
         check("an unknown mode: said, a plain shell", "unknown mode '--bogus'; a plain shell", after)
-        check_absent("…running nothing", "fabric-", after)
+        # Not "fabric-": a login shell's own prompt ([user@host dir]$) carries the account and host names, which
+        # on a fleet host contain it; the tools' names are what a run would leave in the log.
+        check_absent("…running no resume", "fabric-resume", after)
+        check_absent("…and no watch", "fabric-watch", after)
         os.remove(f"{fab}/bin/fabric-watch")
         _, _, after = entered("--watch", None)
         check("--watch with no fabric-watch in the checkout: said", "no fabric-watch in", after)

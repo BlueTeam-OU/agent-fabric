@@ -78,6 +78,9 @@ def main() -> int:
             print("      " + detail.replace("\n", "\n      "))
         fails += not good
 
+    def skipped(label: str, why: str) -> None:
+        print(f"  skip {label} ({why})")
+
     procs: list[subprocess.Popen] = []
     strays: list[int] = []
     sandbox = tempfile.mkdtemp(prefix="cpu-lease-test-")
@@ -353,16 +356,24 @@ def main() -> int:
         p = shim("cargo", "test", CARGO_BUILD_JOBS="1", DOTNET_PROCESSOR_COUNT="1")
         rc, _o, errs = finish(p)
         ran = started(p)
-        check("CARGO_BUILD_JOBS and DOTNET_PROCESSOR_COUNT below the budget are kept (J > 1 here), silently",
-              J > 1 and ran.get("CARGO_BUILD_JOBS") == "1" and ran.get("DOTNET_PROCESSOR_COUNT") == "1" and errs == "",
-              f"J={J} {ran} {errs}")
+        # The tool reads the host's cores itself, so with fewer than four cores (J = 1) there is no value below the budget to keep.
+        if J > 1:
+            check("CARGO_BUILD_JOBS and DOTNET_PROCESSOR_COUNT below the budget are kept, silently",
+                  ran.get("CARGO_BUILD_JOBS") == "1" and ran.get("DOTNET_PROCESSOR_COUNT") == "1" and errs == "",
+                  f"J={J} {ran} {errs}")
+        else:
+            skipped("CARGO_BUILD_JOBS and DOTNET_PROCESSOR_COUNT below the budget are kept",
+                    f"J={J}: nproc {NPROC} leaves no value below the budget")
         # Leading zeros are not length: a padded 1 is the number 1, a padded huge number is above the budget (review of #433, F5).
         p = shim("cargo", "test", CARGO_BUILD_JOBS="0000000001", DOTNET_PROCESSOR_COUNT="0" * 5000 + "9" * 12)
         rc, _o, errs = finish(p)
         ran = started(p)
-        check("a padded CARGO_BUILD_JOBS below the budget is kept; a padded DOTNET_PROCESSOR_COUNT above it is set to J",
-              J > 1 and ran.get("CARGO_BUILD_JOBS") == "0000000001" and ran.get("DOTNET_PROCESSOR_COUNT") == str(J)
-              and "Traceback" not in errs, f"J={J} {ran} {errs[-200:]}")
+        check("a padded DOTNET_PROCESSOR_COUNT above the budget is set to J",
+              ran.get("DOTNET_PROCESSOR_COUNT") == str(J) and "Traceback" not in errs, f"J={J} {ran} {errs[-200:]}")
+        if J > 1:
+            check("a padded CARGO_BUILD_JOBS below the budget is kept", ran.get("CARGO_BUILD_JOBS") == "0000000001", f"J={J} {ran}")
+        else:
+            skipped("a padded CARGO_BUILD_JOBS below the budget is kept", f"J={J}: nproc {NPROC} leaves no value below the budget")
         p = shim("cargo", "test", CARGO_BUILD_JOBS="0", DOTNET_PROCESSOR_COUNT="x")
         rc, _o, errs = finish(p)
         ran = started(p)
