@@ -125,7 +125,11 @@ name is
     names which of
     the four causes it fell to (the word, the wrapper, the bare-form rule, the
     guard being unable to decide). A
-    redirection's fd and target are no word at all;
+    redirection's fd and target are no word at all, and neither is a word of
+    `$(( … ))` arithmetic closed by `))` (`$(( ($(date +%s)-s)/1000 ))` read as a
+    subshell named `$(date …)-s` refused j22's probe; j36): bash runs no text of it
+    but its own `$( … )`, which the walk reads as ever. Closed by a lone `)`, bash
+    reads `$( (…) …)` instead, and the walk names none of it;
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -140,17 +144,21 @@ Not covered: an argument assembled from pieces (`fabric-pr ${a}${b}`), a
 program not in PLAIN or RUNNERS that runs text itself. The dispatcher `fabric`
 is not in PLAIN, since its noun is a command (`fabric $c` with c='pr
 post-review 1'): an expansion after it counts, at the cost of a refusal of
-`fabric status "$x"` beside text that names post-review. The list PLAIN is
-what keeps everyday commands (`git`, `gh`, `grep`, `sed`, `printf`, `find`,
-`fabric-pr gate`) passing; a name missing from it costs one false refusal
-when the line also names post-review.
+`fabric status "$x"` beside text that names post-review. The list PLAIN,
+with every command the fabric's table allows by name (fabric_plain(): the
+table keeps each one that runs another in `not_allowed`), is what keeps
+everyday commands (`git`, `gh`, `grep`, `sed`, `fabric-python`,
+`gzcoord-send`, `fabric-pr gate`) passing; a name missing from both costs one
+false refusal when the line also holds an expansion argument beside a `<` or
+the words: `gzcoord-send $S/msg.txt` after a heredoc was the common one (j36).
 
 COST. One pass over the text, no recursion and no backtracking: each
 character is looked at a bounded number of times, so the 5 s the settings
 give the hook covers any command a session sends (review of #451, F3, F6,
 F7). Nothing is scanned unless `post-review`, `fabric-pr` (COMMAND_WORD) or a `<`
-occurs in the text, and no table is read unless `post-review` does: the command's name is
-not looked for before canonical() is asked.
+occurs in the text. canonical()'s table is read only when `post-review` does,
+the command's name not looked for before canonical() is asked; the walk reads
+the same file once, as it starts.
 
 Output: one deny decision on stdout, or nothing. Exit 0 always: a payload it
 cannot read is passed, never blocked (a command table it cannot read is not
@@ -214,12 +222,19 @@ EXEC_FLAGS = {"-exec", "-execdir", "-ok", "-okdir"}
 # text too, and are no more seen than before). Under one of these an expansion is an argument; under anything else (a
 # wrapper, a program the list does not know) a later word may be the command, so an expansion there is not nameable.
 # Keep it to what agents run every day beside text that mentions post-review: each name is a false refusal avoided.
-PLAIN = READERS | {"echo", "printf", "cd", "pwd", "gh", "sed", "awk", "jq", "python", "python3", "tee", "sort", "uniq",
-                   "tr", "cut", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "chmod", "test", "[", "[[", "true",
-                   "false", ":", "export", "local", "declare", "readonly", "unset", "read", "set", "shift", "exit",
-                   "return", "for", "case", "select", "find", "date", "sleep", "basename", "dirname", "realpath",
-                   "mktemp", "tar", "curl", "make", "cargo", "npm", "pytest", COMMAND, "fabric-adr",
+PLAIN = READERS | {"echo", "printf", "cd", "pwd", "gh", "sed", "awk", "jq", "python", "python3", "fabric-python", "tee",
+                   "sort", "uniq", "tr", "cut", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "chmod", "du", "kill", "test",
+                   "[", "[[", "true", "false", ":", "export", "local", "declare", "readonly", "unset", "read", "set",
+                   "shift", "exit", "return", "for", "case", "select", "find", "date", "sleep", "basename", "dirname",
+                   "realpath", "mktemp", "tar", "curl", "make", "cargo", "npm", "pytest", COMMAND, "fabric-adr",
                    "fabric-jobs", "fabric-status", "fabric-whoami"}
+# The fabric's own commands, by its command table rather than a list here (fabric_plain()): every one the table allows
+# by name, since the table keeps each command that runs another (`fabric`, fabric-lease, fabric-secret-run, fabric-host,
+# fabric-sign) in `not_allowed`, with that reason beside it. A hand list (fabric-adr, fabric-jobs, …) missed
+# gzcoord-send, gzcoord-compose, fabric-review, fabric-ctl and gzcoord-inbox, and fabric-python, du and kill were
+# missing above: of the 26 refusals one account's transcripts held (j36, 2026-12-04), 21 were `gzcoord-send $S/msg.txt`
+# or its like beside a heredoc or a `<`, an argument taken for a command word (one more was `$(( … ))`).
+_fabric_plain: frozenset[str] | None = None
 REASON = ("Post the review as the bare command `fabric-pr post-review [--repo <owner/name>] [--model <m>] <n> < <report>`, "
           "and nothing else in the call: no `cd … &&` (use --repo for another repository), no `2>&1`, no pipe, no `;`, "
           "no wrapper (time, env, bash -c), no path to the script, no variable, "
@@ -267,6 +282,23 @@ class Simple:
         self.fed = self.env = self.exec = self.redir = False
 
 
+def fabric_plain() -> frozenset[str]:
+    """PLAIN with the table's commands less its `not_allowed`, read once. A table that cannot be read adds none: the
+    guard then judges as it did before it read the table for this, failing closed, never refusing more."""
+    global _fabric_plain
+    if _fabric_plain is None:
+        try:
+            canonical_module()
+            table = importlib.import_module("fabric_cli.table")
+            doc = table.load(ROOT)
+            blocked = doc.get("not_allowed")
+            # Without the list of what runs another command, no command is known not to.
+            _fabric_plain = frozenset(PLAIN | (set(table.commands_of(doc)) - set(blocked))) if isinstance(blocked, dict) else frozenset(PLAIN)
+        except Exception:
+            _fabric_plain = frozenset(PLAIN)
+    return _fabric_plain
+
+
 def unnameable(uq: str) -> list[int]:
     """Offsets in an unquoted-text mask where a glob or a brace expansion makes the shell pick the word's letters.
     One pass: no regex, so no input backtracks."""
@@ -297,8 +329,9 @@ def live_text(cmd: str) -> tuple[str, str]:
     inert: list[str] = []
     runner = False
     dynamic = ""
+    plain = fabric_plain()      # once per walk, a set lookup per word: the suite's 100 000 `eval`s are timed
     states = [Simple()]
-    stack = ["N"]               # N: unquoted (top level, $( … ) or ` … `); D: inside "…"
+    stack = ["N"]               # N: unquoted (top level, $( … ) or ` … `); D: inside "…"; A: inside $(( … ))
     depth = [0]                 # open parentheses inside each $( … )
     pending: list[tuple[str, bool, bool]] = []      # heredocs opened on this line: (delimiter, quoted, <<-)
     n, i = len(cmd), 0
@@ -316,7 +349,7 @@ def live_text(cmd: str) -> tuple[str, str]:
     def literal(s: Simple, name: str, full: str) -> None:
         """A word that names itself where a command (or what a wrapper runs) may be."""
         nonlocal dynamic
-        if name in PLAIN:
+        if name in plain:
             s.phase, s.plain_name = "plain", name
             return
         s.phase = "open"
@@ -332,6 +365,9 @@ def live_text(cmd: str) -> tuple[str, str]:
         nonlocal runner, dynamic
         s = states[-1]
         if not s.word:
+            return
+        if stack[-1] == "A":            # `$(( ($(date +%s)-s)/1000 ))`: arithmetic holds operands, never a command
+            s.clear_word()
             return
         full = "".join(s.word)
         wilds = s.wilds + unnameable("".join(s.uq))
@@ -386,9 +422,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                 dynamic = dynamic or "wrapper"      # `env -S 'text'` runs the text as a command line
         elif s.phase == "open" and s.operands and not after_option:
             s.operands -= 1                         # `sg test $c`: `test` is the group, not the command
-            if name not in PLAIN:                   # but `runuser -u me env -S …` may be the command: it sets its flags
+            if name not in plain:                  # but `runuser -u me env -S …` may be the command: it sets its flags
                 literal(s, name, full)
-        elif not (after_option and name in PLAIN):
+        elif not (after_option and name in plain):
             literal(s, name, full)
         if s.phase == "open":
             s.after_option = full[:1] == "-"
@@ -406,14 +442,14 @@ def live_text(cmd: str) -> tuple[str, str]:
         states[-1].word.append("")
         states.append(Simple())
         stack.append(kind)
-        if kind == "S":
+        if kind in "SA":
             depth.append(0)
 
     def close_sub(kind: str) -> None:
         separator()
         states.pop()
         stack.pop()
-        if kind == "S":
+        if kind in "SA":
             depth.pop()
 
     while i < n:
@@ -427,6 +463,11 @@ def live_text(cmd: str) -> tuple[str, str]:
                 continue
             if c == '"':
                 stack.pop()
+            elif cmd.startswith("$((", i):
+                open_sub("A")
+                live.append("$((")
+                i += 3
+                continue
             elif cmd.startswith("$(", i):
                 open_sub("S")
                 live.append("$(")
@@ -553,8 +594,26 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c == "(" and s.uq and s.uq[-1] in "@+!?*":
             mark()                                      # `fabric-p@(r)`: an extglob, the shell picks the letters
-        if top == "S" and c == "(":
+        if top == "A" and c in "<>":
+            live.append(c)                              # a comparison or a shift: no redirection, no heredoc
+            i += 1
+            continue
+        if top == "A" and c == ")" and depth[-1] == 0:
+            if cmd[i + 1:i + 2] == ")":                 # bash: `))` closes arithmetic, and never runs its text
+                close_sub("A")
+                live.append("))")
+                i += 2
+                continue
+            # Closed by a lone `)`, bash rereads the whole as `$( (…) …)`, a command substitution: the words the walk
+            # set aside as arithmetic may have been commands, so it cannot name them (`$(($c) < r)`).
+            # The second `(` of `$((` was a subshell's, and this `)` closes it.
+            dynamic = dynamic or "word"
+            stack[-1] = top = "S"
+            depth[-1] = 1
+        if top in "SA" and c == "(":
             depth[-1] += 1
+        elif top == "A" and c == ")":
+            depth[-1] -= 1
         elif top == "S" and c == ")":
             if depth[-1] == 0:
                 close_sub("S")
@@ -571,6 +630,11 @@ def live_text(cmd: str) -> tuple[str, str]:
             open_sub("B")
             live.append(c)
             i += 1
+            continue
+        elif cmd.startswith("$((", i):
+            open_sub("A")
+            live.append("$((")
+            i += 3
             continue
         elif cmd.startswith("$(", i):
             open_sub("S")

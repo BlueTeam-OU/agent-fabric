@@ -353,6 +353,40 @@ def main() -> int:
     ]
     # The right edge is what keeps a longer name passing. Mutation: dropping `-` from the lookahead refuses this.
     allowed += [("a login with a hyphen suffix beside an expansion", 'id fabric-pr-x; $D/check.sh')]
+    # j36: an expanded argument of a command known not to run its arguments, beside a heredoc or a `<`. Each shape was
+    # refused in a session. Mutation: post-review-shape-guard.py live_text()'s `plain` made PLAIN refuses the
+    # fabric commands; `fabric-python` dropped from PLAIN refuses the fabric-python ones.
+    allowed += [
+        ("fabric-python reading a heredoc, an expanded argument",
+         "fabric-python -I - \"$S/trace.json\" <<'EOF'\nprint(1)\nEOF"),
+        ("fabric-python, an expanded argument, stdin from /dev/null", 'fabric-python -I - "$f" < /dev/null'),
+        ("gzcoord-send of an expanded path after a quoted heredoc",
+         "python3 - \"$S/m.txt\" <<'EOF'\nprint(1)\nEOF\ngzcoord-send $S/m.txt"),
+        ("gzcoord-inbox in a while-read loop", 'while read m; do gzcoord-inbox --replay "$m"; done < $S/mids.txt'),
+        ("fabric-review of an expanded path beside an input", "fabric-review brief $S/req.yaml < /dev/null"),
+        ("fabric-ctl with an expanded login beside an input", "fabric-ctl $l jobs < /dev/null"),
+        ("a path naming the guard as an argument", "fabric-python $S/x.py runtime/claude-code/hooks/post-review-shape-guard.py"),
+    ]
+    # j36: the table's commands that run another command stay unnamed after them: `not_allowed` is what says so.
+    # Mutation: fabric_plain() ignoring `not_allowed` passes all three.
+    unnameable += [
+        ("fabric-lease of an expansion", "fabric-lease x -- $c < r"),
+        ("fabric-secret-run of an expansion", "fabric-secret-run -- $c < r"),
+        ("fabric-host run of an expansion", "fabric-host run h $c < r"),
+    ]
+    # j36, j22's probe: `$(( … ))` is arithmetic, no command, when `))` closes it; a lone `)` makes it `$( (…) …)`, which
+    # bash runs. Mutation: end_word's arithmetic return dropped refuses the substitution in arithmetic; the lone-`)`
+    # branch dropped passes the two lone-`)` cases.
+    allowed += [
+        ("arithmetic over a substitution, beside an input", 'echo "$(( ($(date +%s%N)-s)/1000000 )) ms" < /dev/null'),
+        ("a shift and a comparison in arithmetic, then a grep", 'echo $(( 1 << 3 )) $(( a < b ))\ngrep -n "$x" f < g'),
+    ]
+    unnameable += [
+        ("a lone ) makes $(( a command substitution", "echo $(($c) < r)"),
+        ("the same in double quotes", 'echo "$(($c) < r)"'),
+        ("a substitution inside arithmetic is read as ever", "echo $(( $($c < r) ))"),
+    ]
+    refused += [("the words inside arithmetic stay live text", "echo $((fabric-pr post-review 1))")]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
