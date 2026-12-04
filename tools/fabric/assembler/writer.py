@@ -656,9 +656,15 @@ def write_role(run: Run, role: str) -> None:
             if not claims:
                 continue   # every claim dropped by the owner: the slice stays as it was
             for c in claims:
-                # The headings a claim writes or takes the place of: its own, the section it corrects, the ones a retitle retires.
-                for h in {claim_heading(c), (c.get("merge_target") or "").strip(), *(c.get("_retire") or [])} - {""}:
-                    run.oversized_assembled.append(f"{role}/{klass}:{topic}#{c.get('topic') or topic}#{h}")
+                key_id = f"{role}/{klass}:{topic}#{claim_heading(c)}"
+                kept_both = "keep-both" in (run.decisions.get(f"{key_id}@{(c.get('evidence') or ['?'])[0][:12]}"), run.decisions.get(key_id))
+                # The sections a claim writes or takes the place of. Its own heading, as its memory wrote it: not when the owner kept
+                # both, where it lands beside the older section under a suffix and the older one stands. The section it corrects and the
+                # ones a retitle retires are another memory's as often as its own, so they carry no memory name ("##").
+                if not kept_both:
+                    run.oversized_assembled.append(f"{role}/{klass}:{topic}#{c.get('topic') or topic}#{claim_heading(c)}")
+                for h in {(c.get("merge_target") or "").strip(), *(c.get("_retire") or [])} - {""}:
+                    run.oversized_assembled.append(f"{role}/{klass}:{topic}##{h}")
             if multi:
                 restore_part_one(run, os.path.join(base, CLASS_FILES[klass]), topic, topic, role, holds_one_of(claims))
             # Both candidate layouts, because only the tree knows whether

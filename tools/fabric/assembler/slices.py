@@ -117,11 +117,18 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     # A run of the stamp that carried a section's claim is the truth for that section's oversized entry: the earlier run's carries a
     # token count the rewrite changed, or a claim that is no longer over budget. Entries of sections it did not write or replace
     # stand, also in a slice it assembled (another bundle's claim under a new heading leaves an earlier bundle's section there).
-    redone = {tuple(a.split("#", 2)) for a in assembled}
-    earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or []
-                                    if not any(isinstance(e, str) and e.startswith(f"{s}: one claim of memory {m!r} under {h!r} ") for s, m, h in redone)],
+    redone = {tuple(a.split("#", 2)) for a in assembled}   # (slice, memory or "" for any, heading)
+
+    def redoes(slice_: str, memory: str, heading: str) -> bool:
+        return (slice_, memory, heading) in redone or (slice_, "", heading) in redone
+
+    def line_redone(line: Any) -> bool:
+        return isinstance(line, str) and any(
+            line.startswith(f"{s}: one claim of memory {m!r} under {h!r} ") if m else
+            line.startswith(f"{s}: one claim of memory ") and f" under {h!r} is " in line for s, m, h in redone)
+    earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or [] if not line_redone(e)],
                "oversized_claim_details": [e for e in previous.get("oversized_claim_details") or []
-                                           if not (isinstance(e, dict) and (e.get("slice"), e.get("memory"), e.get("heading")) in redone)]}
+                                           if not (isinstance(e, dict) and redoes(e.get("slice"), e.get("memory"), e.get("heading")))]}
     for key in REPORT_LISTS:
         seen = list(earlier.get(key) if key in earlier else previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]

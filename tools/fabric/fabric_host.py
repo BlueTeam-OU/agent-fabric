@@ -18,8 +18,9 @@
 
 Every subcommand is the same operation on every host: the local one is
 reached directly (today's sudo and filesystem access, unchanged), any
-other over ssh, with the same worker on the far side — the backend is
-the registry's choice, never the caller's. What the coordinator keeps
+other over ssh, with the same worker on the far side — the backend
+follows the host this runs on, never the caller (a row's ssh null is
+local on that host only). What the coordinator keeps
 to itself (its own store, the API keys) never goes through here; what is
 host-local (accounts, homes, installers, a shell, a rename, a drain)
 always does. A path given as @fabric/<rel> is under the fabric checkout

@@ -3523,6 +3523,30 @@ def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_as
     assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
     assert entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1 and entries()[2] == ["alpha/threads:big"], entries()
 
+    # The same heading kept beside the older section (the owner's keep-both): the older oversized section stands in the slice, so
+    # does its entry.
+    decisions = os.path.join(tmp, "decisions.json")
+    with open(decisions, "w", encoding="utf-8") as fh:
+        json.dump({"alpha/threads:big#Big": "keep-both"}, fh)
+    drain, claims_dir, out = build(os.path.join(tmp, "keepboth"), {"alpha": claims("alpha", [big])})
+    with_agents(drain, {"ha": "dev-01", "hb": "dev-02"})
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    set_claims(claims_dir, "alpha", [{**big, "body": "z" * 6, "evidence": ["hb"]}])
+    proc = run_assemble(drain, claims_dir, out, "--budget", "1000", "--collision-decisions", decisions)
+    assert proc.returncode == 0, proc.stderr
+    assert entries()[1] == [("alpha/threads:big", 2250)], entries()
+
+    # A correction of the memory by another memory replaces the oversized section it names: its entry goes (no stale split request).
+    drain, claims_dir, out = build(os.path.join(tmp, "corrected"), {"alpha": claims("alpha", [big, {**big, "title": "Other large"}])})
+    with_agents(drain, {"ha": "dev-01", "hb": "dev-01"})
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    assert len(entries()[1]) == 2, entries()
+    set_claims(claims_dir, "alpha", [{"class": "threads", "topic": "fix", "title": "Big, corrected", "merge_target": "Big",
+                                      "body": "The corrected finding, written out in full with its reason.", "evidence": ["hb"]}])
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
+    assert "Big, corrected" in "".join(tree(out).values()) \
+        and entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1, entries()   # the section it did not correct keeps its entry
+
 
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
