@@ -31,11 +31,11 @@ NO_SUCH_TOPIC = "no such topic"
 NO_SUCH_RECORD = "no such record"
 
 # A References line carries every citation kind a claim has, flattened (slices.claim_block), so an entry is read by its kind
-# (ADR-014 rule 11): only a bare ADR-NNN and a topic are checked here. A pull request and a repository path are not links
+# (the rule is the requester's ADR-014 amendment, j680, pending on main): only a bare ADR-NNN and a topic are checked here. A pull request and a repository path are not links
 # into the memory corpus; memory_check owns a path's staleness.
 ADR_ENTRY_RE = re.compile(r"ADR-(\d{3})")
 PR_ENTRY_RE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+")
-PATH_ENTRY_RE = re.compile(r".*(?:/|\.[A-Za-z0-9]+$)")
+PATH_ENTRY_RE = re.compile(r".*(?:/.*|\.[A-Za-z0-9]+)")
 
 
 def names_in(root: str) -> set[str]:
@@ -96,7 +96,8 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
     field_adrs = adr.record_numbers(roots.adr_dir(engine=fabric_root)) | adr.record_numbers(roots.engine_adr_dir(engine=fabric_root))
     # `project_root` is <tree>/.agent-fabric/memory: the records of the project's own repository sit two levels above it,
     # never another project's same number.
-    project_adrs = adr.record_numbers(roots.adr_dir(root=os.path.dirname(os.path.dirname(project_root))))
+    # An empty root names no tree: roots.adr_dir(root="") would read docs/adr of the current directory.
+    project_adrs = adr.record_numbers(roots.adr_dir(root=os.path.dirname(os.path.dirname(project_root)))) if project_root else set()
     rows: list[dict[str, str]] = []
     for rel in sorted(set(files)):
         if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":

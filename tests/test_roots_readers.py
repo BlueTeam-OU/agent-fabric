@@ -386,10 +386,10 @@ def case_the_memory_readers_handed_the_engine_root_ask_for_the_operators_tree() 
 
 
 def case_a_references_entry_is_resolved_by_its_kind() -> None:
-    """ADR-014 rule 11: a bare ADR-NNN resolves against the records of the slice's own repository, a PR or a path is no link,
+    """A bare ADR-NNN resolves against the records of the slice's own repository, a PR or a path is no link,
     anything else is a topic. A field slice reads the fabric's records; a [[link]] stays a memory link."""
     from assembler import links
-    refs = "*References: ADR-001, ADR-002, ADR-003, #12, owner/repo#3, a/b.sql, real-topic, no-topic*\n"
+    refs = "*References: ADR-001, ADR-002, ADR-003, #12, owner/repo#3, a/b.sql, tools/x, https://h/o/r/pull/3, real-topic, no-topic*\n"
     body = "---\nname: a\n---\n\n## S\n\nText.\n\n" + refs
     with tempfile.TemporaryDirectory() as tmp, unset_operator():
         eng, tree = os.path.join(tmp, "engine"), os.path.join(tmp, "proj")
@@ -410,6 +410,23 @@ def case_a_references_entry_is_resolved_by_its_kind() -> None:
             ("ADR-001", "no such topic", "link"), ("ADR-001", "no such record", "references"),
             ("ADR-003", "no such record", "references"), ("real-topic", "other corpus", "references"),
             ("no-topic", "no such topic", "references")], rows
+        # The records that moved to the operator are the fabric's too.
+        op = os.path.join(tmp, "op")
+        write(os.path.join(op, "docs", "adr", "ADR-003-moved.md"), "# ADR-003 — x\n")
+        os.makedirs(os.path.join(op, "memory"))
+        with operator(op):
+            rel = os.path.join("memory", "f.md")
+            write(os.path.join(op, rel), body.replace("## S", "## F"))
+            rows = links.unresolved_links([rel], [op], eng, proj_root, [], set())
+            assert [r["target"] for r in rows if r["why"] == "no such record"] == ["ADR-001"], rows
+        # An empty root names no tree: the cwd's docs/adr, which holds ADR-001, is not read for it.
+        here = os.getcwd()
+        os.chdir(tree)
+        try:
+            rows = links.unresolved_links(["p/solution/a.md"], [proj_root], eng, "", [], set())
+        finally:
+            os.chdir(here)
+        assert ("ADR-001", "no such record") in [(r["target"], r["why"]) for r in rows], rows
 
 
 class _Stop(Exception):

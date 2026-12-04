@@ -15,7 +15,7 @@ from assembler.core import CARRIED_DROP, dropped_rows, files_changed, layout, Ru
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
-from assembler.links import unresolved_links
+from assembler.links import unresolved_links, NO_SUCH_RECORD
 
 
 def store_of(hr: dict) -> str:
@@ -636,9 +636,11 @@ def report(run: Run) -> int:
         for note in run.empty_crossrefs:
             print(f"  {note}", file=sys.stderr)
     if report["unresolved_links"]:
-        print("\nUNRESOLVED LINKS (written as they are; fix the memory, or draft the memory they name):", file=sys.stderr)
+        print("\nUNRESOLVED LINKS (written as they are; fix the memory, or draft the memory they name; 'no such record' is a decision record the repository lacks):", file=sys.stderr)
         for row in report["unresolved_links"]:
-            print(f"  {row['slice']}#{row['heading']}: [[{row['target']}]] ({row['in']}): {row['why']}", file=sys.stderr)
+            # A record is no memory: the advice above is for a memory link, so a record is named bare.
+            shown = row["target"] if row["why"] == NO_SUCH_RECORD else f"[[{row['target']}]]"
+            print(f"  {row['slice']}#{row['heading']}: {shown} ({row['in']}): {row['why']}", file=sys.stderr)
     if collisions:
         print("\nTITLE COLLISIONS (both claims kept):", file=sys.stderr)
         for note in collisions:
