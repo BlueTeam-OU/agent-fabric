@@ -25,10 +25,12 @@ import build_paperkey as bp  # noqa: E402
 import hashlib  # noqa: E402
 
 ALMA = 'ID="almalinux"\nID_LIKE="rhel centos fedora"\n'
-PRE_INSTALLED = ["bash.x86_64", "glibc.x86_64", "libgcc.x86_64", "make.x86_64", "gpg-pubkey.(none)"]
+PRE_INSTALLED = ["bash.x86_64", "glibc.x86_64", "libgcc.x86_64", "make.x86_64"]
 # What the fake transaction adds: gcc's dependencies, a glibc upgrade (same
 # name, so not an addition) and a key it imports (not a package).
 ADDED = ["cpp.x86_64", "gcc.x86_64", "glibc-devel.x86_64"]
+KEY = "gpg-pubkey.(none)"
+AFTER_DNF = sorted(PRE_INSTALLED + [KEY])  # the key stays: it is not a package
 
 FAKE_DNF = """#!/bin/sh
 D="{d}"
@@ -211,7 +213,7 @@ def main() -> int:
         check("the removal names exactly the packages the transaction added: not make (already there), not glibc "
               "(upgraded, not added), not the key dnf imported",
               removes and removes[0].split()[1:] == ["-y", "--setopt=clean_requirements_on_remove=False", *ADDED], str(removes))
-        check("the host holds what it held before, and the scratch is gone", b.state() == sorted(PRE_INSTALLED) and b.clean(), str(b.state()))
+        check("the host holds what it held before, plus the key dnf imported (a key is not a package), and the scratch is gone", b.state() == AFTER_DNF and b.clean(), str(b.state()))
         check("the sources checked are fetched in the order: tarball, sig, sources, key (all four)", len(b.calls) == 4, str(b.calls))
         pg = subprocess.run(["pgrep", "-f", b.scratch], capture_output=True)
         check("no process still holds the throwaway gnupg home", pg.returncode == 1, pg.stdout.decode())
@@ -232,6 +234,10 @@ def main() -> int:
               bp.judge_status(real.replace("1539956839 0 4", "1739956839 0 4"), 0, pin) is not None)
         check("an expired-key signature with no expiry line to compare is refused",
               bp.judge_status(real.replace("KEYEXPIRED", "KEYEXPIREX"), 0, pin) is not None)
+        goodsig = real.replace("EXPKEYSIG", "GOODSIG")
+        check("a good signature is accepted, and is not when gpg also says BADSIG, EXPSIG, ERRSIG or REVKEYSIG",
+              bp.judge_status(goodsig, 0, pin) is None
+              and all(bp.judge_status(goodsig + f"[GNUPG:] {k} X y\n", 0, pin) is not None for k in ("BADSIG", "EXPSIG", "ERRSIG", "REVKEYSIG")))
         check("a revoked key is refused", bp.judge_status(real.replace("EXPKEYSIG", "REVKEYSIG"), 0, pin) is not None)
         check("gpg exit 2 is refused whatever it printed", bp.judge_status(real, 2, pin) is not None)
         check("another primary fingerprint is refused", bp.judge_status(real, 0, "A" * 40) is not None)
@@ -254,8 +260,10 @@ def main() -> int:
         tampered = tar + b"\0"
         cases = {
             "SHA-512 of the tarball differs from dist-git's (the signature on the original is still good)":
-                (fixtures(tar=tampered), "SHA-512"),
-            "SHA-512 of the .sig differs from dist-git's": (fixtures(sig=sig + b"\0"), "SHA-512"),
+                (fixtures(tar=tampered), "not dist-git's"),
+            "SHA-512 of the tarball differs from dist-git's, the signature and the .sig's hash are good":
+                (fixtures(sources=sources(tar + b"x", sig)), "not dist-git's"),
+            "SHA-512 of the .sig differs from dist-git's": (fixtures(sig=sig + b"\0"), "not dist-git's"),
             "dist-git's sources has no entry for the tarball": (fixtures(sources=sources(tar, sig).splitlines(True)[1]), "no"),
             "dist-git's sources lists the tarball twice": (fixtures(sources=sources(tar, sig) + sources(tar, sig).splitlines(True)[0]), "not one"),
             "dist-git's sources is not parseable": (fixtures(sources=b"garbage\n"), "not one"),
@@ -333,11 +341,11 @@ def main() -> int:
         removes = [ln for ln in bb.dnf_log() if ln.startswith("remove")]
         check("make check fails: exit 1, nothing installed, the packages the transaction added are still removed",
               code == 1 and "make check" in err and not os.path.exists(os.path.join(bb.bindir, "paperkey"))
-              and len(removes) == 1 and bb.state() == sorted(PRE_INSTALLED), f"{code} {err}\n{bb.dnf_log()}")
+              and len(removes) == 1 and bb.state() == AFTER_DNF, f"{code} {err}\n{bb.dnf_log()}")
         bb = Box(fixtures(), switches=("fail-install-after",))
         code, out, err = bb.go()
         check("a dnf install that fails after adding packages: exit 1, what it added is removed, nothing built",
-              code == 1 and bb.state() == sorted(PRE_INSTALLED) and not os.path.exists(os.path.join(bb.bindir, "paperkey")), f"{code} {err}\n{bb.state()}")
+              code == 1 and bb.state() == AFTER_DNF and not os.path.exists(os.path.join(bb.bindir, "paperkey")), f"{code} {err}\n{bb.state()}")
         bb = Box(fixtures(), switches=("fail-remove",))
         code, out, err = bb.go()
         check("a removal that fails: exit 1, the packages left behind are named",
