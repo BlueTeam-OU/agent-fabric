@@ -36,6 +36,19 @@ transcript quiet, the last turn ended, no tool call pending) is restarted with `
 The INFO of a restarted episode is a message of its own (ledger value `<episode>#restart`): an alarm already sent while the session was
 held at a prompt does not stand in for "restarted it".
 
+THE UNANSWERED ACCOUNT (j205). Everything above reads the section of an account whose control agent ANSWERED; one that does not (row
+status "no answer") keeps its ledger entry and says nothing, so a control agent stopped for 29 h (2026-11-30, after a control-stop) was no
+alarm at all. So each run also keeps <state>/deaf-silent.json {account: {since, told}}: `since` is the first run that saw the account
+unanswered (an account is "seen" only by this alarm's own runs, so the age is at most one poll short), `told` that its INFO went. Once an
+account has been unanswered for SILENT_AFTER_S it reads the account's agentd unit with units.is_active (hostexec: `id -u`, then
+`systemctl --user is-active`, nothing else) and sends one INFO per episode: the account, the state word and how long, with
+`fabric-ctl <login> control-start` as the remedy when the unit is stopped. An unreadable is-active is said once as "unknown" with why.
+  - ALARM ONLY: nothing is started or restarted by this path; a control-stop may be deliberate, and what to do about one is the owner's;
+  - the episode ends when the account answers again (its entry and pending file go); a row of any other status, or no row, keeps the
+    entry: unknown is not recovered, here as above;
+  - its own pending file (key "silent:<account>"), so exit 3 of gzcoord-send is handled as j190 does, apart from the deaf INFO's.
+--dry-run reads the unit (a read) and prints what it would send, and records nothing.
+
 Not decided here: what the coordinator does about an alarm-only account (reading its pane)."""
 from __future__ import annotations
 
@@ -48,7 +61,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 CTL_TIMEOUT_S = 180
 SEND_TIMEOUT_S = 60
@@ -59,6 +72,11 @@ MAX_RESTARTS = 2
 RESTART_WINDOW_S = 24 * 3600
 RESTART_TAG = "#restart"
 ALREADY = "already restarted by another run: "
+SILENT_LEDGER = "deaf-silent.json"
+SILENT_KEY = "silent:"
+# 30 min: six polls of the 5-minute timer. A control agent restarts itself in seconds (RestartSec=5) and an upgrade or a host reboot
+# takes minutes, so a shorter bound would say each of those; the case that made this (29 h) is far past it.
+SILENT_AFTER_S = 30 * 60
 
 
 def read_ledger(path: str) -> dict[str, str]:
@@ -73,7 +91,22 @@ def read_ledger(path: str) -> dict[str, str]:
     return data
 
 
-def write_ledger(path: str, ledger: dict[str, str]) -> None:
+def read_silent(path: str) -> dict[str, dict]:
+    """{account: {"since": epoch seconds, "told": bool}}. Unreadable is not empty: starting over would restart every age and say none."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return {}
+    ok = isinstance(data, dict) and all(
+        isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("told"), bool)
+        and isinstance(v.get("since"), (int, float)) and not isinstance(v.get("since"), bool) for k, v in data.items())
+    if not ok:
+        raise ValueError(f"{path} is not a map of account to {{since, told}}")
+    return data
+
+
+def write_ledger(path: str, ledger: Mapping[str, Any]) -> None:
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=LEDGER + ".")
     try:
@@ -424,6 +457,89 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
     return new, said, failed
 
 
+def unit_state(host: str, login: str, run: Callable[..., Any] | None = None) -> str:
+    """The account's agentd unit state word, read through hostexec. Only `id -u` and `systemctl --user is-active` run: this path starts
+    nothing. Raises units.StepFailed when the host could not be asked or answered no state."""
+    from control import units
+    if not units.LOGIN.fullmatch(login):
+        raise units.StepFailed(f"{login!r} is not a login name")
+    run = run or units.hostexec_run()
+    uid = units.user_uid(run, host, login, units.STEP_TIMEOUT_S)
+    return units.is_active(run, host, login, uid, units.STEP_TIMEOUT_S)
+
+
+def silent_message(key: str, d: dict) -> tuple[str, str, str]:
+    """(subject, CONTEXT, NOTES) of the unanswered-account INFO; `key` is SILENT_KEY + the account."""
+    from control import units
+    account = key.removeprefix(SILENT_KEY)
+    minutes = int(d.get("age_s", 0)) // 60
+    word = str(d.get("word"))
+    if word == "unknown":
+        state = f"Its agentd unit could not be read ({d.get('why')})."
+    else:
+        state = f"Its agentd unit reads: {word}."
+    context = (f"{account}'s control agent has not answered `fabric-ctl all deaf` for {minutes} min (first missed at {d.get('since')}). {state} "
+               "While it does not answer, no alarm of its session (deaf, disk, usage) can reach the coordinator.")
+    if word in units.STOPPED_STATES:
+        notes = (f"Start it with `fabric-ctl {account} control-start`, unless it was stopped on purpose (`control-stop`). This alarm starts nothing. "
+                 "One message per episode: it is not repeated while the account stays unanswered. Rule: tools/fabric/control/deaf_alarm.py.")
+    elif word == "unknown":
+        notes = (f"Whether it is stopped is not known: if it is, `fabric-ctl {account} control-start` starts it (unless it was stopped on purpose); "
+                 f"if not, read its journal (`journalctl --user -u {units.UNIT}` as {account}). This alarm starts nothing. "
+                 "One message per episode. Rule: tools/fabric/control/deaf_alarm.py.")
+    else:
+        notes = (f"The unit is not stopped, so `fabric-ctl {account} control-start` would change nothing: read its journal "
+                 f"(`journalctl --user -u {units.UNIT}` as {account}). This alarm starts nothing. One message per episode. Rule: tools/fabric/control/deaf_alarm.py.")
+    return f"{account}: control agent unanswered for {minutes} min (unit {word})", context, notes
+
+
+def silent(rows: list[dict], state: Mapping[str, dict], now: float, to: str, dry_run: bool = False,
+           probe: Callable[[str, str], str] | None = None, send_one: Callable[[str, dict, str], None] | None = None,
+           pending_dir: str | None = None, save: Callable[[dict[str, dict]], None] | None = None) -> tuple[dict[str, dict], list[str], list[str]]:
+    """(the new state, the lines said, the failures). Apart from `probe` (a read) and `send_one`, its only effect is removing an answered
+    account's pending file. `now` is an input: a test fixes it, and no age is ever slept."""
+    from control import units
+    new = {a: dict(v) for a, v in state.items()}
+    said: list[str] = []
+    failed: list[str] = []
+    for row in sorted(rows, key=lambda r: r["account"]):
+        account = row["account"]
+        if row.get("status") == "ok":
+            if new.pop(account, None) is not None and pending_dir and not dry_run:
+                try:
+                    drop_pending(pending_dir, SILENT_KEY + account)
+                except OSError as e:
+                    failed.append(f"{account}: its pending file cannot be removed: {e}")
+            continue
+        if row.get("status") != "no answer":
+            continue      # not a row this reads: unknown is not recovered
+        entry = new.setdefault(account, {"since": now, "told": False})
+        age = now - entry["since"]
+        if entry["told"] or age < SILENT_AFTER_S:
+            continue
+        host = str(row.get("host"))
+        try:
+            word, why = (probe or unit_state)(host, account), ""
+        except (units.StepFailed, OSError, subprocess.SubprocessError, ValueError) as e:
+            word, why = "unknown", str(e)[:200]
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(entry["since"]))
+        d = {"episode": "silent", "host": host, "word": word, "why": why, "since": since, "age_s": int(age)}
+        if not dry_run:
+            try:
+                (send_one or (lambda k, dd, t: send(k, dd, t, pending_dir=pending_dir, message=silent_message)))(SILENT_KEY + account, d, to)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                failed.append(f"{account}: {e}")
+                continue
+            entry["told"] = True
+            if save:
+                try:
+                    save(new)      # after each confirmed send, as alarm() does
+                except OSError:
+                    pass      # main's final write covers it, and reports when that fails too
+        said.append(f"{account}: control agent unanswered {int(age) // 60} min since {since}, unit {word} -> {to}")
+    return new, said, failed
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="deaf_alarm.py", description="One INFO to the coordinator per deaf account and episode.")
     ap.add_argument("--to", help="the address told (default: this login)")
@@ -469,6 +585,25 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as e:
             print(f"deaf_alarm: the ledger cannot be written ({e}); the next run sends these again", file=sys.stderr)
             return 3
+    silent_path = os.path.join(util.state_dir(), SILENT_LEDGER)
+    try:
+        silent_before = read_silent(silent_path)
+    except (ValueError, OSError) as e:      # not an empty state: the deaf alarm above went, this one is skipped and said
+        print(f"deaf_alarm: {e}; the unanswered accounts are not read this run", file=sys.stderr)
+        for f in failed:
+            print(f"deaf_alarm: not confirmed sent: {f}", file=sys.stderr)
+        return 3
+    silent_after, silent_said, silent_failed = silent(
+        rows, silent_before, time.time(), to, a.dry_run, pending_dir=pending_dir, save=lambda s: write_ledger(silent_path, s))
+    for line in silent_said:
+        print(line)
+    if silent_after != silent_before and not a.dry_run:
+        try:
+            write_ledger(silent_path, silent_after)
+        except OSError as e:
+            print(f"deaf_alarm: the unanswered-account state cannot be written ({e}); the next run sends these again", file=sys.stderr)
+            return 3
+    failed = failed + silent_failed
     for f in failed:
         print(f"deaf_alarm: not confirmed sent: {f}", file=sys.stderr)
     return 3 if failed or unreadable else 0

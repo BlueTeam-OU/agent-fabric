@@ -503,7 +503,150 @@ class Alarm(unittest.TestCase):
             deaf_alarm.read_rows(hang)
 
 
+def quiet(account: str, host: str = "h") -> dict:
+    return {"account": account, "host": host, "status": "no answer"}
+
+
+class Silent(unittest.TestCase):
+    """An account whose control agent stays unanswered (j205): one INFO per episode, from the unit's state word, starting nothing."""
+    BOUND = deaf_alarm.SILENT_AFTER_S
+
+    def run_silent(self, rows, state, now, probe=lambda h, a: "inactive", dry=False):
+        sent: list = []
+        probed: list = []
+
+        def p(h, a):
+            probed.append((h, a))
+            return probe(h, a)
+        out = deaf_alarm.silent(rows, state, now, "h/user", dry, p, lambda k, d, t: sent.append((k, d, t)))
+        return out, sent, probed
+
+    def test_unanswered_past_the_bound_with_a_stopped_unit_is_one_info_per_episode(self) -> None:
+        (state, said, failed), sent, _ = self.run_silent([quiet("a")], {}, NOW)
+        self.assertEqual((sent, said, failed, state), ([], [], [], {"a": {"since": NOW, "told": False}}))      # first seen: the age starts here
+        (state, said, failed), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND - 1)
+        self.assertEqual((sent, probed), ([], []))      # under the bound: nothing is read or said
+        (state, said, failed), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND)
+        self.assertEqual((len(sent), probed, failed), (1, [("h", "a")], []))
+        key, d, to = sent[0]
+        self.assertEqual((key, to, d["word"]), ("silent:a", "h/user", "inactive"))
+        subject, context, notes = deaf_alarm.silent_message(key, d)
+        self.assertIn("a: control agent unanswered for 30 min (unit inactive)", subject)
+        self.assertIn("fabric-ctl a control-start", notes)
+        self.assertTrue(state["a"]["told"])
+        (state, _, _), sent, probed = self.run_silent([quiet("a")], state, NOW + 5 * self.BOUND)
+        self.assertEqual((sent, probed), ([], []))      # not one per poll
+
+    def test_an_account_that_answers_again_ends_the_episode(self) -> None:
+        state = {"a": {"since": NOW, "told": True}}
+        (state, _, _), sent, _ = self.run_silent([{"account": "a", "host": "h", "status": "ok"}], state, NOW + 9 * self.BOUND)
+        self.assertEqual((state, sent), ({}, []))
+        (state, _, _), sent, _ = self.run_silent([quiet("a")], state, NOW + 10 * self.BOUND)      # silent again: a new episode, its age starts over
+        self.assertEqual((sent, state["a"]), ([], {"since": NOW + 10 * self.BOUND, "told": False}))
+        _, sent, _ = self.run_silent([quiet("a")], state, NOW + 11 * self.BOUND)
+        self.assertEqual(len(sent), 1)
+
+    def test_an_unreadable_unit_is_said_once_as_unknown(self) -> None:
+        from control import units
+
+        def boom(h, a):
+            raise units.StepFailed("systemctl --user is-active: no answer within 60 s")
+        (state, said, failed), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, boom)
+        self.assertEqual((len(sent), failed), (1, []))
+        subject, context, notes = deaf_alarm.silent_message(*sent[0][:2])
+        self.assertIn("(unit unknown)", subject)
+        self.assertIn("could not be read (systemctl --user is-active: no answer within 60 s)", context)
+        self.assertIn("Whether it is stopped is not known", notes)      # an unread unit is neither told to be started nor said to be running
+        self.assertNotIn("is not stopped", notes)
+        (_, _, _), sent2, probed = self.run_silent([quiet("a")], state, NOW + 2 * self.BOUND, boom)
+        self.assertEqual((sent2, probed), ([], []))
+
+    def test_a_running_unit_that_does_not_answer_is_not_told_to_be_started(self) -> None:
+        (_, _, _), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, lambda h, a: "active")
+        _, _, notes = deaf_alarm.silent_message(*sent[0][:2])
+        self.assertIn("would change nothing", notes)
+        self.assertNotIn("Start it with", notes)
+
+    def test_a_failed_send_is_not_recorded_and_is_tried_again(self) -> None:
+        def boom(k, d, t):
+            raise RuntimeError("gzcoord-send exited 1")
+        state = {"a": {"since": NOW, "told": False}}
+        new, said, failed = deaf_alarm.silent([quiet("a")], state, NOW + self.BOUND, "h/user", False, lambda h, a: "inactive", boom)
+        self.assertEqual((new["a"]["told"], said, len(failed)), (False, [], 1))
+
+    def test_a_row_of_another_status_or_no_row_keeps_the_entry(self) -> None:
+        state = {"a": {"since": NOW, "told": True}, "b": {"since": NOW, "told": False}}
+        rows = [{"account": "a", "host": "h", "status": "weird"}, {"account": "c", "host": "h", "status": "weird"}]
+        (new, _, _), sent, probed = self.run_silent(rows, state, NOW + 9 * self.BOUND)
+        self.assertEqual((new, sent, probed), (state, [], []))      # and one that was never seen unanswered does not start an age
+
+    def test_an_answered_account_loses_its_pending_file_and_a_dry_run_keeps_it(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            kept = deaf_alarm.pending_path(d, "silent:a", "silent")
+            other = deaf_alarm.pending_path(d, "a", "end@1")      # the deaf INFO's file of the same account is not this path's
+            for p in (kept, other):
+                with open(p, "w") as fh:
+                    fh.write("kept")
+            ok = [{"account": "a", "host": "h", "status": "ok"}]
+            state = {"a": {"since": NOW, "told": True}}
+            deaf_alarm.silent(ok, state, NOW, "h/user", True, pending_dir=d)
+            self.assertTrue(os.path.exists(kept))
+            deaf_alarm.silent(ok, state, NOW, "h/user", False, pending_dir=d)
+            self.assertEqual((os.path.exists(kept), os.path.exists(other)), (False, True))
+
+    def test_a_dry_run_reads_the_unit_and_records_nothing(self) -> None:
+        state = {"a": {"since": NOW, "told": False}}
+        (new, said, _), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND, dry=True)
+        self.assertEqual((new, sent, probed, len(said)), (state, [], [("h", "a")], 1))
+
+    def test_the_unit_is_read_and_nothing_is_started(self) -> None:
+        calls: list = []
+
+        def run(host, argv, timeout):
+            calls.append(argv)
+            return (0, "1001\n", "") if argv[0] == "id" else (3, "inactive\n", "")
+        self.assertEqual(deaf_alarm.unit_state("h", "a", run), "inactive")
+        verbs = [c[c.index("--user") + 1] for c in calls if "--user" in c]
+        self.assertEqual((calls[0][:2], verbs), (["id", "-u"], ["is-active"]))
+        for c in calls:
+            self.assertFalse({"start", "stop", "restart", "enable"} & set(c), c)
+        with self.assertRaises(Exception):      # positive control: an answer that is no state word is a failure to read, not a state
+            deaf_alarm.unit_state("h", "a", lambda h, a, t: (0, "1001\n", "") if a[0] == "id" else (1, "", "Failed to connect to bus"))
+        with self.assertRaises(Exception):
+            deaf_alarm.unit_state("h", "a b", run)      # a name that is no login is never passed to a host
+
+    def test_the_state_file_round_trips_and_a_corrupt_one_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            path = os.path.join(d, deaf_alarm.SILENT_LEDGER)
+            self.assertEqual(deaf_alarm.read_silent(path), {})
+            deaf_alarm.write_ledger(path, {"a": {"since": NOW, "told": False}})
+            self.assertEqual(deaf_alarm.read_silent(path), {"a": {"since": NOW, "told": False}})
+            for bad in ('{"a": "episode"}', '{"a": {"since": "x", "told": false}}', '{"a": {"since": 1, "told": "no"}}', "[1]"):
+                with open(path, "w") as fh:
+                    fh.write(bad)
+                with self.assertRaises(ValueError):
+                    deaf_alarm.read_silent(path)
+
+    def test_main_keeps_the_state_and_a_dry_run_leaves_it_byte_identical(self) -> None:
+        from unittest import mock
+        from control.ops import util
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            path = os.path.join(d, deaf_alarm.SILENT_LEDGER)
+            for dry, changed in ((True, False), (False, True)):      # the live run is the positive control: it records the first sight
+                if os.path.exists(path):
+                    os.unlink(path)
+                deaf_alarm.write_ledger(path, {"x": {"since": NOW, "told": True}})
+                with open(path, "rb") as fh:
+                    before = fh.read()
+                with mock.patch.object(util, "state_dir", return_value=d), mock.patch.object(deaf_alarm, "read_rows", return_value=[quiet("a")]):
+                    self.assertEqual(deaf_alarm.main(["--to", "h/user", "--no-restart"] + (["--dry-run"] if dry else [])), 0)
+                with open(path, "rb") as fh:
+                    self.assertEqual(fh.read() != before, changed, dry)
+            self.assertEqual(sorted(deaf_alarm.read_silent(path)), ["a", "x"])      # x has no row this run: unknown is not recovered, its entry stays
+
+
 class Table(unittest.TestCase):
+
     def test_status_cell_and_verb(self) -> None:
         cell = ctl._deaf_cell(row("a", "end@1")["deaf"])
         self.assertIn("DEAF 50 min", cell)
