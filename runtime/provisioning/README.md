@@ -258,9 +258,10 @@ says otherwise.
    and the run ends with exit 3 again, open on the row's countersignature.
 7. **The roster row, with `host`.** A row for a host other than the
    coordinator's carries `host`, and `gzcoord-carrier roster-admit`
-   countersigns it with the row (#729). The row step 7d writes has no
-   `host` yet, so the coordinator adds it before the admit
-   (`runtime/hosts/README.md` step 16). Merge the roster (#735 for
+   countersigns it with the row (#729). Step 7d writes it: `host` is the
+   far host's registry id, read from the worker's own host name, and a
+   row for the coordinator's host has no `host` key. The coordinator adds
+   nothing before the admit. Merge the roster (#735 for
    fabric-probe-h2), upgrade, and pull the operator's checkout.
 8. **The third run**, the same command. It prints `7d. roster row valid`
    and `7e. agent-fabric-agentd and the carrier's units started`, and
