@@ -132,7 +132,8 @@ name is
     reads `$( (…) …)` instead, and the walk names none of it. The same holds
     for a `(( … ))` command where a word begins (`((echo a) )` is `( (echo a)
     )`), for `$[ … ]`, and for `${ … }`, where a `<<` is a pattern and a `#` no
-    comment but a `<( … )` runs (j39); within `"…"` no `<(` is parsed. `${ `
+    comment but a `<( … )` runs (j39); within `"…"`, through any of these, no
+    `<(` is parsed and a `'` is a character. `${ `
     and `${|` are a matched pair to bash 5.2 (a bad substitution, then the
     next line runs) and a command substitution to bash 5.3: the walk follows
     neither, so such a word is one it cannot name (#786);
@@ -175,6 +176,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+from collections import deque
 import os
 import re
 import sys
@@ -221,9 +223,8 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{"}
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # After `$`, what starts an expansion (a name or digit is tested apart): `${`, `$@`, `$?`, `$$`, `$!`, `$-`, `$#`, `$*`.
 EXPANSION_CHARS = set("_{@*#?$!-")
-# The walk's stack kinds that are bash's matched pairs, not command text: $(( )) and (( )), $[ ], ${ } (P, or Q in
-# double quotes) (live_text).
-OPAQUE = "ARPQ"
+# The walk's stack kinds that are bash's matched pairs, not command text: $(( )) and (( )), $[ ], ${ } (live_text).
+OPAQUE = "ARP"
 # After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its commands and
 # heredocs; bash 5.2 reads the same text as a matched pair, says "bad substitution" and runs the next line. The walk
 # opens no group for it and names nothing (live_text; review of #786).
@@ -345,16 +346,22 @@ def live_text(cmd: str) -> tuple[str, str]:
     plain = fabric_plain()      # once per walk, a set lookup per word: the suite's 100 000 `eval`s are timed
     states = [Simple()]
     # N: unquoted (top level, $( … ) or ` … `); D: inside "…"; A: inside $(( … )) or a (( … )) command; R: inside
-    # $[ … ]; P: inside ${ … }; Q: inside a ${ … } within "…". A, R, P and Q are bash's matched pairs
-    # (parse_matched_pair, parse_arith_cmd): no `<` or `>` in them is a redirection or a heredoc, no `#` a comment, and no
-    # word a command (OPAQUE).
+    # $[ … ]; P: inside ${ … }. A, R and P are bash's matched pairs (parse_matched_pair, parse_arith_cmd): no `<` or `>`
+    # in them is a redirection or a heredoc, no `#` a comment, and no word a command (OPAQUE).
     stack = ["N"]
+    # Beside each frame of `stack`: an A, R or P opened inside "…", directly or through others, where bash parses no
+    # `<( … )` and a `'` is a character (`"${x:-'}"` closes at the first `}`); a $( … ) or backtick quotes afresh.
+    dq = [False]
     depth = [0]                 # open parentheses inside each $( … ) and $(( … )), brackets inside each $[ … ]
     # Heredocs queued and not yet read, by the stack depth they were queued at: (delimiter, quoted, <<-). bash reads
     # their bodies at the next newline of the same frame: a newline inside a group or a quote is a character of it,
     # one inside a $( … ) or backtick is that frame's own (parse_comsub saves the outer heredocs), and a frame that
     # closes first drops its unread ones (review of #786, F1 and F3).
-    pending: dict[int, list[tuple[str, bool, bool]]] = {}
+    pending: dict[int, deque[tuple[str, bool, bool]]] = {}
+    # A $( … )'s heredocs it closed without reading: bash warns ("unterminated here-document") and gathers them at the
+    # very next newline, in whatever frame, a `${ }`, a `"…"` or a `$(( ))` too, ahead of that frame's own (bash 5.2
+    # on fabric-h2, review of #786 F4). A backtick's text is reparsed when it runs, where they meet its end: dropped.
+    soon: deque[tuple[str, bool, bool]] = deque()
     n, i = len(cmd), 0
 
     def group(at: int) -> str:
@@ -467,6 +474,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         s.reset()
 
     def open_sub(kind: str, in_word: bool = True) -> None:
+        dq.append(kind in OPAQUE and (stack[-1] == "D" or (stack[-1] in OPAQUE and dq[-1])))
         if in_word:                         # not for a `(( … ))` command, which is no part of a word
             mark()                          # the word holding the substitution is not text the walk can read
             states[-1].word.append("")
@@ -475,11 +483,32 @@ def live_text(cmd: str) -> tuple[str, str]:
         if kind != "B":
             depth.append(0)
 
+    def read_bodies(due: list[tuple[str, bool, bool]]) -> None:
+        """Read each heredoc's body from `i`, the start of the line after a newline, in order."""
+        nonlocal i
+        for delim, quoted, dash in due:
+            body_start = i
+            while i < n:
+                nl = cmd.find("\n", i)
+                line_end = n if nl == -1 else nl
+                line = cmd[i:line_end]
+                # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
+                if (line.lstrip("\t") if dash else line) == delim:
+                    (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
+                    i = line_end
+                    break
+                i = line_end + 1
+            else:
+                (inert if quoted else live).append(" " + cmd[body_start:n] + " ")
+
     def close_sub(kind: str) -> None:
-        pending.pop(len(stack), None)       # unterminated: bash warns and reads no body for it
+        unread = pending.pop(len(stack), None)
+        if unread and kind != "B":
+            soon.extend(unread)
         separator()
         states.pop()
         stack.pop()
+        dq.pop()
         if kind != "B":
             depth.pop()
 
@@ -488,12 +517,20 @@ def live_text(cmd: str) -> tuple[str, str]:
         top = stack[-1]
         s = states[-1]
         if top == "D":
+            if c == "\n" and soon:
+                live.append(c)
+                i += 1
+                due = list(soon)
+                soon.clear()
+                read_bodies(due)
+                continue
             if c == "\\" and i + 1 < n:
                 live.append(cmd[i:i + 2])
                 i += 2
                 continue
             if c == '"':
                 stack.pop()
+                dq.pop()
             elif c == "$" and cmd.startswith("$$", i):
                 mark()                              # bash pairs `$$` first: `"$${"` opens no group (review of #786, F2)
                 add("$$")
@@ -502,7 +539,7 @@ def live_text(cmd: str) -> tuple[str, str]:
                 continue
             elif c == "$" and group(i):
                 # `"${x:-"<<3"}"`: the inner quotes are the group's, not the end of the string (review of #786).
-                open_sub("Q" if group(i) == "P" else "R")
+                open_sub(group(i))
                 live.append(cmd[i:i + 2])
                 i += 2
                 continue
@@ -521,6 +558,8 @@ def live_text(cmd: str) -> tuple[str, str]:
             else:
                 if c == "$" and i + 1 < n and (cmd[i + 1].isalnum() or cmd[i + 1] in EXPANSION_CHARS):
                     mark()
+                if c == "$" and cmd.startswith("${", i) and i + 2 < n and not group(i):
+                    dynamic = dynamic or "word"     # `"${ cmd; }"`: as unquoted below (review of #786, F5)
                 add(c)
             live.append(c)
             i += 1
@@ -557,8 +596,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         if c == "$" and group(i):
             # Matched pairs where bash reads `<<` as a shift or a pattern, never a heredoc whose delimiter swallowed
             # the next line unwalked (PR 778 round-2 review §2, j39). The word holding them is unnamed, as for `$c`.
-            # Within a Q, still in the double quotes, a `${` is a Q.
-            open_sub("Q" if top == "Q" and group(i) == "P" else group(i))
+            open_sub(group(i))
             live.append(cmd[i:i + 2])
             i += 2
             continue
@@ -568,7 +606,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             live.append(c)
             i += 1
             continue
-        if c == "'":
+        if c == "'" and not (top in OPAQUE and dq[-1]):
             close = cmd.find("'", i + 1)
             # A quote left open is live: bash refuses the command anyway, and an open quote must not hide what follows.
             (inert if close != -1 else live).append(" " + cmd[i + 1:(n if close == -1 else close)] + " ")
@@ -585,12 +623,15 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c == '"':
             stack.append("D")
+            dq.append(False)
             live.append(c)
             s.word.append("")                            # a word has begun: a `#` after it is no comment
             i += 1
             continue
-        if top == "P" and c in "<>" and cmd[i + 1:i + 2] == "(":
-            open_sub("S")                       # `${x:-<(cmd)}`: bash runs a process substitution there
+        if c in "<>" and cmd[i + 1:i + 2] == "(" and (top in "NSB" or (top == "P" and not dq[-1])):
+            # A process substitution, `${x:-<(cmd)}` included, is a frame of its own: an outer heredoc's body comes
+            # after its `)` (review of #786). Not in "…", where bash parses none.
+            open_sub("S")
             live.append(cmd[i:i + 2])
             i += 2
             continue
@@ -629,28 +670,19 @@ def live_text(cmd: str) -> tuple[str, str]:
                 raw = cmd[j:k]
             delim = raw.replace("'", "").replace('"', "").replace("\\", "")
             if delim:
-                pending.setdefault(len(stack), []).append((delim, raw != delim, dash))
+                pending.setdefault(len(stack), deque()).append((delim, raw != delim, dash))
             live.append(cmd[i:k])
             i = k
             continue
-        if c == "\n" and len(stack) in pending:
+        # No group is ever at a depth with pending heredocs: they are queued only in N, S or B, and a frame's go when
+        # it closes. So a newline in a group reads only `soon`.
+        if c == "\n" and (soon or len(stack) in pending):
             separator()
             live.append(c)
             i += 1
-            for delim, quoted, dash in pending.pop(len(stack)):
-                body_start = i
-                while i < n:
-                    nl = cmd.find("\n", i)
-                    line_end = n if nl == -1 else nl
-                    line = cmd[i:line_end]
-                    # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
-                    if (line.lstrip("\t") if dash else line) == delim:
-                        (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
-                        i = line_end
-                        break
-                    i = line_end + 1
-                else:
-                    (inert if quoted else live).append(" " + cmd[body_start:n] + " ")
+            due = list(soon) + list(pending.pop(len(stack), ()))
+            soon.clear()
+            read_bodies(due)
             continue
         if c in "<>" and cmd[i + 1:i + 2] != "(":
             # A redirection: its fd number (`2` of `2>/dev/null`) and its target are not command words. Dropped here,
@@ -693,6 +725,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             # The second `(` of `$((` was a subshell's, and this `)` closes it.
             dynamic = dynamic or "word"
             stack[-1] = top = "S"
+            dq[-1] = False
             depth[-1] = 1
         if top in "SA" and c == "(":
             depth[-1] += 1
@@ -714,8 +747,8 @@ def live_text(cmd: str) -> tuple[str, str]:
                 i += 1
                 continue
             depth[-1] -= 1
-        elif top in "PQ" and c == "}":
-            close_sub(top)                              # the first `}`: `${x:-{a}b}` is `{a` then `b}`
+        elif top == "P" and c == "}":
+            close_sub("P")                              # the first `}`: `${x:-{a}b}` is `{a` then `b}`
             live.append(c)
             i += 1
             continue
@@ -755,7 +788,8 @@ def live_text(cmd: str) -> tuple[str, str]:
         separator()
         states.pop()
         while stack.pop() == "D":           # a `"` left open inside it goes with it
-            pass
+            dq.pop()
+        dq.pop()
     separator()
     return "".join(live) + ("".join(inert) if runner else ""), dynamic
 

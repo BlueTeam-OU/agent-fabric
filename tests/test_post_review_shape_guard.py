@@ -423,9 +423,15 @@ def main() -> int:
     # `"${x:-"<<3"}"` is one word (pre-existing), where no `<(` is parsed. `${ ` is a matched pair to bash 5.2 and a
     # command substitution to 5.3, so it names nothing. Each read by bash 5.2 on fabric-h2, 2026-12-05. Mutations:
     # reading every pending heredoc at any newline passes the four group cases and the bare $( ) and backtick (the two
-    # F3 cases pass under round 1's one floor for all, 78daa3097); close_sub keeping a frame's unread heredocs, or
-    # dropping the frame below's, passes the unterminated one; either `$$` branch dropped passes its two; D's group
-    # branch dropped passes the nested quotes; Q read as P passes the `<(` one; `${ `'s word cause dropped the last.
+    # F3 cases pass under round 1's one floor for all, 78daa3097). F4: bash gathers a $( )'s unread heredocs at the
+    # enclosing frame's next newline, before its own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
+    # $(( )) as well, no `<(` is parsed and a `'` is a character, and `"${ "` is 5.3's command substitution.
+    # Mutations: close_sub dropping a $( )'s unread heredocs passes the two F4 cases and refuses the passing ones;
+    # reading them only at a newline outside a group, or not in "…", refuses the matching passing case; the
+    # top-level `<(` frame dropped passes its case; `dq` not inherited through R passes the `$[` one; the `'` rule
+    # dropped passes its case; D's `${ ` cause dropped passes the last; either `$$` branch dropped passes its two; D's
+    # group branch dropped passes the nested quotes; P's `<(` taken in "…" passes the `<(` one; `${ `'s word cause
+    # dropped passes the 5.2 one.
     unnameable += [
         ("a heredoc queued before a ${ } across a newline", "cat <<'E' ${x:-\n}\nE\n$c post-review 1 < r\necho }"),
         ("a heredoc queued before a $[ ] across a newline", "cat <<'E' $[1+\n0]\nE\n$c post-review 1 < r\necho ]"),
@@ -442,18 +448,28 @@ def main() -> int:
          "cat <<'A' $[$(cat <<'B'\nA\nB\n)]\nA\n$c post-review 1 < r"),
         ("a $( ) across a newline, after a heredoc", "cat <<'A' $(\n$c post-review 1 < r\nA\n)\nA"),
         ("a backtick across a newline, after a heredoc", "cat <<'A' `\n$c post-review 1 < r\nA\n`\nA"),
-        ("a heredoc left unterminated in a $( ) is not the next one's", "echo $(cat <<'B')\necho $(\n$c post-review 1 < r\nB\n)"),
+        ("a $( )'s unread heredoc is read after it, so a ' in it hides nothing",
+         "echo $(cat <<'B')\necho '\nB\n$c post-review 1 < r\necho '"),
+        ("the same for a <( ) in a ${ }", "echo ${x:-<(cat <<'B')}\necho '\nB\n$c post-review 1 < r\necho '"),
+        ("a top-level <( ) across a newline, after a heredoc", "cat <<'A' <(\n$c post-review 1 < r\nA\n)\nA"),
+        ("no <( in a ${ } under a $[ ] in double quotes", 'echo "$[${y+<(echo }]"\n$c post-review 1 < r\necho ")}]"'),
+        ("a ' is a character in a double-quoted ${ }", 'echo "${x:-\'}"\n$c post-review 1 < r\necho "\'}"'),
+        ("${ in double quotes (bash 5.3 runs it)", 'echo "${ $c post-review 1 < r; }"'),
         ("no <( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"'),
         ("${ , a group to bash 5.2 and a command substitution to 5.3", "echo ${ <<'E' }\n$c post-review 1 < r\nE"),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
+        ("a $( )'s unread heredoc takes the next lines as its body",
+         "echo $(cat <<'B')\necho $(\nfabric-pr post-review 1 | x\nB\n)"),
+        ("…at the next newline even inside a ${ }", "echo ${x:-$(cat <<'B')\nfabric-pr post-review 1 | x\nB\n}"),
+        ("…or inside double quotes", 'echo "$(cat <<\'B\')\nfabric-pr post-review 1 | x\nB\n"'),
         ("a (( )) command and a for (( )), beside a <", "(( n = 1 << 3 )) && for (( i=0; i<n; i++ )); do :; done < f"),
         ("$[ ] and ${ } shapes, then a grep", 'echo $[ 1 << 3 ] ${x:-<<3} ${#x} ${x:-{a}b}\ngrep -n "$x" f < g'),
     ]
     # A lone `)` makes `$((` a command substitution, no group: the newline after it ends the line, and a quoted heredoc
     # queued there is inert. refused() cannot show it (the reparse names nothing, so a `<` refuses), live_text() can.
-    # Mutation: close_sub dropping the unread heredocs one frame too shallow drops this one, and its body is live.
+    # Mutation: the reparse leaving the frame an A (no `stack[-1] = "S"`) keeps the body live.
     text, _ = g.live_text("cat <<'E' $((x) )\nINERT_BODY\nE")
     check("a lone ) closes no group: the quoted heredoc after it stays inert", "INERT_BODY" not in text, text)
     for label, cmd in refused + unnameable:
