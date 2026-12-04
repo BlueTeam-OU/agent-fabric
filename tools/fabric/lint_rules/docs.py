@@ -790,15 +790,16 @@ def skill_findings(root: str) -> list[str]:
 
 
 def declared_programs(root: str) -> list[re.Pattern]:
-    """One pattern per program name a project's registry entry declares (`programs`), matched as `project_name_findings` matches an id,
-    so removing a name from a line never leaves a longer id (`proj.part` from a program `proj`) half-removed and unseen.
+    """One pattern per program name a project's registry entry declares (`programs`): the name as a word, whatever follows it
+    that is no letter or digit (`deck-bin.service`, `deck-bin_x`). The pattern only finds where a program is named; what it
+    exempts is decided in `project_name_findings`, by span, so a program never hides an id that continues it.
     A malformed `programs` declares nothing: project_rename_findings reports it, and a name nobody can read is no exemption."""
     out: dict[str, None] = {}
     for entry in (_registry_projects(root) or {}).values():
         programs = entry.get("programs") if isinstance(entry, dict) else None
         if isinstance(programs, list):
             out.update((p, None) for p in programs if isinstance(p, str) and PROGRAM_NAME.fullmatch(p))
-    return [re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9.])") for p in sorted(out, key=len, reverse=True)]
+    return [re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9])") for p in sorted(out)]
 
 
 def project_name_findings(root: str) -> list[str]:
@@ -807,7 +808,12 @@ def project_name_findings(root: str) -> list[str]:
     adapters, the tools, the GZCoord runtime. What a project needs said
     goes in its own integration (projects/<id>/) or its working copy's
     .agent-fabric/ remit. The fabric's own id and remote are exempt; so
-    are tests, READMEs and history."""
+    are tests, READMEs and history.
+
+    A program a project declares (`programs`, agent-fabric ADR-004 §5 rule 2) is not the project's name: an id match that
+    lies wholly inside a program's match is exempt, and any other is not. So an id that continues a program (`gz-decks`
+    past a program `gz`, `proj.part` past `proj`) is still refused, and a program followed by a suffix (`deck-bin.service`)
+    hides the shorter id inside it (`deck`). Old ids (`renamed_from`) are not counted here: nothing writes one."""
     findings: list[str] = []
     try:
         ids = sorted((json.load(open(roots.projects_registry(engine=root), encoding="utf-8")).get("projects") or {}).keys())
@@ -845,10 +851,11 @@ def project_name_findings(root: str) -> list[str]:
                     probe = line
                     for exempt in FABRIC_SELF + CARRIER_FENCE:
                         probe = probe.replace(exempt, "")
-                    for rx in programs:
-                        probe = rx.sub("", probe)
+                    spans = [m.span() for rx in programs for m in rx.finditer(probe)]
                     for pat in pats:
-                        m = pat.search(probe)
+                        # Every match, not the first: an exempt one must not hide a later one on the line.
+                        m = next((m for m in pat.finditer(probe)
+                                  if not any(a <= m.start() and m.end() <= b for a, b in spans)), None)
                         if m:
                             findings.append(f"{relpath}:{n}: names a managed project ({m.group(0)!r}) in a generic file; "
                                             "project truth goes in projects/<id>/ or the project's .agent-fabric/ remit")

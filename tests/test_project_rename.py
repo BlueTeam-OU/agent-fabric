@@ -197,6 +197,17 @@ class Lint(unittest.TestCase):
         root = self.tree({"agent-fabric": {}, "deck": {"programs": ["deck", "deck-bin"]}, "other": {}})
         self.write(root, "BIN = 'deck'\nUNIT = 'deck-bin.service'\n")
         self.assertEqual(lint.project_name_findings(root), [])
+        # The program with a suffix is the program, and the id inside it is exempt by it, not by another program.
+        only_bin = self.tree({"agent-fabric": {}, "deck": {"programs": ["deck-bin"]}, "other": {}})
+        self.write(only_bin, "UNIT = 'deck-bin.service'\nENV = 'deck-bin_x'\n")
+        self.assertEqual(lint.project_name_findings(only_bin), [])
+        self.write(only_bin, "UNIT = 'deck-bin.service'\nBIN = 'deck'\n")
+        got = lint.project_name_findings(only_bin)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("uses.py:2:", got[0])
+        # An exempt match first on a line hides no later one.
+        self.write(only_bin, "UNIT = 'deck-bin'; BIN = 'deck'\n")
+        self.assertEqual(len(lint.project_name_findings(only_bin)), 1)
         self.write(root, "BIN = 'deck'\nNAMED = 'other'\n")
         got = lint.project_name_findings(root)
         self.assertEqual(len(got), 1, got)
@@ -208,11 +219,22 @@ class Lint(unittest.TestCase):
 
     def test_a_declared_program_does_not_hide_a_longer_id_that_continues_it(self):
         lint = load_lint()
-        root = self.tree({"agent-fabric": {}, "gz": {"programs": ["gz"]}, "gz.decks": {}})
-        self.write(root, "A = 'gz'\nB = 'gz.decks'\n")
+        for other, line in (("gz.decks", "B = 'gz.decks'"), ("gz-decks", "B = 'gz-decks'"), ("gz_decks", "B = 'gz_decks'")):
+            root = self.tree({"agent-fabric": {}, "gz": {"programs": ["gz"]}, other: {}})
+            self.write(root, f"A = 'gz'\n{line}\n")
+            got = lint.project_name_findings(root)
+            self.assertEqual(len(got), 1, (other, got))
+            self.assertIn("uses.py:2:", got[0])
+
+    def test_a_name_that_continues_a_program_and_is_no_id_passes(self):
+        lint = load_lint()
+        root = self.tree({"agent-fabric": {}, "gz": {"programs": ["gz"]}, "gz-decks": {}})
+        self.write(root, "A = 'gz_decks'\nB = 'gz.service'\n")
+        self.assertEqual(lint.project_name_findings(root), [])
+        self.write(root, "B = 'gz-decks'\n")
         got = lint.project_name_findings(root)
         self.assertEqual(len(got), 1, got)
-        self.assertIn("uses.py:2:", got[0])
+        self.assertIn("names a managed project ('gz-decks')", got[0])
 
 
 if __name__ == "__main__":
