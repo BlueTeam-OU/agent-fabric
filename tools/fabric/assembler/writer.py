@@ -9,7 +9,7 @@ import re
 from collections import defaultdict
 from typing import Callable, Any
 from corrections import section_key
-from assembler.core import one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, DESCRIPTION_MAX, Run, base_for, in_report
+from assembler.core import one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
 from assembler.slices import retire_in_siblings, sibling_parts, remove_sections, restamp, read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, is_retire
 from assembler.shapes import report_home
 from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried
@@ -121,10 +121,14 @@ def write_slice(
             run.retired_in.append(f"{in_report(run, tpath)}: '{target}' {what}")
             # `written` counts files on disk once: a rewritten
             # sibling joins it, a removed one leaves it.
-            if what == "rewritten" and tpath not in run.written:
-                run.written.append(tpath)
-            if what == "removed" and tpath in run.written:
-                run.written.remove(tpath)
+            if what == "rewritten":
+                run.unchanged.discard(tpath)
+                if tpath not in run.written:
+                    run.written.append(tpath)
+            if what == "removed":
+                run.unchanged.discard(tpath)
+                if tpath in run.written:
+                    run.written.remove(tpath)
             # A sibling this run already indexed keeps a stale
             # line otherwise — a link to a removed file, or the
             # old cue: drop it, and the on-disk sweep re-lists a
@@ -300,6 +304,7 @@ def write_slice(
         # Every section of the file was retired: the file goes, and its callers list nothing for it.
         if os.path.exists(path):
             os.remove(path)
+        run.unchanged.discard(path)
         if path in run.written:
             run.written.remove(path)
         return None
@@ -366,8 +371,7 @@ def write_slice(
                                                         patterns_for(klass))
         run.redactions.extend(notes)
     text = render_frontmatter(meta) + "\n\n" + body
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text.rstrip() + "\n")
+    write_unless_stamp_only(run, path, text.rstrip() + "\n")
     if path not in run.written:   # a retire may have rewritten this part earlier in the run
         run.written.append(path)
     run.problems.extend(hygiene_check(body, in_report(run, path), patterns_for(klass)))
@@ -439,9 +443,14 @@ def restore_part_one(run: Run, directory: str, stem: str, topic: str, role: str,
         return
     lowest = os.path.join(directory, parts[0][1])
     os.replace(lowest, first)
+    run.unchanged.discard(lowest)
     run.migrated.append(f"{role}: {parts[0][1]} -> {stem}.md (part one restored)")
+    run.unchanged.discard(first)
     if lowest in run.written:
         run.written[run.written.index(lowest)] = first
+    elif first not in run.written:
+        # A moved part is a changed file: listed, and the write that follows stamps it (it was always written).
+        run.written.append(first)
     old, new = layout.link_rel(lowest, run.project), layout.link_rel(first, run.project)
     for entries in list(run.index_entries.values()) + list(run.shared_index.values()):
         for entry in entries:
@@ -544,12 +553,15 @@ def drop_carried_copies(run: Run, role: str, klass: str, directory: str, topic: 
             run.migrated.append(f"{role}/{klass}: {h!r} dropped from {rel}, it stands in {CLASS_FILES[klass]}/{topic}.md")
         if what == "removed":
             run.migrated.append(f"{role}/{klass}: {rel} removed, no section left")
+            run.unchanged.discard(path)
             if path in run.written:
                 run.written.remove(path)
             run.index_entries[role] = [e for e in run.index_entries[role]
                                    if e["path"] != layout.link_rel(path, run.project)]
-        elif path not in run.written:
-            run.written.append(path)
+        else:
+            run.unchanged.discard(path)
+            if path not in run.written:
+                run.written.append(path)
 
 
 def write_shared(run: Run) -> None:
@@ -625,6 +637,7 @@ def write_role(run: Run, role: str) -> None:
             run.section_moves[in_report(run, flat)] = in_report(run, os.path.join(base, CLASS_FILES[klass], name))
             # Moved now, so stamped now; named for one topic, it is that
             # topic's file and says so.
+            run.unchanged.discard(os.path.join(base, CLASS_FILES[klass], name))
             restamp(os.path.join(base, CLASS_FILES[klass], name), run.args.stamp,
                     None if is_carried(klass, plan["flat_topic"]) else plan["flat_topic"])
             if os.path.join(base, CLASS_FILES[klass], name) not in run.written:

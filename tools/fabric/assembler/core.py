@@ -302,6 +302,45 @@ def render_origin(item: dict[str, Any]) -> list[str]:
     return lines
 
 
+# The one field a run moves on a file whose content did not change: a slice's and INDEX's `distilled_at`, crossref.json's `generated_at`.
+_STAMP_LINE = re.compile(r'(?m)^(?:distilled_at: .*|  "generated_at": .*)$')
+
+
+def _without_stamp(path: str, text: str) -> str:
+    """A markdown file's stamp is a frontmatter line: a body line that quotes one is content, never skipped."""
+    if not path.endswith(".md"):
+        return _STAMP_LINE.sub("", text)
+    m = re.match(r"^---\n.*?\n---\n", text, re.S)
+    cut = m.end() if m else 0
+    return _STAMP_LINE.sub("", text[:cut]) + text[cut:]
+
+
+def write_unless_stamp_only(run: "Run", path: str, text: str) -> bool:
+    """Write `text` to `path` unless the file holds the same text but for its stamp line; True when written. A file left alone keeps
+    its earlier stamp and is recorded in run.unchanged, so the report does not list it (j1258)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            old = fh.read()
+    except FileNotFoundError:
+        old = None
+    if old is not None and _without_stamp(path, old) == _without_stamp(path, text):
+        # A path this run changed for real (a retire rewrote it, a part moved into it) is written, so it carries this
+        # run's stamp as it did before the rule: what is on disk is not the pre-run file.
+        if path in run.written and path not in run.unchanged:
+            pass
+        else:
+            run.unchanged.add(path)
+            return False
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    run.unchanged.discard(path)
+    return True
+
+
+def files_changed(run: "Run") -> list[str]:
+    return [p for p in run.written if p not in run.unchanged]
+
+
 def render_frontmatter(meta: dict[str, Any]) -> str:
     lines = ["---"]
     for key in ("role", "class", "topic", "description", "tier", "knowledge_scope",
@@ -432,6 +471,10 @@ class Run:
     # ADR-050 rule 11: each section a retitle retires, one entry per old heading, so the report says what changed without stderr.
     retitles: list[dict[str, str]] = field(default_factory=list)
     written: list[str] = field(default_factory=list)
+    # Paths in `written` whose text this run did not change but for its stamp (write_unless_stamp_only left them alone). They
+    # stay in `written` because the writer's predicates read "this part is part of the run"; only the report's `files`, its
+    # counts and its link check leave them out (files_changed).
+    unchanged: set[str] = field(default_factory=set)
     retired_in: list[str] = field(default_factory=list)   # sibling parts a supersede touched: path, section, rewritten|removed
     # ADR-050 rule 3: who last wrote each section this run touched, "<slice as the report names it>#<heading>" ->
     # {agent, host, observed}: what routes a flag to the agent that knows the section (memory_flags.route).
