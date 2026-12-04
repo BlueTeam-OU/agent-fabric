@@ -513,7 +513,9 @@ def live_text(cmd: str) -> tuple[str, str]:
             add(cmd[i + 1:close])
             i = close + 1
             continue
-        if c == "#" and not s.word:
+        # Never in arithmetic: bash refuses `$((x #))` and runs the next line, where a comment would hold A open and
+        # clear every later command word (review of #778, F1).
+        if c == "#" and not s.word and top != "A":
             nl = cmd.find("\n", i)
             i = n if nl == -1 else nl
             continue
@@ -649,9 +651,15 @@ def live_text(cmd: str) -> tuple[str, str]:
             add(c, True)
         live.append(c)
         i += 1
-    while len(states) > 1:                  # an unclosed `$(` or backtick: what it held is judged all the same
+    # A substitution still open at the end: where bash would close it is not in the text, so whether what follows was
+    # arithmetic or a command the walk cannot say. Its words are judged all the same, each with its own kind on top of
+    # `stack` (an A left there clears the outer words too), but the walk names nothing (review of #778, F1).
+    while len(states) > 1:
+        dynamic = dynamic or "word"
         separator()
         states.pop()
+        while stack.pop() == "D":           # a `"` left open inside it goes with it
+            pass
     separator()
     return "".join(live) + ("".join(inert) if runner else ""), dynamic
 

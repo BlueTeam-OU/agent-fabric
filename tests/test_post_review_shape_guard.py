@@ -386,6 +386,15 @@ def main() -> int:
         ("the same in double quotes", 'echo "$(($c) < r)"'),
         ("a substitution inside arithmetic is read as ever", "echo $(( $($c < r) ))"),
     ]
+    # Review of #778, F1: a `#` in arithmetic is no comment (bash refuses that command and runs the next line), and an
+    # arithmetic left open at the end names nothing. Mutation: the comment rule's `top != "A"` dropped passes the
+    # second, whose later `))` closes what the comment held open; the end-of-input `dynamic` dropped passes the third;
+    # both dropped, as at 18ae44b8, pass all three.
+    unnameable += [
+        ("a # in arithmetic, then an expanded command word", "echo $((x #))\n$c post-review 1 < r"),
+        ("a # in arithmetic, a later )) after the command word", "echo $((x #))\n$c post-review 1 < r\necho ))"),
+        ("arithmetic left open over an expanded command word", "echo $(( x\n$c post-review 1 < r"),
+    ]
     refused += [("the words inside arithmetic stay live text", "echo $((fabric-pr post-review 1))")]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
