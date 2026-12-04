@@ -615,7 +615,7 @@ class Silent(unittest.TestCase):
         from control import units
         run, calls = self.host(0)
         self.assertEqual(deaf_alarm.agentd_state("h", "a", run), "running")
-        self.assertEqual(calls, [["pgrep", "-u", "a", "-f", "tools/fabric/control/agentd.py"]])
+        self.assertEqual(calls, [["pgrep", "-u", "a", "-f", deaf_alarm.AGENTD_PATTERN]])
         run, calls = self.host(1)
         self.assertEqual(deaf_alarm.agentd_state("h", "a", run), "not running")
         self.assertEqual([c[0] for c in calls], ["pgrep", "cat"])
@@ -624,6 +624,29 @@ class Silent(unittest.TestCase):
         seen: list = []      # positive control: the path this replaced does name sudo, so the check above can fail
         units.systemctl(lambda h, argv, t: seen.append(argv) or (0, "", ""), "h", "a", 1, "is-active", 1)
         self.assertIn("sudo", seen[0])
+
+    @staticmethod
+    def table(*cmdlines):
+        """A host whose process table is `cmdlines`: pgrep -f answers 0 when its pattern (an ERE, which re reads the same for this one) matches one."""
+        import re
+
+        def run(host, argv, timeout):
+            if argv[0] == "pgrep":
+                return (0 if any(re.search(argv[-1], c) for c in cmdlines) else 1), "", ""
+            return 0, Silent.PROC, ""
+        return run
+
+    def test_only_the_units_own_command_line_is_the_daemon(self) -> None:
+        daemon = "/usr/local/bin/fabric-python /home/a/projects/agent-fabric/tools/fabric/control/agentd.py"
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table(daemon)), "running")        # positive control: the unit's argv
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table("x", daemon + " --once")), "not running")
+        for one_shot in ("--once", "--self", "--once --self"):
+            self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table(f"{daemon} {one_shot}")), "not running", one_shot)
+        # another interpreter, or a script merely named agentd.py elsewhere, is not the unit's command line either
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table("python3 /home/a/projects/agent-fabric/tools/fabric/control/agentd.py")), "not running")
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table("vi /home/a/projects/agent-fabric/tools/fabric/control/agentd.py")), "not running")
+        # the one-shot beside the real daemon does not hide it
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table(daemon + " --once", daemon)), "running")
 
     def test_pgrep_exit_zero_is_running_one_is_not_running_and_anything_else_is_unknown(self) -> None:
         from control import units
