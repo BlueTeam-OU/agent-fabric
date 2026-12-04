@@ -125,8 +125,10 @@ def write_slice(
                 run.unchanged.discard(tpath)
                 if tpath not in run.written:
                     run.written.append(tpath)
-            if what == "removed" and tpath in run.written:
-                run.written.remove(tpath)
+            if what == "removed":
+                run.unchanged.discard(tpath)
+                if tpath in run.written:
+                    run.written.remove(tpath)
             # A sibling this run already indexed keeps a stale
             # line otherwise — a link to a removed file, or the
             # old cue: drop it, and the on-disk sweep re-lists a
@@ -443,8 +445,12 @@ def restore_part_one(run: Run, directory: str, stem: str, topic: str, role: str,
     os.replace(lowest, first)
     run.unchanged.discard(lowest)
     run.migrated.append(f"{role}: {parts[0][1]} -> {stem}.md (part one restored)")
+    run.unchanged.discard(first)
     if lowest in run.written:
         run.written[run.written.index(lowest)] = first
+    elif first not in run.written:
+        # A moved part is a changed file: listed, and the write that follows stamps it (it was always written).
+        run.written.append(first)
     old, new = layout.link_rel(lowest, run.project), layout.link_rel(first, run.project)
     for entries in list(run.index_entries.values()) + list(run.shared_index.values()):
         for entry in entries:
@@ -547,6 +553,7 @@ def drop_carried_copies(run: Run, role: str, klass: str, directory: str, topic: 
             run.migrated.append(f"{role}/{klass}: {h!r} dropped from {rel}, it stands in {CLASS_FILES[klass]}/{topic}.md")
         if what == "removed":
             run.migrated.append(f"{role}/{klass}: {rel} removed, no section left")
+            run.unchanged.discard(path)
             if path in run.written:
                 run.written.remove(path)
             run.index_entries[role] = [e for e in run.index_entries[role]

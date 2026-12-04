@@ -306,19 +306,31 @@ def render_origin(item: dict[str, Any]) -> list[str]:
 _STAMP_LINE = re.compile(r'(?m)^(?:distilled_at: .*|  "generated_at": .*)$')
 
 
+def _without_stamp(path: str, text: str) -> str:
+    """A markdown file's stamp is a frontmatter line: a body line that quotes one is content, never skipped."""
+    if not path.endswith(".md"):
+        return _STAMP_LINE.sub("", text)
+    m = re.match(r"^---\n.*?\n---\n", text, re.S)
+    cut = m.end() if m else 0
+    return _STAMP_LINE.sub("", text[:cut]) + text[cut:]
+
+
 def write_unless_stamp_only(run: "Run", path: str, text: str) -> bool:
     """Write `text` to `path` unless the file holds the same text but for its stamp line; True when written. A file left alone keeps
-    its earlier stamp and is recorded in run.unchanged, so the report does not list it (j1258). A path this run already wrote for
-    real stays listed: what is on disk then is this run's earlier text, not the pre-run file."""
+    its earlier stamp and is recorded in run.unchanged, so the report does not list it (j1258)."""
     try:
         with open(path, encoding="utf-8") as fh:
             old = fh.read()
     except FileNotFoundError:
         old = None
-    if old is not None and _STAMP_LINE.sub("", old) == _STAMP_LINE.sub("", text):
-        if path not in run.written:
+    if old is not None and _without_stamp(path, old) == _without_stamp(path, text):
+        # A path this run changed for real (a retire rewrote it, a part moved into it) is written, so it carries this
+        # run's stamp as it did before the rule: what is on disk is not the pre-run file.
+        if path in run.written and path not in run.unchanged:
+            pass
+        else:
             run.unchanged.add(path)
-        return False
+            return False
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     run.unchanged.discard(path)
