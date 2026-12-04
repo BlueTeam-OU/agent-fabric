@@ -3350,6 +3350,79 @@ def test_a_retitle_replaces_only_the_sections_that_share_its_cue(tmp: str) -> No
     assert all(f"## {h}" in text for h in ("Issue 851 is merged", "Release checklist", "Unrelated weather note")), text
 
 
+def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim(tmp: str) -> None:
+    """ADR-050 rule 11, the rewritten memory: a topic holding ONE claim written by the incoming claim's agent alone
+    is replaced by that agent's new claim whatever its heading. The cue test had filed the rewrite beside the old
+    text as `<topic>-2` (a project's drain of 2026-12-04). Controls: another agent's claim, a topic holding two
+    claims and a claim older than the section keep today's behaviour."""
+    old = {"class": "domain", "topic": "lists", "title": "how a list of cases is written so each item reads alone",
+           "body": "Old text.", "evidence": ["a1"], "observed_at": "2026-09-20"}
+    new = {"class": "domain", "topic": "lists", "title": "lists in my English", "body": "New text.", "evidence": ["a2"],
+           "observed_at": "2026-09-24"}
+
+    def landed(sub: str, first: list, agents: dict[str, str]) -> tuple[str, str, str]:
+        # A second topic, so the class is split into topic files: a lone topic stays in the flat class file, which
+        # many memories share and which the rule never reads as one memory's.
+        other = {"class": "domain", "topic": "other", "title": "Other", "body": "O.", "evidence": ["a9"]}
+        drain, claims_dir, out = build(os.path.join(tmp, sub), {"alpha": claims("alpha", [*first, other])})
+        agents = {**agents, "a9": "dev-01"}
+        with_agents(drain, agents)
+        assert run_assemble(drain, claims_dir, out).returncode == 0
+        return drain, claims_dir, out
+
+    drain, claims_dir, out = landed("same", [old], {"a1": "dev-01", "a2": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0 and "SUPERSEDED, same agent" in proc.stderr, proc.stderr
+    home = os.path.dirname(dom(out, "alpha", "domain", "lists.md"))
+    assert sorted(f for f in os.listdir(home) if f.startswith("lists")) == ["lists.md"], os.listdir(home)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert "New text." in text and "Old text." not in text and text.count("## ") == 1, text
+    report = json.loads(read(report_path(out)))
+    assert [(r["old_heading"], r["new_heading"], r["decided_by"]) for r in report["retitles"]] == \
+        [("how a list of cases is written so each item reads alone", "lists in my English", "same-agent")], report["retitles"]
+
+    # Another agent's claim: not the same memory, so a section beside it, as today.
+    drain, claims_dir, out = landed("other", [old], {"a1": "dev-01", "a2": "dev-02"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text, proc.stderr + text
+    assert json.loads(read(report_path(out)))["retitles"] == []
+
+    # Two claims in the topic: the cue test, which a no-cue heading fails, so a new section.
+    second = {"class": "domain", "topic": "lists", "title": "release checklist", "body": "Steps.", "evidence": ["a3"],
+              "observed_at": "2026-09-20"}
+    drain, claims_dir, out = landed("two", [old, second], {"a1": "dev-01", "a2": "dev-01", "a3": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and text.count("## ") == 3, proc.stderr + text
+
+    # Two claims of one drain under the topic are not one rewrite: each is a section, as today.
+    drain, claims_dir, out = landed("pair", [old], {"a1": "dev-01", "a2": "dev-01", "a4": "dev-01"})
+    set_claims(claims_dir, "alpha", [new, {**new, "title": "weather notes", "body": "Rain.", "evidence": ["a4"]}])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text and "Rain." in text, proc.stderr + text
+
+    # A topic alone in its class lives in the flat class file, which many memories share: not one memory's.
+    drain, claims_dir, out = build(os.path.join(tmp, "flat"), {"alpha": claims("alpha", [old])})
+    with_agents(drain, {"a1": "dev-01", "a2": "dev-01"})
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text, proc.stderr + text
+
+    # A claim dated before the section is asked about, never applied.
+    drain, claims_dir, out = landed("older", [old], {"a1": "dev-01", "a2": "dev-01"})
+    set_claims(claims_dir, "alpha", [{**new, "observed_at": "2026-09-01"}])
+    before = tree(out)
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 1 and "SUPERSEDING?" in proc.stderr and tree(out) == before, proc.stderr
+
+
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from assembler.slices import shares_cue
@@ -4536,6 +4609,7 @@ def main() -> int:
         test_a_name_scoped_own_is_withheld_in_its_own_projects_slices_only,
         test_the_memories_skipped_for_no_roles_class_are_named_in_the_committed_report,
         test_a_held_slice_takes_its_retitles_out_of_the_report,
+        test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
         test_a_flat_file_moved_in_is_deduplicated_by_text_and_restamped,
         test_every_role_the_project_binds_with_domain_slices_gets_an_index,

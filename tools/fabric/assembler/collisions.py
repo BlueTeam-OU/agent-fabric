@@ -304,8 +304,17 @@ def check_collisions(run: Run) -> int | None:
             # authorised above, and a topic several agents wrote is several
             # memories, where a new heading is simply new.
             # ADR-050 rule 11: only the sections that share a cue with the new heading are the retitle's; a claim
-            # that shares none is a new section of the topic, however sole the author.
+            # that shares none is a new section of the topic, however sole the author, unless the topic holds one claim (below).
             cue_mates = [h for h in present if shares_cue(heading, h)] if rival is None and heading not in present else []
+            # ADR-050 rule 11, the rewritten memory: a topic whose own files hold ONE claim (a `##` section and its
+            # kept-both "X (n)" siblings), written by this claim's agent alone, and that this drain gives one claim,
+            # is the same memory under a new heading, whether or not the two headings share a cue. Only the agent
+            # check below makes it a retitle: `author` is None for the flat class file and a carried file, which many
+            # memories share, so they never match an agent, and another agent's claim stays a new section.
+            # The claim replaces the whole claim, siblings included, and takes its place and file.
+            one_claim = len({re.sub(r" \(\d+\)$", "", h) for h in present}) == 1
+            if rival is None and heading not in present and not cue_mates and one_claim and len(group) == 1:
+                cue_mates = list(present)
             retitled = rival is None and heading not in present and author is not None and agent == author and bool(cue_mates)
             if rival is None and not retitled:
                 continue
@@ -373,7 +382,7 @@ def check_collisions(run: Run) -> int | None:
                 pass
             elif retitled:
                 refused_collisions.append(
-                    f"{claim_key}   (retitled? it shares a cue with {agent}'s {', '.join(map(repr, cue_mates))})\n"
+                    f"{claim_key}   (retitled? it shares a cue with, or is the rewrite of, {agent}'s {', '.join(map(repr, cue_mates))})\n"
                     + "".join(f"    in the corpus (observed {observed_of(present[h])}) as {h!r}: {excerpt(present[h])}\n"
                               for h in cue_mates)
                     + f"    incoming      (observed {claim.get('observed_at') or 'undated'}, {agent}) "
