@@ -144,7 +144,9 @@ name is
     command (`bash <(…)`, `setsid bash <(…)`, `source <(…)`, `. <(…)`)
     or glued into a word it cannot be named; the cost: `source <(kubectl
     completion bash)` and `bash <(curl …)` are refused, the `<(` being
-    the `<` (#786 F9);
+    the `<`, and so is a shell's name given to a program this file does
+    not list before a `<(` (`shellcheck -s bash <(…)`), since which
+    words are option values the walk does not know (#786 F9, F11);
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.

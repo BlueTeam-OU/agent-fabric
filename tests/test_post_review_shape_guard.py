@@ -490,6 +490,9 @@ def main() -> int:
     check("a lone ) closes no group: the quoted heredoc after it stays inert", "INERT_BODY" not in text, text)
     # Review of #786: directly in a "${ }" bash pairs a `<(`'s parentheses and runs none of it, so the line after it is
     # quoted text; the walk opens no frame there (under a `$[` it must not) and refuses. Read back in bash 5.2.
+    # Review of #786, F11: a shell's name as an option value of a program this file does not list reads as a runner
+    # before the `<(`, which the walk cannot tell from a wrapper's command; refused, and named in the header.
+    over_reported += [("a shell's name before a <( under an unlisted program", "shellcheck -s bash <(git show HEAD:x.sh)")]
     over_reported += [("<( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"')]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
