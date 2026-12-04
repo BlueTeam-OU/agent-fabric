@@ -41,6 +41,7 @@ class Stub:
     def __init__(self, tmp: str, answers: dict[str, tuple[int, str]], dry: bool = False, manager: bool = True) -> None:
         self.a = SimpleNamespace(login="scratch-login", dry=dry)
         self.home, self.py = "/home/scratch-login", "py"
+        self.root = f"{tmp}/engine"
         self.env = {"XDG_STATE_HOME": f"{tmp}/state", "AGENT_FABRIC_RUN_USER": f"{tmp}/run"}
         self.answers, self.manager, self.said, self.ran = answers, manager, [], []
 
@@ -70,14 +71,23 @@ def run(fn, w):
 
 
 def main() -> int:
+    saved_registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY")
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
         # getent is the real one: the uid of the user running the test, under a name it knows.
         me = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+
+        here = subprocess.run(["hostname", "-s"], capture_output=True, text=True, check=True).stdout.strip()
+
+        def registry(hosts):
+            with open(f"{tmp}/registry.json", "w", encoding="utf-8") as fh:
+                json.dump({"hosts": hosts}, fh)
 
         def stub(answers, **kw):
             w = Stub(tmp, answers, **kw)
             w.a.login = me
             return w
+        os.environ["AGENT_FABRIC_HOSTS_REGISTRY"] = f"{tmp}/registry.json"
+        registry({here: {"ssh": None}, "far-host": {"ssh": "op@far"}})
         print("carrier_step: install (7c)")
         w = stub({"account_carrier install": (1, '{"status": "failed", "reason": "no GH_TOKEN"}')})
         _, died = run(carrier_step.install, w)
@@ -121,6 +131,21 @@ def main() -> int:
            and stat.S_IMODE(os.stat(path).st_mode) == 0o644, f"{open_} {died}")
         ok("…and never signed by this module: the account's calls are render-config and roster-row only",
            [a[0][-1] for a in w.ran] == ["render-config", "roster-row"], str(w.ran))
+        ok("a row placed on the coordinator's host has no host key", "host" not in json.load(open(path, encoding="utf-8")))
+        registry({"home-host": {"ssh": None}, here: {"ssh": "op@" + here}})
+        w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
+        run(carrier_step.roster_row, w)
+        ok("a row placed on another host names that host's registry id as host",
+           json.load(open(carrier_step.row_file(w), encoding="utf-8")) == {**row, "host": here})
+        registry({"home-host": {"ssh": None}, "far-host": {"ssh": "op@far"}})
+        w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
+        _, died = run(carrier_step.roster_row, w)
+        ok("a host the registry does not hold fails the step: unknown is never the coordinator's", died and "not in the hosts registry" in died, str(died))
+        os.unlink(f"{tmp}/registry.json")
+        w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
+        _, died = run(carrier_step.roster_row, w)
+        ok("an unreadable registry fails the step", died and "FileNotFoundError" in died and "a roster row names" not in died, str(died))
+        registry({here: {"ssh": None}, "far-host": {"ssh": "op@far"}})
         w = stub({"render-config": (0, "")})
         ok("a valid row leaves nothing open and writes nothing", run(carrier_step.roster_row, w)[0] == [], str(w.said))
 
@@ -174,6 +199,10 @@ def main() -> int:
         err = io.StringIO()
         with redirect_stderr(err):
             ok("anything but install|start is usage, exit 2", account_carrier.main(["stop"]) == 2 and account_carrier.main([]) == 2)
+    if saved_registry is None:
+        os.environ.pop("AGENT_FABRIC_HOSTS_REGISTRY", None)
+    else:
+        os.environ["AGENT_FABRIC_HOSTS_REGISTRY"] = saved_registry
     print(f"{'FAILED' if fails else 'ok'}: {fails} check(s)")
     return 1 if fails else 0
 
