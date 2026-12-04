@@ -133,7 +133,9 @@ name is
     for a `(( … ))` command where a word begins (`((echo a) )` is `( (echo a)
     )`), for `$[ … ]`, and for `${ … }`, where a `<<` is a pattern and a `#` no
     comment but a `<( … )` runs (j39); within `"…"`, through any of these, no
-    `<(` is parsed and a `'` is a character. `${ `
+    `<( … )` runs and the walk opens no frame for one (bash still pairs its
+    parentheses directly in a `"${ }"`, which the walk over-reports), and a
+    `'` is still a quote. `${ `
     and `${|` are a matched pair to bash 5.2 (a bad substitution, then the
     next line runs) and a command substitution to bash 5.3: the walk follows
     neither, so such a word is one it cannot name (#786);
@@ -349,8 +351,10 @@ def live_text(cmd: str) -> tuple[str, str]:
     # $[ … ]; P: inside ${ … }. A, R and P are bash's matched pairs (parse_matched_pair, parse_arith_cmd): no `<` or `>`
     # in them is a redirection or a heredoc, no `#` a comment, and no word a command (OPAQUE).
     stack = ["N"]
-    # Beside each frame of `stack`: an A, R or P opened inside "…", directly or through others, where bash parses no
-    # `<( … )` and a `'` is a character (`"${x:-'}"` closes at the first `}`); a $( … ) or backtick quotes afresh.
+    # Beside each frame of `stack`: an A, R or P opened inside "…", directly or through others, where bash runs no
+    # `<( … )` (under a `$[` or `$((` it does not even pair its parentheses, so a `}` in it closes the `${`); a $( … )
+    # or backtick quotes afresh. A `'` is a quote there all the same: bash 5.2 reads `"${x:-'}"`
+    # as an open quote (review of #786, F6).
     dq = [False]
     depth = [0]                 # open parentheses inside each $( … ) and $(( … )), brackets inside each $[ … ]
     # Heredocs queued and not yet read, by the stack depth they were queued at: (delimiter, quoted, <<-). bash reads
@@ -606,7 +610,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             live.append(c)
             i += 1
             continue
-        if c == "'" and not (top in OPAQUE and dq[-1]):
+        if c == "'":
             close = cmd.find("'", i + 1)
             # A quote left open is live: bash refuses the command anyway, and an open quote must not hide what follows.
             (inert if close != -1 else live).append(" " + cmd[i + 1:(n if close == -1 else close)] + " ")
@@ -630,8 +634,9 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c in "<>" and cmd[i + 1:i + 2] == "(" and (top in "NSB" or (top == "P" and not dq[-1])):
             # A process substitution, `${x:-<(cmd)}` included, is a frame of its own: an outer heredoc's body comes
-            # after its `)` (review of #786). Not in "…", where bash parses none.
-            open_sub("S")
+            # after its `)` (review of #786). Not in "…", where bash runs none. Its word is a /dev/fd path, which marks
+            # nothing (`comm -12 <(sort a) <(sort b)`, review of #786 F8); in a ${ } the P has marked it already.
+            open_sub("S", in_word=False)
             live.append(cmd[i:i + 2])
             i += 2
             continue

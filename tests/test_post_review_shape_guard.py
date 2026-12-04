@@ -416,7 +416,8 @@ def main() -> int:
         ("a process substitution in ${ } runs", "echo ${x:-<($c post-review 1 < r)}"),
         ("a lone ) makes (( a subshell", "(($c post-review 1) < r)"),
     ]
-    # Review of #786: bash reads a heredoc's body at the next newline of the frame it was queued in. F1: a newline inside
+    # Review of #786: bash reads a heredoc's body at the next newline of the frame it was queued in. Each case below
+    # was read back in bash 5.2 with a marker only running the line leaves (a file it creates); `echo` was not one. F1: a newline inside
     # one of these groups is no end of line, so the body comes after the group (the same in $(( )), pre-existing). F3:
     # a $( ) keeps its own heredocs (parse_comsub saves the outer ones), inside a group too; and the same for a bare
     # $( ) or backtick (pre-existing). F2: bash pairs `$$` first, so `$${` and `$$[` open no group. In double quotes
@@ -425,12 +426,14 @@ def main() -> int:
     # reading every pending heredoc at any newline passes the four group cases and the bare $( ) and backtick (the two
     # F3 cases pass under round 1's one floor for all, 78daa3097). F4: bash gathers a $( )'s unread heredocs at the
     # very next newline, in any frame, before that frame's own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
-    # $(( )) as well, no `<(` is parsed and a `'` is a character, and `"${ "` is 5.3's command substitution.
+    # $(( )) as well, no `<(` is parsed, and `"${ "` is 5.3's command substitution. F6: a `'` is a quote even there
+    # (bash 5.2: `"${x:-'}"` is an open quote). F8: a top-level <( ) names no command word.
     # Mutations: close_sub dropping a $( )'s unread heredocs passes the two F4 cases and refuses the passing ones;
     # reading them only at a newline outside a group, or not in "…", refuses the matching passing case; the
-    # top-level `<(` frame dropped passes its case; `dq` not inherited through R passes the `$[` one; the `'` rule
-    # dropped passes its case; D's `${ ` cause dropped passes the last; either `$$` branch dropped passes its two; D's
-    # group branch dropped passes the nested quotes; P's `<(` taken in "…" passes the `<(` one; `${ `'s word cause
+    # top-level `<(` frame dropped passes its case; `dq` not inherited through R passes the `$[` one; a `'` read as a
+    # character in a double-quoted group passes the F6 case; the frame marking its word refuses `comm`; D's `${ `
+    # cause dropped passes the last; either `$$` branch dropped passes its two; D's
+    # group branch dropped passes the nested quotes; P's `<(` taken in "…" passes the `$[` one; `${ `'s word cause
     # dropped passes the 5.2 one.
     unnameable += [
         ("a heredoc queued before a ${ } across a newline", "cat <<'E' ${x:-\n}\nE\n$c post-review 1 < r\necho }"),
@@ -439,7 +442,7 @@ def main() -> int:
         ("a heredoc queued before a $(( )) across a newline", "cat <<'E' $((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
         ("$${ opens no group", "echo $${a; $c post-review 1 < r; echo }"),
         ("$$[ opens no group", "echo $$[ ; $c post-review 1 < r; echo ]"),
-        ("$${ in double quotes opens no group", 'echo "$${a"; $c post-review 1 < r; echo "}"'),
+        ("$${ in double quotes opens no group", 'echo "$${a"\n$c post-review 1 < r\necho "}"'),
         ("$$[ in double quotes opens no group", 'echo "$$["; $c post-review 1 < r; echo "]"'),
         ("quotes nested in a double-quoted ${ }", 'echo "${x:-"<<3"}"\n$c post-review 1 < r'),
         ("a $( ) heredoc inside a ${ }, after an outer heredoc",
@@ -452,10 +455,9 @@ def main() -> int:
          "echo $(cat <<'B')\necho '\nB\n$c post-review 1 < r\necho '"),
         ("the same for a <( ) in a ${ }", "echo ${x:-<(cat <<'B')}\necho '\nB\n$c post-review 1 < r\necho '"),
         ("a top-level <( ) across a newline, after a heredoc", "cat <<'A' <(\n$c post-review 1 < r\nA\n)\nA"),
-        ("no <( in a ${ } under a $[ ] in double quotes", 'echo "$[${y+<(echo }]"\n$c post-review 1 < r\necho ")}]"'),
-        ("a ' is a character in a double-quoted ${ }", 'echo "${x:-\'}"\n$c post-review 1 < r\necho "\'}"'),
+        ("no <( pairs in a ${ } under a $[ ] in double quotes", 'echo "$[${y+<(echo }]"\n$c post-review 1 < r\necho ")}]"'),
+        ("a ' is a quote even in a double-quoted ${ }", 'echo "${x:-\'}" \'}"\n$c post-review 1 < r\necho \''),
         ("${ in double quotes (bash 5.3 runs it)", 'echo "${ $c post-review 1 < r; }"'),
-        ("no <( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"'),
         ("${ , a group to bash 5.2 and a command substitution to 5.3", "echo ${ <<'E' }\n$c post-review 1 < r\nE"),
     ]
     allowed += [
@@ -464,6 +466,7 @@ def main() -> int:
          "echo $(cat <<'B')\necho $(\nfabric-pr post-review 1 | x\nB\n)"),
         ("…at the next newline even inside a ${ }", "echo ${x:-$(cat <<'B')\nfabric-pr post-review 1 | x\nB\n}"),
         ("…or inside double quotes", 'echo "$(cat <<\'B\')\nfabric-pr post-review 1 | x\nB\n"'),
+        ("process substitutions as arguments", "comm -12 <(sort a) <(sort b)"),
         ("a (( )) command and a for (( )), beside a <", "(( n = 1 << 3 )) && for (( i=0; i<n; i++ )); do :; done < f"),
         ("$[ ] and ${ } shapes, then a grep", 'echo $[ 1 << 3 ] ${x:-<<3} ${#x} ${x:-{a}b}\ngrep -n "$x" f < g'),
     ]
@@ -472,6 +475,9 @@ def main() -> int:
     # Mutation: the reparse leaving the frame an A (no `stack[-1] = "S"`) keeps the body live.
     text, _ = g.live_text("cat <<'E' $((x) )\nINERT_BODY\nE")
     check("a lone ) closes no group: the quoted heredoc after it stays inert", "INERT_BODY" not in text, text)
+    # Review of #786: directly in a "${ }" bash pairs a `<(`'s parentheses and runs none of it, so the line after it is
+    # quoted text; the walk opens no frame there (under a `$[` it must not) and refuses. Read back in bash 5.2.
+    over_reported += [("<( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"')]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
