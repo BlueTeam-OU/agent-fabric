@@ -342,7 +342,7 @@ def parse_memory(path: str) -> dict[str, Any] | None:
     if inline_anchors and block_anchors:
         anchor_problems.append("anchors is given inline and as a block list: only the inline one is read")
     if raw_anchors is not None:
-        known_projects = frozenset(layout.project_ids())
+        known_projects = frozenset(layout.known_project_ids())
         if listed is None:
             anchor_problems.append(f"anchors is no inline list and no block list of `- item` lines: {raw_anchors[:60]!r}")
         else:
@@ -509,7 +509,7 @@ def main() -> int:
         print(f"harvest_memory: no memory directory at {memory_dir}", file=sys.stderr)
         return 2
     host = args.host or ctx["host"]
-    project = args.project or ctx.get("project")
+    project = layout.current_project(args.project) or ctx.get("project")
     label = ctx.get("working_copy_id") or os.path.basename(working_copy)
 
     # THE WATERMARK. The assembler commits, per host, the ms-epoch up to

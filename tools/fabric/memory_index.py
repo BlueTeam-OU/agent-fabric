@@ -164,7 +164,7 @@ def path_keys(s: Section, project: str | None, path: str) -> set[str]:
     home. A slice drained from two projects gives an unnamed path a key for each, as memory_check judges it in each; a path whose
     project is unknown keeps the bare `path:<path>`, which no named anchor shares."""
     path = path.removeprefix("./")
-    owners = (project,) if project else (s.projects or ((s.home_project,) if s.home_project else ()))
+    owners = (layout.current_project(project),) if project else (s.projects or ((s.home_project,) if s.home_project else ()))
     return {f"path:{o}:{path}" for o in owners} or {"path:" + path}
 
 
@@ -240,6 +240,7 @@ class Index:
         """Best first: the asker's role and project before the rest (0 both, 1 one, 2 neither; a criterion not
         asked for matches everything, a slice naming no project matches any), BM25 within a tier. One best section
         per slice, a cue shown once."""
+        project = layout.current_project(project)
         def tier(s: Section) -> int:
             by_role = not role or s.role == role or role in s.shared_with
             by_project = not project or not s.projects or project in s.projects
@@ -381,7 +382,8 @@ def _load_root(corpus: Index, files: dict[str, bytes], prefix: str, home_project
         if kind not in KINDS:
             continue
         origin = meta.get("origin") if isinstance(meta.get("origin"), list) else []
-        projects = tuple(sorted({str(o["project"]) for o in origin if isinstance(o, dict) and o.get("project")}))
+        # A slice drained before a rename names the old id in its origin; it is the same project now.
+        projects = tuple(sorted({layout.current_project(str(o["project"])) for o in origin if isinstance(o, dict) and o.get("project")}))
         for position, (heading, text) in enumerate(sections.items(), 1):
             found = OBSERVED_RE.search(text)
             corpus.sections.append(Section(

@@ -52,6 +52,10 @@ def registry_repos() -> tuple[dict[str, str], str | None]:
                 if parsed and parsed["host"] == "github.com" and parsed["path"].count("/") == 1:
                     out[name] = parsed["path"]
                     break
+        # A note written before a rename says "<old id> PR #n"; the repository is the same one.
+        for old, new in wc.renamed_ids(registry).items():
+            if new in out:
+                out.setdefault(old, out[new])
         return out, None
     except (OSError, ValueError, AttributeError) as e:
         return {}, f"{path} could not be read ({type(e).__name__}: {e})"

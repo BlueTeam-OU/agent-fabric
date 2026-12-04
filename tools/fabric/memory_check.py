@@ -649,7 +649,7 @@ def main(argv: list[str]) -> int:
         tree = os.path.abspath(a.tree) if a.tree else tree_of(corpus)
         if tree is None:
             raise Refused(f"{corpus} is not a memory/ directory: name the tree its paths belong to with --tree")
-        rows = check(corpus, tree, a.known_dir, a.project)
+        rows = check(corpus, tree, a.known_dir, layout.current_project(a.project))
     except Refused as e:
         print(f"fabric-memory-check: {e}", file=sys.stderr)
         return 2
