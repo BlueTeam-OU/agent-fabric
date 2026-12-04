@@ -11,7 +11,7 @@ import sys
 from typing import Any
 import roots
 import memory_horizons
-from assembler.core import CARRIED_DROP, dropped_rows, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
+from assembler.core import CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
@@ -277,7 +277,7 @@ def record_rehomed(other: Run) -> int:
     if why:
         print(f"agent-fabric's own drain report is not replaced: {why}. Its record of this re-home pass is not written.", file=sys.stderr)
         return 1
-    files = [in_report(other, p) for p in other.written]
+    files = [in_report(other, p) for p in files_changed(other)]
     current = {
         "stamp": other.args.stamp, "project": other.project, "roles": other.owning_roles, "files": files, "files_written": len(files),
         "shared_topics": sorted(f"{k}:{t}" for (k, t) in other.shared), "shared_slices": len(other.shared),
@@ -438,7 +438,7 @@ def report(run: Run) -> int:
 
     source = store_of(hr) if harvest_meta is not None else "unattributed"
     memory_marks, memory_use = memory_use_of(run, hr if harvest_meta is not None else {}, source)
-    files = [in_report(run, p) for p in run.written]
+    files = [in_report(run, p) for p in files_changed(run)]
     report = {
         "stamp": run.args.stamp,
         "project": run.project,
@@ -548,10 +548,10 @@ def report(run: Run) -> int:
         counts = run.telemetry.get(role, {})
         print(
             f"{role:16} claims={sum(len(v) for v in run.per_role.get(role, {}).values()):>3} "
-            f"slices={sum(1 for p in run.written if f'/{role}/' in p):>3} "
+            f"slices={sum(1 for p in files_changed(run) if f'/{role}/' in p):>3} "
             f"admitted={counts.get('admitted', '?')} rejected={counts.get('rejected', '?')}"
         )
-    print(f"\n{len(run.written)} files, {len(run.shared)} shared slices")
+    print(f"\n{len(files_changed(run))} files, {len(run.shared)} shared slices")
     for login, row in report["memory_retrieval"].items():
         share = lambda v: "n/a" if v is None else f"{v:.0%}"  # noqa: E731 - a label for a line
         print(f"memory: {login} {row['finds']} finds, zero-hit {share(row['zero_hit_share'])}, read-through {share(row['read_through'])}, "

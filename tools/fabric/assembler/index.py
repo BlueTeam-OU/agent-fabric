@@ -7,7 +7,7 @@ import sys
 import os
 from collections import defaultdict
 from typing import Any
-from assembler.core import layout, CLASS_FILES, bound_role_ids, normalize_artifact, render_frontmatter, Run, base_for, in_report, role_id_error
+from assembler.core import layout, CLASS_FILES, bound_role_ids, normalize_artifact, render_frontmatter, write_unless_stamp_only, Run, base_for, in_report, role_id_error
 from assembler.intake import REHOME_ROLE
 from assembler.slices import read_existing_slice
 from assembler.writer import described
@@ -216,9 +216,10 @@ def index_role(run: Run, role: str) -> None:
             for kind, values in sorted(crossref.items())
         },
     }
-    with open(os.path.join(proj_dir, "crossref.json"), "w", encoding="utf-8") as fh:
-        json.dump(crossref_doc, fh, ensure_ascii=False, indent=2, sort_keys=True)
-        fh.write("\n")
+    # Never listed in run.written (it never was); a crossref whose only change is `generated_at` is not written, even beside
+    # an INDEX that moved (j1258).
+    write_unless_stamp_only(run, os.path.join(proj_dir, "crossref.json"),
+                            json.dumps(crossref_doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     if not crossref_doc["index"]:
         run.empty_crossrefs.append(in_report(run, os.path.join(proj_dir, "crossref.json")))
 
@@ -271,6 +272,6 @@ def index_role(run: Run, role: str) -> None:
         for entry in sorted(entries, key=lambda e: e["path"]):
             lines.append(f"- [`{entry['path']}`]({entry['path']}) — {entry['description']}")
         lines.append("")
-    with open(os.path.join(proj_dir, "INDEX.md"), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines).rstrip() + "\n")
+    # Judged before it joins run.written: write_unless_stamp_only keeps a path already there listed.
+    write_unless_stamp_only(run, os.path.join(proj_dir, "INDEX.md"), "\n".join(lines).rstrip() + "\n")
     run.written.append(os.path.join(proj_dir, "INDEX.md"))
