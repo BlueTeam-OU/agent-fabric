@@ -76,8 +76,9 @@ MARK_END = "# <<< agent-fabric role activator (generated) <<<"
 
 
 def _current(project):
-    """`project` as the registry names it now (an old id from renamed_from resolves), else as given. Called after the
-    deactivation's commit point: a registry of the wrong shape must not fail it there, so any failure keeps the id."""
+    """`project` as the registry names it now (an old id from renamed_from resolves), else as given. Called on both
+    sides of deactivation's commit point: before it a raise would roll the deactivation back, after it leave it half
+    done; a registry of the wrong shape must do neither, so any failure keeps the id."""
     if not isinstance(project, str):
         return project
     try:

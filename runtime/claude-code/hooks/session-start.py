@@ -128,7 +128,7 @@ def main() -> int:
             # failure in it, keeps the id as bound: the start itself must not fail on it (#779 review round 4 F16).
             try:
                 return getattr(identity, "current_project", lambda p: p)(project)
-            except Exception:  # noqa: BLE001
+            except (Exception, SystemExit):  # noqa: BLE001
                 return project
         # A subagent the harness starts in its own worktree runs this hook
         # too, with that worktree as its cwd and the parent's session id:

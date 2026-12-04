@@ -331,7 +331,7 @@ def test_deactivate_writes_the_current_id_for_a_binding_holding_an_old_one(f: Fi
     proc = f.run("deactivate")
     assert proc.returncode == 0, proc.stderr
     assert (f.binding()["project"], f.history()[-1]["project"]) == ("demo", "demo"), (f.binding(), f.history()[-1])
-    # A registry of the wrong shape, met after the deactivation's commit point, keeps the id as bound and fails nothing.
+    # A registry of the wrong shape, met on both sides of the deactivation's commit point, keeps the id as bound and fails nothing.
     # From outside any repository, as deactivate is usually run: inside one, resolving the checkout reads the registry first.
     parent = os.path.join(tmp, "outside")
     build_workspace(parent, remote=None)
