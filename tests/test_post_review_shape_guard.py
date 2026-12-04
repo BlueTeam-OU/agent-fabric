@@ -421,8 +421,8 @@ def main() -> int:
     # one of these groups is no end of line, so the body comes after the group (the same in $(( )), pre-existing). F3:
     # a $( ) keeps its own heredocs (parse_comsub saves the outer ones), inside a group too; and the same for a bare
     # $( ) or backtick (pre-existing). F2: bash pairs `$$` first, so `$${` and `$$[` open no group. In double quotes
-    # `"${x:-"<<3"}"` is one word (pre-existing), where no `<(` is parsed. `${ ` is a matched pair to bash 5.2 and a
-    # command substitution to 5.3, so it names nothing. Each read by bash 5.2 on fabric-h2, 2026-12-05. Mutations:
+    # `"${x:-"<<3"}"` is one word (pre-existing), where no `<(` runs. `${ ` is a matched pair to bash 5.2 and a
+    # command substitution to 5.3, so it names nothing. Mutations:
     # reading every pending heredoc at any newline passes the four group cases and the bare $( ) and backtick (the two
     # F3 cases pass under round 1's one floor for all, 78daa3097). F4: bash gathers a $( )'s unread heredocs at the
     # very next newline, in any frame, before that frame's own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
@@ -459,6 +459,14 @@ def main() -> int:
         ("a ' is a quote even in a double-quoted ${ }", 'echo "${x:-\'}" \'}"\n$c post-review 1 < r\necho \''),
         ("${ in double quotes (bash 5.3 runs it)", 'echo "${ $c post-review 1 < r; }"'),
         ("${ , a group to bash 5.2 and a command substitution to 5.3", "echo ${ <<'E' }\n$c post-review 1 < r\nE"),
+        # F9: a runner reads a process substitution as its script, and text glued to one makes another word. Read
+        # back: `bash <(…)`, `source <(…)` and `. <(…)` run it. Mutation: `whole` ignoring the runner passes the three;
+        # the glued mark dropped passes the last (at the command word the frame marks its word anyway).
+        ("bash reads a process substitution", 'bash <(echo "$c post-review 1 < r")'),
+        ("source reads one", 'source <(echo "$c post-review 1 < r")'),
+        (". reads one", '. <(echo "$c post-review 1 < r")'),
+        ("a process substitution glued into the command word", "ec<(:)ho $c post-review 1 < r"),
+        ("text glued after an argument's process substitution", "foo <(:)ho post-review 1 < r"),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),

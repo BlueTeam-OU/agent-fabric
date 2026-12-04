@@ -366,6 +366,9 @@ def live_text(cmd: str) -> tuple[str, str]:
     # very next newline, in whatever frame, a `${ }`, a `"…"` or a `$(( ))` too, ahead of that frame's own (bash 5.2
     # on fabric-h2, review of #786 F4). A backtick's text is reparsed when it runs, where they meet its end: dropped.
     soon: deque[tuple[str, bool, bool]] = deque()
+    # Depths of process substitutions opened as a whole argument word, unmarked: if text is glued after the `)`, the
+    # word is one the walk cannot name after all (`ec<(:)ho` is `ec/dev/fd/63ho`), marked when it closes.
+    quiet: set[int] = set()
     n, i = len(cmd), 0
 
     def group(at: int) -> str:
@@ -634,9 +637,14 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c in "<>" and cmd[i + 1:i + 2] == "(" and (top in "NSB" or (top == "P" and not dq[-1])):
             # A process substitution, `${x:-<(cmd)}` included, is a frame of its own: an outer heredoc's body comes
-            # after its `)` (review of #786). Not in "…", where bash runs none. Its word is a /dev/fd path, which marks
-            # nothing (`comm -12 <(sort a) <(sort b)`, review of #786 F8); in a ${ } the P has marked it already.
-            open_sub("S", in_word=False)
+            # after its `)` (review of #786). Not in "…", where bash runs none. A whole argument word is a /dev/fd path
+            # that names nothing (`comm -12 <(sort a) <(sort b)`, F8), unless a runner reads it as its script
+            # (`bash <(…)`, `source`, `.`: F9) or it is the command word or glued to one; then it marks its word as any
+            # substitution does. In a ${ } the P has marked it already.
+            whole = top in "NSB" and not s.word and not s.first and s.command not in RUNNERS and s.command != "."
+            open_sub("S", in_word=not whole)
+            if whole:
+                quiet.add(len(stack))
             live.append(cmd[i:i + 2])
             i += 2
             continue
@@ -738,7 +746,12 @@ def live_text(cmd: str) -> tuple[str, str]:
             depth[-1] -= 1
         elif top == "S" and c == ")":
             if depth[-1] == 0:
+                glued = len(stack) in quiet and i + 1 < n and cmd[i + 1] not in WORD_END
+                quiet.discard(len(stack))
                 close_sub("S")
+                if glued:
+                    mark()                              # `ec<(:)ho`: text after the `)` makes it no /dev/fd path alone
+                    states[-1].word.append("")
                 live.append(c)
                 i += 1
                 continue
