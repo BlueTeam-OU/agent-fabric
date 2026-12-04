@@ -514,6 +514,18 @@ with Doppler (ADR-038 §5 rule 8).
     - says in its message what it did and the reply `restart` gave;
     - restarts nothing under `--no-restart` or `--dry-run`.
     Built by python-dev-03's j192 (#722).
+    It also says an account whose control agent does not answer
+    (A 2026-12-04): an account with the row status "no answer" for 30
+    minutes, counted from the first of the alarm's own runs that saw it,
+    gets one INFO per episode, kept in `deaf-silent.json` with its own
+    pending file. The INFO says whether the account's agentd runs, read
+    from its host's process table through hostexec (`pgrep -u <login>`,
+    never `sudo`: the alarm's unit keeps `NoNewPrivileges=yes`, under
+    which a setuid `sudo` refuses), "unknown" with the reason when that
+    cannot be read or `/proc` hides other users' processes, and names
+    `control-start` as the remedy only when it does not run. It starts
+    nothing. The episode ends when the account answers again; any other
+    row keeps it open. Built by python-dev-02's j205 (#773).
 21. The coordinator's disk alarm (`tools/fabric/control/disk_alarm.py`,
     every 5 minutes on the coordinator's account) reads every account's
     `state` record and sends one INFO per filesystem and episode of a
@@ -651,3 +663,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-02 | Gate 3: control rides InterWeave alone | §2: the second-carrier bullet; §5 rule 18: the relay-only ops bullet (under InterWeave alone the actions by hostexec to `fabric-op`, the read by the carrier, else hostexec) and the record bullet (InterWeave the record, the way back `dual`); §8; `runtime/control/config.json` `control_carrier` names InterWeave alone; Evidence: `2026-12-02-gate-3-state-readers-off-the-relay.md`, `2026-12-02-gate-3-relay-only-ops-by-hostexec.md` (j1106) |
 | 2026-12-03 | A low disk is said: the `space` section, `disk_low`, the disk alarm | §2 table: `status` names its `space` section; §5 rule 16: the record's `disk_low`; §5 rule 21: the coordinator's disk alarm, one message per account and episode (#761, j841) |
 | 2026-12-04 | One INFO per filesystem and episode of a low disk | §5 rule 16: the record's `disk_fs`; §5 rule 21: grouped by host and `disk_fs`, one message per filesystem and episode naming every low account (#773, j204) |
+| 2026-12-04 | An unanswered control agent is said | §5 rule 20: the deaf alarm's INFO for an account with no answer for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (#773, j205) |

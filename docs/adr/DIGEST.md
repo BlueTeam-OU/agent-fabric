@@ -768,6 +768,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-02 — gate 3: `control_carrier` names InterWeave alone, the transport of record; the relay-only actions go by hostexec to `fabric-op`, the read by the carrier, else hostexec; way back `dual` (§2, r18, §8).
 - A 2026-12-03 — `status` gains `space` (home's disk, low under 10% free), the state record `disk_low`; the coordinator's disk alarm sends one INFO per account and episode (§2, §5 rules 16, 21).
 - A 2026-12-04 — the state record's `disk_fs` names the filesystem; the disk alarm sends one INFO per filesystem and episode, naming every low account on it (§5 rules 16, 21).
+- A 2026-12-04 — the deaf alarm also says an account whose control agent has not answered for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (§5 rule 20).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,

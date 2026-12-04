@@ -781,3 +781,22 @@ without it by its host alone, and sends one message per group and
 episode naming every low account. The code merged first; this amendment
 brings the rules (16, 21) to it, at python-dev-02's request. Written by
 fabric-coordinator as job j18.
+
+
+### Amendment 2026-12-04 — An unanswered control agent is said
+
+The deaf alarm read only accounts whose control agent answered; one
+that did not kept its ledger entry and said nothing, so a control agent
+stopped for 29 hours (2026-11-30, after a `control-stop`) raised no
+alarm. python-dev-02's j205 (#773) keeps `deaf-silent.json` and sends
+one INFO per episode once an account has been "no answer" for 30
+minutes, saying whether its agentd runs. Its first reading,
+`sudo -n -u <login> systemctl --user is-active`, cannot run inside the
+alarm's unit, which sets `NoNewPrivileges=yes` (measured with
+`setpriv --no-new-privs`: sudo refuses); on a host whose hostexec
+backend is local that is every account but the coordinator's. The
+coordinator kept the flag and chose a read that needs no privilege, the
+process table (`pgrep -u <login> -f tools/fabric/control/agentd.py`),
+which says a process runs, never a unit state. The code merged first;
+this amendment brings rule 20 to it, at python-dev-02's request.
+Written by fabric-coordinator as job j27.
