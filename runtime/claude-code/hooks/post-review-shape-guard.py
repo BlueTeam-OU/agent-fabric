@@ -144,9 +144,11 @@ name is
     command (`bash <(…)`, `setsid bash <(…)`, `source <(…)`, `. <(…)`)
     or glued into a word it cannot be named; the cost: `source <(kubectl
     completion bash)` and `bash <(curl …)` are refused, the `<(` being
-    the `<`, and so is a shell's name given to a program this file does
-    not list before a `<(` (`shellcheck -s bash <(…)`), since which
-    words are option values the walk does not know (#786 F9, F11);
+    the `<`, and so is a shell's name (SCRIPT_READERS) given to a program
+    this file does not list before a `<(` (`shellcheck -s bash <(…)`),
+    since which words are option values the walk does not know; another
+    runner's name is not one (`rsync -e ssh --files-from <(…)` passes)
+    (#786 F9, F11, F12);
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -211,6 +213,10 @@ NAMING_WORDS = 3
 # A word that runs its arguments as commands, wherever it stands: over-reported in argument position, which costs a
 # rephrase. `.` is `source` only as a command word: as an argument it is a path (`grep -rn '…' .`; review of #451, F9).
 RUNNERS = {"bash", "sh", "dash", "zsh", "ksh", "eval", "source", "su", "ssh", "watch", "flock"}
+# The RUNNERS that read a path they are given as a script, so a `<( … )` beside them is what they run (#786 F9, F12).
+# Not eval, watch or flock (read back in bash 5.2: none of them runs a `<( … )` given as an argument), nor ssh, whose
+# far side cannot read the local fd: `rsync -e ssh --files-from <(git ls-files)` names nothing.
+SCRIPT_READERS = {"bash", "sh", "dash", "zsh", "ksh", "source", "su"}
 # Wrappers that take positional words before the command, and how many non-option words each skips (`sg GROUP cmd`,
 # `chroot DIR cmd`, `ip netns exec NAME cmd`, `runuser USER cmd`, `su USER`). The walk cannot tell the operand from the
 # command, so the first non-option words are the operand and a PLAIN name among them does not end the open phase.
@@ -304,8 +310,9 @@ class Simple:
         self.after_option = False   # the last word was an option of a wrapper: the next may be its value
         self.operands = 0           # positional words the wrapper in front still takes before its command
         self.fed = self.env = self.exec = self.redir = False
-        # A word of this command runs its arguments (RUNNERS, or `.`), wherever the walk put the command word: after a
-        # wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command` (#786 F9).
+        # A word of this command reads a path as a script (SCRIPT_READERS, or `.`), wherever the walk put the command
+        # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
+        # (#786 F9).
         self.runs = False
 
 
@@ -435,7 +442,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         # only reads files (READERS says why).
         named = name in RUNNERS and ("/" not in full or s.command not in READERS)
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
-        s.runs = s.runs or named or (s.first and name == ".")
+        s.runs = s.runs or (named and name in SCRIPT_READERS) or (s.first and name == ".")
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
