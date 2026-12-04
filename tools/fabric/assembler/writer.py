@@ -343,7 +343,7 @@ def write_slice(
     # already held as it is and its evidence is already recorded, the cue on disk stays.
     if (previous_sections and list(blocks) == list(previous_sections) and blocks == previous_sections
             and set(evidence) <= set(carried) and isinstance(previous_meta.get("description"), str)
-            and previous_meta["description"]):
+            and previous_meta["description"] and one_line(previous_meta["description"]) == previous_meta["description"]):
         description = meta["description"] = previous_meta["description"]
     meta["derived_from"] = sorted(set(evidence) | set(carried))
     # Origins must union with the carried evidence they belong to,
@@ -378,6 +378,7 @@ def write_slice(
         meta["description"], notes = hygiene_substitute(meta["description"], in_report(run, path) + " description",
                                                         patterns_for(klass))
         run.redactions.extend(notes)
+        description = meta["description"]   # the cue the INDEX lists is the one the file carries, redactions included
     text = render_frontmatter(meta) + "\n\n" + body
     write_unless_stamp_only(run, path, text.rstrip() + "\n")
     if path not in run.written:   # a retire may have rewritten this part earlier in the run

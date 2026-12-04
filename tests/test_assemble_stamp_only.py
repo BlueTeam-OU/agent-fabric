@@ -156,11 +156,38 @@ def test_a_replay_keeps_the_cue_on_disk_so_it_stays_unwritten_and_unlisted(tmp: 
     assert ta.run_assemble(d, c, out, "--stamp", "2026-02-02").returncode == 0
     assert ta.read(path) == other, "the slice is untouched: description and stamp as the other bundle left them"
     assert not any(f.endswith(os.path.basename(path)) for f in rep(out)["files"]), rep(out)["files"]
-    # The INDEX follows the slice it lists (it is regenerated from disk, so it carries the kept cue).
-    # A claim that adds a section is still a change: written, listed, stamped.
+    # The cue reaches the INDEX through write_slice's return value, so it is the kept one.
+    assert "The other bundle's title" in ta.read(ta.proj(out, "alpha", "INDEX.md")), "INDEX lists the kept cue"
+    # A claim that adds a section is still a change: written, listed, stamped, and the cue follows the new claims.
     ta.set_claims(c, "alpha", [A, {**B, "title": "Beta two", "body": "More."}])
     assert ta.run_assemble(d, c, out, "--stamp", "2026-03-03").returncode == 0
     assert 'distilled_at: "2026-03-03"' in ta.read(path) and "Beta two" in ta.read(path)
+    assert "The other bundle's title" not in ta.read(path), "a real change moves the cue"
+
+
+def test_a_replay_does_not_keep_a_cue_with_a_line_break_and_lists_the_description_it_wrote(tmp: str) -> None:
+    d, c, out = drain(tmp, [A, B])
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-01-01").returncode == 0
+    path = ta.dom(out, "alpha", "domain.md") if os.path.exists(ta.dom(out, "alpha", "domain.md")) else ta.dom(out, "alpha", "domain", "b.md")
+    text = ta.read(path)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text.replace(next(ln for ln in text.splitlines() if ln.startswith("description:")), 'description: "Beta\\nfact"'))
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-02-02").returncode == 0
+    assert "\\n" not in ta.read(path), "the broken cue is repaired"
+    index = ta.read(ta.proj(out, "alpha", "INDEX.md"))
+    assert all(not ln.startswith("fact") for ln in index.splitlines()), "the INDEX entry is one line"
+
+
+def test_a_replay_lists_the_description_with_its_redactions_as_the_slice_carries_it(tmp: str) -> None:
+    d, c, out = drain(tmp, [A, B])
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-01-01").returncode == 0
+    path = ta.proj(out, "alpha", "workflow.md")
+    text = ta.read(path)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text.replace(next(ln for ln in text.splitlines() if ln.startswith("description:")), 'description: "Springfield way"'))
+    assert ta.run_assemble(d, c, out, "--stamp", "2026-02-02").returncode == 0
+    assert "Springfield" not in ta.read(path) and "[redacted] way" in ta.read(path), "positive control: hygiene redacted the slice"
+    assert "Springfield" not in ta.read(ta.proj(out, "alpha", "INDEX.md")), "the INDEX lists what the slice carries"
 
 
 def main() -> int:
@@ -169,7 +196,9 @@ def main() -> int:
              test_a_part_one_restored_from_a_lower_part_is_listed_and_stamped,
              test_a_path_this_run_changed_for_real_is_written_even_when_the_rest_differs_by_the_stamp_alone,
              test_a_stamp_only_rerun_lists_no_rehomed_file_and_a_body_line_quoting_a_stamp_is_content,
-             test_a_replay_keeps_the_cue_on_disk_so_it_stays_unwritten_and_unlisted]
+             test_a_replay_keeps_the_cue_on_disk_so_it_stays_unwritten_and_unlisted,
+             test_a_replay_does_not_keep_a_cue_with_a_line_break_and_lists_the_description_it_wrote,
+             test_a_replay_lists_the_description_with_its_redactions_as_the_slice_carries_it]
     failures = 0
     for case in cases:
         with tempfile.TemporaryDirectory() as tmp:
