@@ -129,6 +129,22 @@ class Readers(unittest.TestCase):
         marks, _ = memory_use.read(state, 0, project="other")
         self.assertEqual([m["t"] for m in marks], ["2026-10-10T07:00:02Z"])
 
+    def test_an_origin_or_anchor_naming_an_old_id_of_the_trees_own_project_is_the_tree_not_a_sibling(self):
+        import memory_check
+        tree = os.path.join(self.dir, "projects", "deck-checkout")
+        os.makedirs(tree)
+        meta = {"origin": [{"project": "old-deck", "working_copy": "old-deck"}]}
+        self.assertEqual(memory_check.origin_trees(meta, tree, "deck"), ([tree], []))
+        self.assertEqual(memory_check.origin_trees({"origin": [{"project": "deck", "working_copy": "x"}]}, tree, "old-deck"), ([tree], []))
+        self.assertEqual(memory_check.named_trees("old-deck", meta, tree, "deck"), ([tree], []))
+        self.assertEqual(memory_check.named_trees("deck", {}, tree, "older-deck"), ([tree], []))
+        self.assertEqual(memory_check.own_project_of(tree, "old-deck"), "deck")
+        # Another project's anchor under an old id is that project's checkout beside the tree, found by its id or the old one.
+        sibling = os.path.join(self.dir, "projects", "old-deck")
+        os.makedirs(sibling)
+        self.assertEqual(memory_check.named_trees("old-deck", {}, tree, "other"), ([sibling], []))
+        self.assertEqual(memory_check.named_trees("old-deck", {}, tree, "other", {"deck": tree}), ([tree], []))
+
     def test_a_job_made_by_any_route_is_stored_under_the_current_id(self):
         # new_job is the one maker (add, a REQUEST's intake, the CI job of scheduled_red, the pool's claim): the id is resolved there.
         saved = os.environ.pop("AGENT_FABRIC_ROOT", None)       # outranks the operator tree the fixture exports

@@ -148,9 +148,15 @@ def own_project_of(corpus: str, given: str | None) -> str | None:
     working copy's .agent-fabric/memory is that working copy's whatever it is called, and
     None says so: every origin of its slices is the tree."""
     if given:
-        return given
+        return _current(given)
     corpus = os.path.abspath(corpus)
     return None if os.path.basename(os.path.dirname(corpus)) == ".agent-fabric" else layout.FABRIC_PROJECT_ID
+
+
+def _current(project):
+    # A slice's origin and an anchor keep the id of the day they were written; after a rename (`renamed_from`) the old id
+    # is the same project as the tree's own, never a sibling checkout of that name. Anything not a string is passed on as is.
+    return layout.current_project(project) if isinstance(project, str) else project
 
 
 def readable_dir(path: str) -> bool:
@@ -210,8 +216,9 @@ def origin_trees(meta: dict, tree: str, own_project: str | None) -> tuple[list[s
         return [tree], []
     here: list[str] = []
     missing: list[str] = []
+    own_project = _current(own_project)
     for o in origins:
-        project, wc = o.get("project"), o.get("working_copy")
+        project, wc = _current(o.get("project")), o.get("working_copy")
         if own_project is None or project is None or project == own_project:
             found = tree
         else:
@@ -232,23 +239,27 @@ def named_trees(project: str, meta: dict, tree: str, own_project: str | None,
                 checkouts: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
     """(the checkout a named anchor `<project>:…` is judged in if it is here, why not). The corpus's own project
     is the tree; another is the checkout beside the tree named by the slice's origin working_copy for that project,
-    else by the project id itself. Absent, the answer is "unknown": the caller reads it as unchecked, never gone."""
-    if project == own_project:
+    else by the project id itself. Absent, the answer is "unknown": the caller reads it as unchecked, never gone.
+    An old id (`renamed_from`) on either side is the project it became; a checkout not renamed with it is still looked
+    for under the id the anchor names."""
+    named, project = project, _current(project)
+    if project == _current(own_project):
         return [tree], []
-    given = (checkouts or {}).get(project)
+    given = (checkouts or {}).get(named) or (checkouts or {}).get(project)
     if given and readable_dir(given):
         return [given], []
-    wc = project
+    names = list(dict.fromkeys((project, named)))
     for o in meta.get("origin") or []:
-        if isinstance(o, dict) and o.get("project") == project and isinstance(o.get("working_copy"), str) and o["working_copy"]:
-            wc = o["working_copy"]
+        if isinstance(o, dict) and _current(o.get("project")) == project and isinstance(o.get("working_copy"), str) and o["working_copy"]:
+            names = [o["working_copy"]]
             break
-    if "/" in wc or wc in (".", ".."):
-        return [], [f"project {project}: names no working_copy to look in"]
-    beside = os.path.normpath(os.path.join(tree, "..", wc))
-    if readable_dir(beside):
-        return [beside], []
-    return [], [f"project {project}: no checkout {wc!r} beside the tree"]
+    for wc in names:
+        if "/" in wc or wc in (".", ".."):
+            return [], [f"project {project}: names no working_copy to look in"]
+        beside = os.path.normpath(os.path.join(tree, "..", wc))
+        if readable_dir(beside):
+            return [beside], []
+    return [], [f"project {project}: no checkout {names[0]!r} beside the tree"]
 
 
 def cited(text: str, known: set[str]) -> list[str]:
