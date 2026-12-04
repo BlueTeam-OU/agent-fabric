@@ -472,6 +472,13 @@ def main() -> int:
         ("setsid bash reads one", 'setsid bash <(echo "$c post-review 1 < r")'),
         ("env -u HOME bash reads one", 'env -u HOME bash <(echo "$c post-review 1 < r")'),
         ("timeout -s KILL 60 bash reads one", 'timeout -s KILL 60 bash <(echo "$c post-review 1 < r")'),
+        # F14: a `.` after any runner word sources it (`eval . <(…)`, `watch . <(…)`), and `coproc` is a wrapper whose
+        # next word is the command. Read back: all run. Mutation: `.` counted only as the command word passes the eval
+        # and watch cases; `coproc` out of WRAPPERS passes the last.
+        ("eval . reads one", 'eval . <(echo "$c post-review 1 < r")'),
+        ("eval -- . reads one", 'eval -- . <(echo "$c post-review 1 < r")'),
+        ("watch . reads one", 'watch -g . <(echo "$c post-review 1 < r")'),
+        ("coproc . reads one", 'coproc . <(echo "$c post-review 1 < r")'),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),

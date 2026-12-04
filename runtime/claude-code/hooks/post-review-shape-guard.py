@@ -214,15 +214,16 @@ NAMING_WORDS = 3
 # rephrase. `.` is `source` only as a command word: as an argument it is a path (`grep -rn '…' .`; review of #451, F9).
 RUNNERS = {"bash", "sh", "dash", "zsh", "ksh", "eval", "source", "su", "ssh", "watch", "flock"}
 # The RUNNERS that read a path they are given as a script, so a `<( … )` beside them is what they run (#786 F9, F12).
-# Not eval, watch or flock (read back in bash 5.2: none of them runs a `<( … )` given as an argument), nor ssh, whose
-# far side cannot read the local fd: `rsync -e ssh --files-from <(git ls-files)` names nothing.
+# Not eval, watch or flock (read back in bash 5.2: none of them runs a `<( … )` given as their own argument), nor ssh,
+# whose far side cannot read the local fd: `rsync -e ssh --files-from <(git ls-files)` names nothing. A `.` after any
+# runner word reads it all the same: `eval . <(…)`, `watch . <(…)` run it (read back; review of #786, F14).
 SCRIPT_READERS = {"bash", "sh", "dash", "zsh", "ksh", "source", "su"}
 # Wrappers that take positional words before the command, and how many non-option words each skips (`sg GROUP cmd`,
 # `chroot DIR cmd`, `ip netns exec NAME cmd`, `runuser USER cmd`, `su USER`). The walk cannot tell the operand from the
 # command, so the first non-option words are the operand and a PLAIN name among them does not end the open phase.
 OPERANDS = {"sg": 1, "chroot": 1, "runuser": 1, "su": 1, "ip": 3}
 WRAPPERS = {"sudo", "env", "exec", "command", "builtin", "nohup", "nice", "time", "timeout", "xargs", "then", "do",
-            "else", "elif", "if", "while", "until", "!", "{"} | set(OPERANDS)
+            "else", "elif", "if", "while", "until", "!", "{", "coproc"} | set(OPERANDS)
 # What `.` reads a script from when it is fed a heredoc or a pipe, and any /dev/fd/N (`3<<'EOF'`). `.` followed by one of these runs that input,
 # wherever the reading of command words placed it: a leading redirection (`2>/dev/null . /dev/stdin`) is a word
 # the walk cannot tell from a command (j543, #451 round 4 F11). Over-reported as an argument, which costs a rephrase.
@@ -288,7 +289,7 @@ class Simple:
     """The walk's state for one simple command and the word being read in it. A `$( … )` or backtick gets a fresh one
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
-                 "word", "uq", "wilds", "after_option", "operands", "runs")
+                 "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -314,6 +315,7 @@ class Simple:
         # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
         # (#786 F9).
         self.runs = False
+        self.after_runner = False   # a RUNNERS word stood earlier in this command: a `.` after it reads a script (F14)
 
 
 def fabric_plain() -> frozenset[str]:
@@ -442,7 +444,8 @@ def live_text(cmd: str) -> tuple[str, str]:
         # only reads files (READERS says why).
         named = name in RUNNERS and ("/" not in full or s.command not in READERS)
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
-        s.runs = s.runs or (named and name in SCRIPT_READERS) or (s.first and name == ".")
+        s.runs = s.runs or (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
+        s.after_runner = s.after_runner or named
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
