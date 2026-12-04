@@ -113,7 +113,7 @@ def test_blueteam_projects_resolve_under_both_github_orgs() -> None:
     with open(path, encoding="utf-8") as fh:
         registry = json.load(fh)
     for pid, repo in (("agent-fabric", "agent-fabric"), ("agent-fabric-gateway", "agent-fabric-gateway"),
-                      ("herdr", "agent-fabric-herdr"), ("radicle-spike", "radicle-spike"),
+                      ("agent-fabric-fleetdeck", "agent-fabric-herdr"), ("radicle-spike", "radicle-spike"),
                       ("interweave", "InterWeave")):
         for url in (f"git@github.com:gzapi-org/{repo}.git", f"https://github.com/BlueTeam-OU/{repo}",
                     f"git@github.com:blueteam-ou/{repo}.git"):
@@ -121,6 +121,8 @@ def test_blueteam_projects_resolve_under_both_github_orgs() -> None:
         entry = registry["projects"][pid]
         assert entry["remotes"][0].startswith("git@github.com:BlueTeam-OU/"), pid
         assert all(u in entry["remotes"] for u in entry["moved_from"]), pid
+    # The deck's id was herdr until 2026-12-04 (ADR-002 §5 rule 10): rows written then still name it, and resolve.
+    assert wc.canonical_project("herdr", registry) == "agent-fabric-fleetdeck"
 
 
 def test_kutaisi_shop_transit_resolves_under_both_owners() -> None:
