@@ -362,16 +362,15 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     writes the account's row on the far host, and the run ends open
     (exit 3) with the line
     `roster row of <login> needs the coordinator's countersignature: the row is <path> on <host>; …`.
-    That row carries no `host`. The coordinator adds it by hand before the
-    countersignature; no step writes it yet (the coordinator's j1167).
-    The fetch and the `jq` line below are this runbook's; how fabric-h2's
-    row was carried over is not recorded, only that the admitted row
-    gained `host` (cb9c99d07).
+    The row names its `host` already: step 7d writes the far host's
+    registry id, read from the worker's own host name, and fails the step
+    on a host the registry does not hold; a row for the coordinator's host
+    has no `host` key (#783). The coordinator adds nothing before the
+    countersignature. The fetch below is this runbook's.
 
     ```sh
     fabric-host <host> run -- cat /home/<op>/.local/state/agent-fabric/new-agent/roster-row-<login>.json > row.json
-    jq '. + {host: "<host>"}' row.json > row-host.json
-    gzcoord-carrier roster-admit row-host.json --port <a port in 47100-47199 that no row holds>
+    gzcoord-carrier roster-admit row.json --port <a port in 47100-47199 that no row holds>
     ```
 
     - `roster-admit` countersigns `host` with the row and replaces
