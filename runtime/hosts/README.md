@@ -155,13 +155,28 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
    `packages.sh --operator` adds the operator's own tools (kitty).
    fabric-h2 took the list without them.
    - **paperkey is not packaged on AlmaLinux.** It is left out of the
-     list. Nothing builds it yet: it is "build it by hand", and the
-     coordinator's j1166 tracks building it. Without it no store on the host has a recovery copy
-     (step 13).
+     list and built by hand, as fabric-h2's was (2026-12-04):
+     - Download upstream `paperkey-1.6.tar.gz` and its `.sig` from
+       jabberwocky.com. Their SHA-512 must equal the `sources` file in
+       Fedora's dist-git (`src.fedoraproject.org/rpms/paperkey`). The
+       signature must verify against the key Fedora ships there
+       (`gpgkey-DB698D7199242560.asc`, primary
+       `7D92FD313AB6F3734CC59CA1DB698D7199242560`). Two independent
+       sources, or nothing is built.
+     - `sudo dnf install gcc make` in a transaction of its own. As the
+       operator: `./configure && make && make check`. Then
+       `sudo install -m 0755 paperkey /usr/local/bin/`.
+     - Remove what that transaction installed, by name.
+       `dnf history undo` refuses when the transaction also upgraded
+       something (glibc on fabric-h2): the old version is gone from the
+       mirrors.
+     - Without paperkey no store on the host has a recovery copy
+       (step 13).
    - Check: `new_agent.py`'s step 0 audit names any missing tool. On
-     fabric-h2 it prints only
+     fabric-h2, before paperkey was built, it printed only
      `0. almalinux: this host lacks paperkey: no package provides it here; install by hand`.
-   - Live check: `2026-11-29-fabric-h2-operator-key.md` (step 1).
+   - Live checks: `2026-11-29-fabric-h2-operator-key.md` (step 1),
+     `2026-12-04-fabric-h2-paperkey-recovery-copy.md`.
 9. **The firewall and the reserved ports.** Root, through the operator's
    `sudo -n`; the coordinator ran it on fabric-h2. The step reads
    `interweave_admit` from the registry. It reserves the roster's port
@@ -287,14 +302,23 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       signature against the registry's `operator_key` (`True`), then
       against an unrelated fresh key as the control (`False`). The script
       is not in the tree.
-    - **Not built: the store's recovery copy.**
-      `fabric-secrets store recovery-copy` refuses on AlmaLinux:
-      `paperkey is not installed (…)`. Until paperkey is built on the host
-      (the coordinator's j1166, step 8), the key behind its `operator_key` has no copy anywhere else. A lost
-      host means `fabric-ctl keygen --force` on its rebuild, then a new
-      registry commit.
-    - Live check: `2026-11-29-fabric-h2-operator-key.md` (steps 6, 7, and
-      the read-back).
+    - **The store's recovery copy**, once paperkey is on the host
+      (step 8), as the operator:
+      `~/projects/agent-fabric/bin/fabric-secrets store recovery-copy`.
+      - It commits `recovery/<agent id>.key.gpg` into the operator's
+        store, encrypted to the owner's recovery key. It prints only the
+        path. It runs inside a model session, because nothing secret
+        reaches the output.
+      - Without it, a lost host means `fabric-ctl keygen --force` on its
+        rebuild, then a new registry commit.
+    - **The paper copy for the owner's hand** is the owner's to make. In
+      a terminal on the host, as the operator:
+      `~/projects/agent-fabric/bin/fabric-secrets store paper`.
+      - It refuses inside a model session (`CLAUDECODE` is set). The
+        sheet goes to paper, never to a file in a repository or a
+        message.
+    - Live checks: `2026-11-29-fabric-h2-operator-key.md` (steps 6, 7,
+      and the read-back), `2026-12-04-fabric-h2-paperkey-recovery-copy.md`.
 
 ## 6. The ssh the Fleet Deck enters accounts by
 
