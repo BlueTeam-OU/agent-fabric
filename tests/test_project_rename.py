@@ -170,6 +170,12 @@ class Readers(unittest.TestCase):
         self.assertEqual((ctx.project.project, ctx.project.source), ("deck", "binding"))
         self.assertEqual(ctx.binding.project, "old-deck", "the record is the file as written")
         self.assertEqual(layout._binding_working_copy("deck"), clone)
+        # The readers that stamp or report the bound project (the memory server, gzmsg.whoami) take it current.
+        self.assertEqual(identity.current_project("old-deck"), "deck")
+        self.assertEqual(identity.current_project("nobody-held"), "nobody-held")
+        self.assertEqual(identity.current_project(None), None)
+        from memory_mcp import server
+        self.assertEqual(server.session_of_binding(state).project, "deck", "marks and calls are stamped with the current id")
         # A registry that cannot be read keeps the binding's project as bound.
         with open(os.path.join(self.operator, "projects", "registry.json"), "w") as fh:
             fh.write("{not json")

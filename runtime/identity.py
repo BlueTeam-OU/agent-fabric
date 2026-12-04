@@ -745,6 +745,12 @@ def _current_project(workingcopy, project):
         return project
 
 
+def current_project(project: str | None) -> str | None:
+    """`project` as the registry names it now (an old id from `renamed_from` resolves), else as given. For the readers of a
+    binding record, which stays the file as written: what they stamp or report is the current id (ADR-002 §5 rule 10)."""
+    return _current_project(_workingcopy(), project) if project else project
+
+
 def resolve_context(cwd: str | None = None, session: str | None = None,
                     agent: str | None = None, rebind: bool = False) -> AgentContext:
     """The agent plus everything bound to it right now.

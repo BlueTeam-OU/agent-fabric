@@ -346,7 +346,7 @@ def whoami() -> Whoami:
             raise TypeError("no agent")
         me = json.loads(json.dumps(ctx.as_dict()))
         me["binding"] = ctx.binding.file
-        me["bound_project"] = ctx.binding.project
+        me["bound_project"] = ident.current_project(ctx.binding.project)
         me["bound_working_copy"] = ctx.binding.working_copy
         return me
     except (Exception, SystemExit):  # noqa: BLE001 — any failure is the Node's non-zero exit: the fallback

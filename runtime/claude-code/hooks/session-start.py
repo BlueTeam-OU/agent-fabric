@@ -136,7 +136,9 @@ def main() -> int:
         # creates a binding that was not there (review of #73).
         binding = identity.read_binding(ctx["agent"]) if subagent else identity.update_binding(lambda b: {**b,
             "working_copy": ctx["working_copy"],
-            "project": ctx["project"] if ctx["project_source"] == "working-copy" else b.get("project"),
+            # From the binding, ctx["project"] is the binding's own id resolved (renamed_from): the next start writes the
+            # current id back, so an old one does not outlive the rename.
+            "project": ctx["project"] if ctx["project_source"] in ("working-copy", "binding") else b.get("project"),
             "session": session or b.get("session"),
         }, ctx["agent"])
         role = binding.get("role")
