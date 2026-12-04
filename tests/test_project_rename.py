@@ -231,6 +231,16 @@ class Readers(unittest.TestCase):
                 return spec
 
         hook.importlib = type("Importlib", (), {"util": Util})
+        # Its own home and no env file: the hook appends to $CLAUDE_ENV_FILE and seals ~, never a live session's.
+        home = os.path.join(self.dir, "home")
+        os.makedirs(home, exist_ok=True)
+        for name, value in (("HOME", home), ("CLAUDE_ENV_FILE", None)):
+            self.addCleanup(lambda n=name, v=os.environ.get(name): os.environ.__setitem__(n, v) if v is not None
+                            else os.environ.pop(n, None))
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
         payload = json.dumps({"hook_event_name": "SessionStart", "session_id": "s", "source": "startup", "cwd": nowhere})
         import contextlib
         import io
@@ -247,6 +257,31 @@ class Readers(unittest.TestCase):
         from gzcoord import gzmsg
         self.assertEqual(gzmsg.whoami().get("bound_project"), "deck")
 
+    def test_whoamis_fallback_reports_a_bound_old_id_as_the_current_project(self):
+        self._old_id_binding()
+        from gzcoord import gzmsg, paths
+        missing = os.path.join(self.dir, "no-fabric")         # the main path's identity.py cannot load: the fallback answers
+        saved = paths.fabric_root
+        paths.fabric_root = lambda: missing
+        self.addCleanup(setattr, paths, "fabric_root", saved)
+        me = gzmsg.whoami()
+        self.assertEqual((me.get("fallback"), me.get("project"), me.get("bound_project")), (True, "deck", "deck"))
+
+    def test_an_identity_module_without_the_resolver_keeps_the_id_as_bound(self):
+        from gzcoord import gzmsg
+        self.assertEqual(gzmsg._current_project(object(), "old-deck"), "old-deck")
+
+    def test_resolving_a_bound_id_again_and_again_does_not_grow_sys_path(self):
+        self._old_id_binding()
+        spec = importlib.util.spec_from_file_location("fabric_identity_loop", os.path.join(HERE, "runtime", "identity.py"))
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        identity.current_project("old-deck")
+        before = len(sys.path)
+        for _ in range(20):                       # agentd asks every 2 s through control/sessions._bound
+            self.assertEqual(identity.current_project("old-deck"), "deck")
+        self.assertEqual(len(sys.path), before)
+
     def test_the_account_state_reports_a_bound_old_id_as_the_current_project(self):
         self._old_id_binding()
         from control import sessions
@@ -258,6 +293,17 @@ class Readers(unittest.TestCase):
         self._session_start()
         with open(path) as fh:
             self.assertEqual(json.load(fh).get("project"), "deck")
+
+    def test_session_start_with_an_identity_module_from_before_the_resolver_still_updates_the_binding(self):
+        path = self._old_id_binding()
+
+        def before_the_resolver(identity):
+            del identity.current_project          # AGENT_FABRIC_ROOT names a tree behind this one, mid-rollout
+
+        self._session_start(before_the_resolver)
+        with open(path) as fh:
+            written = json.load(fh)
+        self.assertEqual((written.get("session"), written.get("project")), ("s", "old-deck"), "updated, the id kept as bound")
 
     def test_session_start_keeps_a_rebind_that_lands_between_its_read_and_its_write(self):
         path = self._old_id_binding("deck")

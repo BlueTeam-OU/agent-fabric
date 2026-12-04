@@ -322,6 +322,39 @@ def test_explicit_project_binds_even_without_a_working_copy(f: Fixture, tmp: str
     f.run("flutter-dev")
 
 
+def test_deactivate_writes_the_current_id_for_a_binding_holding_an_old_one(f: Fixture, tmp: str) -> None:
+    path = os.path.join(f.state, "agents", id_un(), "binding.json")
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({**doc, "project": "old-demo"}, fh)
+    proc = f.run("deactivate")
+    assert proc.returncode == 0, proc.stderr
+    assert (f.binding()["project"], f.history()[-1]["project"]) == ("demo", "demo"), (f.binding(), f.history()[-1])
+    # A registry of the wrong shape, met after the deactivation's commit point, keeps the id as bound and fails nothing.
+    # From outside any repository, as deactivate is usually run: inside one, resolving the checkout reads the registry first.
+    parent = os.path.join(tmp, "outside")
+    build_workspace(parent, remote=None)
+    assert f.run("flutter-dev", workspace=parent).returncode == 0
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({**doc, "project": "old-demo"}, fh)
+    registry = roots.projects_registry(engine=f.root)
+    with open(registry, encoding="utf-8") as fh:
+        saved = fh.read()
+    try:
+        with open(registry, "w", encoding="utf-8") as fh:
+            fh.write("[]")
+        proc = f.run("deactivate", workspace=parent)
+        assert proc.returncode == 0, proc.stderr
+        assert (f.history()[-1]["reason"], f.history()[-1]["project"]) == ("deactivate", "old-demo"), f.history()[-1]
+    finally:
+        with open(registry, "w", encoding="utf-8") as fh:
+            fh.write(saved)
+    f.run("flutter-dev")
+
+
 def test_status_reports_agent_and_role(f: Fixture) -> None:
     proc = f.run("status")
     assert proc.returncode == 0, proc.stderr
@@ -580,6 +613,7 @@ def main() -> int:
             test_tier1_accepts_the_single_file_workflow_shape,
             test_outside_a_working_copy_only_the_charter_loads,
             test_explicit_project_binds_even_without_a_working_copy,
+            test_deactivate_writes_the_current_id_for_a_binding_holding_an_old_one,
             test_status_reports_agent_and_role,
             test_locally_adapted_copy_blocks_an_unbind_and_force_stashes_it,
             test_deactivate_clears_role_keeps_agent,

@@ -75,6 +75,17 @@ MARK_BEGIN = "# >>> agent-fabric role activator (generated) >>>"
 MARK_END = "# <<< agent-fabric role activator (generated) <<<"
 
 
+def _current(project):
+    """`project` as the registry names it now (an old id from renamed_from resolves), else as given. Called after the
+    deactivation's commit point: a registry of the wrong shape must not fail it there, so any failure keeps the id."""
+    if not isinstance(project, str):
+        return project
+    try:
+        return layout.current_project(project)
+    except Exception:  # noqa: BLE001 — the id as bound; the registry's own shape is lint's to report
+        return project
+
+
 def digest_path(path: str) -> str:
     """Content digest of a file or a whole directory, order-independent."""
     sha = hashlib.sha256()
@@ -419,7 +430,8 @@ def _deactivate_locked(ctx: dict, force: bool) -> int:
                 print(f"an interrupted run's backup moved to {path}", file=sys.stderr)
             tx.back_up(previous)
             write_exclude_block(workspace, [])
-        identity.write_binding({**binding, "role": None, "installed": [], "session": ctx.get("session")},
+        identity.write_binding({**binding, "role": None, "installed": [], "session": ctx.get("session"),
+                                "project": _current(binding.get("project"))},
                                ctx["agent"])
         _fault("after-binding")
     except BaseException:
@@ -433,7 +445,7 @@ def _deactivate_locked(ctx: dict, force: bool) -> int:
     append_history(ctx["state_dir"], {
         "agent": ctx["agent"], "host": ctx["host"], "role": None,
         "previous_role": binding.get("role"),
-        "project": layout.current_project(p) if isinstance(p := binding.get("project"), str) else p,
+        "project": _current(binding.get("project")),
         "working_copy": binding.get("working_copy"), "valid_from": identity.now_iso(),
         "reason": "deactivate", **({"previous_host": foreign_host} if foreign_host else {}),
     })

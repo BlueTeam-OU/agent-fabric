@@ -22,7 +22,10 @@ import subprocess
 import sys
 from typing import Any
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+# identity.py executes this file afresh on every call (_workingcopy), and agentd asks it every 2 s: an insert that is
+# not idempotent grew the daemon's sys.path by one entry per tick (#779 review round 4 F14).
+if (_HERE := os.path.dirname(os.path.realpath(__file__))) not in sys.path:
+    sys.path.insert(0, _HERE)
 import roots  # noqa: E402
 
 FABRIC_ROOT = roots.engine_root()
