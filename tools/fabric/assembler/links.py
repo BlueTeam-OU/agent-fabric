@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 
+import adr
 import roots
 from assembler.core import CLASS_FILES
 from assembler.slices import parse_slice, without_code, cited_outside_code
@@ -27,6 +28,14 @@ CLASS_PREFIX = tuple(f"{k}-" for k in CLASS_FILES)
 UNDRAINED = "undrained"
 OTHER_CORPUS = "other corpus"
 NO_SUCH_TOPIC = "no such topic"
+NO_SUCH_RECORD = "no such record"
+
+# A References line carries every citation kind a claim has, flattened (slices.claim_block), so an entry is read by its kind
+# (ADR-014 rule 11): only a bare ADR-NNN and a topic are checked here. A pull request and a repository path are not links
+# into the memory corpus; memory_check owns a path's staleness.
+ADR_ENTRY_RE = re.compile(r"ADR-(\d{3})")
+PR_ENTRY_RE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+")
+PATH_ENTRY_RE = re.compile(r".*(?:/|\.[A-Za-z0-9]+$)")
 
 
 def names_in(root: str) -> set[str]:
@@ -55,7 +64,7 @@ def names_in(root: str) -> set[str]:
 def links_of(text: str) -> list[tuple[str, str, str]]:
     """(heading, target, where) for every link and References topic of a slice's sections, in order, each once."""
     _meta, sections = parse_slice(text)
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
     found: list[tuple[str, str, str]] = []
     for heading, body in sections.items():
         bare = without_code(body)
@@ -65,8 +74,10 @@ def links_of(text: str) -> list[tuple[str, str, str]]:
                 found.append((heading, target.strip(), "link"))
         for line in REFERENCES_RE.findall(body):
             for topic in cited_outside_code(body, [t.strip() for t in line.split(",")]):
-                if topic and (heading, topic) not in seen:
-                    seen.add((heading, topic))
+                # A topic a [[link]] already names is one row (j112); an ADR entry is not that link, so it keeps its own.
+                key = (heading, topic, "references") if ADR_ENTRY_RE.fullmatch(topic) else (heading, topic)
+                if topic and key not in seen:
+                    seen.add(key)
                     found.append((heading, topic, "references"))
     return found
 
@@ -82,6 +93,10 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
     for root in other_roots:
         if os.path.isdir(root):
             elsewhere |= names_in(root)
+    field_adrs = adr.record_numbers(roots.adr_dir(engine=fabric_root)) | adr.record_numbers(roots.engine_adr_dir(engine=fabric_root))
+    # `project_root` is <tree>/.agent-fabric/memory: the records of the project's own repository sit two levels above it,
+    # never another project's same number.
+    project_adrs = adr.record_numbers(roots.adr_dir(root=os.path.dirname(os.path.dirname(project_root))))
     rows: list[dict[str, str]] = []
     for rel in sorted(set(files)):
         if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":
@@ -97,7 +112,16 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
         is_field = os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir(engine=fabric_root)) + os.sep)
         reads = fabric if is_field else fabric | project
         unreachable = (project | elsewhere) if is_field else elsewhere
+        records = field_adrs if is_field else project_adrs
         for heading, target, source in links_of(text):
+            if source == "references":
+                if PR_ENTRY_RE.fullmatch(target) or PATH_ENTRY_RE.fullmatch(target):
+                    continue
+                cited = ADR_ENTRY_RE.fullmatch(target)
+                if cited:
+                    if cited.group(1) not in records:
+                        rows.append({"slice": rel, "heading": heading, "target": target, "why": NO_SUCH_RECORD, "in": source})
+                    continue
             if target in reads:
                 continue
             if target in unreachable:

@@ -385,6 +385,33 @@ def case_the_memory_readers_handed_the_engine_root_ask_for_the_operators_tree() 
             assert [r["target"] for r in rows] == ["b-of-the-operator"], rows
 
 
+def case_a_references_entry_is_resolved_by_its_kind() -> None:
+    """ADR-014 rule 11: a bare ADR-NNN resolves against the records of the slice's own repository, a PR or a path is no link,
+    anything else is a topic. A field slice reads the fabric's records; a [[link]] stays a memory link."""
+    from assembler import links
+    refs = "*References: ADR-001, ADR-002, ADR-003, #12, owner/repo#3, a/b.sql, real-topic, no-topic*\n"
+    body = "---\nname: a\n---\n\n## S\n\nText.\n\n" + refs
+    with tempfile.TemporaryDirectory() as tmp, unset_operator():
+        eng, tree = os.path.join(tmp, "engine"), os.path.join(tmp, "proj")
+        write(os.path.join(eng, "docs", "adr", "ADR-002-fabric-only.md"), "# ADR-002 — x\n")
+        write(os.path.join(tree, "docs", "adr", "ADR-001-own.md"), "# ADR-001 — x\n")
+        write(os.path.join(tree, "docs", "adr", "ADR-003-own.md"), "# ADR-003 — x\n")
+        write(os.path.join(tree, ".agent-fabric", "memory", "p", "solution", "a.md"), body)
+        write(os.path.join(tree, ".agent-fabric", "memory", "p", "solution", "real-topic.md"), "---\nname: real-topic\n---\n")
+        os.makedirs(roots.memory_dir(engine=eng, environ={}))
+        write(os.path.join(roots.memory_dir(engine=eng, environ={}), "domains", "x", "domain", "f.md"),
+              body.replace("## S", "## F") + "Also [[ADR-001]].\n")
+        proj_root = os.path.join(tree, ".agent-fabric", "memory")
+        rows = links.unresolved_links(["p/solution/a.md"], [proj_root], eng, proj_root, [], set())
+        assert [(r["target"], r["why"]) for r in rows] == [("ADR-002", "no such record"), ("no-topic", "no such topic")], rows
+        rel = os.path.relpath(os.path.join(roots.memory_dir(engine=eng, environ={}), "domains", "x", "domain", "f.md"), eng)
+        rows = links.unresolved_links([rel], [eng], eng, proj_root, [], set())
+        assert [(r["target"], r["why"], r["in"]) for r in rows] == [
+            ("ADR-001", "no such topic", "link"), ("ADR-001", "no such record", "references"),
+            ("ADR-003", "no such record", "references"), ("real-topic", "other corpus", "references"),
+            ("no-topic", "no such topic", "references")], rows
+
+
 class _Stop(Exception):
     pass
 
