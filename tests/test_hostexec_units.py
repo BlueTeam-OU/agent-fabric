@@ -84,17 +84,22 @@ def main() -> int:
         reg = os.path.join(tmp, "reg.json")
         with open(reg, "w") as fh:
             json.dump({"hosts": {"h1": {"ssh": None, "operator": "u", "fabric": "/f"}, "h2": {"ssh": "u@h2", "operator": "u", "fabric": "~"},
+                                 socket.gethostname().split(".")[0]: {"ssh": None, "operator": "u", "fabric": "/f"},
                                  "bad": {"ssh": None}}}, fh)
-        check("a local host resolves", hostexec.load_host(reg, "h1") == ("local", "-", "u", "/f"))
-        check("an ssh host resolves with its destination", hostexec.load_host(reg, "h2") == ("ssh", "u@h2", "u", "~"))
-
-        def refused(path: str, host: str) -> str:
+        def refused(path: str, host: str, here: str = "h1") -> str:
             try:
-                hostexec.load_host(path, host)
+                hostexec.load_host(path, host, here)
             except hostexec.Refused as e:
                 return str(e)
             return ""
-        check("an unknown host names the known ones", "unknown host 'zz'" in refused(reg, "zz") and "bad, h1, h2" in refused(reg, "zz"), refused(reg, "zz"))
+        check("the own host, ssh null: local", hostexec.load_host(reg, "h1", "h1") == ("local", "-", "u", "/f"))
+        check("the own host, ssh set: local too, the destination unused", hostexec.load_host(reg, "h2", "h2") == ("local", "-", "u", "~"))
+        check("another host with a destination: ssh to it", hostexec.load_host(reg, "h2", "h1") == ("ssh", "u@h2", "u", "~"))
+        check("another host with ssh null: refused naming it, nothing local",
+              "host 'h1' has no ssh route from 'h2'" in refused(reg, "h1", "h2"), refused(reg, "h1", "h2"))
+        check("an empty own-host id matches no row", "no ssh route" in refused(reg, "h1", ""))
+
+        check("an unknown host names the known ones", "unknown host 'zz'" in refused(reg, "zz") and ", h1, h2" in refused(reg, "zz"), refused(reg, "zz"))
         check("a host entry without its operator is a refusal, not a KeyError", "lacks its operator or fabric" in refused(reg, "bad"), refused(reg, "bad"))
         check("a missing registry is a refusal", "no host registry at" in refused(os.path.join(tmp, "absent"), "h1"))
         with open(os.path.join(tmp, "x.json"), "w") as fh:
@@ -102,7 +107,7 @@ def main() -> int:
         check("a registry that is not JSON is a refusal, not a traceback", "is not JSON" in refused(os.path.join(tmp, "x.json"), "h1"))
         envr = {**ENV, "AGENT_FABRIC_HOSTS_REGISTRY": reg}
         for argv, want in ((["h1", "--as"], "--as needs a value"), (["h1", "h2", "--", "true"], "one host"), (["--wat"], "unknown flag --wat"),
-                           ([], "no host named"), (["h1"], "no command after --")):
+                           ([], "no host named"), ([socket.gethostname().split(".")[0]], "no command after --")):
             r = run([HX, *argv], env=envr)
             check(f"hostexec {' '.join(argv) or '(nothing)'}: 2, {want!r}", r.returncode == 2 and want in r.stderr and "Traceback" not in r.stderr,
                   (r.returncode, r.stderr))
