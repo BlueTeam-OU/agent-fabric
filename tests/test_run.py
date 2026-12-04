@@ -938,9 +938,15 @@ def main() -> int:
                   f"{'KILLed, said on stderr' if deaf else 'ended, nothing said'}",
                   ("KILLing it" in err.getvalue()) == said and root.returncode == (-signal.SIGKILL if deaf else -signal.SIGTERM),
                   (root.returncode, err.getvalue()))
-        check("short_dir: the runtime directory when it is a writable directory, else /tmp",
-              runner.short_dir({"XDG_RUNTIME_DIR": d}) == d and runner.short_dir({"XDG_RUNTIME_DIR": os.path.join(d, "added")}) == "/tmp"
-              and runner.short_dir({}) == "/tmp")
+        roomy = lambda _p: runner.SCRATCH_FLOOR_MB
+        check("short_dir: the runtime directory when it is a writable directory with room, else /tmp",
+              runner.short_dir({"XDG_RUNTIME_DIR": d}, free=roomy) == d
+              and runner.short_dir({"XDG_RUNTIME_DIR": os.path.join(d, "added")}, free=roomy) == "/tmp"
+              and runner.short_dir({}, free=roomy) == "/tmp")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            small = runner.short_dir({"XDG_RUNTIME_DIR": d}, free=lambda _p: 768)
+        check("short_dir: a runtime directory under the floor (fabric-h2's 768 MB tmpfs) sends the run to /tmp, said on stderr",
+              small == "/tmp" and "768 MB free" in err.getvalue() and d in err.getvalue(), (small, err.getvalue()))
 
         print("a full run takes the host's full-suite lease (j298); a partial run, CI and the opt-out do not")
         leasebin = os.path.join(sandbox, "leasebin")
