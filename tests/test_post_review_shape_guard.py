@@ -479,6 +479,10 @@ def main() -> int:
         ("eval -- . reads one", 'eval -- . <(echo "$c post-review 1 < r")'),
         ("watch . reads one", 'watch -g . <(echo "$c post-review 1 < r")'),
         ("coproc . reads one", 'coproc . <(echo "$c post-review 1 < r")'),
+        # Round 10: a lone `{` after `function f` or `coproc N` opens a group whose first word is the command (read back:
+        # both run). Mutation: the `{` reset dropped passes both.
+        ("function f { . reads one", 'function f { . <(echo "$c post-review 1 < r"); }; f'),
+        ("coproc N { . reads one", 'coproc N { . <(echo "$c post-review 1 < r"); }'),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
@@ -501,6 +505,9 @@ def main() -> int:
     # the rsync case.
     over_reported += [("a shell's name before a <( under an unlisted program", "shellcheck -s bash <(git show HEAD:x.sh)")]
     allowed += [("ssh, a runner that reads no script, before a <(", "rsync -e ssh --files-from <(git ls-files) . host:/dst")]
+    # F15: a `.` counts only after a runner that takes a command line (eval, watch). Mutation: `after_runner` set by any
+    # RUNNERS name refuses this.
+    allowed += [("a . after ssh is a path", "rsync -a -e ssh . host:/dst --files-from <(git ls-files)")]
     # Review of #786: directly in a "${ }" bash pairs a `<(`'s parentheses and runs none of it, so the line after it is
     # quoted text; the walk opens no frame there (under a `$[` it must not) and refuses. Read back in bash 5.2.
     over_reported += [("<( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"')]

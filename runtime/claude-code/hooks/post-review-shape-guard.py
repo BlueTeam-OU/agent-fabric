@@ -147,8 +147,9 @@ name is
     the `<`, and so is a shell's name (SCRIPT_READERS) given to a program
     this file does not list before a `<(` (`shellcheck -s bash <(…)`),
     since which words are option values the walk does not know; another
-    runner's name is not one (`rsync -e ssh --files-from <(…)` passes)
-    (#786 F9, F11, F12);
+    runner's name is not one (`rsync -e ssh --files-from <(…)` passes,
+    as does `rsync -a -e ssh . host:/dst --files-from <(…)`: a `.` counts
+    only after eval or watch) (#786 F9, F11, F12, F15);
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -215,9 +216,11 @@ NAMING_WORDS = 3
 RUNNERS = {"bash", "sh", "dash", "zsh", "ksh", "eval", "source", "su", "ssh", "watch", "flock"}
 # The RUNNERS that read a path they are given as a script, so a `<( … )` beside them is what they run (#786 F9, F12).
 # Not eval, watch or flock (read back in bash 5.2: none of them runs a `<( … )` given as their own argument), nor ssh,
-# whose far side cannot read the local fd: `rsync -e ssh --files-from <(git ls-files)` names nothing. A `.` after any
-# runner word reads it all the same: `eval . <(…)`, `watch . <(…)` run it (read back; review of #786, F14).
+# whose far side cannot read the local fd: `rsync -e ssh --files-from <(git ls-files)` names nothing. A `.` after a
+# runner that takes a command line reads it all the same: `eval . <(…)`, `watch . <(…)` run it; after ssh or flock it
+# does not (`flock l . <(…)` execs no `.`). Read back in bash 5.2; review of #786, F14, F15.
 SCRIPT_READERS = {"bash", "sh", "dash", "zsh", "ksh", "source", "su"}
+CMDLINE_RUNNERS = {"eval", "watch"}
 # Wrappers that take positional words before the command, and how many non-option words each skips (`sg GROUP cmd`,
 # `chroot DIR cmd`, `ip netns exec NAME cmd`, `runuser USER cmd`, `su USER`). The walk cannot tell the operand from the
 # command, so the first non-option words are the operand and a PLAIN name among them does not end the open phase.
@@ -315,7 +318,7 @@ class Simple:
         # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
         # (#786 F9).
         self.runs = False
-        self.after_runner = False   # a RUNNERS word stood earlier in this command: a `.` after it reads a script (F14)
+        self.after_runner = False   # eval or watch stood earlier in this command: a `.` after it reads a script (F14)
 
 
 def fabric_plain() -> frozenset[str]:
@@ -434,10 +437,16 @@ def live_text(cmd: str) -> tuple[str, str]:
             return
         full = "".join(s.word)
         wilds = s.wilds + unnameable("".join(s.uq))
+        brace = full == "{" and s.uq == ["{"]
         redir = s.redir
         s.clear_word()
         if redir:                   # the target of a redirection: neither a command word nor a wrapper's argument
             s.redir = False
+            return
+        if brace and not s.first:
+            # A lone unquoted `{` after words (`function f {`, `coproc N {`) opens a group whose next word is a command
+            # word: bash runs `. <(…)` there (read back; review of #786). As an argument (`echo { x`) this over-reports.
+            s.reset()
             return
         name = full.rsplit("/", 1)[-1]
         # A runner by bare name counts anywhere (`find -exec bash -c '…'` runs it); by path, unless the command
@@ -445,7 +454,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         named = name in RUNNERS and ("/" not in full or s.command not in READERS)
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
         s.runs = s.runs or (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
-        s.after_runner = s.after_runner or named
+        s.after_runner = s.after_runner or (named and name in CMDLINE_RUNNERS)
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
