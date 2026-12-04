@@ -332,7 +332,9 @@ with Doppler (ADR-038 §5 rule 8).
     (A 2026-11-25).
     The record also carries `disk_low`, the `space` section's verdict,
     left out when the disk could not be asked, never `false` for unknown
-    (A 2026-12-03).
+    (A 2026-12-03), and beside it `disk_fs`, the identity of the
+    filesystem holding the account's `$HOME` ("major:minor" of its
+    `st_dev`), left out where it could not be read (A 2026-12-04).
 17. `secrets-selftest` is an action that proves the account can add,
     use and delete a secret of its own: it runs `fabric-secrets selftest
     --json` as the login (`selftest.py`), which sets a canary name in
@@ -514,11 +516,15 @@ with Doppler (ADR-038 §5 rule 8).
     Built by python-dev-03's j192 (#722).
 21. The coordinator's disk alarm (`tools/fabric/control/disk_alarm.py`,
     every 5 minutes on the coordinator's account) reads every account's
-    `state` record and sends one INFO per account and episode of a low
-    disk, an episode lasting from the first record with `disk_low` true
-    to the first with it false; an account with no answer or no
-    `disk_low` keeps its episode open, unknown being neither an alarm
-    nor a recovery (A 2026-12-03). It keeps its own ledger and pending
+    `state` record and sends one INFO per filesystem and episode of a
+    low disk, naming every low account on it (A 2026-12-04): the records
+    are grouped by host and `disk_fs`, a record without `disk_fs` by its
+    host alone, an unknown filesystem being never guessed the same as or
+    different from another; an episode lasts from the first record of
+    the group with `disk_low` true to the first poll in which none says
+    true and one says false; an account with no answer or no `disk_low`
+    keeps its group's episode open, unknown being neither an alarm nor a
+    recovery (A 2026-12-03). It keeps its own ledger and pending
     files (`disk-alarm.json`, `disk-alarm-pending`) through the deaf
     alarm's code and send rules, and records an episode only after the
     send is confirmed. It restarts nothing. Built by python-dev-03's
@@ -644,3 +650,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-11-29 | upgrade fabric carries a roster change to running carriers; under InterWeave alone the operator's own runs last | §5 rule 18: two bullets, the re-render of a running pair's config and the operator's own `upgrade fabric` by local hostexec after collection under InterWeave alone |
 | 2026-12-02 | Gate 3: control rides InterWeave alone | §2: the second-carrier bullet; §5 rule 18: the relay-only ops bullet (under InterWeave alone the actions by hostexec to `fabric-op`, the read by the carrier, else hostexec) and the record bullet (InterWeave the record, the way back `dual`); §8; `runtime/control/config.json` `control_carrier` names InterWeave alone; Evidence: `2026-12-02-gate-3-state-readers-off-the-relay.md`, `2026-12-02-gate-3-relay-only-ops-by-hostexec.md` (j1106) |
 | 2026-12-03 | A low disk is said: the `space` section, `disk_low`, the disk alarm | §2 table: `status` names its `space` section; §5 rule 16: the record's `disk_low`; §5 rule 21: the coordinator's disk alarm, one message per account and episode (#761, j841) |
+| 2026-12-04 | One INFO per filesystem and episode of a low disk | §5 rule 16: the record's `disk_fs`; §5 rule 21: grouped by host and `disk_fs`, one message per filesystem and episode naming every low account (#773, j204) |

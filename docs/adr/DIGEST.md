@@ -316,6 +316,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-01 — only an active job holds a main clone, or a process standing in it; every run names each checkout it looked at (§5 rule 13).
 - A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`) (§5 rule 14).
 - A 2026-12-03 — tidy keeps a build directory a process stands over (anywhere in its checkout) or holds open; each control agent reports its home's disk, low under 10% free, and the coordinator's disk alarm sends one message per episode (§5 rule 13).
+- A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 
@@ -764,6 +765,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-29 — `upgrade fabric` re-renders and restarts a running pair whose config the roster change makes stale; under InterWeave alone the operator's own upgrade runs last, by local hostexec (rule 18).
 - A 2026-12-02 — gate 3: `control_carrier` names InterWeave alone, the transport of record; the relay-only actions go by hostexec to `fabric-op`, the read by the carrier, else hostexec; way back `dual` (§2, r18, §8).
 - A 2026-12-03 — `status` gains `space` (home's disk, low under 10% free), the state record `disk_low`; the coordinator's disk alarm sends one INFO per account and episode (§2, §5 rules 16, 21).
+- A 2026-12-04 — the state record's `disk_fs` names the filesystem; the disk alarm sends one INFO per filesystem and episode, naming every low account on it (§5 rules 16, 21).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
