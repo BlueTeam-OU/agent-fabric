@@ -10,6 +10,7 @@ from collections import defaultdict
 from typing import Any
 from assembler.core import layout, CLASS_FILES, Run, in_report, memory_ref, note_superseded, dropped_rows, CARRIED_DROP
 from assembler.slices import read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, shares_cue, is_retire
+from assembler.shapes import corrected_here
 from assembler.targets import existing_sections, slice_candidates, is_carried, pointed
 
 
@@ -312,9 +313,11 @@ def check_collisions(run: Run) -> int | None:
             # is the same memory under a new heading, whether or not the two headings share a cue. Only the agent
             # check below makes it a retitle: `author` is None for the flat class file and a carried file, which many
             # memories share, so they never match an agent, and another agent's claim stays a new section.
-            # The claim replaces the whole claim, siblings included, and takes its place and file.
+            # The claim replaces the whole claim, siblings included, and takes its place and file. Not in a file an earlier
+            # correction was applied into: that is not one memory's claim, and the rewrite would undo the correction.
             one_claim = len({re.sub(r" \(\d+\)$", "", h) for h in present}) == 1
-            if rival is None and heading not in present and not cue_mates and one_claim and claims_of_topic == 1:
+            if rival is None and heading not in present and not cue_mates and one_claim and claims_of_topic == 1 \
+                    and not corrected_here(run, candidates):
                 cue_mates = list(present)
             retitled = rival is None and heading not in present and author is not None and agent == author and bool(cue_mates)
             if rival is None and not retitled:

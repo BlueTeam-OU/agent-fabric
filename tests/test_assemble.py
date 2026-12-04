@@ -3417,6 +3417,16 @@ def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_sing
     text = read(dom(out, "alpha", "domain.md"))
     assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text, proc.stderr + text
 
+    # A file a correction was applied into holds another memory's text too, so it is no single claim's: the correction stays.
+    drain, claims_dir, out = landed("corrected", [old], {"a1": "dev-01", "a2": "dev-01", "a5": "dev-01"})
+    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "fix", "title": "Corrected heading", "merge_target": old["title"],
+                                      "body": "Corrected, in full, with its reason and what follows from it.", "evidence": ["a5"]}])
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Corrected, in full" in text and "New text." in text, proc.stderr + text
+
     # A claim dated before the section is asked about, never applied.
     drain, claims_dir, out = landed("older", [old], {"a1": "dev-01", "a2": "dev-01"})
     set_claims(claims_dir, "alpha", [{**new, "observed_at": "2026-09-01"}])
