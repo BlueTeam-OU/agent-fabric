@@ -424,7 +424,7 @@ def main() -> int:
     # command substitution to 5.3, so it names nothing. Each read by bash 5.2 on fabric-h2, 2026-12-05. Mutations:
     # reading every pending heredoc at any newline passes the four group cases and the bare $( ) and backtick (the two
     # F3 cases pass under round 1's one floor for all, 78daa3097). F4: bash gathers a $( )'s unread heredocs at the
-    # enclosing frame's next newline, before its own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
+    # very next newline, in any frame, before that frame's own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
     # $(( )) as well, no `<(` is parsed and a `'` is a character, and `"${ "` is 5.3's command substitution.
     # Mutations: close_sub dropping a $( )'s unread heredocs passes the two F4 cases and refuses the passing ones;
     # reading them only at a newline outside a group, or not in "…", refuses the matching passing case; the

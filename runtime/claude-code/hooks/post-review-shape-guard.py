@@ -355,8 +355,8 @@ def live_text(cmd: str) -> tuple[str, str]:
     depth = [0]                 # open parentheses inside each $( … ) and $(( … )), brackets inside each $[ … ]
     # Heredocs queued and not yet read, by the stack depth they were queued at: (delimiter, quoted, <<-). bash reads
     # their bodies at the next newline of the same frame: a newline inside a group or a quote is a character of it,
-    # one inside a $( … ) or backtick is that frame's own (parse_comsub saves the outer heredocs), and a frame that
-    # closes first drops its unread ones (review of #786, F1 and F3).
+    # one inside a $( … ) or backtick is that frame's own (parse_comsub saves the outer heredocs), and what a frame
+    # leaves unread goes to `soon` when it closes (review of #786, F1, F3 and F4).
     pending: dict[int, deque[tuple[str, bool, bool]]] = {}
     # A $( … )'s heredocs it closed without reading: bash warns ("unterminated here-document") and gathers them at the
     # very next newline, in whatever frame, a `${ }`, a `"…"` or a `$(( ))` too, ahead of that frame's own (bash 5.2
