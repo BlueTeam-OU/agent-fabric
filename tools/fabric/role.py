@@ -432,7 +432,8 @@ def _deactivate_locked(ctx: dict, force: bool) -> int:
     tx.commit()
     append_history(ctx["state_dir"], {
         "agent": ctx["agent"], "host": ctx["host"], "role": None,
-        "previous_role": binding.get("role"), "project": binding.get("project"),
+        "previous_role": binding.get("role"),
+        "project": layout.current_project(p) if isinstance(p := binding.get("project"), str) else p,
         "working_copy": binding.get("working_copy"), "valid_from": identity.now_iso(),
         "reason": "deactivate", **({"previous_host": foreign_host} if foreign_host else {}),
     })

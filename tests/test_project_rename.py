@@ -181,6 +181,103 @@ class Readers(unittest.TestCase):
             fh.write("{not json")
         self.assertEqual(identity.resolve_context(cwd=nowhere).project.project, "old-deck")
 
+    def _old_id_binding(self, project: str = "old-deck") -> str:
+        """A login state whose binding names `project`, with identity loading this tree; returns the binding file."""
+        state = os.path.join(self.dir, "state")
+        for name, value in (("AGENT_FABRIC_STATE_DIR", state), ("AGENT_FABRIC_ROOT", HERE)):
+            self.addCleanup(lambda n=name, v=os.environ.get(name): os.environ.__setitem__(n, v) if v is not None
+                            else os.environ.pop(n, None))
+            os.environ[name] = value
+        spec = importlib.util.spec_from_file_location("fabric_identity_binding", os.path.join(HERE, "runtime", "identity.py"))
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+        path = identity.binding_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump({"role": "python-dev", "project": project, "working_copy": os.path.join(self.dir, "deck-clone")}, fh)
+        return path
+
+    def _session_start(self, wrap=None) -> None:
+        """Run the session-start hook's main in this process from a directory outside any checkout; `wrap(identity)`
+        may wrap the identity module the hook loads, after it is loaded and before the hook uses it."""
+        nowhere = os.path.join(self.dir, "nowhere")
+        os.makedirs(nowhere, exist_ok=True)
+        hook_spec = importlib.util.spec_from_file_location(
+            "fabric_session_start_rename", os.path.join(HERE, "runtime", "claude-code", "hooks", "session-start.py"))
+        hook = importlib.util.module_from_spec(hook_spec)
+        hook_spec.loader.exec_module(hook)
+        real = importlib.util
+
+        class Loader:
+            def __init__(self, inner):
+                self.inner = inner
+
+            def create_module(self, spec):
+                return None                       # the default module, as the inner loader makes it
+
+            def exec_module(self, module):
+                self.inner.exec_module(module)
+                if wrap and getattr(module, "resolve_context", None):
+                    wrap(module)
+
+        class Util:
+            module_from_spec = staticmethod(real.module_from_spec)
+
+            @staticmethod
+            def spec_from_file_location(name, path, *a, **k):
+                spec = real.spec_from_file_location(name, path, *a, **k)
+                if path.endswith(os.path.join("runtime", "identity.py")):
+                    spec.loader = Loader(spec.loader)
+                return spec
+
+        hook.importlib = type("Importlib", (), {"util": Util})
+        payload = json.dumps({"hook_event_name": "SessionStart", "session_id": "s", "source": "startup", "cwd": nowhere})
+        import contextlib
+        import io
+        saved_stdin = sys.stdin
+        sys.stdin = io.StringIO(payload)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                hook.main()
+        finally:
+            sys.stdin = saved_stdin
+
+    def test_whoami_reports_a_bound_old_id_as_the_current_project(self):
+        self._old_id_binding()
+        from gzcoord import gzmsg
+        self.assertEqual(gzmsg.whoami().get("bound_project"), "deck")
+
+    def test_the_account_state_reports_a_bound_old_id_as_the_current_project(self):
+        self._old_id_binding()
+        from control import sessions
+        import getpass
+        self.assertEqual(sessions._bound(getpass.getuser(), None).get("project"), "deck")
+
+    def test_session_start_writes_the_current_id_back_to_a_binding_that_names_an_old_one(self):
+        path = self._old_id_binding()
+        self._session_start()
+        with open(path) as fh:
+            self.assertEqual(json.load(fh).get("project"), "deck")
+
+    def test_session_start_keeps_a_rebind_that_lands_between_its_read_and_its_write(self):
+        path = self._old_id_binding("deck")
+
+        def rebind_after_read(identity):
+            resolve = identity.resolve_context
+
+            def racing(*a, **k):
+                ctx = resolve(*a, **k)            # the hook read the binding: deck
+                with open(path, "w") as fh:       # a rebind from the shell lands before the hook takes the lock
+                    json.dump({"role": "db-admin", "project": "other",
+                               "working_copy": os.path.join(self.dir, "deck-clone")}, fh)
+                return ctx
+            identity.resolve_context = racing
+
+        self._session_start(rebind_after_read)
+        with open(path) as fh:
+            written = json.load(fh)
+        self.assertEqual((written.get("role"), written.get("project")), ("db-admin", "other"))
+
     def test_a_job_made_by_any_route_is_stored_under_the_current_id(self):
         # new_job is the one maker (add, a REQUEST's intake, the CI job of scheduled_red, the pool's claim): the id is resolved there.
         saved = os.environ.pop("AGENT_FABRIC_ROOT", None)       # outranks the operator tree the fixture exports

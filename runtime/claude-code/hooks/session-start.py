@@ -136,9 +136,9 @@ def main() -> int:
         # creates a binding that was not there (review of #73).
         binding = identity.read_binding(ctx["agent"]) if subagent else identity.update_binding(lambda b: {**b,
             "working_copy": ctx["working_copy"],
-            # From the binding, ctx["project"] is the binding's own id resolved (renamed_from): the next start writes the
-            # current id back, so an old one does not outlive the rename.
-            "project": ctx["project"] if ctx["project_source"] in ("working-copy", "binding") else b.get("project"),
+            # Otherwise the binding's own project, as read under the lock (a rebind may have landed since resolve_context),
+            # written back as the registry names it now, so an old id (renamed_from) does not outlive the rename.
+            "project": ctx["project"] if ctx["project_source"] == "working-copy" else identity.current_project(b.get("project")),
             "session": session or b.get("session"),
         }, ctx["agent"])
         role = binding.get("role")
