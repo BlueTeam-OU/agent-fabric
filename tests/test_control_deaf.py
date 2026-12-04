@@ -636,6 +636,17 @@ class Silent(unittest.TestCase):
             return 0, Silent.PROC, ""
         return run
 
+    def test_the_pattern_matches_the_units_execstart_as_shipped(self) -> None:
+        # The pattern is a hand copy of the unit's ExecStart: an edit to one without the other turns every running agentd into "not running".
+        import re
+        unit = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runtime", "control", "agent-fabric-agentd.service")
+        with open(unit, encoding="utf-8") as fh:
+            starts = [ln.split("=", 1)[1].strip() for ln in fh if ln.startswith("ExecStart=")]
+        self.assertEqual(len(starts), 1)
+        cmdline = starts[0].replace("%h", "/home/a")
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table(cmdline)), "running")
+        self.assertTrue(re.search(deaf_alarm.AGENTD_PATTERN, cmdline))
+
     def test_only_the_units_own_command_line_is_the_daemon(self) -> None:
         daemon = "/usr/local/bin/fabric-python /home/a/projects/agent-fabric/tools/fabric/control/agentd.py"
         self.assertEqual(deaf_alarm.agentd_state("h", "a", self.table(daemon)), "running")        # positive control: the unit's argv
