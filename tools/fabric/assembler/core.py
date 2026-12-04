@@ -442,12 +442,6 @@ class Run:
     oversized: list[str] = field(default_factory=list)
     # The same claims as `oversized`, as records the report groups by origin login (report.oversized_by_origin).
     oversized_details: list[dict[str, Any]] = field(default_factory=list)
-    # "<slice>#<memory>#<heading>" of every section a claim of this run writes or replaces (memory empty for a corrected or retired heading), oversized or not: the same-stamp merge
-    # replaces those sections' oversized entries with this run's (a rerun that brought a claim under the budget emits nothing, and
-    # the earlier run's entry would stand). Per section, not per slice: another bundle's claim under a new heading in the same slice
-    # leaves the slice's other oversized sections standing.
-    # A hand-off, not a record.
-    oversized_assembled: list[str] = field(default_factory=list)
     migrated: list[str] = field(default_factory=list)
     decisions: dict[str, str] = field(default_factory=dict)
     class_plan: dict[tuple[str, str], ClassPlanEntry] = field(default_factory=dict)

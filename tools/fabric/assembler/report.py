@@ -6,15 +6,17 @@ import functools
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import Any
 import roots
 import memory_horizons
-from assembler.core import CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
+from assembler.core import CHARS_PER_TOKEN, CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
+from assembler.targets import slice_candidates
 from assembler.links import unresolved_links, NO_SUCH_RECORD
 
 
@@ -252,6 +254,26 @@ def report_section_held(project: str, rel: str, heading: str) -> bool:
         return True   # unknown stays unknown: a file that cannot be read keeps its writers, a visible failure elsewhere says why
 
 
+def oversized_holder(run: Run):
+    """The test merge_reports asks of an earlier run's oversized entry: does the slice still hold that section over budget, as the
+    files are now. A slice this run has no plan for cannot be read the way it was written, and stays unknown, which keeps the entry."""
+    limit = run.args.budget * CHARS_PER_TOKEN
+    sections: dict[str, list[dict[str, str]] | None] = {}
+
+    def holds(slice_: str, heading: str) -> bool:
+        if slice_ not in sections:
+            sections[slice_] = None
+            role, _, rest = slice_.partition("/")
+            klass, _, topic = rest.partition(":")
+            if (role, klass) in run.class_plan:
+                # Per file: two files may hold the same heading (a kept-both pair), and one dict would keep the last.
+                sections[slice_] = [read_existing_slice(p)[1] for p in slice_candidates(run, role, klass, topic)]
+        found = sections[slice_]
+        return found is None or any(len(text) > limit and (h == heading or re.fullmatch(re.escape(heading) + r" \(\d+\)", h))
+                                    for part in found for h, text in part.items())
+    return holds
+
+
 def correction_holds(project: str, entry: dict[str, Any]) -> bool:
     """Whether the slice an applied correction names still holds the text it applied."""
     for base in [layout.working_copy_for(project), layout.FABRIC_ROOT]:
@@ -486,7 +508,6 @@ def report(run: Run) -> int:
         "replaced_sections": run.replaced_sections,
         "oversized_claims": run.oversized,
         "oversized_claim_details": run.oversized_details,
-        "oversized_assembled": run.oversized_assembled,
         "clipped_descriptions": run.clipped_descriptions,
         "migrated": run.migrated,
         "title_collisions": collisions,
@@ -520,7 +541,7 @@ def report(run: Run) -> int:
         return 1
     previous = previous or {}
     report = merge_reports(previous, report, lambda rel: report_path_exists(run.project, rel),
-                           lambda rel, heading: report_section_held(run.project, rel, heading))
+                           lambda rel, heading: report_section_held(run.project, rel, heading), oversized_holder(run))
     report["obsolete_memories"] = carry_obsolete(previous.get("obsolete_memories"), run)
     report["dropped_collisions"] = carry_dropped(previous.get("dropped_collisions"), run)
     # Derived from the corpus and the drain's reads each time, like the collisions: never carried from an earlier report.

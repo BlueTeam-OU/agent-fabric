@@ -3524,7 +3524,7 @@ def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_as
     assert entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1 and entries()[2] == ["alpha/threads:big"], entries()
 
     # The same heading kept beside the older section (the owner's keep-both): the older oversized section stands in the slice, so
-    # does its entry.
+    # does its entry, also on a rerun that no longer passes the decision.
     decisions = os.path.join(tmp, "decisions.json")
     with open(decisions, "w", encoding="utf-8") as fh:
         json.dump({"alpha/threads:big#Big": "keep-both"}, fh)
@@ -3534,6 +3534,9 @@ def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_as
     set_claims(claims_dir, "alpha", [{**big, "body": "z" * 6, "evidence": ["hb"]}])
     proc = run_assemble(drain, claims_dir, out, "--budget", "1000", "--collision-decisions", decisions)
     assert proc.returncode == 0, proc.stderr
+    assert entries()[1] == [("alpha/threads:big", 2250)], entries()
+    # The keep-both is remembered by the tree: the same bundle again, with no decisions file, leaves the older section and its entry.
+    assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
     assert entries()[1] == [("alpha/threads:big", 2250)], entries()
 
     # A correction of the memory by another memory replaces the oversized section it names: its entry goes (no stale split request).
@@ -3546,6 +3549,20 @@ def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_as
     assert run_assemble(drain, claims_dir, out, "--budget", "1000").returncode == 0
     assert "Big, corrected" in "".join(tree(out).values()) \
         and entries()[1] == [("alpha/threads:big", 2250)] and len(entries()[0]) == 1, entries()   # the section it did not correct keeps its entry
+
+
+def test_an_oversized_entry_an_earlier_version_wrote_is_carried_by_the_same_stamp_merge(tmp: str) -> None:
+    """An entry with no heading (written before the report recorded one) cannot be checked against a slice: it stays, as before,
+    whatever the tree says, in both lists."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.slices import merge_reports
+    legacy_line = "alpha/threads:big: one claim is ~2250 tokens, over the 1000 budget; split the memory it came from"
+    previous = {"stamp": "s", "files": [], "roles": [], "shared_topics": [], "retitles": [], "telemetry_sources": {}, "oversized_claims": [legacy_line],
+                "oversized_claim_details": [{"slice": "alpha/threads:big", "memory": "big", "tokens": 2250}], "collision_decisions": []}
+    current = {"stamp": "s", "files": [], "roles": [], "shared_topics": [], "retitles": [], "telemetry_sources": {}, "oversized_claims": [],
+               "oversized_claim_details": [], "collision_decisions": []}
+    merged = merge_reports(previous, current, oversized_holds=lambda _s, _h: False)
+    assert merged["oversized_claims"] == [legacy_line] and len(merged["oversized_claim_details"]) == 1, merged
 
 
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
@@ -4737,6 +4754,7 @@ def main() -> int:
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
         test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_slices_it_assembled,
+        test_an_oversized_entry_an_earlier_version_wrote_is_carried_by_the_same_stamp_merge,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
         test_a_flat_file_moved_in_is_deduplicated_by_text_and_restamped,
         test_every_role_the_project_binds_with_domain_slices_gets_an_index,

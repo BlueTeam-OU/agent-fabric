@@ -220,7 +220,7 @@ def rehome(run: Run, claims: list) -> int:
     run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
     run.rehomed = [rehomed_row(run, c) for role in sorted(other.all_claims) for c in other.all_claims[role]]
     run.rehomed_files = [in_report(other, p) for p in files_changed(other)]
-    for name in ("rejected_hygiene", "redactions", "problems", "oversized", "oversized_details", "oversized_assembled", "clipped_descriptions", "migrated",
+    for name in ("rejected_hygiene", "redactions", "problems", "oversized", "oversized_details", "clipped_descriptions", "migrated",
                  "unresolved_targets", "superseded_harvests", "obsolete_memories", "reharvested_replaced", "titles_one_lined", "anchors_kept",
                  "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles", "dropped_collisions"):
         getattr(run, name).extend(getattr(other, name))

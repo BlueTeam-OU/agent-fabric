@@ -2,6 +2,7 @@
 A part of tools/fabric/assemble.py, whose docstring is the contract."""
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -11,6 +12,8 @@ from corrections import demote_headings  # noqa: F401 — the one rule, shared w
 from assembler.core import layout, yaml_scalar
 
 
+# The line writer.write_role reports an oversized claim with: slice, memory and heading as repr()s.
+OVERSIZED_LINE_RE = re.compile(r"^(.+?): one claim of memory ('(?:[^'\\]|\\.)*'|\"[^\"]*\") under ('(?:[^'\\]|\\.)*'|\"[^\"]*\") is ~")
 REPORT_LISTS = ("files", "hygiene_problems", "rejected_hygiene", "redactions", "retired_in_siblings",
                 "oversized_claims", "oversized_claim_details", "clipped_descriptions", "migrated", "merge_target_unresolved", "superseded_harvests", "reharvested_replaced", "held_back", "rehomed", "rehomed_files", "retired_copies", "anchors_kept", "anchors_lost", "titles_one_lined", "assembled_without_hygiene")
 
@@ -46,7 +49,8 @@ def drop_held(report: dict[str, Any], keys: list[str], paths: set[str]) -> None:
 
 def merge_reports(previous: dict[str, Any], current: dict[str, Any],
                   exists: Callable[[str], bool] = lambda _path: True,
-                  holds: Callable[[str, str], bool] = lambda _path, _heading: True) -> dict[str, Any]:
+                  holds: Callable[[str, str], bool] = lambda _path, _heading: True,
+                  oversized_holds: Callable[[str, str], bool] = lambda _slice, _heading: True) -> dict[str, Any]:
     """The drain report this run leaves, given the one already on disk.
 
     A drain across accounts is one run per bundle into the same working
@@ -91,8 +95,7 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     writers = {k: v for k, v in writers.items()
                if k not in gone and exists(k.partition("#")[0]) and holds(k.partition("#")[0], k.partition("#")[2])}
     writers.update(current.get("section_writers") or {})
-    assembled = set(current.get("oversized_assembled") or [])
-    current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves", "oversized_assembled")}   # hand-offs to this merge, not a record
+    current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves")}   # hand-offs to this merge, not a record
     # ADR-050 rule 10: every correction the drain applied, kept while the slice it corrected exists (the harvest reads them to
     # skip an applied correction and to name a superseded original), each once.
     applied: dict[tuple, dict[str, Any]] = {}
@@ -114,21 +117,22 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     merged["roles"] = sorted(set(previous.get("roles") or []) | set(current["roles"]))
     merged["shared_topics"] = sorted(set(previous.get("shared_topics") or []) | set(current["shared_topics"]))
     merged["shared_slices"] = len(merged["shared_topics"])
-    # A run of the stamp that carried a section's claim is the truth for that section's oversized entry: the earlier run's carries a
-    # token count the rewrite changed, or a claim that is no longer over budget. Entries of sections it did not write or replace
-    # stand, also in a slice it assembled (another bundle's claim under a new heading leaves an earlier bundle's section there).
-    redone = {tuple(a.split("#", 2)) for a in assembled}   # (slice, memory or "" for any, heading)
+    # An oversized entry of an earlier run of the stamp stands while the slice still holds that section over budget, whoever wrote it
+    # (another bundle's claim, a kept-both pair, a slice this run did not touch). It goes when the section was rewritten under the
+    # budget, corrected away or its slice removed, and is replaced by this run's entry for the same section when it is still over:
+    # the earlier count would stand beside the new one. An entry whose heading the report did not yet record (written by an earlier
+    # version) is carried as before.
+    now = {(d.get("slice"), d.get("memory"), d.get("heading")) for d in current.get("oversized_claim_details") or [] if isinstance(d, dict)}
 
-    def redoes(slice_: str, memory: str, heading: str) -> bool:
-        return (slice_, memory, heading) in redone or (slice_, "", heading) in redone
+    def stands(slice_: Any, memory: Any, heading: Any) -> bool:
+        return heading is None or ((slice_, memory, heading) not in now and oversized_holds(slice_, heading))
 
-    def line_redone(line: Any) -> bool:
-        return isinstance(line, str) and any(
-            line.startswith(f"{s}: one claim of memory {m!r} under {h!r} ") if m else
-            line.startswith(f"{s}: one claim of memory ") and f" under {h!r} is " in line for s, m, h in redone)
-    earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or [] if not line_redone(e)],
+    def line_stands(line: Any) -> bool:
+        m = OVERSIZED_LINE_RE.match(line) if isinstance(line, str) else None
+        return m is None or stands(m.group(1), ast.literal_eval(m.group(2)), ast.literal_eval(m.group(3)))
+    earlier = {"oversized_claims": [e for e in previous.get("oversized_claims") or [] if line_stands(e)],
                "oversized_claim_details": [e for e in previous.get("oversized_claim_details") or []
-                                           if not (isinstance(e, dict) and redoes(e.get("slice"), e.get("memory"), e.get("heading")))]}
+                                           if not isinstance(e, dict) or stands(e.get("slice"), e.get("memory"), e.get("heading"))]}
     for key in REPORT_LISTS:
         seen = list(earlier.get(key) if key in earlier else previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]
