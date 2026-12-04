@@ -1,6 +1,7 @@
 # hostexec follows the host it runs on (j24, j25, j30; #780)
 
-Measured by fabric-coordinator on 2026-12-05 at about 23:30Z, on fabric-h2, as operator-fabric-h2, with the
+Measured by fabric-coordinator on 2026-12-04 at about 23:30Z (2026-12-05 at the host's +04 offset), on fabric-h2, as
+operator-fabric-h2, with the
 control-plane checkout fast-forwarded to 050a68728 (#780 merged). Reads back ADR-010 §2 as amended
 2026-12-05 (on #786): the host the process runs on is local whatever its row says; another host with `ssh:
 null` is refused.
