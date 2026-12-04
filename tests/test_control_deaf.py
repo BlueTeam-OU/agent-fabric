@@ -532,7 +532,8 @@ class Silent(unittest.TestCase):
         self.assertEqual((key, to, d["word"]), ("silent:a", "h/user", "inactive"))
         subject, context, notes = deaf_alarm.silent_message(key, d)
         self.assertIn("a: control agent unanswered for 30 min (unit inactive)", subject)
-        self.assertIn("fabric-ctl a control-start", notes)
+        self.assertIn("Start it with `fabric-ctl a control-start`", notes)
+        self.assertNotIn("would change nothing", notes)      # the running unit's note is the other one
         self.assertTrue(state["a"]["told"])
         (state, _, _), sent, probed = self.run_silent([quiet("a")], state, NOW + 5 * self.BOUND)
         self.assertEqual((sent, probed), ([], []))      # not one per poll
