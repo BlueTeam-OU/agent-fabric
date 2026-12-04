@@ -100,15 +100,17 @@ class Readers(unittest.TestCase):
         self.assertIn("which projects/registry.json does not", anchors.registry_problem("never:src/x.py", known))
 
     def test_a_slice_whose_origin_names_an_old_id_is_the_asked_projects_and_the_filter_takes_either_id(self):
-        def section(projects):
-            return memory_index.Section(slice_id="s", heading="h", cue="c", kind="solution", scope="project", role="r", title="t",
-                                        position=1, shared_with=(), projects=projects, observed="", text="deck widget", home_project="")
+        def slice_text(project: str) -> bytes:
+            # The front matter as the drain writes it; the loader the memory server uses reads it (memory_index._load_root).
+            return (f"---\nrole: \"r\"\nclass: solution\ntopic: \"t\"\ndescription: \"c\"\norigin:\n  - agent: \"a\"\n"
+                    f"    host: \"h\"\n    project: \"{project}\"\n---\n\n## h\n\ndeck widget\n").encode()
         corpus = memory_index.Index()
-        corpus.sections = [section(("other",)), section((layout.current_project("old-deck"),))]
+        memory_index._load_root(corpus, {"r/solution/a.md": slice_text("other"), "r/solution/b.md": slice_text("old-deck")}, "p")
+        self.assertEqual(sorted(s.projects for s in corpus.sections), [("deck",), ("other",)])
         for asked in ("deck", "old-deck"):
             hits = corpus.find("widget", None, asked)
             self.assertEqual(hits[0].section.projects, ("deck",), asked)
-        keys = memory_index.path_keys(section(()), "old-deck", "src/x.py")
+        keys = memory_index.path_keys(corpus.sections[0], "old-deck", "src/x.py")
         self.assertEqual(keys, {"path:deck:src/x.py"})
 
     def test_a_memory_server_row_stamped_with_an_old_id_is_read_by_the_drain_of_the_current_one(self):
