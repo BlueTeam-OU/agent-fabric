@@ -445,8 +445,11 @@ def live_text(cmd: str) -> tuple[str, str]:
             return
         if brace and not s.first:
             # A lone unquoted `{` after words (`function f {`, `coproc N {`) opens a group whose next word is a command
-            # word: bash runs `. <(…)` there (read back; review of #786). As an argument (`echo { x`) this over-reports.
-            s.reset()
+            # word: bash runs `. <(…)` there (read back; review of #786). The next word is read as a command word again,
+            # and nothing the walk learned of the command is dropped: as an option value or argument (`env -u { -S …`,
+            # `bash -c '…' { x <(…)`) the `{` is a plain word and the command around it still runs (#786 F16). As an
+            # argument this over-reports (`echo { $x` beside a `<`).
+            s.first = True
             return
         name = full.rsplit("/", 1)[-1]
         # A runner by bare name counts anywhere (`find -exec bash -c '…'` runs it); by path, unless the command
@@ -751,7 +754,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c == "(" and s.uq and s.uq[-1] in "@+!?*":
             mark()                                      # `fabric-p@(r)`: an extglob, the shell picks the letters
-        if cmd.startswith("((", i) and top in "NSB" and not s.word and cmd[i - 1:i] not in ("<", ">"):
+        if c == "(" and cmd.startswith("((", i) and top in "NSB" and not s.word and cmd[i - 1:i] not in ("<", ">"):
             # `(( … ))` where a word begins is bash's arithmetic command (anywhere else bash refuses the line), read as
             # `$(( … ))` is, lone-`)` reparse included: `((echo a) )` is `( (echo a) )` (j39).
             open_sub("A", in_word=False)

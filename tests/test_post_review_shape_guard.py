@@ -472,7 +472,7 @@ def main() -> int:
         ("setsid bash reads one", 'setsid bash <(echo "$c post-review 1 < r")'),
         ("env -u HOME bash reads one", 'env -u HOME bash <(echo "$c post-review 1 < r")'),
         ("timeout -s KILL 60 bash reads one", 'timeout -s KILL 60 bash <(echo "$c post-review 1 < r")'),
-        # F14: a `.` after any runner word sources it (`eval . <(…)`, `watch . <(…)`), and `coproc` is a wrapper whose
+        # F14: a `.` after eval or watch (CMDLINE_RUNNERS) sources it (`eval . <(…)`, `watch . <(…)`), and `coproc` is a wrapper whose
         # next word is the command. Read back: all run. Mutation: `.` counted only as the command word passes the eval
         # and watch cases; `coproc` out of WRAPPERS passes the last.
         ("eval . reads one", 'eval . <(echo "$c post-review 1 < r")'),
@@ -483,6 +483,11 @@ def main() -> int:
         # both run). Mutation: the `{` reset dropped passes both.
         ("function f { . reads one", 'function f { . <(echo "$c post-review 1 < r"); }; f'),
         ("coproc N { . reads one", 'coproc N { . <(echo "$c post-review 1 < r"); }'),
+        # F16: a `{` as an option value or argument keeps what the walk knew of the command. Mutation: the `{` calling
+        # reset() passes all three.
+        ("env -S behind a -u { option value", "env -u HOME -u { -S 'fabric-pr post-review 1' < r.md"),
+        ("find -exec env -u { -S", "find . -maxdepth 0 -exec env -u { -S 'fabric-pr post-review 1' \\;"),
+        ("bash -c with a { argument before a <(", 'bash -c \'. "$2"\' { x <(echo "$c post-review 1 < r")'),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
