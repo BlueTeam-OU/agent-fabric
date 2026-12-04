@@ -3379,6 +3379,8 @@ def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_sing
     text = read(dom(out, "alpha", "domain", "lists.md"))
     assert "New text." in text and "Old text." not in text and text.count("## ") == 1, text
     report = json.loads(read(report_path(out)))
+    heads = {k.partition("#")[2] for k in report["section_writers"] if "lists.md" in k}
+    assert heads == {"lists in my English"}, f"the replaced section's writer key goes with it: {heads}"
     assert [(r["old_heading"], r["new_heading"], r["decided_by"]) for r in report["retitles"]] == \
         [("how a list of cases is written so each item reads alone", "lists in my English", "same-agent")], report["retitles"]
 
@@ -3421,6 +3423,49 @@ def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_sing
     before = tree(out)
     proc = run_assemble(drain, claims_dir, out)
     assert proc.returncode == 1 and "SUPERSEDING?" in proc.stderr and tree(out) == before, proc.stderr
+
+
+def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading(tmp: str) -> None:
+    """ADR-050 rule 3, one writer per section that exists. A `.agent-fabric/` key is the project's own file, looked up in
+    its working copy alone: the fabric root held a file at the same path and kept the key of a slice the project had
+    deleted. A key whose heading its file no longer holds goes too (a section removed outside the assembler)."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+    with_agents(drain, {"h1": "dev-01"})
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    report = json.loads(read(report_path(out)))
+    kept = next(k for k in report["section_writers"] if k.endswith("#Kept"))
+    ghost_slice = ".agent-fabric/memory/alpha/solution/ghost.md"
+    os.makedirs(os.path.join(out, os.path.dirname(ghost_slice)))
+    with open(os.path.join(out, ghost_slice), "w", encoding="utf-8") as fh:
+        fh.write("## Ghost\n\nIn the fabric root only.\n")
+    writer = {"agent": "dev-01", "host": "hostA"}
+    report["section_writers"].update({f"{ghost_slice}#Ghost": writer, f"{kept.partition('#')[0]}#Lost heading": writer})
+    with open(report_path(out), "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    keys = set(json.loads(read(report_path(out)))["section_writers"])
+    assert kept in keys, keys
+    assert f"{ghost_slice}#Ghost" not in keys, "a slice the project lacks is no slice because the fabric root has the path"
+    assert f"{kept.partition('#')[0]}#Lost heading" not in keys, "a heading the file no longer holds"
+
+    # The fabric project's own report keeps such a key while the file exists: its working copy is the fabric root.
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.report import report_path_exists, report_section_held
+    from assembler.core import layout
+    rel = ".agent-fabric/roles/python-dev.md"
+    assert os.path.exists(os.path.join(layout.FABRIC_ROOT, rel)), "the control's own premise"
+    assert report_path_exists(layout.FABRIC_PROJECT_ID, rel)
+    wc = os.path.join(tmp, "elsewhere")
+    os.makedirs(wc)
+    layout._WORKING_COPIES["demo-two"] = wc
+    try:
+        assert not report_path_exists("demo-two", rel), "another project's .agent-fabric/ path is not the fabric's"
+        assert report_path_exists("demo-two", "tools/fabric/assemble.py"), "a path that is not a project's own is looked for in both"
+        assert report_section_held(layout.FABRIC_PROJECT_ID, rel, "no such heading") is False
+    finally:
+        layout._WORKING_COPIES.pop("demo-two", None)
 
 
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
@@ -4610,6 +4655,7 @@ def main() -> int:
         test_the_memories_skipped_for_no_roles_class_are_named_in_the_committed_report,
         test_a_held_slice_takes_its_retitles_out_of_the_report,
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
+        test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
         test_a_flat_file_moved_in_is_deduplicated_by_text_and_restamped,
         test_every_role_the_project_binds_with_domain_slices_gets_an_index,

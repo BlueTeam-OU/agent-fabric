@@ -227,6 +227,26 @@ def commit_message(report: dict[str, Any], built_against: str | None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def report_path_exists(project: str, rel: str) -> bool:
+    """Whether a path the drain report names exists, looked up where `report_rel` keyed it: a `.agent-fabric/` path is the
+    project's own file, in its working copy alone; asked of the fabric root too, another project's deleted slice answered
+    yes from the fabric's file at the same relative path and its writer key was never pruned. Any other path is a fabric
+    file (or a working-copy one) and is looked for in both, as before."""
+    return report_path_found(project, rel) is not None
+
+
+def report_path_found(project: str, rel: str) -> str | None:
+    wc = layout.working_copy_for(project)
+    roots_ = [wc] if rel.startswith(".agent-fabric/") else [wc, layout.FABRIC_ROOT]
+    return next((full for full in (os.path.join(root, rel) for root in roots_ if root) if os.path.exists(full)), None)
+
+
+def report_section_held(project: str, rel: str, heading: str) -> bool:
+    """Whether the file the report names still holds a section under `heading`."""
+    full = report_path_found(project, rel)
+    return full is not None and heading in read_existing_slice(full)[1]
+
+
 def correction_holds(project: str, entry: dict[str, Any]) -> bool:
     """Whether the slice an applied correction names still holds the text it applied."""
     for base in [layout.working_copy_for(project), layout.FABRIC_ROOT]:
@@ -287,8 +307,8 @@ def record_rehomed(other: Run) -> int:
         "replaced_sections": other.replaced_sections, "collision_decisions": other.applied_decisions, "retitles": other.retitles,
         "anchors_kept": other.anchors_kept, "anchors_lost": other.anchors_lost, "titles_one_lined": other.titles_one_lined,
     }
-    merged = merge_reports(previous or {}, current, lambda rel: any(os.path.exists(os.path.join(root, rel))
-                                                                    for root in (layout.working_copy_for(other.project), layout.FABRIC_ROOT) if root))
+    merged = merge_reports(previous or {}, current, lambda rel: report_path_exists(other.project, rel),
+                           lambda rel, heading: report_section_held(other.project, rel, heading))
     decisions = {d.get("key"): d for d in (previous or {}).get("collision_decisions") or [] if isinstance(d, dict)}
     for d in current["collision_decisions"]:
         decisions[d["key"]] = d
@@ -493,10 +513,8 @@ def report(run: Run) -> int:
         print(f"{run.project}'s own drain report is not replaced: {why}. This run's report is not written.", file=sys.stderr)
         return 1
     previous = previous or {}
-    def still_there(rel: str) -> bool:
-        roots = [layout.working_copy_for(run.project), layout.FABRIC_ROOT]
-        return any(root and os.path.exists(os.path.join(root, rel)) for root in roots)
-    report = merge_reports(previous, report, still_there)
+    report = merge_reports(previous, report, lambda rel: report_path_exists(run.project, rel),
+                           lambda rel, heading: report_section_held(run.project, rel, heading))
     report["obsolete_memories"] = carry_obsolete(previous.get("obsolete_memories"), run)
     report["dropped_collisions"] = carry_dropped(previous.get("dropped_collisions"), run)
     # Derived from the corpus and the drain's reads each time, like the collisions: never carried from an earlier report.
