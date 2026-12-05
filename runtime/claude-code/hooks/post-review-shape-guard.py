@@ -125,7 +125,14 @@ name is
     names which of
     the four causes it fell to (the word, the wrapper, the bare-form rule, the
     guard being unable to decide). A
-    redirection's fd and target are no word at all, and neither is a word of
+    redirection's fd and target are no word at all, except a stdin (fd 0)
+    target the walk cannot name given to a SCRIPT_READER that is the command
+    and has no `-c`, which is its script (`bash < <(curl …)`, `bash <<<
+    "$c"`, `< <(…) sudo bash`); the cost: `bash < "$f"` beside a `<` is
+    refused, while `bash -c '…' < "$f"` and `grep bash < "$f"` pass (j42).
+    A `do` straight after a PLAIN `for` or `select` head (`for ((…)) do`,
+    `for x do`) opens a body whose words are commands, as a `{` does. Nor
+    is a word of
     `$(( … ))` arithmetic closed by `))` (`$(( ($(date +%s)-s)/1000 ))` read as a
     subshell named `$(date …)-s` refused j22's probe; j36): bash runs no text of it
     but its own `$( … )`, which the walk reads as ever. Closed by a lone `)`, bash
@@ -292,7 +299,8 @@ class Simple:
     """The walk's state for one simple command and the word being read in it. A `$( … )` or backtick gets a fresh one
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
-                 "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner")
+                 "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner", "unnamed_stdin",
+                 "cmdline", "loop_words")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -313,7 +321,13 @@ class Simple:
         self.phase, self.plain_name = "cmd", ""
         self.after_option = False   # the last word was an option of a wrapper: the next may be its value
         self.operands = 0           # positional words the wrapper in front still takes before its command
-        self.fed = self.env = self.exec = self.redir = False
+        self.fed = self.env = self.exec = False
+        self.redir = ""             # a redirection's target comes next: "<" the command's stdin, ">" any other
+        # A stdin target the walk cannot name (`< <(curl …)`, `<<< "$c"`, `< $f`), on either side of the command word:
+        # the script of a SCRIPT_READER given no `-c` (`bash < <(…)`, `< <(…) sudo bash`; j42).
+        self.unnamed_stdin = False
+        self.cmdline = False        # a `-c` stood after a SCRIPT_READER: its stdin is data, not its script
+        self.loop_words = 0         # words after a PLAIN `for` or `select`: a `do` is its keyword only as the 1st or 2nd
         # A word of this command reads a path as a script (SCRIPT_READERS, or `.`), wherever the walk put the command
         # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
         # (#786 F9).
@@ -438,19 +452,23 @@ def live_text(cmd: str) -> tuple[str, str]:
         full = "".join(s.word)
         wilds = s.wilds + unnameable("".join(s.uq))
         brace = full == "{" and s.uq == ["{"]
+        loop_do = full == "do" and s.uq == ["d", "o"]
         redir = s.redir
         s.clear_word()
         if redir:                   # the target of a redirection: neither a command word nor a wrapper's argument
-            s.redir = False
+            s.redir = ""
+            s.unnamed_stdin = s.unnamed_stdin or (redir == "<" and bool(wilds))
+            stdin_script()
             return
         if brace and not s.first:
             # A lone unquoted `{` after words (`function f {`, `coproc N {`) opens a group whose next word is a command
             # word: bash runs `. <(…)` there (read back; review of #786). The next word is read as a command word again,
             # and nothing the walk learned of the command is dropped: as an option value or argument (`env -u { -S …`,
             # `bash -c '…' { x <(…)`) the `{` is a plain word and the command around it still runs (#786 F16). As an
-            # argument this over-reports (`echo { $x` beside a `<`). A PLAIN command before it (`for ((…)) {`, `select x
-            # in 1; {`) is no longer the one running: the phase goes back to reading a command, or its body's words would
-            # never be judged (#786 F18).
+            # argument this over-reports (`echo { $x` beside a `<`). A PLAIN command before it (`for ((…)) {`; `select x
+            # in 1; {` is not one: its `;` already ended the command, and bash 5.2 refuses `select x {`, `for x {` and
+            # `select x in 1 {`, read back for j42) is no longer the one running: the phase goes back to reading a command,
+            # or its body's words would never be judged (#786 F18).
             s.first = True
             if s.phase == "plain":
                 s.phase = "cmd"
@@ -462,6 +480,8 @@ def live_text(cmd: str) -> tuple[str, str]:
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
         s.runs = s.runs or (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
         s.after_runner = s.after_runner or (named and name in CMDLINE_RUNNERS)
+        s.cmdline = s.cmdline or (s.runs and full[:1] == "-" and full[1:2] != "-" and "c" in full)
+        stdin_script()
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
@@ -475,6 +495,13 @@ def live_text(cmd: str) -> tuple[str, str]:
         # last part begins is itself what an expansion, a brace list or `$'…'` can move (header, #637 F1).
         unnamed = bool(wilds) and not (full in ("[", "[[") and wilds == list(range(len(full))))
         if s.phase == "plain":
+            if s.plain_name in ("for", "select"):
+                # `for ((…)) do $c; done`, `for x do $c; done`: the `do` with no `;` before it ends the loop's head as
+                # `{` does (F18). After `in` it is a list word (`for x in a do; do`), and bash refuses it elsewhere.
+                s.loop_words += 1
+                if loop_do and s.loop_words <= 2:
+                    s.first, s.phase = True, "cmd"
+                    return
             if s.plain_name == "find" and full in EXEC_FLAGS:       # what `-exec` runs is a command line of its own
                 s.phase, s.fed, s.exec = "open", True, True
             elif s.exec and full in (";", "+"):
@@ -509,6 +536,14 @@ def live_text(cmd: str) -> tuple[str, str]:
             literal(s, name, full)
         if s.phase == "open":
             s.after_option = full[:1] == "-"
+
+    def stdin_script() -> None:
+        """A runner reading its script from a stdin the walk cannot name (`bash < <(curl …)`) runs text it cannot see.
+        Not under a PLAIN command (`grep -c bash < "$f"`), nor a shell given `-c` (`bash -c '…' < "$f"`)."""
+        nonlocal dynamic
+        s = states[-1]
+        if s.unnamed_stdin and s.runs and not s.cmdline and s.phase != "plain":
+            dynamic = dynamic or "word"
 
     def separator() -> None:
         nonlocal dynamic
@@ -701,7 +736,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             # A here-string is one operator: stepping one character would leave `<< x` at i+1, read as a heredoc whose
             # body (the next lines, a live post-review among them) went inert (j830 mutation S10).
             end_word()
-            s.redir = True
+            s.redir = "<"
             live.append("<<<")
             i += 3
             continue
@@ -738,17 +773,19 @@ def live_text(cmd: str) -> tuple[str, str]:
         if c in "<>" and cmd[i + 1:i + 2] != "(":
             # A redirection: its fd number (`2` of `2>/dev/null`) and its target are not command words. Dropped here,
             # not read as a command: the walk took `2` for the command and the real one for an argument (#631 F2).
+            fd = ""
             if s.word and "".join(s.uq).isdigit():
+                fd = "".join(s.word)
                 s.clear_word()
             else:
                 end_word()
-            s.redir = True
+            s.redir = "<" if c == "<" and fd in ("", "0") else ">"     # `bash 3< <(…)` reads no script from it
             live.append(c)
             i += 1
             continue
         if c == "&" and (cmd[i - 1:i] in ("<", ">") or cmd[i + 1:i + 2] == ">") and cmd[i + 1:i + 2] != "&":
             end_word()                                  # `>&2`, `&>file`: part of a redirection, not a separator
-            s.redir = True
+            s.redir = ">"
             live.append(c)
             i += 1
             continue

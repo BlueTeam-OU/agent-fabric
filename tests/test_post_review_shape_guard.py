@@ -490,10 +490,33 @@ def main() -> int:
         ("bash -c with a { argument before a <(", 'bash -c \'. "$2"\' { x <(echo "$c post-review 1 < r")'),
         # F18: a `{` after a PLAIN command (`for ((…))`) opens the loop's body, whose words are commands. Read back: bash
         # runs `for ((…)) { $c; }` and `select x in 1; { $c; }`. Mutation: the `{` keeping the phase `plain` passes the
-        # first two.
+        # first two; the third never reaches it (its `;` ends the command, j42).
         ("a for (( )) body in braces", "for ((i=0;i<1;i++)) { $c post-review 1 < r.md; }"),
         ("a for (( )) body in braces sourcing a <(", 'for ((i=0;i<1;i++)) { . <(echo "$c post-review 1 < r"); }'),
         ("a select body in braces", "select x in 1; { $c post-review 1 < r.md; }"),
+        # j42: a `do` with no `;` before it ends the loop's head as `{` does. Read back on bash 5.2: `for ((…)) do $c;
+        # done` and `for x do $c; done` run $c. Mutation: the `do` branch dropped passes both.
+        ("a for (( )) do body", "for ((i=0;i<1;i++)) do $c post-review 1 < r.md; done"),
+        ("a for x do body", "for x do $c post-review 1 < r.md; done"),
+        # j42: a runner reads an unnameable stdin as its script. Read back: `bash < <(…)`, `bash 0< <(…)`, `bash <<<
+        # "…"` and `< <(…) bash` run it; `bash 3< <(…)` does not. Mutation: the redirection target dropped unjudged, as
+        # before, passes all five.
+        ("bash reads a process substitution on stdin", 'bash < <(echo "$c post-review 1 < r")'),
+        ("sudo bash reads one on stdin", 'sudo bash < <(echo "$c post-review 1 < r")'),
+        ("bash reads one on fd 0", 'bash 0< <(echo "$c post-review 1 < r")'),
+        ("bash reads a here-string it cannot name", 'bash <<< "$c post-review 1 < r"'),
+        ("a stdin redirection before the runner", '< <(echo "$c post-review 1 < r") bash'),
+    ]
+    allowed += [
+        # j42: `do` after `in` is a list word (read back: `for x in a do; do` iterates over it).
+        ("do as a for list word", "for x in a do; do grep -n post-review \"$x\" < f; done"),
+        # j42: stdin is a script only to a SCRIPT_READER that is the command and has no `-c`, and only on fd 0.
+        ("a PLAIN command naming a shell, stdin unnamed", 'grep -c bash < "$f"'),
+        ("a here-string to a PLAIN command", 'grep -n source <<< "$v"'),
+        ("a shell -c with stdin from a file it cannot name", 'bash -c \'wc -l\' < "$f"'),
+        ("a shell reading a process substitution on fd 3", "bash 3< <(git show HEAD:x) x.sh < r"),
+        ("a shell with a literal here-string", "bash <<< 'true' < r"),
+        ("cat reading a process substitution on stdin", "cat < <(git log) < r"),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
