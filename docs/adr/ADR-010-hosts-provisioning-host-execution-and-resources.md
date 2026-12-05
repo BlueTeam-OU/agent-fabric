@@ -35,9 +35,12 @@ fifteen others.
 **One boundary, two backends.** `runtime/hosts/registry.json` names the
 hosts (by short hostname) and each account's **placement**.
 `runtime/hostexec/hostexec <host> [--as <login>] -- <cmd>` runs one command
-there: directly on the host this checkout is on (`ssh: null`, the **local
-backend**, today's sudo access), over `ssh` to the host's operator
-elsewhere — the **same worker** (`runtime/hostexec/worker`) either way,
+there: directly when `<host>` is the host the process runs on
+(`current_host()`), whatever its row's `ssh` says (the **local backend**,
+today's sudo access); over `ssh` to the host's operator when it is
+another host whose row names a destination; and never when it is another
+host whose `ssh` is `null`, which has no route from here and is refused,
+not run locally (A 2026-12-05) — the **same worker** (`runtime/hostexec/worker`) either way,
 because `getent`, PAM, `/run/user`, rootless containers and the account's
 home are host-local. `bin/fabric-host` is the person's interface.
 
@@ -161,13 +164,25 @@ that killed the host without privilege and without anything going stale.
     file under it open or running from it, keeps it, and the kept line
     names that process when it was found in the checkout or by an open
     file; a process table whose open files cannot be listed keeps
-    everything. `switch` does not apply this check yet: it keeps only a
-    target a process stands inside, or one whose `.cargo-lock` is held. A
+    everything. `switch` applies the same check to the left job's
+    targets, but the session that runs it is leaving the job and stands
+    in its worktree, so its own tree does not count as a user (A 2026-12-03):
+    `switch` and its parents, up to the top of their pid namespace, never
+    keep a target by standing in the checkout or by an open file; the
+    harness's other descendants (its MCP servers, the inbox watch, a
+    shell) do not keep one by standing in the checkout, and still keep it
+    by a file under it open or running from it, a build the session
+    started. A process standing inside the target, a held `.cargo-lock`
+    and any process outside the session's tree keep it as before. When
+    no session is found above `switch`, or its chain cannot be read, only
+    `switch` and its parents are exempt, so any other process of the
+    session standing in the checkout keeps the target. A
     full disk is said, not found by a red suite: each account's control
     agent reports the filesystem holding its `$HOME`, low under 10% free
     to an unprivileged writer, and the coordinator's
     `agent-fabric-disk-alarm.timer`, installed by bootstrap, sends one
-    message per account and episode of a low disk.
+    message per filesystem and episode of a low disk, naming every low
+    account on it (ADR-029 §5 rule 21).
 14. **A host that holds more than one agent has exactly one operator,
     an agent of its own named `operator-<host id>`** (A 2026-12-02):
     the login its registry entry names `operator`, holding sudo and the
@@ -240,3 +255,6 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-01 | Only an active job holds a main clone; tidy names every checkout it looked at | §5 rule 13 |
 | 2026-12-02 | One operator per multi-agent host, an agent of its own | §5 rule 14 |
 | 2026-12-03 | A build directory in use is never tidied; a low disk raises an alarm | §5 rule 13 |
+| 2026-12-03 | Switch keeps a target in use; the session running it does not count | §5 rule 13: switch applies tidy's in-use check, exempting its own session's tree as built by #770 and #774 |
+| 2026-12-04 | One low-disk message per filesystem and episode | §5 rule 13 (#773, j204) |
+| 2026-12-05 | The backend follows the host it runs on; ssh null elsewhere is refused | §2 (#780, j183/j186) |

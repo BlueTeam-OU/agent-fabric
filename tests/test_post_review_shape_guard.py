@@ -353,6 +353,269 @@ def main() -> int:
     ]
     # The right edge is what keeps a longer name passing. Mutation: dropping `-` from the lookahead refuses this.
     allowed += [("a login with a hyphen suffix beside an expansion", 'id fabric-pr-x; $D/check.sh')]
+    # j36: an expanded argument of a command known not to run its arguments, beside a heredoc or a `<`. Each shape was
+    # refused in a session. Mutation: post-review-shape-guard.py live_text()'s `plain` made PLAIN refuses the
+    # fabric commands; `fabric-python` dropped from PLAIN refuses the fabric-python ones.
+    allowed += [
+        ("fabric-python reading a heredoc, an expanded argument",
+         "fabric-python -I - \"$S/trace.json\" <<'EOF'\nprint(1)\nEOF"),
+        ("fabric-python, an expanded argument, stdin from /dev/null", 'fabric-python -I - "$f" < /dev/null'),
+        ("gzcoord-send of an expanded path after a quoted heredoc",
+         "python3 - \"$S/m.txt\" <<'EOF'\nprint(1)\nEOF\ngzcoord-send $S/m.txt"),
+        ("gzcoord-inbox in a while-read loop", 'while read m; do gzcoord-inbox --replay "$m"; done < $S/mids.txt'),
+        ("fabric-review of an expanded path beside an input", "fabric-review brief $S/req.yaml < /dev/null"),
+        ("fabric-ctl with an expanded login beside an input", "fabric-ctl $l jobs < /dev/null"),
+        ("a path naming the guard as an argument", "fabric-python $S/x.py runtime/claude-code/hooks/post-review-shape-guard.py"),
+    ]
+    # j36: the table's commands that run another command stay unnamed after them: `not_allowed` is what says so.
+    # Mutation: fabric_plain() ignoring `not_allowed` passes all three.
+    unnameable += [
+        ("fabric-lease of an expansion", "fabric-lease x -- $c < r"),
+        ("fabric-secret-run of an expansion", "fabric-secret-run -- $c < r"),
+        ("fabric-host run of an expansion", "fabric-host run h $c < r"),
+    ]
+    # j36, j22's probe: `$(( … ))` is arithmetic, no command, when `))` closes it; a lone `)` makes it `$( (…) …)`, which
+    # bash runs. Mutation: end_word's arithmetic return dropped refuses the substitution in arithmetic; the lone-`)`
+    # branch dropped passes the two lone-`)` cases.
+    allowed += [
+        ("arithmetic over a substitution, beside an input", 'echo "$(( ($(date +%s%N)-s)/1000000 )) ms" < /dev/null'),
+        ("a shift and a comparison in arithmetic, then a grep", 'echo $(( 1 << 3 )) $(( a < b ))\ngrep -n "$x" f < g'),
+    ]
+    unnameable += [
+        ("a lone ) makes $(( a command substitution", "echo $(($c) < r)"),
+        ("the same in double quotes", 'echo "$(($c) < r)"'),
+        ("a substitution inside arithmetic is read as ever", "echo $(( $($c < r) ))"),
+    ]
+    # Review of #778, F1: a `#` in arithmetic is no comment (bash refuses that command and runs the next line), and an
+    # arithmetic left open at the end names nothing. Mutation: the comment rule's `top != "A"` dropped passes the
+    # second, whose later `))` closes what the comment held open; the end-of-input `dynamic` dropped passes the third;
+    # both dropped, as at 18ae44b8, pass all three.
+    unnameable += [
+        ("a # in arithmetic, then an expanded command word", "echo $((x #))\n$c post-review 1 < r"),
+        ("a # in arithmetic, a later )) after the command word", "echo $((x #))\n$c post-review 1 < r\necho ))"),
+        ("arithmetic left open over an expanded command word", "echo $(( x\n$c post-review 1 < r"),
+    ]
+    refused += [("the words inside arithmetic stay live text", "echo $((fabric-pr post-review 1))")]
+    # Review of #778, F2: in arithmetic a `<<` is a shift, never a heredoc whose delimiter swallows the next line; the
+    # passing grep above was vacuous without these. Mutation: the arithmetic `<>` branch dropped passes both.
+    unnameable += [
+        ("a shift in arithmetic, then an expanded command word", "echo $(( 1 << 3 ))\n$c post-review 1 < r"),
+        ("a shift and a comparison in arithmetic, then an expanded command word beside a <",
+         'echo $(( 1 << 3 )) $(( a < b ))\n$g -n "$x" f < g'),
+    ]
+    # PR 778 round-2 review §2, j39: bash's other matched pairs hold `<<` as a shift or a pattern too, and bash 5.2 runs
+    # the next line after each (read back on fabric-h2, 2026-12-05). Mutations: the `((` branch dropped passes the first
+    # two; R or P never opened, or R's brackets uncounted, passes its case; `#` a comment in P passes `${#` and refuses
+    # the grep; P's `<(` branch dropped passes the process substitution. The lone-`)` case keeps a refusal the walk had.
+    unnameable += [
+        ("a shift in a (( )) command, then an expanded command word", "(( x = 1 << 3 ))\n$c post-review 1 < r"),
+        ("a # in a (( )) command, then an expanded command word", "(( a #)); $c post-review 1 < r"),
+        ("a shift in $[ ], then an expanded command word", "echo $[ a[1] << 3 ]\n$c post-review 1 < r"),
+        ("a << in ${ }, then an expanded command word", "echo ${x:-<<3}\n$c post-review 1 < r"),
+        ("a ${# }, a later } after the command word", "echo ${#x}\n$c post-review 1 < r\necho }"),
+        ("a process substitution in ${ } runs", "echo ${x:-<($c post-review 1 < r)}"),
+        ("a lone ) makes (( a subshell", "(($c post-review 1) < r)"),
+    ]
+    # Review of #786: bash reads a heredoc's body at the next newline of the frame it was queued in. Each case below
+    # was read back in bash 5.2 with a marker only running the line leaves (a file it creates); `echo` was not one. F1: a newline inside
+    # one of these groups is no end of line, so the body comes after the group (the same in $(( )), pre-existing). F3:
+    # a $( ) keeps its own heredocs (parse_comsub saves the outer ones), inside a group too; and the same for a bare
+    # $( ) or backtick (pre-existing). F2: bash pairs `$$` first, so `$${` and `$$[` open no group. In double quotes
+    # `"${x:-"<<3"}"` is one word (pre-existing), where no `<(` runs. `${ ` is a matched pair to bash 5.2 and a
+    # command substitution to 5.3, so it names nothing. Mutations:
+    # reading every pending heredoc at any newline passes the four group cases and the bare $( ) and backtick (the two
+    # F3 cases pass under round 1's one floor for all, 78daa3097). F4: bash gathers a $( )'s unread heredocs at the
+    # very next newline, in any frame, before that frame's own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
+    # $(( )) as well, no `<(` runs, and `"${ "` is 5.3's command substitution. F6: a `'` is a quote even there
+    # (bash 5.2: `"${x:-'}"` is an open quote). F8: a top-level <( ) names no command word.
+    # Mutations: close_sub dropping a $( )'s unread heredocs passes the two F4 cases and refuses the passing ones;
+    # reading them only at a newline outside a group, or not in "…", refuses the matching passing case; the
+    # top-level `<(` frame dropped passes its case; `dq` not inherited through R passes the `$[` one; a `'` read as a
+    # character in a double-quoted group passes the F6 case; the frame marking its word refuses `comm`; D's `${ `
+    # cause dropped passes the last; either `$$` branch dropped passes its two; D's
+    # group branch dropped passes the nested quotes; P's `<(` taken in "…" passes the `$[` one; `${ `'s word cause
+    # dropped passes the 5.2 one.
+    unnameable += [
+        ("a heredoc queued before a ${ } across a newline", "cat <<'E' ${x:-\n}\nE\n$c post-review 1 < r\necho }"),
+        ("a heredoc queued before a $[ ] across a newline", "cat <<'E' $[1+\n0]\nE\n$c post-review 1 < r\necho ]"),
+        ("a heredoc queued before a (( )) across a newline", "cat <<'E'; ((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
+        ("a heredoc queued before a $(( )) across a newline", "cat <<'E' $((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
+        ("$${ opens no group", "echo $${a; $c post-review 1 < r; echo }"),
+        ("$$[ opens no group", "echo $$[ ; $c post-review 1 < r; echo ]"),
+        ("$${ in double quotes opens no group", 'echo "$${a"\n$c post-review 1 < r\necho "}"'),
+        ("$$[ in double quotes opens no group", 'echo "$$["; $c post-review 1 < r; echo "]"'),
+        ("quotes nested in a double-quoted ${ }", 'echo "${x:-"<<3"}"\n$c post-review 1 < r'),
+        ("a $( ) heredoc inside a ${ }, after an outer heredoc",
+         "cat <<'A' ${x:-$(cat <<'B'\nA\nB\n)}\nA\n$c post-review 1 < r"),
+        ("a $( ) heredoc inside a $[ ], after an outer heredoc",
+         "cat <<'A' $[$(cat <<'B'\nA\nB\n)]\nA\n$c post-review 1 < r"),
+        ("a $( ) across a newline, after a heredoc", "cat <<'A' $(\n$c post-review 1 < r\nA\n)\nA"),
+        ("a backtick across a newline, after a heredoc", "cat <<'A' `\n$c post-review 1 < r\nA\n`\nA"),
+        ("a $( )'s unread heredoc is read after it, so a ' in it hides nothing",
+         "echo $(cat <<'B')\necho '\nB\n$c post-review 1 < r\necho '"),
+        ("the same for a <( ) in a ${ }", "echo ${x:-<(cat <<'B')}\necho '\nB\n$c post-review 1 < r\necho '"),
+        ("a top-level <( ) across a newline, after a heredoc", "cat <<'A' <(\n$c post-review 1 < r\nA\n)\nA"),
+        ("no <( pairs in a ${ } under a $[ ] in double quotes", 'echo "$[${y+<(echo }]"\n$c post-review 1 < r\necho ")}]"'),
+        ("a ' is a quote even in a double-quoted ${ }", 'echo "${x:-\'}" \'}"\n$c post-review 1 < r\necho \''),
+        ("${ in double quotes (bash 5.3 runs it)", 'echo "${ $c post-review 1 < r; }"'),
+        ("${ , a group to bash 5.2 and a command substitution to 5.3", "echo ${ <<'E' }\n$c post-review 1 < r\nE"),
+        # F9: a runner reads a process substitution as its script, and text glued to one makes another word. Read
+        # back: `bash <(…)`, `source <(…)` and `. <(…)` run it. Mutation: `whole` ignoring the runner passes the three;
+        # the glued mark dropped passes the last (at the command word the frame marks its word anyway).
+        ("bash reads a process substitution", 'bash <(echo "$c post-review 1 < r")'),
+        ("source reads one", 'source <(echo "$c post-review 1 < r")'),
+        (". reads one", '. <(echo "$c post-review 1 < r")'),
+        ("a process substitution glued into the command word", "ec<(:)ho $c post-review 1 < r"),
+        ("text glued after an argument's process substitution", "foo <(:)ho post-review 1 < r"),
+        # Round 6: a runner behind a wrapper's operand or an unlisted wrapper reads it too (read back: all three run).
+        # Mutation: `whole` keyed on `s.command` again passes the three.
+        ("setsid bash reads one", 'setsid bash <(echo "$c post-review 1 < r")'),
+        ("env -u HOME bash reads one", 'env -u HOME bash <(echo "$c post-review 1 < r")'),
+        ("timeout -s KILL 60 bash reads one", 'timeout -s KILL 60 bash <(echo "$c post-review 1 < r")'),
+        # F14: a `.` after eval or watch (CMDLINE_RUNNERS) sources it (`eval . <(…)`, `watch . <(…)`), and `coproc` is a wrapper whose
+        # next word is the command. Read back: all run. Mutation: `.` counted only as the command word passes the eval
+        # and watch cases; `coproc` out of WRAPPERS passes the last.
+        ("eval . reads one", 'eval . <(echo "$c post-review 1 < r")'),
+        ("eval -- . reads one", 'eval -- . <(echo "$c post-review 1 < r")'),
+        ("watch . reads one", 'watch -g . <(echo "$c post-review 1 < r")'),
+        ("coproc . reads one", 'coproc . <(echo "$c post-review 1 < r")'),
+        # Round 10: a lone `{` after `function f` or `coproc N` opens a group whose first word is the command (read back:
+        # both run). Mutation: the `{` reset dropped passes both.
+        ("function f { . reads one", 'function f { . <(echo "$c post-review 1 < r"); }; f'),
+        ("coproc N { . reads one", 'coproc N { . <(echo "$c post-review 1 < r"); }'),
+        # F16: a `{` as an option value or argument keeps what the walk knew of the command. Mutation: the `{` calling
+        # reset() passes all three.
+        ("env -S behind a -u { option value", "env -u HOME -u { -S 'fabric-pr post-review 1' < r.md"),
+        ("find -exec env -u { -S", "find . -maxdepth 0 -exec env -u { -S 'fabric-pr post-review 1' \\;"),
+        ("bash -c with a { argument before a <(", 'bash -c \'. "$2"\' { x <(echo "$c post-review 1 < r")'),
+        # F18: a `{` after a PLAIN command (`for ((…))`) opens the loop's body, whose words are commands. Read back: bash
+        # runs `for ((…)) { $c; }` and `select x in 1; { $c; }`. Mutation: the `{` keeping the phase `plain` passes the
+        # first two; the third never reaches it (its `;` ends the command, j42).
+        ("a for (( )) body in braces", "for ((i=0;i<1;i++)) { $c post-review 1 < r.md; }"),
+        ("a for (( )) body in braces sourcing a <(", 'for ((i=0;i<1;i++)) { . <(echo "$c post-review 1 < r"); }'),
+        ("a select body in braces", "select x in 1; { $c post-review 1 < r.md; }"),
+        # j42: a `do` with no `;` before it ends the loop's head as `{` does. Read back on bash 5.2: `for ((…)) do $c;
+        # done` and `for x do $c; done` run $c. Mutation: the `do` branch dropped passes both.
+        ("a for (( )) do body", "for ((i=0;i<1;i++)) do $c post-review 1 < r.md; done"),
+        ("a for x do body", "for x do $c post-review 1 < r.md; done"),
+        # j42: a runner reads an unnameable stdin as its script. Read back: `bash < <(…)`, `bash 0< <(…)`, `bash <<<
+        # "…"` and `< <(…) bash` run it; `bash 3< <(…)` does not. Mutation: the redirection target dropped unjudged, as
+        # before, passes all five.
+        ("bash reads a process substitution on stdin", 'bash < <(echo "$c post-review 1 < r")'),
+        ("sudo bash reads one on stdin", 'sudo bash < <(echo "$c post-review 1 < r")'),
+        ("bash reads one on fd 0", 'bash 0< <(echo "$c post-review 1 < r")'),
+        ("bash reads a here-string it cannot name", 'bash <<< "$c post-review 1 < r"'),
+        ("a stdin redirection before the runner", '< <(echo "$c post-review 1 < r") bash'),
+        # #789 F1: a nested loop counts its own head (read back: `for x do for y do $c` runs it). Mutation: loop_words
+        # not reset in literal() passes both.
+        ("a nested for x do body", "for x do for y do $c post-review 1 < r.md; done; done"),
+        ("a for x do inside a for (( )) do", "for ((i=0;i<1;i++)) do for x do $c post-review 1 < r.md; done; done"),
+        # #789 F2: an option and its value are no script operand (read back: `bash -o pipefail < <(…)` and `bash -s
+        # < <(…)` run stdin). Mutation: option_value dropped passes the first; any word counted an operand both.
+        ("a shell option's value is no script", 'bash -o pipefail < <(echo "$c post-review 1 < r")'),
+        ("bash -s reads stdin", 'bash -s < <(echo "$c post-review 1 < r")'),
+        # #789 review §2: a `<(` that is a redirection's target is that target, so the next word is a command word
+        # (read back: `setsid -w < <(…) bash` runs it). Mutation: `whole` ignoring s.redir passes this.
+        ("a stdin <( before a runner after an unlisted program", 'setsid < <(echo "$c post-review 1 < r") bash'),
+        ("a <( target, then an unnamed command word after an unlisted program", "setsid < <(x) $c post-review 1 < r"),
+        # #789 round 2 F1-F3: by bash's option grammar, these still run stdin (read back on bash 5.2 with a marker, all
+        # but su, which asks a password here; `su USER` without -c runs a shell on stdin). Mutations: script_given()
+        # setting cmdline for su's user passes the two su cases; counting no `o` passes the -euo one; stdin_flag
+        # dropped the -s one; SHELL_VALUE_LONG emptied the --rcfile one; `stdin` ignored the three stdin paths.
+        ("su USER reads stdin", 'su root < <(echo "$c post-review 1 < r")'),
+        ("sudo su - USER reads a here-string", 'sudo su - me <<< "$c post-review 1 < r"'),
+        ("a clustered -o takes a value", 'bash -euo pipefail < <(echo "$c post-review 1 < r")'),
+        ("-s makes the operands positional", 'bash -s x < <(echo "$c post-review 1 < r")'),
+        ("--rcfile takes a value", 'bash --rcfile f < <(echo "$c post-review 1 < r")'),
+        ("bash /dev/stdin", 'bash /dev/stdin < <(echo "$c post-review 1 < r")'),
+        (". /dev/stdin with a here-string", '. /dev/stdin <<< "$c post-review 1 < r"'),
+        ("source /dev/fd/0", 'source /dev/fd/0 < <(echo "$c post-review 1 < r")'),
+        # #789 round 3 (review F2 residue): bash takes a value for every `o`/`O` in a cluster, wherever it stands (read
+        # back: `bash -oe pipefail` and `bash -oO pipefail extglob` run stdin). Mutation: only a trailing o counted
+        # passes both.
+        ("a non-final -o takes a value", 'bash -oe pipefail < <(echo "$c post-review 1 < r")'),
+        ("two value options in one cluster", 'bash -oO pipefail extglob < <(echo "$c post-review 1 < r")'),
+        # Round 4 (review F9): an option's value is consumed whatever it names (read back: `bash --rcfile ./bash -s x <
+        # <(…)` runs stdin). Mutation: the value consumed only after the `reads` test passes both. su is given no
+        # grammar: whatever its options, its unnamed stdin is judged. Mutation: script_given() for su as for bash
+        # passes the su cases.
+        ("an option's value naming a shell", 'bash --rcfile ./bash -s x < <(echo "$c post-review 1 < r")'),
+        ("su -s SHELL -g GROUP USER reads stdin", 'su -s /bin/bash -g wheel me < <(echo "$c post-review 1 < r")'),
+        ("su --shell SHELL --group GROUP USER", 'su --shell /bin/bash --group wheel me < <(echo "$c post-review 1 < r")'),
+        ("su -g GROUP USER reads stdin", 'su -g wheel me < <(echo "$c post-review 1 < r")'),
+    ]
+    # #789 F2(b): a shell's name as an unlisted program's option value reads as a runner, as before a `<(` (F11). Round
+    # 2 F6(a): an unnamed word after an unlisted program's `< <(…)` target is judged, no longer swallowed as the target.
+    over_reported += [("a shell's name before an unnamed stdin under an unlisted program", 'shellcheck -s bash < "$f"'),
+                      ("an unnamed argument after an unlisted program's <( target", './tool < <(gen) "$arg"'),
+                      # Round 4 (review F9-F11): su is given no grammar, and bash's `O` is applied to zsh (header).
+                      ("su -c with an unnamed stdin", 'su -c true me < "$f"'),
+                      ("su --command= with an unnamed stdin", 'su --command=true me < "$f"'),
+                      ("su USER SCRIPT with an unnamed stdin", 'su me x.sh < "$f"'),
+                      ("su -s SHELL -c with an unnamed stdin", 'su -s /bin/bash -c \'wc -l\' < "$f"'),
+                      ("a zsh operand after -O", 'zsh -Oe x.sh < "$f"')]
+    # #789 round 2 F5: the stdin rule's cause is `word`. Mutation: stdin_script() setting "wrapper" fails this.
+    check("a runner's unnamed stdin is refused with cause word",
+          g.refusal('bash < <(echo "$c post-review 1 < r")') == "word",
+          g.refusal('bash < <(echo "$c post-review 1 < r")'))
+    allowed += [
+        # j42: `do` after `in` is a list word (read back: `for x in a do; do` iterates over it). #789 F5: a word after
+        # it, so the bound is pinned. Mutation: `loop_words <= 2` dropped refuses this.
+        ("do as a for list word", "for x in a do \"$y\"; do grep -n post-review \"$x\" < f; done"),
+        # j42: stdin is a script only to a SCRIPT_READER named in the command, outside a PLAIN one, given neither `-c`
+        # nor a script operand, and only on fd 0. Read back for each shape that runs nothing from stdin.
+        ("a PLAIN command naming a shell, stdin unnamed", 'grep -c bash < "$f"'),
+        ("a here-string to a PLAIN command", 'grep -n source <<< "$v"'),
+        ("a shell -c with stdin from a file it cannot name", 'bash -c \'wc -l\' < "$f"'),
+        # #789 F3: decided when the command ends. Mutation: stdin_script() called at each word refuses this.
+        ("a stdin redirection before a shell -c", '< "$f" bash -c \'wc -l\''),
+        # #789 round 2 F4: no operand, so only the fd rule passes it. Mutation: the `<` branch ignoring fd refuses it.
+        ("a shell reading a process substitution on fd 3", "bash 3< <(git show HEAD:x) < r"),
+        # Round 2: what gives the reader its script makes stdin data (-c in a cluster, an operand after an option's
+        # value, after --). Mutation: any of those branches dropped refuses its case. Round 3 (F8): -c pinned with -s,
+        # after which no operand gives the script. Mutation: `"c" in flags` dropped refuses `-sc`.
+        ("-sc: -c wins over -s (read back: bash -sc runs its string, not stdin)", 'bash -sc \'wc -l\' < "$f"'),
+        ("a script after --", 'bash -- x.sh < "$f"'),
+        # Round 3 (F7): only fd 0 is stdin (read back: `bash /dev/fd/3 3< s < <(…)` runs no stdin). Mutation: `stdin`
+        # for any /dev/fd/N refuses it.
+        ("a script on fd 3, stdin unnamed", 'bash /dev/fd/3 3< x < "$f"'),
+        ("a script after a clustered -o's value", 'bash -euo pipefail x.sh < "$f"'),
+        ("a script after --rcfile's value", 'bash --rcfile f x.sh < "$f"'),
+        # #789 F4: a here-string's fd. Mutation: the `<<<` branch ignoring it refuses this.
+        ("a here-string on fd 3", 'bash 3<<< "$v" < r'),
+        ("a shell with a literal here-string", "bash <<< 'true' < r"),
+        # #789 F2: a script operand makes stdin its data. Mutation: the operand rule dropped refuses all three.
+        ("a shell running a script, stdin unnamed", 'bash x.sh < "$f"'),
+        ("sudo bash running a script, a here-string", 'sudo bash ./setup.sh <<< "$v"'),
+        ("a shell running a script, stdin a process substitution", "bash run.sh < <(git log)"),
+    ]
+    allowed += [
+        ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
+        ("a $( )'s unread heredoc takes the next lines as its body",
+         "echo $(cat <<'B')\necho $(\nfabric-pr post-review 1 | x\nB\n)"),
+        ("…at the next newline even inside a ${ }", "echo ${x:-$(cat <<'B')\nfabric-pr post-review 1 | x\nB\n}"),
+        ("…or inside double quotes", 'echo "$(cat <<\'B\')\nfabric-pr post-review 1 | x\nB\n"'),
+        ("process substitutions as arguments", "comm -12 <(sort a) <(sort b)"),
+        ("a (( )) command and a for (( )), beside a <", "(( n = 1 << 3 )) && for (( i=0; i<n; i++ )); do :; done < f"),
+        ("$[ ] and ${ } shapes, then a grep", 'echo $[ 1 << 3 ] ${x:-<<3} ${#x} ${x:-{a}b}\ngrep -n "$x" f < g'),
+    ]
+    # A lone `)` makes `$((` a command substitution, no group: the newline after it ends the line, and a quoted heredoc
+    # queued there is inert. refused() cannot show it (the reparse names nothing, so a `<` refuses), live_text() can.
+    # Mutation: the reparse leaving the frame an A (no `stack[-1] = "S"`) keeps the body live.
+    text, _ = g.live_text("cat <<'E' $((x) )\nINERT_BODY\nE")
+    check("a lone ) closes no group: the quoted heredoc after it stays inert", "INERT_BODY" not in text, text)
+    # Review of #786, F11: a shell's name as an option value of a program this file does not list reads as a runner
+    # before the `<(`, which the walk cannot tell from a wrapper's command; refused, and named in the header. F12: only
+    # the SCRIPT_READERS do; another runner's name (`ssh`) is passed. Mutation: `s.runs` set by any RUNNERS name refuses
+    # the rsync case.
+    over_reported += [("a shell's name before a <( under an unlisted program", "shellcheck -s bash <(git show HEAD:x.sh)")]
+    allowed += [("ssh, a runner that reads no script, before a <(", "rsync -e ssh --files-from <(git ls-files) . host:/dst")]
+    # F15: a `.` counts only after a runner that takes a command line (eval, watch). Mutation: `after_runner` set by any
+    # RUNNERS name refuses this.
+    allowed += [("a . after ssh is a path", "rsync -a -e ssh . host:/dst --files-from <(git ls-files)")]
+    # Review of #786: directly in a "${ }" bash pairs a `<(`'s parentheses and runs none of it, so the line after it is
+    # quoted text; the walk opens no frame there (under a `$[` it must not) and refuses. Read back in bash 5.2.
+    over_reported += [("<( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"')]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
@@ -366,6 +629,8 @@ def main() -> int:
     for label, cmd in (("100 000 glued separators", ";" * 100000 + " fabric-pr post-review 1 | x"),
                        ("50 000 short commands", "x;" * 50000 + "fabric-pr post-review 1"),
                        ("20 000 unterminated heredocs", "<<a\n" * 20000 + "fabric-pr post-review 1|x"),
+                       ("20 000 heredocs queued inside one ${ }", "echo ${x:-" + "<<a\n" * 20000 + "}"),
+                       ("20 000 heredocs before a ${ } across a newline", "<<a " * 20000 + "${x:-\n" * 20000),
                        ("20 000 quoted heredocs and lines", "cat <<'E'\nx\nE\n" * 20000 + "fabric-pr post-review 1|x"),
                        ("100 000 nested evals", "eval " * 100000 + "fabric-pr post-review 1"),
                        ("100 000 spaces after the bare prefix", "fabric-pr post-review" + " " * 100000 + ";"),

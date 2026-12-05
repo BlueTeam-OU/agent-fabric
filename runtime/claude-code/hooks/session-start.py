@@ -122,6 +122,14 @@ def main() -> int:
         identity = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(identity)
         ctx = identity.resolve_context(cwd=cwd or os.getcwd(), session=session)
+
+        def current(project):
+            # An identity.py from before the resolver (AGENT_FABRIC_ROOT naming another tree during a rollout), or any
+            # failure in it, keeps the id as bound: the start itself must not fail on it (#779 review round 4 F16).
+            try:
+                return getattr(identity, "current_project", lambda p: p)(project)
+            except (Exception, SystemExit):  # noqa: BLE001
+                return project
         # A subagent the harness starts in its own worktree runs this hook
         # too, with that worktree as its cwd and the parent's session id:
         # written, it repointed the LOGIN's binding at a subagent's scratch
@@ -136,7 +144,9 @@ def main() -> int:
         # creates a binding that was not there (review of #73).
         binding = identity.read_binding(ctx["agent"]) if subagent else identity.update_binding(lambda b: {**b,
             "working_copy": ctx["working_copy"],
-            "project": ctx["project"] if ctx["project_source"] == "working-copy" else b.get("project"),
+            # Otherwise the binding's own project, as read under the lock (a rebind may have landed since resolve_context),
+            # written back as the registry names it now, so an old id (renamed_from) does not outlive the rename.
+            "project": ctx["project"] if ctx["project_source"] == "working-copy" else current(b.get("project")),
             "session": session or b.get("session"),
         }, ctx["agent"])
         role = binding.get("role")

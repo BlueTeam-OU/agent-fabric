@@ -275,3 +275,71 @@ coordinator's bootstrap.
 
 Written by fabric-coordinator as job j841.
 
+### Amendment 2026-12-03 — Switch keeps a target in use; the session running it does not count
+
+§5 rule 13. The earlier 2026-12-03 amendment gave the daily tidy its
+in-use check and said `switch` did not apply it yet. It does now, built
+by python-dev-03 in two steps.
+
+#770 (j210) made `switch` keep a left job's target that a process of the
+account stands over anywhere in its checkout, or holds a file under
+open, as tidy does, exempting the session running `switch` and its
+parents: that session is leaving the job and stands in its worktree
+(ADR-022 rule 12), so without the exemption no switch would clear
+anything. Measured live afterwards, it still kept every target: the
+harness's other children (its MCP servers, the inbox watch, an idle
+shell) stand in the worktree too, and `switch` is only one more child
+of the harness. A parent that is pid 1 of a pid namespace (bwrap, a
+container) also escaped the parent walk.
+
+#774 (j211, j212) closed both. The parent walk goes up to pid 1 of the
+namespace. The session is the nearest harness process above `switch`;
+it and its descendants are exempt from standing in the checkout only,
+and one of them holding a file under the target open, or running from
+it, keeps the target, since that is a build the session started. When
+no session is found, or the chain breaks, only `switch` and its parents
+are exempt, so any other process of the session standing in the
+checkout keeps the target: an unknown session exempts nothing more. A
+process standing inside the target, a held `.cargo-lock`, and any
+process outside the session's tree keep the target as before.
+
+Rejected: exempting every process of the account standing in the
+worktree. A build or a subagent the operator started there by hand is
+a user of the output, and the session's tree is what `switch` can tell
+apart from it.
+
+Evidence: #774's dry run from a session standing in its worktree, where
+11 processes of the account stood in it and 10 were in the session's
+tree, turned "kept ... process 946100 (bash) stands in the checkout"
+into "would remove". Its cases in `tests/test_jobs_switch.py`, with
+mutations that fail only the case meant for each. Not measured: a full
+`fabric-jobs switch` end to end, and a bwrap or container run (only
+`unshare -p`).
+
+Written by fabric-coordinator as job j1241.
+
+### Amendment 2026-12-04 — One low-disk message per filesystem and episode
+
+The disk alarm of A 2026-12-03 sent one INFO per account and episode;
+31 accounts share `/home` on a host, and its filling sent 31 INFOs.
+python-dev-02's j204 (#773) groups the state records by host and the
+new optional `disk_fs` ("major:minor" of `$HOME`'s `st_dev`), a record
+without it by its host alone, and sends one message per group and
+episode naming every low account. The code merged first; this amendment
+brings the rule 13 and ADR-029 §5 rule 21 to it, at python-dev-02's request. Written by
+fabric-coordinator as job j18.
+
+### Amendment 2026-12-05 — The backend follows the host it runs on; ssh null elsewhere is refused
+
+§2 read the backend off the registry row alone: `ssh: null` meant local.
+A row is the same file on every host, so `hostexec develop-qzapp` from
+fabric-h2 ran its command on fabric-h2 (develop-qzapp's row is `null`),
+which cost p2p-network-dev-01 a wrong diagnosis (j8, 2026-12-04); and
+fabric-h2's operator reaching its own host took the ssh backend, which
+the coordinator-pinned key refuses (ADR-048). python-dev-04's j183 and
+j186 (agent-fabric #780) choose the backend by where the process runs:
+the host it runs on is local whatever its row says, another host goes
+over its row's ssh destination, and another host with `ssh: null` is
+refused with exit 2, naming it. This amendment brings §2 to that code,
+at python-dev-04's request (REPLY 01a242d1, review of #780 F8). Written
+by fabric-coordinator on job j39's branch.

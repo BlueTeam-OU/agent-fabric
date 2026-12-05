@@ -45,7 +45,8 @@ def drop_held(report: dict[str, Any], keys: list[str], paths: set[str]) -> None:
 
 
 def merge_reports(previous: dict[str, Any], current: dict[str, Any],
-                  exists: Callable[[str], bool] = lambda _path: True) -> dict[str, Any]:
+                  exists: Callable[[str], bool] = lambda _path: True,
+                  holds: Callable[[str, str], bool] = lambda _path, _heading: True) -> dict[str, Any]:
     """The drain report this run leaves, given the one already on disk.
 
     A drain across accounts is one run per bundle into the same working
@@ -85,7 +86,10 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
         return f"{moves[path]}#{heading}" if hash_ and path in moves else key
     # Re-keyed before `gone` and `exists` are asked: both name the path a section lives at now.
     writers = {moved(k): v for k, v in (previous.get("section_writers") or {}).items() if isinstance(v, dict)}
-    writers = {k: v for k, v in writers.items() if k not in gone and exists(k.partition("#")[0])}
+    # ADR-050 rule 3, one writer per section THAT EXISTS: a key whose file is gone, or whose heading the file no longer holds
+    # (a section removed outside the assembler), goes too.
+    writers = {k: v for k, v in writers.items()
+               if k not in gone and exists(k.partition("#")[0]) and holds(k.partition("#")[0], k.partition("#")[2])}
     writers.update(current.get("section_writers") or {})
     current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves")}   # hand-offs to this merge, not a record
     # ADR-050 rule 10: every correction the drain applied, kept while the slice it corrected exists (the harvest reads them to

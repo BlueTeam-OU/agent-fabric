@@ -8,7 +8,9 @@ name: stripped-nightly
 # copy and one TMPDIR, so a file sees what an earlier one left). It fails on a
 # red file not in tests/stripped_skip.txt and on a listed file that now
 # passes, so the list only shrinks. On a pull request it runs only when the
-# run's own parts change, so a list edit is proven before it lands.
+# run's own parts change, so a list edit is proven before it lands. tests/run.py
+# is one since #777: run_environment() there sets each stripped file's
+# environment, so a changed pin shows its red on the PR, not at the next nightly.
 #
 # The AlmaLinux 10 platform leg (fabric-h2's platform) runs here too, not in
 # ci.yml: it made every PR's CI 6 minutes longer (16 -> 22 min median on main,
@@ -25,6 +27,7 @@ on:
   pull_request:
     paths:
       - tests/stripped_run.py
+      - tests/run.py
       - tests/stripped_skip.txt
       - tests/instance_fixtures.py
       - tests/test_tests_read_fixtures.py

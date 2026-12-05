@@ -445,6 +445,7 @@ def point_disk_in(run: Run, bases: list[str], names: dict[str, str]) -> None:
                     continue
                 with open(path, "w", encoding="utf-8") as fh:
                     fh.write(text[:cut] + body)
+                run.unchanged.discard(path)
                 if path not in run.written:
                     run.written.append(path)
                 run.migrated.append(f"{in_report(run, path)}: links to corrected memories pointed at the slice they were written into")

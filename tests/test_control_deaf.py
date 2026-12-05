@@ -503,7 +503,200 @@ class Alarm(unittest.TestCase):
             deaf_alarm.read_rows(hang)
 
 
+def quiet(account: str, host: str = "h") -> dict:
+    return {"account": account, "host": host, "status": "no answer"}
+
+
+class Silent(unittest.TestCase):
+    """An account whose control agent stays unanswered (j205): one INFO per episode, from whether its agentd process is in its host's process table, starting nothing."""
+    BOUND = deaf_alarm.SILENT_AFTER_S
+
+    def run_silent(self, rows, state, now, probe=lambda h, a: "not running", dry=False):
+        sent: list = []
+        probed: list = []
+
+        def p(h, a):
+            probed.append((h, a))
+            return probe(h, a)
+        out = deaf_alarm.silent(rows, state, now, "h/user", dry, p, lambda k, d, t: sent.append((k, d, t)))
+        return out, sent, probed
+
+    def test_unanswered_past_the_bound_with_agentd_not_running_is_one_info_per_episode(self) -> None:
+        (state, said, failed), sent, _ = self.run_silent([quiet("a")], {}, NOW)
+        self.assertEqual((sent, said, failed, state), ([], [], [], {"a": {"since": NOW, "told": False}}))      # first seen: the age starts here
+        (state, said, failed), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND - 1)
+        self.assertEqual((sent, probed), ([], []))      # under the bound: nothing is read or said
+        (state, said, failed), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND)
+        self.assertEqual((len(sent), probed, failed), (1, [("h", "a")], []))
+        key, d, to = sent[0]
+        self.assertEqual((key, to, d["word"]), ("silent:a", "h/user", "not running"))
+        subject, context, notes = deaf_alarm.silent_message(key, d)
+        self.assertIn("a: control agent unanswered for 30 min (agentd not running)", subject)
+        self.assertIn("Start it with `fabric-ctl a control-start`", notes)
+        self.assertNotIn("would change nothing", notes)      # the note of an agentd that runs is the other one
+        self.assertTrue(state["a"]["told"])
+        (state, _, _), sent, probed = self.run_silent([quiet("a")], state, NOW + 5 * self.BOUND)
+        self.assertEqual((sent, probed), ([], []))      # not one per poll
+
+    def test_an_account_that_answers_again_ends_the_episode(self) -> None:
+        state = {"a": {"since": NOW, "told": True}}
+        (state, _, _), sent, _ = self.run_silent([{"account": "a", "host": "h", "status": "ok"}], state, NOW + 9 * self.BOUND)
+        self.assertEqual((state, sent), ({}, []))
+        (state, _, _), sent, _ = self.run_silent([quiet("a")], state, NOW + 10 * self.BOUND)      # silent again: a new episode, its age starts over
+        self.assertEqual((sent, state["a"]), ([], {"since": NOW + 10 * self.BOUND, "told": False}))
+        _, sent, _ = self.run_silent([quiet("a")], state, NOW + 11 * self.BOUND)
+        self.assertEqual(len(sent), 1)
+
+    def test_an_unreadable_agentd_state_is_said_once_as_unknown(self) -> None:
+        from control import units
+
+        def boom(h, a):
+            raise units.StepFailed("pgrep: no answer within 60 s")
+        (state, said, failed), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, boom)
+        self.assertEqual((len(sent), failed), (1, []))
+        subject, context, notes = deaf_alarm.silent_message(*sent[0][:2])
+        self.assertIn("(agentd unknown)", subject)
+        self.assertIn("Whether its agentd runs could not be read (pgrep: no answer within 60 s)", context)
+        self.assertIn("Whether it runs is not known", notes)      # an unread agent is neither told to be started nor said to be running
+        self.assertNotIn("It runs but does not answer", notes)
+        (_, _, _), sent2, probed = self.run_silent([quiet("a")], state, NOW + 2 * self.BOUND, boom)
+        self.assertEqual((sent2, probed), ([], []))
+
+    def test_an_agentd_that_runs_but_does_not_answer_is_not_told_to_be_started(self) -> None:
+        (_, _, _), sent, _ = self.run_silent([quiet("a")], {"a": {"since": NOW, "told": False}}, NOW + self.BOUND, lambda h, a: "running")
+        _, _, notes = deaf_alarm.silent_message(*sent[0][:2])
+        self.assertIn("would change nothing", notes)
+        self.assertNotIn("Start it with", notes)
+
+    def test_a_failed_send_is_not_recorded_and_is_tried_again(self) -> None:
+        def boom(k, d, t):
+            raise RuntimeError("gzcoord-send exited 1")
+        state = {"a": {"since": NOW, "told": False}}
+        new, said, failed = deaf_alarm.silent([quiet("a")], state, NOW + self.BOUND, "h/user", False, lambda h, a: "not running", boom)
+        self.assertEqual((new["a"]["told"], said, len(failed)), (False, [], 1))
+
+    def test_a_row_of_another_status_or_no_row_keeps_the_entry(self) -> None:
+        state = {"a": {"since": NOW, "told": True}, "b": {"since": NOW, "told": False}}
+        rows = [{"account": "a", "host": "h", "status": "weird"}, {"account": "c", "host": "h", "status": "weird"}]
+        (new, _, _), sent, probed = self.run_silent(rows, state, NOW + 9 * self.BOUND)
+        self.assertEqual((new, sent, probed), (state, [], []))      # and one that was never seen unanswered does not start an age
+
+    def test_an_answered_account_loses_its_pending_file_and_a_dry_run_keeps_it(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            kept = deaf_alarm.pending_path(d, "silent:a", "silent")
+            other = deaf_alarm.pending_path(d, "a", "end@1")      # the deaf INFO's file of the same account is not this path's
+            for p in (kept, other):
+                with open(p, "w") as fh:
+                    fh.write("kept")
+            ok = [{"account": "a", "host": "h", "status": "ok"}]
+            state = {"a": {"since": NOW, "told": True}}
+            deaf_alarm.silent(ok, state, NOW, "h/user", True, pending_dir=d)
+            self.assertTrue(os.path.exists(kept))
+            deaf_alarm.silent(ok, state, NOW, "h/user", False, pending_dir=d)
+            self.assertEqual((os.path.exists(kept), os.path.exists(other)), (False, True))
+
+    def test_a_dry_run_looks_for_agentd_and_records_nothing(self) -> None:
+        state = {"a": {"since": NOW, "told": False}}
+        (new, said, _), sent, probed = self.run_silent([quiet("a")], state, NOW + self.BOUND, dry=True)
+        self.assertEqual((new, sent, probed, len(said)), (state, [], [("h", "a")], 1))
+
+    PROC = "proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n"
+
+    @staticmethod
+    def host(pgrep_rc, mounts=PROC, mounts_rc=0, err=""):
+        calls: list = []
+
+        def run(host, argv, timeout):
+            calls.append(argv)
+            return (pgrep_rc, "", err) if argv[0] == "pgrep" else (mounts_rc, mounts, "")
+        return run, calls
+
+    def test_agentd_is_looked_for_without_sudo_and_nothing_is_started(self) -> None:
+        from control import units
+        run, calls = self.host(0)
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", run), "running")
+        self.assertEqual(calls, [["pgrep", "-u", "a", "-f", "tools/fabric/control/agentd.py"]])
+        run, calls = self.host(1)
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", run), "not running")
+        self.assertEqual([c[0] for c in calls], ["pgrep", "cat"])
+        for c in calls:      # under the unit's NoNewPrivileges a setuid sudo refuses, and a read needs no privilege
+            self.assertFalse({"sudo", "systemctl", "start", "stop", "restart", "enable"} & set(c), c)
+        seen: list = []      # positive control: the path this replaced does name sudo, so the check above can fail
+        units.systemctl(lambda h, argv, t: seen.append(argv) or (0, "", ""), "h", "a", 1, "is-active", 1)
+        self.assertIn("sudo", seen[0])
+
+    def test_pgrep_exit_zero_is_running_one_is_not_running_and_anything_else_is_unknown(self) -> None:
+        from control import units
+        for rc in (2, 3, 127, -9):
+            with self.assertRaises(units.StepFailed) as ctx:
+                deaf_alarm.agentd_state("h", "a", self.host(rc, err="pgrep: invalid option")[0])
+            self.assertIn(f"pgrep exit {rc}: pgrep: invalid option", str(ctx.exception))
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(1)[0]), "not running")      # positive control
+
+    def test_a_proc_that_hides_other_users_is_unknown_not_not_running(self) -> None:
+        from control import units
+        for opts in ("rw,hidepid=2", "rw,hidepid=1,gid=100", "rw,hidepid=invisible", "rw,hidepid=noaccess"):
+            with self.assertRaises(units.StepFailed, msg=opts):
+                deaf_alarm.agentd_state("h", "a", self.host(1, mounts=f"proc /proc proc {opts} 0 0\n")[0])
+        for opts in ("rw,hidepid=0", "rw,hidepid=off", "rw"):      # positive controls: visible
+            self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(1, mounts=f"proc /proc proc {opts} 0 0\n")[0]), "not running", opts)
+        other = "tmpfs /tmp tmpfs rw,hidepid=2 0 0\n" + self.PROC      # another mount's option says nothing about /proc
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(1, mounts=other)[0]), "not running")
+        with self.assertRaises(units.StepFailed):
+            deaf_alarm.agentd_state("h", "a", self.host(1, mounts_rc=1)[0])      # unreadable mounts: not known either
+        self.assertEqual(deaf_alarm.agentd_state("h", "a", self.host(0, mounts="proc /proc proc rw,hidepid=2 0 0\n")[0]), "running")      # found is found
+
+    def test_a_host_that_cannot_be_asked_or_a_bad_login_is_unknown_and_asks_nothing(self) -> None:
+        from control import units
+        for exc in (subprocess.TimeoutExpired("hostexec", 60), FileNotFoundError("hostexec"), PermissionError("hostexec")):
+            def boom(host, argv, timeout, exc=exc):
+                raise exc
+            with self.assertRaises(units.StepFailed):
+                deaf_alarm.agentd_state("h", "a", boom)
+        run, calls = self.host(0)
+        for bad in ("a b", "", "A", "-x", "a;b"):
+            with self.assertRaises(units.StepFailed, msg=bad):
+                deaf_alarm.agentd_state("h", bad, run)
+        self.assertEqual(calls, [])
+
+    def test_the_unit_keeps_no_new_privileges_because_the_read_needs_none(self) -> None:
+        with open(os.path.join(HERE, "runtime", "control", "agent-fabric-deaf-alarm.service"), encoding="utf-8") as fh:
+            live = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertIn("NoNewPrivileges=yes", live)      # the coordinator's decision of 2026-12-04: the alarm reads, it never needs sudo
+        self.assertIn("Type=oneshot", live)      # positive control: the unit's own lines are the ones read
+
+    def test_the_state_file_round_trips_and_a_corrupt_one_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            path = os.path.join(d, deaf_alarm.SILENT_LEDGER)
+            self.assertEqual(deaf_alarm.read_silent(path), {})
+            deaf_alarm.write_ledger(path, {"a": {"since": NOW, "told": False}})
+            self.assertEqual(deaf_alarm.read_silent(path), {"a": {"since": NOW, "told": False}})
+            for bad in ('{"a": "episode"}', '{"a": {"since": "x", "told": false}}', '{"a": {"since": 1, "told": "no"}}', "[1]"):
+                with open(path, "w") as fh:
+                    fh.write(bad)
+                with self.assertRaises(ValueError):
+                    deaf_alarm.read_silent(path)
+
+    def test_main_keeps_the_state_and_a_dry_run_leaves_it_byte_identical(self) -> None:
+        from unittest import mock
+        from control.ops import util
+        with tempfile.TemporaryDirectory(prefix="deaf-test-") as d:
+            path = os.path.join(d, deaf_alarm.SILENT_LEDGER)
+            for dry, changed in ((True, False), (False, True)):      # the live run is the positive control: it records the first sight
+                if os.path.exists(path):
+                    os.unlink(path)
+                deaf_alarm.write_ledger(path, {"x": {"since": NOW, "told": True}})
+                with open(path, "rb") as fh:
+                    before = fh.read()
+                with mock.patch.object(util, "state_dir", return_value=d), mock.patch.object(deaf_alarm, "read_rows", return_value=[quiet("a")]):
+                    self.assertEqual(deaf_alarm.main(["--to", "h/user", "--no-restart"] + (["--dry-run"] if dry else [])), 0)
+                with open(path, "rb") as fh:
+                    self.assertEqual(fh.read() != before, changed, dry)
+            self.assertEqual(sorted(deaf_alarm.read_silent(path)), ["a", "x"])      # x has no row this run: unknown is not recovered, its entry stays
+
+
 class Table(unittest.TestCase):
+
     def test_status_cell_and_verb(self) -> None:
         cell = ctl._deaf_cell(row("a", "end@1")["deaf"])
         self.assertIn("DEAF 50 min", cell)
@@ -605,6 +798,79 @@ ENDED = [rec("user", "go"), rec("assistant", [{"type": "text", "text": "done"}],
 PENDING_TOOL = [rec("user", "go"), rec("assistant", [{"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}], "tool_use")]
 
 
+def use(i: str, name: str, inp: dict, stamp: str | None = None) -> dict:
+    return rec("assistant", [{"type": "tool_use", "id": i, "name": name, "input": inp}], "tool_use", **({"timestamp": stamp} if stamp else {}))
+
+
+class PendingNamed(unittest.TestCase):
+    """j203: judge_transcript names what is pending, and nothing of the input beyond the allow-rule words."""
+    PREFIX = "a tool call is pending (held at a permission prompt or in a long call)"
+
+    def why(self, *uses, now=None, extra=()):
+        r = deaf.judge_transcript([rec("user", "go"), *uses, *extra], now)
+        self.assertEqual(r[0], False)
+        self.assertTrue(r[1].startswith(self.PREFIX), r[1])
+        return r[1]
+
+    def test_no_pending_call_keeps_the_old_values(self) -> None:
+        self.assertEqual(deaf.judge_transcript(ENDED), (True, "the last assistant turn ended"))
+        self.assertEqual(deaf.judge_transcript([rec("user", "go")]), (False, "in a turn (the last record has not ended its turn)"))
+        self.assertEqual(deaf.judge_transcript([]), ("unknown", "the transcript has no user or assistant record"))
+
+    def test_a_bash_call_names_two_words_and_its_age(self) -> None:
+        why = self.why(use("t1", "Bash", {"command": "fabric-pr gate 12 --json"}, iso(-1200)), now=NOW)
+        self.assertTrue(why.endswith(": Bash fabric-pr gate for 20 min"), why)
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "cargo test --all"})).split(": ")[1], "Bash cargo test")
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "make"})).split(": ")[1], "Bash make")
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "fabric-pr gate 1"})).split(": ")[1], "Bash fabric-pr gate")
+        self.assertEqual(self.why(use("t1", "Bash", {"command": "echo hello"})).split(": ")[1], "Bash echo")
+
+    def test_an_argument_never_appears(self) -> None:
+        secret = "ghp_AbC123xyz456SECRET"
+        for cmd in (f"curl -H 'Authorization: {secret}' https://x/y", f"git {secret}", f"echo {secret}", f"tool --token={secret}",
+                    f"a-b {secret}", f"ssh user@host {secret}", "echo correct-horse-battery", "cat secrets", "ssh prodbox", "cd client-acme",
+                    "mysql\nhunter", "git\nhunter", "git\rhunter", "fabric-secret-run github-token", "fabric-genimage sunset", "journalctl hunter", "fabric-ctl alice status", "AKIAIOSFODNN7EXAMPLE x"):
+            w = self.why(use("t1", "Bash", {"command": cmd})).split(": ", 1)[1]
+            for word in ("secrets", "github-token", "github", "sunset", "horse", "prodbox", "client", "hunter", "alice", "AKIA", secret):
+                self.assertNotIn(word, w, cmd)
+        self.assertNotIn("SECRET", self.why(use("t1", "mcp__x__y", {"token": secret})))
+        self.assertNotIn("SECRET", self.why(use("t1", "Agent", {"subagent_type": "code-low", "prompt": secret})))
+
+    def test_an_assignment_expansion_or_path_led_command_is_not_named(self) -> None:
+        for cmd in ("TOKEN=abc123 fabric-pr gate", "$HOME/bin/x run", "./run.sh go", "/usr/bin/env x", "`x` y", "(cd /x)", "", "  ", 7):
+            self.assertTrue(self.why(use("t1", "Bash", {"command": cmd})).endswith(": Bash (command not named)"), cmd)
+        self.assertTrue(self.why(use("t1", "Bash", {})).endswith(": Bash (command not named)"))
+
+    def test_an_mcp_tool_and_an_agent_are_named(self) -> None:
+        self.assertTrue(self.why(use("t1", "mcp__fabric-memory__memory_find", {"q": "x"})).endswith(": mcp__fabric-memory__memory_find"))
+        self.assertTrue(self.why(use("t1", "Agent", {"subagent_type": "code-review", "prompt": "p"})).endswith(": Agent code-review"))
+        self.assertTrue(self.why(use("t1", "Agent", {"prompt": "p"})).endswith(": Agent"))
+        self.assertTrue(self.why(use("t1", "Bad name!", {})).endswith(": a tool (name not readable)"))
+
+    def test_four_pending_name_three_newest_first_and_answered_ones_are_left_out(self) -> None:
+        uses = [use(f"t{i}", "Bash", {"command": f"w{'abcde'[i]} s"}) for i in range(5)]
+        extra = [rec("user", [{"type": "tool_result", "tool_use_id": "t0", "content": "x"}])]
+        why = self.why(*uses[:4], extra=extra)   # t0 answered: three pending remain
+        self.assertEqual(why.split(": ", 1)[1], "Bash wd, Bash wc, Bash wb")
+        why = self.why(*uses[:5], extra=extra)   # four pending
+        self.assertEqual(why.split(": ", 1)[1], "Bash we, Bash wd, Bash wc, and 1 more")
+
+    def test_a_sidechain_call_is_ignored(self) -> None:
+        r = deaf.judge_transcript(ENDED + [{**use("s1", "Bash", {"command": "rm -rf x"}), "isSidechain": True}])
+        self.assertEqual(r, (True, "the last assistant turn ended"))
+
+    def test_the_alarm_action_line_carries_the_why_unchanged(self) -> None:
+        why = self.why(use("t1", "Bash", {"command": "cargo test -p x"}))
+        sent: list = []
+        tmp = tempfile.TemporaryDirectory(prefix="deaf-test-")
+        self.addCleanup(tmp.cleanup)
+        d = row("a", "end@1")["deaf"]
+        d.update(idle=False, idle_why=why)
+        deaf_alarm.alarm([{**row("a", "end@1"), "deaf": d}], {}, "h/user", False, lambda a, dd, t: sent.append(dd), None,
+                          deaf_alarm.Restarter(os.path.join(tmp.name, "r.json"), "me", ctl=lambda a: ("restarted", ""), clock=lambda: NOW))
+        self.assertEqual(sent[0]["action"], f"Not restarted: idle is false ({why}); read its pane.")
+
+
 class Idle(Scratch):
     """j1061: the idle gate, over a real transcript file under a scratch home; the age is the file's mtime."""
 
@@ -641,6 +907,10 @@ class Idle(Scratch):
         # a later end_turn record does not clear a call that never got its result
         self.transcript(PENDING_TOOL + [rec("assistant", [{"type": "text", "text": "x"}], "end_turn")])
         self.assertEqual(self.idle()[0], False)
+
+    def test_the_age_reaches_the_production_path(self) -> None:
+        self.transcript([rec("user", "go"), use("t1", "Bash", {"command": "cargo test -p x"}, iso(-1200))])
+        self.assertTrue(self.idle()[1].endswith(": Bash cargo test for 20 min"), self.idle()[1])
 
     def test_a_recent_write_or_an_unanswered_prompt_is_a_turn(self) -> None:
         self.transcript(ENDED, age_s=30)

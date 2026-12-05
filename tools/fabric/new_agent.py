@@ -146,6 +146,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import project_clone as pc  # noqa: E402
 import roots  # noqa: E402
+import workingcopy  # noqa: E402
 from provisioning import config as cfg  # noqa: E402
 from provisioning.carrier_step import OPEN_EXIT  # noqa: E402
 from provisioning.new_agent_args import HELP, Exit, die, parse, parse_signing_key_only, say  # noqa: E402
@@ -164,6 +165,14 @@ def project_remote(pid: str) -> str | None:
             return pc.registry_remote(fh.read(), pid)
     except (OSError, ValueError):
         return None
+
+
+def current_project_id(pid: str) -> str:
+    """`pid`'s current id when the registry lists it as renamed_from, else `pid` as given (project_remote then refuses an unknown one)."""
+    try:
+        return workingcopy.canonical_project(pid, workingcopy.load_registry(roots.projects_registry(engine=cfg.ROOT))) or pid
+    except (OSError, ValueError, AttributeError):
+        return pid
 
 
 def hosts_registry(path: str) -> dict:
@@ -190,6 +199,8 @@ def new_agent(argv: list[str]) -> int:
     if not o["human"] and not os.path.isfile(os.path.join(roots.role_dir(role, engine=cfg.ROOT), "charter.md")):
         die(f"no role '{role}' under identities/roles/ (fabric-role list).")
     remote = {}
+    # An old id resolves to the current one before it names a clone directory; nothing places a project under an old id.
+    o["projects"] = [current_project_id(p) for p in o["projects"]]
     for pid in o["projects"]:
         r = project_remote(pid)
         if r is None:

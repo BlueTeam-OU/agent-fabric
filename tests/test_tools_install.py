@@ -649,7 +649,7 @@ def main() -> int:
 
         print("zig — the pin the registry carries (j45)")
         zdecl = tools_install.declarations(real, "zig")
-        check("herdr declares zig as an account tool", [pid for pid, _ in zdecl] == ["herdr"], zdecl)
+        check("the deck (agent-fabric-fleetdeck) declares zig as an account tool", [pid for pid, _ in zdecl] == ["agent-fabric-fleetdeck"], zdecl)
         zpin = zdecl[0][1]["install"] if zdecl else {}
         check("the pin is the whole 0.16.0 tree from ziglang.org, by the digest ziglang.org's index.json gives",
               tools_install.check_pin(zpin) is None and zpin.get("version") == "0.16.0" and zpin.get("whole") is True

@@ -29,7 +29,8 @@ bus only where they exist (j196), and this call must name them either way. The r
 Rows (--json: one line each; otherwise a table):
     {"login", "state", "detail"}
     *-start  state active (it already was) | started | failed
-    *-stop   state stopped (it was, or now is) | failed | skipped
+    *-stop   state stopped (it was, or now is) | failed | skipped; a control-stop row says the
+         agent stays stopped until control-start (Restart= does not undo a stop)
 `skipped` is only the account this session runs as, which a stop leaves
 alone unless --include-self: stopping it ends the agent the operator is
 working beside (the harness unit's: the session itself). A skipped row is not a failure.
@@ -53,6 +54,7 @@ import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 UNIT = "agent-fabric-agentd.service"
@@ -175,13 +177,33 @@ def one(op: str, placed: dict, run: Run, timeout: float, sleep: Callable[[float]
             # A unit whose ConditionPathExists fails starts "successfully" and stays inactive: said, not guessed at.
             hint = " (the unit is skipped on an account without /usr/local/bin/agent-fabric-fleetdeck)" if unit == HARNESS_UNIT and after == "inactive" else ""
             return row("failed", f"is-active reads {after} after start{hint}")
+        # Restart= does not undo an explicit stop (2026-11-30: a stopped agent stayed down 29 h), so the row names the way back.
+        stays = f"; stays stopped until {START}" if unit == UNIT else ""
         if before in STOPPED_STATES:
-            return row("stopped", f"already {before}")
+            return row("stopped", f"already {before}{stays}")
         _act(run, host, login, uid, "stop", timeout, unit)
         after = is_active(run, host, login, uid, timeout, unit)
-        return row("stopped", f"was {before}") if after in STOPPED_STATES else row("failed", f"is-active reads {after} after stop")
+        return row("stopped", f"was {before}{stays}") if after in STOPPED_STATES else row("failed", f"is-active reads {after} after stop")
     except StepFailed as e:
         return row("failed", str(e))
+
+
+def control_states(expected: list[dict], run: Run, timeout: float) -> dict[str, tuple[str | None, str]]:
+    """Each account's control agent state before a request is sent: address -> (is-active word, "") or (None, why it could not be
+    read). The accounts are read in parallel, so one host that hangs costs the bound once; a read that fails is a reason, never a
+    state, because an account whose agent cannot be read is not known to be stopped."""
+    def read(placed: dict) -> tuple[str | None, str]:
+        login = placed["login"]
+        try:
+            if not LOGIN.fullmatch(login):
+                raise StepFailed(f"{login!r} is not a login name")
+            return is_active(run, placed["host"], login, user_uid(run, placed["host"], login, timeout), timeout), ""
+        except StepFailed as e:
+            return None, str(e)
+    if not expected:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(len(expected), 16)) as pool:
+        return {p["address"]: r for p, r in zip(expected, pool.map(read, expected))}
 
 
 def run_units(op: str, expected: list[dict], *, run: Run, me: str | None, include_self: bool = False,

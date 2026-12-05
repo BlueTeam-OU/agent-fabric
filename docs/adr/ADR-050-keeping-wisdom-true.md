@@ -216,7 +216,18 @@ tree; the words after it say what happens until it is.
     The same-agent retitle (ADR-014 rule 4(a)) replaces a section
     only when the claim names it by `merge_target` or shares its cue; a
     claim that shares nothing with the topic's sections is a new topic.
-    The assembler does this (`slices.shares_cue`, `collisions.py`). The
+    One case is not a retitle but the same memory rewritten:
+    when the topic's own files hold one claim (one `##`
+    section, with its kept-both "X (n)" siblings) whose origin is the
+    incoming claim's agent alone, a claim of that agent, class and
+    topic replaces it whatever its heading, cue or no cue, and takes
+    its file (A 2026-12-05). Two cases keep the cue test, as a topic
+    holding more than one claim does: a file an earlier correction was
+    applied into, which holds another memory's correction and is no
+    longer one memory's claim; and a drain that brings the topic more
+    than one claim. ADR-014 rule 5 (never an older claim) still holds,
+    and an owner's decision still wins.
+    The assembler builds the cue test (`slices.shares_cue`, `collisions.py`). The
     drain report lists every same-agent retitle it applies, in its
     `retitles` list (`assembler/report.py`), beside the line printed as
     `SUPERSEDED, same agent`.
@@ -294,3 +305,5 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-10-20 | An anchor may name its project | §5 rules 1-2: `<project>:<path>::<symbol>`, judged in that project's checkout; absent checkout is unchecked |
+| 2026-12-04 | A memory rewritten under a new heading replaces its own claim | §5 rule 11: a same-agent claim of a single-claim topic replaces it with no shared cue (not yet built) |
+| 2026-12-05 | The single-claim rewrite is built, with its two exceptions | §5 rule 11: built (#780, j184); a corrected file and a drain bringing more than one claim keep the cue test |

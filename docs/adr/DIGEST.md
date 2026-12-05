@@ -21,7 +21,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | fabric-ref; a project's CI red from a fabric push; landing a drain | ADR-011 |
 | secrets, keys, tokens; Doppler; reporting a leaked secret | ADR-012 |
 | where knowledge lives; memory classes; the drain; INDEX.md; hygiene | ADR-013 |
-| a drain stopped by a collision; supersede, keep-both, drop; merge_target | ADR-014 |
+| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link in a slice | ADR-014 |
 | what a comment is for; stale comments; the stronger executable form | ADR-015 |
 | writing a SKILL.md; dates and PR numbers in skills; skill-creator | ADR-016 |
 | live checks; read-back; evidence; a prompt change before pushing | ADR-017 |
@@ -139,8 +139,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   (§5 rules 6–7). Brief is identifier-free, the remit anchored (§5 rule 8).
 - A 2026-10-17 — the holder's charter and brief addenda follow the role's (§5 rule 4, ADR-060).
 - A 2026-11-04 — bind and unbind read another host's binding to replace it (§5 rule 7).
+- A 2026-12-04 — a renamed project keeps its old id in `renamed_from`; every reader resolves it (§5 rule 10).
 - Keywords: identity, login, whoami, role, bind, launch prompt, charter,
-  brief, remit, drift, binding, dimensions.
+  brief, remit, drift, binding, dimensions, project id, renamed_from.
 
 ### ADR-003 — Per-agent state is one layer (Accepted)
 
@@ -183,8 +184,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   waits for the owner (§5 rule 5).
 - A failing intermediate state is fixed by landing the missing half,
   never by loosening the lint (§5 rule 6).
+- A 2026-12-04 — a name in a project's `programs` is not its name in a generic file (§5 rule 2).
 - Keywords: new role, onboarding, catalog, taxonomy, remit, INDEX, drain,
-  new-agent, merge queue, CI.
+  new-agent, merge queue, CI, programs, generic file.
 
 ### ADR-005 — Models are routed by capability class (Accepted)
 
@@ -316,6 +318,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-01 — only an active job holds a main clone, or a process standing in it; every run names each checkout it looked at (§5 rule 13).
 - A 2026-12-02 — a host holding more than one agent has exactly one operator, an agent of its own named `operator-<host id>`; lint refuses any other, past a transition list whose entry for a registered host is a finding once unneeded (develop-qzapp `user`) (§5 rule 14).
 - A 2026-12-03 — tidy keeps a build directory a process stands over (anywhere in its checkout) or holds open; each control agent reports its home's disk, low under 10% free, and the coordinator's disk alarm sends one message per episode (§5 rule 13).
+- A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
+- A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
+- A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 
@@ -346,9 +351,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   secret itself; credentials are tested by shape (§5 rules 6–7).
 - A 2026-09-30 — the Doppler layout is replaced by each login's own store (§2, §5 rules 1–4, 8).
 - A 2026-10-30 — the commit hooks and pre-push refuse a value of the account's own secrets.env, named by variable (§5 rule 9).
+- A 2026-12-04 — in a partial clone the scan neither fetches nor reads the promisor remote's objects; `history` says how many it left unread (§5 rule 9).
 - Keywords: credentials, secrets, Doppler, token, API key, fabric-secrets,
   provision, enroll, rotation, leak, shape, locator, base URL, omerta,
-  secret value, pre-commit, pre-push, history audit.
+  secret value, pre-commit, pre-push, history audit, partial clone,
+  promisor, lazy fetch.
 
 ### ADR-013 — The memory model: scopes, kinds of truth, tiers, the drain (Accepted)
 
@@ -399,9 +406,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   the correction keeps its own heading (§5 rules 7–8).
 - A 2026-10-10 — a retitle replaces only the section it names; a body-less
   `merge_target` retires a section (rules 4, 7, ADR-050); built (the report's `retitles` list too, #252).
+- A 2026-12-03 — dead links are reported, never rewritten; a
+  *References* `ADR-NNN` is the slice's own repository's record, a PR or
+  path no link (rule 11).
 - Keywords: collision, SUPERSEDING, supersede, keep-both, drop,
   --collision-decisions, same-agent, retitle, merge_target, correction,
-  observed, idempotent, budget part.
+  observed, idempotent, budget part, dead link, unresolved_links,
+  References, citation.
 
 ### ADR-015 — Code is memory (Accepted)
 
@@ -512,7 +523,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-21 — the almalinux:10 leg runs nightly in stripped-nightly.yml, outside `ci-ok`; an EL 10 break merges green; scheduled-red's one job per workflow hides it behind an open stripped job until scheduled-red's marker is scoped per job (§6).
 - A 2026-11-24 — a branch counts from its first commit, folds included: warned at `advice_over`, past `refuse_over` a commit needs an `Owner-Word:` trailer (hook, CI, gate) (rule 4).
 - A 2026-11-25 — git rules are `git.md` by hook: repository, operator, engine layers; placeholders from the repository's policy; `fabric-git-rules` (rule 9).
-- Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules.
+- A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
+- Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
 
@@ -767,6 +779,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-29 — `upgrade fabric` re-renders and restarts a running pair whose config the roster change makes stale; under InterWeave alone the operator's own upgrade runs last, by local hostexec (rule 18).
 - A 2026-12-02 — gate 3: `control_carrier` names InterWeave alone, the transport of record; the relay-only actions go by hostexec to `fabric-op`, the read by the carrier, else hostexec; way back `dual` (§2, r18, §8).
 - A 2026-12-03 — `status` gains `space` (home's disk, low under 10% free), the state record `disk_low`; the coordinator's disk alarm sends one INFO per account and episode (§2, §5 rules 16, 21).
+- A 2026-12-04 — the state record's `disk_fs` names the filesystem; the disk alarm sends one INFO per filesystem and episode, naming every low account on it (§5 rules 16, 21).
+- A 2026-12-04 — the deaf alarm also says an account whose control agent has not answered for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (§5 rule 20).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -845,9 +859,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-09 — a watch read at its end rides out a relay drop it
   recovers from; one read as it runs says down and back (SEMANTICS).
 - A 2026-11-15 — an ask another agent must act on goes as a REQUEST; a receiver queues an ask of another type itself.
+- A 2026-12-04 — a host-addressed scope (TO-HOST) declined: it widens
+  §7.1 or splits readers; the disk-alert flood was the sender's keying.
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
-  extension, X-, protocol change, WAIVES, waiver.
+  extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
+  addressing.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
@@ -974,6 +991,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-19 — a conflicting default-branch merge is undone and handed to the fresh session, never refused (r10).
 - A 2026-11-21 — start --despite waives a peer's unmet job: blocker, logged, never by switch; job:<me>/jN read from the own list (r8/r14).
 - A 2026-11-22 — a request closed with no artifact flags its log entries `unfenced`; the job copy guard and switch's fresh verdict skip them, settling and reply count read them (r3).
+- A 2026-12-03 — which left-job target switch keeps as in use is ADR-010 rule 13's, no longer restated (r10).
+- A 2026-12-04 — an owner-decision block is started by id, never picked; no branch, no pause; deliver on a delivered job adds artifacts; done refuses an artifact naming no repository; add needs a project only where one resolves (r14).
 - Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
@@ -1281,6 +1300,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   home paths; the drain runs per project; no local cross-host reads (§5
   rules 9-14). Amends ADR-013, ADR-014.
 - A 2026-10-20 — an anchor may name its project, `<project>:<path>` (§5 r1-2).
+- A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11).
+- A 2026-12-05 — that rewrite is built; a file a correction was applied into, and a drain bringing the topic more than one claim, keep the cue test (§5 r11).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report.
 
