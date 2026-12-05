@@ -66,6 +66,12 @@ class Section(Scratch):
                 self.assertNotIn("held", s)
                 self.assertIn("identity:", s["reason"])
 
+    def test_a_document_nested_past_the_stack_is_unknown_not_a_failed_section(self) -> None:
+        self.hold_file("[" * 200000)
+        s = fleet_hold.section()
+        self.assertEqual(s["status"], "unknown")
+        self.assertNotIn("held", s)
+
     def test_an_unreadable_path_is_unknown_never_not_held(self) -> None:
         path = self.hold_file("{}")
         os.remove(path)

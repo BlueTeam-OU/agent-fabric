@@ -24,6 +24,8 @@ def section(read: Callable[[], Any] | None = None) -> dict:
         record = read()
     except SystemExit as e:     # read_hold refuses with SystemExit(message); a daemon must not exit on it
         return {"status": "unknown", "reason": str(e.code)}
+    except RecursionError as e:  # read_hold's json.load refuses a document nested past the stack with this, not ValueError
+        return {"status": "unknown", "reason": f"hold.json cannot be parsed ({str(e)[:100]})"}
     except OSError as e:        # an unreadable hold.json is as unknown as a corrupt one
         return {"status": "unknown", "reason": f"hold.json cannot be read ({e.strerror or e})"}
     if record is None:
