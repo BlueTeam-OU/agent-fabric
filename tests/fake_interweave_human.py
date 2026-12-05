@@ -17,6 +17,8 @@ this process's own PeerId. Knobs (environment), each for one failure the tests n
   FAKE_EXIT=<n>        exit <n> at once, printing nothing
   FAKE_SILENT=1        read sends and never answer them (a wedged child)
   FAKE_PROBLEM=<token> answer every send with that problem token
+  FAKE_RETRY=<token>   before its answer, report the send `sending` with that problem (the last attempt's, while the
+                       daemon retries); FAKE_RETRY_FOREVER=1 then never answers (still retrying at the deadline)
   FAKE_ARGV=<file>     write the argv it was started with, one JSON line (append)
   FAKE_DEAF=1          print ready, then never read stdin again (a child that does not drain)
   FAKE_SENDS=<file>    append each send object it is given, one JSON line
@@ -106,6 +108,10 @@ def main() -> int:
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump({"author": me, "text": s.get("text"), "at": int(time.time() * 1000), "endpoint": dest_endpoint}, fh)
             os.rename(tmp, os.path.join(net, peer, f"{time.time_ns()}-{me[-6:]}-{n['seq']}.json"))
+        if env.get("FAKE_RETRY"):
+            out({"event": "outbound", "id": f"p{n['p']}", "problem": env["FAKE_RETRY"], "ref": s.get("ref"), "status": "sending"})
+            if env.get("FAKE_RETRY_FOREVER"):
+                continue
         ev = {"event": "outbound", "id": f"p{n['p']}", "problem": problem, "ref": s.get("ref"),
               "status": "needs-attention" if problem else "accepted"}
         out(ev)

@@ -17,7 +17,7 @@
 # moveto itself; completion only proposes.
 # The hosts registry, resolved as tools/fabric/roots.py hosts_registry() will once the operator's data leaves this
 # checkout (agent-fabric docs/split/move-plan.md §3, step A): AGENT_FABRIC_HOSTS_REGISTRY, then the tree named by
-# AGENT_FABRIC_OPERATOR, then the operator's clone when the account has one and it holds the file, then the engine checkout's operator/ (step B). Empty counts as
+# AGENT_FABRIC_OPERATOR, then the engine checkout's operator/ when it holds the file (until move-plan step D the engine writes it, so a clone's copy is never read ahead of it), then the operator's clone when the account has one and it holds the file, then the engine checkout's operator/ said as missing (step B). Empty counts as
 # unset. A clone without the file is skipped (until step B the operator's repository is empty). Otherwise the first that
 # applies is the answer: a registry missing from the operator's tree is said below, never read from the engine's instead. The home is the login's, from the passwd database, never the session's $HOME (move-plan §3
 # step D); a login with no home there has no clone to look for and no default engine checkout either.
@@ -31,12 +31,17 @@ _moveto_hosts_registry() {
         op="$AGENT_FABRIC_OPERATOR"
     else
         home="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)"
-        if [[ -n "$home" && -f "$home/projects/blueteam-fabric/runtime/hosts/registry.json" ]]; then
+        eng=""
+        if [[ -n "${AGENT_FABRIC_ROOT:-}" ]]; then eng="$AGENT_FABRIC_ROOT"
+        elif [[ -n "$home" ]]; then eng="$home/projects/agent-fabric"; fi
+        # The engine's operator/ answers while it holds the file: until move-plan step D that is where agent-fabric writes
+        # the registry, and a clone that also holds one is a copy it no longer updates (precondition 7).
+        if [[ -n "$eng" && -f "$eng/operator/runtime/hosts/registry.json" ]]; then
+            op="$eng/operator"
+        elif [[ -n "$home" && -f "$home/projects/blueteam-fabric/runtime/hosts/registry.json" ]]; then
             op="$home/projects/blueteam-fabric"
-        elif [[ -n "${AGENT_FABRIC_ROOT:-}" ]]; then
-            op="$AGENT_FABRIC_ROOT/operator"
-        elif [[ -n "$home" ]]; then
-            op="$home/projects/agent-fabric/operator"
+        elif [[ -n "$eng" ]]; then
+            op="$eng/operator"
         else
             echo "moveto completion: no home for $(id -un) in the passwd database" >&2
             return 1
