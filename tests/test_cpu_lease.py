@@ -349,11 +349,11 @@ def main() -> int:
         p = shim("cargo", "test", AGENT_FABRIC_TEST_JOBS="1", MAKEFLAGS="", CARGO_BUILD_JOBS="99")
         rc, _o, errs = finish(p)
         ran = started(p)
-        check("an empty MAKEFLAGS is unset; CARGO_BUILD_JOBS is set to J",
-              ran.get("MAKEFLAGS") == f"-j{J}" and ran.get("CARGO_BUILD_JOBS") == str(J), f"{ran} {errs}")
+        check("an empty MAKEFLAGS is unset; CARGO_BUILD_JOBS is set to J; silently",
+              ran.get("MAKEFLAGS") == f"-j{J}" and ran.get("CARGO_BUILD_JOBS") == str(J) and errs == "", f"{ran} {errs}")
         if J > 1:
-            check("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently",
-                  ran.get("AGENT_FABRIC_TEST_JOBS") == "1" and errs == "", f"{ran} {errs}")
+            check("AGENT_FABRIC_TEST_JOBS below the budget is kept",
+                  ran.get("AGENT_FABRIC_TEST_JOBS") == "1", f"{ran} {errs}")
         else:
             skipped("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently", f"J={J}: 1 is the budget, not below it")
         # "1" is below J on any host with two or more slots' worth of cores; 0, empty and junk are no bound.
