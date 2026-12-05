@@ -176,6 +176,7 @@ engine ADR lookup beside `adr_dir()`, and the DIGEST readers read both. The four
 memory readers that are handed the engine root ask for the operator's tree instead. The
 three shell readers (both completions and `ssh-operator.sh`) resolve the hosts registry as
 `roots` will: `AGENT_FABRIC_HOSTS_REGISTRY`, then `AGENT_FABRIC_OPERATOR`, then the
+engine's `operator/` while it holds the file (precondition 7, from step B until step D), then the
 operator clone `<home>/projects/blueteam-fabric` when it exists, then the engine root. A
 registry that resolves to no file is said, not completed silently. So the shell readers
 are fixed here and never depend on a shim. `roots.py`'s docstring list
