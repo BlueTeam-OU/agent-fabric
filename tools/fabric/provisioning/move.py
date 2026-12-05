@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from provisioning import move_keys as mk
-from provisioning.move_host import Hx, Result
+from provisioning.move_host import Hx
 
 OPEN_EXIT = 3
 # Where an account's store lives, relative to its home: secretstore.core.store_dir(); tests/test_move_agent.py pins the equality.

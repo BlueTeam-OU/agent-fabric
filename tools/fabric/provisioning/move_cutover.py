@@ -129,7 +129,7 @@ class CutOver:
         rc = self.ctl("interweave-start")
         if rc != 0:
             raise Refused(f"fabric-ctl {self.login} interweave-start --via hostexec on {host} failed (exit {rc}): the roster row may not be merged yet")
-        for n in range(PING_TRIES):
+        for _ in range(PING_TRIES):
             if self.ctl("ping", timeout=30) == 0:
                 self.say(f"3. fabric-ctl {self.login} ping answers (the address is now {host}/{self.login})")
                 return
