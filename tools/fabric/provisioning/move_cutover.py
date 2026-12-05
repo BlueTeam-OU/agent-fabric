@@ -79,7 +79,7 @@ class CutOver:
             raise Refused(f"the source and the target are both {old}")
         if self.target_ever_ran():
             if placed != self.target:
-                raise Refused(f"the control agent of {self.login} has already run on {self.target}, but the registry places {self.login} on "
+                raise Refused(f"the control agent of {self.login} is already enabled on {self.target} (it was started), but the registry places {self.login} on "
                               f"{placed}: two hosts would answer for one agent id; stop it there first")
             # A target that has run owns its jobs: they moved on from the source's on purpose.
         else:
@@ -93,16 +93,18 @@ class CutOver:
         return 0
 
     def target_ever_ran(self) -> bool:
-        """Whether the target's control agent has ever been active (ActiveEnterTimestampMonotonic is 0 for a unit that never was),
-        which `is-active` cannot say: a daemon that died, or is restarting, reads failed or activating. A read, so a dry run asks too."""
+        """Whether the cut-over has started the target's control agent: it is ENABLED. The move leaves it disabled (leave_dormant) and
+        only start_target enables it again, and an enabled unit stays so when the daemon dies, so the answer survives a crash and does
+        not depend on what systemd still remembers of a stopped unit (the move's own bootstrap ran it once before leave_dormant)."""
         uid = self.step(lambda: units.user_uid(self.run_op, self.target, self.login, STEP_TIMEOUT_S))
-        rc, out, err = self.step(lambda: units.systemctl(self.run_op, self.target, self.login, uid, "show", STEP_TIMEOUT_S, units.UNIT,
-                                                         ("--property=ActiveEnterTimestampMonotonic", "--value")))
-        stamp = out.strip()
-        if rc != 0 or not stamp.isdigit():
-            raise Refused(f"whether the control agent of {self.login} has run on {self.target} could not be read "
-                          f"(exit {rc}: {units._say(err) or units._say(out)}); the cut-over does not guess it")
-        return int(stamp) != 0
+        rc, out, err = self.step(lambda: units.systemctl(self.run_op, self.target, self.login, uid, "is-enabled", STEP_TIMEOUT_S, units.UNIT))
+        word = out.strip().splitlines()[-1] if out.strip() else ""
+        if word in ("enabled", "enabled-runtime"):
+            return True
+        if word == "disabled":
+            return False
+        raise Refused(f"whether the control agent of {self.login} is enabled on {self.target} could not be read "
+                      f"(exit {rc}: {units._say(err) or units._say(out)}); the cut-over does not guess it")
 
     def job_table(self, host: str) -> list[tuple[str, str]]:
         r = self.e.hx.run(host, [ACCOUNT_JOBS, "list", "--json", "--all"], login=self.login, timeout=STEP_TIMEOUT_S)
@@ -123,8 +125,8 @@ class CutOver:
             raise Refused(f"{self.login} has an active job on {source} ({', '.join(active)}); finish, pause or deliver it first")
         if there != here:
             raise Refused(f"the jobs of {self.login} on {source} are not the ones carried to {self.target} "
-                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped. The target's control agent has "
-                          f"never run (read just now), so its list is the carried copy: remove {JOBS_FILE} on {self.target} as {self.login}, run the move again (it carries the list afresh), then this verb")
+                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped. The target's control agent is "
+                          f"disabled (read just now: the move left it dormant), so its list is the carried copy: remove {JOBS_FILE} on {self.target} as {self.login}, run the move again (it carries the list afresh), then this verb")
 
     # ---- the source -------------------------------------------------------------------------------------------------------
     def stop_source(self, host: str, *, via_ctl: bool) -> None:
@@ -140,7 +142,7 @@ class CutOver:
         uid = self.step(lambda: units.user_uid(self.run_op, host, self.login, STEP_TIMEOUT_S))
         listing = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-unit-files", STEP_TIMEOUT_S,
                                                     UNIT_PATTERN, ("--state=enabled", "--no-legend", "--plain")))
-        if listing[0] != 0:
+        if listing[0] not in (0, 1) or (listing[0] == 1 and listing[1].strip()):      # systemd exits 1, printing nothing, when no unit matches
             raise Refused(f"the enabled units of {self.login} on {host} could not be listed (exit {listing[0]})")
         names = [ln.split()[0] for ln in listing[1].splitlines() if ln.split() and UNIT_NAME.fullmatch(ln.split()[0])]
         loaded = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-units", STEP_TIMEOUT_S,

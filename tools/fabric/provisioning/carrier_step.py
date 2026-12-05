@@ -233,7 +233,7 @@ def leave_dormant(w, env: list[str] | None) -> None:
         return
     listing = w.as_login(["systemctl", "--user", "list-unit-files", "agent-fabric-*", "--state=enabled", "--no-legend", "--plain"],
                          env=env, login_shell=False)
-    if listing.returncode != 0:
+    if listing.returncode not in (0, 1) or (listing.returncode == 1 and listing.stdout.strip()):   # exit 1 and no output: nothing enabled
         for ln in _tail(listing.stdout):
             w.say(f"   {ln}")
         w.die(f"step failed: systemctl --user list-unit-files as {login}; nothing after it ran")
@@ -243,13 +243,15 @@ def leave_dormant(w, env: list[str] | None) -> None:
     installed = w.as_login(["systemctl", "--user", "list-unit-files", UNIT + ".service", "--no-legend", "--plain"], env=env, login_shell=False)
     if installed.returncode == 0 and any(ln.split()[:1] == [UNIT + ".service"] for ln in installed.stdout.splitlines()):
         names.append(UNIT + ".service")
-    for unit in sorted(set(names)):
+    todo = sorted(set(names))
+    for unit in todo:
         got = w.as_login(["systemctl", "--user", "disable", "--now", unit], env=env, login_shell=False)
         if got.returncode != 0:
             for ln in _tail(got.stdout):
                 w.say(f"   {ln}")
             w.die(f"step failed: systemctl --user disable --now {unit} as {login}; nothing after it ran")
-    w.say(f"7e. moved: {UNIT} and {max(len(names) - 1, 0)} other unit(s) stopped and disabled, the carrier's units not started (move_agent.py --cut-over starts them)")
+    w.say(f"7e. moved: {len(todo)} unit(s) stopped and disabled ({', '.join(todo) or 'none installed'}), the carrier's units not started "
+          "(move_agent.py --cut-over starts them)")
     w.dormant_done = True
 
 

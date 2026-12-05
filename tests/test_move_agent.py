@@ -130,15 +130,16 @@ if cmd[0] == "sudo":
     u = units.setdefault(unit, {"enabled": False, "active": False})
     if verb in ("list-units", "list-unit-files"): units.pop(unit)
     if verb == "is-active": out(("active" if u["active"] else "inactive") + "\n", 0 if u["active"] else 3)
-    if verb == "show" and w.get("show_garbage"): out("[not set]\n")
-    if verb == "show": out(("12345" if u["active"] or u.get("ran") else "0") + "\n")
+    if verb == "is-enabled" and w.get("show_garbage"): out("masked-by-magic\n", 1)
+    if verb == "is-enabled": out(("enabled" if u["enabled"] else "disabled") + "\n", 0 if u["enabled"] else 1)
     if verb == "list-units":
         import fnmatch
         out("".join(f"{n} loaded {'active' if v['active'] else 'inactive'} running x\n" for n, v in units.items() if fnmatch.fnmatch(n, unit)))
     if verb == "list-unit-files":
         import fnmatch
-        out("".join(f"{n} {'enabled' if v['enabled'] else 'disabled'}\n" for n, v in units.items()
-                    if (v["enabled"] or "--state=enabled" not in flags) and fnmatch.fnmatch(n, unit)))
+        rows = "".join(f"{n} {'enabled' if v['enabled'] else 'disabled'}\n" for n, v in units.items()
+                       if (v["enabled"] or "--state=enabled" not in flags) and fnmatch.fnmatch(n, unit))
+        out(rows, 0 if rows else 1)         # systemd exits 1 and prints nothing when no unit matches
     if verb == "enable": u["enabled"] = True
     if verb == "disable": u["enabled"] = False
     if "--now" in flags and verb == "enable": u["active"] = True
@@ -706,14 +707,14 @@ def main() -> int:
     check("a job list that is not a list is refused without quoting its text", rc == 1 and "could not be read" in said and "TEXT-OF-A-JOB" not in said, said)
     lab = fresh()
     rc, said = cut(lab, sync=False)
-    check("a refusal on drifted jobs says what it read: the target's control agent has never run", "never run" in said, said)
+    check("a refusal on drifted jobs says what it read: the target's control agent is still disabled", "disabled (read just now" in said, said)
     lab = fresh(placed=DST)
     world = lab.load()
-    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=False, active=False, ran=True)      # it ran, then died or was stopped
+    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=True, active=False)      # it was started, then died
     world["jobs"][DST] = [{"id": "j1", "state": "active", "title": "t"}]
     json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
     rc, said = cut(lab, sync=False, source=SRC)
-    check("a target that has run but does not read active is still a target that ran: its jobs are not compared, and nobody says to delete them",
+    check("a target that was started but does not read active is still a started target: its jobs are not compared, and nobody says to delete them",
           rc == 0 and "jobs.json" not in said, (rc, said))
     lab = fresh(show_garbage=True)
     rc, said = cut(lab)
@@ -724,7 +725,7 @@ def main() -> int:
     json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
     rc, said = cut(lab)
     check("a target that is running while the registry still places the login on the source is refused: two hosts would answer",
-          rc == 1 and "already run" in said and world["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
+          rc == 1 and "already enabled" in said and world["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
     lab = fresh(jobs={SRC: [{"id": "j1", "state": "active", "title": "t"}], DST: [{"id": "j1", "state": "active", "title": "t"}]})
     rc, said = cut(lab)
     check("a job that went active on the source after the move is refused, naming it", rc == 1 and "active job" in said and "j1" in said
@@ -807,7 +808,7 @@ def main() -> int:
             elif last == "roster-row":
                 out = json.dumps(row)
             elif argv[:3] == ["systemctl", "--user", "list-unit-files"]:
-                out = self.unit_files
+                out, rc = self.unit_files, (0 if self.unit_files else 1)       # systemd: exit 1, no output, when nothing matches
             elif argv[0] == "cat":
                 out = json.dumps({"rows": self.rows})
             return subprocess.CompletedProcess(argv, rc, out, "")
@@ -895,6 +896,14 @@ def main() -> int:
         check("a control agent whose unit file bootstrap never installed is not disabled (nothing to stop; the real failure stays the reported one)",
               not any(a[-1] == "agent-fabric-agentd.service" for a in w.ran if a[:3] == ["systemctl", "--user", "disable"])
               and any(a[-1] == "agent-fabric-tidy.timer" for a in w.ran if a[:3] == ["systemctl", "--user", "disable"]), w.ran)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        w.unit_files = ""
+        try:
+            carrier_step.carrier_steps(w)
+        except Exception as exc:      # a dormancy step that dies here must show as a failed case
+            w.said.append(f"raised {exc!r}")
+        check("bootstrap that failed before enabling or installing anything leaves nothing to stop, and that is not a failed step",
+              not any(a[:3] == ["systemctl", "--user", "disable"] for a in w.ran) and any("none installed" in t for t in w.said), (w.ran, w.said))
         w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}], manager=False)
         carrier_step.carrier_steps(w)
         check("with no user manager nothing was started, so nothing is stopped, and it says so",

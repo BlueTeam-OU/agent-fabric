@@ -337,8 +337,8 @@ rule 3); countersign the new row (`gzcoord-carrier roster-admit`) and merge the 
 
 Locking the old account is the owner's.
 
-What it does not do: copy the transport key or the `fabric-control` key (both are minted on the target; the control key by the first
-agentd run, which the cut-over makes), move a job's worktree (`fabric-jobs` records branches; a worktree is made again with
+What it does not do: copy the transport key or the `fabric-control` key (both are minted on the target; the control key by agentd's first
+run, which the move's own bootstrap already made once before the account was left dormant), move a job's worktree (`fabric-jobs` records branches; a worktree is made again with
 `git worktree add`), or start anything on the target before the cut-over. A bootstrap run on the target (a session start, an
 upgrade) starts agentd again; do the cut-over before the account is used there.
 
