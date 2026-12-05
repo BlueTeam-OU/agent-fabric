@@ -36,8 +36,9 @@ starts with a host audit: the tools the fabric itself calls (git, gh,
 node, npm, python3, jq, gpg) are checked and a missing one is named with
 its package. On a Qubes AppVM, which keeps only `/home` and `/usr/local`
 across a reboot, that package is the TemplateVM's; off Qubes it is the
-host's own, and a tool the platform has no package for is named as
-"install by hand" (paperkey on AlmaLinux). The account's own tools go
+host's own, and a tool the platform has no package for is named with the command that
+builds it (paperkey on AlmaLinux: `platform/build_paperkey.py`), or
+"install by hand" where there is none. The account's own tools go
 under its `~/.local`.
 What a project needs beyond that is the project's to say —
 `projects/<id>/integration/provisioning/host-check.sh`, run on the host

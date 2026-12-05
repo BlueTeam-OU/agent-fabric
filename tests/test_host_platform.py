@@ -18,11 +18,11 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from provisioning import host_platform as hp  # noqa: E402
 
 TOOL = os.path.join(HERE, "tools", "fabric", "provisioning", "host_platform.py")
-FEDORA = ("bash coreutils curl diffutils gh git-core gnupg2 jq nodejs nodejs-npm openssh-clients openssl paperkey procps-ng "
+FEDORA = ("bash bubblewrap coreutils curl diffutils gh git-core gnupg2 jq nodejs nodejs-npm openssh-clients openssl paperkey procps-ng "
           "python3 shadow-utils sudo util-linux").split()
 # gh is EPEL's, paperkey has no package on EL10 (measured on almalinux:10.2): left out, not guessed.
 ALMALINUX = [p for p in FEDORA if p != "paperkey"]
-DEBIAN = ("bash coreutils curl diffutils gh git gnupg jq libc-bin nodejs npm openssh-client openssl paperkey passwd procps "
+DEBIAN = ("bash bubblewrap coreutils curl diffutils gh git gnupg jq libc-bin nodejs npm openssh-client openssl paperkey passwd procps "
           "python3 sudo util-linux").split()
 
 
@@ -78,6 +78,11 @@ def main() -> int:
         check("a tool with no package is split from the packages to install; other profiles split nothing",
               miss == (["gh", "git-core"], ["paperkey"])
               and hp.split_missing(hp.profile("fedora"), ["paperkey"]) == (["paperkey"], []))
+        # bwrap is review_check's sandbox (ADR-065 rule 3); the control is paperkey above, which an almalinux host cannot install.
+        check("bwrap is in the host contract and every profile installs it as bubblewrap",
+              "bwrap" in hp.FABRIC_HOST_TOOLS and all(pr.pkg_for("bwrap") == "bubblewrap" and "bwrap" not in pr.no_package
+                                                      for pr in hp.PROFILES.values() if pr.id != "unknown")
+              and hp.split_missing(al, ["bwrap"]) == (["bubblewrap"], []))
         import importlib
         hs = importlib.import_module("provisioning.host_steps")
         one = hs.audit("almalinux", "1", al.pkg_install_hint, "24", [], unpackaged=["paperkey"])
@@ -86,6 +91,14 @@ def main() -> int:
               "present" not in one and "lacks paperkey" in one and "dnf" not in one
               and "lacks gh: sudo dnf install -y epel-release && sudo dnf install gh\n" in both and "no package provides paperkey" in both
               and "present" in hs.audit("fedora", "1", "x", "24", []))
+        rooted = hs.audit("almalinux", "1", al.pkg_install_hint, "24", [], unpackaged=["paperkey"], root="/srv/af/")
+        check("a tool with no package is told to the operator as the build command, with the checkout's path where the worker has it",
+              "build it: /usr/local/bin/fabric-python -I runtime/provisioning/platform/build_paperkey.py\n" in one
+              and "build it: /usr/local/bin/fabric-python -I /srv/af/runtime/provisioning/platform/build_paperkey.py\n" in rooted
+              and "by hand" not in one and "build it: /usr/local/bin/fabric-python -I" in both
+              and os.path.isfile(os.path.join(HERE, hs.UNPACKAGED_BUILD["paperkey"])))
+        check("an unpackaged tool with no build script is still 'install … by hand'",
+              "install foo by hand" in hs.audit("almalinux", "1", "x", "24", [], unpackaged=["foo"]))
         check("a name with no profile is the unknown profile", hp.profile("x").id == "unknown")
 
         def sh_det(release: str, env: dict) -> str:
