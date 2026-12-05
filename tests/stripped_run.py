@@ -23,8 +23,9 @@ lies, which would read the live data and pass.
 Each file runs with the caller's environment less what CI does not have
 (AGENT_FABRIC_*, GITHUB_*, CLAUDE*, ANTHROPIC_*) and less every inherited
 GIT_* (a hook's GIT_INDEX_FILE or GIT_WORK_TREE would aim git at the
-caller's repository; tests/git_env.py), with signing pinned off as
-tests/run.sh pins it; its cwd the copy, its TMPDIR a directory beside it,
+caller's repository; tests/git_env.py), then through tests/run.py's
+run_environment, so it carries every pin the suite does (the control
+carrier, signing off, the managed etc); its cwd the copy, its TMPDIR a directory beside it,
 in a process group of its own, under a timeout. The group is killed when
 the file ends or times out, and SIGTERM or SIGHUP end the run as an exit
 does, held while cleanup runs, so the copy and what the tests left are
@@ -67,6 +68,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import git_env  # noqa: E402
 import instance_fixtures  # noqa: E402
+import run as suite_run  # noqa: E402 — tests/run.py: imported, its pins are the suite's
 
 TIMEOUT_S = 900
 KNOWN_RED: dict[str, str] = {}
@@ -89,6 +91,13 @@ class NotRunnable(Exception):
 def ci_env(environ: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in environ.items() if not NOT_CI.match(k) and not k.startswith("GIT_")}
     return {**env, **NO_SIGNING}
+
+
+def file_env(environ: dict[str, str], tmp: str) -> dict[str, str]:
+    """A file's environment: CI's less what CI lacks, then every pin tests/run.py sets. Taken from run_environment, not
+    copied from it: a pin run.py gains later (the committed control carrier, #583 F1, once let a case dial the running
+    account's live agentd socket) reaches this run with no second edit."""
+    return suite_run.run_environment(ci_env(environ), tmp)
 
 
 def in_tree(top: str, f: str) -> str:
@@ -235,7 +244,7 @@ def run(tree: str, files: list[str], out=print, skip: dict[str, str] | None = No
         if absent:
             raise NotRunnable(f"not in the copy (ignored by git, or instance data): {', '.join(absent)}")
         make_repo(d, tree)
-        env = {**ci_env(dict(os.environ)), "TMPDIR": tmp}
+        env = file_env(dict(os.environ), tmp)
         failed = 0
         skip = skip or {}
         for f in files:
