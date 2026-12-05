@@ -506,17 +506,39 @@ def main() -> int:
         ("bash reads one on fd 0", 'bash 0< <(echo "$c post-review 1 < r")'),
         ("bash reads a here-string it cannot name", 'bash <<< "$c post-review 1 < r"'),
         ("a stdin redirection before the runner", '< <(echo "$c post-review 1 < r") bash'),
+        # #789 F1: a nested loop counts its own head (read back: `for x do for y do $c` runs it). Mutation: loop_words
+        # not reset in literal() passes both.
+        ("a nested for x do body", "for x do for y do $c post-review 1 < r.md; done; done"),
+        ("a for x do inside a for (( )) do", "for ((i=0;i<1;i++)) do for x do $c post-review 1 < r.md; done; done"),
+        # #789 F2: an option and its value are no script operand (read back: `bash -o pipefail < <(…)` and `bash -s
+        # < <(…)` run stdin). Mutation: option_value dropped passes the first; any word counted an operand both.
+        ("a shell option's value is no script", 'bash -o pipefail < <(echo "$c post-review 1 < r")'),
+        ("bash -s reads stdin", 'bash -s < <(echo "$c post-review 1 < r")'),
+        # #789 review §2: a `<(` that is a redirection's target is that target, so the next word is a command word
+        # (read back: `setsid -w < <(…) bash` runs it). Mutation: `whole` ignoring s.redir passes this.
+        ("a stdin <( before a runner after an unlisted program", 'setsid < <(echo "$c post-review 1 < r") bash'),
     ]
+    # #789 F2(b): a shell's name as an unlisted program's option value reads as a runner, as before a `<(` (F11).
+    over_reported += [("a shell's name before an unnamed stdin under an unlisted program", 'shellcheck -s bash < "$f"')]
     allowed += [
-        # j42: `do` after `in` is a list word (read back: `for x in a do; do` iterates over it).
-        ("do as a for list word", "for x in a do; do grep -n post-review \"$x\" < f; done"),
-        # j42: stdin is a script only to a SCRIPT_READER that is the command and has no `-c`, and only on fd 0.
+        # j42: `do` after `in` is a list word (read back: `for x in a do; do` iterates over it). #789 F5: a word after
+        # it, so the bound is pinned. Mutation: `loop_words <= 2` dropped refuses this.
+        ("do as a for list word", "for x in a do \"$y\"; do grep -n post-review \"$x\" < f; done"),
+        # j42: stdin is a script only to a SCRIPT_READER named in the command, outside a PLAIN one, given neither `-c`
+        # nor a script operand, and only on fd 0. Read back for each shape that runs nothing from stdin.
         ("a PLAIN command naming a shell, stdin unnamed", 'grep -c bash < "$f"'),
         ("a here-string to a PLAIN command", 'grep -n source <<< "$v"'),
         ("a shell -c with stdin from a file it cannot name", 'bash -c \'wc -l\' < "$f"'),
+        # #789 F3: decided when the command ends. Mutation: stdin_script() called at each word refuses this.
+        ("a stdin redirection before a shell -c", '< "$f" bash -c \'wc -l\''),
         ("a shell reading a process substitution on fd 3", "bash 3< <(git show HEAD:x) x.sh < r"),
+        # #789 F4: a here-string's fd. Mutation: the `<<<` branch ignoring it refuses this.
+        ("a here-string on fd 3", 'bash 3<<< "$v" < r'),
         ("a shell with a literal here-string", "bash <<< 'true' < r"),
-        ("cat reading a process substitution on stdin", "cat < <(git log) < r"),
+        # #789 F2: a script operand makes stdin its data. Mutation: the operand rule dropped refuses all three.
+        ("a shell running a script, stdin unnamed", 'bash x.sh < "$f"'),
+        ("sudo bash running a script, a here-string", 'sudo bash ./setup.sh <<< "$v"'),
+        ("a shell running a script, stdin a process substitution", "bash run.sh < <(git log)"),
     ]
     allowed += [
         ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),

@@ -126,10 +126,14 @@ name is
     the four causes it fell to (the word, the wrapper, the bare-form rule, the
     guard being unable to decide). A
     redirection's fd and target are no word at all, except a stdin (fd 0)
-    target the walk cannot name given to a SCRIPT_READER that is the command
-    and has no `-c`, which is its script (`bash < <(curl …)`, `bash <<<
-    "$c"`, `< <(…) sudo bash`); the cost: `bash < "$f"` beside a `<` is
-    refused, while `bash -c '…' < "$f"` and `grep bash < "$f"` pass (j42).
+    target the walk cannot name given to a SCRIPT_READER named in the
+    command, outside a PLAIN one, with neither `-c` nor a script operand,
+    which is its script (`bash < <(curl …)`, `bash <<< "$c"`, `< <(…) sudo
+    bash`); the cost: `bash < "$f"` beside a `<` is refused, and so is a
+    shell's name as an unlisted program's option value (`shellcheck -s
+    bash < "$f"`), while `bash x.sh < "$f"`, `bash -c '…' < "$f"` and
+    `grep bash < "$f"` pass (j42, #789). A script fed by a heredoc or a pipe
+    (`echo … | bash`) is not walked: SCOPE.
     A `do` straight after a PLAIN `for` or `select` head (`for ((…)) do`,
     `for x do`) opens a body whose words are commands, as a `{` does. Nor
     is a word of
@@ -300,7 +304,7 @@ class Simple:
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
                  "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner", "unnamed_stdin",
-                 "cmdline", "loop_words")
+                 "cmdline", "option_value", "loop_words")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -324,9 +328,13 @@ class Simple:
         self.fed = self.env = self.exec = False
         self.redir = ""             # a redirection's target comes next: "<" the command's stdin, ">" any other
         # A stdin target the walk cannot name (`< <(curl …)`, `<<< "$c"`, `< $f`), on either side of the command word:
-        # the script of a SCRIPT_READER given no `-c` (`bash < <(…)`, `< <(…) sudo bash`; j42).
+        # the script of a SCRIPT_READER named in the command, given no `-c` and no script operand (`bash < <(…)`,
+        # `< <(…) sudo bash`; j42). Judged once the command ends, when all its words are in (#789 F3).
         self.unnamed_stdin = False
-        self.cmdline = False        # a `-c` stood after a SCRIPT_READER: its stdin is data, not its script
+        # The SCRIPT_READER was given its script another way: `-c` (`bash -c '…' < f`) or an operand (`bash x.sh <
+        # f`; not su's, which names a user), so its stdin is data (#789 F2).
+        self.cmdline = False
+        self.option_value = False   # the last word was a shell's `-o`/`-O`/`+o`/`+O`: the next is its value, no script
         self.loop_words = 0         # words after a PLAIN `for` or `select`: a `do` is its keyword only as the 1st or 2nd
         # A word of this command reads a path as a script (SCRIPT_READERS, or `.`), wherever the walk put the command
         # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
@@ -430,7 +438,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         """A word that names itself where a command (or what a wrapper runs) may be."""
         nonlocal dynamic
         if name in plain:
-            s.phase, s.plain_name = "plain", name
+            s.phase, s.plain_name, s.loop_words = "plain", name, 0     # a nested `for` counts its own head (#789 F1)
             return
         s.phase = "open"
         if name == "env":
@@ -458,7 +466,6 @@ def live_text(cmd: str) -> tuple[str, str]:
         if redir:                   # the target of a redirection: neither a command word nor a wrapper's argument
             s.redir = ""
             s.unnamed_stdin = s.unnamed_stdin or (redir == "<" and bool(wilds))
-            stdin_script()
             return
         if brace and not s.first:
             # A lone unquoted `{` after words (`function f {`, `coproc N {`) opens a group whose next word is a command
@@ -480,8 +487,14 @@ def live_text(cmd: str) -> tuple[str, str]:
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
         s.runs = s.runs or (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
         s.after_runner = s.after_runner or (named and name in CMDLINE_RUNNERS)
-        s.cmdline = s.cmdline or (s.runs and full[:1] == "-" and full[1:2] != "-" and "c" in full)
-        stdin_script()
+        if s.runs and not s.cmdline and not named:
+            if full[:1] in "-+":
+                s.cmdline = full[:1] == "-" and full[1:2] != "-" and "c" in full
+                s.option_value = full in ("-o", "-O", "+o", "+O")
+            elif s.option_value:
+                s.option_value = False
+            elif s.command != "su" and name != ".":
+                s.cmdline = True
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
@@ -548,6 +561,7 @@ def live_text(cmd: str) -> tuple[str, str]:
     def separator() -> None:
         nonlocal dynamic
         end_word()
+        stdin_script()
         s = states[-1]
         if s.phase == "open" and s.fed:     # xargs, or find -exec, whose command line never named a plain command
             dynamic = dynamic or "wrapper"
@@ -714,7 +728,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             # that names nothing (`comm -12 <(sort a) <(sort b)`, F8), unless a runner reads it as its script
             # (`bash <(…)`, `source`, `.`: F9) or it is the command word or glued to one; then it marks its word as any
             # substitution does. In a ${ } the P has marked it already.
-            whole = top in "NSB" and not s.word and not s.first and not s.runs
+            whole = top in "NSB" and not s.word and not s.first and not s.runs and not s.redir
             open_sub("S", in_word=not whole)
             if whole:
                 quiet.add(len(stack))
@@ -735,8 +749,13 @@ def live_text(cmd: str) -> tuple[str, str]:
         if cmd.startswith("<<<", i):
             # A here-string is one operator: stepping one character would leave `<< x` at i+1, read as a heredoc whose
             # body (the next lines, a live post-review among them) went inert (j830 mutation S10).
-            end_word()
-            s.redir = "<"
+            fd = ""
+            if s.word and "".join(s.uq).isdigit():
+                fd = "".join(s.word)
+                s.clear_word()
+            else:
+                end_word()
+            s.redir = "<" if fd in ("", "0") else ">"     # `bash 3<<< "$v"` reads no script from it (#789 F4)
             live.append("<<<")
             i += 3
             continue
