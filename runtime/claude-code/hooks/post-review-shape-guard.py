@@ -143,8 +143,8 @@ name is
     is refused) (j42, #789). Not covered: a script fed by a heredoc or a
     pipe (`echo … | bash`: SCOPE), a script on another fd, a dup of stdin
     included (`bash /dev/fd/3 < <(…) 3<&0`; read back on bash 5.2, the
-    other order, `3<&0 < <(…)`, dups the original stdin and runs none of
-    the `<(…)`), and a compound command's
+    other order, `3<&0 < <(…)`, dups the original stdin, so bash runs
+    that and not the `<(…)`'s output), and a compound command's
     stdin (`{ bash; } < <(…)`), where judging it would refuse every `while
     read …; done < <(…)`.
     A `do` straight after a PLAIN `for` or `select` head (`for ((…)) do`,
