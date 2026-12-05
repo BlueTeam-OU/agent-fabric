@@ -236,6 +236,29 @@ class ChildCases(Net):
         self.assertFalse(ok)
         self.assertIn("too-large", why)
 
+    def test_a_send_the_daemon_is_retrying_stays_pending_and_is_accepted_when_the_retry_lands(self):
+        n = self.node("alice", extra_env={"FAKE_RETRY": "route-unavailable"})
+        self.node("bob")
+        ok, why = n.child.settle(n.child.send(f"{PEERS['bob']}/fabric-control", "t"), 5)
+        self.assertEqual((ok, why), (True, ""), "sending+route-unavailable, then accepted")
+
+    def test_a_send_still_retrying_at_its_deadline_fails_naming_the_last_problem(self):
+        n = self.node("alice", extra_env={"FAKE_RETRY": "route-unavailable", "FAKE_RETRY_FOREVER": "1"})
+        s = n.child.send(f"{PEERS['bob']}/fabric-control", "t")
+        self.assertTrue(until(lambda: s.last_problem is not None), n.logs)
+        self.assertFalse(s._done.is_set(), "positive control: the problem was read and the send is still pending")
+        ok, why = n.child.settle(s, 0.3)
+        self.assertFalse(ok)
+        self.assertIn("no answer from the child", why)
+        self.assertIn("still retrying: route-unavailable", why)
+
+    def test_a_terminal_refusal_fails_at_once_with_its_problem(self):
+        n = self.node("alice", extra_env={"FAKE_PROBLEM": "peer-untrusted"})
+        t0 = time.monotonic()
+        ok, why = n.child.settle(n.child.send("p/fabric-control", "t"), 30)
+        self.assertEqual((ok, why), (False, "the daemon refused it: peer-untrusted"))
+        self.assertLess(time.monotonic() - t0, 5)
+
     def test_a_line_the_child_refuses_fails_that_send_and_the_child_goes_on(self):
         n = self.node("alice")
         s = n.child.send("x", "t")   # a conversation that is no PeerId: the real child refuses the line, naming the send's ref

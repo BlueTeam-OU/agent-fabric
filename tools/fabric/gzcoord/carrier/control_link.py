@@ -299,6 +299,9 @@ class Send:
         self._done = threading.Event()
         self.ok = False
         self.why = ""
+        # The daemon's problem on the last attempt of a send it is still retrying; says why a send that ran out
+        # of time had not been accepted.
+        self.last_problem: str | None = None
 
     def finish(self, ok: bool, why: str = "") -> None:
         if not self._done.is_set():
@@ -309,7 +312,10 @@ class Send:
         # A budget already spent (the hand-over itself ran past it) is said as 0 s: a caller's deadline minus the clock is negative then.
         timeout_s = max(0.0, timeout_s)
         if not self._done.wait(timeout_s):
-            return False, f"no answer from the child in {timeout_s:g} s"
+            why = f"no answer from the child in {timeout_s:g} s"
+            if self.last_problem is not None:
+                why += f" (the daemon was still retrying: {self.last_problem})"
+            return False, why
         return self.ok, self.why
 
 
@@ -526,12 +532,21 @@ class Child:
 
     def _outbound(self, ev: dict) -> None:
         status, problem = ev.get("status"), ev.get("problem")
-        if problem is not None:
-            self._resolve(ev.get("ref"), False, f"the daemon refused it: {js.string(problem)}")
-        elif status == "accepted":
+        # InterWeave prints the last attempt's problem on a send it still retries (`sending`, `not-confirmed`), and
+        # none once terminal: a problem alone never ends a send, or a peer restarting (route-unavailable, which
+        # InterWeave retries) would fail every send that reaches it in that window.
+        if status in ("accepted", "published"):
             self._resolve(ev.get("ref"), True)
         elif status in ("cancelled", "needs-attention"):
-            self._resolve(ev.get("ref"), False, f"the send ended {status}")
+            why = f"the daemon refused it: {js.string(problem)}" if problem is not None else f"the send ended {status}"
+            self._resolve(ev.get("ref"), False, why)
+        elif problem is not None:
+            ref = ev.get("ref")
+            with self._lock:
+                self._answered_at = time.monotonic()   # a retry report is proof the child drains its input
+                send = self._pending.get(ref) if isinstance(ref, str) else None
+                if send is not None:
+                    send.last_problem = js.string(problem)
 
     def _fail_pending(self, why: str) -> None:
         with self._lock:
