@@ -318,17 +318,6 @@
       "countersignature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTWt33kU1o4LDZ2XffXDobMImJA6gUCawrzNAAKCRDXDobMImJA\n6rybAP4tlweXMSnnVq3uQZ6eAP/95jpwXQnuo8oT6XxAJgE1JwD/RQp6NReuQm7R\nUOsAD0LdvrpPuYurH87L+43qFepDMws=\n=VRZs\n-----END PGP SIGNATURE-----\n"
     },
     {
-      "agent_id": "01a226fd-4593-705a-8cbe-9a897157efea",
-      "endpoint": "gzcoord",
-      "identity_show": "12D3KooWQ4dgNYryCLAtJS8jGwNLSoNq9BXHEdzk4j5FbXB5TwGR\n",
-      "login": "fabric-probe-h2",
-      "login_signature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQScah22nSu286zP4UNuwkC7H6zu+wUCaww3HwAKCRBuwkC7H6zu\n+55CAP9OZr8PgqqR0vpfDToSdm1Bl8Kht3g12ceUAjzVPSNrnQEAw5pxUwJMa5ug\nbYKQLnd6EMQGkU9Wlw/DQgOJnC5wgQQ=\n=379z\n-----END PGP SIGNATURE-----\n",
-      "peer_id": "12D3KooWQ4dgNYryCLAtJS8jGwNLSoNq9BXHEdzk4j5FbXB5TwGR",
-      "host": "fabric-h2",
-      "port": 47132,
-      "countersignature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTWt33kU1o4LDZ2XffXDobMImJA6gUCaww48AAKCRDXDobMImJA\n6ivqAQDExV5U1XgHXk1igNEDSY1p2cNdsluEkKPGJfZUgYkp8wD/VNDzCRHPK4wu\no+JP9h4AfN2fGRssWnYT+49fg/IIVw8=\n=3eEr\n-----END PGP SIGNATURE-----\n"
-    },
-    {
       "agent_id": "01a233dd-4962-7c8d-85c6-77f216c98820",
       "endpoint": "gzcoord",
       "host": "fabric-h2",

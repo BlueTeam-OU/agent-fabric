@@ -215,7 +215,7 @@ says otherwise.
    re-keys the existing agent's store (to move an existing agent with its key,
    see "Moving an agent" below). A new agent on another host takes a
    new login. `fabric-probe` stayed on develop-qzapp; the throwaway on
-   fabric-h2 is `fabric-probe-h2`.
+   fabric-h2 was `fabric-probe-h2`, retired 2026-12-05.
 2. **The host's managed settings are in force** (ADR-043; the owner's root
    install, `runtime/hosts/README.md` step 10). Otherwise new_agent's
    step 2 stops
