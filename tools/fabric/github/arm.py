@@ -1284,7 +1284,8 @@ def arm(argv: list[str]) -> int:
                      f" review the new range, then arm again")
     # ADR-019 §5 rule 4: past commits.refuse_over each commit on the branch's first-parent line that raised the count
     # carries its own Owner-Word trailer; a fold or a sync is judged at its merge. Arming is a later, separate word, so
-    # no basis lifts this: it would stand in for a trailer the commit hook already refused to let through. The policy is the live one this run loaded, as the gate judged by.
+    # no basis lifts this: it would stand in for a trailer the commit hook already refused to let through. The policy
+    # is the live one this run loaded, as the gate judged by.
     no_word = row.get("no_owner_word")
     if isinstance(no_word, str):
         raise Unanswered(f"pr-gate could not walk #{num}'s branch ({no_word}); the Owner-Word rule is not applied to a guess")
