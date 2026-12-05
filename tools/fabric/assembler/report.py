@@ -486,6 +486,7 @@ def report(run: Run) -> int:
         "replaced_sections": run.replaced_sections,
         "oversized_claims": run.oversized,
         "oversized_claim_details": run.oversized_details,
+        "claims_assembled": run.claims_assembled,
         "clipped_descriptions": run.clipped_descriptions,
         "migrated": run.migrated,
         "title_collisions": collisions,
