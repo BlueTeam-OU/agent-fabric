@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,8 @@ SRC, DST = "develop-qzapp", "fabric-h2"
 PRIM, SUBE, SUBS, SUBA = "A" * 40, "B" * 40, "C" * 40, "D" * 40
 SECRET = "SECRET-KEY-BYTES-9f3c1d7a"       # what the fake exporter prints: the marker the secret test hunts for
 HEAD = "1234567890abcdef1234567890abcdef12345678"
+# Everything the run makes is under this one directory, removed at the end whatever happens: the suite fails a test that leaves scratch behind.
+WORK = tempfile.mkdtemp(prefix="move-agent-test-")
 
 
 def colon(kind: str, fpr: str, caps: str, token: str = "", validity: str = "u") -> str:
@@ -230,7 +233,7 @@ def main() -> int:
         fails += not good
 
     def fresh(placed: str = SRC, **world) -> Lab:
-        return Lab(tempfile.mkdtemp(prefix="move-agent-test-"), placed, **world)
+        return Lab(tempfile.mkdtemp(prefix="move-agent-test-", dir=WORK), placed, **world)
 
     def mutating(calls: list[dict]) -> list[str]:
         """The calls that change a host: the worker phases without --dry-run, an import, a clone, a sync, a unit verb."""
@@ -430,7 +433,7 @@ def main() -> int:
 
     # ---- the probe and the clone scripts, run for real ------------------------------------------------------------------------------
     print("the probe script, against real repositories")
-    home = tempfile.mkdtemp(prefix="move-agent-home-")
+    home = tempfile.mkdtemp(prefix="move-agent-home-", dir=WORK)
     env = {"PATH": os.environ["PATH"], "HOME": home, "LANG": "C.UTF-8", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
@@ -499,7 +502,7 @@ def main() -> int:
     src_head = git(store, "rev-parse", "HEAD")
     bundle = subprocess.run(["sh", "-c", move.STORE_BUNDLE], capture_output=True, env=env, stdin=subprocess.DEVNULL)
     check("the bundle is made on stdout", bundle.returncode == 0 and bundle.stdout.startswith(b"# v"), bundle.stderr)
-    dest = tempfile.mkdtemp(prefix="move-agent-dest-")
+    dest = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
     denv = {**env, "HOME": dest}
     cl = subprocess.run(["sh", "-c", move.CLONE, "_", "git@github.com:org/store.git", src_head, "f" * 40], input=bundle.stdout, capture_output=True, env=denv)
     dstore = os.path.join(dest, move.STORE_REL)
@@ -511,7 +514,7 @@ def main() -> int:
     check("the scratch directory is gone", [n for n in os.listdir(dest) if n.startswith(".move-store")] == [], os.listdir(dest))
     cl2 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", ""], input=bundle.stdout, capture_output=True, env=denv)
     check("a store already there is never overwritten (exit 3, nothing changed)", cl2.returncode == 3 and b"already exists" in cl2.stderr, cl2.stderr)
-    dest2 = tempfile.mkdtemp(prefix="move-agent-dest-")
+    dest2 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
     cl3 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", ""], input=b"not a bundle", capture_output=True, env={**env, "HOME": dest2})
     check("a bad bundle leaves no half store and no scratch directory", cl3.returncode != 0 and not os.path.exists(os.path.join(dest2, ".local")) and
           [n for n in os.listdir(dest2) if n.startswith(".move-store")] == [], (cl3.stderr, os.listdir(dest2)))
@@ -656,7 +659,7 @@ def main() -> int:
                 out = json.dumps({"rows": self.rows})
             return subprocess.CompletedProcess(argv, rc, out, "")
 
-    carrier_state = tempfile.mkdtemp(prefix="move-agent-state-")
+    carrier_state = tempfile.mkdtemp(prefix="move-agent-state-", dir=WORK)
     saved_env = {k: os.environ.get(k) for k in ("XDG_STATE_HOME",)}
     os.environ["XDG_STATE_HOME"] = carrier_state
     saved = (carrier_step.placement_host, carrier_step.uid_of)
@@ -707,4 +710,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        status = main()
+    finally:
+        shutil.rmtree(WORK, ignore_errors=True)
+    sys.exit(status)
