@@ -25,6 +25,7 @@ import move_agent  # noqa: E402
 from provisioning import move, move_keys as mk, worker_args  # noqa: E402
 from provisioning.move import Env, Move, Refused  # noqa: E402
 from provisioning.move_cutover import CutOver  # noqa: E402
+from control.carrier_install import START_OP, STOP_OP  # noqa: E402
 from provisioning.move_host import Hx  # noqa: E402
 
 LOGIN, AID = "edge-hosting", "01a00bc1-4805-7e5b-ab38-2fe6e65b2eed"
@@ -551,16 +552,16 @@ def main() -> int:
     w = lab.load()
     ctl = ctl_ops(lab)
     check("while the registry still places the login on the source: the source is stopped, then exit 3 naming the placement", rc == 3 and "waiting on the placement change" in said, (rc, said))
-    check("interweave-stop ran, and every enabled agent-fabric unit of the source is disabled and inactive", ctl == ["interweave-stop"]
+    check("the carrier stop op ran, and every enabled agent-fabric unit of the source is disabled and inactive", ctl == [STOP_OP]
           and all(not u["enabled"] and not u["active"] for u in w["units"][SRC].values()), (ctl, w["units"][SRC]))
     check("the target is not started while the source's stop is the only thing done", not w["units"][DST]["agent-fabric-agentd.service"]["active"])
     lab.set_placement(DST)
     rc, said = cut(lab, source=SRC)
     w = lab.load()
-    check("after the placement change: exit 0, the target's agentd enabled and active, interweave-start then ping asked", rc == 0
+    check("after the placement change: exit 0, the target's agentd enabled and active, the carrier start op then ping asked", rc == 0
           and w["units"][DST]["agent-fabric-agentd.service"]["enabled"] and w["units"][DST]["agent-fabric-agentd.service"]["active"], (rc, said))
     ctl = ctl_ops(lab)
-    check("in the order stop(source), stop again with --from, start, ping", ctl == ["interweave-stop", "interweave-stop", "interweave-start", "ping"], ctl)
+    check("in the order stop(source), stop again with --from, start, ping", ctl == [STOP_OP, STOP_OP, START_OP, "ping"], ctl)
     check("the source's units were all already stopped when the target started (the ctl log records each call's unit table)",
           len(ctl_ops(lab)) > 2 and all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[2])["units"][SRC].values()))
     lab = fresh(placed=DST)
@@ -576,9 +577,9 @@ def main() -> int:
     lab.set_placement(DST)
     rc, said = cut(lab, source=SRC)
     check("a ping that never answers is a failure naming it", rc == 1 and "did not answer" in said, said)
-    lab = fresh(ctl_rc={"interweave-stop": 1})
+    lab = fresh(ctl_rc={STOP_OP: 1})
     rc, said = cut(lab)
-    check("a failed interweave-stop stops the verb before any unit is touched", rc == 1 and "interweave-stop" in said and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"], said)
+    check("a failed carrier stop stops the verb before any unit is touched", rc == 1 and STOP_OP in said and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"], said)
     lab = fresh(sticky=["agent-fabric-agentd.service"])
     rc, said = cut(lab)
     check("a unit that is still active after its stop is refused, and the target is not started", rc == 1 and "after the stop" in said

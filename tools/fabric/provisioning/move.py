@@ -1,6 +1,6 @@
 """tools/fabric/provisioning/move.py — move an existing agent to another host with its
 keyring carried (j189; the owner's "move means move", ADR-064 rule 1, ADR-038 rule 4;
-plan section 3.5 of docs/proposals/j422-control-plane-on-interweave-cli.md). The entry
+plan section 3.5 of the j422 proposal under docs/proposals/). The entry
 is tools/fabric/move_agent.py; its contract and exit codes are in its docstring.
 
 WHAT IS THE AGENT'S IDENTITY HERE. The agent id lineage.json holds (ADR-039), the GPG

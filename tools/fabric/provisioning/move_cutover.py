@@ -3,13 +3,13 @@ section 3.5 steps 5-6): the source stopped, and once the placement change is mer
 target's control agent started and asked.
 
   1. on the source (while the registry still places the login there, or when --from names
-     it): the carrier's units down (`fabric-ctl <login> interweave-stop --via hostexec`),
+     it): the carrier's units down (`fabric-ctl <login> <carrier stop op> --via hostexec` (control/carrier_install.py STOP_OP)),
      then every enabled `agent-fabric-*` user unit disabled and stopped, the control agent
      among them, each read back. Two daemons must never answer for one agent id; the stop
      comes first and is read back, and nothing on the target starts before it.
   2. while the placement still names the source: say so and exit 3 (waiting on a merge).
   3. once it names the target: enable and start the control agent there, start the
-     carrier's units through it (`interweave-start`), and ask `fabric-ctl <login> ping`.
+     carrier's units through it (START_OP), and ask `fabric-ctl <login> ping`.
 
 Every step is idempotent, so a re-run after the merge converges; the units are reached the
 way control/units.py reaches them (the operator's sudo through hostexec, the user bus named
@@ -21,6 +21,7 @@ import re
 import subprocess
 
 from control import units
+from control.carrier_install import START_OP, STOP_OP
 from provisioning.move import OPEN_EXIT, Env, Refused, read_json
 
 UNIT_PATTERN = "agent-fabric-*"
@@ -76,12 +77,12 @@ class CutOver:
     # ---- the source -------------------------------------------------------------------------------------------------------
     def stop_source(self, host: str) -> None:
         if self.dry:
-            self.say(f"would: on {host}: fabric-ctl {self.login} interweave-stop --via hostexec; then disable --now every enabled "
+            self.say(f"would: on {host}: fabric-ctl {self.login} {STOP_OP} --via hostexec; then disable --now every enabled "
                      f"{UNIT_PATTERN} user unit of {self.login}, and read each back")
             return
-        rc = self.ctl("interweave-stop")
+        rc = self.ctl(STOP_OP)
         if rc != 0:
-            raise Refused(f"fabric-ctl {self.login} interweave-stop --via hostexec on {host} failed (exit {rc}); the target is not started")
+            raise Refused(f"fabric-ctl {self.login} {STOP_OP} --via hostexec on {host} failed (exit {rc}); the target is not started")
         self.say(f"1. {host}: the carrier's units are stopped")
         uid = self.step(lambda: units.user_uid(self.run_op, host, self.login, STEP_TIMEOUT_S))
         listing = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-unit-files", STEP_TIMEOUT_S,
@@ -116,7 +117,7 @@ class CutOver:
     def start_target(self) -> None:
         host = self.target
         if self.dry:
-            self.say(f"would: on {host}: systemctl --user enable --now {units.UNIT} as {self.login}; fabric-ctl {self.login} interweave-start "
+            self.say(f"would: on {host}: systemctl --user enable --now {units.UNIT} as {self.login}; fabric-ctl {self.login} {START_OP} "
                      f"--via hostexec; fabric-ctl {self.login} ping")
             return
         uid = self.step(lambda: units.user_uid(self.run_op, host, self.login, STEP_TIMEOUT_S))
@@ -126,9 +127,9 @@ class CutOver:
         if state != "active":
             raise Refused(f"{units.UNIT} of {self.login} on {host} reads {state} after the start")
         self.say(f"2. {host}: the control agent is active")
-        rc = self.ctl("interweave-start")
+        rc = self.ctl(START_OP)
         if rc != 0:
-            raise Refused(f"fabric-ctl {self.login} interweave-start --via hostexec on {host} failed (exit {rc}): the roster row may not be merged yet")
+            raise Refused(f"fabric-ctl {self.login} {START_OP} --via hostexec on {host} failed (exit {rc}): the roster row may not be merged yet")
         for _ in range(PING_TRIES):
             if self.ctl("ping", timeout=30) == 0:
                 self.say(f"3. fabric-ctl {self.login} ping answers (the address is now {host}/{self.login})")

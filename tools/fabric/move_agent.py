@@ -2,7 +2,7 @@
 """tools/fabric/move_agent.py — move an existing agent to another host with its keyring
 carried, not rotated (j189; the owner's "move means move", 2026-10-30, ADR-064 rule 1;
 ADR-038 rule 4: "a login moved with its home keeps its key"; plan section 3.5 of
-docs/proposals/j422-control-plane-on-interweave-cli.md). Run by a fabric-coordinator
+the j422 proposal under docs/proposals/). Run by a fabric-coordinator
 holder from its own login, like new_agent.py, whose worker half it reuses.
 
 CONTRACT.

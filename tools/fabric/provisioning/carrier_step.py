@@ -175,7 +175,8 @@ def roster_row(w) -> list[str]:
 def _roster_holds(w, row: dict) -> bool:
     """Whether the account's clone roster already holds the row this host just made: the same agent id, PeerId and host. The
     old host's row (same agent id, another PeerId) is not it: a re-key is the coordinator's removal and admission (ADR-064 rule 3)."""
-    path = roots.account_clone(w.home, "runtime", "interweave", "roster.json")
+    from control.carrier_install import ROSTER_REL   # a moved account's step only; the module is large
+    path = roots.account_clone(w.home, *ROSTER_REL.split(os.sep))
     got = w.as_login(["cat", path], login_shell=False, stderr=subprocess.PIPE)
     try:
         rows = json.loads(got.stdout)["rows"] if got.returncode == 0 else []
