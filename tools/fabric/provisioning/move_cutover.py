@@ -79,7 +79,7 @@ class CutOver:
             raise Refused(f"the source and the target are both {old}")
         if self.target_started():
             if placed != self.target:
-                raise Refused(f"the control agent of {self.login} is already enabled on {self.target} (it was started), but the registry places {self.login} on "
+                raise Refused(f"the control agent of {self.login} is already started on {self.target} (enabled, or running without being enabled), but the registry places {self.login} on "
                               f"{placed}: two hosts would answer for one agent id; disable it there first "
                               f"(systemctl --user disable --now {units.UNIT} as {self.login}), or run the move again")
             # A target that has run owns its jobs: they moved on from the source's on purpose.

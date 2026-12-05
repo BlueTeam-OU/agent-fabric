@@ -12,9 +12,9 @@ called, and `store init`, which would commit a second root into the store, never
 
 THE SECRET BOUNDARY. The key is exported on the source and imported on the target by
 move_host.Hx.pipe, two hostexec processes joined by one file descriptor this process
-never reads. The store travels the same way, but git can only clone a bundle from a file, so on
-the target it is a mode-0600 scratch file in the account's own home for the length of the clone
-(ciphertext and signed history; removed on exit and on HUP, INT and TERM). No other call here
+never reads. The store travels the same way, as a pack streamed into `git index-pack --stdin`
+on the target: no file holds it, only the scratch repository the pack is indexed into (ciphertext and signed
+history; removed on exit and on HUP, INT and TERM). No other call here
 carries a key, and none has one in its arguments.
 
 REFUSE FIRST. Everything that could make the move wrong is read before any account is
@@ -87,10 +87,15 @@ fi
 t done
 '''
 
-# Run as the account on the target, the bundle on stdin: the store cloned from it into a scratch directory of the account's own
-# home, its remote and trust anchors set to the source's, and only then moved into place, so a failure leaves no half store. The
-# bundle holds ciphertext and signed history; the scratch directory is removed on exit and on a hangup or a kill that can be
-# caught (whether a trap on EXIT alone runs for a signal depends on the sh, so the signals are named); only SIGKILL leaves it, mode 0600 in the account's home.
+# Run as the account on the target, a pack on stdin (STORE_PACK): the store built from it in a scratch directory of the account's
+# own home and moved into place only once complete, so a failure leaves no half store. Nothing but the scratch directory is ever
+# written: the pack goes into the object database as it arrives, so no bundle file holds the ciphertext. What `git clone` of a
+# bundle set up is set up here by hand, because the probe and STORE_FF read it: refs/remotes/origin/main at the same commit as
+# main (so a source commit not yet pushed is "pushed" on the target, as before), branch.main's upstream, the remote's url, and the
+# trust anchors. $4 is the commit the source packed; update-ref fails if the stream did not carry it, and rev-list --objects walks
+# the whole history so a pack with a missing object is refused here, not on the first read of the store. The scratch directory is
+# removed on exit and on a hangup or a kill that can be caught (whether a trap on EXIT alone runs for a signal depends on the sh,
+# so the signals are named); only SIGKILL leaves it, in the account's home with mode 0700.
 CLONE = r'''
 set -eu
 store="$HOME/''' + STORE_REL + r'''"
@@ -99,9 +104,15 @@ umask 077
 d=$(mktemp -d "$HOME/.move-store.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 trap 'exit 1' HUP INT TERM
-cat > "$d/store.bundle"
-git clone -q -b main "$d/store.bundle" "$d/store"
-git -C "$d/store" remote set-url origin "$1"
+git init -q -b main "$d/store"
+git -C "$d/store" index-pack --stdin >/dev/null
+git -C "$d/store" update-ref refs/heads/main "$4"
+git -C "$d/store" rev-list --objects --quiet "$4"
+git -C "$d/store" update-ref refs/remotes/origin/main "$4"
+git -C "$d/store" remote add origin "$1"
+git -C "$d/store" config branch.main.remote origin
+git -C "$d/store" config branch.main.merge refs/heads/main
+git -C "$d/store" checkout -q -f main
 git -C "$d/store" config ''' + TRUST_KEY + r''' "$2"
 if [ -n "$3" ]; then git -C "$d/store" config ''' + FIRST_CONTACT_KEY + r''' "$3"; fi
 mkdir -p "$(dirname "$store")"
@@ -115,7 +126,8 @@ WRITE_LAUNCH = 'exec python3 -I "$HOME/projects/agent-fabric/tools/fabric/provis
 JOBS_FILE = "${XDG_STATE_HOME:-~/.local/state}/agent-fabric/agents/<login>/jobs.json"
 STORE_FF = f'git -C "$HOME/{STORE_REL}" fetch -q origin main && git -C "$HOME/{STORE_REL}" merge -q --ff-only FETCH_HEAD'
 STORE_HEAD = f'git -C "$HOME/{STORE_REL}" rev-parse HEAD 2>/dev/null || echo none'
-STORE_BUNDLE = f'exec git -C "$HOME/{STORE_REL}" bundle create - --all'
+# $1 is the commit to carry, the head the probe read: the pack holds exactly its history, never the other branches of the store.
+STORE_PACK = f'printf "%s\\n" "$1" | git -C "$HOME/{STORE_REL}" pack-objects -q --revs --stdout'
 
 
 class Refused(Exception):
@@ -379,7 +391,7 @@ class Move:
             f"1b. the launch provider {self.provider or '<its own>'} read on {self.source} and recorded on {self.target} before finish",
             f"2. the keyring: {self.source} gpg --export-secret-keys {fpr} | {self.target} gpg --import, as {self.login}, by pipe only; then ownertrust, "
             f"a read-back of every fingerprint against identities/keys/{self.agent_id or '<id>'}.asc, and a test signature",
-            f"3. the store ({self.agent_id or '<id>'}, key ids unchanged): git bundle on {self.source} | clone on {self.target}, its remote and trust anchors "
+            f"3. the store ({self.agent_id or '<id>'}, key ids unchanged): git pack-objects on {self.source} | index-pack on {self.target}, its remote and trust anchors "
             "as the source's; fabric-secrets sync --no-pull there",
             f"4. {self.target}: new-agent-worker finish {self.login} --moved (fresh clones of: {pids}; bootstrap; the role bound; the carrier "
             "release installed; a NEW transport key and the roster row written, with host; agentd installed and stopped)",
@@ -508,9 +520,9 @@ class Move:
                               f"by a fast-forward from its remote ({ff.why()}); it is not replaced")
             self.say(f"3. the store: {self.target} fast-forwarded {head[:12]} -> {now[:12]}")
         else:
-            self.say(f"3. the store: {self.source} -> {self.target} as a bundle, clone, remote and trust anchors set")
-            exp, imp = self.hx.pipe((self.source, ["sh", "-c", STORE_BUNDLE], self.login),
-                                    (self.target, ["sh", "-c", CLONE, "_", p["url"], p["trust"], p.get("first", "")], self.login))
+            self.say(f"3. the store: {self.source} -> {self.target} as a pack, remote and trust anchors set")
+            exp, imp = self.hx.pipe((self.source, ["sh", "-c", STORE_PACK, "_", p["head"]], self.login),
+                                    (self.target, ["sh", "-c", CLONE, "_", p["url"], p["trust"], p.get("first", ""), p["head"]], self.login))
             bad = pipe_failure("the store carry", self.source, self.target, exp, imp)
             if bad:
                 raise Refused(bad)

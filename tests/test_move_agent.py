@@ -106,8 +106,8 @@ if cmd[0] == "sh" and "merge -q --ff-only" in cmd[2]:
     if w.get("ff_fail"): err("fatal: Not possible to fast-forward, aborting.", 128)
     w["store"][host] = w["store"][w["source"]]; save(); sys.exit(0)
 if cmd[0] == "sh" and "rev-parse HEAD 2>/dev/null || echo none" in cmd[2]: out((w["store"].get(host) or "none") + "\n")
-if cmd[0] == "sh" and "bundle create" in cmd[2]: out("BUNDLE-OF-CIPHERTEXT")
-if cmd[0] == "sh" and "git clone" in cmd[2]:
+if cmd[0] == "sh" and "pack-objects" in cmd[2]: out("PACK-OF-CIPHERTEXT")
+if cmd[0] == "sh" and "index-pack" in cmd[2]:
     sys.stdin.read(); w["store"][host] = w["store"][w["source"]]; w["clone_args"] = cmd[4:]; save(); sys.exit(0)
 if cmd[0] == "gpg":
     if "--list-secret-keys" in cmd:
@@ -270,7 +270,7 @@ def main() -> int:
                 out.append(" ".join(a[:2]))
             elif a[0] == "gpg" and ("--import" in a or "--export-secret-keys" in a):
                 out.append("gpg " + a[-1])
-            elif a[0] == "sh" and ("git clone" in a[2] or "bundle create" in a[2]):
+            elif a[0] == "sh" and ("index-pack" in a[2] or "pack-objects" in a[2]):
                 out.append("store")
             elif a[0].endswith("fabric-secrets") and a[1] == "sync" or a[0].endswith("fabric-jobs") and a[1] in ("import", "export"):
                 out.append(a[-1])
@@ -291,7 +291,7 @@ def main() -> int:
     check("the unregistered working copy is said as not carried", "not carried: ~/projects/scratch" in said, said)
     check("the keyring reached the target and equals the source's", world["keyring"][DST] == BYTES_MARK)
     check("the store reached the target at the source's head, and the clone script was given the source's remote and anchors",
-          world["store"][DST] == HEAD and world["clone_args"] == ["git@github.com:org/store.git", "e" * 40, "f" * 40], world.get("clone_args"))
+          world["store"][DST] == HEAD and world["clone_args"] == ["git@github.com:org/store.git", "e" * 40, "f" * 40, HEAD], world.get("clone_args"))
     check("sync ran on the target, as the account", any(c["argv"][1:2] == ["sync"] and c["host"] == DST and c["as"] == LOGIN for c in calls))
     check("the jobs moved with their ids", [j["id"] for j in world["jobs"][DST]] == ["j1", "j2"], world["jobs"])
     flat = [" ".join(c["argv"]) for c in calls]
@@ -574,14 +574,19 @@ def main() -> int:
     noise = subprocess.run(["sh", "-c", "echo 'profile says hello'; " + move.PROBE, "_"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout
     check("a line a profile prints is not a tag", move.parse_probe(noise).done and "profile" not in str(move.parse_probe(noise).__dict__))
 
-    print("the clone script, against a real bundle")
+    print("the store carry, against a real pack stream")
+
+    def git_in(repo, genv, *a):
+        return subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, env=genv).stdout.strip()
+
     git(store, "reset", "-q", "--hard", "refs/remotes/origin/main")
     src_head = git(store, "rev-parse", "HEAD")
-    bundle = subprocess.run(["sh", "-c", move.STORE_BUNDLE], capture_output=True, env=env, stdin=subprocess.DEVNULL)
-    check("the bundle is made on stdout", bundle.returncode == 0 and bundle.stdout.startswith(b"# v"), bundle.stderr)
+    git(store, "branch", "-f", "side", "HEAD~1" if git(store, "rev-list", "--count", "HEAD") != "1" else "HEAD")
+    bundle = subprocess.run(["sh", "-c", move.STORE_PACK, "_", src_head], capture_output=True, env=env, stdin=subprocess.DEVNULL)
+    check("the pack is made on stdout", bundle.returncode == 0 and bundle.stdout.startswith(b"PACK"), bundle.stderr)
     dest = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
     denv = {**env, "HOME": dest}
-    cl = subprocess.run(["sh", "-c", move.CLONE, "_", "git@github.com:org/store.git", src_head, "f" * 40], input=bundle.stdout, capture_output=True, env=denv)
+    cl = subprocess.run(["sh", "-c", move.CLONE, "_", "git@github.com:org/store.git", src_head, "f" * 40, src_head], input=bundle.stdout, capture_output=True, env=denv)
     dstore = os.path.join(dest, move.STORE_REL)
     check("the clone is in place at the source's head, with the remote and anchors set", cl.returncode == 0 and subprocess.run(
         ["git", "-C", dstore, "rev-parse", "HEAD"], capture_output=True, text=True, env=denv).stdout.strip() == src_head
@@ -589,14 +594,28 @@ def main() -> int:
         and subprocess.run(["git", "-C", dstore, "config", "--get", "remote.origin.url"], capture_output=True, text=True, env=denv).stdout.strip() == "git@github.com:org/store.git"
         and subprocess.run(["git", "-C", dstore, "config", "--get", move.FIRST_CONTACT_KEY], capture_output=True, text=True, env=denv).stdout.strip() == "f" * 40, cl.stderr)
     check("the scratch directory is gone", [n for n in os.listdir(dest) if n.startswith(".move-store")] == [], os.listdir(dest))
-    cl2 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", ""], input=bundle.stdout, capture_output=True, env=denv)
+    check("the clone's refs are set as a clone of a bundle would: origin/main and main's upstream, and no other branch",
+          git_in(dstore, denv, "rev-parse", "refs/remotes/origin/main") == src_head and git_in(dstore, denv, "config", "branch.main.merge") == "refs/heads/main"
+          and git_in(dstore, denv, "for-each-ref", "--format=%(refname)") == "refs/heads/main\nrefs/remotes/origin/main"
+          and git_in(dstore, denv, "status", "--porcelain") == "", git_in(dstore, denv, "for-each-ref"))
+    check("the store carry is a pack only: no bundle file is written anywhere in the account's home",
+          not [f for _, _, fs in os.walk(dest) for f in fs if f.endswith(".bundle")] and "store.bundle" not in move.CLONE)
+    cl2 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", "", src_head], input=bundle.stdout, capture_output=True, env=denv)
     check("a store already there is never overwritten (exit 3, nothing changed)", cl2.returncode == 3 and b"already exists" in cl2.stderr, cl2.stderr)
     dest2 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
-    cl3 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", ""], input=b"not a bundle", capture_output=True, env={**env, "HOME": dest2})
-    check("a bad bundle leaves no half store and no scratch directory", cl3.returncode != 0 and not os.path.exists(os.path.join(dest2, ".local")) and
+    cl3 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", "", src_head], input=b"not a pack", capture_output=True, env={**env, "HOME": dest2})
+    check("a bad pack leaves no half store and no scratch directory", cl3.returncode != 0 and not os.path.exists(os.path.join(dest2, ".local")) and
           [n for n in os.listdir(dest2) if n.startswith(".move-store")] == [], (cl3.stderr, os.listdir(dest2)))
+    dest4 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
+    cl4 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", "", src_head], input=bundle.stdout[:len(bundle.stdout) // 2], capture_output=True, env={**env, "HOME": dest4})
+    check("a pack cut short is refused and leaves no store and no scratch directory", cl4.returncode != 0 and not os.path.exists(os.path.join(dest4, ".local"))
+          and [n for n in os.listdir(dest4) if n.startswith(".move-store")] == [], (cl4.stderr, os.listdir(dest4)))
+    dest5 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
+    cl5 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", "", "0" * 40], input=bundle.stdout, capture_output=True, env={**env, "HOME": dest5})
+    check("a pack that does not hold the commit named is refused, nothing left", cl5.returncode != 0 and not os.path.exists(os.path.join(dest5, ".local"))
+          and [n for n in os.listdir(dest5) if n.startswith(".move-store")] == [], (cl5.stderr, os.listdir(dest5)))
     dest3 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
-    hung = subprocess.Popen(["sh", "-c", move.CLONE, "_", "u", "t", ""], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    hung = subprocess.Popen(["sh", "-c", move.CLONE, "_", "u", "t", "", src_head], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             env={**env, "HOME": dest3}, start_new_session=True)
     for _ in range(100):
         if any(n.startswith(".move-store") for n in os.listdir(dest3)):
@@ -605,16 +624,21 @@ def main() -> int:
     made = [n for n in os.listdir(dest3) if n.startswith(".move-store")]
     os.killpg(hung.pid, signal.SIGHUP)       # what a dropped ssh session does to the account's processes
     hung.wait(timeout=30)
-    check("positive control: the scratch directory exists while the clone waits for its bundle", len(made) == 1, os.listdir(dest3))
-    check("a hangup mid-carry removes the scratch directory holding the bundle (on a sh whose EXIT trap does not run for a signal, which this host's sh is not, the named signals do it)",
+    check("positive control: the scratch directory exists while the clone waits for its pack", len(made) == 1, os.listdir(dest3))
+    check("a hangup mid-carry removes the scratch directory holding the half-built store (on a sh whose EXIT trap does not run for a signal, which this host's sh is not, the named signals do it)",
           [n for n in os.listdir(dest3) if n.startswith(".move-store")] == [], os.listdir(dest3))
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from secretstore import core, mirrors, trust  # noqa: E402
+    # store_dir() answers AGENT_FABRIC_SECRET_STORE before HOME: a session that exports it would compare the override, not the default.
     os.environ["HOME"], saved_home = dest, os.environ.get("HOME")
+    saved_store = os.environ.pop("AGENT_FABRIC_SECRET_STORE", None)
     try:
-        check("STORE_REL is secretstore's store_dir()", os.path.join(dest, move.STORE_REL) == core.store_dir(), os.path.join(dest, move.STORE_REL))
+        want, got = os.path.join(dest, move.STORE_REL), core.store_dir()
+        check("STORE_REL is secretstore's store_dir()", want == got, f"STORE_REL gives {want!r}, store_dir() gives {got!r}")
     finally:
         os.environ["HOME"] = saved_home or ""
+        if saved_store is not None:
+            os.environ["AGENT_FABRIC_SECRET_STORE"] = saved_store
     check("the two anchor names are the store's own", move.TRUST_KEY == trust.TRUST_KEY and move.FIRST_CONTACT_KEY == mirrors.FIRST_CONTACT_KEY)
 
     # ---- the cut-over verb ---------------------------------------------------------------------------------------------------------
@@ -738,7 +762,14 @@ def main() -> int:
     json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
     rc, said = cut(lab)
     check("a target that is running while the registry still places the login on the source is refused: two hosts would answer",
-          rc == 1 and "already enabled" in said and world["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
+          rc == 1 and "already started" in said and world["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
+    lab = fresh()
+    world = lab.load()
+    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=False, active=True)
+    json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
+    rc, said = cut(lab)
+    check("a target running without being enabled is refused as started, and the text does not call it enabled",
+          rc == 1 and "already started" in said and "running without being enabled" in said and ctl_ops(lab) == [], said)
     lab = fresh(jobs={SRC: [{"id": "j1", "state": "active", "title": "t"}], DST: [{"id": "j1", "state": "active", "title": "t"}]})
     rc, said = cut(lab)
     check("a job that went active on the source after the move is refused, naming it", rc == 1 and "active job" in said and "j1" in said
