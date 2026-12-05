@@ -489,7 +489,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-08 — and may fold another's supply.
 - A 2026-10-18 — prompt/locale/ is language-culture's (§5 rule 5).
 - A 2026-11-07 — `supplies`, the supply tier: for/<holder> only (§5 rule 8).
-- Keywords: pre-commit, commit-msg, locale carve-out,
+- A 2026-12-05 — a pre-move contributor commit is read through the base's
+  link; one that replaces the link is not (§5 rule 8).
+- Keywords: pre-commit, commit-msg, locale carve-out, symlink,
   never-list.
 
 ### ADR-019 — Work arrives as pull requests: one open PR per agent and repository, the minimum of work commits to arm, the gate read before arming, no machine attribution, repository settings (Accepted)

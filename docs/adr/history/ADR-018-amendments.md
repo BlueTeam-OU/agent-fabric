@@ -130,3 +130,32 @@ workspace hooks. The guard (`tools/fabric/guards/contributors.py`,
 `agent_fabric_dir_authority.py`), lint (`tools/fabric/lint.py`) and their
 suites (`tests/test_contributors.py`, `tests/test_lint.py`) change with
 this rule.
+
+### Amendment 2026-12-05 — A contributor commit from before a move is read through the base's link
+
+ADR-045 step B moved the operator's data into `operator/` and left a
+symlink at each old path (`docs/legal -> ../operator/docs/legal`). The
+contributor entries were rewritten to name the new place
+(`operator/docs/legal/`), and CI matches a commit's touched paths as
+text, so every contributor commit made before the move — six `for/`
+branches from four holders on 2026-12-05, the legal drafts among them —
+was refused when folded, though the merge applied its content to the
+moved path cleanly (j775, j1287).
+
+CI now reads each touched path through the base's symlinks before
+asking the entry: a path at or under a link the base holds is judged at
+the link's target, when the commit was made where that path was no
+link — none of its parents holds the link, and its own tree has nothing
+at the target. A commit that replaces the link (a parent holds it), or
+a contributor's commit that writes into the directory the owner put in
+its place (the target is still in its tree), is judged as written and
+refused as before. Only the base's links are read, so a branch that
+adds a link moves nothing, and a link whose target is absolute or
+leaves the repository is never read through. The commit hooks are
+unchanged: git stages nothing under a symlink, so a commit made today
+names the new place.
+
+The guard is `tools/fabric/guards/agent_fabric_dir_authority.py`
+(`base_links`, `through_base_links`), its suite
+`tests/test_agent_fabric_dir_authority.py`. CI runs main's copy of the
+guard, so the change lands before any pre-move branch is folded.

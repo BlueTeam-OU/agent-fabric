@@ -184,7 +184,15 @@ record says so rather than claim otherwise.
    reviews blind and merges it. Lint holds every `supplies` rule inside
    the tier (`CONTRIBUTOR_SUPPLY`) and every `paths` rule out of it; what
    judges a contributor's commit or its review stays in the hard list
-   (`CONTRIBUTOR_NEVER`) (A 2026-11-07).
+   (`CONTRIBUTOR_NEVER`) (A 2026-11-07). CI judges a contributor's paths
+   where the base keeps them: a path under a symlink the base holds, in
+   a commit made where that path was no link (no parent has the link and
+   the commit's tree has nothing at its target), is judged at the link's
+   target, so a commit from before a move (ADR-045 step B) is admitted by
+   the entry that names the new place; a commit that replaces the link,
+   or writes into what replaced it, is judged as written. The base's
+   links only, and none whose target leaves the repository
+   (A 2026-12-05).
 
 ## 6. Consequences
 
@@ -256,3 +264,4 @@ The body above reads current; each change's full note is in [history/ADR-018-ame
 | 2026-10-08 | A role that merges its own work may fold another contributor's supply | §5 rule 8: a PR with no owner-role commit passes when a role in it merges its own work |
 | 2026-10-18 | The shared prompt pieces' renderings are language-culture's | §5 rule 5: `identities/prompt/locale/<suffix>/` falls under the locale carve-out as `language-culture`'s (ADR-060) |
 | 2026-11-07 | A supply tier between a contributor's paths and the fence | §5 rule 8: an entry's `supplies` admits supply-tier paths on a for/<holder> branch only; CI requires an owner-role commit beside them; lint splits the never-list into hard and supply |
+| 2026-12-05 | A contributor commit from before a move is read through the base's link | §5 rule 8: CI judges a path under a base symlink at the link's target when the commit was made where the path was no link; a commit that replaces the link is judged as written |

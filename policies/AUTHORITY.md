@@ -153,7 +153,10 @@ reviews blind and merges supply, never the contributor itself.
   origin/main`).
 - **In CI**, `check_agent_fabric_dir_authority.sh` admits such a commit
   against the entry **as the base has it**: a branch that widens its
-  own entry is judged by main's.
+  own entry is judged by main's. Its paths are read where the base
+  keeps them: a commit made before a move (ADR-045 step B left a symlink
+  at each old path) is judged at the link's target, and one that
+  replaces the link is judged as written (ADR-018 A 2026-12-05).
 - **The contributor opens no pull request** unless its entry carries
   `"merges": true`, and dispatches no review of what it supplies (ADR-020
   §5 rule 11). Otherwise it tells fabric-coordinator the branch is
