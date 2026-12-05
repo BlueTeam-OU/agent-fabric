@@ -318,7 +318,7 @@ What it does, in order, each step safe to re-run:
    `fabric-secrets sync --no-pull` there. The store is ciphertext and travels by the same pipe; git clones only from a file, so on the target it is a mode-0600 bundle in a scratch directory of the account's home until the clone ends (removed on exit, HUP, INT and TERM).
 4. **The rest of the account**, by `new-agent-worker.sh finish --moved`: fresh clones from the registry of the main working copies
    the source held (a clone that is not a registry project is said, not carried), bootstrap, the role, the carrier release, **the
-   transport key minted fresh** and the roster row written with `host` (ADR-064 rule 3); agentd installed and **stopped**. The row
+   transport key minted fresh** and the roster row written with `host` (ADR-064 rule 3); agentd installed and **stopped**; the launch provider the source last launched on (`launch-provider.json`) is recorded on the target first, so the agent files follow it. The row
    is left for the coordinator, so this step ends exit 3 until the roster holds it.
 5. **The jobs**: `fabric-jobs export` on the source piped to `import` on the target, ids kept.
 
@@ -326,7 +326,8 @@ What is left to the coordinator: `roster-admit` refuses an agent id already in t
 rule 3); countersign the new row (`gzcoord-carrier roster-admit`) and merge the roster. Then the cut-over, in this order:
 
 1. `python3 tools/fabric/move_agent.py <login> --to <host> --cut-over [--dry-run]` while the registry still places the login on the
-   source: it stops the source (`fabric-ctl <login> interweave-stop --via hostexec`, then every enabled `agent-fabric-*` user unit
+   source: it first reads the jobs on both hosts and refuses when the source has an active job or its jobs are not the ones the move
+   carried (the source stays live between the move and here), then stops the source (`fabric-ctl <login> interweave-stop --via hostexec`, then every enabled `agent-fabric-*` user unit
    and every carrier unit disabled and stopped, read back) and exits 3.
 2. change the placement in `runtime/hosts/registry.json` and merge it (the coordinator's).
 3. `python3 tools/fabric/move_agent.py <login> --to <host> --cut-over --from <source>`: stops the source again by unit name (once
