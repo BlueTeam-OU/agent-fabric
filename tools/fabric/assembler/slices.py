@@ -44,6 +44,10 @@ def drop_held(report: dict[str, Any], keys: list[str], paths: set[str]) -> None:
                           if not any(str(r.get("key", "")).startswith(k + "#") for k in keys)]
 
 
+def claim_identity(item: dict[str, Any]) -> tuple:
+    return (item.get("slice"), item.get("memory"), item.get("heading"), tuple(item.get("origins") or ()))
+
+
 def merge_reports(previous: dict[str, Any], current: dict[str, Any],
                   exists: Callable[[str], bool] = lambda _path: True,
                   holds: Callable[[str, str], bool] = lambda _path, _heading: True) -> dict[str, Any]:
@@ -91,7 +95,8 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     writers = {k: v for k, v in writers.items()
                if k not in gone and exists(k.partition("#")[0]) and holds(k.partition("#")[0], k.partition("#")[2])}
     writers.update(current.get("section_writers") or {})
-    current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves")}   # hand-offs to this merge, not a record
+    assembled = {claim_identity(c) for c in current.get("claims_assembled") or [] if isinstance(c, dict)}
+    current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves", "claims_assembled")}   # hand-offs to this merge, not a record
     # ADR-050 rule 10: every correction the drain applied, kept while the slice it corrected exists (the harvest reads them to
     # skip an applied correction and to name a superseded original), each once.
     applied: dict[tuple, dict[str, Any]] = {}
@@ -113,6 +118,18 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     merged["roles"] = sorted(set(previous.get("roles") or []) | set(current["roles"]))
     merged["shared_topics"] = sorted(set(previous.get("shared_topics") or []) | set(current["shared_topics"]))
     merged["shared_slices"] = len(merged["shared_topics"])
+    # A run of the stamp that wrote a claim is the truth for its oversized entry: the earlier run's count for that very claim goes
+    # (a rewrite under budget lists nothing, one still over lists its new count). Any other entry stands, as does one with no
+    # recorded heading: what an entry does not say about its claim is unknown, never matched by guess.
+    old_details = list(previous.get("oversized_claim_details") or [])
+    old_notes = list(previous.get("oversized_claims") or [])
+    replaced = [isinstance(d, dict) and claim_identity(d) in assembled for d in old_details]
+    if len(old_notes) == len(old_details):   # written together, so parallel: drop each note with its detail
+        previous = dict(previous, oversized_claims=[n for n, gone_ in zip(old_notes, replaced) if not gone_])
+    elif any(replaced):   # not parallel (an earlier version's report): no pairing to trust, so the notes of the touched slices go
+        touched = {d["slice"] for d, gone_ in zip(old_details, replaced) if gone_}
+        previous = dict(previous, oversized_claims=[n for n in old_notes if not any(str(n).startswith(t + ": ") for t in touched)])
+    previous = dict(previous, oversized_claim_details=[d for d, gone_ in zip(old_details, replaced) if not gone_])
     for key in REPORT_LISTS:
         seen = list(previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]

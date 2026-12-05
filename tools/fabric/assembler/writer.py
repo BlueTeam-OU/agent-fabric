@@ -672,17 +672,20 @@ def write_role(run: Run, role: str) -> None:
             # the author splits the memory — lint says the same thing.
             limit = run.args.budget * CHARS_PER_TOKEN
             for claim in claims:
+                # Identity recorded now, at the write: a section's file does not say which claim wrote it (keep-both pairs share
+                # slice, memory and heading; the file's text is longer than the body), so it is never re-derived from the tree.
+                ident = {"slice": f"{role}/{klass}:{topic}", "memory": claim.get("topic") or topic,
+                         "heading": claim.get("title"), "origins": claim_origin_logins(run, claim)}
+                run.claims_assembled.append(ident)
                 if len(claim["body"]) > limit:
                     run.oversized.append(f"{role}/{klass}:{topic}: one claim is ~{len(claim['body']) // CHARS_PER_TOKEN} tokens, "
                                      f"over the {run.args.budget} budget; split the memory it came from")
                     run.oversized_details.append({
-                        "slice": f"{role}/{klass}:{topic}",
-                        "memory": claim.get("topic") or topic,
+                        **ident,
                         # The harvest names a claim's topic after the memory (its frontmatter name, else the file's stem).
                         "source_file": f"{claim.get('topic') or topic}.md",
                         "tokens": len(claim["body"]) // CHARS_PER_TOKEN,
                         "budget": run.args.budget,
-                        "origins": claim_origin_logins(run, claim),
                     })
             for part, group in enumerate(groups, start=1):
                 suffix = "" if part == 1 else f"-{part}"
