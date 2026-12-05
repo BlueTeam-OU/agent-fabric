@@ -318,7 +318,7 @@ What it does, in order, each step safe to re-run:
    `fabric-secrets sync --no-pull` there. The store is ciphertext and travels by the same pipe; git clones only from a file, so on the target it is a mode-0600 bundle in a scratch directory of the account's home until the clone ends (removed on exit, HUP, INT and TERM).
 4. **The rest of the account**, by `new-agent-worker.sh finish --moved`: fresh clones from the registry of the main working copies
    the source held (a clone that is not a registry project is said, not carried), bootstrap, the role, the carrier release, **the
-   transport key minted fresh** and the roster row written with `host` (ADR-064 rule 3); agentd installed and **stopped**; the launch provider the source last launched on (`launch-provider.json`) is recorded on the target first, so the agent files follow it. The row
+   transport key minted fresh** and the roster row written with `host` (ADR-064 rule 3); agentd installed and **stopped**, and every other enabled `agent-fabric-*` unit (the state-backup timer would push into the store the two hosts share) stopped with it; the launch provider the source last launched on (`launch-provider.json`) is recorded on the target first, so the agent files follow it. The row
    is left for the coordinator, so this step ends exit 3 until the roster holds it.
 5. **The jobs**: `fabric-jobs export` on the source piped to `import` on the target, ids kept.
 

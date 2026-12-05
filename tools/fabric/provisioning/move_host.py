@@ -34,9 +34,10 @@ class Result:
     def ok(self) -> bool:
         return self.rc == 0
 
-    def why(self) -> str:
-        """The last non-empty line the command said, for a refusal; its status when it said nothing."""
-        for text in (self.err, self.out):
+    def why(self, quote_out: bool = True) -> str:
+        """The last non-empty line the command said, for a refusal; its status when it said nothing. `quote_out` False for a
+        command whose stdout is a document (a job list), which a message never quotes."""
+        for text in ((self.err, self.out) if quote_out else (self.err,)):
             lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
             if lines:
                 return lines[-1][:300]

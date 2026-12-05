@@ -102,6 +102,9 @@ if cmd[0] == "sh" and "launch-provider.json" in cmd[2]:
     out(w["launch"][host])
 if cmd[0] == "sh" and "launch_record.py" in cmd[2]:
     w.setdefault("launch_written", {})[host] = cmd[-1]; save(); sys.exit(0)
+if cmd[0] == "sh" and "merge -q --ff-only" in cmd[2]:
+    if w.get("ff_fail"): err("fatal: Not possible to fast-forward, aborting.", 128)
+    w["store"][host] = w["store"][w["source"]]; save(); sys.exit(0)
 if cmd[0] == "sh" and "rev-parse HEAD 2>/dev/null || echo none" in cmd[2]: out((w["store"].get(host) or "none") + "\n")
 if cmd[0] == "sh" and "bundle create" in cmd[2]: out("BUNDLE-OF-CIPHERTEXT")
 if cmd[0] == "sh" and "git clone" in cmd[2]:
@@ -132,7 +135,8 @@ if cmd[0] == "sudo":
         out("".join(f"{n} loaded {'active' if v['active'] else 'inactive'} running x\n" for n, v in units.items() if fnmatch.fnmatch(n, unit)))
     if verb == "list-unit-files":
         import fnmatch
-        out("".join(f"{n} enabled\n" for n, v in units.items() if v["enabled"] and fnmatch.fnmatch(n, unit)))
+        out("".join(f"{n} {'enabled' if v['enabled'] else 'disabled'}\n" for n, v in units.items()
+                    if (v["enabled"] or "--state=enabled" not in flags) and fnmatch.fnmatch(n, unit)))
     if verb == "enable": u["enabled"] = True
     if verb == "disable": u["enabled"] = False
     if "--now" in flags and verb == "enable": u["active"] = True
@@ -187,7 +191,10 @@ class Lab:
                                                                       "agent-fabric-tidy.timer": {"enabled": True, "active": True},
                                                                       CARRIER + "-daemon@p.service": {"enabled": True, "active": True},
                                                                       CARRIER + "-client@p.service": {"enabled": True, "active": True}},
-                                                               DST: {"agent-fabric-agentd.service": {"enabled": False, "active": False}}},
+                                                               DST: {"agent-fabric-agentd.service": {"enabled": False, "active": False},
+                                                                     "agent-fabric-state-backup.timer": {"enabled": False, "active": False},
+                                                                     "agent-fabric-harness.service": {"enabled": False, "active": False},
+                                                                     "agent-fabric-state-backup.service": {"enabled": False, "active": False}}},
                       **world}
         self.save()
         self.env_vars = {**os.environ, "FAKE_HX_STATE": self.state, "FAKE_GPG_LISTING": committed}
@@ -354,6 +361,9 @@ def main() -> int:
           rc in (0, 3) and lab.load().get("launch_written", {}).get(DST) == "anthropic", (rc, said))
     order = [c["argv"][1] if c["argv"][0].endswith("new-agent-worker.sh") else ("launch" if "launch_record.py" in " ".join(c["argv"]) else "") for c in lab.calls()]
     check("and it is recorded after prepare and before finish", [o for o in order if o in ("prepare", "launch", "finish")] == ["prepare", "launch", "finish"], order)
+    lab = fresh(jobs={SRC: [{"id": "j1", "state": "active", "title": "TITLE-OF-THE-JOB"}], DST: []})
+    rc, said = lab.move()
+    check("an active job is refused by its id; its title (job text) is in no message", rc == 1 and "active job: j1" in said and "TITLE-OF-THE-JOB" not in said, said)
     lab = fresh(launch={})
     try:
         rc, said = lab.move()
@@ -459,15 +469,22 @@ def main() -> int:
 
     # ---- the store, jobs and the dry run -------------------------------------------------------------------------------------------
     print("the store and the jobs on a target that already holds something")
+    lab = fresh(store={SRC: HEAD, DST: "9" * 40}, ff_fail=True)
+    rc, said = lab.move()
+    check("a store on the target that cannot be fast-forwarded to the source's is not replaced", rc == 1 and "is not replaced" in said and "store" not in mutating(lab.calls()), said)
     lab = fresh(store={SRC: HEAD, DST: "9" * 40})
     rc, said = lab.move()
-    check("a different store on the target is not replaced", rc == 1 and "is not replaced" in said and "store" not in mutating(lab.calls()), said)
+    check("a target store that is only behind (the source's moved on while the roster waited) is fast-forwarded from its remote, and the move goes on",
+          rc in (0, 3) and "fast-forwarded" in said and lab.load()["store"][DST] == HEAD, (rc, said))
     lab = fresh(store_id="01a00bc1-0000-7000-8000-000000000000")
     rc, said = lab.move()
     check("a store that answers another agent id is refused", rc == 1 and "answers agent id" in said, said)
     lab = fresh(jobs={SRC: [{"id": "j1", "state": "done", "title": "t"}], DST: [{"id": "j77", "state": "queued", "title": "z"}]})
     rc, said = lab.move()
-    check("a target job list that is not the source's is not merged", rc == 1 and "not merged" in said, said)
+    check("a target job list that is not the source's is not merged, and the refusal says how to reset the unused one", rc == 1 and "not merged" not in said and "remove" in said and "jobs.json" in said, said)
+    lab = fresh(jobs={SRC: [{"id": "j1", "state": "paused", "title": "t"}], DST: [{"id": "j1", "state": "done", "title": "t"}]})
+    rc, said = lab.move()
+    check("the same ids in another state are not 'already carried'", rc == 1 and "ids or states differ" in said, said)
     lab = fresh(jobs={SRC: [], DST: []})
     rc, said = lab.move()
     check("no jobs: said, nothing piped", rc == 0 and "the source has none" in said and not any(c["argv"][0].endswith("fabric-jobs") and c["argv"][1] in ("export", "import") for c in lab.calls()), said)
@@ -636,6 +653,9 @@ def main() -> int:
     w = lab.load()
     check("after the placement change: exit 0, the target's agentd enabled and active, the carrier start op then ping asked", rc == 0
           and w["units"][DST]["agent-fabric-agentd.service"]["enabled"] and w["units"][DST]["agent-fabric-agentd.service"]["active"], (rc, said))
+    check("the target's timers and harness, which the move left off, are started with its control agent",
+          all(w["units"][DST][n]["enabled"] and w["units"][DST][n]["active"] for n in ("agent-fabric-state-backup.timer", "agent-fabric-harness.service"))
+          and not w["units"][DST]["agent-fabric-state-backup.service"]["enabled"], w["units"][DST])
     ctl = ctl_ops(lab)
     check("in the order stop(source) by fabric-ctl, then, once placed on the target, start and ping: the stop with --from goes by unit name, "
           "never by fabric-ctl, which would address the target", ctl == [STOP_OP, START_OP, "ping"], ctl)
@@ -676,6 +696,9 @@ def main() -> int:
     rc, said = cut(lab)
     check("a job that went active on the source after the move is refused, naming it", rc == 1 and "active job" in said and "j1" in said
           and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"], said)
+    lab = fresh(placed="")
+    rc, said = cut(lab, source=SRC)
+    check("a login placed nowhere is refused with --from too, saying so", rc == 1 and "placed nowhere" in said and ctl_ops(lab) == [], said)
     lab = fresh(placed="")
     rc, said = cut(lab)
     check("a login placed nowhere, with no --from, is refused (no stop is planned on host '')", rc == 1 and "placed nowhere" in said and ctl_ops(lab) == [], said)
@@ -749,6 +772,8 @@ def main() -> int:
                 rc = self.render_rc
             elif last == "roster-row":
                 out = json.dumps(row)
+            elif argv[:3] == ["systemctl", "--user", "list-unit-files"]:
+                out = "agent-fabric-state-backup.timer enabled\nagent-fabric-agentd.service enabled\nagent-fabric-tidy.timer enabled\n"
             elif argv[0] == "cat":
                 out = json.dumps({"rows": self.rows})
             return subprocess.CompletedProcess(argv, rc, out, "")
@@ -782,10 +807,15 @@ def main() -> int:
         carrier_step.carrier_steps(w)
         check("a moved account's carrier step installs, leaves agentd disabled and stopped, and never starts the carrier",
               any(a[:3] == ["systemctl", "--user", "disable"] and "--now" in a for a in w.ran) and not any(a[-1] == "start" or "enable" in a for a in w.ran), w.ran)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        carrier_step.carrier_steps(w)
+        stopped = [a[-1] for a in w.ran if a[:3] == ["systemctl", "--user", "disable"]]
+        check("a moved account is left with every enabled agent-fabric unit off, the state-backup timer included (it would push into the shared store)",
+              {"agent-fabric-state-backup.timer", "agent-fabric-tidy.timer", "agent-fabric-agentd.service"} <= set(stopped), stopped)
         w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}], manager=False)
         carrier_step.carrier_steps(w)
         check("with no user manager nothing was started, so nothing is stopped, and it says so",
-              not any(a[0] == "systemctl" for a in w.ran) and any("never started" in t for t in w.said), (w.ran, w.said))
+              not any(a[0] == "systemctl" for a in w.ran) and any("nothing was started" in t for t in w.said), (w.ran, w.said))
         w = Worker(True, [], dry=True)
         carrier_step.carrier_steps(w)
         check("a dry run runs nothing as the account", w.ran == [] and any("would" in t for t in w.said), (w.ran, w.said))

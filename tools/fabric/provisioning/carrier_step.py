@@ -29,6 +29,8 @@ that fails dies (steps are idempotent, a re-run converges).
 """
 from __future__ import annotations
 
+import re
+
 import json
 import os
 import socket
@@ -38,6 +40,7 @@ import roots
 
 OPEN_EXIT = 3        # the worker's and new-agent's status for "every step ran; something is left for another login or a re-run"
 UNIT = "agent-fabric-agentd"
+DORMANT_UNIT = re.compile(r"agent-fabric-[A-Za-z0-9_.@-]+\.(service|timer)")
 NO_KEY_EXIT = 4   # gzcoord/carrier/main.py NO_KEY_EXIT: roster-row's status for "the key is not on origin/main yet"
 ROW_DIR_MODE = 0o755
 ROW_MODE = 0o644      # the row holds a public PeerId and signatures; the coordinator's login must read it
@@ -213,23 +216,32 @@ def start(w, env: list[str] | None = None) -> list[str]:
 
 
 def leave_dormant(w, env: list[str] | None) -> None:
-    """7e for a moved account: the unit installed and not running. Bootstrap (step 7) ran `enable --now` on the control agent,
-    and bootstrap.py is the supply tier's, so the worker undoes the start here; a re-run finds it already off. A host with no
-    user manager never started it."""
+    """7e for a moved account: everything bootstrap (step 7) enabled and started is off again, the control agent, the harness and
+    the timers alike: a timer left running would, from the target, back this agent's state up into the store it shares with the
+    source. bootstrap.py is the supply tier's, so the worker undoes the start here; a re-run finds it already off. A host with
+    no user manager never started anything."""
     login = w.a.login
     if w.a.dry:
-        w.say(f"would: as {login}: systemctl --user disable --now {UNIT} (moved: dormant until move_agent.py --cut-over)")
+        w.say(f"would: as {login}: systemctl --user disable --now {UNIT} and every other enabled agent-fabric-* unit (moved: dormant until move_agent.py --cut-over)")
         return
     run_dir = env[0].split("=", 1)[1]
     if not w.sudo_test("-S", f"{run_dir}/bus"):
-        w.say(f"7e. moved: no user manager at {run_dir}/bus, so {UNIT} was never started; it stays installed and dormant")
+        w.say(f"7e. moved: no user manager at {run_dir}/bus, so nothing was started; {UNIT} stays installed and dormant")
         return
-    got = w.as_login(["systemctl", "--user", "disable", "--now", UNIT + ".service"], env=env, login_shell=False)
-    if got.returncode != 0:
-        for ln in _tail(got.stdout):
+    listing = w.as_login(["systemctl", "--user", "list-unit-files", "agent-fabric-*", "--state=enabled", "--no-legend", "--plain"],
+                         env=env, login_shell=False)
+    if listing.returncode != 0:
+        for ln in _tail(listing.stdout):
             w.say(f"   {ln}")
-        w.die(f"step failed: systemctl --user disable --now {UNIT} as {login}; nothing after it ran")
-    w.say(f"7e. moved: {UNIT} installed and stopped, the carrier's units not started (move_agent.py --cut-over starts them)")
+        w.die(f"step failed: systemctl --user list-unit-files as {login}; nothing after it ran")
+    names = [ln.split()[0] for ln in listing.stdout.splitlines() if ln.split() and DORMANT_UNIT.fullmatch(ln.split()[0])]
+    for unit in sorted(set(names) | {UNIT + ".service"}):
+        got = w.as_login(["systemctl", "--user", "disable", "--now", unit], env=env, login_shell=False)
+        if got.returncode != 0:
+            for ln in _tail(got.stdout):
+                w.say(f"   {ln}")
+            w.die(f"step failed: systemctl --user disable --now {unit} as {login}; nothing after it ran")
+    w.say(f"7e. moved: {UNIT} and {max(len(names) - 1, 0)} other unit(s) stopped and disabled, the carrier's units not started (move_agent.py --cut-over starts them)")
 
 
 def carrier_steps(w) -> list[str]:

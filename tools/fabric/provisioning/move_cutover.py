@@ -25,7 +25,7 @@ import subprocess
 
 from control import units
 from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP
-from provisioning.move import ACCOUNT_JOBS, OPEN_EXIT, Env, Refused, read_json
+from provisioning.move import ACCOUNT_JOBS, JOBS_FILE, OPEN_EXIT, Env, Refused, read_json
 
 UNIT_PATTERN = "agent-fabric-*"
 UNIT_NAME = re.compile(r"agent-fabric-[A-Za-z0-9_.@-]+\.(service|timer)")
@@ -64,10 +64,10 @@ class CutOver:
         placed = str((reg.get("placement") or {}).get(self.login, "")) if isinstance(reg, dict) and isinstance(reg.get("placement"), dict) else ""
         if self.target not in hosts:
             raise Refused(f"the target {self.target} is not registered in runtime/hosts/registry.json")
+        if not placed:
+            raise Refused(f"{self.login} is placed nowhere in the registry; a cut-over needs the login placed on the source or the target")
         if placed not in (self.target, self.source) and placed not in hosts:
             raise Refused(f"{self.login} is placed on '{placed}', which is not a registered host")
-        if not placed and not self.source:
-            raise Refused(f"{self.login} is placed nowhere in the registry and no --from names the source")
         if placed == self.target and not self.source:
             # Nothing records that the source was stopped; an unchecked source must not be taken for a stopped one.
             raise Refused(f"the placement already names {self.target} and no --from was given: run this verb with --from <source> "
@@ -105,7 +105,8 @@ class CutOver:
             raise Refused(f"{self.login} has an active job on {source} ({', '.join(active)}); finish, pause or deliver it first")
         if there != here:
             raise Refused(f"the jobs of {self.login} on {source} are not the ones carried to {self.target} "
-                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped")
+                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped. The target has "
+                          f"not run: remove {JOBS_FILE} on {self.target} as {self.login}, run the move again (it carries the list afresh), then this verb")
 
     # ---- the source -------------------------------------------------------------------------------------------------------
     def stop_source(self, host: str, *, via_ctl: bool) -> None:
@@ -161,6 +162,14 @@ class CutOver:
             return
         uid = self.step(lambda: units.user_uid(self.run_op, host, self.login, STEP_TIMEOUT_S))
         self.act("enable", host, uid, units.UNIT, ("--now",))
+        # What the move left disabled (leave_dormant): the harness and the timers, started again with the control agent.
+        files = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-unit-files", STEP_TIMEOUT_S,
+                                                  UNIT_PATTERN, ("--no-legend", "--plain")))
+        if files[0] != 0:
+            raise Refused(f"the unit files of {self.login} on {host} could not be listed (exit {files[0]})")
+        for name in sorted({ln.split()[0] for ln in files[1].splitlines() if ln.split()}):
+            if UNIT_NAME.fullmatch(name) and (name.endswith(".timer") or name == units.HARNESS_UNIT):
+                self.act("enable", host, uid, name, ("--now",))
         self.e.sleep(units.SETTLE_S)
         state = self.step(lambda: units.is_active(self.run_op, host, self.login, uid, STEP_TIMEOUT_S))
         if state != "active":

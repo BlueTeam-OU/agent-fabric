@@ -112,6 +112,8 @@ mv "$d/store" "$store"
 # AGENTS.md names; the writer on the target keeps an existing record, so the carried one is what `finish` finds.
 READ_LAUNCH = 'cat "${XDG_STATE_HOME:-$HOME/.local/state}/agent-fabric/agents/$(id -un)/launch-provider.json"'
 WRITE_LAUNCH = 'exec python3 -I "$HOME/projects/agent-fabric/tools/fabric/provisioning/launch_record.py" "$1"'
+JOBS_FILE = "${XDG_STATE_HOME:-~/.local/state}/agent-fabric/agents/<login>/jobs.json"
+STORE_FF = f'git -C "$HOME/{STORE_REL}" fetch -q origin main && git -C "$HOME/{STORE_REL}" merge -q --ff-only FETCH_HEAD'
 STORE_HEAD = f'git -C "$HOME/{STORE_REL}" rev-parse HEAD 2>/dev/null || echo none'
 STORE_BUNDLE = f'exec git -C "$HOME/{STORE_REL}" bundle create - --all'
 
@@ -198,6 +200,7 @@ class Move:
         self.agent_id = ""
         self.role = ""
         self.provider = ""
+        self.job_table: list[tuple[str, str]] = []
         self.committed: list[mk.Key] = []
         self.probe = Probe()
         self.job_ids: list[str] = []
@@ -302,12 +305,13 @@ class Move:
         except ValueError:
             rows = None
         if not isinstance(rows, list) or not all(isinstance(j, dict) and isinstance(j.get("id"), str) for j in rows):
-            out.append(f"{login}'s job list could not be read (fabric-jobs list --json --all: {jobs.why()})")
+            out.append(f"{login}'s job list could not be read (fabric-jobs list --json --all: {jobs.why(False)})")
         else:
             self.job_ids = sorted(j["id"] for j in rows)
+            self.job_table = sorted((j["id"], str(j.get("state", ""))) for j in rows)
             for j in rows:
                 if j.get("state") == "active":
-                    out.append(f"{login} has an active job: {j['id']} ({str(j.get('title', ''))[:60]}); finish, pause or deliver it first")
+                    out.append(f"{login} has an active job: {j['id']}; finish, pause or deliver it first")
         role = self.hx.run(s, [ACCOUNT_ROLE, "status"], login=login, timeout=120)
         bound = [ln.split()[1] for ln in role.out.splitlines() if ln.startswith("role") and len(ln.split()) > 1] if role.ok else []
         if len(bound) != 1:
@@ -495,7 +499,14 @@ class Move:
         if head == p["head"]:
             self.say(f"3. the store: already on {self.target} at {head[:12]}")
         elif head != "none":
-            raise Refused(f"the store on {self.target} is at {head[:12]}, not at the source's {p['head'][:12]}; it is not replaced")
+            # The source's store moves on while the move waits for the roster merge (its own state backup commits and pushes): a
+            # target that is only behind is fast-forwarded from the same remote; one that diverged is never replaced.
+            ff = self.hx.run(self.target, ["sh", "-c", STORE_FF], login=self.login, timeout=300)
+            now = self.hx.run(self.target, ["sh", "-c", STORE_HEAD], login=self.login, timeout=120).out.strip()
+            if now != p["head"]:
+                raise Refused(f"the store on {self.target} is at {head[:12]} and could not be brought to the source's {p['head'][:12]} "
+                              f"by a fast-forward from its remote ({ff.why()}); it is not replaced")
+            self.say(f"3. the store: {self.target} fast-forwarded {head[:12]} -> {now[:12]}")
         else:
             self.say(f"3. the store: {self.source} -> {self.target} as a bundle, clone, remote and trust anchors set")
             exp, imp = self.hx.pipe((self.source, ["sh", "-c", STORE_BUNDLE], self.login),
@@ -512,23 +523,25 @@ class Move:
         self.say(f"3. fabric-secrets sync ran on {self.target}" + (" (some names are missing: exit 2, as at a first sync)" if sync.rc == 2 else ""))
 
     # ---- 5. the jobs ------------------------------------------------------------------------------------------------------
-    def target_job_ids(self) -> list[str]:
+    def target_job_table(self) -> list[tuple[str, str]]:
         r = self.hx.run(self.target, [ACCOUNT_JOBS, "list", "--json", "--all"], login=self.login, timeout=120)
         try:
             rows = json.loads(r.out) if r.ok else None
         except ValueError:
             rows = None
         if not isinstance(rows, list) or not all(isinstance(j, dict) and isinstance(j.get("id"), str) for j in rows):
-            raise Refused(f"{self.login}'s job list on {self.target} could not be read: {r.why()}")
-        return sorted(j["id"] for j in rows)
+            raise Refused(f"{self.login}'s job list on {self.target} could not be read: {r.why(False)}")
+        return sorted((j["id"], str(j.get("state", ""))) for j in rows)
 
     def carry_jobs(self) -> None:
-        there = self.target_job_ids()
-        if there and there == self.job_ids:
+        there = self.target_job_table()
+        if there and there == self.job_table:
             self.say(f"5. jobs: the {len(there)} job(s) are already on {self.target}")
             return
         if there:
-            raise Refused(f"{self.login}'s job list on {self.target} holds {len(there)} job(s) that are not the source's {len(self.job_ids)}; not merged")
+            raise Refused(f"{self.login}'s job list on {self.target} holds {len(there)} job(s) that are not the source's {len(self.job_ids)} "
+                          f"(ids or states differ: the source's list changed since it was carried). `import` fills an empty list only; "
+                          f"the target has not run, so remove {JOBS_FILE} on {self.target} as {self.login} and run the move again")
         if not self.job_ids:
             self.say("5. jobs: the source has none")
             return
@@ -536,6 +549,6 @@ class Move:
         bad = pipe_failure("the jobs carry", self.source, self.target, exp, imp)
         if bad:
             raise Refused(bad)
-        if self.target_job_ids() != self.job_ids:
+        if self.target_job_table() != self.job_table:
             raise Refused(f"after the import the job ids on {self.target} are not the source's")
         self.say(f"5. jobs: {len(self.job_ids)} job(s) moved, ids kept")
