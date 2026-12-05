@@ -342,7 +342,8 @@ What it refuses, in order, and why:
      (8 and 16 are the default numbers; the policy's, read as THE ARMING POLICY above, are the ones applied.)
 
   5b. a branch past commits.refuse_over (the live policy's) with a commit on its
-     first-parent line (a fold or a sync at its merge) that raised its count and carries no `Owner-Word: <YYYY-MM-DD> "<words>"` trailer
+     first-parent line (a fold or a sync at its merge) that raised its count and
+     carries no `Owner-Word: <YYYY-MM-DD> "<words>"` trailer
      (agent-fabric ADR-019 §5 rule 4): refused naming each such commit; no basis
      lifts it, the owner's word at arming is not the trailer on the commit;
 
@@ -1282,8 +1283,8 @@ def arm(argv: list[str]) -> int:
         raise refuse(f"pr-gate read head {gate_head}, and the other gates {head[:8]}: a push landed while they ran;"
                      f" review the new range, then arm again")
     # ADR-019 §5 rule 4: past commits.refuse_over each commit on the branch's first-parent line that raised the count
-    # carries its own Owner-Word trailer; a fold or a sync is judged at its merge. Arming is a later, separate word, so no basis lifts this: it would stand in for a trailer the commit
-    # hook already refused to let through. The policy is the live one this run loaded, as the gate judged by.
+    # carries its own Owner-Word trailer; a fold or a sync is judged at its merge. Arming is a later, separate word, so
+    # no basis lifts this: it would stand in for a trailer the commit hook already refused to let through. The policy is the live one this run loaded, as the gate judged by.
     no_word = row.get("no_owner_word")
     if isinstance(no_word, str):
         raise Unanswered(f"pr-gate could not walk #{num}'s branch ({no_word}); the Owner-Word rule is not applied to a guess")
