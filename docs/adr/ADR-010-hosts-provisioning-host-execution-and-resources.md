@@ -35,9 +35,12 @@ fifteen others.
 **One boundary, two backends.** `runtime/hosts/registry.json` names the
 hosts (by short hostname) and each account's **placement**.
 `runtime/hostexec/hostexec <host> [--as <login>] -- <cmd>` runs one command
-there: directly on the host this checkout is on (`ssh: null`, the **local
-backend**, today's sudo access), over `ssh` to the host's operator
-elsewhere — the **same worker** (`runtime/hostexec/worker`) either way,
+there: directly when `<host>` is the host the process runs on
+(`current_host()`), whatever its row's `ssh` says (the **local backend**,
+today's sudo access); over `ssh` to the host's operator when it is
+another host whose row names a destination; and never when it is another
+host whose `ssh` is `null`, which has no route from here and is refused,
+not run locally (A 2026-12-05) — the **same worker** (`runtime/hostexec/worker`) either way,
 because `getent`, PAM, `/run/user`, rootless containers and the account's
 home are host-local. `bin/fabric-host` is the person's interface.
 
@@ -254,3 +257,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-03 | A build directory in use is never tidied; a low disk raises an alarm | §5 rule 13 |
 | 2026-12-03 | Switch keeps a target in use; the session running it does not count | §5 rule 13: switch applies tidy's in-use check, exempting its own session's tree as built by #770 and #774 |
 | 2026-12-04 | One low-disk message per filesystem and episode | §5 rule 13 (#773, j204) |
+| 2026-12-05 | The backend follows the host it runs on; ssh null elsewhere is refused | §2 (#780, j183/j186) |

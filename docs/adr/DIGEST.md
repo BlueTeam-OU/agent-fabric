@@ -320,6 +320,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — tidy keeps a build directory a process stands over (anywhere in its checkout) or holds open; each control agent reports its home's disk, low under 10% free, and the coordinator's disk alarm sends one message per episode (§5 rule 13).
 - A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
+- A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
 
@@ -1295,7 +1296,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   home paths; the drain runs per project; no local cross-host reads (§5
   rules 9-14). Amends ADR-013, ADR-014.
 - A 2026-10-20 — an anchor may name its project, `<project>:<path>` (§5 r1-2).
-- A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11; not yet built).
+- A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11).
+- A 2026-12-05 — that rewrite is built; a file a correction was applied into, and a drain bringing the topic more than one claim, keep the cue test (§5 r11).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report.
 

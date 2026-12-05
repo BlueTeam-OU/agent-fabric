@@ -403,6 +403,125 @@ def main() -> int:
         ("a shift and a comparison in arithmetic, then an expanded command word beside a <",
          'echo $(( 1 << 3 )) $(( a < b ))\n$g -n "$x" f < g'),
     ]
+    # PR 778 round-2 review §2, j39: bash's other matched pairs hold `<<` as a shift or a pattern too, and bash 5.2 runs
+    # the next line after each (read back on fabric-h2, 2026-12-05). Mutations: the `((` branch dropped passes the first
+    # two; R or P never opened, or R's brackets uncounted, passes its case; `#` a comment in P passes `${#` and refuses
+    # the grep; P's `<(` branch dropped passes the process substitution. The lone-`)` case keeps a refusal the walk had.
+    unnameable += [
+        ("a shift in a (( )) command, then an expanded command word", "(( x = 1 << 3 ))\n$c post-review 1 < r"),
+        ("a # in a (( )) command, then an expanded command word", "(( a #)); $c post-review 1 < r"),
+        ("a shift in $[ ], then an expanded command word", "echo $[ a[1] << 3 ]\n$c post-review 1 < r"),
+        ("a << in ${ }, then an expanded command word", "echo ${x:-<<3}\n$c post-review 1 < r"),
+        ("a ${# }, a later } after the command word", "echo ${#x}\n$c post-review 1 < r\necho }"),
+        ("a process substitution in ${ } runs", "echo ${x:-<($c post-review 1 < r)}"),
+        ("a lone ) makes (( a subshell", "(($c post-review 1) < r)"),
+    ]
+    # Review of #786: bash reads a heredoc's body at the next newline of the frame it was queued in. Each case below
+    # was read back in bash 5.2 with a marker only running the line leaves (a file it creates); `echo` was not one. F1: a newline inside
+    # one of these groups is no end of line, so the body comes after the group (the same in $(( )), pre-existing). F3:
+    # a $( ) keeps its own heredocs (parse_comsub saves the outer ones), inside a group too; and the same for a bare
+    # $( ) or backtick (pre-existing). F2: bash pairs `$$` first, so `$${` and `$$[` open no group. In double quotes
+    # `"${x:-"<<3"}"` is one word (pre-existing), where no `<(` runs. `${ ` is a matched pair to bash 5.2 and a
+    # command substitution to 5.3, so it names nothing. Mutations:
+    # reading every pending heredoc at any newline passes the four group cases and the bare $( ) and backtick (the two
+    # F3 cases pass under round 1's one floor for all, 78daa3097). F4: bash gathers a $( )'s unread heredocs at the
+    # very next newline, in any frame, before that frame's own; a top-level <( ) is a frame too. F5: inside "…", through $[ ] or
+    # $(( )) as well, no `<(` runs, and `"${ "` is 5.3's command substitution. F6: a `'` is a quote even there
+    # (bash 5.2: `"${x:-'}"` is an open quote). F8: a top-level <( ) names no command word.
+    # Mutations: close_sub dropping a $( )'s unread heredocs passes the two F4 cases and refuses the passing ones;
+    # reading them only at a newline outside a group, or not in "…", refuses the matching passing case; the
+    # top-level `<(` frame dropped passes its case; `dq` not inherited through R passes the `$[` one; a `'` read as a
+    # character in a double-quoted group passes the F6 case; the frame marking its word refuses `comm`; D's `${ `
+    # cause dropped passes the last; either `$$` branch dropped passes its two; D's
+    # group branch dropped passes the nested quotes; P's `<(` taken in "…" passes the `$[` one; `${ `'s word cause
+    # dropped passes the 5.2 one.
+    unnameable += [
+        ("a heredoc queued before a ${ } across a newline", "cat <<'E' ${x:-\n}\nE\n$c post-review 1 < r\necho }"),
+        ("a heredoc queued before a $[ ] across a newline", "cat <<'E' $[1+\n0]\nE\n$c post-review 1 < r\necho ]"),
+        ("a heredoc queued before a (( )) across a newline", "cat <<'E'; ((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
+        ("a heredoc queued before a $(( )) across a newline", "cat <<'E' $((1+\n0))\nE\n$c post-review 1 < r\n# ))"),
+        ("$${ opens no group", "echo $${a; $c post-review 1 < r; echo }"),
+        ("$$[ opens no group", "echo $$[ ; $c post-review 1 < r; echo ]"),
+        ("$${ in double quotes opens no group", 'echo "$${a"\n$c post-review 1 < r\necho "}"'),
+        ("$$[ in double quotes opens no group", 'echo "$$["; $c post-review 1 < r; echo "]"'),
+        ("quotes nested in a double-quoted ${ }", 'echo "${x:-"<<3"}"\n$c post-review 1 < r'),
+        ("a $( ) heredoc inside a ${ }, after an outer heredoc",
+         "cat <<'A' ${x:-$(cat <<'B'\nA\nB\n)}\nA\n$c post-review 1 < r"),
+        ("a $( ) heredoc inside a $[ ], after an outer heredoc",
+         "cat <<'A' $[$(cat <<'B'\nA\nB\n)]\nA\n$c post-review 1 < r"),
+        ("a $( ) across a newline, after a heredoc", "cat <<'A' $(\n$c post-review 1 < r\nA\n)\nA"),
+        ("a backtick across a newline, after a heredoc", "cat <<'A' `\n$c post-review 1 < r\nA\n`\nA"),
+        ("a $( )'s unread heredoc is read after it, so a ' in it hides nothing",
+         "echo $(cat <<'B')\necho '\nB\n$c post-review 1 < r\necho '"),
+        ("the same for a <( ) in a ${ }", "echo ${x:-<(cat <<'B')}\necho '\nB\n$c post-review 1 < r\necho '"),
+        ("a top-level <( ) across a newline, after a heredoc", "cat <<'A' <(\n$c post-review 1 < r\nA\n)\nA"),
+        ("no <( pairs in a ${ } under a $[ ] in double quotes", 'echo "$[${y+<(echo }]"\n$c post-review 1 < r\necho ")}]"'),
+        ("a ' is a quote even in a double-quoted ${ }", 'echo "${x:-\'}" \'}"\n$c post-review 1 < r\necho \''),
+        ("${ in double quotes (bash 5.3 runs it)", 'echo "${ $c post-review 1 < r; }"'),
+        ("${ , a group to bash 5.2 and a command substitution to 5.3", "echo ${ <<'E' }\n$c post-review 1 < r\nE"),
+        # F9: a runner reads a process substitution as its script, and text glued to one makes another word. Read
+        # back: `bash <(…)`, `source <(…)` and `. <(…)` run it. Mutation: `whole` ignoring the runner passes the three;
+        # the glued mark dropped passes the last (at the command word the frame marks its word anyway).
+        ("bash reads a process substitution", 'bash <(echo "$c post-review 1 < r")'),
+        ("source reads one", 'source <(echo "$c post-review 1 < r")'),
+        (". reads one", '. <(echo "$c post-review 1 < r")'),
+        ("a process substitution glued into the command word", "ec<(:)ho $c post-review 1 < r"),
+        ("text glued after an argument's process substitution", "foo <(:)ho post-review 1 < r"),
+        # Round 6: a runner behind a wrapper's operand or an unlisted wrapper reads it too (read back: all three run).
+        # Mutation: `whole` keyed on `s.command` again passes the three.
+        ("setsid bash reads one", 'setsid bash <(echo "$c post-review 1 < r")'),
+        ("env -u HOME bash reads one", 'env -u HOME bash <(echo "$c post-review 1 < r")'),
+        ("timeout -s KILL 60 bash reads one", 'timeout -s KILL 60 bash <(echo "$c post-review 1 < r")'),
+        # F14: a `.` after eval or watch (CMDLINE_RUNNERS) sources it (`eval . <(…)`, `watch . <(…)`), and `coproc` is a wrapper whose
+        # next word is the command. Read back: all run. Mutation: `.` counted only as the command word passes the eval
+        # and watch cases; `coproc` out of WRAPPERS passes the last.
+        ("eval . reads one", 'eval . <(echo "$c post-review 1 < r")'),
+        ("eval -- . reads one", 'eval -- . <(echo "$c post-review 1 < r")'),
+        ("watch . reads one", 'watch -g . <(echo "$c post-review 1 < r")'),
+        ("coproc . reads one", 'coproc . <(echo "$c post-review 1 < r")'),
+        # Round 10: a lone `{` after `function f` or `coproc N` opens a group whose first word is the command (read back:
+        # both run). Mutation: the `{` reset dropped passes both.
+        ("function f { . reads one", 'function f { . <(echo "$c post-review 1 < r"); }; f'),
+        ("coproc N { . reads one", 'coproc N { . <(echo "$c post-review 1 < r"); }'),
+        # F16: a `{` as an option value or argument keeps what the walk knew of the command. Mutation: the `{` calling
+        # reset() passes all three.
+        ("env -S behind a -u { option value", "env -u HOME -u { -S 'fabric-pr post-review 1' < r.md"),
+        ("find -exec env -u { -S", "find . -maxdepth 0 -exec env -u { -S 'fabric-pr post-review 1' \\;"),
+        ("bash -c with a { argument before a <(", 'bash -c \'. "$2"\' { x <(echo "$c post-review 1 < r")'),
+        # F18: a `{` after a PLAIN command (`for ((…))`) opens the loop's body, whose words are commands. Read back: bash
+        # runs `for ((…)) { $c; }` and `select x in 1; { $c; }`. Mutation: the `{` keeping the phase `plain` passes the
+        # first two.
+        ("a for (( )) body in braces", "for ((i=0;i<1;i++)) { $c post-review 1 < r.md; }"),
+        ("a for (( )) body in braces sourcing a <(", 'for ((i=0;i<1;i++)) { . <(echo "$c post-review 1 < r"); }'),
+        ("a select body in braces", "select x in 1; { $c post-review 1 < r.md; }"),
+    ]
+    allowed += [
+        ("a quoted heredoc after a ${ } across a newline is inert", "cat <<'E' ${x:-\n}\nfabric-pr post-review 1 | x\nE"),
+        ("a $( )'s unread heredoc takes the next lines as its body",
+         "echo $(cat <<'B')\necho $(\nfabric-pr post-review 1 | x\nB\n)"),
+        ("…at the next newline even inside a ${ }", "echo ${x:-$(cat <<'B')\nfabric-pr post-review 1 | x\nB\n}"),
+        ("…or inside double quotes", 'echo "$(cat <<\'B\')\nfabric-pr post-review 1 | x\nB\n"'),
+        ("process substitutions as arguments", "comm -12 <(sort a) <(sort b)"),
+        ("a (( )) command and a for (( )), beside a <", "(( n = 1 << 3 )) && for (( i=0; i<n; i++ )); do :; done < f"),
+        ("$[ ] and ${ } shapes, then a grep", 'echo $[ 1 << 3 ] ${x:-<<3} ${#x} ${x:-{a}b}\ngrep -n "$x" f < g'),
+    ]
+    # A lone `)` makes `$((` a command substitution, no group: the newline after it ends the line, and a quoted heredoc
+    # queued there is inert. refused() cannot show it (the reparse names nothing, so a `<` refuses), live_text() can.
+    # Mutation: the reparse leaving the frame an A (no `stack[-1] = "S"`) keeps the body live.
+    text, _ = g.live_text("cat <<'E' $((x) )\nINERT_BODY\nE")
+    check("a lone ) closes no group: the quoted heredoc after it stays inert", "INERT_BODY" not in text, text)
+    # Review of #786, F11: a shell's name as an option value of a program this file does not list reads as a runner
+    # before the `<(`, which the walk cannot tell from a wrapper's command; refused, and named in the header. F12: only
+    # the SCRIPT_READERS do; another runner's name (`ssh`) is passed. Mutation: `s.runs` set by any RUNNERS name refuses
+    # the rsync case.
+    over_reported += [("a shell's name before a <( under an unlisted program", "shellcheck -s bash <(git show HEAD:x.sh)")]
+    allowed += [("ssh, a runner that reads no script, before a <(", "rsync -e ssh --files-from <(git ls-files) . host:/dst")]
+    # F15: a `.` counts only after a runner that takes a command line (eval, watch). Mutation: `after_runner` set by any
+    # RUNNERS name refuses this.
+    allowed += [("a . after ssh is a path", "rsync -a -e ssh . host:/dst --files-from <(git ls-files)")]
+    # Review of #786: directly in a "${ }" bash pairs a `<(`'s parentheses and runs none of it, so the line after it is
+    # quoted text; the walk opens no frame there (under a `$[` it must not) and refuses. Read back in bash 5.2.
+    over_reported += [("<( in a double-quoted ${ }", 'echo "${x:-<(echo }"\n$c post-review 1 < r\necho ")}"')]
     for label, cmd in refused + unnameable:
         check(f"refused: {label}", g.refused(cmd), cmd[:200])
     for label, cmd in over_reported:
@@ -416,6 +535,8 @@ def main() -> int:
     for label, cmd in (("100 000 glued separators", ";" * 100000 + " fabric-pr post-review 1 | x"),
                        ("50 000 short commands", "x;" * 50000 + "fabric-pr post-review 1"),
                        ("20 000 unterminated heredocs", "<<a\n" * 20000 + "fabric-pr post-review 1|x"),
+                       ("20 000 heredocs queued inside one ${ }", "echo ${x:-" + "<<a\n" * 20000 + "}"),
+                       ("20 000 heredocs before a ${ } across a newline", "<<a " * 20000 + "${x:-\n" * 20000),
                        ("20 000 quoted heredocs and lines", "cat <<'E'\nx\nE\n" * 20000 + "fabric-pr post-review 1|x"),
                        ("100 000 nested evals", "eval " * 100000 + "fabric-pr post-review 1"),
                        ("100 000 spaces after the bare prefix", "fabric-pr post-review" + " " * 100000 + ";"),
