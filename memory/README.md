@@ -258,6 +258,15 @@ it below a memory awaiting its rendering — and a run that harvested
 nothing changes none. Every path in the report is
 relative to the working copy, or to the fabric root for a fabric file.
 
+**No file changes only its stamp.** A slice, an `INDEX.md` or a
+`crossref.json` whose new text equals the file on disk but for its
+stamp (`distilled_at`, `generated_at`) is not written: it keeps its
+earlier stamp, and the report leaves it out of its files, counts and
+link check. A file the same run changed for real — a retire, a moved
+part — is written with the new stamp as before. Nothing is reverted by
+hand after an assembly; a stamp-only file in a drain's range is an
+assembler defect, reported to its holder.
+
 `harvest_memory.py` stamps the agent from `runtime/identity.py`, the
 project from the working copy's remote, and the working copy as a label.
 It reads only memories newer than the **watermark** the project's last

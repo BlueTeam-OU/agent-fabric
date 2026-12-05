@@ -15,7 +15,7 @@ from assembler.core import CARRIED_DROP, dropped_rows, files_changed, layout, Ru
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
-from assembler.links import unresolved_links
+from assembler.links import unresolved_links, NO_SUCH_RECORD
 
 
 def store_of(hr: dict) -> str:
@@ -227,6 +227,31 @@ def commit_message(report: dict[str, Any], built_against: str | None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def report_path_exists(project: str, rel: str) -> bool:
+    """Whether a path the drain report names exists, looked up where `report_rel` keyed it: a `.agent-fabric/` path is the
+    project's own file, in its working copy alone; asked of the fabric root too, another project's deleted slice answered
+    yes from the fabric's file at the same relative path and its writer key was never pruned. Any other path is a fabric
+    file (or a working-copy one) and is looked for in both, as before."""
+    return report_path_found(project, rel) is not None
+
+
+def report_path_found(project: str, rel: str) -> str | None:
+    wc = layout.working_copy_for(project)
+    roots_ = [wc] if rel.startswith(".agent-fabric/") else [wc, layout.FABRIC_ROOT]
+    return next((full for full in (os.path.join(root, rel) for root in roots_ if root) if os.path.exists(full)), None)
+
+
+def report_section_held(project: str, rel: str, heading: str) -> bool:
+    """Whether the file the report names still holds a section under `heading`."""
+    full = report_path_found(project, rel)
+    if full is None:
+        return False
+    try:
+        return heading in read_existing_slice(full)[1]
+    except (OSError, UnicodeDecodeError):
+        return True   # unknown stays unknown: a file that cannot be read keeps its writers, a visible failure elsewhere says why
+
+
 def correction_holds(project: str, entry: dict[str, Any]) -> bool:
     """Whether the slice an applied correction names still holds the text it applied."""
     for base in [layout.working_copy_for(project), layout.FABRIC_ROOT]:
@@ -287,8 +312,8 @@ def record_rehomed(other: Run) -> int:
         "replaced_sections": other.replaced_sections, "collision_decisions": other.applied_decisions, "retitles": other.retitles,
         "anchors_kept": other.anchors_kept, "anchors_lost": other.anchors_lost, "titles_one_lined": other.titles_one_lined,
     }
-    merged = merge_reports(previous or {}, current, lambda rel: any(os.path.exists(os.path.join(root, rel))
-                                                                    for root in (layout.working_copy_for(other.project), layout.FABRIC_ROOT) if root))
+    merged = merge_reports(previous or {}, current, lambda rel: report_path_exists(other.project, rel),
+                           lambda rel, heading: report_section_held(other.project, rel, heading))
     decisions = {d.get("key"): d for d in (previous or {}).get("collision_decisions") or [] if isinstance(d, dict)}
     for d in current["collision_decisions"]:
         decisions[d["key"]] = d
@@ -493,10 +518,8 @@ def report(run: Run) -> int:
         print(f"{run.project}'s own drain report is not replaced: {why}. This run's report is not written.", file=sys.stderr)
         return 1
     previous = previous or {}
-    def still_there(rel: str) -> bool:
-        roots = [layout.working_copy_for(run.project), layout.FABRIC_ROOT]
-        return any(root and os.path.exists(os.path.join(root, rel)) for root in roots)
-    report = merge_reports(previous, report, still_there)
+    report = merge_reports(previous, report, lambda rel: report_path_exists(run.project, rel),
+                           lambda rel, heading: report_section_held(run.project, rel, heading))
     report["obsolete_memories"] = carry_obsolete(previous.get("obsolete_memories"), run)
     report["dropped_collisions"] = carry_dropped(previous.get("dropped_collisions"), run)
     # Derived from the corpus and the drain's reads each time, like the collisions: never carried from an earlier report.
@@ -636,9 +659,11 @@ def report(run: Run) -> int:
         for note in run.empty_crossrefs:
             print(f"  {note}", file=sys.stderr)
     if report["unresolved_links"]:
-        print("\nUNRESOLVED LINKS (written as they are; fix the memory, or draft the memory they name):", file=sys.stderr)
+        print("\nUNRESOLVED LINKS (written as they are; fix the memory, or draft the memory they name; 'no such record' is a decision record the repository lacks):", file=sys.stderr)
         for row in report["unresolved_links"]:
-            print(f"  {row['slice']}#{row['heading']}: [[{row['target']}]] ({row['in']}): {row['why']}", file=sys.stderr)
+            # A record is no memory: the advice above is for a memory link, so a record is named bare.
+            shown = row["target"] if row["why"] == NO_SUCH_RECORD else f"[[{row['target']}]]"
+            print(f"  {row['slice']}#{row['heading']}: {shown} ({row['in']}): {row['why']}", file=sys.stderr)
     if collisions:
         print("\nTITLE COLLISIONS (both claims kept):", file=sys.stderr)
         for note in collisions:

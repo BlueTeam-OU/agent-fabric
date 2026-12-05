@@ -16,3 +16,21 @@ the corpus (`slices.remove_sections` already exists). The retire path is
 not built: the claims schema requires a non-empty body and `writer.py`
 replaces the section with an empty heading, so ADR-050 rule 7 names the
 three changes it needs.
+
+### Amendment 2026-12-03 — A References entry is resolved by its kind
+
+The dead-link report (the drain's `unresolved_links`, lint's warning on
+the committed corpus) came with j565 without a record; rule 11 writes it
+down and fixes how a *References* line is read. The line is rendered from
+every kind of citation a claim carries (`slices.claim_block` flattens the
+claims schema's free-keyed `citations`), and the resolver read each entry
+as a slice topic. Measured on gzapp's corpus at 5c2d3e024: 195 dead rows,
+of which 71 were `ADR-NNN`, 11 paths and 10 pull requests, all from
+*References* lines, and 103 real memory links. Every one of the 71 is a
+record in gzapp's own `docs/adr/` (ADR-024 its localization contract,
+ADR-066 its status page), and five of the numbers are also agent-fabric
+records on other subjects. Rewriting the slices to cite "agent-fabric
+ADR-NNN" was the alternative the job proposed and is rejected: it would
+point them at the wrong records. A bare number is its own repository's,
+as `adr.CITE_RE` already reads one inside `docs/adr`. A path's staleness
+stays `memory_check`'s; a pull request is not checked.

@@ -59,6 +59,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import roots  # noqa: E402
+import workingcopy  # noqa: E402
 
 FABRIC_ROOT = roots.engine_root()
 
@@ -134,6 +135,46 @@ def project_ids() -> list[str]:
         return []
 
 
+_REGISTRY_READ: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def _registry() -> dict | None:
+    """The projects registry, re-read only when its file changes: a memory index asks once per anchor. None when it cannot be read."""
+    path = roots.projects_registry(engine=FABRIC_ROOT)
+    try:
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size)
+        if _REGISTRY_READ.get(path, (None,))[0] != stamp:
+            _REGISTRY_READ[path] = (stamp, workingcopy.load_registry(path))
+        return _REGISTRY_READ[path][1]
+    except (OSError, ValueError):
+        return None
+
+
+def current_project(project: str | None) -> str | None:
+    """`project` as the registry names it now: an old id (`renamed_from`) is the project it became, and anything else is
+    returned as given — an id the registry does not hold, or a registry that cannot be read, is for the caller to judge."""
+    if not project:
+        return project
+    registry = _registry()
+    return (workingcopy.canonical_project(project, registry) if registry is not None else None) or project
+
+
+def project_aliases(project: str) -> list[str]:
+    """The current id of `project` and every id it was renamed from, current first; just `[project]` when the registry does not know it.
+    For a reader of rows recorded under the id of their day."""
+    now = current_project(project) or project
+    olds = sorted(old for old, new in workingcopy.renamed_ids(_registry() or {}).items() if new == now)
+    return [now, *olds]
+
+
+def known_project_ids() -> list[str]:
+    """`project_ids` and every id they were renamed from: the ids an anchor or a slice's origin may still carry, as stored
+    where nobody rewrites it. Only readers that resolve what they find use it (`current_project`); nothing emits an old id."""
+    registry = _registry() or {}
+    return sorted(set(project_ids()) | set(workingcopy.renamed_ids(registry)))
+
+
 def roles_dir() -> str:
     return roots.roles_dir(engine=FABRIC_ROOT)
 
@@ -196,7 +237,8 @@ def _binding_working_copy(project: str) -> str | None:
         binding = identity.binding_record()
     except Exception:  # noqa: BLE001
         return None
-    if binding.project == project and binding.working_copy:
+    # The caller's id is resolved (working_copy_for); a binding written before a rename names the old one.
+    if current_project(binding.project) == project and binding.working_copy:
         return binding.working_copy
     return None
 
@@ -207,7 +249,11 @@ def explicit_working_copies() -> dict[str, str]:
 
 
 def working_copy_for(project: str) -> str | None:
-    """The checkout holding `project`'s .agent-fabric/, if this run knows one."""
+    """The checkout holding `project`'s .agent-fabric/, if this run knows one. An old id (`renamed_from`) is asked as the
+    current one."""
+    if project in _WORKING_COPIES:
+        return _WORKING_COPIES[project]
+    project = current_project(project)
     if project in _WORKING_COPIES:
         return _WORKING_COPIES[project]
     # The fabric's own .agent-fabric/ is in the checkout that is running,

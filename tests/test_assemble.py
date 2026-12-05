@@ -3350,6 +3350,134 @@ def test_a_retitle_replaces_only_the_sections_that_share_its_cue(tmp: str) -> No
     assert all(f"## {h}" in text for h in ("Issue 851 is merged", "Release checklist", "Unrelated weather note")), text
 
 
+def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim(tmp: str) -> None:
+    """ADR-050 rule 11, the rewritten memory: a topic holding ONE claim written by the incoming claim's agent alone
+    is replaced by that agent's new claim whatever its heading. The cue test had filed the rewrite beside the old
+    text as `<topic>-2` (a project's drain of 2026-12-04). Controls: another agent's claim, a topic holding two
+    claims and a claim older than the section keep today's behaviour."""
+    old = {"class": "domain", "topic": "lists", "title": "how a list of cases is written so each item reads alone",
+           "body": "Old text.", "evidence": ["a1"], "observed_at": "2026-09-20"}
+    new = {"class": "domain", "topic": "lists", "title": "lists in my English", "body": "New text.", "evidence": ["a2"],
+           "observed_at": "2026-09-24"}
+
+    def landed(sub: str, first: list, agents: dict[str, str]) -> tuple[str, str, str]:
+        # A second topic, so the class is split into topic files: a lone topic stays in the flat class file, which
+        # many memories share and which the rule never reads as one memory's.
+        other = {"class": "domain", "topic": "other", "title": "Other", "body": "O.", "evidence": ["a9"]}
+        drain, claims_dir, out = build(os.path.join(tmp, sub), {"alpha": claims("alpha", [*first, other])})
+        agents = {**agents, "a9": "dev-01"}
+        with_agents(drain, agents)
+        assert run_assemble(drain, claims_dir, out).returncode == 0
+        return drain, claims_dir, out
+
+    drain, claims_dir, out = landed("same", [old], {"a1": "dev-01", "a2": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0 and "SUPERSEDED, same agent" in proc.stderr, proc.stderr
+    home = os.path.dirname(dom(out, "alpha", "domain", "lists.md"))
+    assert sorted(f for f in os.listdir(home) if f.startswith("lists")) == ["lists.md"], os.listdir(home)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert "New text." in text and "Old text." not in text and text.count("## ") == 1, text
+    report = json.loads(read(report_path(out)))
+    heads = {k.partition("#")[2] for k in report["section_writers"] if "lists.md" in k}
+    assert heads == {"lists in my English"}, f"the replaced section's writer key goes with it: {heads}"
+    assert [(r["old_heading"], r["new_heading"], r["decided_by"]) for r in report["retitles"]] == \
+        [("how a list of cases is written so each item reads alone", "lists in my English", "same-agent")], report["retitles"]
+
+    # Another agent's claim: not the same memory, so a section beside it, as today.
+    drain, claims_dir, out = landed("other", [old], {"a1": "dev-01", "a2": "dev-02"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text, proc.stderr + text
+    assert json.loads(read(report_path(out)))["retitles"] == []
+
+    # Two claims in the topic: the cue test, which a no-cue heading fails, so a new section.
+    second = {"class": "domain", "topic": "lists", "title": "release checklist", "body": "Steps.", "evidence": ["a3"],
+              "observed_at": "2026-09-20"}
+    drain, claims_dir, out = landed("two", [old, second], {"a1": "dev-01", "a2": "dev-01", "a3": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and text.count("## ") == 3, proc.stderr + text
+
+    # Two claims of one drain under the topic are not one rewrite: each is a section, as today.
+    drain, claims_dir, out = landed("pair", [old], {"a1": "dev-01", "a2": "dev-01", "a4": "dev-01"})
+    set_claims(claims_dir, "alpha", [new, {**new, "title": "weather notes", "body": "Rain.", "evidence": ["a4"]}])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text and "Rain." in text, proc.stderr + text
+
+    # A topic alone in its class lives in the flat class file, which many memories share: not one memory's.
+    drain, claims_dir, out = build(os.path.join(tmp, "flat"), {"alpha": claims("alpha", [old])})
+    with_agents(drain, {"a1": "dev-01", "a2": "dev-01"})
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Old text." in text and "New text." in text, proc.stderr + text
+
+    # A file a correction was applied into holds another memory's text too, so it is no single claim's: the correction stays.
+    drain, claims_dir, out = landed("corrected", [old], {"a1": "dev-01", "a2": "dev-01", "a5": "dev-01"})
+    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "fix", "title": "Corrected heading", "merge_target": old["title"],
+                                      "body": "Corrected, in full, with its reason and what follows from it.", "evidence": ["a5"]}])
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    text = read(dom(out, "alpha", "domain", "lists.md"))
+    assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr and "Corrected, in full" in text and "New text." in text, proc.stderr + text
+
+    # A claim dated before the section is asked about, never applied.
+    drain, claims_dir, out = landed("older", [old], {"a1": "dev-01", "a2": "dev-01"})
+    set_claims(claims_dir, "alpha", [{**new, "observed_at": "2026-09-01"}])
+    before = tree(out)
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 1 and "SUPERSEDING?" in proc.stderr and tree(out) == before, proc.stderr
+
+
+def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading(tmp: str) -> None:
+    """ADR-050 rule 3, one writer per section that exists. A `.agent-fabric/` key is the project's own file, looked up in
+    its working copy alone: the fabric root held a file at the same path and kept the key of a slice the project had
+    deleted. A key whose heading its file no longer holds goes too (a section removed outside the assembler)."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+    with_agents(drain, {"h1": "dev-01"})
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    report = json.loads(read(report_path(out)))
+    kept = next(k for k in report["section_writers"] if k.endswith("#Kept"))
+    ghost_slice = ".agent-fabric/memory/alpha/solution/ghost.md"
+    os.makedirs(os.path.join(out, os.path.dirname(ghost_slice)))
+    with open(os.path.join(out, ghost_slice), "w", encoding="utf-8") as fh:
+        fh.write("## Ghost\n\nIn the fabric root only.\n")
+    writer = {"agent": "dev-01", "host": "hostA"}
+    report["section_writers"].update({f"{ghost_slice}#Ghost": writer, f"{kept.partition('#')[0]}#Lost heading": writer})
+    with open(report_path(out), "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    keys = set(json.loads(read(report_path(out)))["section_writers"])
+    assert kept in keys, keys
+    assert f"{ghost_slice}#Ghost" not in keys, "a slice the project lacks is no slice because the fabric root has the path"
+    assert f"{kept.partition('#')[0]}#Lost heading" not in keys, "a heading the file no longer holds"
+
+    # The fabric project's own report keeps such a key while the file exists: its working copy is the fabric root.
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.report import report_path_exists, report_section_held
+    from assembler.core import layout
+    rel = ".agent-fabric/roles/python-dev.md"
+    assert os.path.exists(os.path.join(layout.FABRIC_ROOT, rel)), "the control's own premise"
+    assert report_path_exists(layout.FABRIC_PROJECT_ID, rel)
+    wc = os.path.join(tmp, "elsewhere")
+    os.makedirs(wc)
+    layout._WORKING_COPIES["demo-two"] = wc
+    try:
+        assert not report_path_exists("demo-two", rel), "another project's .agent-fabric/ path is not the fabric's"
+        assert report_path_exists("demo-two", "tools/fabric/assemble.py"), "a path that is not a project's own is looked for in both"
+        assert report_section_held(layout.FABRIC_PROJECT_ID, rel, "no such heading") is False
+    finally:
+        layout._WORKING_COPIES.pop("demo-two", None)
+
+
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from assembler.slices import shares_cue
@@ -4536,6 +4664,8 @@ def main() -> int:
         test_a_name_scoped_own_is_withheld_in_its_own_projects_slices_only,
         test_the_memories_skipped_for_no_roles_class_are_named_in_the_committed_report,
         test_a_held_slice_takes_its_retitles_out_of_the_report,
+        test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
+        test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
         test_a_flat_file_moved_in_is_deduplicated_by_text_and_restamped,
         test_every_role_the_project_binds_with_domain_slices_gets_an_index,

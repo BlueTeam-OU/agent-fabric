@@ -144,7 +144,8 @@ bash_size_findings = bash_shape_findings
 def host_registry_findings(root: str) -> list[str]:
     """runtime/hosts/registry.json: a host id is its short hostname, so ids
     are unique by construction and an ssh destination reaches one host;
-    exactly one host is the coordinator's (ssh null), the one hostexec reaches directly; a
+    exactly one host is the coordinator's (ssh null); hostexec reaches the host it runs on directly, and refuses
+    another whose ssh is null (ADR-010 §2, A 2026-12-05); a
     placement names a known host. Placement is where an account is, never
     who it is — the schema forbids anything else in a host entry."""
     findings: list[str] = []

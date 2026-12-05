@@ -261,7 +261,7 @@ class Whoami(_WhoamiKeys, total=False):
     cwd: str
     fabric_root: str
     state_dir: str
-    bound_project: str | None   # what the binding records, not what cwd resolves to (identity.BindingRecord)
+    bound_project: str | None   # the binding's project as the registry names it now (an old id resolved), not what cwd resolves to
     bound_working_copy: str | None
     fallback: bool
 
@@ -338,6 +338,19 @@ def _identity_module(root: str):
     return module
 
 
+def _current_project(ident: Any, project: Any) -> Any:
+    """`project` resolved through the identity module's `current_project` (an old id, renamed_from), else as given: an
+    identity.py from before the resolver (a root behind this tree during a rollout), or a registry that cannot be read,
+    must not turn whoami into its fallback or lose the bound id."""
+    resolve = getattr(ident, "current_project", None)
+    if resolve is None or not isinstance(project, str):
+        return project
+    try:
+        return resolve(project)
+    except (Exception, SystemExit):  # noqa: BLE001 — any failure keeps the id as bound
+        return project
+
+
 def whoami() -> Whoami:
     try:
         ident = _identity_module(paths.fabric_root())
@@ -346,25 +359,27 @@ def whoami() -> Whoami:
             raise TypeError("no agent")
         me = json.loads(json.dumps(ctx.as_dict()))
         me["binding"] = ctx.binding.file
-        me["bound_project"] = ctx.binding.project
+        me["bound_project"] = _current_project(ident, ctx.binding.project)
         me["bound_working_copy"] = ctx.binding.working_copy
         return me
     except (Exception, SystemExit):  # noqa: BLE001 — any failure is the Node's non-zero exit: the fallback
         pass
     agent = pwd.getpwuid(os.geteuid()).pw_name
     binding: Any = {}
-    file = None
+    file = ident = None
     try:
-        file = _identity_module(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))).binding_path(agent)
+        ident = _identity_module(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+        file = ident.binding_path(agent)
         with open(file, encoding="utf-8") as fh:
             binding = json.load(fh)
     except (Exception, SystemExit):  # noqa: BLE001 — an unreadable binding is no binding; the file's name, if known, still stands
         pass
     if not isinstance(binding, dict):
         binding = {}
+    project = _current_project(ident, binding.get("project"))
     return {"agent": agent, "host": socket.gethostname().split(".")[0], "role": binding.get("role"),
-            "project": binding.get("project"), "working_copy": binding.get("working_copy"),
-            "bound_project": binding.get("project"), "bound_working_copy": binding.get("working_copy"),
+            "project": project, "working_copy": binding.get("working_copy"),
+            "bound_project": project, "bound_working_copy": binding.get("working_copy"),
             "binding": file, "fallback": True}
 
 
