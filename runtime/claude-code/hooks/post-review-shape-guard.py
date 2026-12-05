@@ -310,7 +310,7 @@ class Simple:
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
                  "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner", "unnamed_stdin", "reader",
-                 "cmdline", "option_value", "stdin_flag", "loop_words")
+                 "cmdline", "option_value", "stdin_flag", "su_user", "loop_words")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -343,7 +343,8 @@ class Simple:
         # each (read back on bash 5.2 for all but su; #789 rounds 1 and 2).
         self.cmdline = False
         self.reader = ""            # the SCRIPT_READER (or `.`) that set `runs`: su's operand is a user, not a script
-        self.option_value = False   # the last word was a shell option that takes a value: the next is that value
+        self.option_value = 0       # how many words to come are the values of options already read (`-oO a b`)
+        self.su_user = False        # su's user is read: a later operand goes to the user's shell
         self.stdin_flag = False     # `-s` stood in a cluster: the operands are positional parameters, stdin the script
         self.loop_words = 0         # words after a PLAIN `for` or `select`: a `do` is its keyword only as the 1st or 2nd
         # A word of this command reads a path as a script (SCRIPT_READERS, or `.`), wherever the walk put the command
@@ -353,27 +354,36 @@ class Simple:
         self.after_runner = False   # eval or watch stood earlier in this command: a `.` after it reads a script (F14)
 
 
-# bash's long options that take the next word as their value (bash(1) INVOCATION); su's that give it a command line.
+# bash's long options that take the next word as their value (bash(1) INVOCATION); su's (util-linux su(1)) that give
+# it a command line, and those that take some other value. In a cluster, bash takes a value for each `o`/`O` anywhere
+# in it (`-abouo emacs ignoreeof`, shell.c parse_shell_options), su for each of SU_VALUE_FLAGS.
 SHELL_VALUE_LONG = {"--rcfile", "--init-file"}
 SU_COMMAND_LONG = {"--command", "--session-command"}
+SU_VALUE_LONG = SU_COMMAND_LONG | {"--shell", "--group", "--supp-group", "--whitelist-environment"}
+SU_VALUE_FLAGS = "sgGw"
 
 
 def script_given(s: Simple, full: str, stdin: bool) -> None:
     """A word after the SCRIPT_READER: does it give the reader its script, so that stdin is data (`s.cmdline`)? By
     bash's option grammar, not by position (#789 round 2, F1-F3)."""
+    su = s.reader == "su"
     if s.option_value:                              # `-o pipefail`, `--rcfile f`: the value is no script
-        s.option_value = False
+        s.option_value -= 1
     elif full[:2] == "--":
         option = full.split("=", 1)[0]
-        s.cmdline = s.reader == "su" and option in SU_COMMAND_LONG
-        s.option_value = "=" not in full and option in (SU_COMMAND_LONG if s.reader == "su" else SHELL_VALUE_LONG)
-    elif full[:1] in "-+" and len(full) > 1:        # a cluster: `-euo`, `-lc`, `+O`
+        s.cmdline = su and option in SU_COMMAND_LONG
+        s.option_value = int("=" not in full and option in (SU_VALUE_LONG if su else SHELL_VALUE_LONG))
+    elif full[:1] in "-+" and len(full) > 1:        # a cluster: `-euo`, `-oe`, `-lc`, `+O`
         flags = full[1:]
         s.cmdline = full[0] == "-" and "c" in flags
-        s.stdin_flag = s.stdin_flag or (full[0] == "-" and "s" in flags and s.reader != "su")
-        s.option_value = flags[-1] in "oO" and s.reader != "su"
-    elif not (stdin or s.stdin_flag or s.reader == "su" or full == "-"):     # `bash -` reads stdin
-        s.cmdline = True                            # a script operand: `bash x.sh`, `. x.sh`
+        s.stdin_flag = s.stdin_flag or (full[0] == "-" and "s" in flags and not su)
+        s.option_value = sum(f in (SU_VALUE_FLAGS if su else "oO") for f in flags)
+    elif stdin or s.stdin_flag or full == "-":      # `bash /dev/stdin`, `bash -s x`, `bash -`: stdin is the script
+        pass
+    elif su and not s.su_user:                      # su's first operand is the user; what follows goes to its shell
+        s.su_user = True
+    else:
+        s.cmdline = True                            # a script operand: `bash x.sh`, `. x.sh`, `su me x.sh`
 
 
 def fabric_plain() -> frozenset[str]:
@@ -524,7 +534,7 @@ def live_text(cmd: str) -> tuple[str, str]:
         if reads:
             s.reader = s.reader or name
         elif s.runs and not s.cmdline:
-            script_given(s, full, stdin)
+            script_given(s, full, full in STDIN_PATHS)     # fd 0 only: `bash /dev/fd/3` reads no stdin (#789 F7)
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
