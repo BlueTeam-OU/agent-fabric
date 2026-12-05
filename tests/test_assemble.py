@@ -3537,9 +3537,11 @@ def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wr
     rerun("--collision-decisions", decisions)
     both = json.loads(read(report_path(out)))
     assert sorted(o for d in both["oversized_claim_details"] for o in d["origins"]) == ["dev-01", "dev-02"], both["oversized_claim_details"]
+    assert len(both["oversized_claims"]) == 2, "equal sizes: still one note per claim"
     set_claims(claims_dir, "alpha", [{**big, "body": "z" * 6, "evidence": ["hb"]}])
     rerun("--collision-decisions", decisions)
     assert [o for d in json.loads(read(report_path(out)))["oversized_claim_details"] for o in d["origins"]] == ["dev-01"], entries()
+    assert len(entries()[0]) == 1 and "alpha/threads:big" in entries()[0][0], "the older side keeps its note beside its detail"
 
 
 def test_an_oversized_entry_that_names_no_claim_heading_is_carried_by_the_same_stamp_merge(tmp: str) -> None:

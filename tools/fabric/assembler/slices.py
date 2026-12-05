@@ -8,7 +8,7 @@ import re
 from typing import Callable, Any
 import anchors
 from corrections import demote_headings  # noqa: F401 — the one rule, shared with the harvest (ADR-050 rule 10)
-from assembler.core import layout, yaml_scalar
+from assembler.core import layout, yaml_scalar, oversized_note
 
 
 REPORT_LISTS = ("files", "hygiene_problems", "rejected_hygiene", "redactions", "retired_in_siblings",
@@ -121,19 +121,19 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     # A run of the stamp that wrote a claim is the truth for its oversized entry: the earlier run's count for that very claim goes
     # (a rewrite under budget lists nothing, one still over lists its new count). Any other entry stands, as does one with no
     # recorded heading: what an entry does not say about its claim is unknown, never matched by guess.
-    old_details = list(previous.get("oversized_claim_details") or [])
-    old_notes = list(previous.get("oversized_claims") or [])
-    replaced = [isinstance(d, dict) and claim_identity(d) in assembled for d in old_details]
-    if len(old_notes) == len(old_details):   # written together, so parallel: drop each note with its detail
-        previous = dict(previous, oversized_claims=[n for n, gone_ in zip(old_notes, replaced) if not gone_])
-    elif any(replaced):   # not parallel (an earlier version's report): no pairing to trust, so the notes of the touched slices go
-        touched = {d["slice"] for d, gone_ in zip(old_details, replaced) if gone_}
-        previous = dict(previous, oversized_claims=[n for n in old_notes if not any(str(n).startswith(t + ": ") for t in touched)])
-    previous = dict(previous, oversized_claim_details=[d for d, gone_ in zip(old_details, replaced) if not gone_])
+    previous = dict(previous, oversized_claim_details=[
+        d for d in previous.get("oversized_claim_details") or []
+        if not (isinstance(d, dict) and isinstance(d.get("heading"), str) and claim_identity(d) in assembled)])
     for key in REPORT_LISTS:
         seen = list(previous.get(key) or [])
         seen += [item for item in current.get(key) or [] if item not in seen]
         merged[key] = seen
+    # The notes are the details' text, so they follow them by construction: deduplicating notes as strings left one note for two
+    # claims of equal size, and dropping a replaced claim's note by position or by slice dropped its neighbour's. An earlier
+    # version's detail with no budget cannot be rendered again: then the notes stay as the lists above made them.
+    if all(isinstance(d, dict) and isinstance(d.get("budget"), int) and isinstance(d.get("tokens"), int) and isinstance(d.get("slice"), str)
+           for d in merged["oversized_claim_details"]):
+        merged["oversized_claims"] = [oversized_note(d) for d in merged["oversized_claim_details"]]
     merged["files"] = [f for f in merged["files"] if exists(f)]
     merged["files_written"] = len(merged["files"])
     decisions = {d.get("key"): d for d in previous.get("collision_decisions") or [] if isinstance(d, dict)}

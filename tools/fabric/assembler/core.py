@@ -626,3 +626,9 @@ def dropped_rows(value: Any) -> list[dict[str, str]]:
         raise ValueError(f"dropped_collisions is a {type(value).__name__}, not a list")
     return [{k: row[k] for k in DROPPED_KEYS} for row in value
             if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in DROPPED_KEYS)]
+
+
+def oversized_note(detail: dict[str, Any]) -> str:
+    """The `oversized_claims` line of an `oversized_claim_details` record: one text, so the two lists cannot disagree."""
+    return (f"{detail['slice']}: one claim is ~{detail['tokens']} tokens, "
+            f"over the {detail['budget']} budget; split the memory it came from")
