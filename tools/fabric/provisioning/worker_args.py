@@ -5,7 +5,7 @@ new_agent_worker.py, which handed the shell the same parse as bash text).
 CONTRACT of the worker, frozen from the bash (ADR-040 §5 rule 3):
 `prepare|finish <login> <role> [--claude V] [--clone <id>=<remote>]…
 [--project <id>]… [--claude-account <slug>=<fp12> | --no-claude-account]
-[--signing-key-next] [--via-host <id>] [--fabric-remote <url>] [--dry-run]` or `host-check <login>`; or, for a human
+[--signing-key-next] [--via-host <id>] [--fabric-remote <url>] [--moved] [--dry-run]` or `host-check <login>`; or, for a human
 login (ADR-044), `prepare|finish <login> --human [--dry-run]`, where any of
 the others is exit 2. --signing-key-next (finish): the orchestrator imports
 the signing key after this phase, so the closing says it follows rather
@@ -13,7 +13,9 @@ than print the lines a person runs. --via-host (finish): the account is on
 another host than the coordinator's, so the closing's lines reach it through
 fabric-host <id>, never a local sudo. --fabric-remote (finish): the registry's SSH
 remote of agent-fabric, which step 4 cloned over https; step 6 points that clone's origin at
-it when agent-fabric is not a --project. A missing phase:
+it when agent-fabric is not a --project. --moved (finish, an agent only; move_agent.py): the account was
+moved here with its keyring, so its roster row is the NEW one (the clone's roster still holds the old host's, valid)
+and its units are installed and left dormant. A missing phase:
 USAGE, exit 2; an unknown argument, no login, no role: one line, exit 2;
 --claude without a value: exit 1. Exactly as the bash shifted: a phase
 with too few words keeps them, so `prepare <login>` reports the login as
@@ -61,6 +63,7 @@ class WorkerArgs:
     signing_next: bool
     via: str
     fabric_remote: str = ""
+    moved: bool = False
 
 
 def parse_args(argv: list[str]) -> WorkerArgs:
@@ -80,6 +83,7 @@ def parse_args(argv: list[str]) -> WorkerArgs:
         raise Exit(2, USAGE)
     dry, claude, projects, remote, account, no_account, signing_next, via = False, "", [], {}, "", False, False, ""
     fabric_remote = ""
+    moved = False
     i = 0
     while i < len(rest):
         a = rest[i]
@@ -89,6 +93,8 @@ def parse_args(argv: list[str]) -> WorkerArgs:
             no_account = True
         elif a == "--signing-key-next":
             signing_next = True
+        elif a == "--moved":
+            moved = True
         elif a == "--via-host" or a.startswith("--via-host="):
             if a == "--via-host":
                 if i + 1 >= len(rest):
@@ -148,6 +154,8 @@ def parse_args(argv: list[str]) -> WorkerArgs:
         raise Exit(2, "new-agent-worker: no role")
     if account and no_account:
         raise Exit(2, "new-agent-worker: --claude-account and --no-claude-account together")
+    if moved and (phase != "finish" or human):
+        raise Exit(2, "new-agent-worker: --moved is for the finish phase of an agent (move_agent.py)")
     if human and (account or no_account or claude or projects or signing_next or via or fabric_remote):
         raise Exit(2, "new-agent-worker: --human takes no Claude account, claude, project or signing key (ADR-044)")
-    return WorkerArgs(phase, login, role, human, dry, claude, projects, remote, account, no_account, signing_next, via, fabric_remote)
+    return WorkerArgs(phase, login, role, human, dry, claude, projects, remote, account, no_account, signing_next, via, fabric_remote, moved)

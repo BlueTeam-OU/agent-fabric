@@ -123,7 +123,9 @@ def roster_row(w) -> list[str]:
     if w.a.dry:
         w.say(f"would: as {login}: gzcoord-carrier render-config (is its roster row valid?), else roster-row")
         return []
-    if w.as_login([carrier, "render-config"], login_shell=False).returncode == 0:
+    # A moved account's clone still holds the OLD host's row for its agent id, and that row is valid, so render-config says
+    # nothing about the row this host must get: the moved path compares peer and host below, never render-config.
+    if not w.a.moved and w.as_login([carrier, "render-config"], login_shell=False).returncode == 0:
         w.say("7d. roster row valid")
         return []
     got = w.as_login([carrier, "roster-row"], login_shell=False, stderr=subprocess.PIPE)   # stdout is the JSON
@@ -148,6 +150,9 @@ def roster_row(w) -> list[str]:
     host = placement_host(w)
     if host is not None:
         row["host"] = host
+    if w.a.moved and _roster_holds(w, row):
+        w.say("7d. roster row valid (this host's PeerId and host are in the roster)")
+        return []
     path = row_file(w)
     os.makedirs(os.path.dirname(path), mode=ROW_DIR_MODE, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ROW_MODE)
@@ -159,6 +164,19 @@ def roster_row(w) -> list[str]:
     return [f"roster row of {login} needs the coordinator's countersignature: the row is {path} on {host_name()}; as fabric-coordinator, "
             f"gzcoord-carrier roster-admit {path} --port <free port in the roster's range>, merge the roster, "
             "then re-run this command; the carrier is not started"]
+
+
+def _roster_holds(w, row: dict) -> bool:
+    """Whether the account's clone roster already holds the row this host just made: the same agent id, PeerId and host. The
+    old host's row (same agent id, another PeerId) is not it: a re-key is the coordinator's removal and admission (ADR-064 rule 3)."""
+    path = roots.account_clone(w.home, "runtime", "interweave", "roster.json")
+    got = w.as_login(["cat", path], login_shell=False, stderr=subprocess.PIPE)
+    try:
+        rows = json.loads(got.stdout)["rows"] if got.returncode == 0 else []
+    except (ValueError, KeyError, TypeError):
+        rows = []
+    return any(isinstance(r, dict) and r.get("agent_id") == row.get("agent_id") and r.get("peer_id") == row.get("peer_id")
+               and r.get("host") == row.get("host") for r in rows)
 
 
 def start(w, env: list[str] | None = None) -> list[str]:
@@ -187,8 +205,33 @@ def start(w, env: list[str] | None = None) -> list[str]:
     return []
 
 
+def leave_dormant(w, env: list[str] | None) -> None:
+    """7e for a moved account: the unit installed and not running. Bootstrap (step 7) ran `enable --now` on the control agent,
+    and bootstrap.py is the supply tier's, so the worker undoes the start here; a re-run finds it already off. A host with no
+    user manager never started it."""
+    login = w.a.login
+    if w.a.dry:
+        w.say(f"would: as {login}: systemctl --user disable --now {UNIT} (moved: dormant until move_agent.py --cut-over)")
+        return
+    run_dir = env[0].split("=", 1)[1]
+    if not w.sudo_test("-S", f"{run_dir}/bus"):
+        w.say(f"7e. moved: no user manager at {run_dir}/bus, so {UNIT} was never started; it stays installed and dormant")
+        return
+    got = w.as_login(["systemctl", "--user", "disable", "--now", UNIT + ".service"], env=env, login_shell=False)
+    if got.returncode != 0:
+        for ln in _tail(got.stdout):
+            w.say(f"   {ln}")
+        w.die(f"step failed: systemctl --user disable --now {UNIT} as {login}; nothing after it ran")
+    w.say(f"7e. moved: {UNIT} installed and stopped, the carrier's units not started (move_agent.py --cut-over starts them)")
+
+
 def carrier_steps(w) -> list[str]:
     env = None if w.a.dry else manager_env(w)       # a dry run asks no host
     install(w, env)
     open_ = roster_row(w)
+    if w.a.moved:
+        # Dormant until the cut-over verb of move_agent.py: the source's daemon and this one must never both answer for
+        # the agent id, and the roster that makes this host's row count is the coordinator's merge.
+        leave_dormant(w, env)
+        return open_
     return open_ or start(w, env)
