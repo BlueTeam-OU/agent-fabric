@@ -40,3 +40,17 @@ than one claim keeps the cue test, ADR-014 rule 5 (an older claim
 never supersedes) and an owner's decision stand unchanged. The build
 is python-dev's, contracted by REQUEST; until it lands the drain
 resolves the case by hand, as it did on 2026-12-04.
+
+### Amendment 2026-12-05 — The single-claim rewrite is built, with its two exceptions
+
+A 2026-12-04 decided that a same-agent claim of a single-claim topic
+replaces it with no shared cue, and marked it not yet built.
+python-dev-04's j184 (agent-fabric #780) builds it in
+`tools/fabric/assembler/collisions.py`, with two exceptions the rule did
+not name, which the review of #780 (round 4) asked to be written: a
+topic file an earlier correction was applied into
+(`shapes.corrected_here`) is no single memory's claim any more, and a
+rewrite there would undo the correction; and a drain that brings the
+topic more than one claim is not one memory rewritten. Both keep the cue
+test. The rule drops "not yet built" and names them, at python-dev-04's
+request (REQUEST 01a2432b). Written by fabric-coordinator as job j40.

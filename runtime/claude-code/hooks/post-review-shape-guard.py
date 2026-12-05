@@ -129,7 +129,27 @@ name is
     `$(( … ))` arithmetic closed by `))` (`$(( ($(date +%s)-s)/1000 ))` read as a
     subshell named `$(date …)-s` refused j22's probe; j36): bash runs no text of it
     but its own `$( … )`, which the walk reads as ever. Closed by a lone `)`, bash
-    reads `$( (…) …)` instead, and the walk names none of it;
+    reads `$( (…) …)` instead, and the walk names none of it. The same holds
+    for a `(( … ))` command where a word begins (`((echo a) )` is `( (echo a)
+    )`), for `$[ … ]`, and for `${ … }`, where a `<<` is a pattern and a `#` no
+    comment but a `<( … )` runs (j39); within `"…"`, through any of these, no
+    `<( … )` runs and the walk opens no frame for one (bash still pairs its
+    parentheses directly in a `"${ }"`, which the walk over-reports), and a
+    `'` is still a quote. `${ `
+    and `${|` are a matched pair to bash 5.2 (a bad substitution, then the
+    next line runs) and a command substitution to bash 5.3: the walk follows
+    neither, so such a word is one it cannot name (#786). A `<( … )` is
+    a /dev/fd path that names nothing as a whole argument (`comm -12
+    <(sort a) <(sort b)`), but the script of a runner anywhere in the
+    command (`bash <(…)`, `setsid bash <(…)`, `source <(…)`, `. <(…)`)
+    or glued into a word it cannot be named; the cost: `source <(kubectl
+    completion bash)` and `bash <(curl …)` are refused, the `<(` being
+    the `<`, and so is a shell's name (SCRIPT_READERS) given to a program
+    this file does not list before a `<(` (`shellcheck -s bash <(…)`),
+    since which words are option values the walk does not know; another
+    runner's name is not one (`rsync -e ssh --files-from <(…)` passes,
+    as does `rsync -a -e ssh . host:/dst --files-from <(…)`: a `.` counts
+    only after eval or watch) (#786 F9, F11, F12, F15);
   - what `xargs` and `find -exec` run, unless a PLAIN command is named
     there: `xargs grep -n foo` is a grep, `xargs env` and `xargs -I X env
     -S X` run what stdin says; `env -S` runs its text.
@@ -169,6 +189,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+from collections import deque
 import os
 import re
 import sys
@@ -193,12 +214,19 @@ NAMING_WORDS = 3
 # A word that runs its arguments as commands, wherever it stands: over-reported in argument position, which costs a
 # rephrase. `.` is `source` only as a command word: as an argument it is a path (`grep -rn '…' .`; review of #451, F9).
 RUNNERS = {"bash", "sh", "dash", "zsh", "ksh", "eval", "source", "su", "ssh", "watch", "flock"}
+# The RUNNERS that read a path they are given as a script, so a `<( … )` beside them is what they run (#786 F9, F12).
+# Not eval, watch or flock (read back in bash 5.2: none of them runs a `<( … )` given as their own argument), nor ssh,
+# whose far side cannot read the local fd: `rsync -e ssh --files-from <(git ls-files)` names nothing. A `.` after a
+# runner that takes a command line reads it all the same: `eval . <(…)`, `watch . <(…)` run it; after ssh or flock it
+# does not (`flock l . <(…)` execs no `.`). Read back in bash 5.2; review of #786, F14, F15.
+SCRIPT_READERS = {"bash", "sh", "dash", "zsh", "ksh", "source", "su"}
+CMDLINE_RUNNERS = {"eval", "watch"}
 # Wrappers that take positional words before the command, and how many non-option words each skips (`sg GROUP cmd`,
 # `chroot DIR cmd`, `ip netns exec NAME cmd`, `runuser USER cmd`, `su USER`). The walk cannot tell the operand from the
 # command, so the first non-option words are the operand and a PLAIN name among them does not end the open phase.
 OPERANDS = {"sg": 1, "chroot": 1, "runuser": 1, "su": 1, "ip": 3}
 WRAPPERS = {"sudo", "env", "exec", "command", "builtin", "nohup", "nice", "time", "timeout", "xargs", "then", "do",
-            "else", "elif", "if", "while", "until", "!", "{"} | set(OPERANDS)
+            "else", "elif", "if", "while", "until", "!", "{", "coproc"} | set(OPERANDS)
 # What `.` reads a script from when it is fed a heredoc or a pipe, and any /dev/fd/N (`3<<'EOF'`). `.` followed by one of these runs that input,
 # wherever the reading of command words placed it: a leading redirection (`2>/dev/null . /dev/stdin`) is a word
 # the walk cannot tell from a command (j543, #451 round 4 F11). Over-reported as an argument, which costs a rephrase.
@@ -215,6 +243,12 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{"}
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # After `$`, what starts an expansion (a name or digit is tested apart): `${`, `$@`, `$?`, `$$`, `$!`, `$-`, `$#`, `$*`.
 EXPANSION_CHARS = set("_{@*#?$!-")
+# The walk's stack kinds that are bash's matched pairs, not command text: $(( )) and (( )), $[ ], ${ } (live_text).
+OPAQUE = "ARP"
+# After `${`, what makes it bash 5.3's command substitution (`${ cmd; }`, `${| cmd; }`), which runs its commands and
+# heredocs; bash 5.2 reads the same text as a matched pair, says "bad substitution" and runs the next line. The walk
+# opens no group for it and names nothing (live_text; review of #786).
+FUNSUB_NEXT = ("", " ", "\t", "\n", "|")
 # Programs that feed their command line from elsewhere: what follows is the command, or the stdin is its arguments.
 FEEDERS = {"xargs", "parallel"}
 EXEC_FLAGS = {"-exec", "-execdir", "-ok", "-okdir"}
@@ -258,7 +292,7 @@ class Simple:
     """The walk's state for one simple command and the word being read in it. A `$( … )` or backtick gets a fresh one
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
-                 "word", "uq", "wilds", "after_option", "operands")
+                 "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -280,6 +314,11 @@ class Simple:
         self.after_option = False   # the last word was an option of a wrapper: the next may be its value
         self.operands = 0           # positional words the wrapper in front still takes before its command
         self.fed = self.env = self.exec = self.redir = False
+        # A word of this command reads a path as a script (SCRIPT_READERS, or `.`), wherever the walk put the command
+        # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
+        # (#786 F9).
+        self.runs = False
+        self.after_runner = False   # eval or watch stood earlier in this command: a `.` after it reads a script (F14)
 
 
 def fabric_plain() -> frozenset[str]:
@@ -331,10 +370,37 @@ def live_text(cmd: str) -> tuple[str, str]:
     dynamic = ""
     plain = fabric_plain()      # once per walk, a set lookup per word: the suite's 100 000 `eval`s are timed
     states = [Simple()]
-    stack = ["N"]               # N: unquoted (top level, $( … ) or ` … `); D: inside "…"; A: inside $(( … ))
-    depth = [0]                 # open parentheses inside each $( … )
-    pending: list[tuple[str, bool, bool]] = []      # heredocs opened on this line: (delimiter, quoted, <<-)
+    # N: unquoted (top level, $( … ) or ` … `); D: inside "…"; A: inside $(( … )) or a (( … )) command; R: inside
+    # $[ … ]; P: inside ${ … }. A, R and P are bash's matched pairs (parse_matched_pair, parse_arith_cmd): no `<` or `>`
+    # in them is a redirection or a heredoc, no `#` a comment, and no word a command (OPAQUE).
+    stack = ["N"]
+    # Beside each frame of `stack`: an A, R or P opened inside "…", directly or through others, where bash runs no
+    # `<( … )` (under a `$[` or `$((` it does not even pair its parentheses, so a `}` in it closes the `${`); a $( … )
+    # or backtick quotes afresh. A `'` is a quote there all the same: bash 5.2 reads `"${x:-'}"`
+    # as an open quote (review of #786, F6).
+    dq = [False]
+    depth = [0]                 # open parentheses inside each $( … ) and $(( … )), brackets inside each $[ … ]
+    # Heredocs queued and not yet read, by the stack depth they were queued at: (delimiter, quoted, <<-). bash reads
+    # their bodies at the next newline of the same frame: a newline inside a group or a quote is a character of it,
+    # one inside a $( … ) or backtick is that frame's own (parse_comsub saves the outer heredocs), and what a frame
+    # leaves unread goes to `soon` when it closes (review of #786, F1, F3 and F4).
+    pending: dict[int, deque[tuple[str, bool, bool]]] = {}
+    # A $( … )'s heredocs it closed without reading: bash warns ("unterminated here-document") and gathers them at the
+    # very next newline, in whatever frame, a `${ }`, a `"…"` or a `$(( ))` too, ahead of that frame's own (bash 5.2
+    # on fabric-h2, review of #786 F4). A backtick's text is reparsed when it runs, where they meet its end: dropped.
+    soon: deque[tuple[str, bool, bool]] = deque()
+    # Depths of process substitutions opened as a whole argument word, unmarked: if text is glued after the `)`, the
+    # word is one the walk cannot name after all (`ec<(:)ho` is `ec/dev/fd/63ho`), marked when it closes.
+    quiet: set[int] = set()
     n, i = len(cmd), 0
+
+    def group(at: int) -> str:
+        """The matched pair `$[` (R) or `${` (P) opening at `at`, or "". Not `${ ` or `${|`: bash 5.3 runs those."""
+        if cmd.startswith("$[", at):
+            return "R"
+        if cmd.startswith("${", at) and cmd[at + 2:at + 3] not in FUNSUB_NEXT:
+            return "P"
+        return ""
 
     def add(text: str, plain: bool = False) -> None:
         s = states[-1]
@@ -366,21 +432,36 @@ def live_text(cmd: str) -> tuple[str, str]:
         s = states[-1]
         if not s.word:
             return
-        if stack[-1] == "A":            # `$(( ($(date +%s)-s)/1000 ))`: arithmetic holds operands, never a command
+        if stack[-1] in OPAQUE:         # `$(( ($(date +%s)-s)/1000 ))`: arithmetic holds operands, never a command
             s.clear_word()
             return
         full = "".join(s.word)
         wilds = s.wilds + unnameable("".join(s.uq))
+        brace = full == "{" and s.uq == ["{"]
         redir = s.redir
         s.clear_word()
         if redir:                   # the target of a redirection: neither a command word nor a wrapper's argument
             s.redir = False
+            return
+        if brace and not s.first:
+            # A lone unquoted `{` after words (`function f {`, `coproc N {`) opens a group whose next word is a command
+            # word: bash runs `. <(…)` there (read back; review of #786). The next word is read as a command word again,
+            # and nothing the walk learned of the command is dropped: as an option value or argument (`env -u { -S …`,
+            # `bash -c '…' { x <(…)`) the `{` is a plain word and the command around it still runs (#786 F16). As an
+            # argument this over-reports (`echo { $x` beside a `<`). A PLAIN command before it (`for ((…)) {`, `select x
+            # in 1; {`) is no longer the one running: the phase goes back to reading a command, or its body's words would
+            # never be judged (#786 F18).
+            s.first = True
+            if s.phase == "plain":
+                s.phase = "cmd"
             return
         name = full.rsplit("/", 1)[-1]
         # A runner by bare name counts anywhere (`find -exec bash -c '…'` runs it); by path, unless the command
         # only reads files (READERS says why).
         named = name in RUNNERS and ("/" not in full or s.command not in READERS)
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
+        s.runs = s.runs or (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
+        s.after_runner = s.after_runner or (named and name in CMDLINE_RUNNERS)
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full
@@ -437,19 +518,43 @@ def live_text(cmd: str) -> tuple[str, str]:
             dynamic = dynamic or "wrapper"
         s.reset()
 
-    def open_sub(kind: str) -> None:
-        mark()                              # the word holding the substitution is not text the walk can read
-        states[-1].word.append("")
+    def open_sub(kind: str, in_word: bool = True) -> None:
+        dq.append(kind in OPAQUE and (stack[-1] == "D" or (stack[-1] in OPAQUE and dq[-1])))
+        if in_word:                         # not for a `(( … ))` command, which is no part of a word
+            mark()                          # the word holding the substitution is not text the walk can read
+            states[-1].word.append("")
         states.append(Simple())
         stack.append(kind)
-        if kind in "SA":
+        if kind != "B":
             depth.append(0)
 
+    def read_bodies(due: list[tuple[str, bool, bool]]) -> None:
+        """Read each heredoc's body from `i`, the start of the line after a newline, in order."""
+        nonlocal i
+        for delim, quoted, dash in due:
+            body_start = i
+            while i < n:
+                nl = cmd.find("\n", i)
+                line_end = n if nl == -1 else nl
+                line = cmd[i:line_end]
+                # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
+                if (line.lstrip("\t") if dash else line) == delim:
+                    (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
+                    i = line_end
+                    break
+                i = line_end + 1
+            else:
+                (inert if quoted else live).append(" " + cmd[body_start:n] + " ")
+
     def close_sub(kind: str) -> None:
+        unread = pending.pop(len(stack), None)
+        if unread and kind != "B":
+            soon.extend(unread)
         separator()
         states.pop()
         stack.pop()
-        if kind in "SA":
+        dq.pop()
+        if kind != "B":
             depth.pop()
 
     while i < n:
@@ -457,12 +562,32 @@ def live_text(cmd: str) -> tuple[str, str]:
         top = stack[-1]
         s = states[-1]
         if top == "D":
+            if c == "\n" and soon:
+                live.append(c)
+                i += 1
+                due = list(soon)
+                soon.clear()
+                read_bodies(due)
+                continue
             if c == "\\" and i + 1 < n:
                 live.append(cmd[i:i + 2])
                 i += 2
                 continue
             if c == '"':
                 stack.pop()
+                dq.pop()
+            elif c == "$" and cmd.startswith("$$", i):
+                mark()                              # bash pairs `$$` first: `"$${"` opens no group (review of #786, F2)
+                add("$$")
+                live.append("$$")
+                i += 2
+                continue
+            elif c == "$" and group(i):
+                # `"${x:-"<<3"}"`: the inner quotes are the group's, not the end of the string (review of #786).
+                open_sub(group(i))
+                live.append(cmd[i:i + 2])
+                i += 2
+                continue
             elif cmd.startswith("$((", i):
                 open_sub("A")
                 live.append("$((")
@@ -478,6 +603,8 @@ def live_text(cmd: str) -> tuple[str, str]:
             else:
                 if c == "$" and i + 1 < n and (cmd[i + 1].isalnum() or cmd[i + 1] in EXPANSION_CHARS):
                     mark()
+                if c == "$" and cmd.startswith("${", i) and i + 2 < n and not group(i):
+                    dynamic = dynamic or "word"     # `"${ cmd; }"`: as unquoted below (review of #786, F5)
                 add(c)
             live.append(c)
             i += 1
@@ -498,6 +625,26 @@ def live_text(cmd: str) -> tuple[str, str]:
             add(cmd[i + 2:j])
             i = j + 1
             continue
+        if c == "$" and cmd.startswith("$$", i):
+            # bash pairs `$$` before anything: `$${a; …` opens no group, and `;` still ends the command (review of
+            # #786, F2).
+            mark()
+            add("$$", True)
+            live.append("$$")
+            i += 2
+            continue
+        if c == "$" and cmd.startswith("${", i) and not group(i) and i + 2 < n:
+            # `${ ` or `${|`: bash 5.2 reads a matched pair (no heredoc, and it runs the next line after its bad
+            # substitution), bash 5.3 a command substitution (heredocs, commands). The walk follows neither, so it names
+            # nothing (review of #786).
+            dynamic = dynamic or "word"
+        if c == "$" and group(i):
+            # Matched pairs where bash reads `<<` as a shift or a pattern, never a heredoc whose delimiter swallowed
+            # the next line unwalked (PR 778 round-2 review §2, j39). The word holding them is unnamed, as for `$c`.
+            open_sub(group(i))
+            live.append(cmd[i:i + 2])
+            i += 2
+            continue
         if c == "$" and i + 1 < n and (cmd[i + 1].isalnum() or cmd[i + 1] in EXPANSION_CHARS):
             mark()
             add(c, True)
@@ -514,20 +661,35 @@ def live_text(cmd: str) -> tuple[str, str]:
             i = close + 1
             continue
         # Never in arithmetic: bash refuses `$((x #))` and runs the next line, where a comment would hold A open and
-        # clear every later command word (review of #778, F1).
-        if c == "#" and not s.word and top != "A":
+        # clear every later command word (review of #778, F1). Nor in `${#x}` or `${x:-# y}`, which bash expands.
+        if c == "#" and not s.word and top not in OPAQUE:
             nl = cmd.find("\n", i)
             i = n if nl == -1 else nl
             continue
         if c == '"':
             stack.append("D")
+            dq.append(False)
             live.append(c)
             s.word.append("")                            # a word has begun: a `#` after it is no comment
             i += 1
             continue
-        if top == "A" and c in "<>":
-            # A shift or a comparison (`<<`, `<=`, `>>`, `>=`), whole: no heredoc, no redirection. Ahead of their
-            # branches, which took `1 << 3` for a heredoc whose delimiter `3` swallowed the next line (review of #778, F2).
+        if c in "<>" and cmd[i + 1:i + 2] == "(" and (top in "NSB" or (top == "P" and not dq[-1])):
+            # A process substitution, `${x:-<(cmd)}` included, is a frame of its own: an outer heredoc's body comes
+            # after its `)` (review of #786). Not in "…", where bash runs none. A whole argument word is a /dev/fd path
+            # that names nothing (`comm -12 <(sort a) <(sort b)`, F8), unless a runner reads it as its script
+            # (`bash <(…)`, `source`, `.`: F9) or it is the command word or glued to one; then it marks its word as any
+            # substitution does. In a ${ } the P has marked it already.
+            whole = top in "NSB" and not s.word and not s.first and not s.runs
+            open_sub("S", in_word=not whole)
+            if whole:
+                quiet.add(len(stack))
+            live.append(cmd[i:i + 2])
+            i += 2
+            continue
+        if top in OPAQUE and c in "<>":
+            # A shift or a comparison (`<<`, `<=`, `>>`, `>=`), whole: no heredoc, no redirection; in `${ }` a pattern
+            # or a word. Ahead of their branches, which took `1 << 3` for a heredoc whose delimiter `3` swallowed the
+            # next line (review of #778, F2; j39).
             end_word()
             j = i
             while j < n and cmd[j] in "<>":
@@ -559,29 +721,19 @@ def live_text(cmd: str) -> tuple[str, str]:
                 raw = cmd[j:k]
             delim = raw.replace("'", "").replace('"', "").replace("\\", "")
             if delim:
-                pending.append((delim, raw != delim, dash))
+                pending.setdefault(len(stack), deque()).append((delim, raw != delim, dash))
             live.append(cmd[i:k])
             i = k
             continue
-        if c == "\n" and pending:
+        # No group is ever at a depth with pending heredocs: they are queued only in N, S or B, and a frame's go when
+        # it closes. So a newline in a group reads only `soon`.
+        if c == "\n" and (soon or len(stack) in pending):
             separator()
             live.append(c)
             i += 1
-            for delim, quoted, dash in pending:
-                body_start = i
-                while i < n:
-                    nl = cmd.find("\n", i)
-                    line_end = n if nl == -1 else nl
-                    line = cmd[i:line_end]
-                    # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
-                    if (line.lstrip("\t") if dash else line) == delim:
-                        (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
-                        i = line_end
-                        break
-                    i = line_end + 1
-                else:
-                    (inert if quoted else live).append(" " + cmd[body_start:n] + " ")
-            pending.clear()
+            due = list(soon) + list(pending.pop(len(stack), ()))
+            soon.clear()
+            read_bodies(due)
             continue
         if c in "<>" and cmd[i + 1:i + 2] != "(":
             # A redirection: its fd number (`2` of `2>/dev/null`) and its target are not command words. Dropped here,
@@ -606,6 +758,13 @@ def live_text(cmd: str) -> tuple[str, str]:
             continue
         if c == "(" and s.uq and s.uq[-1] in "@+!?*":
             mark()                                      # `fabric-p@(r)`: an extglob, the shell picks the letters
+        if c == "(" and cmd.startswith("((", i) and top in "NSB" and not s.word and cmd[i - 1:i] not in ("<", ">"):
+            # `(( … ))` where a word begins is bash's arithmetic command (anywhere else bash refuses the line), read as
+            # `$(( … ))` is, lone-`)` reparse included: `((echo a) )` is `( (echo a) )` (j39).
+            open_sub("A", in_word=False)
+            live.append("((")
+            i += 2
+            continue
         if top == "A" and c == ")" and depth[-1] == 0:
             if cmd[i + 1:i + 2] == ")":                 # bash: `))` closes arithmetic, and never runs its text
                 close_sub("A")
@@ -617,6 +776,7 @@ def live_text(cmd: str) -> tuple[str, str]:
             # The second `(` of `$((` was a subshell's, and this `)` closes it.
             dynamic = dynamic or "word"
             stack[-1] = top = "S"
+            dq[-1] = False
             depth[-1] = 1
         if top in "SA" and c == "(":
             depth[-1] += 1
@@ -624,11 +784,30 @@ def live_text(cmd: str) -> tuple[str, str]:
             depth[-1] -= 1
         elif top == "S" and c == ")":
             if depth[-1] == 0:
+                glued = len(stack) in quiet and i + 1 < n and cmd[i + 1] not in WORD_END
+                quiet.discard(len(stack))
                 close_sub("S")
+                if glued:
+                    mark()                              # `ec<(:)ho`: text after the `)` makes it no /dev/fd path alone
+                    states[-1].word.append("")
                 live.append(c)
                 i += 1
                 continue
             depth[-1] -= 1
+        elif top == "R" and c == "[":
+            depth[-1] += 1                              # `$[ a[1] << 1 ]`: bash counts the brackets
+        elif top == "R" and c == "]":
+            if depth[-1] == 0:
+                close_sub("R")
+                live.append(c)
+                i += 1
+                continue
+            depth[-1] -= 1
+        elif top == "P" and c == "}":
+            close_sub("P")                              # the first `}`: `${x:-{a}b}` is `{a` then `b}`
+            live.append(c)
+            i += 1
+            continue
         elif top == "B" and c == "`":
             close_sub("B")
             live.append(c)
@@ -665,7 +844,8 @@ def live_text(cmd: str) -> tuple[str, str]:
         separator()
         states.pop()
         while stack.pop() == "D":           # a `"` left open inside it goes with it
-            pass
+            dq.pop()
+        dq.pop()
     separator()
     return "".join(live) + ("".join(inert) if runner else ""), dynamic
 
