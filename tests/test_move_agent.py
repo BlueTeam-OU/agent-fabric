@@ -138,6 +138,7 @@ import json, os, sys
 state = os.environ["FAKE_HX_STATE"]
 w = json.load(open(os.path.join(state, "world.json")))
 open(os.path.join(state, "ctl.log"), "a").write(json.dumps({"argv": sys.argv[1:], "units": w["units"]}) + "\n")
+if sys.argv[2] == "ping" and "--via" in sys.argv: sys.stderr.write("fabric-ctl: --via hostexec goes with an action op only (ping is a read)\n"); sys.exit(2)
 op = sys.argv[2]
 n = w.setdefault("ctl_calls", {}).setdefault(op, 0) + 1
 w["ctl_calls"][op] = n

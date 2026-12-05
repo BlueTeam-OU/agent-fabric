@@ -41,8 +41,10 @@ class CutOver:
         r = self.e.hx.run(host, argv, timeout=timeout)
         return r.rc, r.out, r.err
 
-    def ctl(self, op: str, *extra: str, timeout: float = 120) -> int:
-        argv = [self.e.fabric_ctl, self.login, op, "--via", "hostexec", *extra, "--timeout", str(round(timeout))]
+    def ctl(self, op: str, *extra: str, timeout: float = 120, via: bool = True) -> int:
+        # An action op goes by hostexec (no carrier needed to stop or start one); a read such as ping goes the way every
+        # other caller's does, over the carrier, which is what the cut-over must prove (fabric-ctl refuses --via on a read).
+        argv = [self.e.fabric_ctl, self.login, op, *(["--via", "hostexec"] if via else []), *extra, "--timeout", str(round(timeout))]
         try:
             return subprocess.run(argv, stdin=subprocess.DEVNULL, timeout=timeout + 60, env=self.e.hx.env).returncode
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -131,7 +133,7 @@ class CutOver:
         if rc != 0:
             raise Refused(f"fabric-ctl {self.login} {START_OP} --via hostexec on {host} failed (exit {rc}): the roster row may not be merged yet")
         for _ in range(PING_TRIES):
-            if self.ctl("ping", timeout=30) == 0:
+            if self.ctl("ping", timeout=30, via=False) == 0:
                 self.say(f"3. fabric-ctl {self.login} ping answers (the address is now {host}/{self.login})")
                 return
             self.e.sleep(PING_PAUSE_S)
