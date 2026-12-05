@@ -236,6 +236,29 @@ class ChildCases(Net):
         self.assertFalse(ok)
         self.assertIn("too-large", why)
 
+    def test_a_send_the_daemon_is_retrying_stays_pending_and_is_accepted_when_the_retry_lands(self):
+        n = self.node("alice", extra_env={"FAKE_RETRY": "route-unavailable"})
+        self.node("bob")
+        ok, why = n.child.settle(n.child.send(f"{PEERS['bob']}/fabric-control", "t"), 5)
+        self.assertEqual((ok, why), (True, ""), "sending+route-unavailable, then accepted")
+
+    def test_a_send_still_retrying_at_its_deadline_fails_naming_the_last_problem(self):
+        n = self.node("alice", extra_env={"FAKE_RETRY": "route-unavailable", "FAKE_RETRY_FOREVER": "1"})
+        s = n.child.send(f"{PEERS['bob']}/fabric-control", "t")
+        self.assertTrue(until(lambda: s.last_problem is not None), n.logs)
+        self.assertFalse(s._done.is_set(), "positive control: the problem was read and the send is still pending")
+        ok, why = n.child.settle(s, 0.3)
+        self.assertFalse(ok)
+        self.assertIn("no answer from the child", why)
+        self.assertIn("still retrying: route-unavailable", why)
+
+    def test_a_terminal_refusal_fails_at_once_with_its_problem(self):
+        n = self.node("alice", extra_env={"FAKE_PROBLEM": "peer-untrusted"})
+        t0 = time.monotonic()
+        ok, why = n.child.settle(n.child.send("p/fabric-control", "t"), 30)
+        self.assertEqual((ok, why), (False, "the daemon refused it: peer-untrusted"))
+        self.assertLess(time.monotonic() - t0, 5)
+
     def test_a_line_the_child_refuses_fails_that_send_and_the_child_goes_on(self):
         n = self.node("alice")
         s = n.child.send("x", "t")   # a conversation that is no PeerId: the real child refuses the line, naming the send's ref
@@ -281,6 +304,54 @@ class ChildCases(Net):
         proc = mock.Mock()
         child._proc = proc
         return child, proc, logs
+
+    def _pending_send(self, child, ref="r"):
+        s = cc.Send(ref)
+        child._pending[ref] = s
+        return s
+
+    def test_published_succeeds_and_cancelled_fails(self):
+        child, _proc, _logs = self._bare_child()
+        s = self._pending_send(child)
+        child._outbound({"status": "published", "ref": "r"})
+        self.assertEqual(s.wait(0), (True, ""))
+        s = self._pending_send(child, "c")
+        child._outbound({"status": "cancelled", "ref": "c"})
+        self.assertEqual(s.wait(0), (False, "the send ended cancelled"))
+
+    def test_not_confirmed_with_a_problem_keeps_the_send_pending_and_a_bare_terminal_names_the_last_problem(self):
+        child, _proc, _logs = self._bare_child()
+        s = self._pending_send(child)
+        child._outbound({"status": "not-confirmed", "problem": "route-unavailable", "ref": "r"})
+        self.assertFalse(s._done.is_set())
+        child._outbound({"status": "cancelled", "problem": None, "ref": "r"})
+        self.assertEqual(s.wait(0), (False, "the daemon refused it: route-unavailable"))
+
+    def test_an_unknown_status_with_a_problem_still_fails_at_once(self):
+        child, _proc, _logs = self._bare_child()
+        s = self._pending_send(child)
+        child._outbound({"status": "somewhere-new", "problem": "too-large", "ref": "r"})
+        self.assertEqual(s.wait(0), (False, "the daemon refused it: too-large"))
+
+    def test_a_retry_report_clears_the_wedged_tally_like_any_answer(self):
+        child, _proc, _logs = self._bare_child()
+        for i in range(cc.WEDGED_AFTER - 1):
+            child.settle(cc.Send(f"a{i}"), 0)   # the child answered nothing: counted
+        self._pending_send(child, "old")
+        child._outbound({"status": "sending", "problem": "route-unavailable", "ref": "old"})
+        with mock.patch.object(child, "_terminate") as term:
+            child.settle(cc.Send("after"), 0)   # handed over after the report and unanswered: the first of a new tally
+        term.assert_not_called()
+
+    def test_sends_handed_over_before_a_retry_report_are_excused_when_they_time_out_after_it(self):
+        child, _proc, _logs = self._bare_child()
+        before = [cc.Send(f"b{i}") for i in range(cc.WEDGED_AFTER)]
+        self._pending_send(child, "old")
+        child._outbound({"status": "sending", "problem": "route-unavailable", "ref": "old"})
+        with mock.patch.object(child, "_terminate") as term:
+            for s in before:
+                child.settle(s, 0)   # the child reported after they were handed over: draining, not wedged
+        term.assert_not_called()
 
     def test_a_burst_of_timeouts_while_the_child_answers_others_does_not_end_it(self):
         child, proc, logs = self._bare_child()
