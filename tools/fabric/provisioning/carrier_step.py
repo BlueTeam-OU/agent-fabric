@@ -238,7 +238,12 @@ def leave_dormant(w, env: list[str] | None) -> None:
             w.say(f"   {ln}")
         w.die(f"step failed: systemctl --user list-unit-files as {login}; nothing after it ran")
     names = [ln.split()[0] for ln in listing.stdout.splitlines() if ln.split() and DORMANT_UNIT.fullmatch(ln.split()[0])]
-    for unit in sorted(set(names) | {UNIT + ".service"}):
+    # The control agent too when its file is installed at all (any state); a bootstrap that failed before installing it has
+    # nothing to stop, and `disable` of an unknown unit would end the run with a step that is not the cause.
+    installed = w.as_login(["systemctl", "--user", "list-unit-files", UNIT + ".service", "--no-legend", "--plain"], env=env, login_shell=False)
+    if installed.returncode == 0 and any(ln.split()[:1] == [UNIT + ".service"] for ln in installed.stdout.splitlines()):
+        names.append(UNIT + ".service")
+    for unit in sorted(set(names)):
         got = w.as_login(["systemctl", "--user", "disable", "--now", unit], env=env, login_shell=False)
         if got.returncode != 0:
             for ln in _tail(got.stdout):

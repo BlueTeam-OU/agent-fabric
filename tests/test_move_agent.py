@@ -130,6 +130,8 @@ if cmd[0] == "sudo":
     u = units.setdefault(unit, {"enabled": False, "active": False})
     if verb in ("list-units", "list-unit-files"): units.pop(unit)
     if verb == "is-active": out(("active" if u["active"] else "inactive") + "\n", 0 if u["active"] else 3)
+    if verb == "show" and w.get("show_garbage"): out("[not set]\n")
+    if verb == "show": out(("12345" if u["active"] or u.get("ran") else "0") + "\n")
     if verb == "list-units":
         import fnmatch
         out("".join(f"{n} loaded {'active' if v['active'] else 'inactive'} running x\n" for n, v in units.items() if fnmatch.fnmatch(n, unit)))
@@ -704,7 +706,25 @@ def main() -> int:
     check("a job list that is not a list is refused without quoting its text", rc == 1 and "could not be read" in said and "TEXT-OF-A-JOB" not in said, said)
     lab = fresh()
     rc, said = cut(lab, sync=False)
-    check("a refusal on drifted jobs says what it read: the target's control agent is not running", "not running" in said, said)
+    check("a refusal on drifted jobs says what it read: the target's control agent has never run", "never run" in said, said)
+    lab = fresh(placed=DST)
+    world = lab.load()
+    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=False, active=False, ran=True)      # it ran, then died or was stopped
+    world["jobs"][DST] = [{"id": "j1", "state": "active", "title": "t"}]
+    json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
+    rc, said = cut(lab, sync=False, source=SRC)
+    check("a target that has run but does not read active is still a target that ran: its jobs are not compared, and nobody says to delete them",
+          rc == 0 and "jobs.json" not in said, (rc, said))
+    lab = fresh(show_garbage=True)
+    rc, said = cut(lab)
+    check("an answer to 'has it run' that is not a number is a refusal, never 'it has not'", rc == 1 and "could not be read" in said and ctl_ops(lab) == [], said)
+    lab = fresh()
+    world = lab.load()
+    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=True, active=True)
+    json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
+    rc, said = cut(lab)
+    check("a target that is running while the registry still places the login on the source is refused: two hosts would answer",
+          rc == 1 and "already run" in said and world["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
     lab = fresh(jobs={SRC: [{"id": "j1", "state": "active", "title": "t"}], DST: [{"id": "j1", "state": "active", "title": "t"}]})
     rc, said = cut(lab)
     check("a job that went active on the source after the move is refused, naming it", rc == 1 and "active job" in said and "j1" in said
@@ -766,6 +786,7 @@ def main() -> int:
         def __init__(self, moved: bool, roster_rows: list, *, dry: bool = False, manager: bool = True, render_rc: int = 0):
             self.a, self.home, self.py, self.env = Args(moved, dry), "/home/" + LOGIN, "/usr/bin/python3", STATE_ENV
             self.rows, self.manager, self.render_rc, self.ran, self.said = roster_rows, manager, render_rc, [], []
+            self.unit_files = "agent-fabric-state-backup.timer enabled\nagent-fabric-agentd.service enabled\nagent-fabric-tidy.timer enabled\n"
 
         def say(self, text: str) -> None:
             self.said.append(text)
@@ -786,7 +807,7 @@ def main() -> int:
             elif last == "roster-row":
                 out = json.dumps(row)
             elif argv[:3] == ["systemctl", "--user", "list-unit-files"]:
-                out = "agent-fabric-state-backup.timer enabled\nagent-fabric-agentd.service enabled\nagent-fabric-tidy.timer enabled\n"
+                out = self.unit_files
             elif argv[0] == "cat":
                 out = json.dumps({"rows": self.rows})
             return subprocess.CompletedProcess(argv, rc, out, "")
@@ -868,6 +889,12 @@ def main() -> int:
                 setattr(worker_mod, n, f)
             carrier_step.ensure_dormant = orig_ed
         check("a finish whose step after bootstrap fails still makes the moved account dormant (the units bootstrap started)", stopped and "ensure_dormant" in seen, seen)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        w.unit_files = "agent-fabric-tidy.timer enabled\n"
+        carrier_step.carrier_steps(w)
+        check("a control agent whose unit file bootstrap never installed is not disabled (nothing to stop; the real failure stays the reported one)",
+              not any(a[-1] == "agent-fabric-agentd.service" for a in w.ran if a[:3] == ["systemctl", "--user", "disable"])
+              and any(a[-1] == "agent-fabric-tidy.timer" for a in w.ran if a[:3] == ["systemctl", "--user", "disable"]), w.ran)
         w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}], manager=False)
         carrier_step.carrier_steps(w)
         check("with no user manager nothing was started, so nothing is stopped, and it says so",

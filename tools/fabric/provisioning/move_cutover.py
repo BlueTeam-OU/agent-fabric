@@ -77,7 +77,12 @@ class CutOver:
             raise Refused(f"--from {self.source} is not where {self.login} is placed ({placed})")
         if old == self.target:
             raise Refused(f"the source and the target are both {old}")
-        if not self.target_running():     # a target that already started owns its jobs: they moved on from the source's on purpose
+        if self.target_ever_ran():
+            if placed != self.target:
+                raise Refused(f"the control agent of {self.login} has already run on {self.target}, but the registry places {self.login} on "
+                              f"{placed}: two hosts would answer for one agent id; stop it there first")
+            # A target that has run owns its jobs: they moved on from the source's on purpose.
+        else:
             self.jobs_agree(old)
         self.stop_source(old, via_ctl=(old == placed))
         if placed != self.target:
@@ -87,11 +92,17 @@ class CutOver:
         self.start_target()
         return 0
 
-    def target_running(self) -> bool:
-        if self.dry:
-            return False
+    def target_ever_ran(self) -> bool:
+        """Whether the target's control agent has ever been active (ActiveEnterTimestampMonotonic is 0 for a unit that never was),
+        which `is-active` cannot say: a daemon that died, or is restarting, reads failed or activating. A read, so a dry run asks too."""
         uid = self.step(lambda: units.user_uid(self.run_op, self.target, self.login, STEP_TIMEOUT_S))
-        return self.step(lambda: units.is_active(self.run_op, self.target, self.login, uid, STEP_TIMEOUT_S)) == "active"
+        rc, out, err = self.step(lambda: units.systemctl(self.run_op, self.target, self.login, uid, "show", STEP_TIMEOUT_S, units.UNIT,
+                                                         ("--property=ActiveEnterTimestampMonotonic", "--value")))
+        stamp = out.strip()
+        if rc != 0 or not stamp.isdigit():
+            raise Refused(f"whether the control agent of {self.login} has run on {self.target} could not be read "
+                          f"(exit {rc}: {units._say(err) or units._say(out)}); the cut-over does not guess it")
+        return int(stamp) != 0
 
     def job_table(self, host: str) -> list[tuple[str, str]]:
         r = self.e.hx.run(host, [ACCOUNT_JOBS, "list", "--json", "--all"], login=self.login, timeout=STEP_TIMEOUT_S)
@@ -112,8 +123,8 @@ class CutOver:
             raise Refused(f"{self.login} has an active job on {source} ({', '.join(active)}); finish, pause or deliver it first")
         if there != here:
             raise Refused(f"the jobs of {self.login} on {source} are not the ones carried to {self.target} "
-                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped. The target's control agent is "
-                          f"not running (read just now), so its list is the carried copy: remove {JOBS_FILE} on {self.target} as {self.login}, run the move again (it carries the list afresh), then this verb")
+                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped. The target's control agent has "
+                          f"never run (read just now), so its list is the carried copy: remove {JOBS_FILE} on {self.target} as {self.login}, run the move again (it carries the list afresh), then this verb")
 
     # ---- the source -------------------------------------------------------------------------------------------------------
     def stop_source(self, host: str, *, via_ctl: bool) -> None:
