@@ -2724,8 +2724,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     unused = CARRIER_LABEL if alone else "the relay and " + CARRIER_LABEL if dual else "the relay"
     if merge is not None:
         for e, row in zip(expected, rs):
-            # An account asked through hostexec has no copy on either carrier: the merge would call it "relay only".
-            if row["status"] == "ok" and e["address"] not in by_hostexec:
+            if row["status"] == "ok":
                 row.update(merge.verdict(e["address"]))
     for e, row in zip(expected, rs):
         if e["address"] in agent_notes:
@@ -2735,6 +2734,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             if row["status"] == "ok":
                 row["carrier"] = "hostexec" if e["address"] in by_hostexec else link.VIA
     else:
+        # After the merge's verdict, which would call an account with no copy on either carrier "relay only".
         for e, row in zip(expected, rs):
             if row["status"] == "ok" and e["address"] in inactive:
                 row["carrier"] = "hostexec"
