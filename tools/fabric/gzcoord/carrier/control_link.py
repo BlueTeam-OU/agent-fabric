@@ -556,7 +556,7 @@ class Child:
                 with self._lock:
                     send = self._pending.get(ref) if isinstance(ref, str) else None
                     problem = send.last_problem if send is not None else None
-            # A terminal event carries no problem of its own once retries ended: the last attempt's is the reason.
+            # A terminal event may carry no problem (the fake's retried ones do, InterWeave's may not): then the last retried attempt's is the reason.
             why = f"the daemon refused it: {js.string(problem)}" if problem is not None else f"the send ended {status}"
             self._resolve(ref, False, why)
 
