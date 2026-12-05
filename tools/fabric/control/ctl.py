@@ -2438,10 +2438,6 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     carrier_read = alone and not args.get("via") and args["op"] == CARRIER_NAME
     own_last = _operator_last(args, expected, me, alone)
     asked = [e for e in expected if e not in own_last]
-    # An account whose control agent is known not to be running takes the request and never answers, so waiting the --timeout for it
-    # (600 s for an upgrade) held the whole fleet's run, and the operator's own agentd restart behind it (2026-11-30, j292).
-    inactive, agent_notes = _inactive_control_agents(args, asked, registry=registry, run=units_run, err=err)
-    asked = [e for e in asked if e["address"] not in inactive]
     if alone and not args.get("via") and args["op"] in link.CARRIER_ACTION_OPS:
         return _relay_only_by_hostexec(args, expected, me=me, cfg=cfg, new_id=agentd.new_id, registry=registry, out=out, err=err)
     if not tok and not args.get("via") and not alone:   # the second carrier alone posts and reads nothing at the relay
@@ -2452,7 +2448,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     # capped; how long this command waits for replies is --timeout, which for
     # a queued fleet upgrade is far longer — the last account replies long
     # after every account accepted.
-    request = build_request(args, id=rid, from_=me["address"], to="*" if everyone and not own_last and not inactive else [e["address"] for e in asked], cfg=cfg)
+    request = build_request(args, id=rid, from_=me["address"], to="*" if everyone and not own_last else [e["address"] for e in asked], cfg=cfg)
     # One command, one version: the coordinator's pin travels in the signed
     # request. Left to each account, an account that had not pulled the pin
     # bump would read its own older pin and answer `current` (review of #34).
@@ -2462,6 +2458,13 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     if args["op"] == "upgrade" and args["piece"] != "fabric" and not T(request["args"]["version"]):
         err(f"fabric-ctl: no pinned version in {os.path.join(FABRIC_ROOT, 'runtime', 'claude-code', 'harness.json')} and no --version; nothing sent")
         return 2
+    # An account whose control agent is known not to be running takes the request and never answers, so waiting the --timeout for it
+    # (600 s for an upgrade) held the whole fleet's run, and the operator's own agentd restart behind it (2026-11-30, j292). After the
+    # refusals above, which send nothing, so no host is asked for a run that will not go; before the signing, which covers `to`.
+    inactive, agent_notes = _inactive_control_agents(args, asked, registry=registry, run=units_run, err=err)
+    if inactive:
+        asked = [e for e in asked if e["address"] not in inactive]
+        request["to"] = [e["address"] for e in asked]
     if args["op"] in ACTION_OPS:
         # An action is signed or not sent: an unsigned one is refused by every
         # daemon, and a silent table would read as agents that did not answer.
@@ -2482,7 +2485,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     dual = carrier_cfg.uses_second_carrier(cfg) and (args["op"] not in link.RELAY_ONLY_OPS or carrier_read)
     merge = link.Merge() if dual and not alone else None
     arrivals = link.ArrivalLog(os.path.join(state_dir(), "control-arrivals.jsonl"), "ctl", log=err) if dual else None
-    if arrivals is not None:
+    if arrivals is not None and (asked or not inactive):   # every account stopped: no request went on any carrier
         # What was asked of whom and when, for the control parity computation (gzcoord/carrier/control_parity.py): replies alone
         # cannot show an account that never answered. `sent-alone`: the relay carries no copy, so its absence is no miss.
         arrivals.add("relay", request, "sent-alone" if alone else "sent", me["address"], to=[e["address"] for e in asked],
@@ -2500,7 +2503,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     else:
         relay_up = False
     session, early, attempted, maybe_handed = (_second_carrier(request, asked, args, err, relay_alone=not alone) if dual and asked else (None, [], set(), False))
-    if arrivals is not None and session is None:
+    if arrivals is not None and session is None and (asked or not inactive):
         # No session at all, and nothing handed over: the accounts' replies on the second carrier reach no waiter, which is no
         # miss of the carrier's own (alone, this run says nothing was sent). A hand-off that failed after it was made may have
         # sent the request (`maybe_handed`): that is a lost session, a miss, as alone it says the outcome is unknown (j160).
@@ -2658,7 +2661,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         got, fallback_rc = _each_by_hostexec(
             args, [e for e in expected if e["address"] in inactive], me=me, cfg=cfg, new_id=agentd.new_id, registry=registry, err=err,
             announce=f"fabric-ctl: control agent inactive on {', '.join(e['login'] for e in expected if e['address'] in inactive)}: "
-                     f"asked through hostexec to bin/fabric-op, one account at a time, not waited on by {CARRIER_LABEL if alone else 'the relay'}")
+                     f"asked through hostexec to bin/fabric-op, one account at a time, not waited on by {CARRIER_LABEL if alone else 'the relay' + (' or ' + CARRIER_LABEL if dual else '')}")
         for r in got or []:
             r["latency_ms"] = int((now() - t0) * 1000)
             replies.append(r)
@@ -2718,9 +2721,11 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
                 # throws on anything else: either way the drain is not a success.
                 refused += len(bundles) if isinstance(bundles, str) else 1
     rs = rows(expected, replies)
+    unused = CARRIER_LABEL if alone else "the relay and " + CARRIER_LABEL if dual else "the relay"
     if merge is not None:
         for e, row in zip(expected, rs):
-            if row["status"] == "ok":
+            # An account asked through hostexec has no copy on either carrier: the merge would call it "relay only".
+            if row["status"] == "ok" and e["address"] not in by_hostexec:
                 row.update(merge.verdict(e["address"]))
     for e, row in zip(expected, rs):
         if e["address"] in agent_notes:
@@ -2729,13 +2734,17 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         for e, row in zip(expected, rs):
             if row["status"] == "ok":
                 row["carrier"] = "hostexec" if e["address"] in by_hostexec else link.VIA
+    else:
+        for e, row in zip(expected, rs):
+            if row["status"] == "ok" and e["address"] in inactive:
+                row["carrier"] = "hostexec"
     if args["json"]:
         for r in rs:
             out(js.stringify(r))
     else:
         out(table(args["op"], rs))
         if by_hostexec:
-            out(f"answered through hostexec, not {CARRIER_LABEL}: {', '.join(e['login'] for e in expected if e['address'] in by_hostexec)}")
+            out(f"answered through hostexec, not {unused}: {', '.join(e['login'] for e in expected if e['address'] in by_hostexec)}")
         if merge is not None:
             for key, words in (("relay only", "relay only"), ("differs", f"the relay's copy differs from the {CARRIER_LABEL} copy")):
                 names = [r["account"] for r in rs if (r.get("carrier") == key if key == "relay only" else r.get("relay_differs"))]
