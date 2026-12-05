@@ -65,8 +65,9 @@ applied on top — commits.min or more WORK commits arm at the gate, a security
 boundary too; under it the arming authority the policy names is
 asked by REQUEST, the owner where it names none; a branch at or over
 commits.advice_over should have landed before more was added (said, and
-no block); a commit past commits.refuse_over that raised the branch's
-count needs its own Owner-Word trailer, which blocks. One line
+no block); a commit on the branch's first-parent line past
+commits.refuse_over that raised its count needs its own Owner-Word
+trailer (a fold or a sync at its merge), which blocks. One line
 per PR now carries all of it, and a verdict.
 
 WHAT A ROW SAYS

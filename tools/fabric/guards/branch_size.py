@@ -10,10 +10,14 @@ read here: every commit made since the hook began stamping (2026-10-08) declares
 words would refuse or admit by guesswork. commit_class.py's "another PR's review fix is this PR's work" needs GitHub and
 is the gate's refinement, not the branch's.
 
-THE RULE. A commit whose count is over refuse_over AND over its first parent's (a work commit, or a merge that brings
-work) carries `Owner-Word: <YYYY-MM-DD> "<the owner's words>"`. A fix and a merge that brings no work never need it.
-Comparing with the first parent, not "every commit past the line", means a fold is judged once, at its merge: the
-folded commits were made on another branch, where their own count was small.
+THE RULE. A commit on the branch's own line (head's first-parent chain) whose count is over refuse_over AND over its
+first parent's (a work commit, or a merge that brings work) carries `Owner-Word: <YYYY-MM-DD> "<the owner's words>"`.
+A fix and a merge that brings no work never need it. A commit off that line came in through a merge on it, and is
+judged once, at that merge (ADR-019 §5 rule 4, A 2026-12-05): an upstream sync's commits form a line of their own whose
+counts climb past refuse_over on their own (agent-fabric-fleetdeck#68, 42 of them), and no word on the branch can sit
+on them. Nothing over the line escapes: the merge's ancestry holds the folded commit's, so its count is at least that
+commit's, and it brings it, so it is over its first parent's. A sync fast-forwarded onto the branch has no merge to
+carry the word and puts its commits on the line, each judged: a sync over refuse_over is merged with --no-ff.
 
 THE THRESHOLDS (thresholds()): the repository's commits.advice_over and refuse_over as this account last read them from
 GitHub (arm_policy.load writes cache_path(repo) after each read), else the fleet's operator/policies/arming.json, else
@@ -52,6 +56,7 @@ class Row(NamedTuple):
     work: bool
     merge: bool
     owner_word: str
+    mainline: bool = True  # on head's first-parent chain; False: judged at the merge that brought it
 
 
 def _git(*args: str, cwd: str | None = None) -> str:
@@ -179,12 +184,24 @@ def walk(base: str, head: str = "HEAD", cwd: str | None = None) -> list[Row]:
         seen[sha] = frozenset(anc)
         first = len(seen.get(ps[0], frozenset())) if ps else 0
         rows.append(Row(sha, len(anc), first, work, len(ps) > 1, word))
-    return rows
+    # The first-parent chain from head, from the parents already read: it stops where a first parent leaves the range.
+    # Head is resolved explicitly (^{commit} peels a tag), not read from the last row, so the chain does not rest on
+    # log order. A non-empty range whose head is not among its rows would mark no line and judge nothing: said, loudly.
+    line: set[str] = set()
+    at = _git("rev-parse", "--verify", "--quiet", f"{head}^{{commit}}", cwd=cwd).strip() if order else None
+    while at in commits and at not in line:
+        line.add(at)
+        ps = commits[at][0]
+        at = ps[0] if ps else None
+    if order and not line:
+        raise RuntimeError(f"{head} is not among the commits of {base}..{head}: its first-parent line cannot be read")
+    return [r._replace(mainline=r.sha in line) for r in rows]
 
 
 def offenders(rows: list[Row], refuse_over: int) -> list[Row]:
-    """The commits over refuse_over, over their first parent, without a well-formed Owner-Word."""
-    return [r for r in rows if r.count > refuse_over and r.count > r.parent_count and not OWNER_WORD.fullmatch(r.owner_word)]
+    """The commits on the branch's own line over refuse_over, over their first parent, without a well-formed Owner-Word."""
+    return [r for r in rows if r.mainline and r.count > refuse_over and r.count > r.parent_count
+            and not OWNER_WORD.fullmatch(r.owner_word)]
 
 
 def count(base: str, heads: list[str], cwd: str | None = None) -> int:

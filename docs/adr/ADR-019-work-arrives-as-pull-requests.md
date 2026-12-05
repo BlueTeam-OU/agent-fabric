@@ -191,7 +191,12 @@ not on a pipe's exit status.
    whose count is over `commits.refuse_over` and over its first
    parent's (a work commit, or a merge that brings work) needs the
    owner's word, carried in that commit as a trailer
-   `Owner-Word: <YYYY-MM-DD> "<the owner's words>"`. Like the basis
+   `Owner-Word: <YYYY-MM-DD> "<the owner's words>"`. Only a commit on
+   the branch's own line, its head's first-parent chain, is judged so;
+   a commit off it, folded or synced in, is judged at the merge on that
+   line that brings it, and that merge's word admits it: an upstream
+   sync merged with `--no-ff` takes one word, a fast-forwarded one a
+   word on each commit past the line (A 2026-12-05). Like the basis
    "the owner's word" at arming, it is the committing session's claim;
    no arming authority gives it. A review fix and a merge that brings
    no work never need it. `commits.refuse_over` is a setting of its
@@ -199,8 +204,8 @@ not on a pipe's exit status.
    reader both refuse otherwise), never a multiple of it. Three places
    check it: the hook, against the repository's policy as this account
    last read it from GitHub, else the fleet's value, saying which; CI,
-   on every commit the branch adds, against the fleet's value on the
-   default branch, since CI cannot read a settings repository; and
+   on every commit of the branch's own line, against the fleet's value
+   on the default branch, since CI cannot read a settings repository; and
    `fabric-pr gate`, which reads the repository's own policy and is not
    `MERGEABLE` while a commit over it lacks the trailer.
 5. The gate is `fabric-pr gate`'s verdict for the PR, read
@@ -365,3 +370,4 @@ The body above reads current; each change's full note is in [history/ADR-019-ame
 | 2026-11-21 | the AlmaLinux leg runs nightly | §6: the almalinux:10 platform leg leaves `ci.yml` and `ci-ok` for the scheduled `stripped-nightly.yml`; an EL 10 break merges green; scheduled-red files one job per workflow, so an open job for the stripped run hides it until python-dev-02's j176 |
 | 2026-11-24 | a branch is refused past `commits.refuse_over` | §5 rule 4: counted from the branch's first commit, folds included; warned at `advice_over`; past `refuse_over` a commit needs an `Owner-Word:` trailer, checked by the hook, CI and the gate; sixteen stops being advice only |
 | 2026-11-25 | the git rules are `git.md`, by hook | §5 rule 9: repository, operator and engine layers, first found whole; placeholders from the repository's merged policy; delivered by session start and on a working-copy change, `fabric-git-rules` for any harness; AGENTS.md and `team.md` give their git prose to it |
+| 2026-12-05 | a fold or a sync is judged at its merge | §5 rule 4: only the branch's first-parent line is judged; a commit off it is admitted by the word on the merge that brings it, so an upstream sync longer than `refuse_over` takes one word; a fast-forwarded sync is judged commit by commit |
