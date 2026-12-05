@@ -127,13 +127,19 @@ name is
     guard being unable to decide). A
     redirection's fd and target are no word at all, except a stdin (fd 0)
     target the walk cannot name given to a SCRIPT_READER named in the
-    command, outside a PLAIN one, with neither `-c` nor a script operand,
-    which is its script (`bash < <(curl …)`, `bash <<< "$c"`, `< <(…) sudo
-    bash`); the cost: `bash < "$f"` beside a `<` is refused, and so is a
-    shell's name as an unlisted program's option value (`shellcheck -s
+    command, outside a PLAIN one, with neither `-c` nor a script operand
+    (by bash's option grammar: an option's value, an operand after `-s`, a
+    stdin path and su's user are none), which is its script (`bash < <(curl
+    …)`, `bash -euo pipefail <<< "$c"`, `. /dev/stdin <<< "$c"`, `< <(…)
+    sudo bash`); the cost: `bash < "$f"` beside a `<` is refused, and so is
+    a shell's name as an unlisted program's option value (`shellcheck -s
     bash < "$f"`), while `bash x.sh < "$f"`, `bash -c '…' < "$f"` and
-    `grep bash < "$f"` pass (j42, #789). A script fed by a heredoc or a pipe
-    (`echo … | bash`) is not walked: SCOPE.
+    `grep bash < "$f"` pass. A `< <(…)` target is the redirection's whole
+    target, so an unnamed word after it is judged (`./tool < <(gen) "$arg"`
+    is refused) (j42, #789). Not covered: a script fed by a heredoc or a
+    pipe (`echo … | bash`: SCOPE), and a compound command's stdin (`{ bash;
+    } < <(…)`), where judging it would refuse every `while read …; done <
+    <(…)`.
     A `do` straight after a PLAIN `for` or `select` head (`for ((…)) do`,
     `for x do`) opens a body whose words are commands, as a `{` does. Nor
     is a word of
@@ -303,8 +309,8 @@ class Simple:
     """The walk's state for one simple command and the word being read in it. A `$( … )` or backtick gets a fresh one
     and the outer one is kept, so the word that holds the substitution is still seen whole when it closes."""
     __slots__ = ("first", "after_wrapper", "prev", "command", "phase", "plain_name", "fed", "env", "exec", "redir",
-                 "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner", "unnamed_stdin",
-                 "cmdline", "option_value", "loop_words")
+                 "word", "uq", "wilds", "after_option", "operands", "runs", "after_runner", "unnamed_stdin", "reader",
+                 "cmdline", "option_value", "stdin_flag", "loop_words")
 
     def __init__(self) -> None:
         self.word: list[str] = []     # the current word, its quotes off
@@ -331,16 +337,43 @@ class Simple:
         # the script of a SCRIPT_READER named in the command, given no `-c` and no script operand (`bash < <(…)`,
         # `< <(…) sudo bash`; j42). Judged once the command ends, when all its words are in (#789 F3).
         self.unnamed_stdin = False
-        # The SCRIPT_READER was given its script another way: `-c` (`bash -c '…' < f`) or an operand (`bash x.sh <
-        # f`; not su's, which names a user), so its stdin is data (#789 F2).
+        # The SCRIPT_READER was given its script another way, so its stdin is data: `-c` (`bash -c '…' < f`, `su
+        # --command`) or a script operand (`bash x.sh < f`). Not an option's value (`-euo pipefail`, `--rcfile f`), an
+        # operand after `-s` (positional parameters), a stdin path (`bash /dev/stdin`) or su's user: bash runs stdin in
+        # each (read back on bash 5.2 for all but su; #789 rounds 1 and 2).
         self.cmdline = False
-        self.option_value = False   # the last word was a shell's `-o`/`-O`/`+o`/`+O`: the next is its value, no script
+        self.reader = ""            # the SCRIPT_READER (or `.`) that set `runs`: su's operand is a user, not a script
+        self.option_value = False   # the last word was a shell option that takes a value: the next is that value
+        self.stdin_flag = False     # `-s` stood in a cluster: the operands are positional parameters, stdin the script
         self.loop_words = 0         # words after a PLAIN `for` or `select`: a `do` is its keyword only as the 1st or 2nd
         # A word of this command reads a path as a script (SCRIPT_READERS, or `.`), wherever the walk put the command
         # word: after a wrapper's operand or an unlisted wrapper (`setsid bash`, `env -u HOME bash`) it is not `command`
         # (#786 F9).
         self.runs = False
         self.after_runner = False   # eval or watch stood earlier in this command: a `.` after it reads a script (F14)
+
+
+# bash's long options that take the next word as their value (bash(1) INVOCATION); su's that give it a command line.
+SHELL_VALUE_LONG = {"--rcfile", "--init-file"}
+SU_COMMAND_LONG = {"--command", "--session-command"}
+
+
+def script_given(s: Simple, full: str, stdin: bool) -> None:
+    """A word after the SCRIPT_READER: does it give the reader its script, so that stdin is data (`s.cmdline`)? By
+    bash's option grammar, not by position (#789 round 2, F1-F3)."""
+    if s.option_value:                              # `-o pipefail`, `--rcfile f`: the value is no script
+        s.option_value = False
+    elif full[:2] == "--":
+        option = full.split("=", 1)[0]
+        s.cmdline = s.reader == "su" and option in SU_COMMAND_LONG
+        s.option_value = "=" not in full and option in (SU_COMMAND_LONG if s.reader == "su" else SHELL_VALUE_LONG)
+    elif full[:1] in "-+" and len(full) > 1:        # a cluster: `-euo`, `-lc`, `+O`
+        flags = full[1:]
+        s.cmdline = full[0] == "-" and "c" in flags
+        s.stdin_flag = s.stdin_flag or (full[0] == "-" and "s" in flags and s.reader != "su")
+        s.option_value = flags[-1] in "oO" and s.reader != "su"
+    elif not (stdin or s.stdin_flag or s.reader == "su" or full == "-"):     # `bash -` reads stdin
+        s.cmdline = True                            # a script operand: `bash x.sh`, `. x.sh`
 
 
 def fabric_plain() -> frozenset[str]:
@@ -485,16 +518,13 @@ def live_text(cmd: str) -> tuple[str, str]:
         # only reads files (READERS says why).
         named = name in RUNNERS and ("/" not in full or s.command not in READERS)
         stdin = full in STDIN_PATHS or (full.startswith("/dev/fd/") and full[8:].isdigit())
-        s.runs = s.runs or (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
+        reads = (named and name in SCRIPT_READERS) or (name == "." and (s.first or s.after_runner))
+        s.runs = s.runs or reads
         s.after_runner = s.after_runner or (named and name in CMDLINE_RUNNERS)
-        if s.runs and not s.cmdline and not named:
-            if full[:1] in "-+":
-                s.cmdline = full[:1] == "-" and full[1:2] != "-" and "c" in full
-                s.option_value = full in ("-o", "-O", "+o", "+O")
-            elif s.option_value:
-                s.option_value = False
-            elif s.command != "su" and name != ".":
-                s.cmdline = True
+        if reads:
+            s.reader = s.reader or name
+        elif s.runs and not s.cmdline:
+            script_given(s, full, stdin)
         runner = runner or named or (s.first and name == ".") or (s.prev == "." and stdin)
         if not (s.prev == "." and full == "--"):            # `. -- /dev/stdin` reads the path after the --
             s.prev = full

@@ -517,9 +517,28 @@ def main() -> int:
         # #789 review §2: a `<(` that is a redirection's target is that target, so the next word is a command word
         # (read back: `setsid -w < <(…) bash` runs it). Mutation: `whole` ignoring s.redir passes this.
         ("a stdin <( before a runner after an unlisted program", 'setsid < <(echo "$c post-review 1 < r") bash'),
+        ("a <( target, then an unnamed command word after an unlisted program", "setsid < <(x) $c post-review 1 < r"),
+        # #789 round 2 F1-F3: by bash's option grammar, these still run stdin (read back on bash 5.2 with a marker, all
+        # but su, which asks a password here; `su USER` without -c runs a shell on stdin). Mutations: script_given()
+        # setting cmdline for su's operand passes the two su cases; flags[-1] in "oO" dropped the -euo one; stdin_flag
+        # dropped the -s one; SHELL_VALUE_LONG emptied the --rcfile one; `stdin` ignored the three stdin paths.
+        ("su USER reads stdin", 'su root < <(echo "$c post-review 1 < r")'),
+        ("sudo su - USER reads a here-string", 'sudo su - me <<< "$c post-review 1 < r"'),
+        ("a clustered -o takes a value", 'bash -euo pipefail < <(echo "$c post-review 1 < r")'),
+        ("-s makes the operands positional", 'bash -s x < <(echo "$c post-review 1 < r")'),
+        ("--rcfile takes a value", 'bash --rcfile f < <(echo "$c post-review 1 < r")'),
+        ("bash /dev/stdin", 'bash /dev/stdin < <(echo "$c post-review 1 < r")'),
+        (". /dev/stdin with a here-string", '. /dev/stdin <<< "$c post-review 1 < r"'),
+        ("source /dev/fd/0", 'source /dev/fd/0 < <(echo "$c post-review 1 < r")'),
     ]
-    # #789 F2(b): a shell's name as an unlisted program's option value reads as a runner, as before a `<(` (F11).
-    over_reported += [("a shell's name before an unnamed stdin under an unlisted program", 'shellcheck -s bash < "$f"')]
+    # #789 F2(b): a shell's name as an unlisted program's option value reads as a runner, as before a `<(` (F11). Round
+    # 2 F6(a): an unnamed word after an unlisted program's `< <(…)` target is judged, no longer swallowed as the target.
+    over_reported += [("a shell's name before an unnamed stdin under an unlisted program", 'shellcheck -s bash < "$f"'),
+                      ("an unnamed argument after an unlisted program's <( target", './tool < <(gen) "$arg"')]
+    # #789 round 2 F5: the stdin rule's cause is `word`. Mutation: stdin_script() setting "wrapper" fails this.
+    check("a runner's unnamed stdin is refused with cause word",
+          g.refusal('bash < <(echo "$c post-review 1 < r")') == "word",
+          g.refusal('bash < <(echo "$c post-review 1 < r")'))
     allowed += [
         # j42: `do` after `in` is a list word (read back: `for x in a do; do` iterates over it). #789 F5: a word after
         # it, so the bound is pinned. Mutation: `loop_words <= 2` dropped refuses this.
@@ -531,7 +550,15 @@ def main() -> int:
         ("a shell -c with stdin from a file it cannot name", 'bash -c \'wc -l\' < "$f"'),
         # #789 F3: decided when the command ends. Mutation: stdin_script() called at each word refuses this.
         ("a stdin redirection before a shell -c", '< "$f" bash -c \'wc -l\''),
-        ("a shell reading a process substitution on fd 3", "bash 3< <(git show HEAD:x) x.sh < r"),
+        # #789 round 2 F4: no operand, so only the fd rule passes it. Mutation: the `<` branch ignoring fd refuses it.
+        ("a shell reading a process substitution on fd 3", "bash 3< <(git show HEAD:x) < r"),
+        # Round 2: what gives the reader its script makes stdin data (-c in a cluster, su --command, an operand after an
+        # option's value, after --). Mutation: any of those branches dropped refuses its case.
+        ("a clustered -lc", 'bash -lc \'wc -l\' < "$f"'),
+        ("su --command=", 'su --command=true me < "$f"'),
+        ("su -c", 'su -c true me < "$f"'),
+        ("a script after a clustered -o's value", 'bash -euo pipefail x.sh < "$f"'),
+        ("a script after --rcfile's value", 'bash --rcfile f x.sh < "$f"'),
         # #789 F4: a here-string's fd. Mutation: the `<<<` branch ignoring it refuses this.
         ("a here-string on fd 3", 'bash 3<<< "$v" < r'),
         ("a shell with a literal here-string", "bash <<< 'true' < r"),
