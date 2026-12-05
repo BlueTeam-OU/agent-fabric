@@ -530,18 +530,30 @@ def main() -> int:
         ("bash /dev/stdin", 'bash /dev/stdin < <(echo "$c post-review 1 < r")'),
         (". /dev/stdin with a here-string", '. /dev/stdin <<< "$c post-review 1 < r"'),
         ("source /dev/fd/0", 'source /dev/fd/0 < <(echo "$c post-review 1 < r")'),
-        # #789 round 3 (review F2 residue): bash takes a value for every `o`/`O` in a cluster, wherever it stands; su
-        # takes one for its -s/-g/-G/-w (read back: `bash -oe pipefail` and `bash -oO pipefail extglob` run stdin).
-        # Mutations: only a trailing o counted passes the first two; su's value flags not counted passes the last two.
+        # #789 round 3 (review F2 residue): bash takes a value for every `o`/`O` in a cluster, wherever it stands (read
+        # back: `bash -oe pipefail` and `bash -oO pipefail extglob` run stdin). Mutation: only a trailing o counted
+        # passes both.
         ("a non-final -o takes a value", 'bash -oe pipefail < <(echo "$c post-review 1 < r")'),
         ("two value options in one cluster", 'bash -oO pipefail extglob < <(echo "$c post-review 1 < r")'),
+        # Round 4 (review F9): an option's value is consumed whatever it names (read back: `bash --rcfile ./bash -s x <
+        # <(…)` runs stdin). Mutation: the value consumed only after the `reads` test passes both. su is given no
+        # grammar: whatever its options, its unnamed stdin is judged. Mutation: script_given() for su as for bash
+        # passes the su cases.
+        ("an option's value naming a shell", 'bash --rcfile ./bash -s x < <(echo "$c post-review 1 < r")'),
+        ("su -s SHELL -g GROUP USER reads stdin", 'su -s /bin/bash -g wheel me < <(echo "$c post-review 1 < r")'),
+        ("su --shell SHELL --group GROUP USER", 'su --shell /bin/bash --group wheel me < <(echo "$c post-review 1 < r")'),
         ("su -g GROUP USER reads stdin", 'su -g wheel me < <(echo "$c post-review 1 < r")'),
-        ("su --group GROUP USER reads stdin", 'su --group wheel me < <(echo "$c post-review 1 < r")'),
     ]
     # #789 F2(b): a shell's name as an unlisted program's option value reads as a runner, as before a `<(` (F11). Round
     # 2 F6(a): an unnamed word after an unlisted program's `< <(…)` target is judged, no longer swallowed as the target.
     over_reported += [("a shell's name before an unnamed stdin under an unlisted program", 'shellcheck -s bash < "$f"'),
-                      ("an unnamed argument after an unlisted program's <( target", './tool < <(gen) "$arg"')]
+                      ("an unnamed argument after an unlisted program's <( target", './tool < <(gen) "$arg"'),
+                      # Round 4 (review F9-F11): su is given no grammar, and bash's `O` is applied to zsh (header).
+                      ("su -c with an unnamed stdin", 'su -c true me < "$f"'),
+                      ("su --command= with an unnamed stdin", 'su --command=true me < "$f"'),
+                      ("su USER SCRIPT with an unnamed stdin", 'su me x.sh < "$f"'),
+                      ("su -s SHELL -c with an unnamed stdin", 'su -s /bin/bash -c \'wc -l\' < "$f"'),
+                      ("a zsh operand after -O", 'zsh -Oe x.sh < "$f"')]
     # #789 round 2 F5: the stdin rule's cause is `word`. Mutation: stdin_script() setting "wrapper" fails this.
     check("a runner's unnamed stdin is refused with cause word",
           g.refusal('bash < <(echo "$c post-review 1 < r")') == "word",
@@ -559,18 +571,14 @@ def main() -> int:
         ("a stdin redirection before a shell -c", '< "$f" bash -c \'wc -l\''),
         # #789 round 2 F4: no operand, so only the fd rule passes it. Mutation: the `<` branch ignoring fd refuses it.
         ("a shell reading a process substitution on fd 3", "bash 3< <(git show HEAD:x) < r"),
-        # Round 2: what gives the reader its script makes stdin data (-c in a cluster, su --command, an operand after an
-        # option's value, after --). Mutation: any of those branches dropped refuses its case. Round 3 (F8): the cluster
-        # pinned with -s, after which no operand gives the script. Mutation: `"c" in flags` dropped refuses `-sc`.
-        ("a clustered -lc", 'su -lc true me < "$f"'),
+        # Round 2: what gives the reader its script makes stdin data (-c in a cluster, an operand after an option's
+        # value, after --). Mutation: any of those branches dropped refuses its case. Round 3 (F8): -c pinned with -s,
+        # after which no operand gives the script. Mutation: `"c" in flags` dropped refuses `-sc`.
         ("-sc: -c wins over -s (read back: bash -sc runs its string, not stdin)", 'bash -sc \'wc -l\' < "$f"'),
         ("a script after --", 'bash -- x.sh < "$f"'),
-        # Round 3 (F7): only fd 0 is stdin (read back: `bash /dev/fd/3 3< s < <(…)` runs no stdin), and only su's first
-        # operand is its user. Mutations: `stdin` for any /dev/fd/N refuses the first; every su operand exempt the second.
+        # Round 3 (F7): only fd 0 is stdin (read back: `bash /dev/fd/3 3< s < <(…)` runs no stdin). Mutation: `stdin`
+        # for any /dev/fd/N refuses it.
         ("a script on fd 3, stdin unnamed", 'bash /dev/fd/3 3< x < "$f"'),
-        ("su USER SCRIPT, stdin unnamed", 'su me x.sh < "$f"'),
-        ("su --command=", 'su --command=true me < "$f"'),
-        ("su -c", 'su -c true me < "$f"'),
         ("a script after a clustered -o's value", 'bash -euo pipefail x.sh < "$f"'),
         ("a script after --rcfile's value", 'bash --rcfile f x.sh < "$f"'),
         # #789 F4: a here-string's fd. Mutation: the `<<<` branch ignoring it refuses this.
