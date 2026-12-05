@@ -12,8 +12,10 @@ called, and `store init`, which would commit a second root into the store, never
 
 THE SECRET BOUNDARY. The key is exported on the source and imported on the target by
 move_host.Hx.pipe, two hostexec processes joined by one file descriptor this process
-never reads; the store travels the same way (ciphertext, but kept out of files all the
-same). No other call here carries a key, and none has one in its arguments.
+never reads. The store travels the same way, but git can only clone a bundle from a file, so on
+the target it is a mode-0600 scratch file in the account's own home for the length of the clone
+(ciphertext and signed history; removed on exit and on HUP, INT and TERM). No other call here
+carries a key, and none has one in its arguments.
 
 REFUSE FIRST. Everything that could make the move wrong is read before any account is
 made, each failure named, all of them said at once; a read that gets no answer is a
@@ -86,7 +88,8 @@ t done
 
 # Run as the account on the target, the bundle on stdin: the store cloned from it into a scratch directory of the account's own
 # home, its remote and trust anchors set to the source's, and only then moved into place, so a failure leaves no half store. The
-# bundle holds ciphertext and signed history; it is deleted with the scratch directory, whatever happens.
+# bundle holds ciphertext and signed history; the scratch directory is removed on exit and on a hangup or a kill that can be
+# caught (whether a trap on EXIT alone runs for a signal depends on the sh, so the signals are named); only SIGKILL leaves it, mode 0600 in the account's home.
 CLONE = r'''
 set -eu
 store="$HOME/''' + STORE_REL + r'''"
@@ -94,6 +97,7 @@ store="$HOME/''' + STORE_REL + r'''"
 umask 077
 d=$(mktemp -d "$HOME/.move-store.XXXXXX")
 trap 'rm -rf "$d"' EXIT
+trap 'exit 1' HUP INT TERM
 cat > "$d/store.bundle"
 git clone -q -b main "$d/store.bundle" "$d/store"
 git -C "$d/store" remote set-url origin "$1"
@@ -108,6 +112,15 @@ STORE_BUNDLE = f'exec git -C "$HOME/{STORE_REL}" bundle create - --all'
 
 class Refused(Exception):
     """One line to say, exit 1."""
+
+
+def pipe_failure(what: str, source: str, target: str, exp, imp) -> str | None:
+    """The refusal for a finished pipe, or None. An importer that stops early makes the exporter die of a broken pipe, so a
+    failure on both sides says both: the exporter's line alone would name the symptom."""
+    parts = [f"{what} on {side} failed: {r.why()}" for side, r in ((source, exp), (target, imp)) if r.rc != 0]
+    if len(parts) == 2:
+        return f"{parts[1]} (the export on {source} said: {exp.why()})"
+    return parts[0] if parts else None
 
 
 @dataclass
@@ -245,6 +258,8 @@ class Move:
         self.committed = mk.parse_keys(r.stdout) if r.returncode == 0 else []
         if mk.primary(self.committed) is None or mk.signing_subkey(self.committed) is None:
             return [f"the committed key {asc} lists no primary key with a live signing subkey"]
+        if not all(FINGERPRINT.fullmatch(k.fpr) for k in self.committed):
+            return [f"the committed key {asc} lists a fingerprint that is not hexadecimal; it is never put on a command line"]
         return []
 
     def target_ready(self) -> list[str]:
@@ -348,8 +363,8 @@ class Move:
             f"4. {self.target}: new-agent-worker finish {self.login} --moved (fresh clones of: {pids}; bootstrap; the role bound; the carrier "
             "release installed; a NEW transport key and the roster row written, with host; agentd installed and stopped)",
             f"5. jobs: fabric-jobs export on {self.source} | import on {self.target} ({len(self.job_ids)} job(s))",
-            f"6. left to the coordinator: countersign the row (remove the old row first: ADR-064 rule 3), the placement change, then "
-            f"`move_agent.py {self.login} --to {self.target} --cut-over`",
+            f"6. left to the coordinator: countersign the row (remove the old row first: ADR-064 rule 3), `move_agent.py {self.login} --to {self.target} "
+            f"--cut-over` (stops the source, exits 3), the placement change, then the same with `--from {self.source}`",
         ]
 
     def clone_map(self) -> dict[str, str]:
@@ -392,9 +407,9 @@ class Move:
             raise Refused("the host half stopped (above); nothing after it ran")
         self.carry_jobs()
         if rc == OPEN_EXIT:
-            self.say("done, with the coordinator's part open (above): countersign the row, change the placement, then --cut-over")
+            self.say("done, with the coordinator's part open (above): countersign the row, --cut-over (stops the source), change the placement, --cut-over --from <source>")
         else:
-            self.say(f"done: {self.login} is on {self.target}, dormant; the placement change, then --cut-over")
+            self.say(f"done: {self.login} is on {self.target}, dormant; --cut-over (stops the source), the placement change, --cut-over --from <source>")
         return rc
 
     def worker_phase(self, phase: str) -> int:
@@ -431,10 +446,9 @@ class Move:
             self.say(f"2. the keyring: {prim.fpr[-16:]}, {self.source} -> {self.target}, by pipe; no file, no log, no argument holds it")
             exp, imp = self.hx.pipe((self.source, ["gpg", "--batch", "--export-secret-keys", prim.fpr], self.login),
                                     (self.target, ["gpg", "--batch", "--import"], self.login))
-            if exp.rc != 0:
-                raise Refused(f"the export on {self.source} failed: {exp.why()}")
-            if imp.rc != 0:
-                raise Refused(f"the import on {self.target} failed: {imp.why()}")
+            bad = pipe_failure("the key carry", self.source, self.target, exp, imp)
+            if bad:
+                raise Refused(bad)
         trust = self.hx.run(self.target, ["gpg", "--batch", "--import-ownertrust"], login=self.login, stdin=f"{prim.fpr}:6:\n".encode())
         if not trust.ok:
             raise Refused(f"its ownertrust on {self.target}: {trust.why()}")
@@ -462,10 +476,9 @@ class Move:
             self.say(f"3. the store: {self.source} -> {self.target} as a bundle, clone, remote and trust anchors set")
             exp, imp = self.hx.pipe((self.source, ["sh", "-c", STORE_BUNDLE], self.login),
                                     (self.target, ["sh", "-c", CLONE, "_", p["url"], p["trust"], p.get("first", "")], self.login))
-            if exp.rc != 0:
-                raise Refused(f"the store bundle on {self.source} failed: {exp.why()}")
-            if imp.rc != 0:
-                raise Refused(f"the store clone on {self.target} failed: {imp.why()}")
+            bad = pipe_failure("the store carry", self.source, self.target, exp, imp)
+            if bad:
+                raise Refused(bad)
         sid = self.hx.run(self.target, [ACCOUNT_SECRETS, "store", "id"], login=self.login, timeout=120)
         if sid.out.strip() != self.agent_id:
             raise Refused(f"the store on {self.target} answers agent id '{sid.out.strip()}' (exit {sid.rc}), not {self.agent_id}")
@@ -496,10 +509,9 @@ class Move:
             self.say("5. jobs: the source has none")
             return
         exp, imp = self.hx.pipe((self.source, [ACCOUNT_JOBS, "export"], self.login), (self.target, [ACCOUNT_JOBS, "import"], self.login))
-        if exp.rc != 0:
-            raise Refused(f"fabric-jobs export on {self.source}: {exp.why()}")
-        if imp.rc != 0:
-            raise Refused(f"fabric-jobs import on {self.target}: {imp.why()}")
+        bad = pipe_failure("the jobs carry", self.source, self.target, exp, imp)
+        if bad:
+            raise Refused(bad)
         if self.target_job_ids() != self.job_ids:
             raise Refused(f"after the import the job ids on {self.target} are not the source's")
         self.say(f"5. jobs: {len(self.job_ids)} job(s) moved, ids kept")

@@ -73,7 +73,7 @@ refusal, and prints every step; the host phases print what they would do.
 
   --to <host>     the target, a registry id
   --cut-over      the second verb: stop the source, then (once the placement names the target) start the target and ping
-  --from <host>   with --cut-over after the placement change: the source to stop again (the placement no longer names it)
+  --from <host>   with --cut-over after the placement change: required after the placement change (the placement no longer names the source)
   --dry-run       change nothing
 
 Exit: 0 done; 3 waiting on a merge (the roster countersignature, the placement change); 1 a refusal or failure; 2 usage.

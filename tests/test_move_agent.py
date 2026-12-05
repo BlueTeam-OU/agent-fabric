@@ -17,7 +17,9 @@ import os
 import shutil
 import subprocess
 import sys
+import signal
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -26,13 +28,14 @@ import move_agent  # noqa: E402
 from provisioning import move, move_keys as mk, worker_args  # noqa: E402
 from provisioning.move import Env, Move, Refused  # noqa: E402
 from provisioning.move_cutover import CutOver  # noqa: E402
-from control.carrier_install import START_OP, STOP_OP  # noqa: E402
+from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP  # noqa: E402
 from provisioning.move_host import Hx  # noqa: E402
 
 LOGIN, AID = "edge-hosting", "01a00bc1-4805-7e5b-ab38-2fe6e65b2eed"
 SRC, DST = "develop-qzapp", "fabric-h2"
 PRIM, SUBE, SUBS, SUBA = "A" * 40, "B" * 40, "C" * 40, "D" * 40
 BYTES_MARK = "MARK-KEY-BYTES-9f3c1d7a"       # what the fake exporter prints: the marker the secret test hunts for
+CARRIER = CARRIER_NAME
 HEAD = "1234567890abcdef1234567890abcdef12345678"
 # Everything the run makes is under this one directory, removed at the end whatever happens: the suite fails a test that leaves scratch behind.
 WORK = tempfile.mkdtemp(prefix="move-agent-test-")
@@ -117,7 +120,11 @@ if cmd[0] == "sudo":
     i = cmd.index("systemctl"); verb = cmd[i + 2]; unit = cmd[-1]; flags = cmd[i + 3:-1]
     units = w["units"].setdefault(host, {})
     u = units.setdefault(unit, {"enabled": False, "active": False})
+    if verb in ("list-units", "list-unit-files"): units.pop(unit)
     if verb == "is-active": out(("active" if u["active"] else "inactive") + "\n", 0 if u["active"] else 3)
+    if verb == "list-units":
+        import fnmatch
+        out("".join(f"{n} loaded {'active' if v['active'] else 'inactive'} running x\n" for n, v in units.items() if fnmatch.fnmatch(n, unit)))
     if verb == "list-unit-files":
         import fnmatch
         out("".join(f"{n} enabled\n" for n, v in units.items() if v["enabled"] and fnmatch.fnmatch(n, unit)))
@@ -172,7 +179,9 @@ class Lab:
                       "jobs": {SRC: [{"id": "j1", "state": "done", "title": "t"}, {"id": "j2", "state": "queued", "title": "u"}], DST: []},
                       "keyring": {SRC: BYTES_MARK, DST: None}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
                       "store_id": AID, "source": SRC, "units": {SRC: {"agent-fabric-agentd.service": {"enabled": True, "active": True},
-                                                                      "agent-fabric-tidy.timer": {"enabled": True, "active": True}},
+                                                                      "agent-fabric-tidy.timer": {"enabled": True, "active": True},
+                                                                      CARRIER + "-daemon@p.service": {"enabled": True, "active": True},
+                                                                      CARRIER + "-client@p.service": {"enabled": True, "active": True}},
                                                                DST: {"agent-fabric-agentd.service": {"enabled": False, "active": False}}},
                       **world}
         self.save()
@@ -334,6 +343,25 @@ def main() -> int:
     rc, said = lab.move()
     check("a target holding a subkey the committed key lacks is refused", rc == 1 and "not in the committed key" in said, said)
     check("and nothing after the key was done: no store clone, no sync, no jobs", [m for m in mutating(lab.calls()) if m in ("store", "--no-pull", "import")] == [], mutating(lab.calls()))
+    from provisioning.move_host import Result
+    from provisioning import move_host
+    r_fd, w_fd = os.pipe()
+    os.write(w_fd, b"first line\n" + b"x" * 9000 + b"\nthe last line\n")
+    os.close(w_fd)
+    kept_err: list[bytes] = []
+    move_host._drain(os.fdopen(r_fd, "rb"), kept_err)
+    check("a flood of stderr keeps its last bytes, so the refusal quotes the last line said",
+          Result(1, "", b"".join(kept_err).decode()).why() == "the last line" and len(b"".join(kept_err)) < 4096 + 4096, b"".join(kept_err)[-30:])
+    check("a pipe whose importer failed and whose exporter died of the broken pipe names the importer first",
+          move.pipe_failure("the store carry", "a", "b", Result(141, "", "fatal: write error: Broken pipe"), Result(3, "", "x already exists on this host"))
+          .startswith("the store carry on b failed: x already exists on this host"))
+    check("an exporter that failed alone is named", move.pipe_failure("c", "a", "b", Result(2, "", "gpg: no key"), Result(0, "", "")) == "c on a failed: gpg: no key")
+    check("a clean pipe is no failure", move.pipe_failure("c", "a", "b", Result(0, "", ""), Result(0, "", "")) is None)
+    lab = fresh()
+    open(os.path.join(lab.tmp, "committed.colons"), "w").write(listing(False).replace(PRIM, "G" * 40))
+    rc, said = lab.move()
+    check("a committed fingerprint that is not hexadecimal is refused before anything reaches a command line", rc == 1 and "not hexadecimal" in said
+          and not [c for c in lab.calls() if "--export-secret-keys" in c["argv"]], said)
     lab = fresh(listing={"default": listing(True), DST: listing(True, drop=SUBS)})
     rc, said = lab.move()
     check("a target missing the signing subkey is refused", rc == 1 and "is not on the target" in said, said)
@@ -519,6 +547,19 @@ def main() -> int:
     cl3 = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", ""], input=b"not a bundle", capture_output=True, env={**env, "HOME": dest2})
     check("a bad bundle leaves no half store and no scratch directory", cl3.returncode != 0 and not os.path.exists(os.path.join(dest2, ".local")) and
           [n for n in os.listdir(dest2) if n.startswith(".move-store")] == [], (cl3.stderr, os.listdir(dest2)))
+    dest3 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
+    hung = subprocess.Popen(["sh", "-c", move.CLONE, "_", "u", "t", ""], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            env={**env, "HOME": dest3}, start_new_session=True)
+    for _ in range(100):
+        if any(n.startswith(".move-store") for n in os.listdir(dest3)):
+            break
+        time.sleep(0.05)
+    made = [n for n in os.listdir(dest3) if n.startswith(".move-store")]
+    os.killpg(hung.pid, signal.SIGHUP)       # what a dropped ssh session does to the account's processes
+    hung.wait(timeout=30)
+    check("positive control: the scratch directory exists while the clone waits for its bundle", len(made) == 1, os.listdir(dest3))
+    check("a hangup mid-carry removes the scratch directory holding the bundle (on a sh whose EXIT trap does not run for a signal, which this host's sh is not, the named signals do it)",
+          [n for n in os.listdir(dest3) if n.startswith(".move-store")] == [], os.listdir(dest3))
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from secretstore import core, mirrors, trust  # noqa: E402
     os.environ["HOME"], saved_home = dest, os.environ.get("HOME")
@@ -565,12 +606,20 @@ def main() -> int:
     check("after the placement change: exit 0, the target's agentd enabled and active, the carrier start op then ping asked", rc == 0
           and w["units"][DST]["agent-fabric-agentd.service"]["enabled"] and w["units"][DST]["agent-fabric-agentd.service"]["active"], (rc, said))
     ctl = ctl_ops(lab)
-    check("in the order stop(source), stop again with --from, start, ping", ctl == [STOP_OP, STOP_OP, START_OP, "ping"], ctl)
-    check("the source's units were all already stopped when the target started (the ctl log records each call's unit table)",
-          len(ctl_ops(lab)) > 2 and all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[2])["units"][SRC].values()))
+    check("in the order stop(source) by fabric-ctl, then, once placed on the target, start and ping: the stop with --from goes by unit name, "
+          "never by fabric-ctl, which would address the target", ctl == [STOP_OP, START_OP, "ping"], ctl)
+    check("the source's units, its carrier units among them, were all stopped when the target started (the ctl log records each call's unit table)",
+          all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[1])["units"][SRC].values()))
     lab = fresh(placed=DST)
     rc, said = cut(lab)
-    check("without --from, once placed on the target, the source is said not to be re-checked and the target starts", rc == 0 and "not re-checked" in said, said)
+    check("once placed on the target, without --from the verb refuses: an unchecked source is not a stopped one, and nothing on the target starts",
+          rc == 1 and "--from" in said and not lab.load()["units"][DST]["agent-fabric-agentd.service"]["active"]
+          and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
+    lab = fresh(placed=DST)
+    rc, said = cut(lab, source=SRC)
+    w = lab.load()
+    check("placed on the target with --from: the source's carrier units and control agent are stopped by name, ctl never asked to stop",
+          rc == 0 and all(not u["active"] for u in w["units"][SRC].values()) and ctl_ops(lab) == [START_OP, "ping"], (rc, said, ctl_ops(lab)))
     lab = fresh(ping_fail_first=2)
     cut(lab)
     lab.set_placement(DST)
@@ -628,6 +677,8 @@ def main() -> int:
     print("the worker's carrier step for a moved account")
     from provisioning import carrier_step  # noqa: E402
 
+    STATE_ENV: dict[str, str] = {}
+
     class Args:
         def __init__(self, moved: bool, dry: bool = False):
             self.login, self.moved, self.dry = LOGIN, moved, dry
@@ -635,7 +686,7 @@ def main() -> int:
     class Worker:
         """The few things carrier_step asks of the worker, recording every command it runs as the account."""
         def __init__(self, moved: bool, roster_rows: list, *, dry: bool = False, manager: bool = True, render_rc: int = 0):
-            self.a, self.home, self.py, self.env = Args(moved, dry), "/home/" + LOGIN, "/usr/bin/python3", {}
+            self.a, self.home, self.py, self.env = Args(moved, dry), "/home/" + LOGIN, "/usr/bin/python3", STATE_ENV
             self.rows, self.manager, self.render_rc, self.ran, self.said = roster_rows, manager, render_rc, [], []
 
         def say(self, text: str) -> None:
@@ -661,8 +712,7 @@ def main() -> int:
             return subprocess.CompletedProcess(argv, rc, out, "")
 
     carrier_state = tempfile.mkdtemp(prefix="move-agent-state-", dir=WORK)
-    saved_env = {k: os.environ.get(k) for k in ("XDG_STATE_HOME",)}
-    os.environ["XDG_STATE_HOME"] = carrier_state
+    STATE_ENV["XDG_STATE_HOME"] = carrier_state
     saved = (carrier_step.placement_host, carrier_step.uid_of)
     carrier_step.placement_host = lambda w: DST
     carrier_step.uid_of = lambda login: 1001
@@ -703,10 +753,6 @@ def main() -> int:
               any(a[:3] == ["systemctl", "--user", "enable"] for a in w.ran), w.ran)
     finally:
         carrier_step.placement_host, carrier_step.uid_of = saved
-        if saved_env["XDG_STATE_HOME"] is None:
-            os.environ.pop("XDG_STATE_HOME", None)
-        else:
-            os.environ["XDG_STATE_HOME"] = saved_env["XDG_STATE_HOME"]
     return 1 if fails else 0
 
 

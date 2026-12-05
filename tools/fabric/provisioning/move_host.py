@@ -8,7 +8,7 @@ THE PIPE (j189). The keyring travels `hostexec src --as L -- gpg --export-secret
 into `hostexec dst --as L -- gpg --import`: the first process's stdout IS the second's
 stdin (one file descriptor, handed over), and the parent closes its copy at once, so no
 secret byte is ever read, buffered, logged or written here. Only each side's last
-stderr line is kept, and only to say why it failed.
+stderr bytes are kept, and only to say why it failed.
 """
 from __future__ import annotations
 
@@ -44,11 +44,13 @@ class Result:
 
 
 def _drain(stream, sink: list[bytes]) -> None:
+    # The last STDERR_KEEP bytes, not the first: a refusal quotes the last line a side said.
     kept = 0
     for chunk in iter(lambda: stream.read(4096), b""):
-        if kept < STDERR_KEEP:
-            sink.append(chunk[: STDERR_KEEP - kept])
-            kept += len(chunk)
+        sink.append(chunk)
+        kept += len(chunk)
+        while len(sink) > 1 and kept - len(sink[0]) >= STDERR_KEEP:
+            kept -= len(sink.pop(0))
     stream.close()
 
 

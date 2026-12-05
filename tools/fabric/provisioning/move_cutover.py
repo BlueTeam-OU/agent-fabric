@@ -3,9 +3,11 @@ section 3.5 steps 5-6): the source stopped, and once the placement change is mer
 target's control agent started and asked.
 
   1. on the source (while the registry still places the login there, or when --from names
-     it): the carrier's units down (`fabric-ctl <login> <carrier stop op> --via hostexec` (control/carrier_install.py STOP_OP)),
-     then every enabled `agent-fabric-*` user unit disabled and stopped, the control agent
-     among them, each read back. Two daemons must never answer for one agent id; the stop
+     it; once the placement names the target --from is required, nothing else records that the
+     source was stopped): the carrier's units down (while the source is still the placement,
+     `fabric-ctl <login> <carrier stop op> --via hostexec` (control/carrier_install.py STOP_OP)),
+     then every enabled `agent-fabric-*` user unit and every carrier unit of the account
+     disabled and stopped, the control agent among them, each read back. Two daemons must never answer for one agent id; the stop
      comes first and is read back, and nothing on the target starts before it.
   2. while the placement still names the source: say so and exit 3 (waiting on a merge).
   3. once it names the target: enable and start the control agent there, start the
@@ -21,11 +23,15 @@ import re
 import subprocess
 
 from control import units
-from control.carrier_install import START_OP, STOP_OP
+from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP
 from provisioning.move import OPEN_EXIT, Env, Refused, read_json
 
 UNIT_PATTERN = "agent-fabric-*"
 UNIT_NAME = re.compile(r"agent-fabric-[A-Za-z0-9_.@-]+\.(service|timer)")
+# The carrier's own units are stopped by name on the source, not through fabric-ctl: once the placement names the target
+# fabric-ctl addresses the target, so a stop sent that way would stop the wrong host's carrier.
+CARRIER_PATTERN = f"{CARRIER_NAME}-*"
+CARRIER_UNIT = re.compile(rf"{re.escape(CARRIER_NAME)}-(daemon|client)@[A-Za-z0-9_.-]+\.service")
 STEP_TIMEOUT_S = 120
 PING_TRIES = 6
 PING_PAUSE_S = 5
@@ -59,16 +65,16 @@ class CutOver:
             raise Refused(f"the target {self.target} is not registered in runtime/hosts/registry.json")
         if placed not in (self.target, self.source) and placed not in hosts:
             raise Refused(f"{self.login} is placed on '{placed}', which is not a registered host")
+        if placed == self.target and not self.source:
+            # Nothing records that the source was stopped; an unchecked source must not be taken for a stopped one.
+            raise Refused(f"the placement already names {self.target} and no --from was given: run this verb with --from <source> "
+                          f"(it stops the source and reads it back, then starts {self.target}); better, run it before the placement change")
         old = placed if placed != self.target else self.source
         if placed and placed != self.target and self.source and self.source != placed:
             raise Refused(f"--from {self.source} is not where {self.login} is placed ({placed})")
         if old == self.target:
             raise Refused(f"the source and the target are both {old}")
-        if old:
-            self.stop_source(old)
-        else:
-            self.say(f"the source is not re-checked: the placement names {self.target} and no --from was given "
-                     "(move_agent.py <login> --to <host> --cut-over --from <source> stops and reads it again)")
+        self.stop_source(old, via_ctl=(old == placed))
         if placed != self.target:
             self.say(f"waiting on the placement change: runtime/hosts/registry.json places {self.login} on {placed or '(nowhere)'}, "
                      f"not on {self.target}; merge it (the coordinator's), then run this verb again")
@@ -77,21 +83,27 @@ class CutOver:
         return 0
 
     # ---- the source -------------------------------------------------------------------------------------------------------
-    def stop_source(self, host: str) -> None:
+    def stop_source(self, host: str, *, via_ctl: bool) -> None:
         if self.dry:
-            self.say(f"would: on {host}: fabric-ctl {self.login} {STOP_OP} --via hostexec; then disable --now every enabled "
-                     f"{UNIT_PATTERN} user unit of {self.login}, and read each back")
+            self.say(f"would: on {host}: " + (f"fabric-ctl {self.login} {STOP_OP} --via hostexec; then " if via_ctl else "")
+                     + f"disable --now every enabled {UNIT_PATTERN} user unit and every {CARRIER_PATTERN} unit of {self.login}, and read each back")
             return
-        rc = self.ctl(STOP_OP)
-        if rc != 0:
-            raise Refused(f"fabric-ctl {self.login} {STOP_OP} --via hostexec on {host} failed (exit {rc}); the target is not started")
-        self.say(f"1. {host}: the carrier's units are stopped")
+        if via_ctl:
+            rc = self.ctl(STOP_OP)
+            if rc != 0:
+                raise Refused(f"fabric-ctl {self.login} {STOP_OP} --via hostexec on {host} failed (exit {rc}); the target is not started")
+            self.say(f"1. {host}: the carrier's units are stopped")
         uid = self.step(lambda: units.user_uid(self.run_op, host, self.login, STEP_TIMEOUT_S))
         listing = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-unit-files", STEP_TIMEOUT_S,
                                                     UNIT_PATTERN, ("--state=enabled", "--no-legend", "--plain")))
         if listing[0] != 0:
             raise Refused(f"the enabled units of {self.login} on {host} could not be listed (exit {listing[0]})")
         names = [ln.split()[0] for ln in listing[1].splitlines() if ln.split() and UNIT_NAME.fullmatch(ln.split()[0])]
+        loaded = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-units", STEP_TIMEOUT_S,
+                                                   CARRIER_PATTERN, ("--all", "--no-legend", "--plain")))
+        if loaded[0] != 0:
+            raise Refused(f"the carrier's units of {self.login} on {host} could not be listed (exit {loaded[0]})")
+        names += [ln.split()[0] for ln in loaded[1].splitlines() if ln.split() and CARRIER_UNIT.fullmatch(ln.split()[0])]
         for unit in names:
             self.act("disable", host, uid, unit, ("--now",))
         # The control agent is stopped whether or not it was enabled: it is the one unit that answers for the agent id.
