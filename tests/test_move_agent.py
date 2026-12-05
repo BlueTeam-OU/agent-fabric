@@ -120,8 +120,9 @@ if cmd[0] == "sudo":
     if verb == "enable": u["enabled"] = True
     if verb == "disable": u["enabled"] = False
     if "--now" in flags and verb == "enable": u["active"] = True
-    if "--now" in flags and verb == "disable": u["active"] = False
+    if "--now" in flags and verb == "disable" and unit not in w.get("sticky", []): u["active"] = False
     if verb == "start": u["active"] = True
+    if verb in ("stop", "disable") and unit in w.get("sticky", []): json.dump(w, open(os.path.join(state, "world.json"), "w")); sys.exit(0)
     if verb == "stop": u["active"] = False
     json.dump(w, open(os.path.join(state, "world.json"), "w")); sys.exit(0)
 err("fake hostexec: unhandled " + json.dumps(cmd), 99)
@@ -313,6 +314,8 @@ def main() -> int:
     refused("a probe that never reached its end (unknown is not clean)", "could not be read on develop-qzapp", probe=PROBE_CLEAN.replace("move-probe\tdone\n", ""))
     refused("a store with commits not on its remote", "has commits not on its remote", probe=PROBE_CLEAN.replace("move-probe\tstore-head", "move-probe\tstore-unpushed\nmove-probe\tstore-head", 1))
     refused("a store encrypted to another key", "is encrypted to " + "9" * 40, probe=PROBE_CLEAN.replace(f"store-gpgid\t{PRIM}", "store-gpgid\t" + "9" * 40))
+    refused("a store with no trust anchor to carry", "has no trust to carry", probe=PROBE_CLEAN.replace("store-trust\t" + "e" * 40, "store-trust\t"))
+    refused("a store with no remote to carry", "has no url to carry", probe=PROBE_CLEAN.replace("store-url\tgit@github.com:org/store.git", "store-url\t"))
     refused("a source key that is not the committed one", "is not the committed one", listing={"default": listing(True, drop=SUBS)})
     refused("a source with no secret key", "holds no secret key", keyring={SRC: None, DST: None})
     lab = fresh(probe=PROBE_CLEAN.replace("move-probe\trepo", "move-probe\tdirty\tagent-fabric\nmove-probe\trepo", 1), managed={DST: False, SRC: True},
@@ -332,6 +335,9 @@ def main() -> int:
     lab = fresh(listing={"default": listing(True), DST: listing(True, stub=SUBS)})
     rc, said = lab.move()
     check("a signing subkey that is only a stub (its secret elsewhere) is refused", rc == 1 and "without its secret" in said, said)
+    lab = fresh(listing={"default": listing(True), DST: listing(True, stub=PRIM)})
+    rc, said = lab.move()
+    check("a primary key that is only a stub is refused", rc == 1 and "primary key" in said and "without its secret" in said, said)
     lab = fresh(sign_ok=False)
     rc, said = lab.move()
     check("a signing subkey that cannot sign is refused after the read-back", rc == 1 and "test signature" in said, said)
@@ -534,10 +540,16 @@ def main() -> int:
             os.environ.update(saved)
         return rc, "\n".join(lab.lines)
 
+    def ctl_ops(lab: Lab) -> list[str]:
+        try:
+            return [json.loads(ln)["argv"][1] for ln in open(os.path.join(lab.state, "ctl.log"))]
+        except OSError:
+            return []
+
     lab = fresh()
     rc, said = cut(lab)
     w = lab.load()
-    ctl = [json.loads(ln)["argv"][1] for ln in open(os.path.join(lab.state, "ctl.log"))]
+    ctl = ctl_ops(lab)
     check("while the registry still places the login on the source: the source is stopped, then exit 3 naming the placement", rc == 3 and "waiting on the placement change" in said, (rc, said))
     check("interweave-stop ran, and every enabled agent-fabric unit of the source is disabled and inactive", ctl == ["interweave-stop"]
           and all(not u["enabled"] and not u["active"] for u in w["units"][SRC].values()), (ctl, w["units"][SRC]))
@@ -547,10 +559,10 @@ def main() -> int:
     w = lab.load()
     check("after the placement change: exit 0, the target's agentd enabled and active, interweave-start then ping asked", rc == 0
           and w["units"][DST]["agent-fabric-agentd.service"]["enabled"] and w["units"][DST]["agent-fabric-agentd.service"]["active"], (rc, said))
-    ctl = [json.loads(ln)["argv"][1] for ln in open(os.path.join(lab.state, "ctl.log"))]
+    ctl = ctl_ops(lab)
     check("in the order stop(source), stop again with --from, start, ping", ctl == ["interweave-stop", "interweave-stop", "interweave-start", "ping"], ctl)
     check("the source's units were all already stopped when the target started (the ctl log records each call's unit table)",
-          all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[2])["units"][SRC].values()))
+          len(ctl_ops(lab)) > 2 and all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[2])["units"][SRC].values()))
     lab = fresh(placed=DST)
     rc, said = cut(lab)
     check("without --from, once placed on the target, the source is said not to be re-checked and the target starts", rc == 0 and "not re-checked" in said, said)
@@ -567,6 +579,10 @@ def main() -> int:
     lab = fresh(ctl_rc={"interweave-stop": 1})
     rc, said = cut(lab)
     check("a failed interweave-stop stops the verb before any unit is touched", rc == 1 and "interweave-stop" in said and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"], said)
+    lab = fresh(sticky=["agent-fabric-agentd.service"])
+    rc, said = cut(lab)
+    check("a unit that is still active after its stop is refused, and the target is not started", rc == 1 and "after the stop" in said
+          and not lab.load()["units"][DST]["agent-fabric-agentd.service"]["active"], said)
     lab = fresh(placed="somewhere-else")
     rc, said = cut(lab)
     check("a login placed on a host the registry does not hold is refused", rc == 1 and "not a registered host" in said, said)
@@ -659,6 +675,9 @@ def main() -> int:
               carrier_step.roster_row(w) == [] and not os.path.exists(written), w.said)
         w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW"}])
         check("the same PeerId without the host is not it", len(carrier_step.roster_row(w)) == 1)
+        os.remove(written)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3OLD", "host": DST}])
+        check("the host with another PeerId is not it either", len(carrier_step.roster_row(w)) == 1)
         os.remove(written)
         w = Worker(False, [old_row])
         check("an account that is not moved keeps the render-config shortcut", carrier_step.roster_row(w) == [] and w.ran == [[w.home + "/projects/agent-fabric/bin/gzcoord-carrier", "render-config"]], w.ran)

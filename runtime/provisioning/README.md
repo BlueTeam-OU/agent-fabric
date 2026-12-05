@@ -212,7 +212,8 @@ says otherwise.
 1. **Pick a login no agent has had.** A login already in
    `operator/identities/keys/lineage.json` is that agent: `store_enroll.py`
    reuses the id lineage records for it, so enrolling it on another host
-   re-keys the existing agent's store. A new agent on another host takes a
+   re-keys the existing agent's store (to move an existing agent with its key,
+   see "Moving an agent" below). A new agent on another host takes a
    new login. `fabric-probe` stayed on develop-qzapp; the throwaway on
    fabric-h2 is `fabric-probe-h2`.
 2. **The host's managed settings are in force** (ADR-043; the owner's root
@@ -289,6 +290,54 @@ What a run on another host also shows:
 - **A note, not a refusal.** While `BlueTeam-OU/blueteam-fabric` has no
   `main`, step 6c and the launch check print
   `operator repository at … has no main branch yet`.
+
+## Moving an agent
+
+`python3 tools/fabric/move_agent.py <login> --to <host>` moves an agent that already has an account to another registered host,
+**its keyring carried, not rotated** (the owner's "move means move", 2026-10-30; agent-fabric ADR-064 rule 1, ADR-038 rule 4;
+the order is section 3.5 of `docs/proposals/j422-control-plane-on-interweave-cli.md`). Run it as fabric-coordinator from its own
+login, `--dry-run` first: it reads every precondition, says every refusal, and prints every step. The code is
+`tools/fabric/move_agent.py` and `tools/fabric/provisioning/move*.py`; `tests/test_move_agent.py` is its suite.
+
+What it refuses, all named in one run, before any account is made: the login is not an agent placed on a registered source; the
+target is not registered, has no route, does not answer as its own id, or has its managed settings not in force
+(`fabric-managed check`); the source has an active job, a working copy with uncommitted or untracked files, a branch with commits on
+no remote (HEAD included), or a store with changes or commits not on its remote; the source's key is not the committed one
+(`identities/keys/<id>.asc`) or its store is encrypted to another key; or any of those reads got no answer.
+
+What it does, in order, each step safe to re-run:
+
+1. **The account** on the target, by `new-agent-worker.sh prepare`, with the agent id `lineage.json` holds. No identity key is
+   minted and no store key enrolled: `new_agent.py`'s step 5 and `store init` never run.
+2. **The keyring**: `gpg --export-secret-keys` as the account on the source, piped to `gpg --import` as the account on the target
+   through two `hostexec` processes joined by one file descriptor this process never reads. No key byte is in a file, a log or an
+   argument. Then ownertrust, a read-back of the primary and every live subkey fingerprint against the committed key (and each
+   secret really there, not a stub), and a test signature with the signing subkey.
+3. **The store**, key ids unchanged: a `git bundle` of it as the account on the source, cloned as the account on the target, its
+   remote and trust anchors (`agent-fabric.trustedbase`, `agent-fabric.firstcontact`) set to the source's; then
+   `fabric-secrets sync --no-pull` there. The store is ciphertext, but it travels by the same pipe.
+4. **The rest of the account**, by `new-agent-worker.sh finish --moved`: fresh clones from the registry of the main working copies
+   the source held (a clone that is not a registry project is said, not carried), bootstrap, the role, the carrier release, **the
+   transport key minted fresh** and the roster row written with `host` (ADR-064 rule 3); agentd installed and **stopped**. The row
+   is left for the coordinator, so this step ends exit 3 until the roster holds it.
+5. **The jobs**: `fabric-jobs export` on the source piped to `import` on the target, ids kept.
+
+What is left to the coordinator: `roster-admit` refuses an agent id already in the roster, so the old row is removed first (ADR-064
+rule 3); countersign the new row (`gzcoord-carrier roster-admit`) and merge the roster; change the placement in
+`runtime/hosts/registry.json`; then the cut-over:
+
+`python3 tools/fabric/move_agent.py <login> --to <host> --cut-over [--from <source>] [--dry-run]`
+
+stops the source (`fabric-ctl <login> interweave-stop --via hostexec`, then every enabled `agent-fabric-*` user unit disabled and
+stopped, read back), exits 3 while the registry still places the login on the source, and once it names the target starts the
+target's control agent and the carrier (`interweave-start`) and asks `fabric-ctl <login> ping`. After the merge the registry no
+longer names the source, so a re-run names it with `--from` to stop it again; without it the source is not re-checked, and it says so.
+Locking the old account is the owner's.
+
+What it does not do: copy the transport key or the `fabric-control` key (both are minted on the target; the control key by the first
+agentd run, which the cut-over makes), move a job's worktree (`fabric-jobs` records branches; a worktree is made again with
+`git worktree add`), or start anything on the target before the cut-over. A bootstrap run on the target (a session start, an
+upgrade) starts agentd again; do the cut-over before the account is used there.
 
 ## Secrets
 
