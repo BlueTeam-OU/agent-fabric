@@ -612,7 +612,7 @@ def main() -> int:
     from secretstore import core, mirrors, trust  # noqa: E402
     os.environ["HOME"], saved_home = dest, os.environ.get("HOME")
     try:
-        check("STORE_REL is secretstore's store_dir()", os.path.join(dest, move.STORE_REL) == core.store_dir(), core.store_dir())
+        check("STORE_REL is secretstore's store_dir()", os.path.join(dest, move.STORE_REL) == core.store_dir(), os.path.join(dest, move.STORE_REL))
     finally:
         os.environ["HOME"] = saved_home or ""
     check("the two anchor names are the store's own", move.TRUST_KEY == trust.TRUST_KEY and move.FIRST_CONTACT_KEY == mirrors.FIRST_CONTACT_KEY)
