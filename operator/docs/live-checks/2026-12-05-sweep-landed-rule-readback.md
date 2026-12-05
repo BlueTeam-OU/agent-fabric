@@ -29,3 +29,20 @@ Not measured: the deletion itself (`--sweep` was not run; the three clean worktr
 the fixture for the worktree leg once the rule is changed); the 23 branches in rust-ui-dev-02's
 InterWeave checkout that started j1190 (its read-back, j212, sent nothing found here); the cost of the
 `--verbatim` scan on a long range (the report alone took over 120 s here).
+
+## The implementation, read back before it merged (10:10Z to 10:25Z)
+
+python-dev-04's c08f3d752 on #787 (j188), run as `fabric-branches` (report only) from a detached copy of that
+head against the same main checkout, beside the installed `fabric-branches` of main, after a plain fetch.
+
+6. Landed: 2 branches by main's code, 18 by c08f3d752's, each with the reason "every commit has the same
+   patch-id (git patch-id --verbatim) as a commit on origin/main since the merge base". None that main
+   judged landed is lost. The three clean worktrees of item 3 (a37c, a455, a58b) are among the 18, and
+   so are all eight branches of item 3.
+7. Control, by another road than patch-id: each of the 16 newly landed branches' 25 commits has a
+   commit on origin/main with the same subject (`git log --fixed-strings --grep`). No commit lacks one.
+8. Time: both runs took several minutes, spent in `gh` (one read per kept branch), which main's code
+   does as well; the `--verbatim` scan was not timed apart.
+
+Not measured: `--sweep` itself, which waits for #787 to merge and the fleet upgrade (the three clean
+worktrees stay as its fixture), and rust-ui-dev-02's 23 branches.
