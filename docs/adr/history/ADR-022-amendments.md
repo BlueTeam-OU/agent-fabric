@@ -346,4 +346,7 @@ calls the two diffs equal, `--verbatim` does not). Binary twins with
 different blobs stay unequal. One residual is accepted and named: the
 same hunk text, with the same context, at another line offset has
 the same id, as it had under `git cherry`. Its work is in the
-default branch's history either way.
+default branch's history either way. So is a patch the default branch
+took and later reverted: it counts as landed, as a merged branch
+whose merge was reverted already counts by ancestry, and the merged
+tree no longer keeps it.
