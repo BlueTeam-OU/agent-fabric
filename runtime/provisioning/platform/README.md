@@ -30,8 +30,9 @@ provisioning does not ask: the pin is the Python (measured on almalinux:10.2, 20
 **The fabric's host contract** — the commands its hooks, scripts and
 provisioning call, whatever the platform:
 `bash sudo ssh getent pgrep timeout flock stat sha256sum cmp useradd
-usermod shred install curl python3 node npm git gh jq gpg paperkey openssl`
+usermod shred install curl python3 node npm git gh jq gpg paperkey openssl bwrap`
 (`paperkey` prints an agent's key for the owner's paper backup, ADR-038)
+(`bwrap`, package `bubblewrap`, is no script's call: `review_check`'s sandbox needs it, ADR-065 rule 3)
 (`openssl` signs and verifies the control plane's requests in its Python
 port, `tools/fabric/control/sign.py`, ADR-040; plain Fedora, Debian and
 Ubuntu images ship without it)

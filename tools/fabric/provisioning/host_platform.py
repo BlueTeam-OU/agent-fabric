@@ -56,7 +56,9 @@ from dataclasses import dataclass, field
 # The fabric's host contract: what its hooks, scripts and provisioning call.
 FABRIC_HOST_TOOLS = ("bash", "sudo", "ssh", "getent", "pgrep", "timeout", "flock", "stat", "sha256sum", "cmp", "useradd",
                      "usermod", "shred", "install", "curl", "python3", "node", "npm", "git", "gh", "jq", "gpg", "paperkey",
-                     "openssl")
+                     "openssl", "bwrap")
+# bwrap is called by no hook or script of the fabric: review_check's sandbox (ADR-065 rule 3, review_mcp/sandbox.py) refuses every
+# check without it, so a host lacking it is told at provisioning, not by a review that ran nothing.
 # What the operator's desktop needs on the host the deck is attached from:
 # kitty, for the graphics protocol the deck shows the agents' avatars with. Kept
 # out of FABRIC_HOST_TOOLS on purpose: no account calls it, and CI installs
@@ -87,7 +89,7 @@ FEDORA = Profile("fedora", True, "sudo dnf install", "/etc/bashrc", "sudo is the
     "git": "git-core", "node": "nodejs", "npm": "nodejs-npm", "gpg": "gnupg2", "ssh": "openssh-clients",
     "getent": "shadow-utils", "useradd": "shadow-utils", "usermod": "shadow-utils", "pgrep": "procps-ng",
     "timeout": "coreutils", "stat": "coreutils", "sha256sum": "coreutils", "shred": "coreutils", "install": "coreutils",
-    "flock": "util-linux", "cmp": "diffutils"})
+    "flock": "util-linux", "cmp": "diffutils", "bwrap": "bubblewrap"})
 
 # AlmaLinux 10, a plain install (measured on almalinux:10.2, 2026-11-11). dnf
 # and the Fedora names hold, but gh is in EPEL, not in BaseOS or AppStream, and
@@ -105,7 +107,7 @@ DEBIAN = Profile("debian", True, "sudo apt-get install --no-install-recommends",
                  "sudo is the sudo group's", "sudo apt-get install -y", {
     "node": "nodejs", "gpg": "gnupg", "ssh": "openssh-client", "getent": "libc-bin", "useradd": "passwd",
     "usermod": "passwd", "pgrep": "procps", "timeout": "coreutils", "stat": "coreutils", "sha256sum": "coreutils",
-    "shred": "coreutils", "install": "coreutils", "flock": "util-linux", "cmp": "diffutils"})
+    "shred": "coreutils", "install": "coreutils", "flock": "util-linux", "cmp": "diffutils", "bwrap": "bubblewrap"})
 
 # A TemplateVM's AppVM under Qubes OS: only /home, /rw and /usr/local survive
 # a reboot, so a package is installed in the TemplateVM, never here, and sudo

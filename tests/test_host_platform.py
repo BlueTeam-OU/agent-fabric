@@ -18,11 +18,11 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from provisioning import host_platform as hp  # noqa: E402
 
 TOOL = os.path.join(HERE, "tools", "fabric", "provisioning", "host_platform.py")
-FEDORA = ("bash coreutils curl diffutils gh git-core gnupg2 jq nodejs nodejs-npm openssh-clients openssl paperkey procps-ng "
+FEDORA = ("bash bubblewrap coreutils curl diffutils gh git-core gnupg2 jq nodejs nodejs-npm openssh-clients openssl paperkey procps-ng "
           "python3 shadow-utils sudo util-linux").split()
 # gh is EPEL's, paperkey has no package on EL10 (measured on almalinux:10.2): left out, not guessed.
 ALMALINUX = [p for p in FEDORA if p != "paperkey"]
-DEBIAN = ("bash coreutils curl diffutils gh git gnupg jq libc-bin nodejs npm openssh-client openssl paperkey passwd procps "
+DEBIAN = ("bash bubblewrap coreutils curl diffutils gh git gnupg jq libc-bin nodejs npm openssh-client openssl paperkey passwd procps "
           "python3 sudo util-linux").split()
 
 
@@ -78,6 +78,11 @@ def main() -> int:
         check("a tool with no package is split from the packages to install; other profiles split nothing",
               miss == (["gh", "git-core"], ["paperkey"])
               and hp.split_missing(hp.profile("fedora"), ["paperkey"]) == (["paperkey"], []))
+        # bwrap is review_check's sandbox (ADR-065 rule 3); the control is paperkey above, which an almalinux host cannot install.
+        check("bwrap is in the host contract and every profile installs it as bubblewrap",
+              "bwrap" in hp.FABRIC_HOST_TOOLS and all(pr.pkg_for("bwrap") == "bubblewrap" and "bwrap" not in pr.no_package
+                                                      for pr in hp.PROFILES.values() if pr.id != "unknown")
+              and hp.split_missing(al, ["bwrap"]) == (["bubblewrap"], []))
         import importlib
         hs = importlib.import_module("provisioning.host_steps")
         one = hs.audit("almalinux", "1", al.pkg_install_hint, "24", [], unpackaged=["paperkey"])
