@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The three shell readers of the hosts registry (both completions and ssh-operator.sh) resolve it as
 tools/fabric/roots.py hosts_registry() will after the operator's data leaves the engine (agent-fabric
-docs/split/move-plan.md §3, step A): AGENT_FABRIC_HOSTS_REGISTRY, then AGENT_FABRIC_OPERATOR, then the operator's clone
-<home>/projects/blueteam-fabric when it holds the file, then the engine root. Each tree here places a login of its own on
+docs/split/move-plan.md §3, step A): AGENT_FABRIC_HOSTS_REGISTRY, then AGENT_FABRIC_OPERATOR, then the engine's operator/
+when it holds the file (the engine writes it until step D, so a clone's copy is stale: precondition 7), then the operator's
+clone <home>/projects/blueteam-fabric when it holds the file, then the engine root said as missing. Each tree here places a login of its own on
 the host, so the login that comes back names the tree that was read, and the first tree that applies wins even
 when a later one has a registry too. A registry that resolves to no file is said and never read from a later tree
 (the positive control for that is the same shell with the file present)."""
@@ -129,12 +130,22 @@ class Resolution(unittest.TestCase):
         cases = (
             ({"AGENT_FABRIC_HOSTS_REGISTRY": self.override, "AGENT_FABRIC_OPERATOR": self.trees["operator"]}, "override"),
             ({"AGENT_FABRIC_OPERATOR": self.trees["operator"]}, "operator"),
-            ({}, "clone"),
+            ({}, "engine"),
         )
         for name, read in self.each():
             for extra, want in cases:
                 with self.subTest(reader=name, expect=want):
                     self.assertEqual(read(self.env(**extra)), ([login(want)], ""))
+
+    def test_the_clone_answers_when_the_engine_holds_no_registry_and_the_engine_when_both_do(self):
+        self.have("clone")
+        for name, read in self.each():
+            with self.subTest(reader=name, only="clone"):
+                self.assertEqual(read(self.env()), ([login("clone")], ""))
+        self.have("engine")
+        for name, read in self.each():
+            with self.subTest(reader=name, both="engine wins"):
+                self.assertEqual(read(self.env()), ([login("engine")], ""))
 
     def test_with_no_operator_and_no_clone_the_engine_root_is_read(self):
         self.have("engine")
@@ -143,7 +154,7 @@ class Resolution(unittest.TestCase):
                 self.assertEqual(read(self.env()), ([login("engine")], ""))
 
     def test_empty_variables_count_as_unset(self):
-        self.have("clone", "engine")
+        self.have("clone")
         for name, read in self.each():
             with self.subTest(reader=name):
                 got = read(self.env(AGENT_FABRIC_HOSTS_REGISTRY="", AGENT_FABRIC_OPERATOR=""))
@@ -185,7 +196,8 @@ class Resolution(unittest.TestCase):
         for name, read in self.each():
             with self.subTest(reader=name):
                 self.assertEqual(read(self.env()), ([login("engine")], ""))
-        # Positive control: the same clone with the file in it is taken.
+        # Positive control: the same clone with the file in it is taken once the engine holds none.
+        os.remove(self.registry_of("engine"))
         self.have("clone")
         for name, read in self.each():
             with self.subTest(reader=name, control="clone with the file"):
