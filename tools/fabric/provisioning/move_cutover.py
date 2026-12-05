@@ -19,12 +19,13 @@ by hand) and the result is always read back with is-active, never taken from an 
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 
 from control import units
 from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP
-from provisioning.move import OPEN_EXIT, Env, Refused, read_json
+from provisioning.move import ACCOUNT_JOBS, OPEN_EXIT, Env, Refused, read_json
 
 UNIT_PATTERN = "agent-fabric-*"
 UNIT_NAME = re.compile(r"agent-fabric-[A-Za-z0-9_.@-]+\.(service|timer)")
@@ -65,6 +66,8 @@ class CutOver:
             raise Refused(f"the target {self.target} is not registered in runtime/hosts/registry.json")
         if placed not in (self.target, self.source) and placed not in hosts:
             raise Refused(f"{self.login} is placed on '{placed}', which is not a registered host")
+        if not placed and not self.source:
+            raise Refused(f"{self.login} is placed nowhere in the registry and no --from names the source")
         if placed == self.target and not self.source:
             # Nothing records that the source was stopped; an unchecked source must not be taken for a stopped one.
             raise Refused(f"the placement already names {self.target} and no --from was given: run this verb with --from <source> "
@@ -74,6 +77,7 @@ class CutOver:
             raise Refused(f"--from {self.source} is not where {self.login} is placed ({placed})")
         if old == self.target:
             raise Refused(f"the source and the target are both {old}")
+        self.jobs_agree(old)
         self.stop_source(old, via_ctl=(old == placed))
         if placed != self.target:
             self.say(f"waiting on the placement change: runtime/hosts/registry.json places {self.login} on {placed or '(nowhere)'}, "
@@ -81,6 +85,27 @@ class CutOver:
             return OPEN_EXIT
         self.start_target()
         return 0
+
+    def job_table(self, host: str) -> list[tuple[str, str]]:
+        r = self.e.hx.run(host, [ACCOUNT_JOBS, "list", "--json", "--all"], login=self.login, timeout=STEP_TIMEOUT_S)
+        try:
+            rows = json.loads(r.out) if r.ok else None
+        except ValueError:
+            rows = None
+        if not isinstance(rows, list) or not all(isinstance(j, dict) and isinstance(j.get("id"), str) for j in rows):
+            raise Refused(f"{self.login}'s job list on {host} could not be read ({r.why()}); the cut-over does not guess it")
+        return sorted((j["id"], str(j.get("state", ""))) for j in rows)
+
+    def jobs_agree(self, source: str) -> None:
+        """The source stays live between the move and here, so its jobs may have changed since they were carried: the target must
+        start from the jobs the source stops with, and an active job is stopped mid-flight (the move refuses one, too)."""
+        there, here = self.job_table(source), self.job_table(self.target)
+        active = [i for i, st in there if st == "active"]
+        if active:
+            raise Refused(f"{self.login} has an active job on {source} ({', '.join(active)}); finish, pause or deliver it first")
+        if there != here:
+            raise Refused(f"the jobs of {self.login} on {source} are not the ones carried to {self.target} "
+                          f"({len(there)} there, {len(here)} here, or another state): they changed since the move; nothing was stopped")
 
     # ---- the source -------------------------------------------------------------------------------------------------------
     def stop_source(self, host: str, *, via_ctl: bool) -> None:

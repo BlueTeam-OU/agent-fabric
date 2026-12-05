@@ -97,6 +97,11 @@ if cmd[0].endswith("fabric-secrets"):
     if cmd[1:3] == ["store", "id"]: out(w["store_id"] + "\n")
     if cmd[1] == "sync": sys.exit(w.get("sync_rc", 0))
 if cmd[0] == "sh" and "for d in" in cmd[2] and "move-probe" in cmd[2]: out(w["probe"])
+if cmd[0] == "sh" and "launch-provider.json" in cmd[2]:
+    if host not in w.get("launch", {}): err("cat: launch-provider.json: No such file or directory", 1)
+    out(w["launch"][host])
+if cmd[0] == "sh" and "launch_record.py" in cmd[2]:
+    w.setdefault("launch_written", {})[host] = cmd[-1]; save(); sys.exit(0)
 if cmd[0] == "sh" and "rev-parse HEAD 2>/dev/null || echo none" in cmd[2]: out((w["store"].get(host) or "none") + "\n")
 if cmd[0] == "sh" and "bundle create" in cmd[2]: out("BUNDLE-OF-CIPHERTEXT")
 if cmd[0] == "sh" and "git clone" in cmd[2]:
@@ -177,7 +182,7 @@ class Lab:
         self.set_placement(placed)
         self.world = {"resolvable": [SRC, DST], "accounts": [SRC], "managed": {DST: True, SRC: True}, "probe": PROBE_CLEAN,
                       "jobs": {SRC: [{"id": "j1", "state": "done", "title": "t"}, {"id": "j2", "state": "queued", "title": "u"}], DST: []},
-                      "keyring": {SRC: BYTES_MARK, DST: None}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
+                      "launch": {SRC: json.dumps({"provider": "anthropic", "at": "2026-12-01T00:00:00Z"})}, "keyring": {SRC: BYTES_MARK, DST: None}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
                       "store_id": AID, "source": SRC, "units": {SRC: {"agent-fabric-agentd.service": {"enabled": True, "active": True},
                                                                       "agent-fabric-tidy.timer": {"enabled": True, "active": True},
                                                                       CARRIER + "-daemon@p.service": {"enabled": True, "active": True},
@@ -343,6 +348,28 @@ def main() -> int:
     rc, said = lab.move()
     check("a target holding a subkey the committed key lacks is refused", rc == 1 and "not in the committed key" in said, said)
     check("and nothing after the key was done: no store clone, no sync, no jobs", [m for m in mutating(lab.calls()) if m in ("store", "--no-pull", "import")] == [], mutating(lab.calls()))
+    lab = fresh()
+    rc, said = lab.move()
+    check("the source's launch provider is recorded on the target before finish (never left to --no-claude-account's openrouter)",
+          rc in (0, 3) and lab.load().get("launch_written", {}).get(DST) == "anthropic", (rc, said))
+    order = [c["argv"][1] if c["argv"][0].endswith("new-agent-worker.sh") else ("launch" if "launch_record.py" in " ".join(c["argv"]) else "") for c in lab.calls()]
+    check("and it is recorded after prepare and before finish", [o for o in order if o in ("prepare", "launch", "finish")] == ["prepare", "launch", "finish"], order)
+    lab = fresh(launch={})
+    try:
+        rc, said = lab.move()
+    except Exception as exc:
+        rc, said = -1, repr(exc)
+    check("a source with no readable launch record is refused: a move does not guess what it ran on", rc == 1 and "launch provider could not be read" in said
+          and not mutating(lab.calls()), said)
+    lab = fresh(launch={SRC: json.dumps({"provider": "elsewhere"})})
+    try:
+        rc, said = lab.move()
+    except Exception as exc:      # a check that is missing must show as a failed case, not a crashed suite
+        rc, said = -1, repr(exc)
+    check("a launch record naming a provider the fabric does not know is refused", rc == 1 and "launch provider could not be read" in said, said)
+    lab = fresh(probe=PROBE_CLEAN.replace(f"move-probe\tstore-gpgid\t{PRIM}\n", ""))
+    rc, said = lab.move()
+    check("a store whose .gpg-id could not be read is refused at the preflight", rc == 1 and "has no gpgid to carry" in said and not mutating(lab.calls()), said)
     from provisioning.move_host import Result
     from provisioning import move_host
     r_fd, w_fd = os.pipe()
@@ -572,7 +599,11 @@ def main() -> int:
     # ---- the cut-over verb ---------------------------------------------------------------------------------------------------------
     print("the cut-over verb")
 
-    def cut(lab: Lab, **kw) -> tuple[int, str]:
+    def cut(lab: Lab, sync: bool = True, **kw) -> tuple[int, str]:
+        if sync:     # the jobs the move carried: the target holds the source's
+            world = lab.load()
+            world["jobs"][DST] = world["jobs"][SRC]
+            json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
         saved = os.environ.copy()
         os.environ.update({"FAKE_HX_STATE": lab.state})
         try:
@@ -637,6 +668,17 @@ def main() -> int:
     rc, said = cut(lab)
     check("a unit that is still active after its stop is refused, and the target is not started", rc == 1 and "after the stop" in said
           and not lab.load()["units"][DST]["agent-fabric-agentd.service"]["active"], said)
+    lab = fresh()
+    rc, said = cut(lab, sync=False)
+    check("a cut-over whose source jobs are not the ones carried is refused before anything is stopped", rc == 1 and "changed since the move" in said
+          and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
+    lab = fresh(jobs={SRC: [{"id": "j1", "state": "active", "title": "t"}], DST: [{"id": "j1", "state": "active", "title": "t"}]})
+    rc, said = cut(lab)
+    check("a job that went active on the source after the move is refused, naming it", rc == 1 and "active job" in said and "j1" in said
+          and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"], said)
+    lab = fresh(placed="")
+    rc, said = cut(lab)
+    check("a login placed nowhere, with no --from, is refused (no stop is planned on host '')", rc == 1 and "placed nowhere" in said and ctl_ops(lab) == [], said)
     lab = fresh(placed="somewhere-else")
     rc, said = cut(lab)
     check("a login placed on a host the registry does not hold is refused", rc == 1 and "not a registered host" in said, said)

@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from provisioning import move_keys as mk
+from provisioning.launch_record import PROVIDERS as LAUNCH_PROVIDERS
 from provisioning.move_host import Hx
 
 OPEN_EXIT = 3
@@ -106,6 +107,11 @@ if [ -n "$3" ]; then git -C "$d/store" config ''' + FIRST_CONTACT_KEY + r''' "$3
 mkdir -p "$(dirname "$store")"
 mv "$d/store" "$store"
 '''
+# The provider the account last launched on, which the agent files installed on the target must follow (a worker `finish` with no
+# record would choose from the flags it is given: --no-claude-account alone means openrouter). The state directory is the one
+# AGENTS.md names; the writer on the target keeps an existing record, so the carried one is what `finish` finds.
+READ_LAUNCH = 'cat "${XDG_STATE_HOME:-$HOME/.local/state}/agent-fabric/agents/$(id -un)/launch-provider.json"'
+WRITE_LAUNCH = 'exec python3 -I "$HOME/projects/agent-fabric/tools/fabric/provisioning/launch_record.py" "$1"'
 STORE_HEAD = f'git -C "$HOME/{STORE_REL}" rev-parse HEAD 2>/dev/null || echo none'
 STORE_BUNDLE = f'exec git -C "$HOME/{STORE_REL}" bundle create - --all'
 
@@ -191,6 +197,7 @@ class Move:
         self.source = ""
         self.agent_id = ""
         self.role = ""
+        self.provider = ""
         self.committed: list[mk.Key] = []
         self.probe = Probe()
         self.job_ids: list[str] = []
@@ -307,6 +314,15 @@ class Move:
             out.append(f"{login}'s role could not be read on {s} (fabric-role status: {role.why()})")
         else:
             self.role = bound[0]
+        rec = self.hx.run(s, ["sh", "-c", READ_LAUNCH], login=login, timeout=120)
+        try:
+            prov = json.loads(rec.out).get("provider") if rec.ok else None
+        except (ValueError, AttributeError):
+            prov = None
+        if prov not in LAUNCH_PROVIDERS:
+            out.append(f"{login}'s launch provider could not be read on {s} (launch-provider.json: {rec.why()}); a move does not guess what it ran on")
+        else:
+            self.provider = prov
         pr = self.hx.run(s, ["sh", "-c", PROBE, "_"], login=login, timeout=300)
         self.probe = parse_probe(pr.out)
         if not pr.ok or not self.probe.done:
@@ -331,7 +347,7 @@ class Move:
             out.append(f"the store of {self.login} on {s} has commits not on its remote (a push first)")
         if "store-unreadable" in p.flags:
             out.append(f"the store of {self.login} on {s} could not be read (no origin/main, or git failed)")
-        for key in ("head", "url", "trust"):
+        for key in ("head", "url", "trust", "gpgid"):
             if not p.store.get(key):
                 out.append(f"the store of {self.login} on {s} has no {key} to carry")
         prim = mk.primary(self.committed)
@@ -356,6 +372,7 @@ class Move:
         pids = ", ".join(sorted(self.clone_map())) or "none"
         return [
             f"1. {self.target}: new-agent-worker prepare {self.login} {self.role or '<role>'} (the account, its home, the tools, a fresh clone of the fabric)",
+            f"1b. the launch provider {self.provider or '<its own>'} read on {self.source} and recorded on {self.target} before finish",
             f"2. the keyring: {self.source} gpg --export-secret-keys {fpr} | {self.target} gpg --import, as {self.login}, by pipe only; then ownertrust, "
             f"a read-back of every fingerprint against identities/keys/{self.agent_id or '<id>'}.asc, and a test signature",
             f"3. the store ({self.agent_id or '<id>'}, key ids unchanged): git bundle on {self.source} | clone on {self.target}, its remote and trust anchors "
@@ -400,6 +417,7 @@ class Move:
         if self.dry:
             self.worker_phase("finish")
             return 0
+        self.carry_launch()
         self.carry_key()
         self.carry_store()
         rc = self.worker_phase("finish")
@@ -426,6 +444,12 @@ class Move:
         if rc not in (0, OPEN_EXIT if phase == "finish" else 0):
             raise Refused(f"the host half ({phase}) stopped on {self.target} (above); nothing after it ran")
         return rc
+
+    def carry_launch(self) -> None:
+        got = self.hx.run(self.target, ["sh", "-c", WRITE_LAUNCH, "_", self.provider], login=self.login, timeout=120)
+        if not got.ok:
+            raise Refused(f"the launch provider ({self.provider}) could not be recorded for {self.login} on {self.target}: {got.why()}")
+        self.say(f"1b. the launch provider: {self.provider}, as on {self.source}")
 
     # ---- 2. the keyring ---------------------------------------------------------------------------------------------------
     def carried(self) -> list[mk.Key]:
