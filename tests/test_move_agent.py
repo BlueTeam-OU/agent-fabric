@@ -32,7 +32,7 @@ from provisioning.move_host import Hx  # noqa: E402
 LOGIN, AID = "edge-hosting", "01a00bc1-4805-7e5b-ab38-2fe6e65b2eed"
 SRC, DST = "develop-qzapp", "fabric-h2"
 PRIM, SUBE, SUBS, SUBA = "A" * 40, "B" * 40, "C" * 40, "D" * 40
-SECRET = "SECRET-KEY-BYTES-9f3c1d7a"       # what the fake exporter prints: the marker the secret test hunts for
+BYTES_MARK = "MARK-KEY-BYTES-9f3c1d7a"       # what the fake exporter prints: the marker the secret test hunts for
 HEAD = "1234567890abcdef1234567890abcdef12345678"
 # Everything the run makes is under this one directory, removed at the end whatever happens: the suite fails a test that leaves scratch behind.
 WORK = tempfile.mkdtemp(prefix="move-agent-test-")
@@ -170,7 +170,7 @@ class Lab:
         self.set_placement(placed)
         self.world = {"resolvable": [SRC, DST], "accounts": [SRC], "managed": {DST: True, SRC: True}, "probe": PROBE_CLEAN,
                       "jobs": {SRC: [{"id": "j1", "state": "done", "title": "t"}, {"id": "j2", "state": "queued", "title": "u"}], DST: []},
-                      "keyring": {SRC: SECRET, DST: None}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
+                      "keyring": {SRC: BYTES_MARK, DST: None}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
                       "store_id": AID, "source": SRC, "units": {SRC: {"agent-fabric-agentd.service": {"enabled": True, "active": True},
                                                                       "agent-fabric-tidy.timer": {"enabled": True, "active": True}},
                                                                DST: {"agent-fabric-agentd.service": {"enabled": False, "active": False}}},
@@ -264,7 +264,7 @@ def main() -> int:
           any(c["argv"][1:2] == ["finish"] and "--clone" in c["argv"] and "agent-fabric=git@github.com:org/agent-fabric.git" in c["argv"]
               and not any("scratch" in x for x in c["argv"]) for c in calls), [c["argv"] for c in calls if c["argv"][1:2] == ["finish"]])
     check("the unregistered working copy is said as not carried", "not carried: ~/projects/scratch" in said, said)
-    check("the keyring reached the target and equals the source's", world["keyring"][DST] == SECRET)
+    check("the keyring reached the target and equals the source's", world["keyring"][DST] == BYTES_MARK)
     check("the store reached the target at the source's head, and the clone script was given the source's remote and anchors",
           world["store"][DST] == HEAD and world["clone_args"] == ["git@github.com:org/store.git", "e" * 40, "f" * 40], world.get("clone_args"))
     check("sync ran on the target, as the account", any(c["argv"][1:2] == ["sync"] and c["host"] == DST and c["as"] == LOGIN for c in calls))
@@ -346,7 +346,7 @@ def main() -> int:
     lab = fresh(sign_ok=False)
     rc, said = lab.move()
     check("a signing subkey that cannot sign is refused after the read-back", rc == 1 and "test signature" in said, said)
-    lab = fresh(fail={SRC: {"gpg": 2}}, keyring={SRC: SECRET, DST: None})
+    lab = fresh(fail={SRC: {"gpg": 2}}, keyring={SRC: BYTES_MARK, DST: None})
     rc, said = lab.move()
     check("a source gpg that fails is a refusal at preflight, not a transfer", rc == 1 and mutating(lab.calls()) == [], said)
     check("mk.mismatches: equal keys, no lines; a revoked committed subkey is not required",
@@ -367,7 +367,7 @@ def main() -> int:
                 if p in skip:
                     continue
                 try:
-                    if SECRET.encode() in open(p, "rb").read():
+                    if BYTES_MARK.encode() in open(p, "rb").read():
                         found.append(p)
                 except OSError:
                     pass
@@ -393,13 +393,13 @@ def main() -> int:
     dest = os.path.join(lab.state, "dest", DST + ".keyring")
     world_json = os.path.join(lab.state, "world.json")    # the fake's own database: it IS the target's keyring, by design
     check("the move succeeded (so the scan below looked at a real run)", rc == 0, said)
-    check("positive control: the marker is at its destination, the target's keyring", SECRET in open(dest).read())
+    check("positive control: the marker is at its destination, the target's keyring", BYTES_MARK in open(dest).read())
     check("no file under the coordinator's scratch HOME, temp dir or the fixture holds the marker, but the target's keyring",
           leaks(lab.tmp, {dest, world_json}) == [], leaks(lab.tmp, {dest, world_json}))
-    check("the marker is in no stream this process wrote", SECRET not in said)
-    check("the marker is in no argument of any host call", not any(SECRET in " ".join(c["argv"]) for c in lab.calls()))
+    check("the marker is in no stream this process wrote", BYTES_MARK not in said)
+    check("the marker is in no argument of any host call", not any(BYTES_MARK in " ".join(c["argv"]) for c in lab.calls()))
     plant = os.path.join(lab.tmp, "planted")
-    open(plant, "w").write("x" + SECRET)
+    open(plant, "w").write("x" + BYTES_MARK)
     check("the scan itself finds a leak when one is planted", leaks(lab.tmp, {dest, world_json}) == [plant], leaks(lab.tmp, {dest, world_json}))
 
     # ---- the store, jobs and the dry run -------------------------------------------------------------------------------------------
