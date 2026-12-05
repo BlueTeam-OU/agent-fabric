@@ -3556,6 +3556,13 @@ def test_an_oversized_entry_that_names_no_claim_heading_is_carried_by_the_same_s
                "claims_assembled": [{"slice": "alpha/threads:big", "memory": "big", "heading": None, "origins": []}]}
     merged = merge_reports(previous, current)
     assert merged["oversized_claims"] == [legacy_line] and len(merged["oversized_claim_details"]) == 1, merged
+    # A report from before the details were written (notes only): its notes stand, whatever this run lists.
+    notes_only = {**base, "oversized_claims": [legacy_line]}
+    beta = "beta/threads:x: one claim is ~1500 tokens, over the 1000 budget; split the memory it came from"
+    for claim_lines in ([], [beta]):
+        details = [{"slice": "beta/threads:x", "memory": "x", "heading": "X", "origins": [], "tokens": 1500, "budget": 1000}] if claim_lines else []
+        merged = merge_reports(notes_only, {**base, "oversized_claims": claim_lines, "oversized_claim_details": details})
+        assert merged["oversized_claims"] == [legacy_line, *claim_lines], merged
 
 
 def test_two_headings_share_a_cue_when_more_than_half_of_the_shorter_ones_tokens_are_common(tmp: str) -> None:

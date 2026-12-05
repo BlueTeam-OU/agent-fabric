@@ -121,6 +121,7 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     # A run of the stamp that wrote a claim is the truth for its oversized entry: the earlier run's count for that very claim goes
     # (a rewrite under budget lists nothing, one still over lists its new count). Any other entry stands, as does one with no
     # recorded heading: what an entry does not say about its claim is unknown, never matched by guess.
+    all_old = [d for d in previous.get("oversized_claim_details") or [] if isinstance(d, dict)]
     previous = dict(previous, oversized_claim_details=[
         d for d in previous.get("oversized_claim_details") or []
         if not (isinstance(d, dict) and isinstance(d.get("heading"), str) and claim_identity(d) in assembled)])
@@ -129,11 +130,14 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
         seen += [item for item in current.get(key) or [] if item not in seen]
         merged[key] = seen
     # The notes are the details' text, so they follow them by construction: deduplicating notes as strings left one note for two
-    # claims of equal size, and dropping a replaced claim's note by position or by slice dropped its neighbour's. An earlier
-    # version's detail with no budget cannot be rendered again: then the notes stay as the lists above made them.
-    if all(isinstance(d, dict) and isinstance(d.get("budget"), int) and isinstance(d.get("tokens"), int) and isinstance(d.get("slice"), str)
-           for d in merged["oversized_claim_details"]):
-        merged["oversized_claims"] = [oversized_note(d) for d in merged["oversized_claim_details"]]
+    # claims of equal size, and dropping a replaced claim's note by position or by slice dropped its neighbour's. A note no earlier
+    # detail renders (a report from before the details were written, 2026-11-05) names a claim nothing here can identify: carried.
+    def renders(d: Any) -> bool:
+        return all(isinstance(d, dict) and isinstance(d.get(k), t) for k, t in (("budget", int), ("tokens", int), ("slice", str)))
+    rendered = [oversized_note(d) for d in merged["oversized_claim_details"] if renders(d)]
+    known = {oversized_note(d) for d in all_old if renders(d)}
+    carried = [n for n in previous.get("oversized_claims") or [] if n not in known and n not in rendered]
+    merged["oversized_claims"] = [*carried, *rendered]
     merged["files"] = [f for f in merged["files"] if exists(f)]
     merged["files_written"] = len(merged["files"])
     decisions = {d.get("key"): d for d in previous.get("collision_decisions") or [] if isinstance(d, dict)}
