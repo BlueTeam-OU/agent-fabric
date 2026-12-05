@@ -692,6 +692,19 @@ def main() -> int:
     rc, said = cut(lab, sync=False)
     check("a cut-over whose source jobs are not the ones carried is refused before anything is stopped", rc == 1 and "changed since the move" in said
           and lab.load()["units"][SRC]["agent-fabric-agentd.service"]["active"] and ctl_ops(lab) == [], said)
+    lab = fresh(placed=DST)
+    world = lab.load()
+    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=True, active=True)
+    world["jobs"][DST] = [{"id": "j1", "state": "active", "title": "t"}]       # the target has been running: its jobs moved on
+    json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
+    rc, said = cut(lab, sync=False, source=SRC)
+    check("a re-run after the target has started does not compare job lists (they moved on), and converges", rc == 0 and "changed since the move" not in said, (rc, said))
+    lab = fresh(jobs={SRC: {"leak": "TEXT-OF-A-JOB"}, DST: []})
+    rc, said = cut(lab, sync=False)
+    check("a job list that is not a list is refused without quoting its text", rc == 1 and "could not be read" in said and "TEXT-OF-A-JOB" not in said, said)
+    lab = fresh()
+    rc, said = cut(lab, sync=False)
+    check("a refusal on drifted jobs says what it read: the target's control agent is not running", "not running" in said, said)
     lab = fresh(jobs={SRC: [{"id": "j1", "state": "active", "title": "t"}], DST: [{"id": "j1", "state": "active", "title": "t"}]})
     rc, said = cut(lab)
     check("a job that went active on the source after the move is refused, naming it", rc == 1 and "active job" in said and "j1" in said
@@ -812,6 +825,49 @@ def main() -> int:
         stopped = [a[-1] for a in w.ran if a[:3] == ["systemctl", "--user", "disable"]]
         check("a moved account is left with every enabled agent-fabric unit off, the state-backup timer included (it would push into the shared store)",
               {"agent-fabric-state-backup.timer", "agent-fabric-tidy.timer", "agent-fabric-agentd.service"} <= set(stopped), stopped)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        carrier_step.ensure_dormant(w)
+        n1 = len(w.ran)
+        w.dormant_done = True
+        carrier_step.ensure_dormant(w)
+        check("ensure_dormant turns the units off for a moved account, and does nothing twice", n1 > 0 and len(w.ran) == n1, (n1, len(w.ran)))
+        w = Worker(False, [])
+        carrier_step.ensure_dormant(w)
+        check("ensure_dormant does nothing for an account that is not moved", w.ran == [], w.ran)
+        from provisioning import worker as worker_mod
+        seen: list[str] = []
+
+        class FW:
+            def __init__(self):
+                self.a = Args(True)
+                self.a.projects, self.a.fabric_remote, self.a.remote = [], "", {}
+                self.home, self.root = "/home/" + LOGIN, ROOT
+            def settle_home(self): pass
+            def path_kinds(self, paths): return {p: "none" for p in paths}
+            def say(self, t): seen.append(t)
+
+        patched = {n: getattr(worker_mod, n) for n in ("operator_checkout_step", "record_launch_provider", "bootstrap_and_bind")}
+        orig_ed = carrier_step.ensure_dormant
+        worker_mod.operator_checkout_step = lambda w, kind: None
+        worker_mod.record_launch_provider = lambda w: None
+
+        def failing(w):
+            raise worker_mod.Stop(1)
+        worker_mod.bootstrap_and_bind = failing
+        carrier_step.ensure_dormant = lambda w: seen.append("ensure_dormant")
+        fw = FW()
+        fw.a.human = False
+        try:
+            try:
+                worker_mod.finish(fw)
+                stopped = False
+            except worker_mod.Stop:
+                stopped = True
+        finally:
+            for n, f in patched.items():
+                setattr(worker_mod, n, f)
+            carrier_step.ensure_dormant = orig_ed
+        check("a finish whose step after bootstrap fails still makes the moved account dormant (the units bootstrap started)", stopped and "ensure_dormant" in seen, seen)
         w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}], manager=False)
         carrier_step.carrier_steps(w)
         check("with no user manager nothing was started, so nothing is stopped, and it says so",

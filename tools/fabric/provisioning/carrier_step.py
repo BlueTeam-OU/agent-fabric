@@ -5,7 +5,8 @@ relay-free cutover's W14).
   7c  the pinned carrier release installed, as the account (account_carrier.py install)
   7d  the account's roster row (naming its host when that is not the coordinator's): valid already (a re-run after the coordinator
       countersigned it) or written out for the coordinator and the run left open
-  7e  the account's control agent and carrier units started (account_carrier.py start)
+  7e  the account's control agent and carrier units started (account_carrier.py start); for a moved account (`finish --moved`)
+      the opposite: every unit bootstrap started is stopped and disabled until move_agent.py --cut-over
 
 What the relay used to do for a new account — move its inbox cursor to the
 channel's newest message (relay_catchup.py) and import its history through
@@ -222,11 +223,13 @@ def leave_dormant(w, env: list[str] | None) -> None:
     no user manager never started anything."""
     login = w.a.login
     if w.a.dry:
+        w.dormant_done = True
         w.say(f"would: as {login}: systemctl --user disable --now {UNIT} and every other enabled agent-fabric-* unit (moved: dormant until move_agent.py --cut-over)")
         return
     run_dir = env[0].split("=", 1)[1]
     if not w.sudo_test("-S", f"{run_dir}/bus"):
         w.say(f"7e. moved: no user manager at {run_dir}/bus, so nothing was started; {UNIT} stays installed and dormant")
+        w.dormant_done = True
         return
     listing = w.as_login(["systemctl", "--user", "list-unit-files", "agent-fabric-*", "--state=enabled", "--no-legend", "--plain"],
                          env=env, login_shell=False)
@@ -242,6 +245,15 @@ def leave_dormant(w, env: list[str] | None) -> None:
                 w.say(f"   {ln}")
             w.die(f"step failed: systemctl --user disable --now {unit} as {login}; nothing after it ran")
     w.say(f"7e. moved: {UNIT} and {max(len(names) - 1, 0)} other unit(s) stopped and disabled, the carrier's units not started (move_agent.py --cut-over starts them)")
+    w.dormant_done = True
+
+
+def ensure_dormant(w) -> None:
+    """For `finish --moved`, whatever the steps after bootstrap did: the units are off. Run after a failed step too, so a refusal
+    never leaves the target answering for the agent id; a step that already did it is not repeated."""
+    if not moved(w) or getattr(w, "dormant_done", False):
+        return
+    leave_dormant(w, None if w.a.dry else manager_env(w))
 
 
 def carrier_steps(w) -> list[str]:
