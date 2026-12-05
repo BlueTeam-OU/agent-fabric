@@ -97,6 +97,8 @@ def cases() -> list[tuple[str, bool]]:
     out.append(("check() exits 1 on an offender and 0 without",
                 branch_size.check("main", "HEAD", 1, cwd=r) == 1 and branch_size.check("main", "HEAD", 9, cwd=r) == 0))
 
+    out += sync_cases()
+
     # The commit-msg hook's judgement, against a remote-tracking default branch and the built-in 16/32 replaced by a
     # fleet file of 2/3.
     out += hook_cases()
@@ -137,6 +139,73 @@ def cases() -> list[tuple[str, bool]]:
             out.append((f"cache_path refuses {bad_name!r}", False))
         except ValueError:
             out.append((f"cache_path refuses {bad_name!r}", True))
+    return out
+
+
+def sync_cases() -> list[tuple[str, bool]]:
+    """An upstream sync (agent-fabric-fleetdeck#68): a line of its own off the base, longer than refuse_over, merged in.
+    Its commits are judged at the merge, never one by one (ADR-019 §5 rule 4, A 2026-12-05)."""
+    out = []
+    word = 'Owner-Word: 2026-12-05 "sync it"'
+
+    def upstream(r: str, n: int, inner_merge: bool = False) -> str:
+        git(r, "switch", "-q", "-c", "upstream", "main")
+        for i in range(n):
+            commit(r, f"u{i}", "Kind: work")
+        if inner_merge:  # upstream's own merge, unworded, as upstream makes them
+            git(r, "switch", "-q", "-c", "side", "upstream~1")
+            commit(r, "side", "Kind: work")
+            git(r, "switch", "-q", "upstream")
+            git(r, "merge", "-q", "--no-ff", "--no-verify", "-m", "upstream's own merge", "side")
+        return git(r, "rev-parse", "upstream")
+
+    r = repo()
+    commit(r, "i1", "Kind: work")
+    commit(r, "i2", "Kind: work")
+    up = upstream(r, 6, inner_merge=True)
+    git(r, "switch", "-q", "feat")
+    git(r, "merge", "-q", "--no-ff", "--no-verify", "-m", "sync upstream", up)
+    rows = branch_size.walk("main", "HEAD", cwd=r)
+    merge = rows[-1]
+    off = [x for x in rows if not x.mainline]
+    out.append(("an upstream sync: its line, inner merge included, is off the branch's line; the merge is on it",
+                merge.mainline and len(off) == 8 and max(x.count for x in off) == 7 and merge.count == 9))
+    out.append(("an unworded sync over refuse_over: the merge is the one offender, never upstream's commits",
+                [x.sha for x in branch_size.offenders(rows, 4)] == [merge.sha]))
+    git(r, "commit", "-q", "--amend", "--no-verify", "-m", "sync upstream\n\n" + word)
+    rows = branch_size.walk("main", "HEAD", cwd=r)
+    out.append(("the merge's Owner-Word admits the whole sync", branch_size.offenders(rows, 4) == []))
+    after = commit(r, "after", "Kind: work")
+    out.append(("work on the branch after the sync still needs its own word",
+                [x.sha for x in branch_size.offenders(branch_size.walk("main", "HEAD", cwd=r), 4)] == [after]))
+    # Head named every way a caller names it: the line, and so the judgement, is the same. An annotated tag is peeled.
+    git(r, "tag", "-a", "-m", "t", "vt", "HEAD")
+    line = [x.mainline for x in branch_size.walk("main", "HEAD", cwd=r)]
+    out.append(("a sha, an annotated tag and a branch name as head mark the same line as HEAD",
+                all([x.mainline for x in branch_size.walk("main", h, cwd=r)] == line
+                    for h in (after, after[:9], "vt", "refs/heads/feat"))))
+    out.append(("an empty range walks to no rows", branch_size.walk("feat", "main", cwd=r) == []
+                and branch_size.walk("main", "main", cwd=r) == []))
+
+    # The merge made the other way round: upstream's line is the first parent, the branch's own work the second.
+    r = repo()
+    commit(r, "i1", "Kind: work")
+    commit(r, "i2", "Kind: work")
+    upstream(r, 6)
+    git(r, "merge", "-q", "--no-ff", "--no-verify", "-m", "reversed", "feat")
+    rows = branch_size.walk("main", "upstream", cwd=r)
+    bad = branch_size.offenders(rows, 4)
+    out.append(("a reversed merge: upstream's line is the branch's line, so its commits and the merge offend",
+                rows[-1].sha in [x.sha for x in bad] and len(bad) == 3))
+
+    # A sync fast-forwarded onto the branch has no merge to carry the word: every commit past the line is judged.
+    r = repo()
+    up = upstream(r, 6)
+    git(r, "switch", "-q", "feat")
+    git(r, "merge", "-q", "--ff-only", up)
+    rows = branch_size.walk("main", "HEAD", cwd=r)
+    out.append(("a fast-forwarded sync is not rescued: each commit past refuse_over offends",
+                all(x.mainline for x in rows) and [x.count for x in branch_size.offenders(rows, 4)] == [5, 6]))
     return out
 
 
