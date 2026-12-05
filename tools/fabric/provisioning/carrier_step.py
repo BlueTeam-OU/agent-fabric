@@ -43,6 +43,12 @@ ROW_DIR_MODE = 0o755
 ROW_MODE = 0o644      # the row holds a public PeerId and signatures; the coordinator's login must read it
 
 
+def moved(w) -> bool:
+    """Whether this run is a move's finish (worker_args --moved). Read with a default so the steps' older callers, which build their
+    own argument object, keep their tests unchanged as the oracle."""
+    return bool(getattr(w.a, "moved", False))
+
+
 def _tail(text: str | None, n: int = 5) -> list[str]:
     return [ln for ln in (text or "").splitlines() if ln.strip()][-n:]
 
@@ -125,7 +131,7 @@ def roster_row(w) -> list[str]:
         return []
     # A moved account's clone still holds the OLD host's row for its agent id, and that row is valid, so render-config says
     # nothing about the row this host must get: the moved path compares peer and host below, never render-config.
-    if not w.a.moved and w.as_login([carrier, "render-config"], login_shell=False).returncode == 0:
+    if not moved(w) and w.as_login([carrier, "render-config"], login_shell=False).returncode == 0:
         w.say("7d. roster row valid")
         return []
     got = w.as_login([carrier, "roster-row"], login_shell=False, stderr=subprocess.PIPE)   # stdout is the JSON
@@ -150,7 +156,7 @@ def roster_row(w) -> list[str]:
     host = placement_host(w)
     if host is not None:
         row["host"] = host
-    if w.a.moved and _roster_holds(w, row):
+    if moved(w) and _roster_holds(w, row):
         w.say("7d. roster row valid (this host's PeerId and host are in the roster)")
         return []
     path = row_file(w)
@@ -229,7 +235,7 @@ def carrier_steps(w) -> list[str]:
     env = None if w.a.dry else manager_env(w)       # a dry run asks no host
     install(w, env)
     open_ = roster_row(w)
-    if w.a.moved:
+    if moved(w):
         # Dormant until the cut-over verb of move_agent.py: the source's daemon and this one must never both answer for
         # the agent id, and the roster that makes this host's row count is the coordinator's merge.
         leave_dormant(w, env)
