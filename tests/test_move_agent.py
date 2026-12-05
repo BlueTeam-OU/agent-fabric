@@ -139,6 +139,7 @@ if cmd[0] == "sudo":
         import fnmatch
         rows = "".join(f"{n} {'enabled' if v['enabled'] else 'disabled'}\n" for n, v in units.items()
                        if (v["enabled"] or "--state=enabled" not in flags) and fnmatch.fnmatch(n, unit))
+        if w.get("list_bus_fail") and "--state=enabled" in flags: err("Failed to connect to user scope bus via local transport: No such file or directory", 1)
         out(rows, 0 if rows else 1)         # systemd exits 1 and prints nothing when no unit matches
     if verb == "enable": u["enabled"] = True
     if verb == "disable": u["enabled"] = False
@@ -716,9 +717,21 @@ def main() -> int:
     rc, said = cut(lab, sync=False, source=SRC)
     check("a target that was started but does not read active is still a started target: its jobs are not compared, and nobody says to delete them",
           rc == 0 and "jobs.json" not in said, (rc, said))
+    lab = fresh(list_bus_fail=True)
+    rc, said = cut(lab)
+    check("an exit 1 with a reason on stderr (the bus, sudo, a timeout) is not 'nothing enabled': the verb refuses and the target is not started",
+          rc == 1 and "could not be listed" in said and "scope bus" in said
+          and lab.load()["units"][SRC]["agent-fabric-tidy.timer"]["enabled"], (rc, said))
+    lab = fresh(placed=DST)
+    world = lab.load()
+    world["units"][DST]["agent-fabric-agentd.service"].update(enabled=False, active=True)     # started, not enabled
+    world["jobs"][DST] = [{"id": "j1", "state": "active", "title": "t"}]
+    json.dump(world, open(os.path.join(lab.state, "world.json"), "w"))
+    rc, said = cut(lab, sync=False, source=SRC)
+    check("a target agentd that is running but not enabled counts as started: its jobs are not compared", rc == 0 and "jobs.json" not in said, (rc, said))
     lab = fresh(show_garbage=True)
     rc, said = cut(lab)
-    check("an answer to 'has it run' that is not a number is a refusal, never 'it has not'", rc == 1 and "could not be read" in said and ctl_ops(lab) == [], said)
+    check("an answer to 'is it enabled' that is neither enabled nor disabled is a refusal, never 'it is not'", rc == 1 and "could not be read" in said and ctl_ops(lab) == [], said)
     lab = fresh()
     world = lab.load()
     world["units"][DST]["agent-fabric-agentd.service"].update(enabled=True, active=True)

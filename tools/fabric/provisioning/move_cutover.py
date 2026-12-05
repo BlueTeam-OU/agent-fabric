@@ -77,10 +77,11 @@ class CutOver:
             raise Refused(f"--from {self.source} is not where {self.login} is placed ({placed})")
         if old == self.target:
             raise Refused(f"the source and the target are both {old}")
-        if self.target_ever_ran():
+        if self.target_started():
             if placed != self.target:
                 raise Refused(f"the control agent of {self.login} is already enabled on {self.target} (it was started), but the registry places {self.login} on "
-                              f"{placed}: two hosts would answer for one agent id; stop it there first")
+                              f"{placed}: two hosts would answer for one agent id; disable it there first "
+                              f"(systemctl --user disable --now {units.UNIT} as {self.login}), or run the move again")
             # A target that has run owns its jobs: they moved on from the source's on purpose.
         else:
             self.jobs_agree(old)
@@ -92,17 +93,20 @@ class CutOver:
         self.start_target()
         return 0
 
-    def target_ever_ran(self) -> bool:
-        """Whether the cut-over has started the target's control agent: it is ENABLED. The move leaves it disabled (leave_dormant) and
-        only start_target enables it again, and an enabled unit stays so when the daemon dies, so the answer survives a crash and does
-        not depend on what systemd still remembers of a stopped unit (the move's own bootstrap ran it once before leave_dormant)."""
+    def target_started(self) -> bool:
+        """Whether the target's control agent has been started for good: it is ENABLED. The move leaves it disabled (leave_dormant)
+        and start_target enables it (a bootstrap run on the target does too, which the README warns of), and an enabled unit stays so
+        when the daemon dies, so the answer survives a crash and does not depend on what systemd still remembers of a stopped unit.
+        A daemon running but not enabled (fabric-ctl control-start) counts as started too."""
         uid = self.step(lambda: units.user_uid(self.run_op, self.target, self.login, STEP_TIMEOUT_S))
         rc, out, err = self.step(lambda: units.systemctl(self.run_op, self.target, self.login, uid, "is-enabled", STEP_TIMEOUT_S, units.UNIT))
         word = out.strip().splitlines()[-1] if out.strip() else ""
         if word in ("enabled", "enabled-runtime"):
             return True
         if word == "disabled":
-            return False
+            # Started by hand or by control-start (a start, not an enable): running is as good as started.
+            state = self.step(lambda: units.is_active(self.run_op, self.target, self.login, uid, STEP_TIMEOUT_S))
+            return state not in units.STOPPED_STATES
         raise Refused(f"whether the control agent of {self.login} is enabled on {self.target} could not be read "
                       f"(exit {rc}: {units._say(err) or units._say(out)}); the cut-over does not guess it")
 
@@ -142,8 +146,11 @@ class CutOver:
         uid = self.step(lambda: units.user_uid(self.run_op, host, self.login, STEP_TIMEOUT_S))
         listing = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-unit-files", STEP_TIMEOUT_S,
                                                     UNIT_PATTERN, ("--state=enabled", "--no-legend", "--plain")))
-        if listing[0] not in (0, 1) or (listing[0] == 1 and listing[1].strip()):      # systemd exits 1, printing nothing, when no unit matches
-            raise Refused(f"the enabled units of {self.login} on {host} could not be listed (exit {listing[0]})")
+        # systemd exits 1 and prints nothing, on either stream, when no unit matches; a bus, sudo or timeout failure is also exit 1,
+        # with its reason on stderr, and is never "nothing enabled".
+        if listing[0] not in (0, 1) or (listing[0] == 1 and (listing[1].strip() or listing[2].strip())):
+            raise Refused(f"the enabled units of {self.login} on {host} could not be listed (exit {listing[0]}: "
+                          f"{units._say(listing[2]) or units._say(listing[1])})")
         names = [ln.split()[0] for ln in listing[1].splitlines() if ln.split() and UNIT_NAME.fullmatch(ln.split()[0])]
         loaded = self.step(lambda: units.systemctl(self.run_op, host, self.login, uid, "list-units", STEP_TIMEOUT_S,
                                                    CARRIER_PATTERN, ("--all", "--no-legend", "--plain")))
