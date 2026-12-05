@@ -12,8 +12,11 @@ Mutations planted on the source as formatted, each caught by the case named:
                              complete (a_search_that_reached_its_limit_is_not_complete); the worktree rule applied to a dirty tree
                              (a_dirty_worktree_stays); the rule not carried to the worktree (a_clean_worktree_of_a_landed_branch_goes);
                              the rule not applied to origin (origin_branches_follow_the_same_rule); the rule line dropped from the sweep
-                             (every_deletion_names_its_rule); the merge-tree comparison dropped
-                             (a_clean_merge_that_changes_the_tree_stays; a_commit_that_differs_from_main_only_in_whitespace_stays is the case the comparison is for); the deletion trusting the earlier rule
+                             (every_deletion_names_its_rule); --verbatim dropped from patch-id
+                             (a_commit_that_differs_from_main_only_in_whitespace_stays); the id count not compared with the commit
+                             count (an_empty_commit_stays, an_empty_commit_beside_a_landed_one_stays); the main ids read per branch
+                             (the_default_branch_is_read_once_per_merge_base); a failed read taken as no
+                             (a_failed_git_read_keeps_the_branch_and_says_why); the deletion trusting the earlier rule
                              (the_landing_is_asked_again_at_deletion); the moved-tip check dropped (a_branch_that_moved_while_it_was_judged_stays).
 
 The environment is built from scratch: PATH (a fake gh first, so no case reaches GitHub), HOME, LANG, TMPDIR, the state directory."""
@@ -147,7 +150,7 @@ class Landed(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertNotIn("picked", self.branches(), out)
         self.assertIn("deleted picked (", out)
-        self.assertIn("because every commit has a patch-equivalent on origin/main and merging the tip changes nothing (git cherry, git merge-tree)", out)
+        self.assertIn("because every commit has the same patch-id (git patch-id --verbatim) as a commit on origin/main since the merge base", out)
 
     def test_one_unmatched_commit_stays(self):
         tip = self.commit("partly", [("a", "1\n"), ("b", "2\n")])
@@ -210,48 +213,114 @@ class Landed(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertIn("KEPT squashed — no longer landed when asked again", out)
 
-    def test_a_clean_merge_that_changes_the_tree_stays(self):
-        # A clean merge of a branch whose commits are all `-` is not known to leave main's tree changed; the comparison is a second
-        # fact asked of git, so it is pinned with git's answer replaced for merge-tree alone.
-        import unittest.mock
-        tip = self.commit("picked", [("a", "1\n")])
-        self.main_gains(tip)
+    def landing(self):
+        """A Landing run in-process against the working copy, for the reads a sandboxed command cannot be made to fail."""
         sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
         import branches
-        real = branches.git.run
-
-        def run(repo, *args, **kw):
-            if args[:1] == ("merge-tree",):
-                return subprocess.CompletedProcess(args, 0, stdout="0" * 40 + "\n", stderr="")
-            return real(repo, *args, **kw)
         here = os.getcwd()
         os.chdir(self.wc)
         self.addCleanup(os.chdir, here)
-        sha = self.git("rev-parse", "picked")
-        landing = branches.Landing("origin/main", "main")
-        self.assertIsNotNone(landing.cherry(sha, "picked"), "the control: the real answers call it landed")
-        with unittest.mock.patch.object(branches.git, "run", run):
-            self.assertIsNone(landing.cherry(sha, "picked"))
+        return branches, branches.Landing("origin/main", "main")
 
-        def old_git(repo, *args, **kw):
-            if args[:1] == ("merge-tree",):
-                return subprocess.CompletedProcess(args, 129, stdout="", stderr="usage: git merge-tree")
-            return real(repo, *args, **kw)
+    def test_a_cherry_pick_whose_file_main_later_edits_in_conflict_is_deleted(self):
+        # The case merge-tree called a conflict and kept (the owner's read-back of #776: 8 of 9 landed branches stayed).
+        tip = self.commit("picked", [("a", "line\n")])
+        self.main_gains(tip)
+        self.git("checkout", "-q", "--detach", "origin/main")
+        with open(os.path.join(self.wc, "a"), "w", encoding="utf-8") as fh:
+            fh.write("main rewrote it\n")
+        self.git("commit", "-q", "-am", "main edits the same line")
+        self.git("push", "-q", "origin", "HEAD:main")
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("picked", self.branches(), out)
+
+    def test_binary_twins_with_different_blobs_stay_and_the_same_blob_goes(self):
+        def put(name: str, data: bytes) -> str:
+            self.git("checkout", "-q", "-B", name, "origin/main")
+            with open(os.path.join(self.wc, "b.bin"), "wb") as fh:
+                fh.write(data)
+            self.git("add", "b.bin")
+            self.git("commit", "-q", "-m", name)
+            sha = self.git("rev-parse", "HEAD")
+            self.git("checkout", "-q", "--detach")
+            return sha
+        same = put("same-blob", b"\x00\x01\x02")
+        other = put("other-blob", b"\x00\x01\x03")
+        self.main_gains(same)
+        self.git("checkout", "-q", "--detach", "origin/main")
+        self.git("reset", "-q", "--hard", "origin/main")
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("same-blob", self.branches(), "the control: the same blob landed")
+        # The twin differs from the landed commit by its blob alone, which the diff shows as the same "Binary files differ" line.
+        self.assertIn("other-blob", self.branches(), out)
+        self.assertNotEqual(other, same)
+
+    def test_an_empty_commit_stays(self):
+        self.git("checkout", "-q", "-B", "empty", "origin/main")
+        self.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        self.git("checkout", "-q", "--detach")
+        self.git("checkout", "-q", "--detach", "origin/main")
+        self.git("commit", "-q", "--allow-empty", "-m", "main has one too")
+        self.git("push", "-q", "origin", "HEAD:main")
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("empty", self.branches(), out)
+
+    def test_an_empty_commit_beside_a_landed_one_stays(self):
+        tip = self.commit("mixed", [("a", "1\n")])
+        self.git("checkout", "-q", "mixed")
+        self.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        self.git("checkout", "-q", "--detach")
+        self.main_gains(tip)
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("mixed", self.branches(), out)
+
+    def test_a_failed_git_read_keeps_the_branch_and_says_why(self):
         import contextlib
         import io
-        said = io.StringIO()
-        with unittest.mock.patch.object(branches.git, "run", old_git), contextlib.redirect_stderr(said):
-            self.assertIsNone(landing.cherry(sha, "picked"))
-        self.assertIn("could not tell whether picked changes origin/main: git merge-tree exit 129", said.getvalue())
+        import unittest.mock
+        tip = self.commit("picked", [("a", "1\n")])
+        self.main_gains(tip)
+        branches, landing = self.landing()
+        self.assertIsNotNone(landing.cherry(tip, "picked"), "the control: the real reads call it landed")
+        real = branches.git.run
+        for failing in ("patch-id", "merge-base", "rev-list"):
+            def run(repo, *args, _f=failing, **kw):
+                if args[:1] == (_f,):
+                    return subprocess.CompletedProcess(args, 128, stdout="", stderr="fatal")
+                return real(repo, *args, **kw)
+            fresh = branches.Landing("origin/main", "main")
+            said = io.StringIO()
+            with unittest.mock.patch.object(branches.git, "run", run), contextlib.redirect_stderr(said):
+                self.assertIsNone(fresh.cherry(tip, "picked"), failing)
+            self.assertIn("could not tell whether picked is patch-equivalent on origin/main", said.getvalue(), failing)
+            self.assertTrue(fresh.unknown, failing)
         # "Not known" belongs to one call: the next call that gets an answer, here a plain no, is not tainted by it.
-        with unittest.mock.patch.object(branches.git, "run", old_git), contextlib.redirect_stderr(said), \
-                unittest.mock.patch.object(branches.gh, "run", lambda *a, **k: "[]"):
-            landing.rule(sha, "picked")
-        self.assertTrue(landing.unknown)
         other = self.commit("unmatched", [("u", "1\n")])
         with unittest.mock.patch.object(branches.gh, "run", lambda *a, **k: "[]"):
             self.assertIsNone(landing.rule(other, "unmatched"))
         self.assertFalse(landing.unknown)
+
+    def test_the_default_branch_is_read_once_per_merge_base(self):
+        import unittest.mock
+        one = self.commit("one", [("a", "1\n")])
+        two = self.commit("two", [("b", "2\n")])
+        self.main_gains(one, two)
+        branches, landing = self.landing()
+        real = branches.git.run
+        reads = []
+
+        def run(repo, *args, **kw):
+            if args[:1] == ("log",):
+                reads.append(args)
+            return real(repo, *args, **kw)
+        with unittest.mock.patch.object(branches.git, "run", run):
+            self.assertIsNotNone(landing.cherry(one, "one"))
+            self.assertIsNotNone(landing.cherry(two, "two"))
+        self.assertEqual(len(reads), 3, "one log of the branches' commits each, and one of main for the shared merge base")
 
     def test_a_merge_commit_in_the_range_stays(self):
         # A merge's own resolution is not a patch cherry compares: with every other commit matched, it is still unjudged, so kept.
