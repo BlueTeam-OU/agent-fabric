@@ -305,6 +305,44 @@ class ChildCases(Net):
         child._proc = proc
         return child, proc, logs
 
+    def _pending_send(self, child, ref="r"):
+        s = cc.Send(ref)
+        child._pending[ref] = s
+        return s
+
+    def test_published_succeeds_and_cancelled_fails(self):
+        child, _proc, _logs = self._bare_child()
+        s = self._pending_send(child)
+        child._outbound({"status": "published", "ref": "r"})
+        self.assertEqual(s.wait(0), (True, ""))
+        s = self._pending_send(child, "c")
+        child._outbound({"status": "cancelled", "ref": "c"})
+        self.assertEqual(s.wait(0), (False, "the send ended cancelled"))
+
+    def test_not_confirmed_with_a_problem_keeps_the_send_pending_and_a_bare_terminal_names_the_last_problem(self):
+        child, _proc, _logs = self._bare_child()
+        s = self._pending_send(child)
+        child._outbound({"status": "not-confirmed", "problem": "route-unavailable", "ref": "r"})
+        self.assertFalse(s._done.is_set())
+        child._outbound({"status": "cancelled", "problem": None, "ref": "r"})
+        self.assertEqual(s.wait(0), (False, "the daemon refused it: route-unavailable"))
+
+    def test_an_unknown_status_with_a_problem_still_fails_at_once(self):
+        child, _proc, _logs = self._bare_child()
+        s = self._pending_send(child)
+        child._outbound({"status": "somewhere-new", "problem": "too-large", "ref": "r"})
+        self.assertEqual(s.wait(0), (False, "the daemon refused it: too-large"))
+
+    def test_a_retry_report_clears_the_wedged_tally_like_any_answer(self):
+        child, _proc, _logs = self._bare_child()
+        for i in range(cc.WEDGED_AFTER - 1):
+            child.settle(cc.Send(f"a{i}"), 0)   # the child answered nothing: counted
+        self._pending_send(child, "old")
+        child._outbound({"status": "sending", "problem": "route-unavailable", "ref": "old"})
+        with mock.patch.object(child, "_terminate") as term:
+            child.settle(cc.Send("after"), 0)   # handed over after the report and unanswered: the first of a new tally
+        term.assert_not_called()
+
     def test_a_burst_of_timeouts_while_the_child_answers_others_does_not_end_it(self):
         child, proc, logs = self._bare_child()
         sends = []

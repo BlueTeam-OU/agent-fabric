@@ -326,6 +326,8 @@ def failed(why: str) -> Send:
 
 
 CLOSE_WAIT_S = 3.0
+# The outbound statuses of a send the daemon is still retrying.
+RETRYING = ("sending", "not-confirmed")
 
 
 class Inbox:
@@ -532,21 +534,31 @@ class Child:
 
     def _outbound(self, ev: dict) -> None:
         status, problem = ev.get("status"), ev.get("problem")
-        # InterWeave prints the last attempt's problem on a send it still retries (`sending`, `not-confirmed`), and
-        # none once terminal: a problem alone never ends a send, or a peer restarting (route-unavailable, which
-        # InterWeave retries) would fail every send that reaches it in that window.
+        ref = ev.get("ref")
+        # InterWeave prints the last attempt's problem on a send it still retries (`sending`, `not-confirmed`;
+        # apps/human-cli/src/output.rs `outbound_problem`), so a problem alone never ends a send: a peer
+        # restarting (route-unavailable, which InterWeave retries) would fail every send that reaches it. Any
+        # other status that carries a problem is unknown to this code and fails at once, as it always did.
         if status in ("accepted", "published"):
-            self._resolve(ev.get("ref"), True)
-        elif status in ("cancelled", "needs-attention"):
-            why = f"the daemon refused it: {js.string(problem)}" if problem is not None else f"the send ended {status}"
-            self._resolve(ev.get("ref"), False, why)
-        elif problem is not None:
-            ref = ev.get("ref")
+            self._resolve(ref, True)
+        elif status in RETRYING:
+            if problem is None:
+                return
             with self._lock:
-                self._answered_at = time.monotonic()   # a retry report is proof the child drains its input
+                # A retry report is an answer: proof the child drains its input, so the wedged tally restarts as in _resolve.
+                self._answered_at = time.monotonic()
+                self._timeouts = 0
                 send = self._pending.get(ref) if isinstance(ref, str) else None
                 if send is not None:
                     send.last_problem = js.string(problem)
+        elif status in ("cancelled", "needs-attention") or problem is not None:
+            if problem is None:
+                with self._lock:
+                    send = self._pending.get(ref) if isinstance(ref, str) else None
+                    problem = send.last_problem if send is not None else None
+            # A terminal event carries no problem of its own once retries ended: the last attempt's is the reason.
+            why = f"the daemon refused it: {js.string(problem)}" if problem is not None else f"the send ended {status}"
+            self._resolve(ref, False, why)
 
     def _fail_pending(self, why: str) -> None:
         with self._lock:
