@@ -5,7 +5,8 @@ relay-free cutover's W14).
   7c  the pinned carrier release installed, as the account (account_carrier.py install)
   7d  the account's roster row (naming its host when that is not the coordinator's): valid already (a re-run after the coordinator
       countersigned it) or written out for the coordinator and the run left open
-  7e  the account's control agent and carrier units started (account_carrier.py start)
+  7e  the account's control agent and carrier units started (account_carrier.py start); for a moved account (`finish --moved`)
+      the opposite: every unit bootstrap started is stopped and disabled until move_agent.py --cut-over
 
 What the relay used to do for a new account — move its inbox cursor to the
 channel's newest message (relay_catchup.py) and import its history through
@@ -29,6 +30,8 @@ that fails dies (steps are idempotent, a re-run converges).
 """
 from __future__ import annotations
 
+import re
+
 import json
 import os
 import socket
@@ -38,9 +41,16 @@ import roots
 
 OPEN_EXIT = 3        # the worker's and new-agent's status for "every step ran; something is left for another login or a re-run"
 UNIT = "agent-fabric-agentd"
+DORMANT_UNIT = re.compile(r"agent-fabric-[A-Za-z0-9_.@-]+\.(service|timer)")
 NO_KEY_EXIT = 4   # gzcoord/carrier/main.py NO_KEY_EXIT: roster-row's status for "the key is not on origin/main yet"
 ROW_DIR_MODE = 0o755
 ROW_MODE = 0o644      # the row holds a public PeerId and signatures; the coordinator's login must read it
+
+
+def moved(w) -> bool:
+    """Whether this run is a move's finish (worker_args --moved). Read with a default so the steps' older callers, which build their
+    own argument object, keep their tests unchanged as the oracle."""
+    return bool(getattr(w.a, "moved", False))
 
 
 def _tail(text: str | None, n: int = 5) -> list[str]:
@@ -123,7 +133,9 @@ def roster_row(w) -> list[str]:
     if w.a.dry:
         w.say(f"would: as {login}: gzcoord-carrier render-config (is its roster row valid?), else roster-row")
         return []
-    if w.as_login([carrier, "render-config"], login_shell=False).returncode == 0:
+    # A moved account's clone still holds the OLD host's row for its agent id, and that row is valid, so render-config says
+    # nothing about the row this host must get: the moved path compares peer and host below, never render-config.
+    if not moved(w) and w.as_login([carrier, "render-config"], login_shell=False).returncode == 0:
         w.say("7d. roster row valid")
         return []
     got = w.as_login([carrier, "roster-row"], login_shell=False, stderr=subprocess.PIPE)   # stdout is the JSON
@@ -148,6 +160,9 @@ def roster_row(w) -> list[str]:
     host = placement_host(w)
     if host is not None:
         row["host"] = host
+    if moved(w) and _roster_holds(w, row):
+        w.say("7d. roster row valid (this host's PeerId and host are in the roster)")
+        return []
     path = row_file(w)
     os.makedirs(os.path.dirname(path), mode=ROW_DIR_MODE, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ROW_MODE)
@@ -159,6 +174,20 @@ def roster_row(w) -> list[str]:
     return [f"roster row of {login} needs the coordinator's countersignature: the row is {path} on {host_name()}; as fabric-coordinator, "
             f"gzcoord-carrier roster-admit {path} --port <free port in the roster's range>, merge the roster, "
             "then re-run this command; the carrier is not started"]
+
+
+def _roster_holds(w, row: dict) -> bool:
+    """Whether the account's clone roster already holds the row this host just made: the same agent id, PeerId and host. The
+    old host's row (same agent id, another PeerId) is not it: a re-key is the coordinator's removal and admission (ADR-064 rule 3)."""
+    from control.carrier_install import ROSTER_REL   # a moved account's step only; the module is large
+    path = roots.account_clone(w.home, *ROSTER_REL.split(os.sep))
+    got = w.as_login(["cat", path], login_shell=False, stderr=subprocess.PIPE)
+    try:
+        rows = json.loads(got.stdout)["rows"] if got.returncode == 0 else []
+    except (ValueError, KeyError, TypeError):
+        rows = []
+    return any(isinstance(r, dict) and r.get("agent_id") == row.get("agent_id") and r.get("peer_id") == row.get("peer_id")
+               and r.get("host") == row.get("host") for r in rows)
 
 
 def start(w, env: list[str] | None = None) -> list[str]:
@@ -187,8 +216,60 @@ def start(w, env: list[str] | None = None) -> list[str]:
     return []
 
 
+def leave_dormant(w, env: list[str] | None) -> None:
+    """7e for a moved account: everything bootstrap (step 7) enabled and started is off again, the control agent, the harness and
+    the timers alike: a timer left running would, from the target, back this agent's state up into the store it shares with the
+    source. bootstrap.py is the supply tier's, so the worker undoes the start here; a re-run finds it already off. A host with
+    no user manager never started anything."""
+    login = w.a.login
+    if w.a.dry:
+        w.dormant_done = True
+        w.say(f"would: as {login}: systemctl --user disable --now {UNIT} and every other enabled agent-fabric-* unit (moved: dormant until move_agent.py --cut-over)")
+        return
+    run_dir = env[0].split("=", 1)[1]
+    if not w.sudo_test("-S", f"{run_dir}/bus"):
+        w.say(f"7e. moved: no user manager at {run_dir}/bus, so nothing was started; {UNIT} stays installed and dormant")
+        w.dormant_done = True
+        return
+    listing = w.as_login(["systemctl", "--user", "list-unit-files", "agent-fabric-*", "--state=enabled", "--no-legend", "--plain"],
+                         env=env, login_shell=False)
+    if listing.returncode not in (0, 1) or (listing.returncode == 1 and listing.stdout.strip()):   # exit 1 and no output: nothing enabled
+        for ln in _tail(listing.stdout):
+            w.say(f"   {ln}")
+        w.die(f"step failed: systemctl --user list-unit-files as {login}; nothing after it ran")
+    names = [ln.split()[0] for ln in listing.stdout.splitlines() if ln.split() and DORMANT_UNIT.fullmatch(ln.split()[0])]
+    # The control agent too when its file is installed at all (any state); a bootstrap that failed before installing it has
+    # nothing to stop, and `disable` of an unknown unit would end the run with a step that is not the cause.
+    installed = w.as_login(["systemctl", "--user", "list-unit-files", UNIT + ".service", "--no-legend", "--plain"], env=env, login_shell=False)
+    if installed.returncode == 0 and any(ln.split()[:1] == [UNIT + ".service"] for ln in installed.stdout.splitlines()):
+        names.append(UNIT + ".service")
+    todo = sorted(set(names))
+    for unit in todo:
+        got = w.as_login(["systemctl", "--user", "disable", "--now", unit], env=env, login_shell=False)
+        if got.returncode != 0:
+            for ln in _tail(got.stdout):
+                w.say(f"   {ln}")
+            w.die(f"step failed: systemctl --user disable --now {unit} as {login}; nothing after it ran")
+    w.say(f"7e. moved: {len(todo)} unit(s) stopped and disabled ({', '.join(todo) or 'none installed'}), the carrier's units not started "
+          "(move_agent.py --cut-over starts them)")
+    w.dormant_done = True
+
+
+def ensure_dormant(w) -> None:
+    """For `finish --moved`, whatever the steps after bootstrap did: the units are off. Run after a failed step too, so a refusal
+    never leaves the target answering for the agent id; a step that already did it is not repeated."""
+    if not moved(w) or getattr(w, "dormant_done", False):
+        return
+    leave_dormant(w, None if w.a.dry else manager_env(w))
+
+
 def carrier_steps(w) -> list[str]:
     env = None if w.a.dry else manager_env(w)       # a dry run asks no host
     install(w, env)
     open_ = roster_row(w)
+    if moved(w):
+        # Dormant until the cut-over verb of move_agent.py: the source's daemon and this one must never both answer for
+        # the agent id, and the roster that makes this host's row count is the coordinator's merge.
+        leave_dormant(w, env)
+        return open_
     return open_ or start(w, env)
