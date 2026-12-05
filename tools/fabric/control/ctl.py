@@ -175,7 +175,7 @@ def _read(name: str, about: str) -> Verb:
 
 
 VERBS: tuple[Verb, ...] = (
-    _read("status", "Everything at once: identity, usage, keys, fabric head, sessions, harness, managed settings and inbox. The verb when none is given."),
+    _read("status", "Everything at once: identity, usage, keys, fabric head, sessions, harness, managed settings, inbox and the fleet hold. The verb when none is given."),
     _read("usage", "Each account's Claude usage windows."),
     _read("identity", "Who each account is and which Claude account its sessions run on."),
     _read("keys", "Each account's key state: Claude credentials, the operator signing secret, the store and the Codex sign-in. Never a value."),
@@ -971,7 +971,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "jobsAdd": g("jobs-add"), "toolsInstall": g("tools-install"), "gateway": g("gateway"), "gatewayInstall": g("gateway-install"), CARRIER_NAME: g(CARRIER_NAME), f"{CARRIER_NAME}Install": g(INSTALL_OP), f"{CARRIER_NAME}Start": g(START_OP), f"{CARRIER_NAME}Stop": g(STOP_OP), "poolAdd": g("pool-add"), "local": g("local"),
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
-                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space") if dig(d, k) is not UNDEFINED},
+                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold") if dig(d, k) is not UNDEFINED},
                     **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
     return out
 
@@ -2110,6 +2110,19 @@ def _space_cell(d: Any) -> str:
     return f"  DISK LOW: {S(d.get('free_percent'))}% free of the filesystem holding {esc(d.get('path'))} (alarm under {S(d.get('threshold_percent'))}%)"
 
 
+def _hold_cell(d: Any) -> str:
+    """The fleet hold (control/fleet_hold.py, j293) as a status cell: HELD with its reason, `hold ?` when the account could not say, nothing
+    when not held. An older control agent sends no section, and its row stays unmarked: absence is never read as held."""
+    if not isinstance(d, dict):
+        return ""
+    if d.get("status") != "ok" or not isinstance(d.get("held"), bool):
+        why = nullish(d.get("reason"), d.get("error"))
+        return f"  hold ? ({esc(why)})" if T(why) else "  hold ?"
+    if not d["held"]:
+        return ""
+    return f"  HELD: {esc(d.get('reason'))} (by {esc(d.get('set_by'))}, {esc(d.get('set_at'))})"
+
+
 def _table_deaf(rs: list) -> list[str]:
     lines = [f"{pad_end('account', 22)} deaf"]
     for r in rs:
@@ -2155,6 +2168,7 @@ def _drift_cells(r: dict) -> str:
         out += f"  HARNESS SERVER OLDER THAN ITS BINARY (fabric-ctl {esc(r.get('account'))} harness-restart)"
     out += _deaf_cell(r.get("deaf"))
     out += _space_cell(r.get("space"))
+    out += _hold_cell(r.get("fleet_hold"))
     i = r.get("inbox")
     if isinstance(i, dict) and i.get("status") != "none":
         if i.get("status") != "ok" or i.get("lagging") is None:
