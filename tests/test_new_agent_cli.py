@@ -267,7 +267,8 @@ def main() -> int:
         # hostexec and the worker are shims for their modules (ADR-040 §5 rule 5).
         # launch_record.py (j125) records the first launch's provider with the launcher's own writer
         # (launch_provider_record.py) in the account's state directory (fabric_writes).
-        for f in ("new_agent.py", "project_clone.py", "pin_entry.py", "roots.py", "hostexec.py", "hostworker.py", "fabric_writes.py", "launch_provider_record.py", "gh.py", "gh_ledger.py", "python_pin.py"):
+        # workingcopy.py: new_agent resolves --project through workingcopy.canonical_project (an old id, j206).
+        for f in ("new_agent.py", "project_clone.py", "pin_entry.py", "roots.py", "hostexec.py", "hostworker.py", "fabric_writes.py", "launch_provider_record.py", "gh.py", "gh_ledger.py", "python_pin.py", "workingcopy.py"):
             shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{fab}/tools/fabric/")
         # prepare asks the host's fabric-python for this pin's build, as CI installs it (ci.yml).
         shutil.copy2(f"{ROOT}/runtime/python.json", f"{fab}/runtime/python.json")

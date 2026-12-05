@@ -275,6 +275,48 @@ coordinator's bootstrap.
 
 Written by fabric-coordinator as job j841.
 
+### Amendment 2026-12-03 — Switch keeps a target in use; the session running it does not count
+
+§5 rule 13. The earlier 2026-12-03 amendment gave the daily tidy its
+in-use check and said `switch` did not apply it yet. It does now, built
+by python-dev-03 in two steps.
+
+#770 (j210) made `switch` keep a left job's target that a process of the
+account stands over anywhere in its checkout, or holds a file under
+open, as tidy does, exempting the session running `switch` and its
+parents: that session is leaving the job and stands in its worktree
+(ADR-022 rule 12), so without the exemption no switch would clear
+anything. Measured live afterwards, it still kept every target: the
+harness's other children (its MCP servers, the inbox watch, an idle
+shell) stand in the worktree too, and `switch` is only one more child
+of the harness. A parent that is pid 1 of a pid namespace (bwrap, a
+container) also escaped the parent walk.
+
+#774 (j211, j212) closed both. The parent walk goes up to pid 1 of the
+namespace. The session is the nearest harness process above `switch`;
+it and its descendants are exempt from standing in the checkout only,
+and one of them holding a file under the target open, or running from
+it, keeps the target, since that is a build the session started. When
+no session is found, or the chain breaks, only `switch` and its parents
+are exempt, so any other process of the session standing in the
+checkout keeps the target: an unknown session exempts nothing more. A
+process standing inside the target, a held `.cargo-lock`, and any
+process outside the session's tree keep the target as before.
+
+Rejected: exempting every process of the account standing in the
+worktree. A build or a subagent the operator started there by hand is
+a user of the output, and the session's tree is what `switch` can tell
+apart from it.
+
+Evidence: #774's dry run from a session standing in its worktree, where
+11 processes of the account stood in it and 10 were in the session's
+tree, turned "kept ... process 946100 (bash) stands in the checkout"
+into "would remove". Its cases in `tests/test_jobs_switch.py`, with
+mutations that fail only the case meant for each. Not measured: a full
+`fabric-jobs switch` end to end, and a bwrap or container run (only
+`unshare -p`).
+
+Written by fabric-coordinator as job j1241.
 
 ### Amendment 2026-12-04 — One low-disk message per filesystem and episode
 

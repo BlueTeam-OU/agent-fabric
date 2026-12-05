@@ -734,6 +734,23 @@ def _record(agent: str, binding: dict) -> BindingRecord:
                          session=_text(binding.get("session")), updated_at=_text(binding.get("updated_at")))
 
 
+def _current_project(workingcopy, project):
+    # A binding written before a rename (`renamed_from`) names the old id; the context is the project it became. The
+    # record itself (`.binding`) stays the file as written. An id the registry does not hold, or a registry that cannot
+    # be read, keeps the id as bound: a broken registry must not lose the binding's project (binding_record, #511 F15).
+    # AttributeError: a registry whose `projects` is no mapping; TypeError: a bound project that is no string.
+    try:
+        return workingcopy.canonical_project(project, workingcopy.load_registry()) or project
+    except (OSError, ValueError, AttributeError, TypeError):
+        return project
+
+
+def current_project(project: str | None) -> str | None:
+    """`project` as the registry names it now (an old id from `renamed_from` resolves), else as given. For the readers of a
+    binding record, which stays the file as written: what they stamp or report is the current id (ADR-002 §5 rule 10)."""
+    return _current_project(_workingcopy(), project) if project else project
+
+
 def resolve_context(cwd: str | None = None, session: str | None = None,
                     agent: str | None = None, rebind: bool = False) -> AgentContext:
     """The agent plus everything bound to it right now.
@@ -748,14 +765,15 @@ def resolve_context(cwd: str | None = None, session: str | None = None,
     """
     agent = agent or current_agent()
     cwd = os.path.abspath(cwd or os.getcwd())
-    wc = _workingcopy().resolve(cwd)
+    workingcopy = _workingcopy()
+    wc = workingcopy.resolve(cwd)
     binding = read_binding(agent, other_host=rebind)
     if binding.get("host") not in (None, current_host()):
         binding = {}
     if wc.get("project"):
         project, source = wc["project"], "working-copy"
     elif binding.get("project"):
-        project, source = binding["project"], "binding"
+        project, source = _current_project(workingcopy, binding["project"]), "binding"
     else:
         project, source = None, None
     host = current_host()

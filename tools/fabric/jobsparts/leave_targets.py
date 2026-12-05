@@ -139,7 +139,7 @@ def ancestors() -> set[int]:
 def session_tree(pids: list[int]) -> set[int]:
     """Those of `pids` that are the harness session running `switch` or descend from it: its MCP servers, an inbox watch, a
     shell standing in the worktree. Empty when no session is found above this process or /proc shows a break in the chain:
-    unknown exempts nothing beyond ancestors(), so the target is kept, never removed on a guess."""
+    unknown exempts nothing beyond ancestors(), so any other process of the session standing in the checkout keeps it."""
     session = session_proc.nearest_session(os.getppid())
     if session is None:
         # nearest_session never answers pid 1 (fabric-fresh signals what it finds). A harness that is itself pid 1 of its

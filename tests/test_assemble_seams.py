@@ -400,7 +400,7 @@ def test_j112_every_link_and_references_topic_that_resolves_to_no_slice_is_repor
          # What the harvest derives from the body: it cites every [[x]], code or not (harvest_memory.WIKILINK_RE).
          "citations": {"memories": ["in-a-span", "in-a-fence", "in-indent-fence", "unwritten-note"]}},
         {"class": "solution", "topic": "cited", "title": "Cited", "evidence": ["h1"], "body": "Text.",
-         "citations": {"memories": ["mispelled-topic", "here"]}},
+         "citations": {"memories": ["mispelled-topic", "here"], "adrs": ["ADR-998"]}},
         {"class": "domain", "topic": "field", "title": "Field", "evidence": ["h1"], "body": "Reaches [[here]] and [[field]]."},
     ])})
     with open(os.path.join(drain, "harvest-report.json"), "w", encoding="utf-8") as fh:
@@ -410,6 +410,7 @@ def test_j112_every_link_and_references_topic_that_resolves_to_no_slice_is_repor
     report = json.loads(ta.read(os.path.join(ta.working_copy(out), ".agent-fabric", "memory", "last-drain-report.json")))
     found = sorted((r["slice"].rsplit("/", 1)[1], r["heading"], r["target"], r["why"], r["in"]) for r in report["unresolved_links"])
     assert found == [
+        ("cited.md", "Cited", "ADR-998", "no such record", "references"),
         ("cited.md", "Cited", "mispelled-topic", "no such topic", "references"),
         ("domain.md", "Field", "here", "other corpus", "link"),
         ("here.md", "Here", "after-fence-dead", "no such topic", "link"),
@@ -419,6 +420,8 @@ def test_j112_every_link_and_references_topic_that_resolves_to_no_slice_is_repor
     ], found
     for line in ("UNRESOLVED LINKS", "[[unwritten-note]]", "undrained", "[[mispelled-topic]]"):
         assert line in proc.stderr, proc.stderr
+    # A decision record is no memory: the drain names it bare, never as a [[link]] to draft.
+    assert "ADR-998 (references): no such record" in proc.stderr and "[[ADR-998]]" not in proc.stderr, proc.stderr
     assert "in-a-span" not in proc.stderr and "in-a-fence" not in proc.stderr and "in-a-double" not in proc.stderr \
         and "in-indent-fence" not in proc.stderr
     # The positive control: a link that does resolve is not listed.

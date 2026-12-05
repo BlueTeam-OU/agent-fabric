@@ -136,6 +136,13 @@ prefix cacheable, so a changed digest means changed content.
    with the placeholder `identities/prompt/brief-missing.md`.
 9. A role's charter, brief and distilled knowledge belong to the role, not
    the login; holding a role never entitles a session to change them.
+10. A project's id is a name the registry gives it, and stays where it was
+    written: other logins' job rows, memory anchors, slices' `origin`, a
+    taxonomy's `project`, a working copy's marker (A 2026-12-04). A rename
+    keeps the old id in the entry's `renamed_from`; every reader that takes
+    an id resolves it through `workingcopy.canonical_project`, and nothing
+    writes an old id. An old id is never another project's current or old
+    id (lint).
 
 ## 6. Consequences
 
@@ -185,3 +192,4 @@ The body above reads current; each change's full note is in [history/ADR-002-ame
 |---|---|---|
 | 2026-10-17 | Holder addenda (ADR-060) | §5 rule 4: the holder's charter and brief addenda follow the role's charter and brief; the bytes depend on the addenda too |
 | 2026-11-04 | Rebind reads the other host's binding | §5 rule 7: bind and unbind read another host's binding to replace it, so the advised rebind no longer refuses itself |
+| 2026-12-04 | A project id renamed | §5 rule 10: an old id stays in `renamed_from` and every reader resolves it; the owner renamed herdr to agent-fabric-fleetdeck |

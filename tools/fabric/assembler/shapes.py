@@ -188,6 +188,14 @@ def report_home(run: Run, role: str | None, klass: str) -> str:
     return in_report(run, os.path.join(layout.class_home(klass, role, run.project), CLASS_FILES[klass]))
 
 
+def corrected_here(run: Run, paths: list[str]) -> bool:
+    """Whether an earlier correction was applied into one of these slice files: what such a file holds is no single memory's claim
+    any more (a correction of another memory sits in it), and a later claim of the file's own topic under a new heading is judged
+    by the ordinary rules, which keep the correction and check it afterwards."""
+    slices = {in_report(run, p) for p in paths}
+    return any(e.get("slice") in slices for e in _earlier(run)["applied_corrections"])
+
+
 def _in_home(home: str, path: str) -> bool:
     return path == home + ".md" or path.startswith(home + "/") or path.startswith(home + "-")
 

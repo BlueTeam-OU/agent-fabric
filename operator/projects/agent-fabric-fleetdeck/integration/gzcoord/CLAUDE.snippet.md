@@ -3,7 +3,7 @@
 **GZCoord is active.** The protocol is specified and implemented in
 agent-fabric under `communication/gzcoord/`; herdr's integration — the
 relay, the channel, the session-start drain — is
-`projects/herdr/integration/gzcoord/` there, on the same relay and
+`projects/agent-fabric-fleetdeck/integration/gzcoord/` there, on the same relay and
 channel as every other project of the fleet. Messages travel over the
 Claude-Bridge relay the fabric-coordinator hosts
 (`BRIDGE-RELAY-SETUP.md`), with a person as the fallback carrier

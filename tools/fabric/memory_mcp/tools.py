@@ -6,6 +6,7 @@ import difflib
 import unicodedata
 from dataclasses import dataclass, field
 
+import layout
 import memory_index as mi
 from memory_index import INDEX_LINE, Index, section_id, slice_ref
 from memory_mcp import marks
@@ -153,7 +154,7 @@ def expansion(index: Index, shown: list[mi.Hit], **kw) -> list[mi.Neighbour]:
 def find(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
     query = _text(args.get("query"), "query", True) or ""
     role = _text(args.get("role"), "role") or session.role
-    project = _text(args.get("project"), "project") or session.project
+    project = layout.current_project(_text(args.get("project"), "project") or session.project)
     limit = _int(args.get("limit"), "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
     budget = _int(args.get("max_tokens"), "max_tokens", FIND_TOKENS, MIN_TOKENS, MAX_TOKENS)
     expand = _int(args.get("expand"), "expand", 0, 0, 1)
@@ -225,7 +226,7 @@ def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
 
 def index(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
     role = _text(args.get("role"), "role") or session.role
-    project = _text(args.get("project"), "project") or session.project
+    project = layout.current_project(_text(args.get("project"), "project") or session.project)
     if not role:
         raise ToolError("role is required: this session has none bound")
     text = index.indexes.get(role)

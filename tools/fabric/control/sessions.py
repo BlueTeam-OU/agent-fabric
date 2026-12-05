@@ -467,7 +467,13 @@ def _bound(agent: str, config_dir: str | None) -> dict:
     except (OSError, ValueError, SystemExit):
         return {"role": None, "project": None, "last_session": None, "resumable": False}
     sid = b.session if b.session and SESSION_ID.fullmatch(b.session) else None
-    return {"role": b.role, "project": b.project, "last_session": sid,
+    # The record is the file as written; the account's project is reported as the registry names it now (renamed_from).
+    project = b.project
+    try:
+        project = hold.identity_module().current_project(project)
+    except (Exception, SystemExit):  # noqa: BLE001 — an older identity.py or an unreadable registry keeps the id as bound
+        pass
+    return {"role": b.role, "project": project, "last_session": sid,
             "resumable": transcript_exists(sid, config_dir) if sid else False}
 
 

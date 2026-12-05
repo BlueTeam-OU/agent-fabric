@@ -10,6 +10,7 @@ from collections import defaultdict
 from typing import Any
 from assembler.core import layout, CLASS_FILES, Run, in_report, memory_ref, note_superseded, dropped_rows, CARRIED_DROP
 from assembler.slices import read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, shares_cue, is_retire
+from assembler.shapes import corrected_here
 from assembler.targets import existing_sections, slice_candidates, is_carried, pointed
 
 
@@ -241,6 +242,7 @@ def check_collisions(run: Run) -> int | None:
             if t not in texts_by_heading[claim_heading(c)]:
                 texts_by_heading[claim_heading(c)].append(t)
         contested = {h for h, ts in texts_by_heading.items() if len(ts) > 1}
+        claims_of_topic = len(group)   # before an owner's drop below removes one: the rewrite rule is about what the drain brought
         for claim in list(group):
             heading = claim_heading(claim)
             rendered = undated(claim_block(claim).split("\n", 1)[1])
@@ -304,8 +306,19 @@ def check_collisions(run: Run) -> int | None:
             # authorised above, and a topic several agents wrote is several
             # memories, where a new heading is simply new.
             # ADR-050 rule 11: only the sections that share a cue with the new heading are the retitle's; a claim
-            # that shares none is a new section of the topic, however sole the author.
+            # that shares none is a new section of the topic, however sole the author, unless the topic holds one claim (below).
             cue_mates = [h for h in present if shares_cue(heading, h)] if rival is None and heading not in present else []
+            # ADR-050 rule 11, the rewritten memory: a topic whose own files hold ONE claim (a `##` section and its
+            # kept-both "X (n)" siblings), written by this claim's agent alone, and that this drain gives one claim,
+            # is the same memory under a new heading, whether or not the two headings share a cue. Only the agent
+            # check below makes it a retitle: `author` is None for the flat class file and a carried file, which many
+            # memories share, so they never match an agent, and another agent's claim stays a new section.
+            # The claim replaces the whole claim, siblings included, and takes its place and file. Not in a file an earlier
+            # correction was applied into: that is not one memory's claim, and the rewrite would undo the correction.
+            one_claim = len({re.sub(r" \(\d+\)$", "", h) for h in present}) == 1
+            if rival is None and heading not in present and not cue_mates and one_claim and claims_of_topic == 1 \
+                    and not corrected_here(run, candidates):
+                cue_mates = list(present)
             retitled = rival is None and heading not in present and author is not None and agent == author and bool(cue_mates)
             if rival is None and not retitled:
                 continue
@@ -373,7 +386,7 @@ def check_collisions(run: Run) -> int | None:
                 pass
             elif retitled:
                 refused_collisions.append(
-                    f"{claim_key}   (retitled? it shares a cue with {agent}'s {', '.join(map(repr, cue_mates))})\n"
+                    f"{claim_key}   (retitled? it shares a cue with, or is the rewrite of, {agent}'s {', '.join(map(repr, cue_mates))})\n"
                     + "".join(f"    in the corpus (observed {observed_of(present[h])}) as {h!r}: {excerpt(present[h])}\n"
                               for h in cue_mates)
                     + f"    incoming      (observed {claim.get('observed_at') or 'undated'}, {agent}) "

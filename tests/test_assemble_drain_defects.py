@@ -74,6 +74,26 @@ def test_a_coordinator_claim_of_a_project_that_does_not_bind_it_lands_in_the_con
     assert report(out)["rehomed"] == [], report(out)["rehomed"]
 
 
+def test_the_control_planes_record_of_a_rehome_pass_drops_a_writer_key_whose_section_is_gone(tmp: str) -> None:
+    """ADR-050 rule 3 at the re-home merge: a writer key whose file the control plane lacks, or whose heading its file no
+    longer holds, is pruned there too (the same two checks as the project's own report)."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, [{**WF, "topic": "moved", "title": "Moved", "evidence": ["h2"]}])})
+    ta.with_agents(drain, {"h1": "dev-01", "h2": "dev-02"})
+    bind(out, "alpha")
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    path = os.path.join(out, ".agent-fabric", "memory", "last-drain-report.json")
+    rep = json.loads(ta.read(path))
+    live = f".agent-fabric/memory/{COORD}/workflow.md"
+    writer = {"agent": "dev-02", "host": "hostA"}
+    assert f"{live}#Moved" in rep["section_writers"], "the control: the re-homed section is recorded"
+    rep["section_writers"].update({f"{live}#Lost heading": writer, f".agent-fabric/memory/{COORD}/workflow/gone.md#Gone": writer})
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(rep, fh)
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    keys = set(json.loads(ta.read(path))["section_writers"])
+    assert f"{live}#Moved" in keys and f"{live}#Lost heading" not in keys and f".agent-fabric/memory/{COORD}/workflow/gone.md#Gone" not in keys, keys
+
+
 def test_a_rehomed_claim_is_screened_by_the_control_planes_hygiene_view(tmp: str) -> None:
     """The claim leaves the project's pass, so the project's own-name allowance does not follow it: a name the project
     keeps to itself (scope "others") stays in its bound role's slice and is redacted in the re-homed one; and the pass
@@ -1157,6 +1177,7 @@ def test_a_rehomed_claim_the_control_planes_pass_rejects_is_no_rehomed_row(tmp: 
 def main() -> int:
     cases = [
         test_a_coordinator_claim_of_a_project_that_does_not_bind_it_lands_in_the_control_plane,
+        test_the_control_planes_record_of_a_rehome_pass_drops_a_writer_key_whose_section_is_gone,
         test_a_rehomed_claim_is_screened_by_the_control_planes_hygiene_view,
         test_a_rehomed_claim_carries_its_projects_own_scope_names_into_the_control_plane,
         test_the_carried_scope_names_are_not_applied_to_the_control_planes_own_sections,

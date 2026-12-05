@@ -71,7 +71,12 @@ outage.
 
 1. The four steps of §2 are done in that order.
 2. No generic file here names the project (lint refuses it); the
-   project's remit is where the project appears.
+   project's remit is where the project appears. A name the project's
+   registry entry declares in `programs` (its own binaries and config) is
+   not counted as naming it; a program is never another project's id or
+   old id, and an id it continues (`proj.part` after `proj`) is still
+   refused. An id a project was renamed from is not in the rule
+   (A 2026-12-04).
 3. The project's own checks may skip `.agent-fabric/`: its links are
    working-copy-relative and reach `../agent-fabric/`.
 4. In the drain, the project side is committed first, and the fabric
@@ -116,3 +121,11 @@ Accepted and in force.
 - `runtime/provisioning/new-agent.sh`; `identities/roles/catalog.json`;
   `runtime/hosts/registry.json`; `projects/registry.json`.
 - ADR-002 (what a role is and how it is bound).
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-004-amendments.md](history/ADR-004-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-04 | A project's program names | §5 rule 2: a name in the entry's `programs` is not the project's name in a generic file; an old id is not in the rule |

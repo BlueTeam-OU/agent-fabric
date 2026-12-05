@@ -9,7 +9,8 @@ counts over the calls. Query text is never in either file and never here.
 CONTRACT
   read(state_dir, since_ms, credential_hits, *, project, until_ms)  -> (marks, use)
       the rows of the window (after since_ms, up to until_ms: a row after the moment the harvest began scanning waits for the
-      next drain) written by sessions of `project` (a row names it; the log is the login's, which works in several)
+      next drain) written by sessions of `project` (a row names it; the log is the login's, which works in several; a row
+      that names an old id of the project, `renamed_from`, is the project's)
       marks   [{"t", "id", "verdict", "note"}], file order; a row in the window that is not a mark of the server's shape is
               dropped and counted in `unreadable_lines`
       use     {"since_ms", "until_ms", "calls": {tool: n}, "zero_hit_finds", "finds_followed_by_read", "ids_read": {id: n},
@@ -27,7 +28,11 @@ import datetime
 import json
 import os
 import re
+import sys
 from collections.abc import Callable
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import layout  # noqa: E402
 
 MARKS, CALLS = "memory-marks.jsonl", "memory-calls.jsonl"
 VERDICTS = ("helpful", "wrong", "stale")
@@ -68,6 +73,13 @@ def _rows(path: str) -> tuple[list[dict], int]:
     return rows, bad
 
 
+def _of_project(row: dict, wanted: set[str | None]) -> bool:
+    # A row keeps the id its session had: one written before a rename names the old id, which is still this project's.
+    # A project that is no string is nobody's (set membership would raise on a list and end the harvest).
+    named = row.get("project") or None
+    return (named is None or isinstance(named, str)) and named in wanted
+
+
 def read(state_dir: str, since_ms: int, credential_hits: Callable[[str], list] = lambda _text: [], *, project: str | None = None,
          until_ms: int | None = None) -> tuple[list[dict], dict | None]:
     """The rows after since_ms, up to until_ms, of one project (a row names the project of the session that wrote it; the log
@@ -79,6 +91,7 @@ def read(state_dir: str, since_ms: int, credential_hits: Callable[[str], list] =
                  "ids_read": {}, "marks": 0, "errors": 0, "unreadable_lines": 0, "unattributed_lines": 0,
                  "notes_withheld": 0}
     until = since_ms
+    wanted: set[str | None] = set(layout.project_aliases(project)) if project else {None}
     rows, bad = _rows(os.path.join(state_dir, MARKS))
     use["unattributed_lines"] += bad          # not JSON: no time, no project, so it belongs to no window
     for row in rows:
@@ -86,7 +99,7 @@ def read(state_dir: str, since_ms: int, credential_hits: Callable[[str], list] =
         if at is None:
             use["unattributed_lines"] += 1       # no time, so no window and no project to hold it against
             continue
-        if at <= since_ms or (until_ms is not None and at > until_ms) or (row.get("project") or None) != project:
+        if at <= since_ms or (until_ms is not None and at > until_ms) or not _of_project(row, wanted):
             continue
         ident, verdict, note = row.get("id"), row.get("verdict"), row.get("note", "")
         if not isinstance(ident, str) or not ID_RE.fullmatch(ident) or verdict not in VERDICTS or not isinstance(note, str):
@@ -107,7 +120,7 @@ def read(state_dir: str, since_ms: int, credential_hits: Callable[[str], list] =
         if at is None:
             use["unattributed_lines"] += 1
             continue
-        if at <= since_ms or (until_ms is not None and at > until_ms) or (row.get("project") or None) != project:
+        if at <= since_ms or (until_ms is not None and at > until_ms) or not _of_project(row, wanted):
             continue
         if not isinstance(tool, str):
             use["unreadable_lines"] += 1

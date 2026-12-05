@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -72,12 +73,12 @@ class FakeSystemd:
         raise AssertionError(verb)
 
 
-def registry(tc, placement, kinds=None):
+def registry(tc, placement, kinds=None, host="h"):
     d = tempfile.mkdtemp()
     tc.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
     f = os.path.join(d, "registry.json")
     with open(f, "w") as fh:
-        json.dump({"hosts": {"h": {"operator": "user", "ssh": None, "fabric": "~"}}, "placement": placement, **({"kinds": kinds} if kinds else {})}, fh)
+        json.dump({"hosts": {host: {"operator": "user", "ssh": None, "fabric": "~"}}, "placement": placement, **({"kinds": kinds} if kinds else {})}, fh)
     return f
 
 
@@ -238,12 +239,14 @@ class RealExecutor(unittest.TestCase):
             with open(p, "w") as fh:
                 fh.write(f"#!{sys.executable}\n{body}\n")
             os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
-        reg = registry(self, {})
+        # The real hostexec runs the local backend only on the host it stands on (a null ssh is local on that host alone).
+        here = socket.gethostname().split(".")[0]
+        reg = registry(self, {}, host=here)
         env = {"PATH": f"{bin_}:/usr/bin:/bin", "LOG": log, "HOME": d}
         with mock.patch.dict(os.environ, env, clear=True):
             run = units.hostexec_run(reg)
-            uid = units.user_uid(run, "h", "web-dev-01", 20)
-            state = units.is_active(run, "h", "web-dev-01", uid, 20)
+            uid = units.user_uid(run, here, "web-dev-01", 20)
+            state = units.is_active(run, here, "web-dev-01", uid, 20)
         self.assertEqual((uid, state), (4242, "active"))
         with open(log) as fh:
             argv = json.loads(fh.read().splitlines()[0])

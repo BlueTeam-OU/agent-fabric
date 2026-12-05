@@ -86,7 +86,7 @@ from fabric_lint_rules.docs import SKILL_PR_RE, adr_findings, agent_source_findi
 from fabric_lint_rules.docs import check_durable_references, class_doc_findings, doc_path_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import fabric_ref_findings, harness_source_findings, hygiene_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import client_findings, key_lineage_findings, license_findings, parse_frontmatter, project_tools_findings, settings_repo_findings  # noqa: E402, F401
-from fabric_lint_rules.docs import payload_shape_findings, project_name_findings  # noqa: E402, F401
+from fabric_lint_rules.docs import payload_shape_findings, project_name_findings, project_rename_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import review_lens_findings, skill_findings  # noqa: E402, F401
 from fabric_lint_rules.prompts import BUDGET_TOKENS, BUDGET_TOLERANCE, CHARS_PER_TOKEN  # noqa: E402, F401
 from fabric_lint_rules.prompts import HARNESS_BUDGET_TOKENS, LOCALE_BUDGET_FACTOR, LOCALE_DIRNAME  # noqa: E402, F401
@@ -780,9 +780,12 @@ def _main() -> int:
     project_ids: list[str] = []
     taxonomy_roles: dict[str, set[str]] = {}   # project id -> the roles its taxonomy binds
     registry_ids: list[str] = []
+    aliases: dict[str, list[str]] = {}   # project id -> the ids it was renamed from
     try:
-        registry_ids = sorted((json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
-                               .get("projects") or {}).keys())
+        registry_doc = json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
+        registry_ids = sorted((registry_doc.get("projects") or {}).keys())
+        for old, new in workingcopy.renamed_ids(registry_doc).items():
+            aliases.setdefault(new, []).append(old)
     except (OSError, ValueError):
         pass
     bound_here_ids = [d for d in (sorted(os.listdir(projects_root)) if os.path.isdir(projects_root) else [])
@@ -803,7 +806,8 @@ def _main() -> int:
                 continue
             if taxonomy_schema:
                 findings += validate_json(taxonomy_schema, tax, where)
-            if tax.get("project") not in (None, pid):
+            # A taxonomy written before a rename names the id of its day; that is this project (workingcopy.canonical_project).
+            if tax.get("project") not in (None, pid, *aliases.get(pid, ())):
                 findings.append(f"{where}: names project {tax.get('project')!r} but lives under {pid}/")
             for r in tax.get("roles", []) or []:
                 rid = r.get("id") if isinstance(r, dict) else None
@@ -822,6 +826,7 @@ def _main() -> int:
     # --- licenses ----------------------------------------------------------
     findings += license_findings(root)
     findings += client_findings(root)
+    findings += project_rename_findings(root)
     findings += settings_repo_findings(root)
     findings += project_tools_findings(root)
 

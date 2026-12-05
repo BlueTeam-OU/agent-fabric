@@ -105,6 +105,15 @@ class Clone(Scratch):
         self.assertEqual((cwd, home, defer), (os.path.realpath(self.root), self.home, "1"))
         self.assertIn("gzapp/.git", seen, "bootstrap ran after the clone: the working copy was on disk then")
 
+    def test_an_old_id_clones_the_current_project_under_the_current_id(self):
+        self.registry({"gzapp": {"remotes": [self.remote, HTTPS], "renamed_from": ["gzapp-before"]}})
+        doc = self.go("gzapp-before")
+        self.assertEqual((doc["status"], doc["project"]), ("cloned", "gzapp"))
+        self.assertTrue(os.path.isfile(os.path.join(self.dest, "f")), "cloned under the current id, the only one anything emits")
+        self.assertFalse(os.path.exists(os.path.join(self.home, "projects", "gzapp-before")))
+        # The control: an id nobody held is still refused.
+        self.assertEqual(self.go("gzapp-never")["status"], "refused")
+
     def test_the_remote_is_the_first_git_at_one_and_the_first_remote_otherwise(self):
         self.assertEqual(pc.ssh_remote({"remotes": [HTTPS, "git@h:o/r.git", "git@h:o/s.git"]}), "git@h:o/r.git")
         self.assertEqual(pc.ssh_remote({"remotes": [HTTPS, "https://b"]}), HTTPS)
