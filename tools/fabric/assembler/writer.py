@@ -9,7 +9,7 @@ import re
 from collections import defaultdict
 from typing import Callable, Any
 from corrections import section_key
-from assembler.core import one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
+from assembler.core import oversized_note, one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
 from assembler.slices import retire_in_siblings, sibling_parts, remove_sections, restamp, read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, is_retire
 from assembler.shapes import report_home
 from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried
@@ -672,18 +672,20 @@ def write_role(run: Run, role: str) -> None:
             # the author splits the memory — lint says the same thing.
             limit = run.args.budget * CHARS_PER_TOKEN
             for claim in claims:
+                # Identity recorded now, at the write: a section's file does not say which claim wrote it (keep-both pairs share
+                # slice, memory and heading; the file's text is longer than the body), so it is never re-derived from the tree.
+                ident = {"slice": f"{role}/{klass}:{topic}", "memory": claim.get("topic") or topic,
+                         "heading": claim_heading(claim), "origins": claim_origin_logins(run, claim)}
+                run.claims_assembled.append(ident)
                 if len(claim["body"]) > limit:
-                    run.oversized.append(f"{role}/{klass}:{topic}: one claim is ~{len(claim['body']) // CHARS_PER_TOKEN} tokens, "
-                                     f"over the {run.args.budget} budget; split the memory it came from")
                     run.oversized_details.append({
-                        "slice": f"{role}/{klass}:{topic}",
-                        "memory": claim.get("topic") or topic,
+                        **ident,
                         # The harvest names a claim's topic after the memory (its frontmatter name, else the file's stem).
                         "source_file": f"{claim.get('topic') or topic}.md",
                         "tokens": len(claim["body"]) // CHARS_PER_TOKEN,
                         "budget": run.args.budget,
-                        "origins": claim_origin_logins(run, claim),
                     })
+                    run.oversized.append(oversized_note(run.oversized_details[-1]))
             for part, group in enumerate(groups, start=1):
                 suffix = "" if part == 1 else f"-{part}"
                 if not group:

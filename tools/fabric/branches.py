@@ -44,8 +44,8 @@ and the rest of the sweep goes on as before: an unknown PR state is never none. 
 go on, and the status is 1. Not with `--sweep --worktrees`, which deletes no branch.
 
 Landed by another road (the owner, 2026-12-03: 23 branches and 4 worktrees, all squash-merged or cherry-picked onto the default
-branch, stayed for ever): besides ancestry a commit counts as on the default branch when (a) `git cherry <base> <tip>` lists
-every commit of the branch with `-` (a patch-equivalent each) and the range holds no merge commit, or (b) the tip is the head
+branch, stayed for ever): besides ancestry a commit counts as on the default branch when (a) every commit of the branch has a
+`git patch-id --verbatim` among those of the default branch's commits since the merge base and the range holds no merge commit, or (b) the tip is the head
 commit (headRefOid) of a MERGED pull request into the default branch, found by `gh pr list --state merged --search <sha>`
 (a list that reached its limit is not read as complete). That holds for a local branch, for a clean worktree whose commits are
 on no remote (the other checks stand), and for this login's own branches of origin. A failed git or gh read keeps the branch
@@ -902,8 +902,10 @@ class Landing:
     """Whether a commit reached the default branch other than by ancestry (the owner, 2026-12-03: a squash or a
     cherry-pick leaves the branch's own commits off the default branch, and 23 such branches and 4 worktrees of one
     login stayed for ever). Two rules, each a fact and never a guess:
-      cherry  `git cherry <base> <tip>` lists every commit with `-` (each has a patch-equivalent on base) and the
-              range has no merge commit, which cherry does not judge;
+      cherry  the range base..tip has no merge commit (its resolution is no patch) and every commit's `git patch-id --verbatim`
+              is among those of base's non-merge commits since the merge base (ADR-022 §5 rule 11, 2026-12-05). Verbatim keeps
+              the whitespace that makes an indentation-only twin another program; no merge is simulated, because main may have
+              changed the same code since the patch landed;
       pull    the tip is the head commit of a MERGED pull request into the default branch (gh pr list, searched by the
               sha and compared on headRefOid, never read from a list that may have been cut at its limit).
     Unknown is not landed: a git or GitHub read that fails says why and the commit stays. A GitHub read that failed
@@ -914,46 +916,70 @@ class Landing:
     def __init__(self, base: str, default: str):
         self.base, self.default = base, default
         self.gh_down = False
+        # merge base -> verbatim patch-ids of the default branch's commits since it.
+        self.base_id_sets: dict[str, set[str]] = {}
         # Whether the last rule() call met a read it could not make: its None is then "not known", never "no".
         self.unknown = False
         # worktree path -> the rule that let its unpushed commits go, for the removal line.
         self.worktree_rules: dict[str, str] = {}
+
+    # git patch-id's default ignores whitespace, which for Python makes an indentation-only twin another program; --verbatim keeps it.
+    # The patch carries its `index` line, so two binary changes with different blobs differ without --binary.
+    PATCH_LOG = ("log", "-p", "--no-merges", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
+
+    def patch_ids(self, *revs: str) -> list[str] | None:
+        """The `patch-id --verbatim` of each non-merge commit in the range `revs` (git log's own revision arguments); a commit with no
+        patch has none and is absent. None when git failed."""
+        log = git.run(".", *self.PATCH_LOG, *revs, check=False)
+        if log.returncode != 0:
+            return None
+        ids = git.run(".", "patch-id", "--verbatim", check=False, input=log.stdout)
+        if ids.returncode != 0:
+            return None
+        return [row.split()[0] for row in lines_of(ids.stdout)]
+
+    def base_ids(self, merge_base: str) -> set[str] | None:
+        """The ids of the default branch's non-merge commits since `merge_base`, read once per merge base for the run: a branch is
+        judged against them, never against one `git log -p` of its own."""
+        if merge_base not in self.base_id_sets:
+            ids = self.patch_ids(self.base, f"^{merge_base}")
+            if ids is None:
+                return None
+            self.base_id_sets[merge_base] = set(ids)
+        return self.base_id_sets[merge_base]
 
     def cherry(self, sha: str, name: str) -> str | None:
         try:
             if git.run(".", "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode != 0:
                 return None  # not in this clone: nothing to compare, and not a failure to say
             merges = git.run(".", "rev-list", "--merges", "--count", f"{self.base}..{sha}", check=False)
-            listed = git.run(".", "cherry", self.base, sha, check=False)
+            commits = git.run(".", "rev-list", "--no-merges", "--count", f"{self.base}..{sha}", check=False)
+            mb = git.run(".", "merge-base", self.base, sha, check=False)
+            counted = merges.returncode == 0 and commits.returncode == 0
+            if counted and mb.returncode == 1:
+                return None  # unrelated histories: an answer, not a failure
+            if counted and mb.returncode == 0 and merges.stdout.strip() != "0":
+                return None  # a merge's own resolution is no patch to compare
+            mine = theirs = None
+            if counted and mb.returncode == 0:
+                mine = self.patch_ids(f"{self.base}..{sha}")
+                theirs = self.base_ids(mb.stdout.strip())
         except git.GitError as e:
             say(f"could not tell whether {name} is patch-equivalent on {self.base}: {e.reason}")
             self.unknown = True
             return None
-        if merges.returncode != 0 or listed.returncode != 0 or merges.stdout.strip() != "0":
-            if merges.returncode != 0 or listed.returncode != 0:
-                say(f"could not tell whether {name} is patch-equivalent on {self.base}: git cherry failed")
-                self.unknown = True
-            return None
-        rows = lines_of(listed.stdout)
-        if not (rows and all(r.startswith("- ") for r in rows)):
-            return None
-        # git's patch-id ignores whitespace, so `-` also marks a commit whose indentation differs from the one on base, which
-        # for Python is another program. Merging the tip into base must change nothing: the same tree as base, or it is kept.
-        try:
-            merged = git.run(".", "merge-tree", "--write-tree", self.base, sha, check=False)
-            tree = git.run(".", "rev-parse", "--verify", "-q", f"{self.base}^{{tree}}", check=False)
-        except git.GitError as e:
-            say(f"could not tell whether {name} changes {self.base}: {e.reason}")
+        if not counted or mb.returncode != 0:
+            say(f"could not tell whether {name} is patch-equivalent on {self.base}: git read failed")
             self.unknown = True
             return None
-        # merge-tree exits 1 for a conflict, which is an answer; any other failure (129: a git before 2.38 has no --write-tree) is not.
-        if merged.returncode not in (0, 1) or tree.returncode != 0:
-            say(f"could not tell whether {name} changes {self.base}: git merge-tree exit {merged.returncode}, rev-parse exit {tree.returncode}")
+        if mine is None or theirs is None:
+            say(f"could not tell whether {name} is patch-equivalent on {self.base}: git patch-id failed")
             self.unknown = True
             return None
-        if merged.returncode == 0 and merged.stdout.strip() == tree.stdout.strip():
-            return f"every commit has a patch-equivalent on {self.base} and merging the tip changes nothing (git cherry, git merge-tree)"
-        return None
+        # An empty commit has no id, so fewer ids than commits keeps the branch: nothing of it is on base to match.
+        if not mine or len(mine) != int(commits.stdout.strip()) or not all(i in theirs for i in mine):
+            return None
+        return f"every commit has the same patch-id (git patch-id --verbatim) as a commit on {self.base} since the merge base"
 
     def merged_pull_request(self, sha: str, name: str) -> str | None:
         if self.gh_down:

@@ -442,6 +442,9 @@ class Run:
     oversized: list[str] = field(default_factory=list)
     # The same claims as `oversized`, as records the report groups by origin login (report.oversized_by_origin).
     oversized_details: list[dict[str, Any]] = field(default_factory=list)
+    # Every claim this run wrote, whatever its size, by the identity an oversized detail carries: the same-stamp merge replaces
+    # the earlier run's detail of each (ADR-050 rule 3's one-run-is-the-truth, for the over-budget entries).
+    claims_assembled: list[dict[str, Any]] = field(default_factory=list)
     migrated: list[str] = field(default_factory=list)
     decisions: dict[str, str] = field(default_factory=dict)
     class_plan: dict[tuple[str, str], ClassPlanEntry] = field(default_factory=dict)
@@ -623,3 +626,9 @@ def dropped_rows(value: Any) -> list[dict[str, str]]:
         raise ValueError(f"dropped_collisions is a {type(value).__name__}, not a list")
     return [{k: row[k] for k in DROPPED_KEYS} for row in value
             if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in DROPPED_KEYS)]
+
+
+def oversized_note(detail: dict[str, Any]) -> str:
+    """The `oversized_claims` line of an `oversized_claim_details` record: one text, so the two lists cannot disagree."""
+    return (f"{detail['slice']}: one claim is ~{detail['tokens']} tokens, "
+            f"over the {detail['budget']} budget; split the memory it came from")

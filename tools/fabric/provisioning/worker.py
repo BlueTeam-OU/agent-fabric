@@ -13,7 +13,7 @@ the subordinate id range, the host keys an account lacks; verify: the read-back)
 
     worker.py prepare <login> (<role> | --human) [--claude V] [--dry-run]    0-4 (a human, ADR-044: 0, 1, 4)
     worker.py finish  <login> (<role> | --human) [--clone <id>=<remote>]... [--claude-account <slug>=<fp12> |
-                      --no-claude-account] [--signing-key-next] [--via-host <id>] [--fabric-remote <url>] [--dry-run]     6-10 (a human: 10)
+                      --no-claude-account] [--signing-key-next] [--via-host <id>] [--fabric-remote <url>] [--moved] [--dry-run]     6-10 (a human: 10)
     worker.py host-check <login>      hostname -s, then whether the account exists
 
 Every step is must, probe or best_effort (tests/test_new_agent_cli.py fails
@@ -544,11 +544,15 @@ def finish(w: Worker) -> int:
     open_: list[str] = []
     if not a.human:     # 7-9 never for a human (ADR-044 rule 2)
         record_launch_provider(w)
-        bootstrap_and_bind(w)
-        install_client(w)
-        open_ = carrier_step.carrier_steps(w)
-        toolchains(w)
-        operator_ssh(w)
+        try:
+            bootstrap_and_bind(w)
+            install_client(w)
+            open_ = carrier_step.carrier_steps(w)
+            toolchains(w)
+            operator_ssh(w)
+        finally:
+            # Bootstrap started the account's units; a moved account must not be left running by a step that failed after it.
+            carrier_step.ensure_dormant(w)
     # ---- 10. verify, and what is left for a person
     if a.dry:
         w.say("dry run: nothing verified")
