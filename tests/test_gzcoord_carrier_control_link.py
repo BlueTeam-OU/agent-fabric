@@ -343,6 +343,16 @@ class ChildCases(Net):
             child.settle(cc.Send("after"), 0)   # handed over after the report and unanswered: the first of a new tally
         term.assert_not_called()
 
+    def test_sends_handed_over_before_a_retry_report_are_excused_when_they_time_out_after_it(self):
+        child, _proc, _logs = self._bare_child()
+        before = [cc.Send(f"b{i}") for i in range(cc.WEDGED_AFTER)]
+        self._pending_send(child, "old")
+        child._outbound({"status": "sending", "problem": "route-unavailable", "ref": "old"})
+        with mock.patch.object(child, "_terminate") as term:
+            for s in before:
+                child.settle(s, 0)   # the child reported after they were handed over: draining, not wedged
+        term.assert_not_called()
+
     def test_a_burst_of_timeouts_while_the_child_answers_others_does_not_end_it(self):
         child, proc, logs = self._bare_child()
         sends = []
