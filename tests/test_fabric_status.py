@@ -513,6 +513,44 @@ def main() -> int:
         check("…and their values are never echoed", "zq-effort-value" not in json.dumps(with_eff)
               and "zq-level-value" not in json.dumps(with_eff))
 
+        # j220: the files are judged on the provider they were installed for, not the shell's ANTHROPIC_BASE_URL.
+        asked: list[str] = []
+        real_drift = status.agent_file_routing_drift
+        status.agent_file_routing_drift = lambda root, provider, *a, **kw: asked.append(provider) or []
+        try:
+            def provider_judged(extra, record):
+                e2 = {k: v for k, v in env.items() if k not in ("AGENT_FABRIC_LAUNCH_PROVIDER", "ANTHROPIC_BASE_URL")}
+                e2.update(extra)
+                rec = os.path.join(agent_dir, "launch-provider.json")
+                if record is None:
+                    if os.path.exists(rec):
+                        os.remove(rec)
+                else:
+                    with open(rec, "w", encoding="utf-8") as fh:
+                        json.dump({"provider": record}, fh)
+                os.environ.clear()
+                os.environ.update(e2)
+                asked.clear()
+                try:
+                    status.build_report(HERE, environ=dict(e2), cred_environ=dict(e2))
+                finally:
+                    os.environ.clear()
+                    os.environ.update(saved_env)
+                return list(asked)
+            check("unlaunched shell, no base URL, account recorded openrouter: files judged on openrouter",
+                  provider_judged({}, "openrouter") == ["openrouter"])
+            check("unlaunched shell, nothing recorded: anthropic", provider_judged({}, None) == ["anthropic"])
+            check("a launched anthropic session keeps the session's provider whatever the record says",
+                  provider_judged({"AGENT_FABRIC_LAUNCH_PROVIDER": "anthropic"}, "openrouter") == ["anthropic"])
+            check("a launched openrouter session keeps its own provider against a record saying anthropic",
+                  provider_judged({"AGENT_FABRIC_LAUNCH_PROVIDER": "openrouter",
+                                   "ANTHROPIC_BASE_URL": "https://openrouter.ai/api"}, "anthropic") == ["openrouter"])
+        finally:
+            status.agent_file_routing_drift = real_drift
+            rec = os.path.join(agent_dir, "launch-provider.json")
+            if os.path.exists(rec):
+                os.remove(rec)
+
         # ADR-043 §5 rule 10: a class whose routing the guard's snapshot reads otherwise than the checkout.
         def snapshot(name: str, differ: bool) -> str:
             snap = os.path.join(tmp, name)
@@ -591,6 +629,24 @@ def main() -> int:
         lines = [l for l in status.agent_file_routing_drift(HERE, "anthropic", unexpressible, stale_low) if "(file)" in l]
         check("a class the snapshot routes no effort, whose file still carries one: named, as the guard refuses it",
               len(lines) == 1 and "code-low: effort medium (file) vs none (snapshot)" in lines[0])
+        orr_ok = os.path.join(tmp, "orr-ok-files")
+        import importlib.util as _u
+        _s = _u.spec_from_file_location("zq_iaf", os.path.join(HERE, "tools", "fabric", "install_agent_files.py"))
+        _m = _u.module_from_spec(_s)
+        _s.loader.exec_module(_m)
+        want_pins = _m.parse_pins(_m.routing_run("pins", "openrouter", HERE, None, stderr=subprocess.DEVNULL, timeout=20).stdout)
+        want_eff = _m.parse_efforts(_m.routing_run("efforts", "openrouter", HERE, None, stderr=subprocess.DEVNULL, timeout=20).stdout)
+        _etc_or = snapshot("orr", False)
+        for k in ("code-low", "code-review"):
+            put(os.path.join(orr_ok, k + ".md"), "---\nname: %s\n%seffort: %s\n---\n" % (
+                k, ("model: %s\n" % want_pins[k]) if k == "code-review" else "", want_eff.get(k, "low")))
+        check("files agreeing with the openrouter column: no file line judged on openrouter",
+              not [l for l in status.agent_file_routing_drift(HERE, "openrouter", _etc_or, orr_ok) if "(file)" in l])
+        orr_bad = os.path.join(tmp, "orr-bad-files")
+        put(os.path.join(orr_bad, "code-review.md"), "---\nname: code-review\nmodel: zq-other-model\n---\n")
+        bad = [l for l in status.agent_file_routing_drift(HERE, "openrouter", _etc_or, orr_bad) if "(file)" in l]
+        check("one file edited away from openrouter: its line, naming the provider judged",
+              len(bad) == 1 and "code-review: model zq-other-model (file)" in bad[0] and " on openrouter " in bad[0])
         no_effort = os.path.join(tmp, "no-effort-files")
         put(os.path.join(no_effort, "code-low.md"), "---\nname: code-low\n---\n")
         check("a file with no effort line is not a difference, as the guard reads it",

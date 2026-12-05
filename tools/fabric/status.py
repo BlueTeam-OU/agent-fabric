@@ -608,7 +608,16 @@ def build_report(root, environ=None, cred_environ=None):
 
     jobs = jobs_summary(identity, ctx["agent"])
 
-    file_routing = agent_file_routing_drift(root, provider)
+    # A launched session is judged on its own provider (the dispatch guard
+    # does); anything else on the provider the files were installed for, not
+    # the shell's ANTHROPIC_BASE_URL, which says nothing about them.
+    if environ.get("AGENT_FABRIC_LAUNCH_PROVIDER"):
+        files_provider = provider
+    else:
+        install = load("fabric_install_agent_files", os.path.join(root, "tools", "fabric", "install_agent_files.py"))
+        # install_agent_files.main()'s own resolution: its env step is the launched branch above.
+        files_provider = install.last_launch_provider() or "anthropic"
+    file_routing = agent_file_routing_drift(root, files_provider)
     report = {
         "agent": ctx["agent"], "host": ctx["host"], "placement": placement,
         "role": binding.role, "project": ctx["project"], "working_copy": ctx["working_copy"],
@@ -642,7 +651,7 @@ def build_report(root, environ=None, cred_environ=None):
 def agent_file_routing_drift(root, provider, etc=None, agents=None):
     """Lines about the agent files against the tree the dispatch guard reads
     (ADR-043 §5 rule 10), [] when no managed file is in force or nothing
-    differs; a line saying so when an answer cannot be had, never a silent
+    differs; every line names the provider it judged on; a line saying so when an answer cannot be had, never a silent
     agree. Two windows, each with its own line:
     - the checkout routes a class otherwise than the snapshot: the files carry
       the snapshot's, so the merge reaches a dispatch at the operator's
@@ -668,7 +677,7 @@ def agent_file_routing_drift(root, provider, etc=None, agents=None):
             except (OSError, subprocess.TimeoutExpired):
                 r = None
             if r is None or r.returncode != 0:
-                return [f"agent files  cannot compare the {name}'s {sub} with the managed snapshot {tree}: "
+                return [f"agent files  cannot compare the {name}'s {sub} on {provider} with the managed snapshot {tree}: "
                         "routing.py failed or did not answer there"]
             answers[(name, sub)] = parse(r.stdout)
     lines = []
@@ -680,7 +689,7 @@ def agent_file_routing_drift(root, provider, etc=None, agents=None):
                 if here != there:
                     parts.append(f"{label} {here or '-'} (checkout) vs {there or '-'} (snapshot)")
             if parts:
-                lines.append(f"agent files  {klass}: {'; '.join(parts)} — written from the snapshot {tree}, "
+                lines.append(f"agent files  {klass}: {'; '.join(parts)} on {provider} — written from the snapshot {tree}, "
                              "so the checkout's routing reaches a dispatch at the operator's reinstall")
     if agents is None:
         agents = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
@@ -701,7 +710,7 @@ def agent_file_routing_drift(root, provider, etc=None, agents=None):
         if parts:
             # Named by its effect: a reinstall since the file was written, or this account's launch on the other
             # provider, gives the same line, and the guard's denial lists the causes (#688 round 3 F9).
-            lines.append(f"agent files  {klass}: {'; '.join(parts)} — the file differs from the routing of the "
+            lines.append(f"agent files  {klass}: {'; '.join(parts)} on {provider} — the file differs from the routing of the "
                          f"snapshot {tree}; the guard refuses its dispatches until fabric-model apply in the "
                          "session, or fabric-ctl all upgrade fabric")
     return lines
