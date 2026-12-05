@@ -55,6 +55,7 @@
         "runtime/interweave/roster.json",
         "runtime/interweave/release.json",
         "tools/fabric/git.py",
+        "tools/fabric/roots.py",
         "tools/fabric/role.py",
         "tools/fabric/routing.py",
         "tools/fabric/launch_prompt.py",

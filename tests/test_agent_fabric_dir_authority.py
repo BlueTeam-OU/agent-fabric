@@ -499,6 +499,29 @@ def main() -> int:
             rc, o, e = guard(env)
             check(label, rc == common.OPERATOR_UNREADABLE and "refuses rather than narrow" in e and "operator repository" in e
                   and not o)
+        print("…an exported operator nested in the engine, holding no authority.json, refuses or keeps the whole scope,"
+              " never narrows (move-plan §2 precondition 6, #575 review §3)")
+        nowhere = os.path.join(tmp, "op-nowhere")
+        absent = {"AGENT_FABRIC_OPERATOR": os.path.join(rr, "conf"), "AGENT_FABRIC_OPERATOR_GIT": nowhere}
+        check("a nested operator the base lacks: still agent-fabric itself", da.is_fabric_itself(rr, "main", absent))
+        rc, o, e = guard(absent)
+        check("…and its authority is the operator repository's, refused when it cannot answer",
+              rc == common.OPERATOR_UNREADABLE and "refuses rather than narrow" in e and not o)
+        bare = os.path.join(tmp, "engine-conf")
+        os.makedirs(os.path.join(bare, "conf"))
+        os.makedirs(os.path.join(bare, os.path.dirname(contributors.ENGINE_MARKER)))
+        for path in (contributors.ENGINE_MARKER, "conf/README"):
+            with open(os.path.join(bare, path), "w") as f:
+                f.write("x\n")
+        sh(bare, "init", "-q", "-b", "main")
+        sh(bare, "add", "-A")
+        sh(bare, "commit", "-q", "-m", "base: the engine, a nested operator tree without authority.json")
+        sh(bare, "commit", "-q", "--allow-empty", "-m", "an undeclared commit")
+        present = {"AGENT_FABRIC_OPERATOR": os.path.join(bare, "conf"), "AGENT_FABRIC_OPERATOR_GIT": nowhere}
+        scope, commits = da.commits_to_examine(bare, "main~1", present)
+        check("a nested operator the base has, without the file: the whole repository is examined",
+              scope == "agent-fabric itself" and len(commits) == 1)
+        check("…judged by the default owner, not by no one", da.owner_role_of(bare, present, "main~1") == common.DEFAULT_ROLE)
         r = subprocess.run([sys.executable, os.path.join(HERE, "tools", "fabric", "guards", "agent_fabric_dir_authority.py")],
                            cwd=rr, env={**GIT_ENV, "AGENT_FABRIC_CHARTER_BASE": "main",
                                         "AGENT_FABRIC_OPERATOR_GIT": os.path.join(tmp, "op-nowhere")},
