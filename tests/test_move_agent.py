@@ -603,6 +603,86 @@ def main() -> int:
         except worker_args.Exit as exc:
             check(f"--moved is refused for {why} (exit 2)", exc.code == 2)
     check("without --moved nothing changes", worker_args.parse_args(["finish", LOGIN, "python-dev", "--no-claude-account"]).moved is False)
+
+    print("the worker's carrier step for a moved account")
+    from provisioning import carrier_step  # noqa: E402
+
+    class Args:
+        def __init__(self, moved: bool, dry: bool = False):
+            self.login, self.moved, self.dry = LOGIN, moved, dry
+
+    class Worker:
+        """The few things carrier_step asks of the worker, recording every command it runs as the account."""
+        def __init__(self, moved: bool, roster_rows: list, *, dry: bool = False, manager: bool = True, render_rc: int = 0):
+            self.a, self.home, self.py, self.env = Args(moved, dry), "/home/" + LOGIN, "/usr/bin/python3", {}
+            self.rows, self.manager, self.render_rc, self.ran, self.said = roster_rows, manager, render_rc, [], []
+
+        def say(self, text: str) -> None:
+            self.said.append(text)
+
+        def die(self, text: str) -> None:
+            raise AssertionError(text)
+
+        def sudo_test(self, flag: str, path: str) -> bool:
+            return self.manager
+
+        def as_login(self, argv, **kw):
+            self.ran.append(list(argv))
+            last = argv[-1]
+            row = {"agent_id": AID, "login": LOGIN, "peer_id": "12D3NEW", "endpoint": "gzcoord"}
+            out, rc = "", 0
+            if last == "render-config":
+                rc = self.render_rc
+            elif last == "roster-row":
+                out = json.dumps(row)
+            elif argv[0] == "cat":
+                out = json.dumps({"rows": self.rows})
+            return subprocess.CompletedProcess(argv, rc, out, "")
+
+    carrier_state = tempfile.mkdtemp(prefix="move-agent-state-")
+    saved_env = {k: os.environ.get(k) for k in ("XDG_STATE_HOME",)}
+    os.environ["XDG_STATE_HOME"] = carrier_state
+    saved = (carrier_step.placement_host, carrier_step.uid_of)
+    carrier_step.placement_host = lambda w: DST
+    carrier_step.uid_of = lambda login: 1001
+    old_row = {"agent_id": AID, "peer_id": "12D3OLD"}
+    try:
+        w = Worker(True, [old_row])
+        open_ = carrier_step.roster_row(w)
+        written = carrier_step.row_file(w)
+        check("a moved account whose clone roster still holds the OLD host's row gets its new row written, with host, and is left open",
+              len(open_) == 1 and os.path.exists(written) and json.load(open(written)).get("host") == DST and json.load(open(written))["peer_id"] == "12D3NEW", (open_, w.ran))
+        check("render-config, which the old row would satisfy, is not what decides it", not any(a[-1] == "render-config" for a in w.ran), w.ran)
+        os.remove(written)
+        w = Worker(True, [old_row, {"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        check("once the roster holds this host's PeerId with this host, the row is valid and no file is written",
+              carrier_step.roster_row(w) == [] and not os.path.exists(written), w.said)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW"}])
+        check("the same PeerId without the host is not it", len(carrier_step.roster_row(w)) == 1)
+        os.remove(written)
+        w = Worker(False, [old_row])
+        check("an account that is not moved keeps the render-config shortcut", carrier_step.roster_row(w) == [] and w.ran == [[w.home + "/projects/agent-fabric/bin/gzcoord-carrier", "render-config"]], w.ran)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        carrier_step.carrier_steps(w)
+        check("a moved account's carrier step installs, leaves agentd disabled and stopped, and never starts the carrier",
+              any(a[:3] == ["systemctl", "--user", "disable"] and "--now" in a for a in w.ran) and not any(a[-1] == "start" or "enable" in a for a in w.ran), w.ran)
+        w = Worker(True, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}], manager=False)
+        carrier_step.carrier_steps(w)
+        check("with no user manager nothing was started, so nothing is stopped, and it says so",
+              not any(a[0] == "systemctl" for a in w.ran) and any("never started" in t for t in w.said), (w.ran, w.said))
+        w = Worker(True, [], dry=True)
+        carrier_step.carrier_steps(w)
+        check("a dry run runs nothing as the account", w.ran == [] and any("would" in t for t in w.said), (w.ran, w.said))
+        w = Worker(False, [{"agent_id": AID, "peer_id": "12D3NEW", "host": DST}])
+        carrier_step.carrier_steps(w)
+        check("an account that is not moved still has its units enabled and started (new_agent.py unchanged)",
+              any(a[:3] == ["systemctl", "--user", "enable"] for a in w.ran), w.ran)
+    finally:
+        carrier_step.placement_host, carrier_step.uid_of = saved
+        if saved_env["XDG_STATE_HOME"] is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = saved_env["XDG_STATE_HOME"]
     return 1 if fails else 0
 
 
