@@ -324,3 +324,26 @@ ends the pull-request rule for the run. Each deletion is followed by a
 `  because <rule>` line; the `deleted <b> (<sha>)` line stays whole for
 the control agent's parser. The JSON report the control agent reads
 makes no GitHub read, so it undercounts what a sweep would remove.
+
+### Amendment 2026-12-05 — A landed patch is matched whitespace-exact, not by a merge
+
+fabric-coordinator read #776 back on its own main checkout (j1190,
+`docs/live-checks/2026-12-05-sweep-landed-rule-readback.md`). The
+pull-request rule and ancestry held, and one cherry-landed branch was
+judged landed. Eight more `worktree-agent-*` branches had `git cherry`
+all `-` and no merge, and were kept: `git merge-tree` of each tip with
+`origin/main` exits 1, a conflict, because main changed the same code
+after the patch landed. The merged-tree test was there to catch what
+patch-id cannot see, an indentation-only difference. In practice it
+kept nearly every landed branch older than main's next change to its
+files, which is the defect the 2026-12-03 amendment was meant to fix.
+
+The rule now asks for each commit's `git patch-id --verbatim` among
+those of the default branch's commits since the merge base, with no
+merge commit in the range. `--verbatim` keeps whitespace in the id,
+so an indentation-only twin is not landed (measured: the default id
+calls the two diffs equal, `--verbatim` does not). Binary twins with
+different blobs stay unequal. One residual is accepted and named: the
+same hunk text, with the same context, at another line offset has
+the same id, as it had under `git cherry`. Its work is in the
+default branch's history either way.

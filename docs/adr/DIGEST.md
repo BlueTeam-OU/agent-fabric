@@ -604,11 +604,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   pressure reap off; deaf idle restart is ADR-029 r20 (r13).
 - A 2026-12-03 — squash- or cherry-landed branches and worktrees swept:
   `git cherry` all `-`, no merge, same tree, or a merged PR's head (r11).
+- A 2026-12-05 — a landed patch is matched whitespace-exact
+  (`git patch-id --verbatim`), no merged-tree test: that test kept every
+  branch whose code main later changed (r11).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
-  squash-merged, cherry-pick, git cherry, landed.
+  squash-merged, cherry-pick, git cherry, landed, patch-id.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
