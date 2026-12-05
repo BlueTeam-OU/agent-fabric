@@ -49,7 +49,7 @@ print("ok")
 """
 READS_FIXTURE = """import json, os, sys, tempfile
 open(os.path.join(tempfile.gettempdir(), "left-by-the-test"), "w").close()
-PINS = {"AGENT_FABRIC_SUITE_RUN", "AGENT_FABRIC_MANAGED_ETC"}   # tests/run.py's, not the session's
+PINS = __PINS__   # tests/run.py's run_environment, not the session's
 assert not any(k.startswith(("AGENT_FABRIC_", "GITHUB_", "CLAUDE", "ANTHROPIC_")) and k not in PINS for k in os.environ), "a session variable reached the test"
 assert not [k for k in os.environ if k.startswith("GIT_") and not k.startswith("GIT_CONFIG_")], [k for k in os.environ if k.startswith("GIT_")]
 assert os.environ.get("GIT_CONFIG_KEY_0") == "commit.gpgsign" and os.environ.get("GIT_CONFIG_VALUE_0") == "false", "signing not pinned off"
@@ -120,7 +120,8 @@ def main() -> int:
                                check=True).stdout.strip()
         write(tree, "tests/test_reads_history.py", READS_HISTORY.format(sha=first))
         # Untracked, not ignored: uncommitted work is what is run.
-        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE)
+        # The pin names come from run_environment itself: a pin it gains later is not a session variable, with no second edit here.
+        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(suite_run.run_environment({}, "x")))))
         write(tree, "tests/test_hangs.py", HANGS.format(marks=marks))
         write(tree, "tests/test_ignored.py", "print('ok')\n")
 
@@ -150,8 +151,8 @@ def main() -> int:
             del os.environ["FABRIC_CONTROL_CARRIER"]
         check("a file's environment pins the relay carrier over the caller's, as run.py does", pinned == ["tests/test_reads_env.py: ok"], pinned)
         want = suite_run.run_environment(stripped_run.ci_env(dict(os.environ)), "/scratch")
-        check("...and equals run_environment on every key that function sets",
-              fenv["FABRIC_CONTROL_CARRIER"] == "relay" and all(fenv.get(k) == v for k, v in want.items()), fenv)
+        check("...and equals run_environment of the CI-stripped environment, no key more or less",
+              fenv["FABRIC_CONTROL_CARRIER"] == "relay" and fenv == want, fenv)
         check("a test that reads the live registry fails on the stripped copy", "tests/test_reads_live.py: FAILED (exit 1)" in lines, lines)
         check("...said with its failing line", any("AssertionError" in ln or "FileNotFoundError" in ln for ln in lines), lines)
         r = subprocess.run([sys.executable, "-B", "tests/test_reads_operator.py"], cwd=tree, capture_output=True, text=True, timeout=60)

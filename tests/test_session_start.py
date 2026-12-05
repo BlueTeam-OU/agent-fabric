@@ -989,8 +989,8 @@ def says_the_job_list(tmp: str, relays: list) -> None:
     # prove nothing there (ADR-045 §5 rule 3).
     hosts = write_json(os.path.join(tmp, "hosts-registry.json"), HOSTS_REGISTRY)
     # The relay control is pinned here too: with the committed control_carrier on "interweave", queue.py waits asks the
-    # state op, never the relay, so the listener sees nothing when this file runs directly or on a stripped copy (tests/run.py
-    # pins it for the suite only).
+    # state op, never the relay, so the listener sees nothing when this file runs directly (tests/run.py's run_environment pins it
+    # for the suite and the stripped run, not for a plain `python3 tests/test_session_start.py`).
     wired = {**stubbed, "HOME": bare_home, "AGENT_FABRIC_HOSTS_REGISTRY": hosts, "CLAUDE_BRIDGE_URL": f"http://127.0.0.1:{relay.getsockname()[1]}",
              "CLAUDE_BRIDGE_AUTH_TOKEN": "t", "FABRIC_CONTROL_CARRIER": "relay"}
     cache_path = os.path.join(state, "agents", id_un(), "jobs-blockers.json")
