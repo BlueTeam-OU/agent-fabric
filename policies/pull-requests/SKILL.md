@@ -116,6 +116,8 @@ each fold reviewed as its own range. Past `commits.refuse_over` (the
 fleet's 32) a commit that adds work needs the owner's word in it, the
 trailer `Owner-Word: <YYYY-MM-DD> "<their words>"`. The `commit-msg`
 hook, CI and `fabric-pr gate` refuse one without it, and a review fix
-is never refused (agent-fabric ADR-019 §5 rule 4). Two exceptions, said in
+is never refused (agent-fabric ADR-019 §5 rule 4). A fold or an
+upstream sync is judged at its merge: the word goes on the merge,
+which must be `--no-ff`, and admits every commit it brings. Two exceptions, said in
 the new PR: a finding on the queued PR itself (better: `fabric-pr disarm` and fix on
 its head), and a user-visible or CI-blocking fix that must land now.

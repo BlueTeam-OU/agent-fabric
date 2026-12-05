@@ -419,3 +419,31 @@ What follows: the hook reads the account's copy of the policy and of
 the repository's `git.md`, written whenever `fabric-pr` reads the
 policy, and calls no API. Each managed project's role removes its git
 section after this lands, by REQUEST. j1086.
+
+### Amendment 2026-12-05 — a fold or a sync is judged at its merge
+
+§5 rule 4: the `Owner-Word:` rule judges the commits on the branch's
+own line, its head's first-parent chain. A commit off that line came in
+through a merge on it, and is judged at that merge: the merge's count
+holds the folded commit's, and it is over its first parent's, so the
+merge needs the word whenever any commit it brings is over the line.
+The hook already judged a merge this way; CI and `fabric-pr gate`
+(`branch_size.offenders`) judged every commit in the range by its own
+first parent.
+
+Why: BlueTeam-OU/agent-fabric-fleetdeck#68 (rust-ui-dev-01, OBSERVATION
+01a244e6). An upstream sync merged into the branch brings 42 commits
+that descend from the base by a line of their own, so their counts climb
+1..42 by themselves and the ten past 32 each needed a word of their own.
+Those are upstream's commits: no word can be put on them without
+rewriting them, and the owner's word for that PR was the one on the
+merge. The amendment's earlier text, "a fold is judged once, at its
+merge", held only while the folded line stayed under the limit.
+
+What follows: one word on a merge now admits any line it brings,
+including a contributor's `for/` branch whose own commits went past
+`refuse_over` unworded (the supplier's hook refuses those at commit
+time; only a `--no-verify` commit gets there). A sync that should take
+one word is merged with `--no-ff`: fast-forwarded, its commits are on the
+branch's line and each is judged. j1275.
+
