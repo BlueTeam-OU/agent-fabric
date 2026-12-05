@@ -225,6 +225,31 @@ class Units(unittest.TestCase):
         self.assertRegex(err.getvalue(), r"fabric-ctl <login\|all> control-stop")
 
 
+class StopRows(unittest.TestCase):
+    ctl = Units.ctl   # not Units' subclass: HarnessUnit reruns every Units case against the harness unit, which these are not
+
+    def test_a_stop_row_says_the_agent_stays_stopped_until_control_start_and_a_harness_stop_row_does_not(self):
+        fake = FakeSystemd({"a": "active", "b": "inactive"})
+        rc, out, _ = self.ctl(["--json", "all", "control-stop"], fake)
+        self.assertEqual([json.loads(x)["detail"] for x in out], ["was active; stays stopped until control-start", "already inactive; stays stopped until control-start"])
+        harness = FakeSystemd({"a": "active"}, unit=units.HARNESS_UNIT)
+        rc, out, _ = self.ctl(["--json", "a", "harness-stop"], harness)
+        self.assertEqual(json.loads(out[0])["detail"], "was active")
+        rc, out, err = self.ctl(["all", "--help"], fake)
+        self.assertIn("stopped until control-start", err)
+
+    def test_control_states_reads_each_account_apart_and_a_failed_read_is_a_reason_not_a_state(self):
+        fake = FakeSystemd({"a": "active", "b": "inactive", "c": "active", "d": "active"}, broken=["c"], hang=["d"])
+        placed = [{"login": x, "host": "h", "address": f"h/{x}"} for x in ("a", "b", "c", "d")] + [{"login": "Bad Login", "host": "h", "address": "h/x"}]
+        got = units.control_states(placed, fake, 5)
+        self.assertEqual((got["h/a"], got["h/b"]), (("active", ""), ("inactive", "")))
+        self.assertEqual(got["h/c"][0], None)
+        self.assertIn("Failed to connect to bus", got["h/c"][1])
+        self.assertEqual(got["h/d"], (None, "systemctl --user is-active: no answer within 5 s"))
+        self.assertEqual(got["h/x"][0], None)
+        self.assertEqual(units.control_states([], fake, 5), {})
+
+
 class RealExecutor(unittest.TestCase):
     """hostexec_run through the real runtime/hostexec/hostexec and the worker."""
 

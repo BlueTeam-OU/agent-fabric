@@ -82,11 +82,17 @@ class Harness(Scratch):
         grace = mock.patch.object(ctl, "DUAL_GRACE_S", 0.6)
         grace.start()
         self.addCleanup(grace.stop)
+        # Without it every upgrade run fetches origin/main into the live clone (build_request), and fails offline.
+        origin = mock.patch.object(ctl, "origin_main", return_value="a" * 40)
+        origin.start()
+        self.addCleanup(origin.stop)
         key = mock.patch.object(ctl, "signing_key", return_value={"key": KEY["privateKeySpec"]})
         key.start()
         self.addCleanup(key.stop)
         self.nodes: dict[str, Node] = {}
         self.answered: dict[str, list[dict]] = {"alice": [], "bob": []}
+        self.unit_states: dict[str, str] = {}   # login -> what is-active prints; absent: active; "unreadable": the bus cannot be asked
+        self.unit_calls: list = []
 
     def mkdir(self) -> str:
         return self.scratch()
@@ -112,13 +118,26 @@ class Harness(Scratch):
             self.nodes[login].carrier.reply(request, rec)
         return rec
 
+    def units_run(self, host, argv, timeout):
+        """The host executor of the pre-read: `id -u` and `systemctl --user is-active`, per login, from self.unit_states."""
+        self.unit_calls.append((host, argv, timeout))
+        if argv[:2] == ["id", "-u"]:
+            return 0, "1001\n", ""
+        login = argv[3]
+        assert argv[-2:] == ["is-active", "agent-fabric-agentd.service"], argv
+        state = self.unit_states.get(login, "active")
+        if state == "unreadable":
+            return 1, "", "Failed to connect to bus: No such file or directory\n"
+        return (0 if state == "active" else 3), state + "\n", ""
+
     def run_ctl(self, *argv: str) -> int:
         """ctl.main in a thread; the accounts answer when their carrier hands them the request."""
         self.done = threading.Event()
         box: dict = {}
 
         def go() -> None:
-            box["rc"] = ctl.main(list(argv), registry=self.registry, call=self.relay, who=WHO, token="t", out=self.out.append, err=self.err.append)
+            box["rc"] = ctl.main(list(argv), registry=self.registry, call=self.relay, who=WHO, token="t", out=self.out.append, err=self.err.append,
+                                units_run=self.units_run)
             self.done.set()
         threading.Thread(target=go, daemon=True).start()
         return box  # type: ignore[return-value]
@@ -245,6 +264,83 @@ class Dual(Harness):
             self.assertEqual(req["to"], "*")
             self.finish(box)
         self.assertFalse(any("runs last" in e for e in self.err), self.err)
+
+    def test_a_stopped_operators_own_agent_is_asked_through_hostexec_and_its_restart_is_still_run_when_the_reply_asks(self):
+        from control import breakglass
+        self.own_account_placed()
+        self.boot("alice")
+        self.unit_states["op"] = "inactive"
+        asked: list = []
+
+        def via(request, target, **kw):
+            reply = self.upgraded(request, "op")
+            reply["data"]["upgrade"]["restart_daemon"] = True
+            return breakglass.Outcome("reply", reply, exit=0)
+
+        def restart(err):
+            asked.append(list(self.out))
+            return 0
+        with mock.patch.object(breakglass, "via_hostexec", via), mock.patch.object(ctl, "_restart_own_agentd", restart):
+            box = self.run_ctl("alice", "op", "upgrade", "fabric", "--json", "--timeout", "60")
+            req = self.request_of("alice")
+            self.assertEqual(req["to"], ["h/alice"])
+            self.answer("alice", req, data=self.upgraded(req, "alice")["data"])
+            self.assertEqual(self.finish(box), 0, self.err)
+        self.assertIn(("h", "op"), {(h, a[3]) for h, a, _ in self.unit_calls if a[:1] == ["sudo"]}, "the operator's own state was read: it is asked, not own_last")
+        self.assertEqual(len(asked), 1, "the restart ran once")
+        self.assertEqual(len(asked[0]), 2, "after both rows were printed")
+
+    def test_the_operators_own_stopped_agent_whose_reply_does_not_ask_restarts_nothing(self):
+        self.own_account_placed()
+        self.boot("alice")
+        self.unit_states["op"] = "inactive"
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection([], [])), \
+                mock.patch.object(ctl, "_restart_own_agentd", side_effect=AssertionError("restart")):
+            box = self.run_ctl("alice", "op", "upgrade", "fabric", "--json", "--timeout", "60")
+            req = self.request_of("alice")
+            self.answer("alice", req, data=self.upgraded(req, "alice")["data"])
+            self.assertEqual(self.finish(box), 0, self.err)
+
+    def test_an_upgrade_under_dual_leaves_a_stopped_account_out_of_the_request_and_does_not_wait_for_it(self):
+        # The 2026-11-30 case: the relay and the carrier both wait the whole --timeout for an agent that is not running.
+        self.boot("alice", "bob")
+        self.unit_states["bob"] = "inactive"
+        calls: list = []
+        t0 = time.monotonic()
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection(calls, [])):
+            box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "60")
+            req = self.request_of("alice")
+            self.assertEqual(req["to"], ["h/alice"], "`*` would include bob")
+            self.assertEqual(self.relay.sent[0]["to"], ["h/alice"])
+            self.answer("alice", req, data={"upgrade": {"status": "upgraded", "piece": "fabric"}})
+            self.assertEqual(self.finish(box), 0, self.err)
+        self.assertLess(time.monotonic() - t0, 30)
+        self.assertEqual([a for _, a, _ in calls], ["h/bob"])
+        self.assertEqual({r["account"]: r.get("control_agent") for r in self.rows()}, {"alice": None, "bob": "control agent inactive: asked through hostexec"})
+        self.assertEqual({r["account"]: r["carrier"] for r in self.rows()}, {"alice": "interweave", "bob": "hostexec"}, "never `relay only`: bob has no copy on either carrier")
+
+    def test_an_upgrade_under_dual_with_every_account_stopped_posts_nothing_and_logs_no_request_with_nobody_in_it(self):
+        self.boot("alice", "bob")
+        self.unit_states.update(alice="inactive", bob="failed")
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection([], [])):
+            self.assertEqual(self.finish(self.run_ctl("all", "upgrade", "fabric", "--timeout", "60")), 0, self.err)
+        self.assertEqual(self.relay.calls, [], "no request, so no post and no read")
+        try:
+            logged = [a for a in self.arrivals() if a["kind"] == "request"]
+        except FileNotFoundError:
+            logged = []   # nothing was logged at all
+        self.assertEqual(logged, [], "parity would count `sent` with to [] as a damaged line")
+        text = "\n".join(self.out)
+        self.assertIn("answered through hostexec, not the relay and InterWeave: alice, bob", text)
+        self.assertNotIn("relay only", text)
+
+    def test_an_upgrade_that_refuses_before_sending_has_asked_no_host_for_a_state(self):
+        self.boot("alice")
+        with mock.patch.object(ctl, "origin_main", return_value=""):
+            rc = self.finish(self.run_ctl("alice", "upgrade", "fabric", "--timeout", "5"))
+        self.assertEqual(rc, 2, self.err)
+        self.assertTrue(any("nothing sent" in e for e in self.err), self.err)
+        self.assertEqual(self.unit_calls, [])
 
     def test_the_relay_down_mid_run_the_answer_still_comes_by_the_other_carrier(self):
         self.boot("alice")
@@ -497,6 +593,77 @@ class Interweave(Harness):
     def setUp(self) -> None:
         super().setUp()
         self.relay.down = True
+
+    def test_an_upgrade_does_not_wait_for_an_account_whose_control_agent_is_stopped_and_asks_it_through_hostexec(self):
+        self.boot("alice", "bob")
+        self.unit_states["alice"] = "inactive"
+        calls: list = []
+        t0 = time.monotonic()
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection(calls, [])):
+            box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "60")
+            req = self.request_of("bob")
+            self.assertEqual(req["to"], ["h/bob"], "alice's stopped agent is not in the carrier's request, and `*` would include her")
+            self.nodes["bob"].carrier.reply(req, self.upgraded(req, "bob"))
+            self.assertEqual(self.finish(box), 0, self.err)
+        self.assertLess(time.monotonic() - t0, 30, "alice was not waited for: the --timeout is 60 s")
+        self.assertEqual([a for _, a, _ in calls], ["h/alice"])
+        self.assertEqual(calls[0][0]["to"], ["h/alice"])
+        self.assertFalse(self.nodes["alice"].requests, "positive control: the carrier never carried her the request")
+        rows = {r["account"]: r for r in self.rows()}
+        self.assertEqual({a: r["status"] for a, r in rows.items()}, {"alice": "ok", "bob": "ok"})
+        self.assertEqual(rows["alice"]["control_agent"], "control agent inactive: asked through hostexec")
+        self.assertNotIn("control_agent", rows["bob"])
+        self.assertTrue(any("control agent inactive on alice" in e and "bin/fabric-op" in e for e in self.err), self.err)
+
+    def test_the_table_row_of_an_account_asked_through_hostexec_says_why(self):
+        self.boot("alice")
+        self.unit_states["alice"] = "failed"
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection([], [])):
+            self.assertEqual(self.finish(self.run_ctl("alice", "upgrade", "fabric", "--timeout", "20")), 0, self.err)
+        row = next(l for l in "\n".join(self.out).splitlines() if l.startswith("alice"))
+        self.assertTrue(row.endswith("[control agent failed: asked through hostexec]"), self.out)
+
+    def test_a_control_agent_whose_state_cannot_be_read_is_waited_on_as_before_and_the_row_says_so(self):
+        self.boot("alice")
+        self.unit_states["alice"] = "unreadable"   # alice's carrier takes the send and never answers
+        with mock.patch("control.breakglass.via_hostexec", side_effect=AssertionError("hostexec")):
+            box = self.run_ctl("alice", "upgrade", "fabric", "--json", "--timeout", "3")
+            req = self.request_of("alice")
+            self.assertEqual(req["to"], ["h/alice"])
+            self.assertEqual(self.finish(box), 1, self.err)
+        row = self.rows()[0]
+        self.assertEqual(row["status"], "no answer", "unknown is not stopped: the whole wait was given")
+        self.assertIn("control agent state unreadable", row["control_agent"])
+        self.assertIn("Failed to connect to bus", row["control_agent"])
+        self.assertTrue(row["control_agent"].endswith("waited on"), row)
+        self.assertTrue(any("state could not be read on alice" in e for e in self.err), self.err)
+
+    def test_an_unreadable_state_beside_a_stopped_one_asks_only_the_stopped_through_hostexec(self):
+        self.boot("alice", "bob")
+        self.unit_states.update(alice="unreadable", bob="inactive")
+        calls: list = []
+        with mock.patch("control.breakglass.via_hostexec", self.hostexec_after_collection(calls, [])):
+            box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "20")
+            req = self.request_of("alice")
+            self.assertEqual(req["to"], ["h/alice"])
+            self.nodes["alice"].carrier.reply(req, self.upgraded(req, "alice"))
+            self.assertEqual(self.finish(box), 0, self.err)
+        self.assertEqual([a for _, a, _ in calls], ["h/bob"])
+
+    def test_only_an_upgrade_reads_the_control_agents_state(self):
+        self.boot("alice")
+        box = self.run_ctl("alice", "ping", "--json", "--timeout", "10")
+        self.answer("alice", self.request_of("alice"), relay=False)
+        self.assertEqual(self.finish(box), 0, self.err)
+        self.assertEqual(self.unit_calls, [], "positive control of the cases above: they read it for an upgrade")
+
+    def test_a_hostexec_that_gave_a_stopped_account_no_reply_is_a_failed_run(self):
+        from control import breakglass
+        self.boot("alice")
+        self.unit_states["alice"] = "inactive"
+        with mock.patch.object(breakglass, "via_hostexec", lambda *a, **k: breakglass.Outcome("no-answer", detail="no answer in 20 s")):
+            rc = self.finish(self.run_ctl("alice", "upgrade", "fabric", "--json", "--timeout", "20"))
+        self.assertEqual((rc, self.rows()[0]["status"]), (1, "no answer"))
 
     def test_the_operators_own_upgrade_fabric_runs_last_by_hostexec_and_the_others_are_collected_on_the_carrier(self):
         # j277/j278: a roster change restarts the account's carrier daemon, and the operator's is the one the replies come back through.
