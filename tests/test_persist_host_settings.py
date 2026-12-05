@@ -83,6 +83,8 @@ class Case(unittest.TestCase):
         self.set_live("")
         self.fakebin, self.fw = os.path.join(self.t, "fwbin"), os.path.join(self.t, "fwbin", "state")
         os.makedirs(self.fw)
+        self.nofw = os.path.join(self.t, "empty-path")
+        os.makedirs(self.nofw)
         self.registry = os.path.join(self.t, "hosts.json")
         self.set_entry({})
         self.set_routes([("eth0", 100)])
@@ -277,7 +279,7 @@ class Firewall(Case):
         return f'rule family="ipv4" source address="{source}" port port="{ports or RANGE}" protocol="tcp" accept'
 
     def test_neither_field_is_one_line_and_no_firewall_is_asked(self):
-        for path in (None, "/usr/bin:/bin"):               # a host without firewall-cmd is nothing to admit too
+        for path in (None, self.nofw):                      # a host without firewall-cmd is nothing to admit too
             self.set_entry({"platform": "fedora"})
             rc, out, err = self.go(path=path) if path else self.go()
             self.assertEqual((rc, err, self.calls()), (0, "", []), path)
@@ -349,7 +351,8 @@ class Firewall(Case):
         rc, out, err = self.go()
         self.assertEqual((rc, self.writes(), self.get_live()), (1, [], RANGE), "the other setting is still made")
         self.assertIn("persist-host-settings: firewall: firewall-cmd --state exited 252: not running", err)
-        rc, out, err = self.go(path="/usr/bin:/bin")
+        # An empty directory, not /usr/bin:/bin: a host with firewalld installed has firewall-cmd there.
+        rc, out, err = self.go(path=self.nofw)
         self.assertEqual(rc, 1)
         self.assertIn("firewall-cmd is not installed", err)
         self.assertIn("nftables or iptables only", err)
