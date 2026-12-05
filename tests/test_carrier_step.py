@@ -145,6 +145,17 @@ def main() -> int:
         w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
         _, died = run(carrier_step.roster_row, w)
         ok("an unreadable registry fails the step", died and "FileNotFoundError" in died and "a roster row names" not in died, str(died))
+        for label, doc, kind in (("hosts that is not an object", {"hosts": [here]}, "TypeError: hosts is not an object"),
+                                 ("no hosts key", {"nope": {}}, "KeyError")):
+            with open(f"{tmp}/registry.json", "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+            w = stub({"render-config": (2, ""), "roster-row": (0, json.dumps(row))})
+            if os.path.exists(carrier_step.row_file(w)):
+                os.unlink(carrier_step.row_file(w))    # an earlier case's row: only this case's absence proves anything
+            _, died = run(carrier_step.roster_row, w)
+            ok(f"a registry with {label} fails the step, naming why: never read as the coordinator's host",
+               died and kind in died and "cannot name the coordinator's host" in died and not os.path.exists(carrier_step.row_file(w)),
+               str(died))
         registry({here: {"ssh": None}, "far-host": {"ssh": "op@far"}})
         w = stub({"render-config": (0, "")})
         ok("a valid row leaves nothing open and writes nothing", run(carrier_step.roster_row, w)[0] == [], str(w.said))
