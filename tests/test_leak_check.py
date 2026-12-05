@@ -126,8 +126,14 @@ class RunLeaves(unittest.TestCase):
     def env(self, bindir=None) -> dict:
         # the interpreter running this test comes after the stand-in: run.sh's `python3` is then the host's, as CI's, not /usr/bin's
         path = (bindir + ":" if bindir else "") + os.path.dirname(sys.executable) + ":/usr/bin:/bin"
-        return {"PATH": path, "HOME": self.tmp, "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": self.runtmp,
-                "PYTHONDONTWRITEBYTECODE": "1", "STARTED": self.started, "TMPDIR": self.decoy}
+        env = {"PATH": path, "HOME": self.tmp, "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": self.runtmp,
+               "PYTHONDONTWRITEBYTECODE": "1", "STARTED": self.started, "TMPDIR": self.decoy}
+        # Inside a full tests/run.py this process is a slot's child: the nested run is then nested in that slot, as a real
+        # one is. Dropped, the nested run asks for a slot of its own, and on a host with one slot waits on the outer
+        # run holding it until the test's precondition expires (fabric-h2, nproc 2).
+        if "FABRIC_CPU_SLOT" in os.environ:
+            env["FABRIC_CPU_SLOT"] = os.environ["FABRIC_CPU_SLOT"]
+        return env
 
     def stand_in(self, body: str, name="bin") -> str:
         bindir = os.path.join(self.tmp, name)
@@ -196,6 +202,19 @@ class RunLeaves(unittest.TestCase):
             return True
         except subprocess.TimeoutExpired:
             return False
+
+    def test_nested_run_inherits_the_parents_cpu_slot(self):
+        saved = os.environ.get("FABRIC_CPU_SLOT")
+        try:
+            os.environ["FABRIC_CPU_SLOT"] = "slot-from-the-parent"
+            self.assertEqual(self.env().get("FABRIC_CPU_SLOT"), "slot-from-the-parent")
+            del os.environ["FABRIC_CPU_SLOT"]
+            self.assertNotIn("FABRIC_CPU_SLOT", self.env(), "alone, the run takes a slot of its own")
+        finally:
+            if saved is None:
+                os.environ.pop("FABRIC_CPU_SLOT", None)
+            else:
+                os.environ["FABRIC_CPU_SLOT"] = saved
 
     def test_run_forwards_and_reports_by_its_name(self):
         done = subprocess.run([ENTRY, "no-such-section"], env=self.env(), cwd=ROOT, capture_output=True, text=True, timeout=60)
