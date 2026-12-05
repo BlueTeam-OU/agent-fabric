@@ -37,7 +37,10 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             and, when it names the dispatch guard, that snapshot's routing files,
             through its tools/fabric/routing.py (ADR-043 §5 rule 10), and the
             five class files in $CLAUDE_CONFIG_DIR/agents (or ~/.claude/agents),
-            their model: and effort: lines, as the dispatch guard reads them.
+            their model: and effort: lines, as the dispatch guard reads them;
+            outside a fabric launch, <state>/agents/<login>/launch-provider.json
+            (install_agent_files.last_launch_provider: the provider those files
+            were installed for, which they are judged on).
   stdout    the human report (below), or with --json one object, indent 2,
             ensure_ascii. Nothing on stderr by design; a module this file
             loads that fails writes its own traceback there. The snapshot's
@@ -56,7 +59,7 @@ asked or stamped), `launch profile` (only when stamped), `pins`,
 and one line per class, one `review engine <provider> <class>` line per
 class an engine provider serves (the Codex engine's openai column), `routing`, `agent files` (one line per class whose
 routing the guard's snapshot reads otherwise than this checkout, one per class whose agent file differs from that
-snapshot's routing, or one "cannot compare" line; only when there is something to say), `memory` (only when there is something
+snapshot's routing, or one "cannot compare" line; each says "on <provider>", the column judged; only when there is something to say), `memory` (only when there is something
 to count), `obsolete` (one line per memory of this agent a drain report names as replaced, or one "unknown" line when a
 report cannot be read), `moveto` (only when installed), `journal`, `python`, `agentd`
 (what the account's installed control agent unit runs), `control plane`.
@@ -74,7 +77,7 @@ line}, the engine providers' classes), routing_check ("clean" or
 a list), agent_file_routing (present only when there is something to say: a
 list of lines, one per class whose pin or effort the guard's snapshot routes
 otherwise than this checkout, and one per class whose agent file says what
-the snapshot does not route), host_tools ({moveto, python, journal, agentd, claude, inbox, carrier_journal, account_switch, managed}; carrier_journal's status
+the snapshot does not route; each line names the provider judged), host_tools ({moveto, python, journal, agentd, claude, inbox, carrier_journal, account_switch, managed}; carrier_journal's status
 none, ok, journal-refused or unknown, printed only for the last two; agentd's status
 python, refused, drift, none or unknown), control_plane.
 """

@@ -540,6 +540,10 @@ def main() -> int:
             check("unlaunched shell, no base URL, account recorded openrouter: files judged on openrouter",
                   provider_judged({}, "openrouter") == ["openrouter"])
             check("unlaunched shell, nothing recorded: anthropic", provider_judged({}, None) == ["anthropic"])
+            check("unlaunched shell on an openrouter base URL, nothing recorded: the shell's URL does not pick the column",
+                  provider_judged({"ANTHROPIC_BASE_URL": "https://openrouter.ai/api"}, None) == ["anthropic"])
+            check("unlaunched shell on an openrouter base URL, record anthropic: anthropic",
+                  provider_judged({"ANTHROPIC_BASE_URL": "https://openrouter.ai/api"}, "anthropic") == ["anthropic"])
             check("a launched anthropic session keeps the session's provider whatever the record says",
                   provider_judged({"AGENT_FABRIC_LAUNCH_PROVIDER": "anthropic"}, "openrouter") == ["anthropic"])
             check("a launched openrouter session keeps its own provider against a record saying anthropic",
@@ -577,7 +581,7 @@ def main() -> int:
         os.makedirs(no_files)
         lines = status.agent_file_routing_drift(HERE, "anthropic", snapshot("differs", True), no_files)
         check("a snapshot routing a class otherwise: a line for each such class, both values and the snapshot",
-              len(lines) == 2 and any("code-low: effort" in l and "medium (checkout) vs low (snapshot)" in l for l in lines)
+              len(lines) == 2 and any("code-low: effort" in l and "medium (checkout) vs low (snapshot)" in l and " on anthropic " in l for l in lines)
               and any("code-review: pin" in l and "claude-sonnet-5-5 (snapshot)" in l for l in lines)
               and all(os.path.join(tmp, "differs") in l for l in lines))
         check("a snapshot that agrees with the checkout: no line (the comparison ran: it is not the checkout itself)",
@@ -593,14 +597,14 @@ def main() -> int:
 
         lines = status.agent_file_routing_drift(HERE, "anthropic", managed_etc("gone", os.path.join(tmp, "absent-tree")), no_files)
         check("a managed file naming a tree that is not there: one cannot-compare line, never a silent agree",
-              len(lines) == 1 and "agent files  cannot compare" in lines[0] and "absent-tree" in lines[0])
+              len(lines) == 1 and "agent files  cannot compare" in lines[0] and "absent-tree" in lines[0] and " on anthropic " in lines[0])
         slow = os.path.join(tmp, "slow")
         put(os.path.join(slow, "tools", "fabric", "routing.py"), "import time\ntime.sleep(30)\n")
         os.symlink(os.path.join(HERE, "runtime"), os.path.join(slow, "runtime"))
         status.ROUTING_PROBE_TIMEOUT_S = 1
         lines = status.agent_file_routing_drift(HERE, "anthropic", managed_etc("slow", slow), no_files)
         check("a snapshot whose routing.py does not answer in time: the cannot-compare line too",
-              len(lines) == 1 and "agent files  cannot compare" in lines[0] and "snapshot's" in lines[0])
+              len(lines) == 1 and "agent files  cannot compare" in lines[0] and "snapshot's" in lines[0] and " on anthropic " in lines[0])
 
         # The window after a reinstall: files written from an older snapshot, the guard on the new one.
         status.ROUTING_PROBE_TIMEOUT_S = 20
@@ -639,7 +643,7 @@ def main() -> int:
         _etc_or = snapshot("orr", False)
         for k in ("code-low", "code-review"):
             put(os.path.join(orr_ok, k + ".md"), "---\nname: %s\n%seffort: %s\n---\n" % (
-                k, ("model: %s\n" % want_pins[k]) if k == "code-review" else "", want_eff.get(k, "low")))
+                k, ("model: %s\n" % want_pins[k]) if k == "code-review" else "", want_eff.get(k, "")))
         check("files agreeing with the openrouter column: no file line judged on openrouter",
               not [l for l in status.agent_file_routing_drift(HERE, "openrouter", _etc_or, orr_ok) if "(file)" in l])
         orr_bad = os.path.join(tmp, "orr-bad-files")
