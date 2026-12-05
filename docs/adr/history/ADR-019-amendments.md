@@ -437,8 +437,9 @@ that descend from the base by a line of their own, so their counts climb
 1..42 by themselves and the ten past 32 each needed a word of their own.
 Those are upstream's commits: no word can be put on them without
 rewriting them, and the owner's word for that PR was the one on the
-merge. The amendment's earlier text, "a fold is judged once, at its
-merge", held only while the folded line stayed under the limit.
+merge. The 2026-11-24 note's "a fold that crosses the line carries the
+trailer on its merge" held only while the folded line stayed under the
+limit: CI and the gate also judged each folded commit by its own count.
 
 What follows: one word on a merge now admits any line it brings,
 including a contributor's `for/` branch whose own commits went past

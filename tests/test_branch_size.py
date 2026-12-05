@@ -178,6 +178,14 @@ def sync_cases() -> list[tuple[str, bool]]:
     after = commit(r, "after", "Kind: work")
     out.append(("work on the branch after the sync still needs its own word",
                 [x.sha for x in branch_size.offenders(branch_size.walk("main", "HEAD", cwd=r), 4)] == [after]))
+    # Head named every way a caller names it: the line, and so the judgement, is the same. An annotated tag is peeled.
+    git(r, "tag", "-a", "-m", "t", "vt", "HEAD")
+    line = [x.mainline for x in branch_size.walk("main", "HEAD", cwd=r)]
+    out.append(("a sha, an annotated tag and a branch name as head mark the same line as HEAD",
+                all([x.mainline for x in branch_size.walk("main", h, cwd=r)] == line
+                    for h in (after, after[:9], "vt", "refs/heads/feat"))))
+    out.append(("an empty range walks to no rows", branch_size.walk("feat", "main", cwd=r) == []
+                and branch_size.walk("main", "main", cwd=r) == []))
 
     # The merge made the other way round: upstream's line is the first parent, the branch's own work the second.
     r = repo()

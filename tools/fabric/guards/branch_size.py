@@ -185,13 +185,16 @@ def walk(base: str, head: str = "HEAD", cwd: str | None = None) -> list[Row]:
         first = len(seen.get(ps[0], frozenset())) if ps else 0
         rows.append(Row(sha, len(anc), first, work, len(ps) > 1, word))
     # The first-parent chain from head, from the parents already read: it stops where a first parent leaves the range.
-    # Head is resolved, not taken as the last row: topo order puts some tip last, not necessarily head's.
+    # Head is resolved explicitly (^{commit} peels a tag), not read from the last row, so the chain does not rest on
+    # log order. A non-empty range whose head is not among its rows would mark no line and judge nothing: said, loudly.
     line: set[str] = set()
     at = _git("rev-parse", "--verify", "--quiet", f"{head}^{{commit}}", cwd=cwd).strip() if order else None
     while at in commits and at not in line:
         line.add(at)
         ps = commits[at][0]
         at = ps[0] if ps else None
+    if order and not line:
+        raise RuntimeError(f"{head} is not among the commits of {base}..{head}: its first-parent line cannot be read")
     return [r._replace(mainline=r.sha in line) for r in rows]
 
 

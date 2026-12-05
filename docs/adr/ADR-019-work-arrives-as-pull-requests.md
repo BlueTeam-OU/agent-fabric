@@ -204,7 +204,7 @@ not on a pipe's exit status.
    reader both refuse otherwise), never a multiple of it. Three places
    check it: the hook, against the repository's policy as this account
    last read it from GitHub, else the fleet's value, saying which; CI,
-   on every commit the branch adds, against the fleet's value on the
+   on every commit of the branch's own line, against the fleet's value on the
    default branch, since CI cannot read a settings repository; and
    `fabric-pr gate`, which reads the repository's own policy and is not
    `MERGEABLE` while a commit over it lacks the trailer.
