@@ -98,8 +98,12 @@ The owner's facts (2026-11-10, two closed on 2026-11-11), and what each rests on
   agreement states none, and an EU adequacy decision has no effect for
   Swiss data. The owner answered on 2026-11-10: no personal data of
   persons in Switzerland reach OpenAI through our use (F3 of that
-  note). F1 does not hold: the OpenAI company that keeps the US copy is
-  not certified under the Swiss-U.S. Data Privacy Framework. F2 cannot
+  note). F1 is unverified: whether the OpenAI company that keeps the US
+  copy is certified under the Swiss-U.S. Data Privacy Framework was not
+  established, since the public list could not be queried on 2026-11-10
+  (that note, F1); OpenAI's data processing agreement claims no Data
+  Privacy Framework certification (above). Section 10 does not rely on
+  F1. F2 cannot
   be read from OpenAI's public data processing agreement: read in full
   on 2026-11-10, its Schedule 1 section 8 completes the clauses for UK
   data only, with nothing Swiss. Section 10 therefore says nothing of a
