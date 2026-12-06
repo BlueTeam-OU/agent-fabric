@@ -1048,7 +1048,8 @@ def main() -> int:
         r3 = with_lines(checkpoint_review(base=c2, head=c3, at="2026-10-20T12:00:00Z"), "Finding: none")
         rounds = json.dumps([r1, r2, r3])
         judged = "Judgement: F1 | fixed | the line is gone at the head\nJudgement: F2 | not-fixed | still there\nFinding: none\n"
-        adjudicate = fence_header(base_sha=c1, head_sha=c3)
+        ADJ = "finding-adjudication"
+        adjudicate = fence_header(base_sha=c1, head_sha=c3, purpose=ADJ)
         v2_pr(c3, listed=(c0, c1, c2, c3))
         put("reviews.json", rounds)
         rc, out = v2_post(judged, header=adjudicate)
@@ -1061,8 +1062,8 @@ def main() -> int:
         put("reviews.json", rounds)
         rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | a new one\n" + judged.replace("Finding: none\n", ""),
                           header=adjudicate)
-        check("…the same base with a Finding: refused, nothing sent (a full review on an arbitrary base still is)",
-              rc == 2 and not posted() and "neither the merge-base" in out and "nor is it an adjudication" in out, f"rc={rc}\n{out}")
+        check("…the same base with a Finding: refused, nothing sent (an adjudication raises none)",
+              rc == 2 and not posted() and "as an adjudication" in out and "carries only Judgement" in out, f"rc={rc}\n{out}")
         v2_pr(c3, listed=(c0, c1, c2, c3))
         put("reviews.json", rounds)
         rc, out = v2_post("Judgement: F3 | fixed | gone\n" + judged, header=adjudicate)
@@ -1072,7 +1073,7 @@ def main() -> int:
         # The checkpoint a full review of c3, so c2..c3 is no second engine's range of the last round.
         put("reviews.json", json.dumps([r1, r2, with_lines(checkpoint_review(base=c0, head=c3, at="2026-10-20T12:00:00Z"),
                                                            "Finding: none")]))
-        rc, out = v2_post(judged, header=fence_header(base_sha=c2, head_sha=c3))
+        rc, out = v2_post(judged, header=fence_header(base_sha=c2, head_sha=c3, purpose=ADJ))
         check("…based on a head no review raised a finding on: refused",
               rc == 2 and not posted() and "raised a finding on its base" in out, f"rc={rc}\n{out}")
         v2_pr(c3, listed=(c0, c1, c2, c3))
@@ -1083,9 +1084,11 @@ def main() -> int:
                                "Finding: F4 | P3 | likely | a.py:2 | round 3's F4")
         r3_raised = {**r3_raised, "body": r3_raised["body"].replace(f"config={real_config(CARD)}", f"config={CONFIG}")}
         put("reviews.json", json.dumps([r1, r2, r3_raised]))
-        rc, out = v2_post("Judgement: F4 | fixed | gone\nFinding: none\n", header=fence_header(base_sha=c3, head_sha=c3))
-        check("…based on its own head, where a finding was raised: refused as no adjudication, nothing sent",
-              rc == 2 and not posted() and "never that head itself" in out, f"rc={rc}\n{out}")
+        rc, out = v2_post("Judgement: F4 | fixed | gone\nFinding: none\n",
+                          header=fence_header(base_sha=c3, head_sha=c3, purpose=ADJ))
+        check("…based on its own head, where a finding was raised: held to base_refusal, refused, nothing sent",
+              rc == 2 and not posted() and "neither the merge-base" in out and "never that head itself" in out,
+              f"rc={rc}\n{out}")
         v2_pr(c3, listed=(c0, c1, c2, c3))
         put("reviews.json", json.dumps([{**r1, "user": {"login": "stranger"}}, r2, r3]))
         rc, out = v2_post(judged, header=adjudicate)
@@ -1103,6 +1106,58 @@ def main() -> int:
         rc, out = v2_post(report + cover("sub/c.py"), header=fence_header(base_sha=c2, head_sha=c3))
         check("an adjudication posted last is no checkpoint: the round's second engine (c2..c3) still posts",
               rc == 0 and posted() and not rcov.is_adjudication(body_of()), f"rc={rc}\n{out}")
+
+        # REQUEST 01a248d1 (#588 round 3): the headers' purpose decides an adjudication, never base_refusal's order.
+        print("post-review: an adjudication is what its brief's purpose says, whatever its base")
+        v2_pr(c3, listed=(c0, c1, c2, c3), merge_base=c1)
+        put("reviews.json", rounds)
+        rc, out = v2_post(judged, header=adjudicate)
+        check("adjudication purpose, base == merge-base (the base branch reached c1): posted with the adjudication "
+              "line, base_refusal not asked (no compare call)",
+              rc == 0 and posted() and rcov.is_adjudication(body_of()) and "/compare/" not in calls(),
+              f"rc={rc}\n{out}\n{calls()}")
+        v2_pr(c3, listed=(c0, c1, c2, c3), merge_base=c1)
+        put("reviews.json", rounds)
+        rc, out = v2_post(judged, "--dry-run", header=adjudicate)
+        check("…--dry-run answers the same: an adjudication, nothing sent",
+              rc == 0 and not posted() and rcov.ADJUDICATION_LINE in out and "/compare/" not in calls(), f"rc={rc}\n{out}")
+        r2_raised = with_lines(checkpoint_review(base=c1, head=c2, at="2026-10-20T11:00:00Z"),
+                               "Finding: F5 | P3 | likely | sub/c.py:1 | round 2's F5")
+        v2_pr(c3, listed=(c0, c1, c2, c3))
+        put("reviews.json", json.dumps([r1, r2_raised]))
+        rc, out = v2_post("Judgement: F5 | fixed | gone\nFinding: none\n", header=fence_header(base_sha=c2, head_sha=c3,
+                                                                                               purpose=ADJ))
+        check("adjudication purpose, base == the last checkpoint's head (c2): posted as an adjudication, not a round",
+              rc == 0 and posted() and rcov.is_adjudication(body_of()), f"rc={rc}\n{out}\n{body_of()[:300]}")
+        v2_pr(c3, listed=(c0, c1, c2, c3), merge_base=c1)
+        put("reviews.json", rounds)
+        rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | a new one\n" + judged.replace("Finding: none\n", ""),
+                          header=adjudicate)
+        check("adjudication purpose raising a finding on a base base_refusal accepts (the merge-base): refused, "
+              "not posted as a round", rc == 2 and not posted() and "carries only Judgement" in out, f"rc={rc}\n{out}")
+        for purpose in ("primary-review", "re-review", "-"):
+            v2_pr(c3, listed=(c0, c1, c2, c3))
+            put("reviews.json", rounds)
+            rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose=purpose))
+            check(f"purpose {purpose if purpose != '-' else 'unnamed'}, judgements only, on an earlier round's head (c1): "
+                  "refused by base_refusal, no fallback to an adjudication",
+                  rc == 2 and not posted() and "neither the merge-base" in out and "adjudication" not in out,
+                  f"rc={rc}\n{out}")
+        v2_pr(c3, listed=(c0, c1, c2, c3))
+        put("reviews.json", rounds)
+        rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover(),
+                          header=fence_header(base_sha=c3, head_sha=c3, purpose=ADJ), raw=True)
+        check("H..H with the adjudication purpose (c3..c3, the checkpoint at c3) still posts as the next round",
+              rc == 0 and posted() and not rcov.is_adjudication(body_of()), f"rc={rc}\n{out}")
+        for mixed, said in (((ADJ, "primary-review"), "primary-review"), ((ADJ, "-"), "none at line")):
+            for extra in ((), ("--dry-run",)):
+                v2_pr(c3, listed=(c0, c1, c2, c3))
+                put("reviews.json", rounds)
+                two = "".join(fence_header(base_sha=c1, head_sha=c3, purpose=p) for p in mixed)
+                rc, out = v2_post(judged, *extra, header=two)
+                check(f"headers naming purposes {mixed}{' (--dry-run)' if extra else ''}: refused, nothing sent",
+                      rc == 2 and not posted() and "different purposes" in out and said in out
+                      and "would post" not in out, f"rc={rc}\n{out}")
 
         print("post-review: the marker matches the READER's, byte for byte")
         # THE CROSS-FILE CONTRACT. Two constants in two modules; a one-sided
