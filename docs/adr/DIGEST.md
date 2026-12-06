@@ -1638,10 +1638,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   `Finding:`/`Judgement:` lines, never the comment (§2 C, §5 rule 5).
 - A 2026-11-13 — an adjudication based on an earlier round's head
   closes the findings raised there; never a checkpoint (§5 rule 5).
+- A 2026-12-06 — the headers' `finding-adjudication` purpose, not the
+  base, makes a report an adjudication; anything else is held to the
+  merge-base or checkpoint (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, sandbox, checks, coverage manifest, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
-  findings, adjudication, earlier round, open-code-review, P3.
+  findings, adjudication, earlier round, dispatch purpose,
+  open-code-review, P3.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 
