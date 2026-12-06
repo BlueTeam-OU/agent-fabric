@@ -7,6 +7,13 @@
 # measured here). What was measured is one fetch of the agent-detection
 # index.toml at start (docs/live-checks/2026-10-31-fleetdeck-harness-unit.md);
 # no run with this file has yet shown which of those fetches it stops.
+# rust-ui-dev-01 found this line uncommitted, as the file's new first line, in
+# a checkout no session had edited (2026-12-06). The harness server is the
+# likely writer, not verified. Committed so that such a write changes nothing
+# tracked, which fabric-jobs switch's clean-tree check needs. Top-level, as it
+# was found, so it stays above [update].
+onboarding = false
+
 [update]
 version_check = false
 manifest_check = false
