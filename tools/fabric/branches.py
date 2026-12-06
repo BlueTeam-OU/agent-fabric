@@ -143,7 +143,7 @@ move it, and a stale one makes merged work look unmerged. 0 means
 everything on the branch is already on the default branch, so deleting
 it loses nothing. --sweep deletes exactly those, re-counted at
 deletion, and removes a worktree only when it has no changes, no
-ignored files (Python bytecode excepted) and no lock, its commit is on a
+ignored files (Python bytecode and tagged cache directories excepted) and no lock, its commit is on a
 remote (the default branch, or a pushed branch), it is not the one
 this runs in and no live job of this login names it; it also removes the scratch of this login's ended Claude
 Code sessions. What it keeps it says, with the reason; what it removes,
@@ -482,6 +482,45 @@ def is_bytecode(path: str) -> bool:
     return name == "__pycache__" or name.endswith(".pyc")
 
 
+CACHEDIR_TAG = "CACHEDIR.TAG"
+CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"   # Cache Directory Tagging Specification
+
+
+def is_tagged_cache(root: str, directory: str, memo: dict[str, bool]) -> bool:
+    """Whether `root/directory` carries a CACHEDIR.TAG that begins with the specification's signature: the tool that
+    wrote the directory (ruff, cargo, pytest) says it can be regenerated. The tag must be a regular file inside the tree:
+    a symlinked directory or tag is read as not tagged, since it may name something the worktree does not own."""
+    if directory in memo:
+        return memo[directory]
+    tagged = False
+    d = os.path.join(root, directory)
+    try:
+        if os.path.realpath(d) == os.path.join(os.path.realpath(root), directory):
+            # Not blocking, judged by the descriptor: a FIFO named CACHEDIR.TAG (git lists the files beside it, not it) would
+            # hang the sweep on open, as marker_pid's marker could.
+            fd = os.open(os.path.join(d, CACHEDIR_TAG), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                tagged = stat.S_ISREG(os.fstat(fd).st_mode) and os.read(fd, len(CACHEDIR_SIGNATURE)) == CACHEDIR_SIGNATURE
+            finally:
+                os.close(fd)
+    except OSError:
+        tagged = False
+    memo[directory] = tagged
+    return tagged
+
+
+def is_regenerable(root: str, path: str, memo: dict[str, bool]) -> bool:
+    """An ignored path (relative to the worktree `root`, as `git status` prints it) that never keeps a worktree:
+    bytecode, or anything under a directory its tool tagged as a cache. A path git printed quoted is not read: kept."""
+    if is_bytecode(path):
+        return True
+    if path.startswith('"'):
+        return False
+    parts = path.rstrip("/").split("/")
+    last = len(parts) if path.endswith("/") else len(parts) - 1
+    return any(is_tagged_cache(root, "/".join(parts[:i]), memo) for i in range(1, last + 1))
+
+
 def remote_refs(base: str) -> list[str] | None:
     """The remote-tracking refs of origin that the remote still has: `git ls-remote` against the local copies, because a
     fetch without --prune leaves the ref of a branch the host deleted, and a commit held only by that ref is not on the
@@ -520,7 +559,8 @@ def unpushed(head: str, refs: list[str] | None = None) -> str:
 def worktree_state(wt: dict, base: str, top: str, refs: list[str] | None = None,
                    landing: Landing | None = None) -> tuple[str, str]:
     """(commits not on base, why it is kept or "") for a linked worktree: kept whatever its count when it has
-    changes, ignored files other than bytecode (a .env, a build) that removal deletes, commits on no remote, a
+    changes, ignored files other than bytecode and what lies under a tagged cache directory (a .env, an untagged build)
+    that removal deletes, commits on no remote, a
     lock (someone is using it), when it is the one this runs in, or when the caller names it in use."""
     path = wt["path"]
     changes = status_lines(path)
@@ -532,7 +572,8 @@ def worktree_state(wt: dict, base: str, top: str, refs: list[str] | None = None,
     else:
         if changes:
             why = f"{len(changes)} uncommitted change(s)"
-        n_ignored = sum(1 for l in ignored if l.startswith("!!") and not is_bytecode(l[3:]))
+        memo: dict[str, bool] = {}
+        n_ignored = sum(1 for l in ignored if l.startswith("!!") and not is_regenerable(path, l[3:], memo))
         if n_ignored:
             why = f"{why + ', ' if why else ''}{n_ignored} ignored path(s)"
     loose = unpushed(wt["head"], refs)
@@ -1203,7 +1244,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
     main_wt = listing[0]["path"] if listing else ""
     # Kept whatever its count: the worktree this runs in (run from a linked
     # one, it is the session's own cwd), a locked one (someone is using it),
-    # and one holding ignored files (a .env, a build) that removal deletes.
+    # and one holding ignored files (a .env, a build its tool did not tag as a cache) that removal deletes.
     for wt in listing:
         path = wt["path"]
         if path == main_wt:
