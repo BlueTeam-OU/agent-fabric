@@ -1159,6 +1159,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   dispatches at the reinstall; running sessions are refused the changed
   classes until upgrade fabric or apply rewrites their files, and
   fabric-status names both windows (§5 rule 10).
+- A 2026-12-06 — the pin moves to 2.1.332, `stable` that day, the owner's
+  choice with no tag rule; each move names its build; read back first (§8).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
