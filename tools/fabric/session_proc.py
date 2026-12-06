@@ -4,10 +4,15 @@
 THE RULE (j836, 2026-11-14). A session's process is the nearest ancestor that is either
   - the harness under the older layout: comm `claude`, whose argv[1] is not `daemon`; or
   - the harness under 2.1.322's bg-pty-host layout: comm a dotted version (`2.1.322`), sitting under
-    bg-pty-host < `claude daemon` < ... . Neither argv0 nor the place in the tree is checked: only `daemon` as argv[1]
-    removes a candidate, in either branch.
-WHY the daemon is excluded. Under the new layout the daemon is also comm `claude` (cwd the home directory, argv
-`claude daemon ...`) and is an ancestor of every session. A walk that stops at the first comm `claude` stops there:
+    bg-pty-host < `claude daemon` < ... . The place in the tree is not checked: `daemon` as argv[1]
+    removes a candidate in either branch.
+  Under a version comm, a readable argv[0] must be the harness itself (2026-12-06 live check, j888): basename `claude` or a
+  dotted version (the path of the versioned binary). Every harness process of a `claude --bg` session has comm
+  `2.1.322`, so comm alone also takes in bg-pty-host (argv[0] the one string `claude bg-pty-host`), bg-spare
+  (`claude bg-spare`) and the harness binary run as a tool (an orphaned `ugrep`): none of them is a session.
+WHY the daemon is excluded. Under the new layout the daemon is an ancestor of every session; its comm follows how it
+was exec'd (`claude` in the 2026-11-13 tree, `2.1.322` under `claude --bg`), and its argv[1] `daemon` removes it either
+way (cwd the home directory, argv `claude daemon ...`). A walk that stops at the first comm `claude` stops there:
 the wrong cwd for a review brief's clone check, the wrong environment for status, and a SIGTERM from `fabric-fresh`
 that would end every session of the host's daemon, not the one that asked.
 
@@ -60,8 +65,16 @@ def matches(comm: str, argv: list[str] | None, session_comm: str = SESSION_COMM)
         return comm == session_comm
     if comm != SESSION_COMM and not VERSION_COMM.match(comm):
         return False
-    return not (argv and argv[1:2] == ["daemon"])
-
+    if not argv:
+        return True
+    if argv[1:2] == ["daemon"]:
+        return False
+    if comm == SESSION_COMM:
+        # Not measured for argv[0]: the older layout's launchers, and the suites' fake `claude` scripts (argv[0] bash).
+        return True
+    # argv[0] is one string: a process title such as `claude bg-pty-host` has a basename that is no name of the harness.
+    name = argv[0].rsplit("/", 1)[-1]
+    return name == SESSION_COMM or bool(VERSION_COMM.match(name))
 
 def is_session(pid: int, comm: str, proc: str = PROC, session_comm: str = SESSION_COMM) -> bool:
     """Is process `pid`, whose comm is `comm`, a harness session? Reads argv from `proc` only when the comm could match."""
