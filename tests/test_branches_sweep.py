@@ -17,7 +17,7 @@ Each case names the mutation it fails on, planted on the source as formatted (29
                              uid + 1 (another_logins_cache).
                              `is_tagged_cache`: the signature comparison dropped (tagged_cache_dir_keeps_no_worktree, the unsigned tag), the
                              ancestor walk cut to the parent (the nested target/), the realpath guard dropped, the open made blocking or the
-                             regular-file check dropped (TaggedCache: the symlinked directory, the FIFO tag; planted 2026-12-06)
+                             regular-file check dropped (TaggedCache: the symlinked directory, the FIFO tag, the FIFO already holding the signature; planted 2026-12-06)
                              the jobs: the `named` clause dropped, "delivered" counted as wanted, "paused" not, an unreadable list or a
                              record without a path read as none, the "job list unreadable" clause dropped (the job cases, planted 2026-10-24)
   jobsparts, control         the switch's sweep not run / run without --worktrees / its report on stdout in --json / the kept lines dropped
@@ -79,6 +79,17 @@ class TaggedCache(unittest.TestCase):
             self.assertFalse(mod.is_tagged_cache(root, "fifo", {}))
         finally:
             signal.alarm(0)
+        # A FIFO that already holds the signature (a reader and a writer of the test's own keep it open and buffered) must still
+        # not read as a tag: only the regular-file check stops this, the writerless one above reads empty either way.
+        os.makedirs(os.path.join(root, "fed"))
+        fed = os.path.join(root, "fed", "CACHEDIR.TAG")
+        os.mkfifo(fed)
+        rfd = os.open(fed, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, rfd)
+        wfd = os.open(fed, os.O_WRONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, wfd)
+        os.write(wfd, Sweep.SIG)
+        self.assertFalse(mod.is_tagged_cache(root, "fed", {}))
 
 
 class Sweep(unittest.TestCase):
