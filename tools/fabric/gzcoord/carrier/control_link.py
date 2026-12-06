@@ -28,7 +28,13 @@ CONTRACT (ADR-029 rule 18, line for line):
   budgets    a send is `"pending": false`: when its wait runs out the child
              cancels it, so nothing is left in the human store for a later
              run to send. A send is never retried here. A request's send is
-             bounded by the request's ttl_s.
+             bounded by the request's ttl_s. The wait is the line's `wait_ms`
+             (an int, 0..86400000; the child refuses a line outside it and
+             does not send): a reply's SEND_WAIT_S, a request's budget (the
+             smaller of the ask's wait_s and the request's ttl_s), each in
+             ms. The child answers a send still unaccepted at its wait with
+             outbound `cancelled` and a refused cancel with `failed` and the
+             ref; both end that send as failed.
   ops        CARRIER_ACTION_OPS (`-install`, `-start`, `-stop`) are never sent
              by this carrier, and one that arrives on it is dropped: they take
              this channel down. The read, `interweave`, is sent by fabric-ctl
@@ -70,6 +76,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import math
 import os
 import select
 import socket
@@ -110,6 +117,15 @@ def _refusal_why(refused: frozenset[str]) -> str:
 INBOUND_MAX = 256          # the daemon's per-client queue (InterWeave ADR-0055 decision 2)
 BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
 SEND_WAIT_S = 10.0         # a reply's send; a request's is its ttl_s
+WAIT_MS_MAX = 86_400_000   # the child's bound on a line's `wait_ms` (InterWeave #847): past it the line is refused, not sent
+
+
+def wait_ms(wait_s: float) -> int:
+    """A send's wait in the child's unit, clamped to what it accepts. The clamp matters: an out-of-bounds or
+    non-integer value is refused and NOT sent, so a nan or huge budget must never reach the line as it is."""
+    if not math.isfinite(wait_s):
+        return WAIT_MS_MAX if wait_s > 0 else 0
+    return max(0, min(WAIT_MS_MAX, int(wait_s * 1000)))
 WRITE_WAIT_S = 5.0         # a line the child's pipe cannot take in this long: the child is not reading
 WEDGED_AFTER = 3           # consecutive sends that got no outbound at all: the child is not draining
 # An ask held by the Server in agentd's start-up window and not served within its budget: nothing was handed to the child.
@@ -517,6 +533,9 @@ class Child:
             self._on_message(ev)
         elif kind == "outbound":
             self._outbound(ev)
+        elif kind == "failed" and isinstance(ev.get("ref"), str):
+            # A cancel the daemon refused (the send may yet go): the send ends failed, never dropped to time out.
+            self._resolve(ev["ref"], False, f"the child could not cancel it: {js.string(ev.get('reason'))}")
         elif kind == "input-refused":
             self._resolve(ev.get("ref"), False, f"the child refused the line: {js.string(ev.get('reason'))}")
         return False
@@ -566,7 +585,7 @@ class Child:
         for s in pending.values():
             s.finish(False, why)
 
-    def send(self, conversation: str, text: str) -> Send:
+    def send(self, conversation: str, text: str, wait_s: float = SEND_WAIT_S) -> Send:
         """One direct send, never pending: handed to the child now, or failed now when it is not ready. A send is
         never queued here for a later child: a request that waited past its ttl_s would only be refused."""
         with self._lock:
@@ -577,7 +596,8 @@ class Child:
             ref = f"{os.getpid()}-{self._n}"
             send = Send(ref)
             self._pending[ref] = send
-        line = js.stringify({"send": {"conversation": conversation, "text": text, "ref": ref, "pending": False}}) + "\n"
+        line = js.stringify({"send": {"conversation": conversation, "text": text, "ref": ref, "pending": False,
+                              "wait_ms": wait_ms(wait_s)}}) + "\n"
         # Outside `_lock`: the reader resolves outbound events under it, and a write that blocks must not stop it.
         problem = self._write(proc, line.encode("utf-8"))
         if problem:
@@ -770,7 +790,7 @@ class Carrier:
                 del self._ended[next(iter(self._ended))]
 
     # -- out -----------------------------------------------------------
-    def start_send(self, address: str, record: dict) -> Send:
+    def start_send(self, address: str, record: dict, wait_s: float = SEND_WAIT_S) -> Send:
         if address == self.me:
             if record.get("kind") != "request" or (isinstance(record.get("op"), str) and record["op"] in self.refused_ops):
                 return failed("this account (only a request that may go by InterWeave loops back)")
@@ -781,7 +801,7 @@ class Carrier:
         peer = self.directory.peer_of(address)
         if peer is None:
             return failed("no roster row")
-        return self.child.send(f"{peer}/{ENDPOINT}", frame(record))
+        return self.child.send(f"{peer}/{ENDPOINT}", frame(record), wait_s)
 
     def send_to(self, addresses: Iterable[str], record: dict, wait_s: float) -> dict[str, tuple[bool, str]]:
         """One direct send per address, all handed to the child before any is waited on; every hand-over STARTS inside `wait_s`.
@@ -793,7 +813,7 @@ class Carrier:
         ctl gave up at its budget + 5 s and the answer went to a closed socket). A send not yet handed over when the
         time is out is not made; it fails, never sent, and the relay carries it."""
         deadline = time.monotonic() + wait_s
-        started = [(a, self.start_send(a, record) if time.monotonic() < deadline else failed(OUT_OF_TIME)) for a in addresses]
+        started = [(a, self.start_send(a, record, wait_s) if time.monotonic() < deadline else failed(OUT_OF_TIME)) for a in addresses]
         return {a: self.child.settle(s, deadline - time.monotonic()) for a, s in started}
 
     def reply(self, request: dict, reply: dict) -> None:
