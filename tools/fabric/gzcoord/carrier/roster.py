@@ -241,12 +241,12 @@ class Verifier:
 
     def __exit__(self, *_: object) -> None:
         if self._tmp is not None:
-            if self._rings:
-                try:
-                    subprocess.run(["gpgconf", "--homedir", self._tmp.name, "--remove-socketdir"],
-                                   capture_output=True, timeout=GPG_TIMEOUT, check=False)
-                except (OSError, subprocess.TimeoutExpired):
-                    pass  # a socket directory left is a leak, not a verdict: the checks are done
+            # Whenever a home was made, not only after a finished import: a gpg killed at its timeout has made the directory too.
+            try:
+                subprocess.run(["gpgconf", "--homedir", self._tmp.name, "--remove-socketdir"],
+                               capture_output=True, timeout=GPG_TIMEOUT, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # a socket directory left is a leak, not a verdict: the checks are done
             self._tmp.cleanup()
             self._tmp = None
 

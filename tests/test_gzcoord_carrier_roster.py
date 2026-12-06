@@ -179,7 +179,7 @@ def main() -> int:
             check("a countersignature by a roster row's key (not the root's) does not verify against the root's",
                   other == {"gamma": "countersignature: the signature does not verify"}, str(other))
 
-            # What a render runs: gpg once per distinct key (imports), gpgv once per signature, no gpgconf, no agent.
+            # What a render runs: gpg once per distinct key (imports), gpgv once per signature, one gpgconf (to remove the socket directory), no agent.
             shims = os.path.join(d, "shims")
             log = counting_shims(shims, ("gpg", "gpgv", "gpgconf", "gpg-connect-agent", "gpg-agent", "scdaemon", "keyboxd", "git"))
             scratch = os.path.join(d, "scratch-tmp")
@@ -223,8 +223,12 @@ def main() -> int:
                 R.valid_rows(three, keys)
             finally:
                 tempfile.TemporaryDirectory = real_dir
-            check("a render leaves no GnuPG socket directory for its scratch home",
-                  len(socks) == 1 and not os.path.exists(socks[0]), str(socks))
+            if len(socks) == 1 and not os.path.basename(socks[0]).startswith("d."):
+                # Without /run/user/<uid> gpg's socket directory is the home itself, removed with it whatever gpgconf did.
+                print("skip a render leaves no GnuPG socket directory for its scratch home: not checked, no /run/user/<uid>")
+            else:
+                check("a render leaves no GnuPG socket directory for its scratch home",
+                      len(socks) == 1 and not os.path.exists(socks[0]), str(socks))
             check("a render leaves nothing in its scratch temp directory", os.listdir(scratch) == [], str(os.listdir(scratch)))
 
             secret = subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--armor",
@@ -272,6 +276,7 @@ def main() -> int:
                   refused_for([wrong], keys) == {"gamma2": "the lineage has no such agent under that login"}, str(refused_for([wrong], keys)))
             ghost = Agent(d, "g", "00000000-0000-7000-8000-0000000000ff", "ghost")
             check("refused: an agent id the lineage does not know", list(refused_for([row(ghost, root, "g", 47109)], keys)) == ["ghost"])
+            drop_key(ghost.home)  # its gpg-agent and socket directory would outlive the run otherwise
 
             for field, value in (("agent_id", 7), ("login", ["x"]), ("peer_id", None), ("endpoint", 1), ("port", "47103"),
                                  ("port", True), ("identity_show", 5), ("login_signature", None)):
