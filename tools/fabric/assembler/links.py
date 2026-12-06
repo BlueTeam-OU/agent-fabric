@@ -12,6 +12,10 @@ records, never another project's same number; a pull request (`#N`, `owner/repo#
 A name resolves by a slice's file name, as targets.written_stem builds it, or by its `topic:`; a shared slice is also known without its class prefix.
 A project slice reads its own project's corpus and the fabric's; a field slice (`memory/`) is copied into every repository and
 reads the fabric's alone, so a link from it to a project's slice is dead anywhere but where that slice is.
+
+A section named in prose ("the section X in [[Z]]", "the sections X and Y in [[Z]]", each also "in this file") is checked
+against the `### X` headings of Z, with the readers of a link (unresolved_sections, j209). A topic merge or split renames
+or moves a section and the prose keeps naming the old one; nothing else notices. Reported, never rewritten.
 """
 from __future__ import annotations
 
@@ -41,27 +45,32 @@ PR_ENTRY_RE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+")
 PATH_ENTRY_RE = re.compile(r".*(?:/.*|\.[A-Za-z0-9]+)")
 
 
-def names_in(root: str) -> set[str]:
-    """Every name a link into the slices under `root` may use: a slice's file name and topic, and a shared slice's without its class."""
-    found: set[str] = set()
+def _named_files(root: str):
+    """(names, path) for every slice under `root`: the names a link may use for it (names_in)."""
     for _dir, _dirs, files in os.walk(root):
         for name in files:
             if not name.endswith(".md") or name == "INDEX.md":
                 continue
+            path = os.path.join(_dir, name)
             stem = name.removesuffix(".md")
-            found.add(stem)
+            names = {stem}
             # An unsplit class file is named for its class (targets.written_stem); the topic is what a link names.
             try:
-                with open(os.path.join(_dir, name), encoding="utf-8") as fh:
+                with open(path, encoding="utf-8") as fh:
                     head = fh.read(4096)
             except (OSError, UnicodeDecodeError):
                 head = ""
             topic = re.match(r'---\n(?:.*\n)*?topic: "?([^"\n]+)"?\n', head)
             if topic:
-                found.add(topic.group(1))
+                names.add(topic.group(1))
             if stem.startswith(CLASS_PREFIX):
-                found.add(stem.split("-", 1)[1])
-    return found
+                names.add(stem.split("-", 1)[1])
+            yield names, path
+
+
+def names_in(root: str) -> set[str]:
+    """Every name a link into the slices under `root` may use: a slice's file name and topic, and a shared slice's without its class."""
+    return {n for names, _path in _named_files(root) for n in names}
 
 
 def links_of(text: str) -> list[tuple[str, str, str]]:
@@ -85,6 +94,26 @@ def links_of(text: str) -> list[tuple[str, str, str]]:
     return found
 
 
+def _is_field(path: str, fabric_root: str) -> bool:
+    return os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir(engine=fabric_root)) + os.sep)
+
+
+def _slice_texts(files: list[str], bases: list[str]):
+    """(rel, path, text) for each slice of `files` (named as the report names them) found under one of `bases`, once, in order."""
+    for rel in sorted(set(files)):
+        if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":
+            continue
+        path = next((p for p in (os.path.join(b, rel) for b in bases) if os.path.isfile(p)), None)
+        if path is None:
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        yield rel, path, text
+
+
 def unresolved_links(files: list[str], bases: list[str], fabric_root: str, project_root: str, other_roots: list[str],
                      undrained: set[str]) -> list[dict[str, str]]:
     """One row per link or References topic of `files` (slices, named as the report names them) that no corpus its reader
@@ -104,18 +133,8 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
     # The fabric's own project slices live in the fabric repository, whose records include its operator tree, as the field's do.
     fabric_project = bool(project_root) and os.path.realpath(os.path.dirname(os.path.dirname(project_root))) == os.path.realpath(fabric_root)
     rows: list[dict[str, str]] = []
-    for rel in sorted(set(files)):
-        if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":
-            continue
-        path = next((p for p in (os.path.join(b, rel) for b in bases) if os.path.isfile(p)), None)
-        if path is None:
-            continue
-        try:
-            with open(path, encoding="utf-8") as fh:
-                text = fh.read()
-        except (OSError, UnicodeDecodeError):
-            continue
-        is_field = os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir(engine=fabric_root)) + os.sep)
+    for rel, path, text in _slice_texts(files, bases):
+        is_field = _is_field(path, fabric_root)
         reads = fabric if is_field else fabric | project
         unreachable = (project | elsewhere) if is_field else elsewhere
         records = field_adrs if is_field or fabric_project else project_adrs
@@ -137,4 +156,78 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
             else:
                 why = NO_SUCH_TOPIC
             rows.append({"slice": rel, "heading": heading, "target": target, "why": why, "in": source})
+    return rows
+
+
+SECTION_NAME = r"[A-Za-z0-9_.][A-Za-z0-9_.-]*"
+# "the section A in [[Z]]", "the sections A and B in [[Z]]", "the sections A, B and C in [[Z]]"; each also "in this file". Prose wraps,
+# so the gaps are any whitespace. Other phrasings ("see X", [[Z#X]]) are not read: the owner scoped the check to these.
+SECTION_REF_RE = re.compile(
+    rf"\bthe\s+sections?\s+(?P<names>{SECTION_NAME}(?:\s*,\s*{SECTION_NAME})*(?:\s*,?\s+and\s+{SECTION_NAME})?)"
+    rf"\s+in\s+(?:\[\[(?P<target>[^\]\n]+)\]\]|(?P<here>this\s+file)\b)", re.I)
+NAME_SPLIT_RE = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+", re.I)
+SECTION_HEADING_RE = re.compile(r"^### +(.*?) *$", re.M)
+THIS_FILE = "this file"
+NO_SUCH_SECTION = "no such section"
+
+
+def section_names(text: str) -> set[str]:
+    """The `### name` headings of a slice's text, a heading in a fence or code span excluded."""
+    return set(SECTION_HEADING_RE.findall(without_code(text)))
+
+
+def sections_in(root: str) -> dict[str, set[str]]:
+    """{name: the `###` headings of every slice a link may name so} for the slices under `root` (names_in's names)."""
+    found: dict[str, set[str]] = {}
+    for names, path in _named_files(root):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                headings = section_names(fh.read())
+        except (OSError, UnicodeDecodeError):
+            continue
+        for name in names:
+            found.setdefault(name, set()).update(headings)
+    return found
+
+
+def section_refs_of(text: str) -> list[tuple[str, str, str]]:
+    """(heading, target, section) for every section a slice's `##` sections name in prose, in order, each once. `target`
+    is a link's text or THIS_FILE."""
+    _meta, sections = parse_slice(text)
+    seen: set[tuple[str, str, str]] = set()
+    found: list[tuple[str, str, str]] = []
+    for heading, body in sections.items():
+        for match in SECTION_REF_RE.finditer(without_code(body)):
+            target = THIS_FILE if match.group("here") else match.group("target").strip()
+            for name in NAME_SPLIT_RE.split(match.group("names")):
+                if (heading, target, name) not in seen:
+                    seen.add((heading, target, name))
+                    found.append((heading, target, name))
+    return found
+
+
+def unresolved_sections(files: list[str], bases: list[str], fabric_root: str, project_root: str) -> list[dict[str, str]]:
+    """One row per section that a slice of `files` names in prose and its target does not have: {slice, heading, target,
+    section, why: "no such section"}. The readers are unresolved_links's. A target no reader has is that function's dead link and
+    gives no row here; the section is unknown, not absent. A name two slices share is one target whose sections are theirs together."""
+    refs: list[tuple[str, bool, list[tuple[str, str, str]], str]] = []
+    for rel, path, text in _slice_texts(files, bases):
+        found = section_refs_of(text)
+        if found:
+            refs.append((rel, _is_field(path, fabric_root), found, text))
+    if not refs:
+        return []
+    fabric = sections_in(roots.memory_dir(engine=fabric_root))
+    project = sections_in(project_root) if project_root and os.path.isdir(project_root) else {}
+    rows: list[dict[str, str]] = []
+    for rel, is_field, found, text in refs:
+        own = section_names(text)
+        for heading, target, name in found:
+            if target == THIS_FILE:
+                have: set[str] | None = own
+            else:
+                reads = [m[target] for m in ((fabric,) if is_field else (fabric, project)) if target in m]
+                have = set().union(*reads) if reads else None
+            if have is not None and name not in have:
+                rows.append({"slice": rel, "heading": heading, "target": target, "section": name, "why": NO_SUCH_SECTION})
     return rows

@@ -32,7 +32,7 @@ THE MOVE, in order (the plan's section 3.5; each step is idempotent, so a re-run
   2. the keyring (primary and signing subkey, ADR-038), by pipe from account to account through
      hostexec; then ownertrust, a read-back of every fingerprint against the committed key, and a
      test signature with the signing subkey.
-  3. the store, its key ids unchanged: git bundle on the source, clone on the target, its remote and
+  3. the store, its key ids unchanged: git pack-objects on the source streamed into index-pack on the target, its remote and
      trust anchors the source's; then fabric-secrets sync there.
   4. new-agent-worker.sh finish --moved: fresh clones of the registry projects the account held,
      bootstrap, the role, the carrier release; the transport key minted fresh and the roster row written

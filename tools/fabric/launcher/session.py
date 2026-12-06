@@ -638,9 +638,13 @@ def own_dir(path: str) -> bool:
 def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir: str = "") -> tuple[str, str]:
     """(folder, why) the session is to start in; why is "" when it is the folder the launcher
     stands in and nothing need be said. Claude Code stops at its trust prompt in a folder it
-    has not met, $HOME first (j173: 14 resumed agents sat there), so a resume starts where the
-    session ran — its transcript's folder, else the binding's working copy — and nothing
-    starts in $HOME: ~/projects instead."""
+    has not met, $HOME first (j173: 14 resumed agents sat there). A resume starts in the folder
+    its transcript last names when this account owns it. When that folder is gone or not ours,
+    or no transcript names one and the launcher stands in $HOME, it starts in the binding's
+    working copy if that is ours, else ~/projects; a resume with no transcript from any other
+    folder stays where it was launched. A launch from $HOME that is no resume, and any result
+    that would be $HOME, start in ~/projects. A ~/projects this account does not own is not
+    decided here: settle_start_folder refuses the launch (ADR-009 §5 rule 4, A 2026-12-02)."""
     def same(a: str, b: str) -> bool:
         return bool(a) and bool(b) and os.path.realpath(a) == os.path.realpath(b)
 

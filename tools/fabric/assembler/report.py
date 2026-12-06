@@ -15,7 +15,7 @@ from assembler.core import CARRIED_DROP, dropped_rows, files_changed, layout, Ru
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
-from assembler.links import unresolved_links, NO_SUCH_RECORD
+from assembler.links import unresolved_links, unresolved_sections, NO_SUCH_RECORD, THIS_FILE
 
 
 def store_of(hr: dict) -> str:
@@ -563,6 +563,13 @@ def report(run: Run) -> int:
         report.get("rehomed_files") or [], [layout.FABRIC_ROOT], layout.FABRIC_ROOT,
         layout.project_memory_root(layout.FABRIC_PROJECT_ID),
         [layout.project_memory_root(p) for p in layout.list_projects() if p != layout.FABRIC_PROJECT_ID], undrained)
+    # A section named in prose that its slice lacks (j209): reported beside the links, with the same readers and never a failure.
+    report["unresolved_sections"] = unresolved_sections(
+        report["files"], [b for b in (layout.working_copy_for(run.project), layout.FABRIC_ROOT) if b], layout.FABRIC_ROOT,
+        layout.project_memory_root(run.project))
+    report["unresolved_sections"] += unresolved_sections(
+        report.get("rehomed_files") or [], [layout.FABRIC_ROOT], layout.FABRIC_ROOT,
+        layout.project_memory_root(layout.FABRIC_PROJECT_ID))
     os.makedirs(os.path.dirname(report_path), exist_ok=True)
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
@@ -665,6 +672,11 @@ def report(run: Run) -> int:
             # A record is no memory: the advice above is for a memory link, so a record is named bare.
             shown = row["target"] if row["why"] == NO_SUCH_RECORD else f"[[{row['target']}]]"
             print(f"  {row['slice']}#{row['heading']}: {shown} ({row['in']}): {row['why']}", file=sys.stderr)
+    if report["unresolved_sections"]:
+        print("\nUNRESOLVED SECTIONS (written as they are; the slice names a `### section` its target lacks: fix the name, or the target):", file=sys.stderr)
+        for row in report["unresolved_sections"]:
+            print(f"  {row['slice']}#{row['heading']}: the section {row['section']} in "
+                  f"{row['target'] if row['target'] == THIS_FILE else '[[' + row['target'] + ']]'}: {row['why']}", file=sys.stderr)
     if collisions:
         print("\nTITLE COLLISIONS (both claims kept):", file=sys.stderr)
         for note in collisions:
