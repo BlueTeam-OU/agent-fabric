@@ -41,7 +41,9 @@ status "no answer") keeps its ledger entry and says nothing, so a control agent 
 alarm at all. So each run also keeps <state>/deaf-silent.json {account: {since, told}}: `since` is the first run that saw the account
 unanswered (an account is "seen" only by this alarm's own runs, so the age is at most one poll short), `told` that its INFO went. Once an
 account has been unanswered for SILENT_AFTER_S it looks for the account's control agent in its host's process table (hostexec, no sudo:
-`pgrep -u <login> -f tools/fabric/control/agentd.py`, the source presence reads; the coordinator's rule of 2026-12-04) and sends one INFO
+`pgrep -u <login> -f AGENTD_PATTERN`: a process whose WHOLE command line is the unit's ExecStart, the pinned interpreter and a path
+ending in tools/fabric/control/agentd.py and no further argument, so a hand-run `agentd.py --once` or `--self` is not the daemon; the
+coordinator's rule of 2026-12-04, refined by j208) and sends one INFO
 per episode: the account, "agentd running" or "not running" and how long, with `fabric-ctl <login> control-start` as the remedy when it
 is not running. WHY a process and not the unit's state: that needs `sudo -u <login> systemctl --user`, and this alarm's unit keeps
 NoNewPrivileges=yes, under which a setuid sudo refuses (measured: setpriv --no-new-privs sudo). A read needs no privilege.
@@ -461,7 +463,11 @@ def alarm(rows: list[dict], ledger: dict[str, str], to: str, dry_run: bool = Fal
     return new, said, failed
 
 
-AGENTD_PATTERN = "tools/fabric/control/agentd.py"
+# The unit's ExecStart (runtime/control/agent-fabric-agentd.service) as one anchored extended regex over pgrep -f's joined command line.
+# Anchored at both ends because a bare substring also matched `agentd.py --once` and `--self`, one-shots that say nothing of the daemon.
+# The interpreter is /usr/local/bin/fabric-python as written in the unit: it is a symlink to a CPython that never re-execs, so
+# argv[0] stays what systemd was given (measured on this host's daemons). The home directory is not known to the host asking, hence [^ ]+.
+AGENTD_PATTERN = r"^/usr/local/bin/fabric-python [^ ]+/tools/fabric/control/agentd\.py$"
 RUNNING, NOT_RUNNING = "running", "not running"
 
 
@@ -477,7 +483,7 @@ def _hidepid(mounts: str) -> bool:
 
 
 def agentd_state(host: str, login: str, run: Callable[..., Any] | None = None) -> str:
-    """RUNNING or NOT_RUNNING: whether the host's process table holds a process of `login` whose command line contains agentd.py. Two read-only
+    """RUNNING or NOT_RUNNING: whether the host's process table holds a process of `login` whose whole command line is the unit's ExecStart (AGENTD_PATTERN: interpreter, agentd.py, no argument). Two read-only
     hostexec calls at most (`pgrep`, then `cat /proc/mounts` to tell "not running" from "hidden"), never sudo, and nothing is started.
     Raises units.StepFailed (the INFO says "unknown") when the host could not be asked, pgrep failed, or /proc hides other users' processes."""
     from control import units
@@ -506,7 +512,7 @@ def silent_message(key: str, d: dict) -> tuple[str, str, str]:
     if word == "unknown":
         state = f"Whether its agentd runs could not be read ({d.get('why')})."
     else:
-        state = f"Its agentd is {word} (the host's process table, for tools/fabric/control/agentd.py)."
+        state = f"Its agentd is {word} (the host's process table: the unit's ExecStart, no one-shot)."
     context = (f"{account}'s control agent has not answered `fabric-ctl all deaf` for {minutes} min (first missed at {d.get('since')}). {state} "
                "While it does not answer, no alarm of its session (deaf, disk, usage) can reach the coordinator.")
     if word == NOT_RUNNING:

@@ -107,7 +107,7 @@ WHAT IT DOES, in order (each step is skipped when already true):
      package. A Qubes AppVM keeps only /home and /usr/local across a
      reboot, so there the package is the TemplateVM's (dnf there, not
      here); off Qubes it is the host's own, and a tool with no package
-     on the platform is named "install by hand" (paperkey on
+     on the platform is named with its build command, or "install by hand" (paperkey on
      AlmaLinux). The account's own tools go under its ~/.local. What
      a PROJECT needs of the host beyond that is the project's own
      integration/provisioning/host-check.sh, run in finish. [worker: prepare]
