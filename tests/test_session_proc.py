@@ -144,11 +144,12 @@ def main() -> int:
         check("the harness named by its path or by `claude` is a session, a title that merely starts with it is not",
               session_proc.matches("2.1.322", [VBIN]) and session_proc.matches("claude", ["claude"])
               and session_proc.matches("claude", ["/usr/bin/claude", "x"])
-              and not session_proc.matches("claude", ["claude bg-pty-host"]) and not session_proc.matches("2.1.322", ["ugrep"]))
+              and not session_proc.matches("2.1.322", ["claude bg-pty-host"]) and not session_proc.matches("2.1.322", ["ugrep"]))
         j800 = build(os.path.join(tmp, "j800"), J800)
-        check("the 2026-11-13 tree (daemon comm claude): the session, and none from bg-pty-host or the daemon",
-              session_proc.nearest_session(60, j800) == 80
-              and session_proc.nearest_session(90, j800) is None and session_proc.nearest_session(100, j800) is None)
+        check("the 2026-11-13 tree (daemon comm claude): the session, and none from the daemon",
+              session_proc.nearest_session(60, j800) == 80 and session_proc.nearest_session(100, j800) is None)
+        check("a comm `claude` is not narrowed by argv[0] (unmeasured: its bg-pty-host stays as before this change)",
+              session_proc.nearest_session(90, j800) == 90 and session_proc.matches("claude", ["/bin/bash", "x"]))
 
         print("fresh.session_pid")
         import fresh  # noqa: PLC0415 — only this case needs the module
