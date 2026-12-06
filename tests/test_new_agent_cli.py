@@ -852,6 +852,12 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                 src = shutil.which(tool, path=base.get("PATH"))
                 if src:
                     os.symlink(src, f"{full}/{tool}")
+                elif tool in ("gh", "paperkey", "openssl", "bwrap"):
+                    # Contract tools only the audit looks for: a host without one (AlmaLinux has no paperkey package) would
+                    # otherwise fail the "host tools present" control below for a reason that is not bwrap.
+                    with open(f"{full}/{tool}", "w") as fh:
+                        fh.write("#!/bin/sh\nexit 0\n")
+                    os.chmod(f"{full}/{tool}", 0o755)
             rc_h, out_h = run("human-here", "--human", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=full)
             rc_r, out_r = run("zz-fixture-login", "backend-dev", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=full)
             ok("a missing operator tool is a warning on the operator's login, and the run goes on",
@@ -866,7 +872,7 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
             os.makedirs(nobwrap)
             for entry in os.listdir(full):
                 if entry != "bwrap":
-                    os.symlink(os.readlink(f"{full}/{entry}"), f"{nobwrap}/{entry}")
+                    os.symlink(f"{full}/{entry}", f"{nobwrap}/{entry}")
             rc, out_nb = run("zz-fixture-login", "backend-dev", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=nobwrap)
             ok("a host without bwrap is told at provisioning, with the package to install",
                has(r"^new-agent: 0\. debian: this host lacks .*bubblewrap.*: sudo apt-get install .*bubblewrap", out_nb), out_nb)
