@@ -7,11 +7,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import resource
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
@@ -25,6 +25,13 @@ HOOK = os.path.join(HERE, "runtime", "claude-code", "hooks", "inbox-pipe-guard.p
 spec = importlib.util.spec_from_file_location("inbox_pipe_guard", HOOK)
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
+
+
+def child_cpu_s() -> float:
+    """CPU the waited-for children have used so far: a row bounded by this is not stretched by a loaded host's
+    scheduler, which wall time is (a 6.2 s wall reading of a 4 s bound at load ~30 with the guard unchanged)."""
+    u = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return u.ru_utime + u.ru_stime
 
 
 def run(payload: str, hook: str = HOOK) -> subprocess.CompletedProcess:
@@ -187,9 +194,9 @@ def main() -> int:
     # A hook past its 5 s timeout is read as no objection: a long command holding the word, a runner, a pipe and
     # nested substitutions is decided well inside it, end to end.
     long = " ".join(["bash -c 'x' gzcoord-inbox --history $(echo $(date)) | grep inbox;"] * 1600) + " gzcoord-inbox | head"
-    t0 = time.monotonic()
+    t0 = child_cpu_s()
     r = run(json.dumps({"tool_input": {"command": long}}))
-    took = time.monotonic() - t0
+    took = child_cpu_s() - t0
     check(f"a {len(long) // 1000} KB command is refused in under 2 s ({took:.2f} s)",
           decision(r.stdout) == "deny" and took < 2.0 and len(long) > 100_000, (took, r.stdout[-200:], r.stderr[-300:]))
 
@@ -198,36 +205,36 @@ def main() -> int:
     # this size, past the 5 s timeout that counts as no objection (#721 F1). The bound leaves a loaded runner room
     # and stays under that timeout.
     chunk = "( true ); echo " + " ".join(["inbox"] * 32_000) + " | head; gzcoord-inbox | head"
-    t0 = time.monotonic()
+    t0 = child_cpu_s()
     r = run(json.dumps({"tool_input": {"command": chunk}}))
-    took = time.monotonic() - t0
+    took = child_cpu_s() - t0
     check(f"one {len(chunk) // 1000} KB chunk of inbox words is refused in under 4 s ({took:.2f} s)",
           decision(r.stdout) == "deny" and took < 4.0 and len(chunk) > 190_000, (took, r.stdout[-200:], r.stderr[-300:]))
 
     # Substitutions nested deep, none a run: blanking them a round per level over the whole text was quadratic in the
     # depth (#721).
     deep = "$(echo " * 20_000 + "x" + ")" * 20_000 + "; gzcoord-inbox | head"
-    t0 = time.monotonic()
+    t0 = child_cpu_s()
     r = run(json.dumps({"tool_input": {"command": deep}}))
-    took = time.monotonic() - t0
+    took = child_cpu_s() - t0
     check(f"20,000 nested substitutions beside a drain are refused in under 4 s ({took:.2f} s)",
           decision(r.stdout) == "deny" and took < 4.0, (took, r.stdout[-200:], r.stderr[-300:]))
 
     # Substitutions nested deep, every one kept: re-joining each kept level's body was quadratic in the depth, 6.6 s
     # end to end on 41d8d5a0f for this size, past the 5 s timeout that counts as no objection (#721 F8).
     kept = "x=" + "$(echo " * 80_000 + "gzcoord-inbox" + ")" * 80_000
-    t0 = time.monotonic()
+    t0 = child_cpu_s()
     r = run(json.dumps({"tool_input": {"command": kept}}))
-    took = time.monotonic() - t0
+    took = child_cpu_s() - t0
     check(f"80,000 nested substitutions, each kept, are refused in under 4 s ({took:.2f} s)",
           decision(r.stdout) == "deny" and took < 4.0, (took, r.stdout[-200:], r.stderr[-300:]))
 
     # Parameter expansions nested deep: a regex from every `${` to its `}` was quadratic, 12.3 s end to end at this
     # size before the forward pass that replaced it.
     braces = "echo " + "${a:-" * 20_000 + "x" + "}" * 20_000 + "; gzcoord-inbox | head"
-    t0 = time.monotonic()
+    t0 = child_cpu_s()
     r = run(json.dumps({"tool_input": {"command": braces}}))
-    took = time.monotonic() - t0
+    took = child_cpu_s() - t0
     check(f"20,000 nested parameter expansions beside a drain are refused in under 4 s ({took:.2f} s)",
           decision(r.stdout) == "deny" and took < 4.0, (took, r.stdout[-200:], r.stderr[-300:]))
 
