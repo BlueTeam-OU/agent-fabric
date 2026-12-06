@@ -42,14 +42,16 @@ role before it is used.
   exchange or brokerage; no guarantee of a token's success; publicity of
   an engagement is no endorsement; the liability limitation, its scope
   and its exceptions.
-- **The AI Act section is kept word for word.** Its wording is the
-  opinion `2026-11-09-ai-act-claims-blueteam-ee.md`, after
+- **The AI Act section rests on the opinion.** On 2026-11-11 it kept
+  word for word the opinion `2026-11-09-ai-act-claims-blueteam-ee.md`, after
   language-culture-en's native read (blueteam.ee 5a7103e), with the
   Scope paragraph resting on the owner's answers of 2026-11-10 that
   BlueTeam develops no Annex III high-risk AI system and builds no AI
   into an Annex I product for clients (blueteam.ee 1b2c398). Only a
   plain lead sentence is added above it, and its closing cross-reference
   names the renamed heading ("Not legal, accounting or tax advice").
+  Since 2026-11-12 it is two layers, plain bullets over a legal
+  paragraph, with two bullets reworded (section 7).
 
 ## 2. The law it was checked against
 

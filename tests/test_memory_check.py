@@ -441,16 +441,18 @@ class Anchors(Tree):
         self.assertEqual(row["verdict"], "fresh", row)
 
     def test_a_pure_move_behind_a_directory_link_off_the_move_list_is_no_change_either(self):
-        # docs/legal is no item of roots' move list, yet step B moved it behind a link like the rest.
-        self.write("docs/legal/draft.md", "the contract applies\n")
+        # identities/agents/<file> is no item of roots' move list (only its README is), yet step B moved the
+        # directory behind a link like the rest: stored_path's realpath fallback finds it (docs/legal was
+        # this case until it joined the list, j1068).
+        self.write("identities/agents/draft.md", "the contract applies\n")
         git(self.tree, "add", "-A")
         git(self.tree, "commit", "-q", "-m", "the draft", date="2026-03-02")
-        os.makedirs(os.path.join(self.tree, "operator", "docs"))
-        git(self.tree, "mv", "docs/legal", "operator/docs/legal")
-        os.symlink("../operator/docs/legal", os.path.join(self.tree, "docs", "legal"))
+        os.makedirs(os.path.join(self.tree, "operator", "identities"))
+        git(self.tree, "mv", "identities/agents", "operator/identities/agents")
+        os.symlink("../operator/identities/agents", os.path.join(self.tree, "identities", "agents"))
         git(self.tree, "add", "-A")
         git(self.tree, "commit", "-q", "-m", "split: move the instance data into operator/", date="2026-03-20")
-        self.slice("a", ("s", anchored("B.", ["docs/legal/draft.md"], observed="2026-03-10")))
+        self.slice("a", ("s", anchored("B.", ["identities/agents/draft.md"], observed="2026-03-10")))
         self.assertEqual(self.verdicts()["s"]["verdict"], "fresh")
 
     def test_a_merge_that_brings_in_what_a_parent_held_is_no_change(self):
