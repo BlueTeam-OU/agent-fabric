@@ -6,7 +6,10 @@ language-culture-en's native read (section 6), and again after two
 reads of the MiCA paragraph (REQUESTs 01a1cbe0, 01a1cc24). Revised
 2026-11-12 after the AI section took the crypto section's shape
 (section 7), and 2026-11-13 to record the owner's ruling on the
-Article 25(1) clause (section 4).
+Article 25(1) clause (section 4). Revised 2026-12-06 after
+OBSERVATION 01a24b54: section 7 no longer calls the page's Article 50
+sentence a quotation, and section 1's record of the Scope paragraph is
+in the past tense. No published wording changes.
 
 The owner asked the same day whether the page "Disclaimer about service
 scope" could be reorganised so that a prospective client reads it simply,
@@ -48,8 +51,8 @@ role before it is used.
   Scope paragraph resting on the owner's answers of 2026-11-10 that
   BlueTeam develops no Annex III high-risk AI system and builds no AI
   into an Annex I product for clients (blueteam.ee 1b2c398). Only a
-  plain lead sentence is added above it, and its closing cross-reference
-  names the renamed heading ("Not legal, accounting or tax advice").
+  plain lead sentence was added above it, and its closing cross-reference
+  was changed to name the renamed heading ("Not legal, accounting or tax advice").
   Since 2026-11-12 it is two layers, plain bullets over a legal
   paragraph, with two bullets reworded (section 7).
 
@@ -208,10 +211,20 @@ client the provider: the system is offered or put into use under the
 client's own name (Article 3(3)). Without it, the bullet told every
 client its legal role. The legal paragraph keeps the earlier
 sentences, with "third-party providers", "if" for "where" in the
-provider sentence, and the Article 50 sentence in Article 50(4)'s own
-words ("disclose that the content has been artificially generated or
-manipulated"). The section placed on blueteam.ee main at ccf2266 is
-the text below. Sources: Regulation (EU) 2024/1689 Articles 3(3),
+provider sentence, and the Article 50 sentence, which follows Article
+50(4) without quoting it. Article 50(4) has deployers "disclose that
+the content has been artificially generated or manipulated" for a deep
+fake, and "disclose that the text has been artificially generated or
+manipulated" for text published to inform the public on matters of
+public interest. The page says "disclose that content has been
+artificially generated or manipulated", without "the" and without
+quotation marks, so that one sentence covers both cases. Article 50(4)
+read 2026-12-06 in the Official Journal text (CELEX 32024R1689) and
+in consolidated text 02024R1689-20260727, both from the Publications
+Office (CELLAR), English: the two agree. blueteam.ee main at 0a457e7
+carries the same page sentence (src/pages/disclaimer.astro, read
+2026-12-06). The section placed on blueteam.ee main at ccf2266 is the
+text below. Sources: Regulation (EU) 2024/1689 Articles 3(3),
 3(4), 3(9), 3(11), 25(1) and 50(4), consolidated text
 02024R1689-20260727 from the Publications Office (CELLAR), English,
 read 2026-11-12; the Official Journal text governs where they differ.
