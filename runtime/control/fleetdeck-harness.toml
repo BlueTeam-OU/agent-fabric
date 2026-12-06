@@ -7,6 +7,12 @@
 # measured here). What was measured is one fetch of the agent-detection
 # index.toml at start (docs/live-checks/2026-10-31-fleetdeck-harness-unit.md);
 # no run with this file has yet shown which of those fetches it stops.
+# The harness server writes this key here on its first start (rust-ui-dev-01,
+# 2026-12-06: it appeared uncommitted in a checkout no session had edited);
+# committed, so that write leaves the tracked file unchanged and fabric-jobs
+# switch's clean-tree check passes. It is top-level, so it stays above [update].
+onboarding = false
+
 [update]
 version_check = false
 manifest_check = false
