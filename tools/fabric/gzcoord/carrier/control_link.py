@@ -125,7 +125,7 @@ def wait_ms(wait_s: float) -> int:
     non-integer value is refused and NOT sent, so a nan or huge budget must never reach the line as it is."""
     if not math.isfinite(wait_s):
         return WAIT_MS_MAX if wait_s > 0 else 0
-    return max(0, min(WAIT_MS_MAX, int(wait_s * 1000)))
+    return max(0, min(WAIT_MS_MAX, round(wait_s * 1000)))
 WRITE_WAIT_S = 5.0         # a line the child's pipe cannot take in this long: the child is not reading
 WEDGED_AFTER = 3           # consecutive sends that got no outbound at all: the child is not draining
 # An ask held by the Server in agentd's start-up window and not served within its budget: nothing was handed to the child.
@@ -811,9 +811,11 @@ class Carrier:
         The deadline counts from the first hand-over: a child that drains its pipe slowly makes each hand-over take
         seconds, and a budget that began after them let a 29-account send run past fabric-ctl's wait for it (j144:
         ctl gave up at its budget + 5 s and the answer went to a closed socket). A send not yet handed over when the
-        time is out is not made; it fails, never sent, and the relay carries it."""
+        time is out is not made; it fails, never sent, and the relay carries it. Each hand-over carries the time LEFT as its
+        child-side wait, not the whole budget: a send handed over late and held for the whole budget would outlive the deadline
+        and the request's ttl_s, which the child would still deliver after agentd had reported it unsent."""
         deadline = time.monotonic() + wait_s
-        started = [(a, self.start_send(a, record, wait_s) if time.monotonic() < deadline else failed(OUT_OF_TIME)) for a in addresses]
+        started = [(a, self.start_send(a, record, max(0.0, deadline - time.monotonic())) if time.monotonic() < deadline else failed(OUT_OF_TIME)) for a in addresses]
         return {a: self.child.settle(s, deadline - time.monotonic()) for a, s in started}
 
     def reply(self, request: dict, reply: dict) -> None:

@@ -8,7 +8,8 @@
              "local_endpoint":<endpoint>,"direction":"in","id":"u<n>","text":...}
            a send, answered TWICE (the real one does):
              {"event":"outbound","id":"p<n>","problem":null,"ref":<ref>,"status":"accepted"}
-  stdin    {"send":{"conversation":"<peer>/<endpoint>","text":...,"ref":...,"pending":false}} per line; a line
+  stdin    {"send":{"conversation":"<peer>/<endpoint>","text":...,"ref":...,"pending":false,"wait_ms":<int>}} per line (the
+           fake reads and ignores wait_ms: it neither refuses it out of bounds nor cancels at it); a line
            that is not a JSON object is answered {"event":"input-refused","reason":..,"ref":null}.
   exit     SIGTERM ends it with 0; end of stdin does NOT end it.
 

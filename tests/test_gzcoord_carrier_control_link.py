@@ -223,13 +223,16 @@ class ChildCases(Net):
         sends = os.path.join(self.scratch(), "sends")
         a, _b = self.node("alice", extra_env={"FAKE_SENDS": sends}), self.node("bob")
         self.assertTrue(a.child.settle(a.child.send(f"{PEERS['bob']}/fabric-control", "t"), 5)[0])   # the default is a reply's
-        self.assertTrue(all(r[0] for r in a.carrier.send_to(["h/bob"], reply(), cc.SEND_WAIT_S).values()))
+        a.carrier.reply(request(frm="h/bob"), reply())   # the production reply path, not a budget the test names
         self.assertTrue(all(r[0] for r in a.carrier.send_to(["h/bob"], request(), 7.5).values()))
         for budget in (-3.0, 1e9, float("inf"), float("nan")):
             a.child.settle(a.child.send(f"{PEERS['bob']}/fabric-control", "t", budget), 5)
         with open(sends, encoding="utf-8") as fh:
             got = [json.loads(l)["wait_ms"] for l in fh]
-        self.assertEqual(got, [10000, 10000, 7500, 0, 86_400_000, 86_400_000, 0])
+        # a fan-out hand-over carries the time left, a hair under the budget: within a second of it, and never above
+        self.assertEqual([got[0], got[3:]], [10000, [0, 86_400_000, 86_400_000, 0]])
+        self.assertTrue(9000 <= got[1] <= 10000, got)
+        self.assertTrue(6500 <= got[2] <= 7500, got)
         self.assertTrue(all(type(w) is int and 0 <= w <= 86_400_000 for w in got))
 
     def test_a_failed_event_with_a_ref_ends_that_send_failed_with_the_reason(self):
@@ -312,7 +315,9 @@ class ChildCases(Net):
 
     def test_slow_hand_overs_count_against_the_budget_and_the_rest_are_never_sent(self):
         n = self.node("alice")
+        waits = []
         def slow(address, record, wait_s):
+            waits.append(wait_s)
             time.sleep(0.3)   # a child that drains its pipe slowly: each hand-over takes this long
             return cc.failed("slow stub")
         t0 = time.monotonic()
@@ -323,6 +328,10 @@ class ChildCases(Net):
         never = [a for a, (ok, why) in got.items() if why == cc.OUT_OF_TIME]
         self.assertTrue(0 < len(never) < 10, got)
         self.assertEqual(sorted(got), sorted(f"h/a{i}" for i in range(10)), "every address has an outcome")
+        # a hand-over made late is held by the child only for the time that is left, never the whole budget past the deadline
+        self.assertLessEqual(waits[0], 1.0)
+        self.assertTrue(all(later < earlier - 0.2 for earlier, later in zip(waits, waits[1:])), waits)
+        self.assertTrue(all(handed + w <= 1.0 + 0.05 for handed, w in zip((0.3 * i for i in range(len(waits))), waits)), waits)
 
     def test_a_child_that_answers_nothing_three_sends_running_is_ended_and_restarted(self):
         n = self.node("alice", extra_env={"FAKE_SILENT": "1"})
