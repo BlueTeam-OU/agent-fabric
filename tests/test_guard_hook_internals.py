@@ -87,9 +87,10 @@ class PipeStatus(unittest.TestCase):
         k = 64 * 1024
         for cmd in ("| tail && git -C 'a' -c " * (k // 24), "| tail " + "&& git " * (k // 7),
                     "| tail && git " + "-C git " * (k // 8), "| tail &&" + " " * k + "git push"):
-            start = time.monotonic()
+            # CPU time: the guard's own work, not the scheduler's delay on a loaded host.
+            start = time.process_time()
             PSG.refused(cmd)
-            self.assertLess(time.monotonic() - start, 2.0, cmd[:40])
+            self.assertLess(time.process_time() - start, 2.0, cmd[:40])
 
     def test_the_named_cases(self):
         self.assertTrue(PSG.refused('check | tail -1 && git -C "my dir" commit -m x'))
