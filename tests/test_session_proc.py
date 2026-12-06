@@ -106,7 +106,7 @@ def main() -> int:
         check("old layout: the nearest claude is the session", session_proc.nearest_session(50, old) == 30)
         check("new layout: the session is the version-named process, not the daemon above it",
               session_proc.nearest_session(60, new) == 80)
-        check("…and the old walk stops at the daemon of the 2026-11-13 tree (positive control: the case can fail)",
+        check("…and the old walk stops at bg-pty-host of the 2026-11-13 tree (positive control: the case can fail)",
               old_walk(60, build(os.path.join(tmp, "j800-old"), J800)) == 90)
         check("new layout: a walk that starts at the session counts it", session_proc.nearest_session(80, new) == 80)
         check("new layout: a walk that starts above the session finds none (the daemon is no session)",
@@ -142,7 +142,8 @@ def main() -> int:
               session_proc.nearest_session_in({p: (v[1], v[0], v[2]) for p, v in NEW.items()}, 85) is None
               and session_proc.nearest_session_in({p: (v[1], v[0], v[2]) for p, v in NEW.items()}, 60) == 80)
         check("the harness named by its path or by `claude` is a session, a title that merely starts with it is not",
-              session_proc.matches("2.1.322", [VBIN]) and session_proc.matches("claude", ["claude"])
+              session_proc.matches("2.1.322", [VBIN]) and session_proc.matches("2.1.322", ["claude", "--session-id", "s"])
+              and session_proc.matches("claude", ["claude"])
               and session_proc.matches("claude", ["/usr/bin/claude", "x"])
               and not session_proc.matches("2.1.322", ["claude bg-pty-host"]) and not session_proc.matches("2.1.322", ["ugrep"]))
         j800 = build(os.path.join(tmp, "j800"), J800)

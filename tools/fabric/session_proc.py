@@ -10,8 +10,9 @@ THE RULE (j836, 2026-11-14). A session's process is the nearest ancestor that is
   dotted version (the path of the versioned binary). Every harness process of a `claude --bg` session has comm
   `2.1.322`, so comm alone also takes in bg-pty-host (argv[0] the one string `claude bg-pty-host`), bg-spare
   (`claude bg-spare`) and the harness binary run as a tool (an orphaned `ugrep`): none of them is a session.
-WHY the daemon is excluded. Under the new layout the daemon is also comm `claude` (cwd the home directory, argv
-`claude daemon ...`) and is an ancestor of every session. A walk that stops at the first comm `claude` stops there:
+WHY the daemon is excluded. Under the new layout the daemon is an ancestor of every session; its comm follows how it
+was exec'd (`claude` in the 2026-11-13 tree, `2.1.322` under `claude --bg`), and its argv[1] `daemon` removes it either
+way (cwd the home directory, argv `claude daemon ...`). A walk that stops at the first comm `claude` stops there:
 the wrong cwd for a review brief's clone check, the wrong environment for status, and a SIGTERM from `fabric-fresh`
 that would end every session of the host's daemon, not the one that asked.
 
