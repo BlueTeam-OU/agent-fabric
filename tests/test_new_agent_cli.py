@@ -390,7 +390,7 @@ def main() -> int:
             for entry in os.listdir(nogh):
                 if entry != "python3":
                     os.symlink(os.readlink(f"{nogh}/{entry}"), f"{oldpy}/{entry}")
-            for tool in ("gh", "paperkey", "openssl"):
+            for tool in ("gh", "paperkey", "openssl", "bwrap"):
                 src = f"{ghbin}/gh" if tool == "gh" else shutil.which(tool, path=base.get("PATH"))
                 if src and not os.path.exists(f"{oldpy}/{tool}"):
                     os.symlink(src, f"{oldpy}/{tool}")
@@ -851,11 +851,17 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
             for tool in ("bash", "python3", "getent", "id", "sudo", "hostname", "readlink", "dirname", "basename", "cut", "grep",
                          "sed", "head", "tail", "tr", "sort", "uniq", "mktemp", "cat", "env", "cp", "mkdir", "rm", "ls", "ln",
                          "chmod", "tee", "wc", "awk", "xargs", "curl", "ssh", "git", "jq", "gpg", "node", "npm", "sha256sum",
-                         "stat", "pgrep", "timeout", "flock", "useradd", "usermod", "shred", "install", "gh", "paperkey", "openssl",
+                         "stat", "pgrep", "timeout", "flock", "useradd", "usermod", "shred", "install", "gh", "paperkey", "openssl", "bwrap",
                          "cmp"):
                 src = shutil.which(tool, path=base.get("PATH"))
                 if src:
                     os.symlink(src, f"{full}/{tool}")
+                elif tool in ("gh", "paperkey", "openssl", "bwrap"):
+                    # Contract tools only the audit looks for: a host without one (AlmaLinux has no paperkey package) would
+                    # otherwise fail the "host tools present" control below for a reason that is not bwrap.
+                    with open(f"{full}/{tool}", "w") as fh:
+                        fh.write("#!/bin/sh\nexit 0\n")
+                    os.chmod(f"{full}/{tool}", 0o755)
             rc_h, out_h = run("human-here", "--human", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=full)
             rc_r, out_r = run("zz-fixture-login", "backend-dev", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=full)
             ok("a missing operator tool is a warning on the operator's login, and the run goes on",
@@ -863,6 +869,17 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                and has(r"^new-agent: 1\. ", out_h), f"rc={rc_h}\n{out_h}")
             ok("…and is not said to a role account (positive control: its host audit ran)",
                has(r"^new-agent: 0\. debian: ", out_r) and "operator's desktop" not in out_r, out_r)
+            # review_check's sandbox needs bwrap (ADR-065 rule 3): the contract names it, and its Debian package is bubblewrap.
+            # The positive control is the clean run above: the same PATH with bwrap is not told to lack anything.
+            ok("with bwrap on PATH the host-tool line is clean", has(r"^new-agent: 0\. debian: host tools present", out_r), out_r)
+            nobwrap = f"{sandbox}/nobwrap"
+            os.makedirs(nobwrap)
+            for entry in os.listdir(full):
+                if entry != "bwrap":
+                    os.symlink(f"{full}/{entry}", f"{nobwrap}/{entry}")
+            rc, out_nb = run("zz-fixture-login", "backend-dev", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=nobwrap)
+            ok("a host without bwrap is told at provisioning, with the package to install",
+               has(r"^new-agent: 0\. debian: this host lacks .*bubblewrap.*: sudo apt-get install .*bubblewrap", out_nb), out_nb)
             rc, out = run("human-here", "backend-dev", "--no-claude-account", "--dry-run")
             ok("an agent's run on a login placed as a human is refused", rc == 1 and "human-here is a human login" in out, out)
             rc, out = run("zz-fixture-login", "--human", "--dry-run")
