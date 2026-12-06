@@ -635,9 +635,10 @@ def main() -> int:
                        ("100 000 nested evals", "eval " * 100000 + "fabric-pr post-review 1"),
                        ("100 000 spaces after the bare prefix", "fabric-pr post-review" + " " * 100000 + ";"),
                        ("100 000 separators, neither word", ";" * 100000)):
-        t = time.monotonic()
+        # CPU time: the guard's own work, which a loaded host's scheduler does not stretch (it failed at 3.02 s of wall clock at load ~30).
+        t = time.process_time()
         g.refused(cmd)
-        took = time.monotonic() - t
+        took = time.process_time() - t
         check(f"fast: {label} ({took:.2f} s)", took < 2.0, took)
 
     # The hook end to end: a deny line on a refused command, nothing otherwise, exit 0 on what it cannot read.

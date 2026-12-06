@@ -1118,9 +1118,10 @@ def main() -> int:
         long_words = [str(i) for i in range(50000)]
         for label, argv in (("argv", ["sleep", "600", *long_words]),
                             ("eval", ["/bin/bash", "-c", f"{g.SHELL_HEAD}sleep 600 {' '.join(long_words)}{g.SHELL_TAIL}"])):
-            started = time.monotonic()
+            # CPU time, not wall clock: a loaded host stretched this row to 2.31 s of wall time (#747 round 2).
+            started = time.process_time()
             named = g.is_inbox(argv)
-            took = time.monotonic() - started
+            took = time.process_time() - started
             check(f"fast: is_inbox on a 50,000-word {label} answers in under 3 s", not named and took < 3, took)
         # A process is named by pid and name, never by its argv, which may
         # carry a token (review of #242, C6): the sibling's sentinel is in
