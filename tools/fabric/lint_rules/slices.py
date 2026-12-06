@@ -134,6 +134,14 @@ def link_warnings(corpus: str, label: str, fabric_root: str, project_corpus: str
         dead[row["slice"]].append(f"{shown} ({row['why']})")
     for rel, targets in sorted(dead.items()):
         WARNINGS.append(f"{label}/{rel}: links to no slice its reader has: {', '.join(targets)}")
+    # A section named in prose that its target lacks (j209): the drain's `unresolved_sections`, a warning for the same reason.
+    from assembler.links import THIS_FILE, unresolved_sections
+    missing: dict[str, list[str]] = defaultdict(list)
+    for row in unresolved_sections(files, [corpus], fabric_root, project_corpus):
+        where = row["target"] if row["target"] == THIS_FILE else f"[[{row['target']}]]"
+        missing[row["slice"]].append(f"{row['section']} in {where}")
+    for rel, names in sorted(missing.items()):
+        WARNINGS.append(f"{label}/{rel}: names a section its target does not have: {', '.join(names)}")
 
 
 def flat_and_dir_findings(base: str, label: str) -> list[str]:

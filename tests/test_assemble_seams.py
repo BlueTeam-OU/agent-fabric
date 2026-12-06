@@ -428,6 +428,28 @@ def test_j112_every_link_and_references_topic_that_resolves_to_no_slice_is_repor
     assert "[[here]] and [[unwritten-note]]" in ta.read(ta.proj(out, "alpha", "solution", "here.md"))
 
 
+def test_j209_a_section_named_in_prose_that_its_target_lacks_is_reported_beside_the_links(tmp: str) -> None:
+    """"the section X in [[Z]]" is a row of the report's `unresolved_sections` and a line of the run's summary when Z has no
+    `### X`; a section it has, one named in a code span and a section of a dead [[Z]] give none (the dead link is the link row).
+    Reported, never a failure, never rewritten."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [
+        {"class": "solution", "topic": "target-slice", "title": "Target", "evidence": ["h1"], # The drain writes a claim's body one level down: `## kept` is the `### kept` section of the slice.
+         "body": "## kept\n\nFact."},
+        {"class": "solution", "topic": "citing", "title": "Citing", "evidence": ["h1"],
+         "body": "The section kept in [[target-slice]], the sections lost and kept in [[target-slice]], `the section coded in [[target-slice]]`, "
+                 "the section any in [[no-such-memory]]."},
+    ])})
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(ta.read(os.path.join(ta.working_copy(out), ".agent-fabric", "memory", "last-drain-report.json")))
+    found = [(r["slice"].rsplit("/", 1)[1], r["heading"], r["target"], r["section"], r["why"]) for r in report["unresolved_sections"]]
+    assert found == [("citing.md", "Citing", "target-slice", "lost", "no such section")], found
+    assert "UNRESOLVED SECTIONS" in proc.stderr and "the section lost in [[target-slice]]: no such section" in proc.stderr, proc.stderr
+    assert "coded" not in proc.stderr.split("UNRESOLVED SECTIONS")[1], proc.stderr
+    # The control: the dead target is still the link row.
+    assert [r["target"] for r in report["unresolved_links"] if r["slice"].endswith("citing.md")] == ["no-such-memory"], report["unresolved_links"]
+
+
 def tree_bytes(root: str) -> dict[str, bytes]:
     found = {}
     for dirpath, _dirs, names in os.walk(root):
@@ -516,6 +538,7 @@ def main() -> int:
         test_j485_a_body_that_carries_its_own_observed_footer_gets_one_footer,
         test_j485_a_slice_re_rendered_from_a_body_with_its_footer_carries_one,
         test_j88_a_run_writes_only_into_the_fabric_and_working_copy_it_names,
+        test_j209_a_section_named_in_prose_that_its_target_lacks_is_reported_beside_the_links,
         test_j207_a_source_accounts_root_named_by_the_environment_is_not_written,
         test_j112_every_link_and_references_topic_that_resolves_to_no_slice_is_reported,
     ]
