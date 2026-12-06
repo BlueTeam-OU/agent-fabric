@@ -1769,8 +1769,10 @@ def main() -> int:
             elif checkout == "main":
                 where = w.repo
                 subprocess.run(["git", "-C", w.repo, "checkout", "-q", theirs], check=True, env=git_env())
+            elif checkout == "detached":
+                subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", "--detach", where, theirs], check=True, env=git_env())
             elif checkout == "scratch":
-                subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", where, "main", "-b", "scratch-name"], check=True, env=git_env())
+                subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", where, "main", "-b", "release/2026/12"], check=True, env=git_env())
             else:
                 subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", where, "main", "-b", f"{host}/{login}/feat/wt"], check=True, env=git_env())
             gh_says(open_prs=[{"number": 40, "headRefName": mine, "isDraft": False}])
@@ -1790,6 +1792,10 @@ def main() -> int:
         w, where, j1 = foreign_world("scratch")
         rc, out, err = w.switch(j1)
         check("a worktree on a branch named as no login's is not another login's work: the open pull request",
+              rc == 0 and w.job(j1).get("branch") == mine, out + err + repr(w.job(j1)))
+        w, where, j1 = foreign_world("detached")
+        rc, out, err = w.switch(j1)
+        check("a detached HEAD names no branch: the open pull request",
               rc == 0 and w.job(j1).get("branch") == mine, out + err + repr(w.job(j1)))
         w, where, j1 = foreign_world("main")
         rc, out, err = w.switch(j1)

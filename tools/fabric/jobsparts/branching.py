@@ -6,7 +6,7 @@ recorded branch, always: a job that records a branch is resumed on it (its workt
 given another job's, so a branch that has landed or is gone from this clone and origin is refused, said, never replaced (the one
 exception: a paused job asked to --repoint is taken from a landed branch to this agent's one open pull request, which may be armed
 if it is in no merge queue and the repository disarms on push); a blocked job whose recorded branch landed counts as one with no branch; only a job
-with no branch gets one: the branch another login's worktree has checked out, when the job's working copy is that worktree (a supply
+with no branch gets one: the branch of another login that the job's working copy, a linked worktree, has checked out (a supply
 job commits onto a merging contributor's branch, which no for/ name of this login can name, j294); else this agent's open pull request in the repository, when it is still addable; else, for a job that needs that
 pull request merged first, a block on it; else a new branch off the freshly fetched default branch. Whatever is chosen is not behind
 the default branch unless the merge conflicts: an existing branch gets the default merged into it, locally and unpushed, in a worktree
@@ -265,16 +265,20 @@ def _resume(wc: str, repo: str, job: dict, default: str, repoint: bool) -> Choic
 
 
 def _foreign_checked_out(wc: str, default: str) -> str | None:
-    """The branch `wc` has checked out when `wc` is a linked worktree on a branch that is neither the default nor one of this login's but named as another login's (<host>/<login>/…), else
-    None: a job added with --working-copy on another login's branch is meant to work on it (j294). A main checkout is not asked: it sits
+    """The branch `wc` has checked out when `wc` is a linked worktree on a branch that is neither the default nor one of this
+    login's but shaped as another login's (<host>/<login>/<type>/…), else None: a job added with --working-copy on another login's branch is meant to work on it (j294). A main checkout is not asked: it sits
     on whatever the last command left, and a job added from it is not thereby aimed at that branch. A detached HEAD names no branch."""
     top = vcs.toplevel(wc)
     if not top or os.path.realpath(vcs.main_checkout(top)) == os.path.realpath(top):
         return None
     r = vcs.run(top, "symbolic-ref", "-q", "--short", "HEAD", check=False)
+    if r.returncode not in (0, 1):      # 1 is a detached HEAD under -q; anything else is git failing, which is not "no branch"
+        raise vcs.VcsError(f"git symbolic-ref HEAD in {top}: exit {r.returncode}: {(r.stderr.strip().splitlines() or [''])[-1]}")
     branch = r.stdout.strip() if r.returncode == 0 else ""
-    # A login's branch is <host>/<login>/<type>/<what>: a worktree on a scratch name is no one's work to continue.
-    if (not branch or branch == default or len(branch.split("/")) < 3
+    # A login's branch is <host>/<login>/<type>/<what> (branch_name, the for/ names): other three-part names (dependabot/…, a fork's
+    # user/fix/x) are no login's work to continue.
+    parts = branch.split("/")
+    if (not branch or branch == default or len(parts) < 4 or parts[2] not in (*TYPES, "for")
             or branch.startswith(f"{identity.current_host()}/{identity.current_agent()}/")):
         return None
     return branch
