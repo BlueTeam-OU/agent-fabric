@@ -245,7 +245,7 @@ _MOVING = (
     ("policies", "forge-keys"),
     ("routing", "profiles.json"), ("routing", "policies"),
     ("memory", "domains"), ("memory", "shared"), ("memory", "agents"),
-    ("docs", "live-checks"),
+    ("docs", "live-checks"), ("docs", "legal"),
 )
 
 

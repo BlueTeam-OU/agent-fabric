@@ -26,7 +26,14 @@ wording; the notice takes the rulings sent in REPLY 01a1caeb. Section
 the financial year in which the invoice was recorded (re-read
 2026-11-11, same redaction). The owner confirmed the same day that
 Blueteam has a Telegram account, so section 7 keeps Telegram. The draft
-is final but for the date of publication. The reasons are in `2026-10-15-privacy-notice-blueteam-ee.md`. Placing
+is final but for the date of publication.
+Published 2026-11-11: brand-comms placed the notice on blueteam.ee
+dated "Last updated: 11 November 2026" (`blueteam.ee` main 40a655a,
+`src/pages/privacy.astro`; brand-comms REPLY 01a1cb8d; read from that
+commit 2026-11-11), so the last `[FACT: …]` below now carries that date.
+That the page's wording matches this draft was not compared here. The
+reasons are in
+`2026-10-15-privacy-notice-blueteam-ee.md`. Placing
 it on the site is brand-comms's work in the `blueteam.ee` repository,
 and the copy review is language-culture's.
 
@@ -41,8 +48,8 @@ notice in the same step.
 
 How to read this draft:
 
-- `[FACT: …]` is a fact the owner fills in before publishing; one is
-  left, the date, which brand-comms fills on publishing.
+- `[FACT: …]` was a fact the owner filled in before publishing; none
+  is left since the date of publication, 11 November 2026, was filled.
 - Every article number in the text is GDPR, read from the official text
   on 2026-10-15; the opinion's section 3 lists each one.
 - The Swiss law in section 10 is `legal-expert-ch`'s reading of
@@ -61,7 +68,7 @@ How to read this draft:
   Switzerland, its name and address must be published, and section 10
   changes in the same step.
 
-The owner's facts (2026-11-10, two closed on 2026-11-11), and what each rests on:
+The owner's facts (2026-11-10, three closed on 2026-11-11), and what each rests on:
 
 - The data protection contact in section 1 is the owner's word. The
   retention periods in section 2 for enquiries (24 months) and client
@@ -90,6 +97,9 @@ The owner's facts (2026-11-10, two closed on 2026-11-11), and what each rests on
   still carries "Updated: December 1, 2025" and "Effective: January 1,
   2026", with §4.1 unchanged. If OpenAI issues a new version, section 6
   is checked against it.
+- Telegram in section 7: the owner's word of 2026-11-11 that BlueTeam
+  has a Telegram account. If the account is closed, section 7 drops
+  Telegram in the same step.
 - Section 10 and OpenAI's copy: `legal-expert-ch` answered
   on 2026-11-10 (`2026-11-10-fadp-eu-sccs-openai-us-copy.md`, commit
   0624d246, on `develop-qzapp/legal-expert-ch/for/user/fadp-swiss-marks-blueteam-ee`).
@@ -98,8 +108,12 @@ The owner's facts (2026-11-10, two closed on 2026-11-11), and what each rests on
   agreement states none, and an EU adequacy decision has no effect for
   Swiss data. The owner answered on 2026-11-10: no personal data of
   persons in Switzerland reach OpenAI through our use (F3 of that
-  note). F1 does not hold: the OpenAI company that keeps the US copy is
-  not certified under the Swiss-U.S. Data Privacy Framework. F2 cannot
+  note). F1 is unverified: whether the OpenAI company that keeps the US
+  copy is certified under the Swiss-U.S. Data Privacy Framework was not
+  established, since the public list could not be queried on 2026-11-10
+  (that note, F1); OpenAI's data processing agreement claims no Data
+  Privacy Framework certification (above). Section 10 does not rely on
+  F1. F2 cannot
   be read from OpenAI's public data processing agreement: read in full
   on 2026-11-10, its Schedule 1 section 8 completes the clauses for UK
   data only, with nothing Swiss. Section 10 therefore says nothing of a
@@ -114,7 +128,7 @@ The owner's facts (2026-11-10, two closed on 2026-11-11), and what each rests on
 
 ## Privacy Policy
 
-*Last updated: [FACT: date of publication]*
+*Last updated: 11 November 2026*
 
 This policy explains how BlueTeam OÜ uses personal data when you contact
 us, become our client, or visit this website.

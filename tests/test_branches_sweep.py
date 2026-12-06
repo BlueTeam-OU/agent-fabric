@@ -4,7 +4,7 @@ detached; what keeps one, and what is said. `--sweep --all` over every working c
 Run as the command (bin/fabric-branches, override with FABRIC_BRANCHES), in sandboxes of their own; the existing oracles
 tests/test_fabric_branches_cli.py and tests/test_branches.py run unchanged beside it.
 
-Each case names the mutation it fails on, planted on the source as formatted (29 were, each caught; the case is the test's name):
+Each case names the mutation it fails on, planted on the source as formatted (29 were, each caught, and 2026-12-06 three more; the case is the test's name):
   tools/fabric/branches.py   removal asks `n == "0"` again (pushed_unmerged, detached_pushed_head, all_sweeps); `unpushed` clause dropped
                              (commits_on_no_remote, a_branch_the_remote_no_longer_has); changes read as none (changes_and_untracked);
                              `is_bytecode` always False or True (ignored_files); lock / "this one" / "in use" / live-cwd clauses dropped
@@ -15,6 +15,9 @@ Each case names the mutation it fails on, planted on the source as formatted (29
                              own session ignored, a dead harness read as live, a broken or malformed registry entry skipped, a missing
                              registry read as empty (the session cases); `session_dirs` following a link or taking any name; the cache of
                              uid + 1 (another_logins_cache).
+                             `is_tagged_cache`: the signature comparison dropped (tagged_cache_dir_keeps_no_worktree, the unsigned tag), the
+                             ancestor walk cut to the parent (the nested target/), the realpath guard dropped, the open made blocking or the
+                             regular-file check dropped (TaggedCache: the symlinked directory, the FIFO tag, the FIFO already holding the signature; planted 2026-12-06)
                              the jobs: the `named` clause dropped, "delivered" counted as wanted, "paused" not, an unreadable list or a
                              record without a path read as none, the "job list unreadable" clause dropped (the job cases, planted 2026-10-24)
   jobsparts, control         the switch's sweep not run / run without --worktrees / its report on stdout in --json / the kept lines dropped
@@ -24,10 +27,12 @@ The environment is built from scratch: PATH (a fake gh first, so no case reaches
 AGENT_FABRIC_*, GITHUB_* or CLAUDE_* variable of the session reaches the command (the session id of the live case is planted)."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -44,6 +49,47 @@ UID = os.geteuid()
 ENDED = "11111111-2222-3333-4444-555555555555"
 LIVE = "66666666-7777-8888-9999-aaaaaaaaaaaa"
 GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+
+
+class TaggedCache(unittest.TestCase):
+    """is_tagged_cache directly: git never lists a path through a symlink, so the sweep cannot reach the guard."""
+
+    def test_a_directory_reached_through_a_symlink_is_not_tagged(self):
+        spec = importlib.util.spec_from_file_location("branches_direct", os.path.join(ROOT, "tools", "fabric", "branches.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+        spec.loader.exec_module(mod)
+        t = os.path.realpath(tempfile.mkdtemp(prefix="tag-"))
+        self.addCleanup(shutil.rmtree, t, True)
+        out, root = os.path.join(t, "out"), os.path.join(t, "wt")
+        os.makedirs(out)
+        os.makedirs(os.path.join(root, "real"))
+        for d in (out, os.path.join(root, "real")):
+            with open(os.path.join(d, "CACHEDIR.TAG"), "wb") as fh:
+                fh.write(Sweep.SIG)
+        os.symlink(out, os.path.join(root, "link"))
+        self.assertTrue(mod.is_tagged_cache(root, "real", {}), "positive control")
+        self.assertFalse(mod.is_tagged_cache(root, "link", {}))
+        os.makedirs(os.path.join(root, "fifo"))
+        os.mkfifo(os.path.join(root, "fifo", "CACHEDIR.TAG"))
+        old = signal.signal(signal.SIGALRM, lambda *_: self.fail("blocked on a FIFO CACHEDIR.TAG"))
+        self.addCleanup(signal.signal, signal.SIGALRM, old)
+        signal.alarm(10)
+        try:
+            self.assertFalse(mod.is_tagged_cache(root, "fifo", {}))
+        finally:
+            signal.alarm(0)
+        # A FIFO that already holds the signature (a reader and a writer of the test's own keep it open and buffered) must still
+        # not read as a tag: only the regular-file check stops this, the writerless one above reads empty either way.
+        os.makedirs(os.path.join(root, "fed"))
+        fed = os.path.join(root, "fed", "CACHEDIR.TAG")
+        os.mkfifo(fed)
+        rfd = os.open(fed, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, rfd)
+        wfd = os.open(fed, os.O_WRONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, wfd)
+        os.write(wfd, Sweep.SIG)
+        self.assertFalse(mod.is_tagged_cache(root, "fed", {}))
 
 
 class Sweep(unittest.TestCase):
@@ -171,6 +217,48 @@ class Sweep(unittest.TestCase):
         self.assertFalse(os.path.exists(byte), "bytecode alone does not keep a worktree")
         self.assertTrue(os.path.isdir(built) and os.path.isdir(secret), out)
         self.assertEqual(out.count("ignored path(s)"), 2, out)
+
+    SIG = b"Signature: 8a477f597d28d172789f06886806bc55\n# cache\n"
+
+    def ignoring_wc(self, *patterns):
+        with open(os.path.join(self.wc, ".gitignore"), "w", encoding="utf-8") as fh:
+            fh.write("".join(p + "\n" for p in patterns))
+        self.git(self.wc, "add", ".gitignore")
+        self.git(self.wc, "commit", "-q", "-m", "ignore")
+        self.git(self.wc, "push", "-q", "origin", "HEAD:main")
+        self.git(self.wc, "fetch", "-q", "origin")
+
+    def cache(self, wt, rel, tag=SIG):
+        os.makedirs(os.path.join(wt, rel))
+        open(os.path.join(wt, rel, "data"), "wb").close()
+        if tag is not None:
+            with open(os.path.join(wt, rel, "CACHEDIR.TAG"), "wb") as fh:
+                fh.write(tag)
+
+    def test_tagged_cache_dir_keeps_no_worktree(self):
+        self.ignoring_wc(".ruff_cache/", "target/", ".env", "cache", "link")
+        signed = self.worktree("signed", pushed=True)
+        self.cache(signed, ".ruff_cache")
+        unsigned = self.worktree("unsigned", pushed=True)
+        self.cache(unsigned, ".ruff_cache", tag=b"Signature: 8a477f597d28d172789f06886806bc5\n")
+        beside = self.worktree("beside", pushed=True)
+        self.cache(beside, ".ruff_cache")
+        open(os.path.join(beside, ".env"), "wb").close()
+        nested = self.worktree("nested", pushed=True)
+        self.cache(nested, "crates/x/target")   # the tag is two levels above the file
+        os.makedirs(os.path.join(nested, "crates/x/target/debug"))
+        open(os.path.join(nested, "crates/x/target/debug/out"), "wb").close()
+        linked = self.worktree("linked", pushed=True)
+        outside = os.path.join(self.t, "outside-cache")
+        self.cache(outside, ".")
+        os.symlink(outside, os.path.join(linked, "cache"))
+        rc, out, err = self.sweep()
+        self.assertFalse(os.path.exists(signed), out)
+        self.assertFalse(os.path.exists(nested), out)
+        for kept in (unsigned, beside, linked):
+            self.assertTrue(os.path.isdir(kept), out)
+        self.assertRegex(out, r"(?m)\S*/beside\s+beside\s+1 ignored path\(s\)$")
+        self.assertEqual(out.count("ignored path(s)"), 3, out)
 
     def test_a_lock_keeps(self):
         wt = self.worktree("held", pushed=True)

@@ -444,6 +444,32 @@ def case_a_dead_link_is_a_warning_never_a_finding() -> None:
         assert "target.md: links" not in out, f"a slice with no link warned:\n{out}"
 
 
+def case_a_section_a_slice_names_and_its_target_lacks_is_a_warning_never_a_finding() -> None:
+    """j209: "the section X in [[Z]]" where Z has no `### X` is a warning, one per slice, with the readers of a link; a dead [[Z]]
+    is the link warning alone. Kills: not calling unresolved_sections from link_warnings, a warning promoted to a finding,
+    a dead target reported per section as well."""
+    def slice_of(topic: str, body: str) -> str:
+        return SLICE.replace("tier: 2\n", f'tier: 2\ntopic: "{topic}"\n').replace("A claim with provenance.", f"## A section\n\n{body}")
+
+    with tempfile.TemporaryDirectory() as root:
+        fabric = make_base(root)
+        line = " — A well-formed slice, shaped like the real ones\n"
+        field = "../agent-fabric/memory/domains/web-dev/domain/"
+        local = ".agent-fabric/memory/web-dev/solution/"
+        write(proj(fabric, "INDEX.md"), index_for(*(f"- [`{p}`]({p}){line}" for p in (f"{field}target.md", f"{local}local.md"))))
+        write(dom(fabric, "domain", "target.md"), slice_of("the-target", "### kept-name\n\nThe fact."))
+        write(proj(fabric, "solution", "local.md"), slice_of("the-local", "The section kept-name in [[the-target]]."))
+        code, out = run_lint(fabric)
+        assert code == 0 and "names a section" not in out, f"a section that exists warned:\n{out}"
+        write(proj(fabric, "solution", "local.md"), slice_of(
+            "the-local", "The sections kept-name and old-name in [[the-target]]; the section gone in [[no-such-slice]]; `the section x in [[the-target]]`."))
+        code, out = run_lint(fabric)
+        assert code == 0, f"a missing section failed the lint:\n{out}"
+        assert "/web-dev/solution/local.md: names a section its target does not have: old-name in [[the-target]]\n" in out + "\n", out
+        assert "gone in" not in out and "x in [[" not in out, f"a dead target or a code span gave a section row:\n{out}"
+        assert "[[no-such-slice]] (no such topic)" in out, f"control: the dead link is reported as a link:\n{out}"
+
+
 def case_a_cue_in_another_script_is_refused() -> None:
     """A slice's description and its headings are English like its body:
     they are the index line and what a holder reads before choosing.
@@ -1672,21 +1698,21 @@ def case_a_moved_path_link_points_at_the_operators_copy_and_nowhere_else() -> No
         g("add", "-A")
         code, out = run_lint(fabric)
         assert code == 1 and "identities/roles: a symlink to '../evil'" in out, f"a retargeted shim passed:\n{out}"
-        # #692 F19: a link the move left that the move list names otherwise (docs/legal), held by its twin.
+        # #692 F19: a link the move left that the move list names otherwise (identities/agents: the list
+        # names only its README), held by its twin. docs/legal was this case until it joined the list (j1068).
         os.remove(link)
         os.symlink("../operator/identities/roles", link)
-        write(os.path.join(fabric, "operator", "docs", "legal", "a.md"), "# a\n")
-        legal = os.path.join(fabric, "docs", "legal")
-        os.makedirs(os.path.dirname(legal), exist_ok=True)
-        os.symlink("../operator/docs/legal", legal)
+        write(os.path.join(fabric, "operator", "identities", "agents", "README.md"), "# agents\n")
+        agents = os.path.join(fabric, "identities", "agents")
+        os.symlink("../operator/identities/agents", agents)
         g("add", "-A")
         code, out = run_lint(fabric)
         assert "a symlink to" not in out, f"a correct off-list shim was refused:\n{out}"
-        os.remove(legal)
-        os.symlink("../evil", legal)
+        os.remove(agents)
+        os.symlink("../evil", agents)
         g("add", "-A")
         code, out = run_lint(fabric)
-        assert code == 1 and "docs/legal: a symlink to '../evil'" in out, f"a retargeted off-list shim passed:\n{out}"
+        assert code == 1 and "identities/agents: a symlink to '../evil'" in out, f"a retargeted off-list shim passed:\n{out}"
 
 
 def case_a_managed_projects_name_stays_out_of_generic_files() -> None:
@@ -3269,6 +3295,7 @@ def main() -> int:
         case_slices_are_still_linted,
         case_a_stale_section_is_a_warning_never_a_finding,
         case_a_dead_link_is_a_warning_never_a_finding,
+        case_a_section_a_slice_names_and_its_target_lacks_is_a_warning_never_a_finding,
         case_a_cue_in_another_script_is_refused,
         case_exemption_is_anchored_at_the_role_root,
         case_payload_shape_is_asserted,

@@ -358,7 +358,7 @@ class History:
             # with one outside the checkout the shim's own history was judged instead (#692 F13).
             stored = roots.git_path(*parts, base=tree, environ={})
         except ValueError:
-            # Not on roots' move list, yet moved all the same (docs/legal, docs/live-checks are shims too):
+            # Not on roots' move list, yet moved all the same (identities/agents is a shim, the list names its README):
             # where the link leads is where git stores it, so long as that is the checkout's operator/.
             rel = os.path.relpath(os.path.realpath(os.path.join(tree, *parts)), os.path.realpath(tree)).replace(os.sep, "/")
             return rel if rel.startswith("operator/") else path
