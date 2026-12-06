@@ -83,7 +83,14 @@ def _proton_folder(path: str) -> str:
 
 def _upload(local: str, folder: str) -> None:
     # A new revision, never a replacement: Proton keeps what was there.
-    _proton("filesystem", "upload", "-f", "create-new-revision", "-t", local, folder)
+    r = _proton("filesystem", "upload", "-f", "create-new-revision", "-t", local, folder)
+    # The CLI reports a failed item as "N item(s) failed to upload" and still exits 0 (seen 2026-11-29), so
+    # the exit status alone made a backup that lost a bundle look whole. One item goes up per call, so the
+    # item that failed is the one named here.
+    said = (r.stdout or b"").decode(errors="replace") + (r.stderr or b"").decode(errors="replace")
+    if re.search(r"failed to upload", said, re.I):
+        detail = next((l.strip() for l in said.splitlines() if re.search(r"failed to upload", l, re.I)), "")
+        raise StoreError(f"proton-drive upload of {os.path.basename(local)} to {folder} failed: {detail}")
 
 
 def _sha256_file(path: str) -> str:
