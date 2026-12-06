@@ -520,7 +520,7 @@ def main() -> int:
         ("a <( target, then an unnamed command word after an unlisted program", "setsid < <(x) $c post-review 1 < r"),
         # #789 round 2 F1-F3: by bash's option grammar, these still run stdin (read back on bash 5.2 with a marker, all
         # but su, which asks a password here; `su USER` without -c runs a shell on stdin). Mutations: script_given()
-        # setting cmdline for su's user passes the two su cases; counting no `o` passes the -euo one; stdin_flag
+        # without its su return passes the two su cases; counting no `o` passes the -euo one; stdin_flag
         # dropped the -s one; SHELL_VALUE_LONG emptied the --rcfile one; `stdin` ignored the three stdin paths.
         ("su USER reads stdin", 'su root < <(echo "$c post-review 1 < r")'),
         ("sudo su - USER reads a here-string", 'sudo su - me <<< "$c post-review 1 < r"'),
@@ -536,9 +536,10 @@ def main() -> int:
         ("a non-final -o takes a value", 'bash -oe pipefail < <(echo "$c post-review 1 < r")'),
         ("two value options in one cluster", 'bash -oO pipefail extglob < <(echo "$c post-review 1 < r")'),
         # Round 4 (review F9): an option's value is consumed whatever it names (read back: `bash --rcfile ./bash -s x <
-        # <(…)` runs stdin). Mutation: the value consumed only after the `reads` test passes both. su is given no
-        # grammar: whatever its options, its unnamed stdin is judged. Mutation: script_given() for su as for bash
-        # passes the su cases.
+        # <(…)` runs stdin). Mutation: the value consumed only after the `reads` test passes it. su is given no
+        # grammar: whatever its options, its unnamed stdin is judged. Mutations (each read back): script_given()
+        # without its su return passes the --shell/--group and -g cases, not the -s … -g one, whose `-s` sets
+        # stdin_flag; that one pins `s.reader or name`: the reader taken from the latest name (`/bin/bash`) passes it.
         ("an option's value naming a shell", 'bash --rcfile ./bash -s x < <(echo "$c post-review 1 < r")'),
         ("su -s SHELL -g GROUP USER reads stdin", 'su -s /bin/bash -g wheel me < <(echo "$c post-review 1 < r")'),
         ("su --shell SHELL --group GROUP USER", 'su --shell /bin/bash --group wheel me < <(echo "$c post-review 1 < r")'),
