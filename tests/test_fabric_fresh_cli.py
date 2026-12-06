@@ -189,6 +189,23 @@ def main() -> int:
               rc == 0 and good and "starts a fresh one for job j1" in out, f"rc={rc}\n{out} {read(marker)}")
         rm(marker, killed)
 
+        print("fabric-fresh: --job while another job is active (j194)")
+        jobs_env = clean_env(AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_STATE_DIR=state)
+        for argv in (["add", "the one left active"], ["start", "j2"]):
+            subprocess.run([os.path.join(ROOT, "bin", "fabric-jobs"), *argv], cwd=wc, env=jobs_env,
+                           stdout=subprocess.DEVNULL, check=True, timeout=60)
+        rc, out = run([f"{bin_}/claude", "--job", "j1"], clean_env(**launched))
+        check("another job active: exit 2 naming it, no marker, nothing stopped",
+              rc == 2 and "j2 is active" in out and not os.path.exists(marker) and not os.path.exists(killed), f"rc={rc}\n{out}")
+        rc, out = run([f"{bin_}/claude", "--job", "j2"], clean_env(**launched))
+        check("…and the control: --job of the active job itself goes through", rc == 0 and os.path.exists(killed), f"rc={rc}\n{out}")
+        rm(marker, killed)
+        subprocess.run([os.path.join(ROOT, "bin", "fabric-jobs"), "drop", "j2", "why"], cwd=wc, env=jobs_env,
+                       stdout=subprocess.DEVNULL, check=True, timeout=60)
+        rc, out = run([f"{bin_}/claude", "--job", "j1"], clean_env(**launched))
+        check("…and once it is dropped, --job j1 goes through", rc == 0 and os.path.exists(killed), f"rc={rc}\n{out}")
+        rm(marker, killed)
+
         print("fabric-fresh: --job while the fleet hold is set (ADR-037 rule 13)")
         hold_file = f"{state}/agents/{LOGIN}/hold.json"
         os.makedirs(os.path.dirname(hold_file), exist_ok=True)
