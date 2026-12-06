@@ -868,7 +868,7 @@ class Collect(Base):
                "mode_state_dir": os.path.join(h, "no-state"), "inbox_carrier_opts": {"runtime_dir": os.path.join(h, "no-run")}}
         allr = ops.collect("status", ctx)
         # harness and inbox (tools/fabric/drift.py) ride with status since j113: Claude Code against the pin, and the read position.
-        self.assertEqual(sorted(allr), ["deaf", "fabric", "harness", "identity", "inbox", "keys", "managed", "session", "space", "usage"])
+        self.assertEqual(sorted(allr), ["deaf", "fabric", "fleet_hold", "harness", "identity", "inbox", "keys", "managed", "session", "space", "usage"])
         self.assertEqual(allr["deaf"]["status"], "unknown", "a faked process table has no session to read")
         self.assertEqual(allr["harness"]["status"], "failed", "run raises: claude --version could not run")
         # ADR-043 rules 1-2 (tools/fabric/managed_settings.py) ride with status: its dict, pointed here at a scratch prefix and etc.
