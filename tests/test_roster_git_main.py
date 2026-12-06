@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,52 @@ def main() -> int:
                 check("an operator outside the repository is a RosterError, not a guess", "not under" in str(e), e)
             finally:
                 del os.environ["AGENT_FABRIC_OPERATOR"]
+
+            # One pass: a roster of many rows reads the lineage and every key with a fixed number of git processes.
+            many = repo(tmp, "many", "operator/identities/keys", env)
+            ids = [f"0192bbbb-0000-7000-8000-{n:012d}" for n in range(12)]
+            keydir = os.path.join(many, "operator", "identities", "keys")
+            for n, i in enumerate(ids):
+                with open(os.path.join(keydir, f"{i}.asc"), "wb") as f:
+                    f.write(KEY + str(n).encode())
+            os.makedirs(os.path.join(keydir, "dir.asc"))  # a tree, not a key file
+            with open(os.path.join(keydir, "dir.asc", "x"), "w") as f:
+                f.write("x")
+            g = ["git", "-C", many, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+            for args in (["add", "-A"], ["commit", "-q", "-m", "more"], ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+                subprocess.run(g + args, check=True, env=env, capture_output=True)
+            shim_dir = os.path.join(tmp, "git-count")
+            os.makedirs(shim_dir)
+            log = os.path.join(shim_dir, "calls")
+            real_git = shutil.which("git")
+            with open(os.path.join(shim_dir, "git"), "w") as f:
+                f.write(f'#!/bin/sh\necho git >> "{log}"\nexec {real_git} "$@"\n')
+            os.chmod(os.path.join(shim_dir, "git"), 0o755)
+            open(log, "w").close()
+            saved_path = os.environ["PATH"]
+            os.environ["PATH"] = shim_dir + os.pathsep + saved_path
+            try:
+                bulk = R.GitMainKeys(many)
+                got = [bulk.public_key(i) for i in ids] + [bulk.public_key(ids[0]), bulk.public_key(ID)]
+                lineage_ok = bulk.lineage() == {ID: {"login": "kid", "fingerprint": FPR}}
+                calls = len(open(log).read().split())
+                subprocess.run(["git", "--version"], capture_output=True, check=True)
+                control = len(open(log).read().split()) == calls + 1
+                # The commit is fixed at the first question: main moving later changes nothing in this instance.
+                subprocess.run(g + ["commit", "-q", "--allow-empty", "-m", "moved"], check=True, env=env, capture_output=True)
+                os.remove(os.path.join(keydir, f"{ids[0]}.asc"))
+                subprocess.run(g + ["add", "-A"], check=True, env=env, capture_output=True)
+                subprocess.run(g + ["commit", "-q", "-m", "gone"], check=True, env=env, capture_output=True)
+                subprocess.run(g + ["update-ref", "refs/remotes/origin/main", "HEAD"], check=True, env=env, capture_output=True)
+                still = bulk.public_key(ids[0]) == KEY + b"0"
+                fresh = R.GitMainKeys(many).public_key(ids[0])
+            finally:
+                os.environ["PATH"] = saved_path
+            check("every key and the lineage of a 12-key main read right", got[:12] == [KEY + str(n).encode() for n in range(12)]
+                  and got[12] == KEY + b"0" and got[13] == KEY and lineage_ok)
+            check("the whole directory costs four git processes, not four per file", calls == 4 and control, calls)
+            check("a tree named like a key file reads as no key", R.GitMainKeys(many).public_key("dir") is None)
+            check("one instance reads one commit; a fresh one reads the new main", still and fresh is None, (still, fresh))
 
             plain = os.path.join(tmp, "plain")
             os.makedirs(plain)
