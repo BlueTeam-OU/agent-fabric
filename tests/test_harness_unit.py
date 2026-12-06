@@ -55,7 +55,8 @@ class HarnessUnit(unittest.TestCase):
         with open(os.path.join(HERE, path.replace("%h/projects/agent-fabric/", "")), "rb") as fh:
             config = tomllib.load(fh)
         self.assertEqual(config["update"], {"version_check": False, "manifest_check": False})
-        # Committed because a harness server wrote it into a checkout and left the tree dirty (j1307).
+        # Committed because it was found written, uncommitted, into a checkout (j1307); the harness
+        # server is the likely writer, not verified (the toml's comment says so).
         self.assertIs(config.pop("onboarding"), False)
         self.assertEqual(set(config), {"update"})
 
