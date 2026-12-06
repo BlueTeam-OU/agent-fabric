@@ -159,8 +159,31 @@ MOVE_LIST = (
     *(("policies", f"{n}.json") for n in ("arming", "authority", "auto-mode", "host-load", "hygiene", "signing")),
     ("routing", "profiles.json"), ("routing", "policies", "review-grade.json"),
     ("memory", "domains", "x"), ("memory", "shared", "x"), ("memory", "agents", "x"),
-    ("docs", "live-checks", "x"),
+    ("docs", "live-checks", "x"), ("docs", "legal", "x"),
 )
+
+
+def case_git_path_answers_every_path_behind_a_committed_shim() -> None:
+    # The move list is prose-shaped; the shims step B left in the index are what a
+    # git-object reader actually meets. docs/legal was a shim the list missed (j1068),
+    # so the list is held against the index rather than against a copy of it.
+    import subprocess
+    r = subprocess.run(["git", "-C", ROOT, "ls-files", "-s", "-z"], capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        return  # not a checkout (an exported tree): nothing to hold the list against
+    entries = [e.split("\t", 1) for e in r.stdout.split("\0") if "\t" in e]
+    shims = {path for meta, path in entries if meta.split()[0] == "120000" and not path.startswith("operator/")}
+    stored = [path[len("operator/"):] for _, path in entries if path.startswith("operator/")]
+    behind = [p for p in stored if any(p == s or p.startswith(s + "/") for s in shims)]
+    if not behind:
+        return  # a tree laid out as before step B
+    missed = []
+    for path in behind:
+        try:
+            roots.git_path(*path.split("/"), base=E, environ={})
+        except ValueError:
+            missed.append(path)
+    assert not missed, f"behind a shim but not on roots._MOVING: {sorted(missed)[:5]}"
 
 
 def case_git_path_is_the_operator_directory_when_none_is_exported() -> None:
