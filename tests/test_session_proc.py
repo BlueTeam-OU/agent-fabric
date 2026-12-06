@@ -63,12 +63,22 @@ def old_walk(start: int, proc: str) -> int | None:
 OLD = {1: ("systemd", 0, ["systemd"]),
        30: ("claude", 1, ["claude", "--model", "x"], b"CLAUDE_CODE_OAUTH_TOKEN=old\0"),
        40: ("bash", 30, ["bash"]), 50: ("fabric-python", 40, ["fabric-python"])}
-# Claude Code 2.1.322: the daemon is `claude` too (cwd the home directory) and is the session's grandparent's parent.
+# Claude Code 2.1.322 as measured on 2026-12-06 (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md):
+# every harness process has comm `2.1.322`; bg-pty-host's argv[0] is the one string `claude bg-pty-host`.
+VBIN = "/home/u/.local/share/claude/versions/2.1.322"
 NEW = {1: ("systemd", 0, ["systemd"]),
-       100: ("claude", 1, ["claude", "daemon"], b"CLAUDE_CODE_OAUTH_TOKEN=daemon\0"),
-       90: ("bg-pty-host", 100, ["bg-pty-host"]),
-       80: ("2.1.322", 90, ["2.1.322", "--session-id", "abc"], b"CLAUDE_CODE_OAUTH_TOKEN=session\0"),
+       100: ("2.1.322", 1, [VBIN, "daemon", "run", "--origin", "transient"], b"CLAUDE_CODE_OAUTH_TOKEN=daemon\0"),
+       90: ("2.1.322", 100, ["claude bg-pty-host", "--bg-pty-host", "/tmp/s.sock", "200", "50", "--", VBIN]),
+       80: ("2.1.322", 90, [VBIN, "--session-id", "abc"], b"CLAUDE_CODE_OAUTH_TOKEN=session\0"),
+       85: ("2.1.322", 100, ["claude bg-spare", "--bg-spare", "/tmp/c.sock"]),
+       86: ("2.1.322", 1, ["ugrep", "-G", "--ignore-files"]),
        70: ("bash", 80, ["bash"]), 60: ("fabric-python", 70, ["fabric-python"])}
+# The 2026-11-13 tree (j800): the daemon was comm `claude`, bg-pty-host and the session as above.
+J800 = {1: ("systemd", 0, ["systemd"]),
+        100: ("claude", 1, ["claude", "daemon"]),
+        90: ("claude", 100, ["claude bg-pty-host", "--bg-pty-host", "/tmp/s.sock"]),
+        80: ("2.1.322", 90, ["2.1.322", "--session-id", "abc"]),
+        60: ("bash", 80, ["bash"])}
 
 
 HOOKS = os.path.join(os.path.dirname(HERE), "runtime", "claude-code", "hooks")
@@ -82,8 +92,8 @@ def hook(name: str):
 
 
 def table_of(tree: dict) -> dict:
-    """The process table watch-on-stop reads: pid -> (ppid, comm, command line joined by spaces)."""
-    return {pid: (spec[1], spec[0], " ".join(spec[2])) for pid, spec in tree.items()}
+    """The process table watch-on-stop reads: pid -> (ppid, comm, argv as read_procs keeps it, a tuple)."""
+    return {pid: (spec[1], spec[0], tuple(spec[2])) for pid, spec in tree.items()}
 
 
 def main() -> int:
@@ -96,7 +106,8 @@ def main() -> int:
         check("old layout: the nearest claude is the session", session_proc.nearest_session(50, old) == 30)
         check("new layout: the session is the version-named process, not the daemon above it",
               session_proc.nearest_session(60, new) == 80)
-        check("…and the old walk stops at the daemon (positive control: the case can fail)", old_walk(60, new) == 100)
+        check("…and the old walk stops at bg-pty-host of the 2026-11-13 tree (positive control: the case can fail)",
+              old_walk(60, build(os.path.join(tmp, "j800-old"), J800)) == 90)
         check("new layout: a walk that starts at the session counts it", session_proc.nearest_session(80, new) == 80)
         check("new layout: a walk that starts above the session finds none (the daemon is no session)",
               session_proc.nearest_session(90, new) is None and session_proc.nearest_session(100, new) is None)
@@ -107,8 +118,9 @@ def main() -> int:
               session_proc.is_session(30, "claude", build(os.path.join(tmp, "nocmd"), {30: ("claude", 1, None)})) is True)
         check("an empty-argv claude is a session too", session_proc.is_session(30, "claude", build(os.path.join(tmp, "empty"), {30: ("claude", 1, [])})) is True)
         check("only a dotted three-part version is a version comm",
-              all(session_proc.is_session(1, c, new) for c in ("2.1.322", "10.0.1"))
-              and not any(session_proc.is_session(1, c, new) for c in ("2.1", "2.1.322-beta", "v2.1.322", "2.1.x", "claude2", "bash", "")))
+              all(session_proc.is_session(1, c, build(os.path.join(tmp, f"v{c}"), {1: (c, 0, [c])})) for c in ("2.1.322", "10.0.1"))
+              and not any(session_proc.is_session(1, c, build(os.path.join(tmp, f"n{i}"), {1: (c, 0, [c])}))
+                          for i, c in enumerate(("2.1", "2.1.322-beta", "v2.1.322", "2.1.x", "claude2", "bash", ""))))
         check("a versioned comm whose argv says daemon is no session either",
               session_proc.is_session(1, "2.1.322", build(os.path.join(tmp, "vd"), {1: ("2.1.322", 0, ["2.1.322", "daemon"])})) is False)
         check("a named fake comm is matched exactly, and the version rule is off for it",
@@ -119,6 +131,26 @@ def main() -> int:
               and session_proc.nearest_session(5, build(os.path.join(tmp, "loop"), {5: ("a", 6, ["a"]), 6: ("b", 5, ["b"])})) is None)
         check("a comm with spaces and parentheses is read whole",
               session_proc.read_stat(7, build(os.path.join(tmp, "odd"), {7: ("a b) (c", 3, ["x"])})) == ("a b) (c", 3))
+
+        print("the measured tree (j888)")
+        check("the session is found from its tool shell", session_proc.nearest_session(60, new) == 80)
+        check("bg-pty-host, bg-spare and an orphaned ugrep are no session (matches/is_session)",
+              not any(session_proc.is_session(p, "2.1.322", new) for p in (90, 85, 86)))
+        check("…nor is a walk that starts at one of them",
+              all(session_proc.nearest_session(p, new) is None for p in (90, 85, 86)))
+        check("…nor the same in a table read once (nearest_session_in)",
+              session_proc.nearest_session_in({p: (v[1], v[0], v[2]) for p, v in NEW.items()}, 85) is None
+              and session_proc.nearest_session_in({p: (v[1], v[0], v[2]) for p, v in NEW.items()}, 60) == 80)
+        check("the harness named by its path or by `claude` is a session, a title that merely starts with it is not",
+              session_proc.matches("2.1.322", [VBIN]) and session_proc.matches("2.1.322", ["claude", "--session-id", "s"])
+              and session_proc.matches("claude", ["claude"])
+              and session_proc.matches("claude", ["/usr/bin/claude", "x"])
+              and not session_proc.matches("2.1.322", ["claude bg-pty-host"]) and not session_proc.matches("2.1.322", ["ugrep"]))
+        j800 = build(os.path.join(tmp, "j800"), J800)
+        check("the 2026-11-13 tree (daemon comm claude): the session, and none from the daemon",
+              session_proc.nearest_session(60, j800) == 80 and session_proc.nearest_session(100, j800) is None)
+        check("a comm `claude` is not narrowed by argv[0] (unmeasured: its bg-pty-host stays as before this change)",
+              session_proc.nearest_session(90, j800) == 90 and session_proc.matches("claude", ["/bin/bash", "x"]))
 
         print("fresh.session_pid")
         import fresh  # noqa: PLC0415 — only this case needs the module
