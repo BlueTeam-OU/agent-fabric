@@ -154,6 +154,15 @@ operator tree. Each one needs a design before it moves:
    its own copy the same way, before any of the branch's code runs. The owner adds the key
    as `OPERATOR_DEPLOY_KEY`, an Actions secret and a Dependabot secret both.
 
+7. **The shell readers prefer the engine's `operator/` while it exists.** Step A's three
+   shell readers (both completions and `ssh-operator.sh`) take the operator clone as soon as
+   it holds `runtime/hosts/registry.json`, before the engine's `operator/`. Until step D the
+   Python seam answers `<engine>/operator`, so once step C gives the clone that file, the
+   shell readers would read a copy that agent-fabric no longer writes, while `roots` reads
+   the live one. They must ask for `<engine>/operator/runtime/hosts/registry.json` first
+   when it exists, then the clone, as `roots` will after step D. Found by the step C dry
+   run (2026-12-05). Needed before step C lands.
+
 ## 3. The steps
 
 Each step is one pull request on agent-fabric unless it says otherwise. Each is read back on
@@ -167,6 +176,7 @@ engine ADR lookup beside `adr_dir()`, and the DIGEST readers read both. The four
 memory readers that are handed the engine root ask for the operator's tree instead. The
 three shell readers (both completions and `ssh-operator.sh`) resolve the hosts registry as
 `roots` will: `AGENT_FABRIC_HOSTS_REGISTRY`, then `AGENT_FABRIC_OPERATOR`, then the
+engine's `operator/` while it holds the file (precondition 7, from step B until step D), then the
 operator clone `<home>/projects/blueteam-fabric` when it exists, then the engine root. A
 registry that resolves to no file is said, not completed silently. So the shell readers
 are fixed here and never depend on a shim. `roots.py`'s docstring list
@@ -203,14 +213,73 @@ for r in $moved; do   # ADR-059, ADR-069 to ADR-071 (adr-classification.md)
 done
 ```
 
-**Step C: the operator repository takes its history.** In a fresh clone of agent-fabric
-at step B's merge, `git filter-repo` keeps each §1 path (the old path and its `operator/`
-path), drops the shims (the symlink entries at the old paths, which exist from step B on),
-and renames `operator/` to the root. Without that drop, step B's commit would hold
-`identities/roles` both as a link and as a directory. The exact command is first run on a
-scratch clone, and its tree at the last commit is compared with `operator/` at step B's merge. The result is pushed as `main` of
-`BlueTeam-OU/blueteam-fabric`, signed and armed like any managed repository. Each file
-keeps its history, and agent-fabric is not touched.
+**Step C: the operator repository takes its history.** In a fresh clone of agent-fabric's
+`main`, `git filter-repo` keeps each §1 path (the old path and its `operator/` path), drops
+the shims (the symlink entries at the old paths, which exist from step B on), and renames
+`operator/` to the root. Without that drop, step B's commit would hold `identities/roles`
+both as a link and as a directory. A bare `policies/`, `projects/`, `memory/` or
+`docs/adr/` is never kept: the engine's exception lists, `projects/schemas/`, the corpus's
+`README.md` and `RUBRIC.md` and the engine's records stay out. Each file keeps its history,
+and agent-fabric is not touched.
+
+`BlueTeam-OU/blueteam-fabric` is no longer empty: since 2026-11-18 its `main` holds
+`legal/` and since 2026-12-04 its own `.agent-fabric/` (PR #1 there). So the filtered
+history is not pushed as `main`. It is merged into a branch off that `main` with
+`--allow-unrelated-histories`, and lands as one pull request there, on the owner's word,
+since every filtered commit counts as work. Nothing is force-pushed. Neither tree names a
+path of the other (read back below), so the merge has no conflict.
+
+The run is deterministic: the same callback on the same source commit gives the same tip,
+and a commit's sha depends only on its ancestors. A run at a later `main` therefore extends
+the same history. Step C can land before step D, and step D re-runs it on the `main` it
+removes `operator/` from and merges only what is new. Step D proves that the operator's
+`main` holds exactly `origin/main:operator`, or it does not land. Between the two, the
+operator's data are still written only in agent-fabric's `operator/`; a change to a §1 path
+on blueteam-fabric before step D is refused in review.
+
+```sh
+git clone --no-local --no-tags --single-branch --branch main <agent-fabric> scratch && cd scratch
+git remote remove origin
+git filter-repo --force --commit-callback "$(cat step-c-callback.py)"
+git rev-parse HEAD^{tree}        # must equal: git -C <agent-fabric> rev-parse <source sha>:operator
+```
+
+with `step-c-callback.py` (the body filter-repo runs for each commit):
+
+```python
+import re
+KEEP = re.compile(rb'^(?:'
+    rb'identities/(?:roles|personas|keys|agents)/|identities/recovery\.asc$'
+    rb'|projects/(?!schemas/)[^/]+/|projects/(?:registry|clients)\.json$'
+    rb'|runtime/hosts/registry\.json$'
+    rb'|policies/(?:arming|authority|auto-mode|host-load|hygiene|signing)\.json$|policies/forge-keys/'
+    rb'|routing/profiles\.json$|routing/policies/'
+    rb'|memory/(?:domains|shared|agents)/'
+    rb'|docs/(?:live-checks|legal)/'
+    rb'|docs/adr/ADR-0(?:59|69|70|71)-[^/]*$|docs/adr/history/ADR-0(?:59|69|70|71)-amendments\.md$'
+    rb')')
+kept = []
+for c in commit.file_changes:
+    if c.type == b'D' and c.filename is None:
+        continue
+    name = c.filename
+    if name.startswith(b'operator/'):
+        c.filename = name[len(b'operator/'):]
+    elif KEEP.match(name):
+        if c.mode == b'120000':
+            continue  # a step-B shim at the old path
+    else:
+        continue
+    kept.append(c)
+# a path deleted at its old place and added from operator/ in one commit: the delete must not win
+adds = {c.filename for c in kept if c.type == b'M'}
+commit.file_changes = [c for c in kept if not (c.type == b'D' and c.filename in adds)]
+```
+
+The ADR numbers are `adr.py list --class organisational` at the source commit; a record
+classified organisational later is added to the pattern before the run. The dry run of
+2026-12-05 (`operator/docs/live-checks/2026-12-05-step-c-filter-dry-run.md`) read this back
+at 3876ffb45.
 
 **Step D: the engine lets go.** `git rm -r operator/` and the shims. `operator_root()`
 falls back to the account's operator clone, `<home>/projects/blueteam-fabric`, beside
@@ -242,6 +311,10 @@ exist").
   and loudly.
 - **The authority guard can narrow without a word** (precondition 6). Of everything that
   breaks, this is the one that would pass rather than fail.
+- **Two copies between steps C and D.** After step C the operator's `main` holds a copy of
+  data agent-fabric still writes. A reader that takes the clone first reads it stale
+  (precondition 7), and a §1 change made there would conflict with step D's re-run. Until
+  step D, the copy is read by no reader and written by no one.
 - **Memory drains write into `memory/`.** A drain that runs between steps B and D writes
   through the shim. One that runs after step D must target the operator clone. Drains are
   held from step C until step E is read back.

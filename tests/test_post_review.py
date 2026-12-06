@@ -317,6 +317,16 @@ def main() -> int:
         check("the renderer's own header is read into the v2 marker", refusal == "" and got == review_coverage.Marker(B, H, C, fields["config"]))
     else:
         check("a renderer whose header lacks the fields posts v1", (got, refusal) == (None, ""))
+    # j837: post-review takes the adjudication path by the header's purpose alone, so the second engine's purpose
+    # (review_codex passes second-engine-review for every mode) must not replace an adjudication's.
+    def purpose_of(mode: str, passed: str | None) -> tuple:
+        made = "\n".join(review_brief.dispatch_header({"mode": mode, "repository": "/nowhere", "range": f"{B}..{H}"}, info,
+                                                      "codex", passed, "d-2", "2026-10-14T00:00:00Z"))
+        return post_review.report_purpose(made + "\nF1")
+    check("a second engine's finding-adjudication header still names finding-adjudication, the purpose post-review reads",
+          purpose_of("finding-adjudication", "second-engine-review") == (post_review.ADJUDICATION_PURPOSE, ""))
+    check("…while its review and re-review keep second-engine-review",
+          [purpose_of(m, "second-engine-review")[0] for m in ("review", "re-review")] == ["second-engine-review"] * 2)
     check("first_dispatch_header gives the fenced block as written", post_review.first_dispatch_header("x\n" + ranged() + "y") == ranged().rstrip("\n"))
     check("…and nothing for none, or for one never closed", post_review.first_dispatch_header("x") == ""
           and post_review.first_dispatch_header("```agent-fabric-dispatch v1\n{}") == "")

@@ -105,6 +105,7 @@ repr and required the trailer to spell that).
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import sys
 
@@ -297,6 +298,55 @@ def merges_to_examine(top: str, base: str) -> list[str]:
     return common.lines_of(r.stdout)
 
 
+def base_links(top: str, base: str) -> dict[str, str]:
+    """The BASE's symlinks inside the repository: link path -> the path it names, normalised from the link's own
+    directory. ADR-045 step B left one at each old path of what moved into operator/ (docs/legal ->
+    operator/docs/legal). A link whose target is absolute, or leaves the repository, is no link to judge through
+    and is left out. The base's, never the branch's: a branch that adds a link cannot move what its paths mean."""
+    links: dict[str, str] = {}
+    for entry in git.run(top, "ls-tree", "-r", "-z", base, check=False).stdout.split("\0"):
+        meta, _, path = entry.partition("\t")
+        fields = meta.split()
+        if len(fields) != 3 or fields[0] != "120000":
+            continue
+        target = git.run(top, "cat-file", "blob", fields[2], check=False).stdout
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+        if target and not target.startswith("/") and resolved != "." and not resolved.startswith("../") \
+                and resolved != "..":
+            links[path] = resolved
+    return links
+
+
+def _is_link_in(top: str, rev: str, path: str) -> bool:
+    return git.run(top, "ls-tree", rev, "--", path, check=False).stdout.startswith("120000 ")
+
+
+def _has_path(top: str, rev: str, path: str) -> bool:
+    return git.run(top, "cat-file", "-e", f"{rev}:{path}", check=False).returncode == 0
+
+
+def through_base_links(top: str, commit: str, touched: list[str], links: dict[str, str]) -> list[str]:
+    """The paths a commit touched, each spelled where the BASE keeps it now: a commit made before ADR-045 step B
+    wrote docs/legal/x, which main reaches through its link docs/legal at operator/docs/legal/x, and the
+    contributor entries name only that spelling (j1287). A path is read through a link L only when the commit
+    was made where L was no link: no parent has a symlink at L (a commit that writes under or over a link
+    replaces it, and is judged as written), and the commit's own tree has nothing at L's target (where it does,
+    the moved tree is beside the commit's path, and the commit's path is not the moved one: the owner replaced
+    the link and the contributor wrote into what replaced it). Every other path is returned as it was."""
+    if not links:
+        return touched
+    parents = git.run(top, "rev-parse", f"{commit}^@", check=False).stdout.split()
+    out: list[str] = []
+    for p in touched:
+        link = max((l for l in links if p == l or p.startswith(l + "/")), key=len, default=None)
+        if link is None or any(_is_link_in(top, par, link) for par in parents) \
+                or _has_path(top, commit, links[link]):
+            out.append(p)
+        else:
+            out.append(links[link] + p[len(link):])
+    return out
+
+
 def log1(top: str, commit: str, fmt: str) -> str:
     """One field of a commit, as `$(git log -1 --format=...)` has it: only
     trailing newlines stripped."""
@@ -343,6 +393,7 @@ def run(env: dict[str, str]) -> int:
     bad: list[str] = []
     roles: list[str] = []
     supply = False
+    links: dict[str, str] | None = None
     for c in commits:
         message = git.run(top, "log", "-1", "--format=%B", c).stdout
         declared = declared_role(message, git.run(top, "interpret-trailers", "--parse", input=message).stdout)
@@ -366,12 +417,23 @@ def run(env: dict[str, str]) -> int:
         # visible here.
         # A commit admitted through `supplies` reaches main only in a pull
         # request the owner role folds it into (pull_request_problem).
-        if fabric_itself and declared and contributors.admitted(authority, declared, touched):
-            supplied = contributors.supplies_in(authority, declared, touched)
+        # Judged where the base keeps each path (through_base_links): a commit from before step B is admitted
+        # through the base's link, one that replaces a link is judged as written.
+        if fabric_itself and declared and contributors.contributors_of(authority).get(declared):
+            if links is None:
+                links = base_links(top, base)
+            moved = through_base_links(top, c, touched, links)
+        else:
+            moved = touched
+        if fabric_itself and declared and contributors.admitted(authority, declared, moved):
+            supplied = contributors.supplies_in(authority, declared, moved)
             supply = supply or bool(supplied)
+            said = sum(a != b for a, b in zip(touched, moved))
             say(f"check_agent_fabric_dir_authority: {log1(top, c, '%h')} declares Fabric-Role: {declared} "
                 "and stays within its contributor entry — the contributor carve-out"
-                + (f", {len(supplied)} path(s) as supply." if supplied else "."))
+                + (f", {len(supplied)} path(s) as supply" if supplied else "")
+                + (f", {said} path(s) read through the base's links from before ADR-045 step B" if said else "")
+                + ".")
             continue
         # The Dependabot carve-out: Dependabot bumps the SHA-pinned actions
         # (.github/dependabot.yml) and can carry no trailer. Its commit may

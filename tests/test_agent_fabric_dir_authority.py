@@ -499,6 +499,29 @@ def main() -> int:
             rc, o, e = guard(env)
             check(label, rc == common.OPERATOR_UNREADABLE and "refuses rather than narrow" in e and "operator repository" in e
                   and not o)
+        print("…an exported operator nested in the engine, holding no authority.json, refuses or keeps the whole scope,"
+              " never narrows (move-plan §2 precondition 6, #575 review §3)")
+        nowhere = os.path.join(tmp, "op-nowhere")
+        absent = {"AGENT_FABRIC_OPERATOR": os.path.join(rr, "conf"), "AGENT_FABRIC_OPERATOR_GIT": nowhere}
+        check("a nested operator the base lacks: still agent-fabric itself", da.is_fabric_itself(rr, "main", absent))
+        rc, o, e = guard(absent)
+        check("…and its authority is the operator repository's, refused when it cannot answer",
+              rc == common.OPERATOR_UNREADABLE and "refuses rather than narrow" in e and not o)
+        bare = os.path.join(tmp, "engine-conf")
+        os.makedirs(os.path.join(bare, "conf"))
+        os.makedirs(os.path.join(bare, os.path.dirname(contributors.ENGINE_MARKER)))
+        for path in (contributors.ENGINE_MARKER, "conf/README"):
+            with open(os.path.join(bare, path), "w") as f:
+                f.write("x\n")
+        sh(bare, "init", "-q", "-b", "main")
+        sh(bare, "add", "-A")
+        sh(bare, "commit", "-q", "-m", "base: the engine, a nested operator tree without authority.json")
+        sh(bare, "commit", "-q", "--allow-empty", "-m", "an undeclared commit")
+        present = {"AGENT_FABRIC_OPERATOR": os.path.join(bare, "conf"), "AGENT_FABRIC_OPERATOR_GIT": nowhere}
+        scope, commits = da.commits_to_examine(bare, "main~1", present)
+        check("a nested operator the base has, without the file: the whole repository is examined",
+              scope == "agent-fabric itself" and len(commits) == 1)
+        check("…judged by the default owner, not by no one", da.owner_role_of(bare, present, "main~1") == common.DEFAULT_ROLE)
         r = subprocess.run([sys.executable, os.path.join(HERE, "tools", "fabric", "guards", "agent_fabric_dir_authority.py")],
                            cwd=rr, env={**GIT_ENV, "AGENT_FABRIC_CHARTER_BASE": "main",
                                         "AGENT_FABRIC_OPERATOR_GIT": os.path.join(tmp, "op-nowhere")},
@@ -586,6 +609,73 @@ def main() -> int:
         rc, o, e = guard(nowhere)
         check("…exit 0, a commit outside .agent-fabric/ not examined, no operator read",
               rc == 0 and "no commit changes .agent-fabric/" in o and not e)
+
+        print("a contributor commit from before ADR-045 step B is read through the base's link (j1287)")
+        rr = os.path.join(tmp, "moved")
+        os.mkdir(rr)
+        sh(rr, "init", "-q", "-b", "main")
+        coord = "\n\nFabric-Role: fabric-coordinator"
+        commit(contributors.ENGINE_MARKER, "base: the engine" + coord)
+        commit("docs/legal/a.md", "the old layout" + coord)
+        pre = sh(rr, "rev-parse", "HEAD").strip()
+        # Step B on main: the tree moves into operator/, a link stays at each old path, and one link leaves the
+        # repository (never read through).
+        os.makedirs(os.path.join(rr, "operator", "docs"))
+        sh(rr, "mv", "docs/legal", "operator/docs/legal")
+        os.symlink("../operator/docs/legal", os.path.join(rr, "docs", "legal"))
+        os.symlink("../../elsewhere", os.path.join(rr, "docs", "out"))
+        os.makedirs(os.path.join(rr, "operator", "policies"))
+        with open(os.path.join(rr, "operator", "policies", "authority.json"), "w") as f:
+            json.dump({"role_definitions": {"role": "fabric-coordinator", "holders": ["user"]},
+                       "contributors": [{"role": "legal-expert",
+                                         "paths": ["operator/docs/legal/", "operator/policies/x.json"]},
+                                        {"role": "python-dev", "paths": ["tools/"]}]}, f)
+        with open(os.path.join(rr, "operator", "policies", "x.json"), "w") as f:
+            f.write("{}\n")
+        os.makedirs(os.path.join(rr, "policies"))
+        os.symlink("../operator/policies/x.json", os.path.join(rr, "policies", "x.json"))
+        sh(rr, "add", "-A")
+        sh(rr, "commit", "-q", "-m", "step B" + coord)
+        links = da.base_links(rr, "main")
+        check("the base's links, each named from its own directory; one leaving the repository is left out",
+              links == {"docs/legal": "operator/docs/legal", "policies/x.json": "operator/policies/x.json"})
+        sh(rr, "checkout", "-q", "-b", "work", pre)
+        commit("docs/legal/a.md", "legal edit before the move\n\nFabric-Role: legal-expert")
+        # Mutation: through_base_links returning `touched` unchanged -> refused, as main's guard refused j775's folds
+        rc, o, e = guard({})
+        check("…admitted within the entry, and the line says so", rc == 0 and "read through the base's links" in o)
+        sh(rr, "commit", "-q", "--amend", "-m", "legal edit before the move\n\nFabric-Role: python-dev")
+        rc, _, e = guard({})
+        check("…the same commit from a role whose entry lacks the target is refused",
+              rc == 1 and "[Fabric-Role: python-dev]" in e)
+        sh(rr, "checkout", "-q", "-B", "work", "main")
+        sh(rr, "rm", "-q", "docs/legal")
+        commit("docs/legal/b.md", "replace the link with a directory\n\nFabric-Role: legal-expert")
+        # Mutation: dropping the parents' link test -> docs/legal/b.md reads as operator/docs/legal/b.md, admitted
+        rc, _, e = guard({})
+        check("a commit that replaces the base's link is judged as written, and refused",
+              rc == 1 and "replace the link" in e)
+        sh(rr, "commit", "-q", "--amend", "-m", "replace the link" + coord)
+        commit("docs/legal/c.md", "then write into what replaced it\n\nFabric-Role: legal-expert")
+        # Mutation: dropping the commit's own-tree test -> the second commit, whose parent holds a directory there,
+        # reads as operator/docs/legal/c.md and is admitted
+        rc, _, e = guard({})
+        check("…and a contributor writing into what the owner put there is refused too",
+              rc == 1 and "then write into what replaced it" in e and "replace the link" not in e)
+        sh(rr, "checkout", "-q", "-B", "work", "main")
+        sh(rr, "rm", "-q", "policies/x.json", "operator/policies/x.json")
+        commit("policies/x.json", "a file link replaced, its target gone\n\nFabric-Role: legal-expert")
+        # Mutation: dropping the parents' link test -> nothing is left at the target, policies/x.json reads as the
+        # entry's operator/policies/x.json, and the replaced link is admitted
+        rc, _, e = guard({})
+        check("a file link replaced while its target is deleted is judged as written, and refused",
+              rc == 1 and "a file link replaced" in e)
+        sh(rr, "checkout", "-q", "-B", "work", "main")
+        os.symlink("../operator/docs/legal", os.path.join(rr, "docs", "mine"))
+        sh(rr, "add", "-A")
+        sh(rr, "commit", "-q", "-m", "a link of the branch's own" + coord)
+        check("a link the branch adds is not read", "docs/mine" not in da.base_links(rr, "main")
+              and "docs/mine" in da.base_links(rr, "HEAD"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

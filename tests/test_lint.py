@@ -37,6 +37,7 @@ And the layout rules the split into identities/ and memory/ introduced:
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
@@ -2903,6 +2904,24 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         for loaded in ("tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py",
                        "tools/fabric/secretstore/lineage.py"):
             assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by lint by path: it is fenced like lint.py"
+        # What a guard imports from tools/fabric is fenced as the guard is (roots.py, #575 review §2: the authority
+        # guards took their path from it, unfenced). The mechanism checkers commit_hooks.py imports are the open
+        # remainder of that review's finding, decided apart (j1291); a new import is hard until listed.
+        pending = {"agent_text", "context_reads", "evidence_caps", "hidden_unicode", "process_spawns", "roots_bypass",
+                   "state_writes", "transport_calls", "work_writes"}
+        fabric_dir = os.path.join(ROOT, "tools", "fabric")
+        modules = {f[:-3] for f in os.listdir(fabric_dir) if f.endswith(".py")}
+        guards_dir = os.path.join(fabric_dir, "guards")
+        for g in sorted(f for f in os.listdir(guards_dir) if f.endswith(".py")):
+            tree = ast.parse(open(os.path.join(guards_dir, g), encoding="utf-8").read())
+            for node in ast.walk(tree):
+                names = ([a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else
+                         [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.module and not node.level
+                         else [])
+                for m in names:
+                    if m in modules and m not in pending:
+                        assert any(lint._rule_covers(n, f"tools/fabric/{m}.py") for n in lint.CONTRIBUTOR_NEVER), \
+                            f"guards/{g} imports tools/fabric/{m}.py, which CONTRIBUTOR_NEVER does not fence"
         # The supply tier carves nothing hard out: no supply rule sits above
         # a never-rule, and what the guards load or the managed settings run
         # is in no supply rule (hook_entry.py GUARDS, hook_jq, the seal).

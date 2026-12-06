@@ -410,6 +410,21 @@ def main() -> int:
         run("start", jid)
         run("done", jid)
 
+        print("switch <id> decides on a fresh check, as start does (ADR-037 rule 8, A 2026-11-17)")
+        # j3 is done and job:peer-1/j3 cached as cleared, which is never checked again: a new job on a new peer job.
+        jid = re.search(r"added (j\d+)", run("add", "waits on a peer job switch takes").stdout).group(1)
+        put("ctl.json", {"logins": {"peer-1": [{"id": "j3", "state": "active"}, {"id": "j21", "state": "active"}]}})
+        run("start", jid)
+        run("block", jid, "--on", "job:peer-1/j21")
+        put("ctl.json", {"logins": {"peer-1": [{"id": "j3", "state": "active"}, {"id": "j21", "state": "delivered"}]}})
+        check("a listing inside the TTL still reads the cached waiting (the positive control for switch)",
+              job(jid)["cleared"] is False and job(jid)["blockers"][0]["detail"] == "active", job(jid))
+        r = run("switch", jid)
+        check(f"switch {jid} inside the TTL reads the delivered peer job and takes it", r.returncode == 0 and job(jid)["state"] == "active",
+              (r.returncode, r.stdout[-400:], r.stderr[-400:], job(jid)))
+        run("done", jid)
+        put("ctl.json", {"logins": {"peer-1": [{"id": "j3", "state": "active"}]}})
+
         print("a check that fails in a way nobody listed is unknown, never a dead command")
         put("gh.states", {"o/r#40": "__ARRAY__"})
         jid = re.search(r"added (j\d+)", run("add", "held on a PR gh answers oddly").stdout).group(1)
