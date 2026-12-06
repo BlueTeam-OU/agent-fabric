@@ -22,6 +22,12 @@ reads `N` (no signature) wherever gpg.ssh.allowedSignersFile is unset, which
 is every clone, so `%G?` would refuse every SSH-signed commit as unsigned.
 This part applies before and after a cut-over.
 
+AN IMPORTED HISTORY (ADR-057 §5 rule 10). A history a rewrite brought in
+(git filter-repo strips every signature) is left out of both checks by the
+tips policies/signing.json `imported` lists for the repository: `^<tip>` in
+every range, so the history is never judged and the commit that brings it
+in always is. A listed tip the clone lacks is a refusal (imported_excludes).
+
 RULE 5, after `since`. Until ADR-057 every fleet commit was signed by one
 shared key, so a signature said nothing about which agent made a commit. For
 each commit the branch adds that `since` does not reach, `judge` refuses it
@@ -568,7 +574,9 @@ def repository(env: dict[str, str]) -> str | None:
 
 
 def policy_entry(env: dict[str, str]) -> tuple[str | None, dict]:
-    """(the repository, its entry). Raises PolicyError."""
+    """(the repository, its entry), the entry carrying "imported": the tips
+    the policy lists for it (signing_policy.imported_tips), [] for none.
+    Raises PolicyError."""
     import workingcopy
     policy = signing_policy.load(roots.policy("signing.json", environ=env))
     slug = repository(env)
@@ -576,7 +584,22 @@ def policy_entry(env: dict[str, str]) -> tuple[str | None, dict]:
         registry = workingcopy.load_registry(roots.projects_registry(environ=env))
     except (OSError, ValueError) as e:
         raise signing_policy.PolicyError(f"projects/registry.json cannot be read ({type(e).__name__}: {e})") from None
-    return slug, signing_policy.entry_for(policy, slug, registry, workingcopy.parse_remote)[1]
+    entry = signing_policy.entry_for(policy, slug, registry, workingcopy.parse_remote)[1]
+    return slug, {**entry, "imported": signing_policy.imported_tips(policy, slug, registry, workingcopy.parse_remote)}
+
+
+def imported_excludes(repo: str, tips: list[str]) -> list[str]:
+    """The `^<tip>` rev arguments that leave an imported history out of a
+    range (ADR-057 §5 rule 10): what a listed tip reaches is not judged, the
+    commit that brings it in is. Placed before any `--not` in the range, or
+    they read as positive. Raises PolicyError when a tip is not a commit in
+    `repo`: a tip that cannot be read is a refusal, never a pass, and
+    never a silent no-op either (a fetch away from the clone it names)."""
+    for tip in tips:
+        if git.run(repo, "cat-file", "-e", f"{tip}^{{commit}}", check=False).returncode != 0:
+            raise signing_policy.PolicyError(f"the imported tip {tip} the policy lists is not a commit in this clone "
+                                             "(shallow, or not fetched?)")
+    return [f"^{tip}" for tip in tips]
 
 
 def require_since_on(base: str, since: str) -> None:
@@ -591,11 +614,12 @@ def require_since_on(base: str, since: str) -> None:
                            f"{base} is stale and predates it: fetch the remote first)")
 
 
-def judged_commits(base: str, head: str, since: str) -> list[str]:
-    """The commits base..head adds that `since` does not reach. Raises
+def judged_commits(base: str, head: str, since: str, tips: list[str] = ()) -> list[str]:
+    """The commits base..head adds that `since` does not reach, nor an
+    imported tip (`tips`, the shas imported_excludes has checked). Raises
     git.GitError (see require_since_on)."""
     require_since_on(base, since)
-    return git.run(".", "rev-list", head, f"^{base}", f"^{since}").stdout.split()
+    return git.run(".", "rev-list", head, f"^{base}", f"^{since}", *(f"^{t}" for t in tips)).stdout.split()
 
 
 def main(env: dict[str, str]) -> int:
@@ -622,8 +646,13 @@ def main(env: dict[str, str]) -> int:
         print(f"signatures: NOT ENFORCED -- {problem}")
         return 0
     try:
-        found = unsigned(".", f"{rng[0]}..{rng[1]}")
-        judged = judged_commits(rng[0], rng[1], since) if since else []
+        excludes = imported_excludes(".", entry["imported"])
+    except signing_policy.PolicyError as e:
+        print(f"ban_unsigned_commits: FAIL {e}", file=sys.stderr)
+        return 1
+    try:
+        found = unsigned(".", f"{rng[0]}..{rng[1]}", *excludes)
+        judged = judged_commits(rng[0], rng[1], since, entry["imported"]) if since else []
     except git.GitError as e:
         if since:
             print(f"ban_unsigned_commits: FAIL {slug} is cut over and the range cannot be read: {e}", file=sys.stderr)
