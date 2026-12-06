@@ -38,8 +38,12 @@ and a report with no header are REFUSED, naming what is missing: v1 stays readab
 (agent-fabric ADR-065 §5 rule 4), never writable, because a v1 review counts and names no range. The base of a v2
 review is tied to the PR on this side too: it is the PR's merge-base with its base branch or the head of the PR's last
 checkpoint review (review_checkpoint), so a narrow range posted as a full review does not count and chain. The one other
-base is an adjudication's (adjudication_refusal, REQUEST 01a1cf77): the head of an earlier review that raised findings,
-for a report that only judges them, posted with review_coverage.ADJUDICATION_LINE as its second line. The
+kind is an ADJUDICATION (adjudication_refusal, REQUEST 01a1cf77), and the dispatch headers' purpose decides it, never
+the base (REQUEST 01a248d1): headers that name purpose "finding-adjudication" on a range base..head with base != head
+are checked as an adjudication only (its base the head of an earlier review that raised findings, its lines only
+judgements of them) and posted with review_coverage.ADJUDICATION_LINE as its second line, with base_refusal not asked,
+since that base may also be the merge-base or the last checkpoint's head; every other report, the legacy H..H
+adjudication included, is checked by base_refusal alone, with no fallback. Headers naming different purposes refuse. The
 assembled body is read back with the readers' own parser before it is sent, and must give the coverage just validated.
 
 A REPORT'S MACHINE LINES MUST PARSE, read with errors.parse_machine_lines, the reader `fabric-pr arm` uses: a posted
@@ -172,9 +176,12 @@ comment says the comment is already there.
 A report with no header, or a header from before those fields, is refused: a new review is posted as v2 only.
 The range's base must be the PR's merge-base with its base branch or the head of its last checkpoint review (an
 earlier v2 review the next one may start from, review_checkpoint.py); otherwise the report is refused, as it is
-when GitHub cannot say. One exception, the ADJUDICATION of an earlier round: a report whose machine lines are only
-Judgement:s and `Finding: none`, based on the head of any earlier review of the PR that raised findings, judging only
-labels raised there, and read at a later commit. It posts with a second line that marks it, and `fabric-pr arm`
+when GitHub cannot say. One exception, the ADJUDICATION of an earlier round, which the headers' "purpose" decides:
+a report whose headers name "finding-adjudication", read at a later commit than its base, is an adjudication and
+nothing else, whatever its base: its machine lines must be only Judgement:s and `Finding: none`, its base the head
+of an earlier review of the PR that raised findings, and it judges only labels raised there. Any other report is
+held to the merge-base or the checkpoint, never posted as an adjudication; headers naming different purposes are
+refused. An adjudication posts with a second line that marks it, and `fabric-pr arm`
 applies its judgements to the findings raised on its base and nowhere else; it is never a checkpoint.
 
 Exit codes:
@@ -206,6 +213,9 @@ DISPATCH_NAME = review_brief.DISPATCH_VERSION.split()[0]
 # The lines fabric-errors reads a review by (errors.FINDING_LINE and JUDGEMENT_LINE, which this module imports only
 # inside a function: errors imports it); test_post_review_cli compares the two patterns.
 MACHINE_LINE = re.compile(r"^(?:Finding|Judgement):")
+# The purpose a finding-adjudication brief's header names (review_brief.dispatch_header); the one purpose that makes a
+# report an adjudication.
+ADJUDICATION_PURPOSE = review_brief.PURPOSES["finding-adjudication"]
 STRAY_FENCE = re.compile(r"^[ \t]*(?:>[ \t]*|(?:[*+-]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})[ \t]*" + re.escape(DISPATCH_NAME))
 
 
@@ -319,6 +329,28 @@ def report_head(body: str) -> tuple[str | None, str]:
     return next(iter(heads), None), ""
 
 
+def report_purpose(body: str) -> tuple[str | None, str]:
+    """(the purpose every dispatch header names, why the report may not be posted or ""); None for a report with no
+    header or whose headers name none. Only after evidence_refusal passed, which has read every header as a JSON
+    object. The purpose is what decides whether a report is an adjudication (REQUEST 01a248d1): the brief that barred
+    its reviewer from raising findings says so here, which neither the range nor the PR's reviews can tell. A header
+    naming none counts as a purpose of its own, so one beside a header that names one refuses as two: which brief
+    the reviewer read would be a pick."""
+    lines = body.splitlines()
+    line_no = _newline_numbers(body)
+    seen: dict = {}
+    for i, close in _dispatch_headers(lines):
+        purpose = json.loads("\n".join(lines[i + 1:close])).get("purpose")
+        if purpose is not None and not isinstance(purpose, str):
+            return None, (f"the {review_brief.DISPATCH_VERSION} header at line {line_no[i]} names a purpose that is "
+                          "no string")
+        seen.setdefault(purpose, line_no[i])
+    if len(seen) > 1:
+        named = ", ".join(f"{p or 'none'} at line {n}" for p, n in seen.items())
+        return None, f"its {review_brief.DISPATCH_VERSION} headers name different purposes ({named})"
+    return next(iter(seen), None), ""
+
+
 def report_range(body: str) -> tuple[review_coverage.Marker | None, str]:
     """(the v2 marker the dispatch headers name, why the report may not be posted or ""); the marker is None for a
     report whose headers name none of card_base and config (v1). Only after report_head, which has read every header
@@ -425,23 +457,29 @@ def base_refusal(root: str, repo: str, pr: str, base_branch: str, marker: review
             + ": a narrower range is not the review of the PR, and would count as one")
 
 
+SAME_HEAD = ("an adjudication's head is the commit it judged the findings at, after the head they were raised on, "
+             "never that head itself")
+
+
 def adjudication_refusal(repo: str, pr: str, marker: review_coverage.Marker, body: str) -> str:
-    """Why a report on a base base_refusal refused may not be posted as an ADJUDICATION, or "" when it may
+    """Why a report from a finding-adjudication brief may not be posted as an ADJUDICATION, or "" when it may
     (REQUEST 01a1cf77; review_coverage's ADJUDICATION_LINE): its machine lines are Judgement:s and `Finding: none`, its
     base is the head of an earlier review of this PR that raised findings, and every label it judges is one raised
-    on that head, as arm_findings reads them. A report that raises a finding is never one: on an arbitrary base it
-    would be a narrow review counted as the PR's (base_refusal), and its findings would join no chain that a later
-    review judges. FAILS CLOSED: a lookup that fails refuses."""
+    on that head, as arm_findings reads them. run() asks it for every report whose headers name the purpose
+    finding-adjudication on a range base..head with base != head, and asks nothing else of it: base_refusal is not
+    consulted, because the base may be the PR's merge-base or its last checkpoint's head too, and accepted there the
+    report would post unmarked, as a round, from a reviewer the brief barred from raising findings (REQUEST
+    01a248d1). A report that raises a finding is never one, whatever its base: its findings would join no chain that
+    a later review judges. FAILS CLOSED: a lookup that fails refuses."""
     import errors  # here for the reason machine_lines_refusal gives: errors imports this module
     from github import arm_findings, review_posters
     from github.review_status.config import read_config
     lines = errors.parse_machine_lines(body)
     if lines is None or lines.unparsed or lines.findings or not lines.judgements:
-        return ("nor is it an adjudication of an earlier round, which carries only Judgement: lines and "
-                f"`{review_lines.NO_FINDINGS}`")
+        return (f"an adjudication of an earlier round carries only Judgement: lines and `{review_lines.NO_FINDINGS}`, "
+                "and this one does not")
     if marker.base == marker.head:
-        return ("nor is it an adjudication of an earlier round: an adjudication's head is the commit it judged the "
-                "findings at, after the head they were raised on, never that head itself")
+        return SAME_HEAD
     try:
         author = (gh.pr_view(int(pr), ["author"], repo=repo) or {}).get("author")
         login = (author or {}).get("login") if isinstance(author, dict) else None
@@ -453,8 +491,8 @@ def adjudication_refusal(repo: str, pr: str, marker: review_coverage.Marker, bod
         return f"the reviews of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so its earlier rounds are unknown"
     raised = arm_findings.raised_on(reviews, trusted, marker.base)
     if not raised:
-        return (f"nor is it an adjudication of an earlier round: no review of PR #{pr} that arm reads raised a finding on "
-                f"its base {marker.base[:12]}")
+        return (f"no review of PR #{pr} that arm reads raised a finding on its base {marker.base[:12]}, and an "
+                "adjudication judges the findings raised on its base")
     stray = [label for label, _, _ in lines.judgements if label not in raised]
     if stray:
         return (f"it judges {', '.join(stray)}, which no review raised on its base {marker.base[:12]} (raised there: "
@@ -619,6 +657,9 @@ def run(argv: list[str], stdin) -> int:
         die(f"not posting this report: --head {given_head[:12]} is not the head_sha {reviewed[:12]} its dispatch "
             "header names.")
     reviewed = reviewed or given_head
+    purpose, refusal = report_purpose(body)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
     marker, refusal = report_range(body)
     if refusal:
         die(f"not posting this report: {refusal}.")
@@ -708,14 +749,22 @@ def run(argv: list[str], stdin) -> int:
     refusal = range_refusal(root, marker, coverage)
     if refusal:
         die(f"not posting this report: {refusal}.")
-    refusal = base_refusal(root, repo, pr, base_branch, marker)
-    adjudication = False
-    if refusal:
-        why = adjudication_refusal(repo, pr, marker, body)
-        if why:
-            die(f"not posting this report: {refusal}; {why}.")
-        adjudication = True
+    # The brief's purpose decides, never the order of two checks (REQUEST 01a248d1): a base base_refusal accepts may
+    # still be an adjudication's (the base branch reached the head its findings were raised on, or that head is the
+    # last checkpoint's), and a report briefed as a review that judges only is no adjudication on any base. The
+    # legacy H..H adjudication (base == head) is a round from the checkpoint at H, which base_refusal decides.
+    adjudication = purpose == ADJUDICATION_PURPOSE and marker.base != marker.head
+    if adjudication:
+        refusal = adjudication_refusal(repo, pr, marker, body)
+        if refusal:
+            die(f"not posting this report as an adjudication, which its dispatch header's purpose makes it: {refusal}.")
         say(f"post-review: an adjudication of the findings raised on {marker.base[:12]}, judged at {marker.head[:12]}.")
+    else:
+        refusal = base_refusal(root, repo, pr, base_branch, marker)
+        if refusal:
+            if purpose == ADJUDICATION_PURPOSE:
+                refusal += f"; nor is it an adjudication, though its purpose says {ADJUDICATION_PURPOSE}: {SAME_HEAD}"
+            die(f"not posting this report: {refusal}.")
     # Said on stdout with the URL, not as a warning: which commit the review is recorded on is the result.
     recorded = (f"recorded on {commit}, the head of PR #{pr}." if commit == head else
                 f"recorded on {commit}; the head {head} of PR #{pr} is not covered by it.")
