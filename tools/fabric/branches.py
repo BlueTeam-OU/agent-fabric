@@ -496,9 +496,13 @@ def is_tagged_cache(root: str, directory: str, memo: dict[str, bool]) -> bool:
     d = os.path.join(root, directory)
     try:
         if os.path.realpath(d) == os.path.join(os.path.realpath(root), directory):
-            fd = os.open(os.path.join(d, CACHEDIR_TAG), os.O_RDONLY | os.O_NOFOLLOW)
-            with os.fdopen(fd, "rb") as fh:
-                tagged = fh.read(len(CACHEDIR_SIGNATURE)) == CACHEDIR_SIGNATURE
+            # Not blocking, judged by the descriptor: a FIFO named CACHEDIR.TAG (git lists the files beside it, not it) would
+            # hang the sweep on open, as marker_pid's marker could.
+            fd = os.open(os.path.join(d, CACHEDIR_TAG), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                tagged = stat.S_ISREG(os.fstat(fd).st_mode) and os.read(fd, len(CACHEDIR_SIGNATURE)) == CACHEDIR_SIGNATURE
+            finally:
+                os.close(fd)
     except OSError:
         tagged = False
     memo[directory] = tagged

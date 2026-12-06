@@ -4,7 +4,7 @@ detached; what keeps one, and what is said. `--sweep --all` over every working c
 Run as the command (bin/fabric-branches, override with FABRIC_BRANCHES), in sandboxes of their own; the existing oracles
 tests/test_fabric_branches_cli.py and tests/test_branches.py run unchanged beside it.
 
-Each case names the mutation it fails on, planted on the source as formatted (29 were, each caught; the case is the test's name):
+Each case names the mutation it fails on, planted on the source as formatted (29 were, each caught, and 2026-12-06 three more; the case is the test's name):
   tools/fabric/branches.py   removal asks `n == "0"` again (pushed_unmerged, detached_pushed_head, all_sweeps); `unpushed` clause dropped
                              (commits_on_no_remote, a_branch_the_remote_no_longer_has); changes read as none (changes_and_untracked);
                              `is_bytecode` always False or True (ignored_files); lock / "this one" / "in use" / live-cwd clauses dropped
@@ -15,6 +15,9 @@ Each case names the mutation it fails on, planted on the source as formatted (29
                              own session ignored, a dead harness read as live, a broken or malformed registry entry skipped, a missing
                              registry read as empty (the session cases); `session_dirs` following a link or taking any name; the cache of
                              uid + 1 (another_logins_cache).
+                             `is_tagged_cache`: the signature comparison dropped (tagged_cache_dir_keeps_no_worktree, the unsigned tag), the
+                             ancestor walk cut to the parent (the nested target/), the realpath guard dropped, the open made blocking or the
+                             regular-file check dropped (TaggedCache: the symlinked directory, the FIFO tag; planted 2026-12-06)
                              the jobs: the `named` clause dropped, "delivered" counted as wanted, "paused" not, an unreadable list or a
                              record without a path read as none, the "job list unreadable" clause dropped (the job cases, planted 2026-10-24)
   jobsparts, control         the switch's sweep not run / run without --worktrees / its report on stdout in --json / the kept lines dropped
@@ -29,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -66,6 +70,15 @@ class TaggedCache(unittest.TestCase):
         os.symlink(out, os.path.join(root, "link"))
         self.assertTrue(mod.is_tagged_cache(root, "real", {}), "positive control")
         self.assertFalse(mod.is_tagged_cache(root, "link", {}))
+        os.makedirs(os.path.join(root, "fifo"))
+        os.mkfifo(os.path.join(root, "fifo", "CACHEDIR.TAG"))
+        old = signal.signal(signal.SIGALRM, lambda *_: self.fail("blocked on a FIFO CACHEDIR.TAG"))
+        self.addCleanup(signal.signal, signal.SIGALRM, old)
+        signal.alarm(10)
+        try:
+            self.assertFalse(mod.is_tagged_cache(root, "fifo", {}))
+        finally:
+            signal.alarm(0)
 
 
 class Sweep(unittest.TestCase):
