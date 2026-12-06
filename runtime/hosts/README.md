@@ -155,28 +155,32 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
    `packages.sh --operator` adds the operator's own tools (kitty).
    fabric-h2 took the list without them.
    - **paperkey is not packaged on AlmaLinux.** It is left out of the
-     list and built by hand, as fabric-h2's was (2026-12-04):
-     - Download upstream `paperkey-1.6.tar.gz` and its `.sig` from
-       jabberwocky.com. Their SHA-512 must equal the `sources` file in
-       Fedora's dist-git (`src.fedoraproject.org/rpms/paperkey`). The
-       signature must verify against the key Fedora ships there
-       (`gpgkey-DB698D7199242560.asc`, primary
-       `7D92FD313AB6F3734CC59CA1DB698D7199242560`). Two independent
-       sources, or nothing is built.
-     - `sudo dnf install gcc make` in a transaction of its own. As the
-       operator: `./configure && make && make check`. Then
-       `sudo install -m 0755 paperkey /usr/local/bin/`.
-     - Remove what that transaction installed, by name.
-       `dnf history undo` refuses when the transaction also upgraded
-       something (glibc on fabric-h2): the old version is gone from the
-       mirrors.
+     list and built by one command, as the operator, after the list:
+
+     ```sh
+     /usr/local/bin/fabric-python -I ~/projects/agent-fabric/runtime/provisioning/platform/build_paperkey.py
+     ```
+
+     - It fetches upstream `paperkey-1.6.tar.gz` and its `.sig`. Their
+       SHA-512 must equal Fedora dist-git's `sources` at a pinned
+       commit, and the signature must verify against the key Fedora
+       ships there (primary `7D92FD313AB6F3734CC59CA1DB698D7199242560`),
+       in a throwaway GNUPGHOME. Two independent sources, or nothing is
+       built and dnf is never asked.
+     - gcc and make go in a dnf transaction of their own, and exactly
+       what it added is removed by name afterwards, also when the
+       build fails (`dnf history undo` refuses when the transaction
+       also upgraded glibc).
+     - Already installed at the pinned version: it says so and exits 0
+       with nothing changed. Its header is the contract.
      - Without paperkey no store on the host has a recovery copy
        (step 13).
-   - Check: `new_agent.py`'s step 0 audit names any missing tool. On
-     fabric-h2, before paperkey was built, it printed only
-     `0. almalinux: this host lacks paperkey: no package provides it here; install by hand`.
+   - Check: `new_agent.py`'s step 0 audit names any missing tool, and
+     for paperkey on AlmaLinux the command above.
    - Live checks: `2026-11-29-fabric-h2-operator-key.md` (step 1),
-     `2026-12-04-fabric-h2-paperkey-recovery-copy.md`.
+     `2026-12-04-fabric-h2-paperkey-recovery-copy.md` (the hand build
+     the script replaces), `2026-12-06-fabric-h2-build-paperkey.md`
+     (the script, from main).
 9. **The firewall and the reserved ports.** Root, through the operator's
    `sudo -n`; the coordinator ran it on fabric-h2. The step reads
    `interweave_admit` from the registry. It reserves the roster's port
