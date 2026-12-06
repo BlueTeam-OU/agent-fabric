@@ -379,7 +379,7 @@ def with_queued(shown: str, classified: list[dict], me: dict) -> str:
     """A delivery, and below it a line for each REQUEST to this login it put
     on the job list (intake.py). After the journal; the carrier's acknowledgement
     follows the showing (show_page): a job the list could not take is a line on stderr, never an unshown message."""
-    lines = intake.queue_received(classified, me)
+    lines = intake.queue_received(classified, me) + intake.answered_lines(classified, me)
     return shown + "".join(f"\n{x}" for x in lines)
 
 
