@@ -2280,9 +2280,14 @@ def main() -> int:
             "        k.kill()\n"
             "        k.wait()\n")
 
+        # argv[0] named `claude`, as the harness's own: session_proc refuses a comm `claude` whose argv[0] is another
+        # program (j226). A link to the interpreter, not `exec -a`: python resolves itself from a bare argv[0] on PATH.
+        claude_bin = os.path.join(home, "claude")
+        os.symlink(sys.executable, claude_bin)
+
         def as_session(left_dir: str, repo: str, mode: str) -> str:
             ns_wrap = ["unshare", "-U", "-r", "-p", "-f", "--mount-proc"] if mode == "ns" else []      # the harness is pid 1
-            r = subprocess.run([*ns_wrap, sys.executable, "-c", SESSION, "claude", left_dir, repo, ROOT, "0" if mode == "ns" else mode], capture_output=True, text=True,
+            r = subprocess.run([*ns_wrap, claude_bin, "-c", SESSION, "claude", left_dir, repo, ROOT, "0" if mode == "ns" else mode], capture_output=True, text=True,
                                timeout=150, env={**os.environ, "PYTHONPATH": os.pathsep.join(dict.fromkeys(sys.path))})
             return r.stdout + r.stderr
 

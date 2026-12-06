@@ -474,11 +474,12 @@ def test_the_in_use_marker(tmp: str) -> None:
     noclaude = _fake_proc(os.path.join(tmp, "proc2"), [(60, "bash", 1), (70, "python3", 60)])
     assert real_pid(noclaude, 70) is None
     # 2.1.322's bg-pty-host layout (j836): the session's comm is its version, above it bg-pty-host and the daemon
-    # (cwd the home directory). bg-pty-host's own comm is not recorded: here it is `claude`, the case where an old walk
-    # stops short (test_session_proc gives it `bg-pty-host`). The session is found, never a process above it.
+    # (cwd the home directory). measured shape (2026-12-06): every process comm `2.1.322`, bg-pty-host's argv[0] the one
+    # string `claude bg-pty-host`. The session is found, never a process above it.
     pty = _fake_proc(os.path.join(tmp, "proc-pty"), [
-        (40, "claude", 1, ["claude", "--model", "x"]), (45, "claude", 40, ["claude", "daemon", "run"]),
-        (48, "claude", 45, ["claude", "bg-pty-host"]), (50, "2.1.322", 48, ["2.1.322", "--session-id", "s"]),
+        (40, "2.1.322", 1, ["/h/.local/share/claude/versions/2.1.322", "daemon", "run"]),
+        (48, "2.1.322", 40, ["claude bg-pty-host", "--bg-pty-host", "/tmp/s.sock"]),
+        (50, "2.1.322", 48, ["/h/.local/share/claude/versions/2.1.322", "--session-id", "s"]),
         (60, "bash", 50), (70, "python3", 60)])
     assert real_pid(pty, 70) == 50, real_pid(pty, 70)
     want = os.path.join(env["TMPDIR"], "fabric-review", f"markrepo-{head[:12]}")
