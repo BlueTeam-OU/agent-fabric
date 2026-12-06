@@ -514,6 +514,11 @@ def load_request(path: str, allow_rationale: bool, pr: str | None = None) -> tup
         req = review_brief.parse_request(f.read())
     if pr is not None:
         req.setdefault("pr", pr)
+    if req.get("mode") == "finding-adjudication":
+        # render_review writes Finding: lines only, and post-review posts a finding-adjudication's report only as
+        # judgements (ADR-065 §5 rule 5, A 2026-12-06): refused here, before a run is spent on a report that cannot post.
+        raise Refused("the Codex engine cannot adjudicate: its report carries Finding: lines only, never the Judgement: "
+                      "lines an adjudication is; adjudicate with the review class (fabric-review next --adjudicate)")
     brief = review_brief.render(req, allow_rationale=allow_rationale, engine="codex", purpose="second-engine-review")
     if not req.get("range"):
         raise Refused("the Codex engine reviews a pushed head: the request needs a range, not a diff file")

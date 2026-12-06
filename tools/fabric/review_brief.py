@@ -697,8 +697,8 @@ def dispatch_header(req: dict, info: dict | None, engine: str, purpose: str | No
         "review_id": default_review_id(req),
         "review_round": rnd if rnd else (1 if mode != "re-review" else None),
         # A finding-adjudication says so whatever the caller passes: post_review takes the adjudication path by this
-        # purpose alone (REQUEST 01a248d1), and the second engine's "second-engine-review" would post its adjudication
-        # as a round, or refuse it; "engine" already names who ran it.
+        # purpose alone (REQUEST 01a248d1), so a caller's purpose in its place would hold a judgements-only report to
+        # base_refusal, where the merge-base posts it as a counted round; "engine" already names who ran it.
         "purpose": PURPOSES[mode] if mode == "finding-adjudication" else purpose or PURPOSES[mode],
         "engine": engine,
         "evidence_mode": evidence_mode(req),

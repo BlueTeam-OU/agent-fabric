@@ -1736,6 +1736,16 @@ def main() -> int:
         check("load_request: a request that names no PR is told this review's; one that names its own keeps it",
               (told[0]["pr"], header_pr(told[1]), mine[0]["pr"], header_pr(mine[1]), header_pr(review_codex.load_request(req, False)[1]))
               == ("7", 7, "9", 9, None), (told[0]["pr"], header_pr(told[1]), mine[0]["pr"], header_pr(mine[1])))
+        adjudicate = os.path.join(tmp, "req", "ADJ.yaml")
+        with open(adjudicate, "w") as f:
+            f.write(open(req).read().replace("mode: review", "mode: finding-adjudication"))
+        try:
+            review_codex.load_request(adjudicate, False, "7")
+            said = ""
+        except review_codex.Refused as e:
+            said = str(e)
+        check("load_request: a finding-adjudication is refused before any run, naming the review class (#795 F2)",
+              "cannot adjudicate" in said and "fabric-review next --adjudicate" in said, said)
         bare = review_codex.ledger_row(obs, brief="# brief\n", pr="7", head="b" * 40, model="m", level=None, now="n")
         check("a brief without the header: attribution inferred, the PR and head this review holds, the repository unknown",
               (bare["attribution"], bare["pr"], bare["head_sha"], bare["repository"], bare["evidence"])
