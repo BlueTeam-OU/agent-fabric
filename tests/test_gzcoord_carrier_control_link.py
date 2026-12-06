@@ -211,13 +211,52 @@ class ChildCases(Net):
             sent = [json.loads(l) for l in fh][0]
         self.assertIs(sent["pending"], False, "a send the child cancels when its wait runs out, never one a later run sends again")
         self.assertEqual(sent["conversation"], f"{PEERS['bob']}/fabric-control")
-        self.assertEqual(set(sent), {"conversation", "text", "ref", "pending"})
+        self.assertEqual(set(sent), {"conversation", "text", "ref", "pending", "wait_ms"})
         # a request the carrier builds goes to <peer>/fabric-control and nowhere else
         s = a.carrier.start_send("h/bob", request())
         self.assertTrue(s.wait(5)[0])
         with open(sends, encoding="utf-8") as fh:
             self.assertEqual({json.loads(l)["conversation"] for l in fh}, {f"{PEERS['bob']}/fabric-control"})
         self.assertIsNotNone(b)
+
+    def test_every_send_line_carries_its_wait_in_bounds_a_reply_ten_seconds_a_request_its_budget(self):
+        sends = os.path.join(self.scratch(), "sends")
+        a, _b = self.node("alice", extra_env={"FAKE_SENDS": sends}), self.node("bob")
+        self.assertTrue(a.child.settle(a.child.send(f"{PEERS['bob']}/fabric-control", "t"), 5)[0])   # the default is a reply's
+        a.carrier.reply(request(frm="h/bob"), reply())   # the production reply path, not a budget the test names
+        self.assertTrue(all(r[0] for r in a.carrier.send_to(["h/bob"], request(), 7.5).values()))
+        for budget in (-3.0, 1e9, float("inf"), float("nan")):
+            a.child.settle(a.child.send(f"{PEERS['bob']}/fabric-control", "t", budget), 5)
+        with open(sends, encoding="utf-8") as fh:
+            got = [json.loads(l)["wait_ms"] for l in fh]
+        # a fan-out hand-over carries the time left, a hair under the budget: within a second of it, and never above
+        self.assertEqual([got[0], got[3:]], [10000, [0, 86_400_000, 86_400_000, 0]])
+        self.assertTrue(9990 <= got[1] <= 10000, got)   # round(), not int(): a few microseconds spent is still 10000
+        self.assertTrue(6500 <= got[2] <= 7500, got)
+        self.assertEqual([cc.wait_ms(x) for x in (1e306, -1e306, -float("inf"), 86400.0, 0.0004, 9.99999)], [86_400_000, 0, 0, 86_400_000, 0, 10000])
+        self.assertTrue(all(type(w) is int and 0 <= w <= 86_400_000 for w in got))
+
+    def test_a_failed_event_with_a_ref_ends_that_send_failed_with_the_reason(self):
+        n = self.node("alice")
+        send = cc.Send("r1")
+        n.child._pending["r1"] = send
+        n.child._event({"event": "failed", "id": "p1", "ref": "r1", "reason": "already accepted"})
+        ok, why = send.wait(1)
+        self.assertEqual(ok, False)
+        self.assertIn("already accepted", why)
+        self.assertEqual(n.child._pending, {})
+        # a failed line with no ref is not a send's: nothing ends
+        other = cc.Send("r2")
+        n.child._pending["r2"] = other
+        n.child._event({"event": "failed", "id": "p2", "reason": "x"})
+        self.assertIn("r2", n.child._pending)
+
+    def test_an_outbound_cancelled_with_a_ref_ends_that_send_failed(self):
+        n = self.node("alice")
+        send = cc.Send("r1")
+        n.child._pending["r1"] = send
+        n.child._event({"event": "outbound", "status": "cancelled", "ref": "r1"})
+        self.assertEqual(send.wait(1), (False, "the send ended cancelled"))
 
     def test_a_send_while_the_child_is_not_ready_fails_at_once_and_is_not_queued(self):
         n = self.node("alice", start=False)
@@ -277,7 +316,9 @@ class ChildCases(Net):
 
     def test_slow_hand_overs_count_against_the_budget_and_the_rest_are_never_sent(self):
         n = self.node("alice")
-        def slow(address, record):
+        waits = []
+        def slow(address, record, wait_s):
+            waits.append(wait_s)
             time.sleep(0.3)   # a child that drains its pipe slowly: each hand-over takes this long
             return cc.failed("slow stub")
         t0 = time.monotonic()
@@ -288,6 +329,10 @@ class ChildCases(Net):
         never = [a for a, (ok, why) in got.items() if why == cc.OUT_OF_TIME]
         self.assertTrue(0 < len(never) < 10, got)
         self.assertEqual(sorted(got), sorted(f"h/a{i}" for i in range(10)), "every address has an outcome")
+        # a hand-over made late is held by the child only for the time that is left, never the whole budget past the deadline
+        self.assertLessEqual(waits[0], 1.0)
+        self.assertTrue(all(later < earlier - 0.2 for earlier, later in zip(waits, waits[1:])), waits)
+        self.assertTrue(all(handed + w <= 1.0 + 0.05 for handed, w in zip((0.3 * i for i in range(len(waits))), waits)), waits)
 
     def test_a_child_that_answers_nothing_three_sends_running_is_ended_and_restarted(self):
         n = self.node("alice", extra_env={"FAKE_SILENT": "1"})
@@ -1289,7 +1334,8 @@ class SocketCases(Net):
 
     def test_the_sends_are_bounded_by_the_requests_own_ttl(self):
         # the child never answers: the send must end at the request's ttl_s (1 s), not at the 30 s ctl will wait for replies
-        self.nodes["op"].child.send = lambda conversation, text: cc.Send("never")
+        waits = []
+        self.nodes["op"].child.send = lambda conversation, text, wait_s: waits.append(wait_s) or cc.Send("never")
         t0 = time.monotonic()
         s = cc.Session(self.path, request(rid="slow", to=["h/alice"], ttl_s=1), ["h/alice"], 30)
         self.addCleanup(s.close)
@@ -1298,6 +1344,9 @@ class SocketCases(Net):
         self.assertFalse(s.sent["h/alice"][0])
         self.assertIn("no answer from the child", s.sent["h/alice"][1])
         self.assertEqual(self.nodes["alice"].requests, [], "and nothing was left to arrive later")
+        self.assertEqual(len(waits), 1)
+        self.assertLessEqual(waits[0], 1.0, "the child's wait is the request's budget, min(wait_s, ttl_s), never the 30 s")
+        self.assertGreater(waits[0], 0.5)
 
     def test_stopping_the_server_ends_its_accept_thread(self):
         # close() alone leaves an accept() already blocked in the kernel, and that thread outlived the server: in a suite

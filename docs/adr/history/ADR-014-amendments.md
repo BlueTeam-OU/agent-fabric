@@ -34,3 +34,23 @@ ADR-NNN" was the alternative the job proposed and is rejected: it would
 point them at the wrong records. A bare number is its own repository's,
 as `adr.CITE_RE` already reads one inside `docs/adr`. A path's staleness
 stays `memory_check`'s; a pull request is not checked.
+
+### Amendment 2026-12-06 — A section named in prose is resolved like a link
+
+Holders cite a section of another slice in prose ("the section X in
+[[Z]]") and rely on it after a merge or a split moves Z's headings; the
+drain resolved only the `[[Z]]`, so a section that left Z went unseen
+(InterWeave #829's re-review; one holder's hand check of 305 links was
+the only one). #799 (python-dev-02, j209) adds `unresolved_sections` to
+the drain report and its warning to lint, with the readers of
+`unresolved_links`: X must be a `### X` heading of Z as the reader has
+it. The phrasings read are the owner's scope, "the section X" and "the
+sections X and Y" (with commas), each "in [[Z]]" or "in this file", X a
+single slug-shaped token; "see X" and `[[Z#X]]` are not read. Like a dead
+link, a missing section is reported, never a failure and never a
+rewrite. Measured on InterWeave's corpus at 1b6b34bd0 with agent-fabric
+at e9a45251c: the check reads 150 references and finds 0 missing; the
+control, one reference renamed to an absent slug in a scratch copy, is
+warned. A reference to a heading of several words is not matched at all,
+and is not checked.
+

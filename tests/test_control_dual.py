@@ -381,7 +381,7 @@ class Dual(Harness):
 
     def test_a_second_carrier_that_is_up_but_silent_never_delays_the_relay_post(self):
         self.boot("alice")
-        self.nodes["op"].child.send = lambda conversation, text: link.Send("never")   # ok, and answers nothing
+        self.nodes["op"].child.send = lambda conversation, text, wait_s: link.Send("never")   # ok, and answers nothing
         t0 = time.monotonic()
         box = self.run_ctl("alice", "ping", "--json", "--timeout", "4")
         self.assertTrue(until(lambda: self.relay.sent, 2.0), "the relay copy was posted at once, not after the hand-off gave up")

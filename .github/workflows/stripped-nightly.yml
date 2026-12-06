@@ -104,7 +104,7 @@ jobs:
           set -e
           pkgs="$(bash runtime/provisioning/platform/packages.sh almalinux | tr '\n' ' ')"
           echo "installing: $pkgs"
-          $INSTALL $pkgs ShellCheck python3-pip hostname minisign bubblewrap
+          $INSTALL $pkgs ShellCheck python3-pip hostname minisign   # bubblewrap comes from packages.sh (bwrap, host contract)
           pipi="python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore"
           $pipi --break-system-packages ruff==0.16.7 jsonschema || $pipi ruff==0.16.7 jsonschema
       - name: the fleet's pinned Python, as a host installs it (as root, before the unprivileged login)

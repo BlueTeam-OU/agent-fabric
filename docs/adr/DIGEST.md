@@ -21,7 +21,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | fabric-ref; a project's CI red from a fabric push; landing a drain | ADR-011 |
 | secrets, keys, tokens; Doppler; reporting a leaked secret | ADR-012 |
 | where knowledge lives; memory classes; the drain; INDEX.md; hygiene | ADR-013 |
-| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link in a slice | ADR-014 |
+| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice | ADR-014 |
 | what a comment is for; stale comments; the stronger executable form | ADR-015 |
 | writing a SKILL.md; dates and PR numbers in skills; skill-creator | ADR-016 |
 | live checks; read-back; evidence; a prompt change before pushing | ADR-017 |
@@ -409,10 +409,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — dead links are reported, never rewritten; a
   *References* `ADR-NNN` is the slice's own repository's record, a PR or
   path no link (rule 11).
+- A 2026-12-06 — a section named in prose ("the section X in [[Z]]", "in
+  this file") is checked against Z's `###` headings and reported like a
+  dead link, never rewritten (rule 11, #799).
 - Keywords: collision, SUPERSEDING, supersede, keep-both, drop,
   --collision-decisions, same-agent, retitle, merge_target, correction,
   observed, idempotent, budget part, dead link, unresolved_links,
-  References, citation.
+  unresolved_sections, section reference, References, citation.
 
 ### ADR-015 — Code is memory (Accepted)
 
@@ -1159,6 +1162,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   dispatches at the reinstall; running sessions are refused the changed
   classes until upgrade fabric or apply rewrites their files, and
   fabric-status names both windows (§5 rule 10).
+- A 2026-12-06 — the pin moves to 2.1.332, `stable` that day, the owner's
+  choice with no tag rule; each move names its build; read back first (§8).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
@@ -1640,11 +1645,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   `Finding:`/`Judgement:` lines, never the comment (§2 C, §5 rule 5).
 - A 2026-11-13 — an adjudication based on an earlier round's head
   closes the findings raised there; never a checkpoint (§5 rule 5).
+- A 2026-12-05 — `bwrap` is in the host contract: every profile
+  lists `bubblewrap`, provisioning's audit names it (§6, §5 rule 3).
 - A 2026-12-06 — the headers' `finding-adjudication` purpose, not the
   base, makes a report an adjudication; anything else is held to the
   merge-base or checkpoint (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
-  read-only, bubblewrap, sandbox, checks, coverage manifest, checkpoint
+  read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
   open-code-review, P3.
