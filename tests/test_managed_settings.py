@@ -510,7 +510,7 @@ def main() -> int:
     import roots  # noqa: E402
     engine_side = {("identities", "personas"), ("identities", "keys"), ("identities", "agents", "README.md"),
                    ("identities", "recovery.asc"), ("memory", "domains"), ("memory", "shared"), ("memory", "agents"),
-                   ("docs", "live-checks")}
+                   ("docs", "live-checks"), ("docs", "legal")}
     check("SHIMMED is roots' move list less what no guard reads (root cannot import roots, so the copy is pinned)",
           set(ms.SHIMMED) == set(roots._MOVING) - engine_side, sorted(set(ms.SHIMMED) ^ (set(roots._MOVING) - engine_side)))
     own = ms.snapshot_entries(ROOT, git(ROOT, "rev-parse", "HEAD"))

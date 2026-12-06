@@ -286,8 +286,8 @@ def operator_shim_findings(root: str) -> list[str]:
         return []   # a fixture laid out as the old layout: no shim to hold
     moving = {"/".join(item) for item in roots._MOVING}
     # Held: the move list, the projects/<id> links, and any other link whose operator/ twin is in the index
-    # (docs/legal, identities/agents: the move left them as links though the list names them otherwise or
-    # not at all, #692 F19). The index, not the list, says what the move left behind.
+    # (identities/agents: the move left it a link though the list names only its README, #692 F19). The
+    # index, not the list, says what the move left behind.
     stored = {path for _, path in entries if path.startswith("operator/")}
     twins = stored | {"/".join(p.split("/")[:i]) for p in stored for i in range(2, p.count("/") + 1)}
     out: list[str] = []
