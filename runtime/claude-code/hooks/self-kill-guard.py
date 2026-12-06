@@ -1697,9 +1697,13 @@ def session_tree(root: int, proc: str = "/proc", me: int | None = None) -> Tree:
 
 def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
     """The harness processes above the session, as (name, argv): under 2.1.322's bg-pty-host layout every process
-    from the session's parent up to and including the nearest `claude daemon` (session_proc's rule: comm `claude`,
-    argv[1] `daemon`). Killing bg-pty-host or the daemon ends the session with them, and a guard of the session and
-    its descendants alone passed `kill <its ppid>` and `pkill -f '[c]laude daemon'` (review of #612, P1). No daemon
+    from the session's parent up to and including the nearest daemon (session_proc's rule: argv[1] `daemon`, under a
+    comm `claude` or a version comm). The daemon's comm follows how it was exec'd: `claude` under the launched
+    harness (j800), `2.1.322` when `claude --bg` started it (docs/live-checks/2026-12-06-bg-pty-host-process-tree.md);
+    a stop on comm `claude` alone walked past the latter and guarded nothing (j888). A SIGTERM to bg-pty-host ends
+    the session (the daemon resumes it 10 s later under new pids); one to the daemon orphans the session from its
+    supervisor, and `claude daemon stop` ends every worker: both stay guarded, since a guard of the session and its
+    descendants alone passed `kill <its ppid>` and `pkill -f '[c]laude daemon'` (review of #612, P1). No daemon
     above it (the older layout, where the session is comm `claude` under a terminal's shell): nothing, since what is
     above is no harness process."""
     sp, out, p = session_proc(), {}, session
@@ -1713,7 +1717,7 @@ def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
             return {}
         argv = sp.read_argv(p, proc) or []
         out[p] = (parent[0], argv)
-        if parent[0] == sp.SESSION_COMM and argv[1:2] == ["daemon"]:
+        if (parent[0] == sp.SESSION_COMM or sp.VERSION_COMM.match(parent[0])) and argv[1:2] == ["daemon"]:
             return out
     return {}
 
