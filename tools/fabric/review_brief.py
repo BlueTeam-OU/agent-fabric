@@ -446,21 +446,10 @@ def _earlier_round(pr: int, base: str, base_sha: str, head_sha: str, repo: str) 
     if _git(repo, "merge-base", "--is-ancestor", base_sha, head_sha).returncode != 0:
         return None, [f"range: base {base!r} ({base_sha[:12]}) is not an ancestor of the head {head_sha[:12]}: an "
                       "adjudication judges an earlier round's findings at a later commit of the same PR"]
-    # post_review accepts a report as a round (base_refusal) before it asks whether it is an adjudication, and it
-    # cannot tell one from a clean re-review by its lines: a judgements-only brief on a range it takes as a round would
-    # post as a counted round and checkpoint whose reviewer was barred from raising a finding. Two such ranges besides
-    # the merge-base: one from the last checkpoint's head (the next round, which is the re-review) and the
-    # checkpoint's own range (the second engine of that round, which is a review of it).
-    found = checkpoint(pr, head_sha, repo)
-    if found and found[1] == base_sha:
-        return None, [f"range: {base!r} ({base_sha[:12]}) is the head of #{pr}'s last checkpoint review, where the next "
-                      "round starts: a re-review from it (fabric-review next REQUEST --pr) judges its findings and may "
-                      "raise new ones; an adjudication there would post as that round, barred from raising any"]
-    if found and found[0] == base_sha and found[1] == head_sha:
-        return None, [f"range: {base_sha[:12]}..{head_sha[:12]} is #{pr}'s last checkpoint review's own range, which "
-                      "post-review takes as that round's review by another engine: judge its base's findings at a later "
-                      "head, or review the range, which may raise findings; an adjudication there would post as that "
-                      "round, barred from raising any"]
+    # No checkpoint is asked here (j837): post_review takes the adjudication path by the header's purpose alone, so an
+    # adjudication based on the last checkpoint's head, or on that checkpoint's own range, posts marked as one, never
+    # as the round it was once taken for; nor can a checkpoint() that GitHub failed to answer here disagree with the
+    # one the post reads.
     got = earlier_reviews(pr, repo)
     if got is None:
         return None, [f"pr: #{pr}'s reviews cannot be listed, so which findings were raised on {base_sha[:12]} is "
@@ -1011,8 +1000,7 @@ def render(req: dict, lenses_dir: str | None = None, allow_rationale: bool = Fal
                 "open. Judge each at the range's head, by its label, in a "
                 f"`{review_lines.JUDGEMENT_SHAPE}` line: fixed or not-real where the head no longer has it, real, "
                 "partly or not-fixed where it does. Judge no other label and raise no finding: the post refuses an "
-                "adjudication that does either. Unless the base is the PR's last checkpoint head (then it posts as "
-                "that chain's next round), it posts as an adjudication, which is no step of a review chain."]
+                "adjudication that does either. It posts as an adjudication, which is no step of a review chain."]
         out += [f"- {f.label} | {f.level} | {f.path} | {f.summary} ("
                 + ("open" if f.open else "closed by a later judgement") + f" at gate 4c; review {f.review_id})"
                 for f in adjudicated]
