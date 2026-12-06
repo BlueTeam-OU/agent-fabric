@@ -1752,6 +1752,55 @@ def main() -> int:
         check("…in a worktree beside the working copy, the working copy untouched",
               wt == f"{w.repo}-earlier" and subprocess.run(["git", "-C", w.repo, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip() == "main", wt)
 
+        print("…not when the job's working copy is a worktree on another login's branch (j294): that branch, whatever pull requests this login has")
+        theirs = "peer/other/feat/their-work"
+
+        def foreign_world(checkout: str):
+            w = World()
+            subprocess.run(["git", "-C", w.repo, "checkout", "-q", "-b", mine], check=True, env=git_env())
+            subprocess.run(["git", "-C", w.repo, "push", "-q", "origin", mine], check=True, env=git_env())
+            subprocess.run(["git", "-C", w.repo, "checkout", "-q", "-b", theirs], check=True, env=git_env())
+            subprocess.run(["git", "-C", w.repo, "commit", "-q", "--allow-empty", "-m", "their work"], check=True, env=git_env())
+            subprocess.run(["git", "-C", w.repo, "push", "-q", "origin", theirs], check=True, env=git_env())
+            subprocess.run(["git", "-C", w.repo, "checkout", "-q", "main"], check=True, env=git_env())
+            where = w.repo + "-theirs"
+            if checkout == "worktree":
+                subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", where, theirs], check=True, env=git_env())
+            elif checkout == "main":
+                where = w.repo
+                subprocess.run(["git", "-C", w.repo, "checkout", "-q", theirs], check=True, env=git_env())
+            elif checkout == "scratch":
+                subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", where, "main", "-b", "scratch-name"], check=True, env=git_env())
+            else:
+                subprocess.run(["git", "-C", w.repo, "worktree", "add", "-q", where, "main", "-b", f"{host}/{login}/feat/wt"], check=True, env=git_env())
+            gh_says(open_prs=[{"number": 40, "headRefName": mine, "isDraft": False}])
+            rc, out, err = w.sw("add", "supply onto their branch", "--working-copy", where)
+            assert rc == 0, err
+            return w, where, out.split()[1]
+
+        w, where, j1 = foreign_world("worktree")
+        rc, out, err = w.switch(j1)
+        check("a job whose working copy is a worktree on another login's branch is switched onto that branch and worktree, not onto the open pull request",
+              rc == 0 and w.job(j1).get("branch") == theirs and os.path.realpath(w.job(j1).get("worktree") or "") == os.path.realpath(where)
+              and "the branch the working copy has checked out" in out, out + err + repr(w.job(j1)))
+        w, where, j1 = foreign_world("own")
+        rc, out, err = w.switch(j1)
+        check("positive control: the same job on a worktree of a branch of this login's own gets the open pull request",
+              rc == 0 and w.job(j1).get("branch") == mine, out + err + repr(w.job(j1)))
+        w, where, j1 = foreign_world("scratch")
+        rc, out, err = w.switch(j1)
+        check("a worktree on a branch named as no login's is not another login's work: the open pull request",
+              rc == 0 and w.job(j1).get("branch") == mine, out + err + repr(w.job(j1)))
+        w, where, j1 = foreign_world("main")
+        rc, out, err = w.switch(j1)
+        check("a main checkout on another login's branch is not read as the job's aim: the open pull request",
+              rc == 0 and w.job(j1).get("branch") == mine, out + err + repr(w.job(j1)))
+        w, where, j1 = foreign_world("worktree")
+        gh_says(merged_heads=[theirs], open_prs=[{"number": 40, "headRefName": mine, "isDraft": False}])
+        rc, out, err = w.switch(j1)
+        check("a checked-out branch a pull request landed is refused, never replaced by the open pull request",
+              rc != 0 and "landed" in err and not w.job(j1).get("branch"), out + err + repr(w.job(j1)))
+
         def conflicting_world(worked: bool, reason: str = "x"):
             w = World()
             subprocess.run(["git", "-C", w.repo, "checkout", "-q", "-b", mine], check=True, env=git_env())

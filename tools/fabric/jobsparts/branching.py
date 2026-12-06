@@ -6,7 +6,8 @@ recorded branch, always: a job that records a branch is resumed on it (its workt
 given another job's, so a branch that has landed or is gone from this clone and origin is refused, said, never replaced (the one
 exception: a paused job asked to --repoint is taken from a landed branch to this agent's one open pull request, which may be armed
 if it is in no merge queue and the repository disarms on push); a blocked job whose recorded branch landed counts as one with no branch; only a job
-with no branch gets one: this agent's open pull request in the repository, when it is still addable; else, for a job that needs that
+with no branch gets one: the branch another login's worktree has checked out, when the job's working copy is that worktree (a supply
+job commits onto a merging contributor's branch, which no for/ name of this login can name, j294); else this agent's open pull request in the repository, when it is still addable; else, for a job that needs that
 pull request merged first, a block on it; else a new branch off the freshly fetched default branch. Whatever is chosen is not behind
 the default branch unless the merge conflicts: an existing branch gets the default merged into it, locally and unpushed, in a worktree
 of its own, and a conflicting merge is undone and handed to the fresh session (Choice.conflict, j258)."""
@@ -263,6 +264,22 @@ def _resume(wc: str, repo: str, job: dict, default: str, repoint: bool) -> Choic
     return _up_to_date("own", wc, own, default, note="the job's own branch, work already begun")
 
 
+def _foreign_checked_out(wc: str, default: str) -> str | None:
+    """The branch `wc` has checked out when `wc` is a linked worktree on a branch that is neither the default nor one of this login's but named as another login's (<host>/<login>/…), else
+    None: a job added with --working-copy on another login's branch is meant to work on it (j294). A main checkout is not asked: it sits
+    on whatever the last command left, and a job added from it is not thereby aimed at that branch. A detached HEAD names no branch."""
+    top = vcs.toplevel(wc)
+    if not top or os.path.realpath(vcs.main_checkout(top)) == os.path.realpath(top):
+        return None
+    r = vcs.run(top, "symbolic-ref", "-q", "--short", "HEAD", check=False)
+    branch = r.stdout.strip() if r.returncode == 0 else ""
+    # A login's branch is <host>/<login>/<type>/<what>: a worktree on a scratch name is no one's work to continue.
+    if (not branch or branch == default or len(branch.split("/")) < 3
+            or branch.startswith(f"{identity.current_host()}/{identity.current_agent()}/")):
+        return None
+    return branch
+
+
 def _checkout_of(job: dict) -> str:
     """A git checkout to ask in: the job's working copy, or, for a job with a branch of its own whose worktree is gone (a sweep removed
     it), the checkout it was made beside (`_worktree_path` names a worktree <checkout>-<last segment of the branch>), where it is made again."""
@@ -305,6 +322,14 @@ def choose(job: dict, *, kind: str, needs_merged: bool, repoint: bool = False) -
             own = None
         if own:
             return _resume(wc, repo, job, default, repoint)
+        theirs = _foreign_checked_out(wc, default)
+        if theirs:
+            # Never replaced by this login's open pull request: that is another job's branch, and the guard (ADR-037 rule 3) would refuse
+            # the commits the job was added to make.
+            if _landed(wc, repo, theirs):
+                raise Refused(f"{job['id']}'s working copy {wc} has {theirs} checked out, which a pull request has landed: it is not "
+                              f"replaced; check another branch out there, or close {job['id']} (fabric-jobs done or drop)")
+            return _up_to_date("own", wc, theirs, default, note="the branch the working copy has checked out")
         mine = _my_open_prs(repo)
         if len(mine) > 1:
             raise Refused(f"{len(mine)} open pull requests of this login in {repo} ({', '.join('#' + str(p['number']) for p in mine)}): "
