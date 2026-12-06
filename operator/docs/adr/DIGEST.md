@@ -47,7 +47,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-29 — `fabric-probe-h2`'s store puts the fleet's shared SSH key pair, `GH_TOKEN` and bridge token on fabric-h2, beside its own API keys, whose sshd still accepts passwords from the LAN; the op note's "keeps them off fabric-h2" no longer holds (§1 secrets row).
 - A 2026-12-02 — fabric-h2's operator is `operator-fabric-h2`: its key replaces op's in the registry, its store too holds the fleet's shared values, 33 logins with two on fabric-h2, and that sshd takes public keys only (§1 rows, Scope).
 - A 2026-12-02 — the owner extends fabric-h2's waiver and SPIKE-004's limits to its operator; `op` is a local console account, not a placed login: its sudoers file, keys and checkout gone, its store archived (§5 rule 2).
-- Keywords: inventory, single point of failure, host, relay, degraded mode, undrained memory, decentralization table, public forward, fabric-h2, operator_key, signing key.
+- A 2026-12-05 — `fabric-probe-h2` retired on the owner's word: placement and roster row dropped, its host copies of the shared values removed, not rotated, its store archived; `operator-fabric-h2` alone on fabric-h2, 32 logins (§1 rows, Scope).
+- Keywords: inventory, single point of failure, host, relay, degraded mode, undrained memory, decentralization table, public forward, fabric-h2, operator_key, signing key, throwaway retired.
 
 ### ADR-070 — This organisation's porting programme: its projects' Node scripts move to Python (Accepted)
 

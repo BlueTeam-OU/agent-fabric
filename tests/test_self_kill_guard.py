@@ -1225,6 +1225,28 @@ def main() -> int:
         open(os.path.join(proc, "10", "cmdline"), "wb").write(b"claude\0run")
         check("…and with no daemon above it, nothing above the session is guarded",
               g.harness_ancestors(15, proc=proc) == {}, g.harness_ancestors(15, proc=proc))
+    # The tree `claude --bg` makes, as measured (docs/live-checks/2026-12-06-bg-pty-host-process-tree.md): every
+    # harness process has the version comm, bg-pty-host's argv[0] is the one string `claude bg-pty-host`, and the
+    # daemon sits under `systemd --user`. A stop on a comm-`claude` daemon walked past it to pid 1 (j888).
+    V = "/home/u/.local/share/claude/versions/2.1.322"
+    with tempfile.TemporaryDirectory() as proc:
+        for pid, comm, ppid, argv in ((30, "python3", 20, ["python3", "hook"]), (20, "bash", 15, ["bash", "-c", "x"]),
+                                      (15, "2.1.322", 12, [V, "--session-id", "s"]),
+                                      (12, "2.1.322", 10, ["claude bg-pty-host", "--bg-pty-host", "/tmp/p.sock", "200",
+                                                           "50", "--", V, "--session-id", "s"]),
+                                      (10, "2.1.322", 9, [V, "daemon", "run", "--origin", "transient"]),
+                                      (9, "systemd", 1, ["/usr/lib/systemd/systemd", "--user"])):
+            os.makedirs(os.path.join(proc, str(pid)))
+            open(os.path.join(proc, str(pid), "stat"), "w").write(f"{pid} ({comm}) S {ppid} 0 0\n")
+            open(os.path.join(proc, str(pid), "cmdline"), "wb").write("\0".join(argv).encode() + b"\0")
+        found = g.own_claude(proc=proc, pid=30)
+        check("claude --bg layout: the session is found", found[0] == 15, found)
+        tree = g.guarded_tree(15, proc=proc, me=30)
+        check("claude --bg layout: bg-pty-host and a version-comm daemon are guarded", sorted(tree) == [10, 12], tree)
+        for cmd in ("kill 12", "kill -TERM 10"):
+            d = g.decision(cmd, f"{V} --session-id s", pid=15, tree=tree, shell=False, comm="2.1.322")
+            check(f"claude --bg layout: a kill of the harness above the session denies: {cmd}",
+                  d is not None and d[0] == "deny", d)
     # The session's own comm (a version under 2.1.322) is judged as a name too, so layer 1 refuses a kill by it
     # without the pgrep ground truth (review of #612, pre-existing A).
     VCMD = "2.1.322 --session-id s --model x"

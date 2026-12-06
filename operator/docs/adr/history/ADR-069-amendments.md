@@ -249,3 +249,26 @@ sshd already refused it (ADR-048's apply of 2026-12-02). Its key stays
 in `identities/keys/lineage.json` as its birth record; nothing trusts
 it for an action. Live check:
 `docs/live-checks/2026-12-02-fabric-h2-op-is-no-agent.md`.
+
+### Amendment 2026-12-05 — fabric-h2's throwaway is retired
+
+The owner retired `fabric-probe-h2` once the two-host tests were done
+(fabric-coordinator's j1226, 2026-12-02), and on 2026-12-05 answered
+`operator-fabric-h2`'s question "end the live session and strip?" with
+yes, in that operator's session; the word is as the operator reported
+it (REPLY 01a24803), not heard over GZCoord. The operator ran the strip
+as op's of 2026-12-02: its user units, timers and linger off, its
+sessions ended; its ssh and gpg keys, synced secrets, checkout,
+binaries, Claude and ori state removed; the account locked with
+`/sbin/nologin`, its uid and journal kept. Its store is archived with
+no deploy key; its last push, the nightly backup of 20:39Z, went over
+the fleet's shared user SSH key, not a deploy key. The registry no
+longer places it and the InterWeave roster no longer carries its row,
+so the provider's forward of port 47132 serves nothing.
+
+The strip removed the probe's copies of the fleet's shared values (the
+SSH key pair, `GH_TOKEN`, `CLAUDE_BRIDGE_AUTH_TOKEN`) and of its own
+API keys; none was rotated, so a copy taken while it ran stays valid.
+The shared values remain on fabric-h2 in `operator-fabric-h2`'s store.
+Its key stays in `identities/keys/lineage.json` as its birth record.
+The rows say so; Scope counts one login on fabric-h2.

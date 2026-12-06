@@ -173,11 +173,12 @@ findings an earlier round raised: its range is that round's head `H_k`
 to the later head, and the brief lists the findings the PR's posted
 reviews raised on `H_k` (with whether gate 4c reads each as open),
 refusing a base that raised none, a typed `previous_findings`,
-reviews GitHub cannot list or read, and the two ranges `post-review`
-takes as a round (from the last checkpoint's head, and the checkpoint's
-own range), where a judgements-only report would count as one. `fabric-pr post-review` posts its
-report as an adjudication, which gate 4c of `fabric-pr arm` applies to
-those findings alone; `fabric-review next REQUEST --pr PR --adjudicate
+and reviews GitHub cannot list or read; it asks no checkpoint, since the
+dispatch header's purpose, not the base, is what makes `fabric-pr
+post-review` post its report as an adjudication (ADR-065 A 2026-12-06),
+whatever its base, and gate 4c of `fabric-pr arm` applies its judgements
+to those findings alone. The second engine cannot adjudicate: it writes
+no `Judgement:` lines, and refuses the mode before it runs; `fabric-review next REQUEST --pr PR --adjudicate
 H_k` derives the request. `card_base` names the commit the card is read
 at. Without a PR there are no posted reviews to tie the base to, so the
 range is a head to itself (`H..H`); so is the legacy `H..H` of a PR,
@@ -189,7 +190,9 @@ which posts as the next round from the PR's last checkpoint head.
 job), `project`, `repository`, `pr`, `review_id`, `review_round`,
 `purpose` (from `mode`: `primary-review`, `re-review`,
 `finding-adjudication`; the second engine writes `second-engine-review`
-itself), `engine`, `evidence_mode`, `base_sha`, `head_sha`, `card_base`
+itself on a review or re-review; an adjudication's purpose stays
+`finding-adjudication` whoever renders it, since that purpose is what
+makes `post-review` post it as one), `engine`, `evidence_mode`, `base_sha`, `head_sha`, `card_base`
 (the commit the card was read at), `config` (sha256 of the review
 class's agent file, that card and the renderer's versions: what a
 re-review compares before it starts from an earlier head, agent-fabric

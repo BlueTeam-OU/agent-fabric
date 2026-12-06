@@ -540,6 +540,9 @@ CONTRIBUTOR_NEVER = (
     "operator/identities/", "operator/routing/", "operator/policies/", "operator/docs/adr/", "operator/memory/",
     ".agent-fabric/", ".github/", "AGENTS.md", "CLAUDE.md",
     "tools/fabric/guards/", "tools/fabric/git.py", "tools/fabric/lint.py", "tools/fabric/lint_rules/",
+    # The authority guards take authority.json's path from it (git_path) and know the engine by it (ENGINE_MARKER,
+    # ADR-045 rule 7): a contributor who changed what it answers would move the read that judges its own commits.
+    "tools/fabric/roots.py",
     # The checkers' exception lists, engine data beside them since ADR-045 step A (move-plan §3), fenced as they were
     # under policies/. Not bash-allowlist.json: the port shrinks it, and lint holds it to shrinking (ADR-040 §5 rule 2).
     *(f"tools/fabric/{n}.json" for n in ("command-names", "context-reads", "evidence-caps", "mechanisms", "process-spawns",

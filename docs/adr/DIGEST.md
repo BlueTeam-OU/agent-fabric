@@ -489,7 +489,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-08 — and may fold another's supply.
 - A 2026-10-18 — prompt/locale/ is language-culture's (§5 rule 5).
 - A 2026-11-07 — `supplies`, the supply tier: for/<holder> only (§5 rule 8).
-- Keywords: pre-commit, commit-msg, locale carve-out,
+- A 2026-12-05 — a pre-move contributor commit is read through the base's
+  link; one that replaces the link is not (§5 rule 8).
+- Keywords: pre-commit, commit-msg, locale carve-out, symlink,
   never-list.
 
 ### ADR-019 — Work arrives as pull requests: one open PR per agent and repository, the minimum of work commits to arm, the gate read before arming, no machine attribution, repository settings (Accepted)
@@ -1636,10 +1638,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   `Finding:`/`Judgement:` lines, never the comment (§2 C, §5 rule 5).
 - A 2026-11-13 — an adjudication based on an earlier round's head
   closes the findings raised there; never a checkpoint (§5 rule 5).
+- A 2026-12-06 — the headers' `finding-adjudication` purpose, not the
+  base, makes a report an adjudication; anything else is held to the
+  merge-base or checkpoint (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, sandbox, checks, coverage manifest, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
-  findings, adjudication, earlier round, open-code-review, P3.
+  findings, adjudication, earlier round, dispatch purpose,
+  open-code-review, P3.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 
