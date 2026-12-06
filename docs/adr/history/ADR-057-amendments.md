@@ -101,3 +101,33 @@ docs/live-checks/2026-12-03-fabric-sign-ready-on-develop-qzapp.md: the
 key imported into operator-fabric-h2 and fabric-probe-h2, both of which
 sign with it, and `install_ots.py` run as root there against the real
 pinned wheels.
+
+### Amendment 2026-12-06 — An imported history
+
+ADR-045's step C brings the operator's history into
+BlueTeam-OU/blueteam-fabric through `git filter-repo`, which rewrites
+every commit and strips its signature: 1396 commits, all unsigned, whose
+originals in agent-fabric are signed. The pre-push hook refused the push,
+as ADR-019 §5 rule 1 has it refuse every unsigned commit in every
+project. The move plan had not foreseen it. fabric-coordinator put three
+ways to the owner in its session (job j1283) on 2026-12-06: the guard
+admits a history the policy names; fabric-coordinator re-signs each
+rewritten commit with its own key; or the push bypasses the hook once
+(`--no-verify`). The owner chose the first ("Guard admits import").
+
+Re-signing was refused because it puts one agent's signature on every
+other agent's commits, which is what rule 1 exists to end, and because
+step D's re-run would then need a recorded map from each filtered sha to
+its re-signed one. A bypass fixes nothing, and step D would need it
+again. An `imported` entry keeps the filter deterministic: step D's
+re-run on a later `main` extends the same history and adds its own tip.
+
+What the tip reaches is left out by a `^<tip>` in every range the
+checker reads (`tools/fabric/guards/ban_unsigned_commits.py`, its CI
+entry and the pre-push hook), so no other commit is admitted by it: a
+commit built on top of the tip, or the merge that brings the history in,
+is judged as before. A tip that is not a commit in the clone refuses,
+never passes. The first entry names blueteam-fabric's filtered tip
+98c0c82904866e478a519cd52640f62dab7b79c0, from agent-fabric
+2a38b0be12b8c5119c1c53b347aaa5e36aea8d98 (job j1303; the pre-push half
+by python-dev-04, job j192).

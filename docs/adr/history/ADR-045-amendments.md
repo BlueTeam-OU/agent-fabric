@@ -126,3 +126,26 @@ branch's code runs. Step D cannot pass until the key exists.
 Dependabot runs read only Dependabot secrets, so the owner adds the key
 under both.
 
+
+### Amendment 2026-12-06 — Step C's history lands as an imported history
+
+Step C was built and read back on 2026-12-06 (job j1283): the filter on
+agent-fabric 2a38b0be12b8c5119c1c53b347aaa5e36aea8d98 gives tip
+98c0c82904866e478a519cd52640f62dab7b79c0, whose tree is that commit's
+`operator/`, and merges into blueteam-fabric's `main` without conflict.
+It could not be pushed: `git filter-repo` strips every signature, so its
+1396 commits are unsigned, and the pre-push hook refuses an unsigned
+commit in every project (ADR-019 §5 rule 1). The plan had not said so.
+
+The owner chose, on 2026-12-06, that the guard admits a history the
+signing policy names ("Guard admits import"), over re-signing the
+filtered commits with fabric-coordinator's key and over a push past the
+hook. The rule is ADR-057 §5 rule 10, amended the same day; this record
+says what it means for the move. The `imported` entry for
+BlueTeam-OU/blueteam-fabric names the tip and its source. The commit that
+merges the history into blueteam-fabric is signed and judged as any
+other. Step D re-runs the filter on the `main` it removes `operator/`
+from; the run extends the same history, and its new tip is added to the
+entry before step D's merge is pushed. The step C pull request on
+blueteam-fabric waits for this record's pull request on agent-fabric,
+which carries the policy, the checker and the hook together.
