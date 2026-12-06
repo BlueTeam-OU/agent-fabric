@@ -231,8 +231,9 @@ class ChildCases(Net):
             got = [json.loads(l)["wait_ms"] for l in fh]
         # a fan-out hand-over carries the time left, a hair under the budget: within a second of it, and never above
         self.assertEqual([got[0], got[3:]], [10000, [0, 86_400_000, 86_400_000, 0]])
-        self.assertTrue(9000 <= got[1] <= 10000, got)
+        self.assertTrue(9990 <= got[1] <= 10000, got)   # round(), not int(): a few microseconds spent is still 10000
         self.assertTrue(6500 <= got[2] <= 7500, got)
+        self.assertEqual([cc.wait_ms(x) for x in (1e306, -1e306, -float("inf"), 86400.0, 0.0004, 9.99999)], [86_400_000, 0, 0, 86_400_000, 0, 10000])
         self.assertTrue(all(type(w) is int and 0 <= w <= 86_400_000 for w in got))
 
     def test_a_failed_event_with_a_ref_ends_that_send_failed_with_the_reason(self):

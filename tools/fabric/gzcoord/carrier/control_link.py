@@ -31,8 +31,10 @@ CONTRACT (ADR-029 rule 18, line for line):
              bounded by the request's ttl_s. The wait is the line's `wait_ms`
              (an int, 0..86400000; the child refuses a line outside it and
              does not send): a reply's SEND_WAIT_S, a request's budget (the
-             smaller of the ask's wait_s and the request's ttl_s), each in
-             ms. The child answers a send still unaccepted at its wait with
+             smaller of the ask's wait_s and the request's ttl_s, less any
+             start-up hold), each in ms, and in a fan-out the time that is
+             left when that send is handed over, so a late hand-over never
+             outlives the deadline. The child answers a send still unaccepted at its wait with
              outbound `cancelled` and a refused cancel with `failed` and the
              ref; both end that send as failed.
   ops        CARRIER_ACTION_OPS (`-install`, `-start`, `-stop`) are never sent
@@ -116,15 +118,17 @@ def _refusal_why(refused: frozenset[str]) -> str:
     return "goes on the relay only" if CARRIER_NAME in refused else "goes through hostexec, never on the carrier"
 INBOUND_MAX = 256          # the daemon's per-client queue (InterWeave ADR-0055 decision 2)
 BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
-SEND_WAIT_S = 10.0         # a reply's send; a request's is its ttl_s
+SEND_WAIT_S = 10.0         # a reply's send; a request's is min(wait_s, ttl_s) less any start-up hold
 WAIT_MS_MAX = 86_400_000   # the child's bound on a line's `wait_ms` (InterWeave #847): past it the line is refused, not sent
 
 
 def wait_ms(wait_s: float) -> int:
     """A send's wait in the child's unit, clamped to what it accepts. The clamp matters: an out-of-bounds or
     non-integer value is refused and NOT sent, so a nan or huge budget must never reach the line as it is."""
-    if not math.isfinite(wait_s):
-        return WAIT_MS_MAX if wait_s > 0 else 0
+    if math.isnan(wait_s) or wait_s <= 0:
+        return 0
+    if wait_s >= WAIT_MS_MAX / 1000:   # before the multiply: 1e306 * 1000 overflows to inf, which round() cannot take
+        return WAIT_MS_MAX
     return max(0, min(WAIT_MS_MAX, round(wait_s * 1000)))
 WRITE_WAIT_S = 5.0         # a line the child's pipe cannot take in this long: the child is not reading
 WEDGED_AFTER = 3           # consecutive sends that got no outbound at all: the child is not draining
