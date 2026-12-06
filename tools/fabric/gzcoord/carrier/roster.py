@@ -135,10 +135,8 @@ class GitMainKeys:
             raise RosterError(f"git could not read the committed keys: {type(e).__name__}") from e
 
     def _read_all(self) -> dict[str, bytes]:
-        head = self._git("rev-parse", "-q", "--verify", "refs/remotes/origin/main")
-        if head.returncode or not head.stdout.strip():
+        if self._git("rev-parse", "-q", "--verify", "refs/remotes/origin/main").returncode:
             raise RosterError(f"{self.root} has no origin/main to read the keys from: fetch the fabric")
-        commit = os.fsdecode(head.stdout).strip()
         # `git ls-tree --full-tree` spells the path from the repository's top whatever -C names, and a
         # symlink shim at the old path is no file to it: the operator's prefix under that top, as
         # secretstore.trust asks for it. The prefix is this code's own (roots), not main's: a main
@@ -150,7 +148,7 @@ class GitMainKeys:
             directory = roots.git_path("identities", "keys", base=os.fsdecode(top.stdout).strip())
         except ValueError as e:
             raise RosterError(f"cannot name identities/keys on origin/main of {self.root}: {e}") from None
-        listing = self._git("ls-tree", "-z", "--full-tree", commit, "--", directory + "/")
+        listing = self._git("ls-tree", "-z", "--full-tree", "refs/remotes/origin/main", "--", directory + "/")
         if listing.returncode:
             return {}
         blobs: dict[str, str] = {}  # file name -> object id
