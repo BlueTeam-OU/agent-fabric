@@ -180,12 +180,12 @@ def _scope(local: str, remote: str) -> list[str]:
     return [local, "--not", "--remotes"] if ZERO.match(remote) else [f"{remote}..{local}"]
 
 
-def _added(local: str, remote: str, base: str, since: str) -> list[str]:
+def _added(local: str, remote: str, base: str, since: str, excludes: list[str] = ()) -> list[str]:
     """The commits a push adds that rule 5 judges, as CI has them: ^base so a branch rebased onto, or merged with,
     the default branch is not judged for the default branch's commits. The exclusions come BEFORE _scope's output:
     a new branch's scope holds a `--not`, after which a bare `^x` reads as positive again and would add base's and
-    since's own history to the range."""
-    return _git("rev-list", f"^{base}", f"^{since}", *_scope(local, remote)).split()
+    since's own history to the range; so do the imported tips'."""
+    return _git("rev-list", f"^{base}", f"^{since}", *excludes, *_scope(local, remote)).split()
 
 
 def _attach_proofs(lines: list[str]) -> None:
@@ -237,7 +237,21 @@ def _secret_values(lines: list[str]) -> None:
         raise Refused(secret_values.refusal("this push", found))
 
 
-def _signed(lines: list[str]) -> None:
+def _excludes(env: dict[str, str]) -> list[str]:
+    """The `^tip` rev args of the history policies/signing.json admits as imported for this
+    repository (an import strips signatures: ADR-045 step C), by ban_unsigned_commits'
+    own reading of the policy. Read on every push, signed or not: a tip the clone lacks
+    refuses here, since "no tip found" must never read as "nothing to exempt"."""
+    try:
+        _, entry = ban_unsigned_commits.policy_entry(env)
+        return ban_unsigned_commits.imported_excludes(".", entry["imported"])
+    except ban_unsigned_commits.signing_policy.PolicyError as e:
+        raise Refused(f"the signing policy cannot be used: {e}") from None
+    except (ban_unsigned_commits.git.GitError, OSError, ValueError) as e:
+        raise Refused(f"the signing policy's imported history could not be read ({e})") from None
+
+
+def _signed(lines: list[str], excludes: list[str]) -> None:
     """Every commit the refs add carries a signature git can read, in every
     project (ban_unsigned_commits says why). Before the direct-push rules,
     which most projects do not have; this one is for all."""
@@ -252,7 +266,7 @@ def _signed(lines: list[str]) -> None:
         # with no tracking refs) names no remote, and then the whole history
         # would be walked, root commit included.
         try:
-            found += ban_unsigned_commits.unsigned(".", *_scope(local, remote))
+            found += ban_unsigned_commits.unsigned(".", *excludes, *_scope(local, remote))
         except ban_unsigned_commits.git.GitError as e:
             raise Refused(f"the signatures of the pushed commits could not be read ({e})") from None
     if found:
@@ -283,7 +297,7 @@ def _default_tip(remote_name: str, slug: str | None) -> str | None:
     return None
 
 
-def _rule5(remote_name: str, lines: list[str]) -> None:
+def _rule5(remote_name: str, lines: list[str], excludes: list[str]) -> None:
     """The judgement CI applies (ban_unsigned_commits.main) to the commits
     the refs add, once the repository's policies/signing.json entry has a
     `since`; with none, nothing is judged here."""
@@ -309,7 +323,7 @@ def _rule5(remote_name: str, lines: list[str]) -> None:
             if len(fields) != 4 or ZERO.match(fields[1]):
                 continue
             _, local, _, remote = fields
-            judged += [s for s in _added(local, remote, base, since) if s not in judged]
+            judged += [s for s in _added(local, remote, base, since, excludes) if s not in judged]
     except ban_unsigned_commits.git.GitError as e:
         raise Refused(f"{slug} is cut over and the pushed range cannot be read: {e}") from None
     judge = None
@@ -334,8 +348,9 @@ def check(remote_name: str, lines: list[str]) -> None:
     dry = _dry_run()
     if not dry:
         _attach_proofs(lines)
-    _signed(lines)
-    _rule5(remote_name, lines)
+    excludes = _excludes(dict(os.environ))
+    _signed(lines, excludes)
+    _rule5(remote_name, lines, excludes)
     _check_direct(lines, remote_name)
     # A push that deletes anything pushes no notes: the hook runs before the
     # deletion, and the nested push would move the very ref a deletion names.
