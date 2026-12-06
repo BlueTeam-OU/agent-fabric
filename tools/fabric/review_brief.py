@@ -68,7 +68,8 @@ BRIEF_VERSION = "agent-fabric review brief v1"
 
 MODES = ("review", "re-review", "finding-adjudication")
 # What the dispatch header calls each mode; second-engine-review is written
-# by review_codex.py itself, which passes it to render().
+# by review_codex.py itself, which passes it to render(), for a review or a
+# re-review only (dispatch_header).
 PURPOSES = {"review": "primary-review", "re-review": "re-review", "finding-adjudication": "finding-adjudication"}
 EVIDENCE_MODES = ("pinned", "working-tree")
 SCALAR_KEYS = ("mode", "repository", "range", "diff", "objective", "previous_findings",
@@ -706,7 +707,10 @@ def dispatch_header(req: dict, info: dict | None, engine: str, purpose: str | No
         "pr": _count(req.get("pr")),
         "review_id": default_review_id(req),
         "review_round": rnd if rnd else (1 if mode != "re-review" else None),
-        "purpose": purpose or PURPOSES[mode],
+        # A finding-adjudication says so whatever the caller passes: post_review takes the adjudication path by this
+        # purpose alone (REQUEST 01a248d1), and the second engine's "second-engine-review" would post its adjudication
+        # as a round, or refuse it; "engine" already names who ran it.
+        "purpose": PURPOSES[mode] if mode == "finding-adjudication" else purpose or PURPOSES[mode],
         "engine": engine,
         "evidence_mode": evidence_mode(req),
         "base_sha": info["base_sha"] if info else None,

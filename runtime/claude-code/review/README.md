@@ -189,7 +189,8 @@ which posts as the next round from the PR's last checkpoint head.
 job), `project`, `repository`, `pr`, `review_id`, `review_round`,
 `purpose` (from `mode`: `primary-review`, `re-review`,
 `finding-adjudication`; the second engine writes `second-engine-review`
-itself), `engine`, `evidence_mode`, `base_sha`, `head_sha`, `card_base`
+itself on a review or re-review, never on an adjudication, whose purpose is
+what makes `post-review` post it as one), `engine`, `evidence_mode`, `base_sha`, `head_sha`, `card_base`
 (the commit the card was read at), `config` (sha256 of the review
 class's agent file, that card and the renderer's versions: what a
 re-review compares before it starts from an earlier head, agent-fabric
