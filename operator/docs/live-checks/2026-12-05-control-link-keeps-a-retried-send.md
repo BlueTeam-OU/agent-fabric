@@ -13,14 +13,18 @@ route-unavailable)` for one account, then that row `no answer`.
 1. `fabric-ctl all upgrade fabric` (exit 0; 31 accounts `upgraded 3876ffb45 → 0c9dd3006`, each control agent
    restarting after its reply) with six `fabric-ctl all ping` runs alongside, 19:24:34–19:24:57, stderr
    captured. No run printed `not sent to` or `route-unavailable`: 33 accounts × 6 runs, no send refused.
-2. Three rows read `no answer`: ping 3 (19:24:44) `user` and `rust-ui-dev-01`, ping 4 (19:24:50) `user`.
-   Each was sent and answered late: `control-arrivals.jsonl` holds their replies to those requests at
-   19:24:53 and 19:24:56 with verdict `no-waiter`, 3–7 s past ping's 5 s deadline (`ctl.py`, the op
-   timeout table). A row of a target that is restarting reads `no answer` when the target answers after the
-   deadline; that is the probe measuring the restart, not a dropped send, and the deadlines' values were out of
-   the contract's scope.
-3. The op the defect put at risk, `hold`, runs on the table's default of 20 s; the latest late reply here came
-   about 12 s after its send.
+2. Three rows read `no answer`: ping 3 `user` and `rust-ui-dev-01`, ping 4 `user`. Each was sent and its
+   reply arrived after the deadline. `control-arrivals.jsonl` holds three `no-waiter` replies; the send
+   times are the request ids' UUIDv7 stamps (this account's clock), the arrivals the rows' `t` (whole
+   seconds), against ping's 5 s wait (`ctl.py`, the op timeout table), counted from after the hand-offs:
+   - ping 3, sent 19:24:44.9: `rust-ui-dev-01` arrived 19:24:53, about 3 s late; `user` 19:24:56, about 6 s.
+   - ping 4, sent 19:24:51.4: `user` arrived 19:24:56, under 1 s late (the second is truncated, and the
+     wait starts after the hand-offs, so how far under was not read).
+   A row of a target that is restarting reads `no answer` when its reply arrives after the deadline; that is
+   the probe measuring the restart, not a dropped send, and the deadlines' values were out of the contract's
+   scope.
+3. The op the defect put at risk, `hold`, runs on the table's default of 20 s; the latest late reply here
+   arrived about 11 s after its send.
 
 So the acceptance as the request worded it ("names no restarting account `no answer`") cannot be met by any
 `control_link` change while ping's deadline is shorter than a restart; what #793 shows is that no send was

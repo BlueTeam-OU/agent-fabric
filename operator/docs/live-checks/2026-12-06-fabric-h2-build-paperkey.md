@@ -36,7 +36,7 @@ hand build of `2026-12-04-fabric-h2-paperkey-recovery-copy.md`.
      `rpm -q gcc make`: neither installed.
    - `/usr/local/bin/paperkey`: root:root, 0755, `bin_t`,
      `paperkey 1.6 (linux-gnu)`, sha256 `a3f05a79…5fbafd8b`. It differs
-     from the hand build's: another compile, against glibc el10_3.
+     from the 12-04 hand build's; why was not read (below).
 3. The control, the idempotent path. The same command with the normal
    PATH printed `paperkey 1.6 is already installed` and exited 0;
    `dnf history` still ended at transaction 11.
@@ -50,3 +50,7 @@ not repeated here.
 - A host other than fabric-h2.
 - That the new binary prints the same sheet as the old for a given key:
   `fabric-secrets store recovery-copy` was not rerun.
+- Why the sha256 differs from the 12-04 hand build's. Both compiled
+  against glibc el10_3 (the 12-04 record, transaction 7), so glibc is not
+  the difference; the binaries' build paths and `.comment` sections were
+  not compared.
