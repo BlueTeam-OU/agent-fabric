@@ -227,6 +227,9 @@ def switch_job(args) -> int:
     # Read before the lock: the stream is a relay call, and the list's
     # lock is every writer's.
     listed = identity.read_jobs()
+    no_memory = " ".join((args.no_memory or "").split())
+    if args.no_memory is not None and not no_memory:
+        raise Refused("--no-memory needs the reason: fabric-jobs switch --no-memory \"<why the reflection found nothing to write>\"")
     # Rule 13: a hold, or a hold file that cannot be read, starts nothing; the job being left is still settled (rule 10 step 1).
     hold = hold_view.read(identity)
     waits, stale = ({}, {}) if args.id or hold else stream_waits(listed)
@@ -279,7 +282,7 @@ def switch_job(args) -> int:
         except vcs.VcsError as e:
             raise Refused(f"could not tell which checkout this is ({e})") from None
         places = list(dict.fromkeys(p for p in (old.get("working_copy"), old.get("worktree"), here) if p))
-        evidence, problems = settle(old, places, session_start(listed, session))
+        evidence, problems = settle(old, places, session_start(listed, session), no_memory)
         if problems:
             raise Refused(f"cannot leave {old['id']} ({old['state']}) yet; fix:\n" + "\n".join(f"  - {p}" for p in problems))
         settled = f"{old['state']}: " + "; ".join(evidence)

@@ -232,6 +232,11 @@ def memory_dirs(job: dict, candidates: list[str], notes: list[str] | None = None
     return dirs, tried
 
 
+# The one refusal a recorded "nothing to write" lifts: a memory directory that was read and did not change. Every other problem
+# (no directory, unreadable, undatable) is unknown, and a stated reason never turns unknown into a pass.
+UNCHANGED = "your memory directory has not changed during"
+
+
 def memory_changed(job: dict, candidates: list[str]) -> str | None:
     """None when a memory file changed since the job started; otherwise the problem."""
     notes: list[str] = []
@@ -258,8 +263,8 @@ def memory_changed(job: dict, candidates: list[str]) -> str | None:
     if newest <= since and notes:
         return f"could not tell whether {job['id']} wrote a memory: " + "; ".join(notes)
     if newest <= since:
-        return (f"your memory directory has not changed during {job['id']}: write what it taught you "
-                "(one fact per file, with a roles_class) before leaving it")
+        return (f"{UNCHANGED} {job['id']}: write what it taught you (one fact per file, with a roles_class) before leaving "
+                "it, or, when the reflection found nothing to write, say so: fabric-jobs switch --no-memory \"<why>\"")
     return None
 
 
@@ -536,9 +541,10 @@ def delivered_evidence(job: dict, problems: list[str]) -> list[str]:
     return evidence
 
 
-def settle(job: dict, places: list[str], session_start: float | None = None) -> tuple[list[str], list[str]]:
+def settle(job: dict, places: list[str], session_start: float | None = None, no_memory: str = "") -> tuple[list[str], list[str]]:
     """(the evidence found, the problems) for leaving `job` in the state it is in. `places` are the working copies whose
-    state and memory count: the job's own and the one this command runs in."""
+    state and memory count: the job's own and the one this command runs in. `no_memory` is the reason a reflection found nothing
+    to write (switch --no-memory): it replaces the evidence of a changed memory, only when the directory was read and had not changed."""
     problems: list[str] = []
     state = job["state"]
     # From the job's start, or this session's, whichever is earlier: a message that arrived while it worked is owed.
@@ -581,8 +587,10 @@ def settle(job: dict, places: list[str], session_start: float | None = None) -> 
         for m in owed:
             problems.append(f"unanswered, REPLY-EXPECTED: yes, from {m['from']}: {m['subject']} ({m['id']}); answer it with gzcoord-send")
     why = memory_changed(job, places)
-    if why:
+    nothing = bool(why and no_memory and why.startswith(UNCHANGED))
+    if why and not nothing:
         problems.append(why)
     if not problems:
-        evidence += ["working copy clean", "replies answered", "memory written"]
+        evidence += ["working copy clean", "replies answered",
+                     f"memory: nothing to write ({no_memory})" if nothing else "memory written"]
     return evidence, problems
