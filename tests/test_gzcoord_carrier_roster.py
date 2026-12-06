@@ -119,9 +119,10 @@ def counting_shims(directory: str, tools: tuple[str, ...]) -> str:
             continue
         path = os.path.join(directory, tool)
         with open(path, "w") as fh:
-            fh.write(f'#!/bin/sh\necho {tool} >> "{log}"\nexec {real} "$@"\n')
+            fh.write(f'#!/bin/sh\necho {tool} >> "{log}"\necho "{tool} $*" >> "{log}.args"\nexec {real} "$@"\n')
         os.chmod(path, 0o755)
     open(log, "w").close()
+    open(log + ".args", "w").close()
     return log
 
 
@@ -199,11 +200,40 @@ def main() -> int:
             check("the counting shims see gpg runs (positive control)", control and tools_run["gpg"] > 0, str(tools_run))
             check("a render imports each distinct key once (3 agents + the root) and verifies each signature once with gpgv",
                   tools_run["gpg"] == 4 and tools_run["gpgv"] == 6, str(tools_run))
-            check("a render runs no gpgconf, gpg-connect-agent, agent or scdaemon, and leaves none behind",
-                  not any(tools_run[t] for t in ("gpgconf", "gpg-connect-agent", "gpg-agent", "scdaemon", "keyboxd"))
-                  and not left, f"{tools_run} {left}")
+            args = open(log + ".args").read().splitlines()
+            gpgconf_args = [a for a in args if a.startswith("gpgconf ")]
+            check("a render runs one gpgconf, to remove its socket directory, and no gpg-connect-agent, agent or scdaemon, "
+                  "and leaves none behind",
+                  not any(tools_run[t] for t in ("gpg-connect-agent", "gpg-agent", "scdaemon", "keyboxd"))
+                  and len(gpgconf_args) == 1 and gpgconf_args[0].endswith("--remove-socketdir") and not left,
+                  f"{tools_run} {gpgconf_args} {left}")
+            # gpg makes the socket directory it would use even when it starts no agent; it must not outlive the render.
+            # (`gpgconf --list-dirs` makes the directory too, so the name is asked for while the home is made, before the
+            # render's own gpg runs, and only its existence afterwards is read.)
+            socks: list[str] = []
+
+            class RecordingDir(tempfile.TemporaryDirectory):
+                def __init__(self, *a, **kw) -> None:
+                    super().__init__(*a, **kw)
+                    socks.append(subprocess.run(["gpgconf", "--homedir", self.name, "--list-dirs", "socketdir"],
+                                                capture_output=True, text=True, check=True, timeout=30).stdout.strip())
+
+            real_dir, tempfile.TemporaryDirectory = tempfile.TemporaryDirectory, RecordingDir
+            try:
+                R.valid_rows(three, keys)
+            finally:
+                tempfile.TemporaryDirectory = real_dir
+            check("a render leaves no GnuPG socket directory for its scratch home",
+                  len(socks) == 1 and not os.path.exists(socks[0]), str(socks))
             check("a render leaves nothing in its scratch temp directory", os.listdir(scratch) == [], str(os.listdir(scratch)))
 
+            secret = subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--armor",
+                                     "--export-secret-keys", a.primary], env={**os.environ, "GNUPGHOME": a.home},
+                                    capture_output=True, check=True, timeout=30).stdout
+            check("positive control: the exported secret key is a real key block", b"PRIVATE KEY BLOCK" in secret)
+            check("a committed key file that also holds the secret key does not import: a leaked secret is no key to trust",
+                  R.verify_detached(a.sign(b"data"), b"data", a.pub + secret, a.primary)
+                  == "the committed public key does not import")
             phome, pfpr = make_key(os.path.join(d, "plain"))
             penv = {**os.environ, "GNUPGHOME": phome}
             ppub = subprocess.run(["gpg", "--batch", "--armor", "--export", pfpr], env=penv,

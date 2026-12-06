@@ -123,7 +123,7 @@ def main() -> int:
                 os.environ["PATH"] = saved_path
             check("every key and the lineage of a 12-key main read right", got[:12] == [KEY + str(n).encode() for n in range(12)]
                   and got[12] == KEY + b"0" and got[13] == KEY and lineage_ok)
-            check("the whole directory costs four git processes, not four per file", calls == 4 and control, calls)
+            check("the whole directory costs four git processes, not three per file", calls == 4 and control, calls)
             check("a tree named like a key file reads as no key", R.GitMainKeys(many).public_key("dir") is None)
             check("one instance reads one commit; a fresh one reads the new main", still and fresh is None, (still, fresh))
 

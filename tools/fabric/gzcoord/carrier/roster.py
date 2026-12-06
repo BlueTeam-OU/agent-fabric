@@ -116,7 +116,7 @@ class GitMainKeys:
     fallback to the working tree).
 
     The directory is read once, at one commit of origin/main, on the first question: a
-    roster of N rows cost 2N+1 reads, each of them four git processes, and a render
+    roster of N rows cost 2N+1 reads, each of them three git processes, and a render
     runs under the step's 30 s bound. One commit also means the lineage and the keys
     always agree with each other, which a main that moved between two reads did not
     guarantee. A fresh instance reads again."""
@@ -223,9 +223,13 @@ class Verifier:
     check runs in" holds for every row: a row's signature never verifies against another
     row's key, whatever else was imported before it. gpgv and `gpg --no-autostart` never
     start gpg-agent, scdaemon or keyboxd: this check reads public keys only, and a per-row
-    agent (with its socket directory under /run/user/<uid>/gnupg/ and four more processes
-    to stop it) was most of what a render cost. Use as a context manager: the home is made
-    on the first check and removed on exit."""
+    agent (and the processes to stop it) was most of what a render cost. A key file that
+    also holds secret key packets does not import (gpg then wants the agent): refused as
+    "does not import", where it was once imported; a committed secret is no key to trust.
+    Even without an agent `gpg --import` makes the socket directory it would use,
+    /run/user/<uid>/gnupg/d.<hash of the home>, which nothing else removes: one gpgconf at
+    exit takes it away. Use as a context manager: the home is made on the first check and
+    removed on exit."""
 
     def __init__(self) -> None:
         self._tmp: tempfile.TemporaryDirectory | None = None
@@ -237,6 +241,12 @@ class Verifier:
 
     def __exit__(self, *_: object) -> None:
         if self._tmp is not None:
+            if self._rings:
+                try:
+                    subprocess.run(["gpgconf", "--homedir", self._tmp.name, "--remove-socketdir"],
+                                   capture_output=True, timeout=GPG_TIMEOUT, check=False)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass  # a socket directory left is a leak, not a verdict: the checks are done
             self._tmp.cleanup()
             self._tmp = None
 
