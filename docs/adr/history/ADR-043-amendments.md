@@ -32,13 +32,13 @@ On 2026-11-12 the owner moved code-plan and code-review to effort high (8d38edf2
 
 ### Amendment 2026-12-06 — The pin moves to 2.1.332
 
-On 2026-12-06 the owner moved the fleet's pin from 2.1.322 to 2.1.332 (job j1306). That day npm's `stable` tag was 2.1.332 and `latest` was 2.1.337. Asked which rule the move follows, the owner said the fleet stays on `latest`, and that 2.1.332 is a one-off choice. Before the pin moved, the claims of the 2.1.322 read-back were read again on 2.1.332, each against 2.1.322 as the control (`docs/live-checks/2026-12-06-claude-code-2-1-332-readback.md`). So were the changes between the two builds that touch something the fleet relies on, chosen from the public changelog because the 2.1.332 binary carries none. Every claim held, N11a and N11b at project scope only, as before.
+On 2026-12-06 the owner moved the fleet's pin from 2.1.322 to 2.1.332 (job j1306). That day npm's `stable` tag was 2.1.332 and `latest` was 2.1.337. Asked, the owner kept 2.1.332 and set no standing tag rule: as on 2026-11-10, each move names its build. Before the pin moved, the claims of the 2.1.322 read-back were read again on 2.1.332, each against 2.1.322 as the control (`docs/live-checks/2026-12-06-claude-code-2-1-332-readback.md`). So were the changes between the two builds that touch something the fleet relies on, chosen from the public changelog because the 2.1.332 binary carries none. Every claim read held, N11a and N11b at project scope only, as before; the worktree import approval fixture (R1) was not run.
 
 A dispatch guard's rewrite still takes effect when another managed hook answers the same Agent call. This was measured because 2.1.326 changed how `updatedInput` is kept when several hooks answer.
 
 The subagent transcript gains a `data-flow-records` record, which the ledger's user/assistant filter skips, and the sidecar gains `modelNotNamed`.
 
-The one difference found: 2.1.332 reads no `CLAUDE.md` from a working directory under Claude Code's own temp root. Folder trust does not decide it. No session works there, so it changes how a live check builds its fixtures, not what the fleet does.
+The one difference found: 2.1.332 reads no `CLAUDE.md` from a working directory under Claude Code's own temp root. Folder trust does not decide it. The same path components elsewhere load, and a worktree-isolated subagent receives its repository's `CLAUDE.md` on both builds. No session works under that root, so it changes how a live check builds its fixtures, not what the fleet does.
 
 2.1.332 adds a `PreSkillShellCommand` hook event, which opens a dialog on 2.1.331 and older. No settings file names it while any account runs an older build.
 

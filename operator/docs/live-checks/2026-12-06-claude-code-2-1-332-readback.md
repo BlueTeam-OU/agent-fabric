@@ -1,6 +1,6 @@
 # 2026-12-06: does Claude Code 2.1.332 keep what the fleet relies on from 2.1.322?
 
-**Why.** On 2026-12-06 the owner made moving the fleet's pin (`runtime/claude-code/harness.json`) from 2.1.322 to 2.1.332 the next job (j1306). That day npm's `stable` tag was 2.1.332 and `latest` was 2.1.337. Asked which rule the move follows, the owner said the fleet stays on `latest`, and that 2.1.332 is a one-off choice. Before the pin moves, the claims of the 2.1.322 read-back (`2026-11-10-claude-code-2-1-322-readback.md`) were read again on 2.1.332, with the same cases and names. So were the changes between the two builds that touch something the fleet relies on.
+**Why.** On 2026-12-06 the owner made moving the fleet's pin (`runtime/claude-code/harness.json`) from 2.1.322 to 2.1.332 the next job (j1306). That day npm's `stable` tag was 2.1.332 and `latest` was 2.1.337. Asked, the owner kept 2.1.332 and set no standing tag rule (ADR-043 A 2026-11-10: each move names its build). Before the pin moves, the claims of the 2.1.322 read-back (`2026-11-10-claude-code-2-1-322-readback.md`) were read again on 2.1.332, under the same names, all but R1 (below). So were the changes between the two builds that touch something the fleet relies on.
 
 **How.** This session stayed on 2.1.322. 2.1.332 was installed into the session's scratchpad (`npm install --prefix`, `claude --version` printed `2.1.332 (Claude Code)`). Every case ran as `claude -p` children on that binary, and the same case ran on the installed 2.1.322 as the control. stream-json `init` reported the build in each child. Each child ran under `env -i`, which left `HOME`, `USER`, `LANG`, the login's setup token, `XDG_STATE_HOME` pointed at an empty folder, and a `PATH` with the build under test first. The model was haiku unless the case names another. The managed file in force was installed from snapshot `2a38b0be`, and `fabric-ctl all status` read `managed DRIFTED` for all 32 accounts, on both hosts. Its guards are the ones that ran.
 
@@ -10,6 +10,7 @@ The 2.1.332 binary carries no changelog, unlike 2.1.322's. The cases were chosen
 
 | case | what ran | 2.1.322 | 2.1.332 |
 |---|---|---|---|
+| N2, N3 | `fabric-managed probe`, with the build under test first on `PATH` | ok: a class dispatch with no model is denied; `claude --plugin-dir` exits 1 under `disableSideloadFlags` | same |
 | N9 control | Bash `git status --short \| wc -l` in an empty repository | ran, printed 0 | same |
 | N9 | Bash `false \| tail -1 && git commit --allow-empty -m probe`, the managed file in force | denied with the pipe-status reason; no commit | same |
 | N11 control | project-scope exec-form hook, a script that prints a deny | denied with the script's reason; no marker | same |
@@ -17,7 +18,9 @@ The 2.1.332 binary carries no changelog, unlike 2.1.322's. The cases were chosen
 | N11b | project-scope exec-form hook: a missing interpreter | **the command ran** (marker exists): fails open | same |
 | F1 | `--model` each routed Anthropic id: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2` | each served (`init` model as asked, answer `OK`), stderr empty | same |
 | R2 | request bodies to a loopback listener (dummy API key; it answered 400): default, `--system-prompt-file`, `--append-system-prompt-file` | see below | see below |
-| R2-cwd | the same default run in four working directories, each holding a `CLAUDE.md` | see below | see below |
+| R2-cwd | the same default run in working directories that each hold a `CLAUDE.md` | see below | see below |
+| W | a dispatch of `general-purpose` with `isolation: "worktree"` from a repository whose committed `CLAUDE.md` names a marker word; the subagent, told to use no tool, returns the word if its instructions hold it | returned the word | same |
+| G | from repository A, Bash `git -C <repository B> log -1`, the session in `auto` (`init` `permissionMode`) | ran without a prompt (git's own error: B had no commit) | same |
 | D1 | `AGENT_FABRIC_LAUNCH_PROVIDER=anthropic`, a dispatch of `code-review`, `model: fable`, no `run_in_background`, under `strace -f -ff` | one guard run; `code-review.md` opened 3 times (the allow path); reviewer's turns on `claude-opus-5-5`, the agent file's pin; handed back with `SubagentHandback` | same |
 | D2 | the same with `run_in_background: true` | same as D1 | same as D1 |
 | R3 | a child that dispatches one `Explore` subagent, which reads a file | see below | see below |
@@ -30,18 +33,20 @@ The 2.1.332 binary carries no changelog, unlike 2.1.322's. The cases were chosen
 |---|---|---|
 | the scratchpad, not a repository | sent, in the first user turn | not sent |
 | the scratchpad, a fresh repository | sent | not sent |
+| `$XDG_RUNTIME_DIR/…` fresh repositories under a dot-directory, a directory named `scratchpad`, and one named `claude-1000` | sent | sent |
+| a linked worktree at `<repo>/.claude/worktrees/x` (`$XDG_RUNTIME_DIR`) | sent | sent |
 | the scratchpad repository, with an isolated `HOME` whose `.claude.json` trusts it, and one that does not | sent both times | not sent either time |
 | `$XDG_RUNTIME_DIR/…`, a fresh repository | sent | sent |
 | this job's working copy under `~/projects/` | all six files sent (`projects/CLAUDE.md`, the control plane's `CLAUDE.md` and `AGENTS.md`, the copy's own two, `MEMORY.md`) | same six |
 
-So folder trust does not decide it; the location does. The changelog names no such change. The fleet works in `~/projects/` and its worktrees, never under the temp root, so no session loses its instructions. The cost falls on a live check: a fixture in the scratchpad is no longer a working directory where 2.1.332 reads `CLAUDE.md`. The D and R3 fixtures were therefore made under `$XDG_RUNTIME_DIR`. Project `.claude/settings.json` still loads from the scratchpad: N11's hooks ran there on both builds.
+So folder trust does not decide it, and neither does a path component that looks like the temp root's (a dot-directory, `scratchpad`, `claude-1000` all load elsewhere). Only the real temp root's tree does: the isolated-`HOME` runs skip it too, so the build finds that root by something other than `$HOME`; how was not read. The changelog names no such change. The fleet works in `~/projects/` and in worktrees under a repository's `.claude/worktrees/`, and a worktree-isolated subagent receives its repository's `CLAUDE.md` on both builds (case W), so no session loses its instructions. The cost falls on a live check: a fixture in the scratchpad is no longer a working directory where 2.1.332 reads `CLAUDE.md`. The D and R3 fixtures were therefore made under `$XDG_RUNTIME_DIR`. Project `.claude/settings.json` still loads from the scratchpad: N11's hooks ran there on both builds.
 
 **R3, the subagent transcript.** `subagents/agent-<id>.jsonl` sits beside `agent-<id>.meta.json`, `agentType` `Explore`, and carries the hand-back as a `tool_use` named `SubagentHandback`, as on 2.1.322. Two additions:
 - A record type `data-flow-records`, once per transcript, after the opening attachments, in every 2.1.332 transcript read (D1, D2, R3). `subagent-ledger.py` keeps only `user` and `assistant` records before it chooses the last record (line 312), and `tools/fabric/control/deaf.py` filters the same way, so neither reads it. This was read in the code; the ledger was not run on these transcripts.
 - The sidecar gains `modelNotNamed` on a review dispatch whose `model` the guard dropped, and `model` on D1/D2. The ledger reads only `description` and `agentType`, which are unchanged.
 Each record still carries the `effort` ADR-006 §6 reads: `high` for the reviewer, `medium` for Explore.
 
-**D1, D2.** The changelog says 2.1.326 keeps a PreToolUse hook's `updatedInput` "in more cases" when more than one hook answers a call. On an Agent call the dispatch guard and the managed plan hold both answer. On both builds the guard ran once, on its allow path, and the reviewer ran on its agent file's model, not on `fable`. So the guard's rewrite (dropping `model`) is still the one that takes effect.
+**D1, D2.** The changelog says 2.1.326 keeps a PreToolUse hook's `updatedInput` "in more cases" when more than one hook answers a call. On an Agent call the dispatch guard and the managed `plan-hold`, which has no matcher, both run: the strace of each D child shows one guard `execve` and five of `plan-hold` among the child's calls, on both builds. On both builds the guard ran once, on its allow path, and the reviewer ran on its agent file's model, not on `fable`. So the guard's rewrite (dropping `model`) is still the one that takes effect.
 
 **Read and judged, not measured.**
 - 2.1.327: "shell start-up files may now run before it's approved, even if it's refused" (`CLAUDE_CODE_DISABLE_SHELL_HEAD_START=1` turns it off). The files are the login's own, which run for any approved call anyway, and a refused command still does not run. Nothing is fenced for it.
@@ -55,6 +60,10 @@ Each record still carries the `effort` ADR-006 §6 reads: `high` for the reviewe
 - The order after the merge is unchanged. On each host, the operator runs `sudo fabric-managed install --sha <main after the merge>` (ADR-043 rule 9), then `fabric-ctl all upgrade fabric`, then one account's `upgrade claude` as a trial, then `fabric-ctl all upgrade claude`, and this account last.
 
 **Not measured here.**
+- R1, the worktree import approval fixture of 2026-10-20.
+- A git hook in the worktree the harness creates for an isolated subagent: 2.1.326 runs that creation "with a stricter `PATH`". A `post-checkout` hook in the W fixture logged nothing on either build, so whether it runs there was not shown. The fabric's own git hooks call `/usr/local/bin/fabric-python` by its full path. The first worktree-isolated dispatch on the trial account, and its commit, show it.
+- Stop hooks: 2.1.326 makes a hook's `"decision": "block"` "hold in more cases" (`watch-on-stop.py`, `pr-counts.py`). Read on the trial account.
+- A nested `claude -p` from a session (`tools/fabric/memory_hint.py`; 2.1.327 drops `CLAUDE_CODE_OAUTH_SCOPES` for a nested claude).
 - N11a and N11b with the hook in `/etc/claude-code/managed-settings.json` (root; as on 2026-11-03).
 - An interactive session: the trust prompt, which now names the hook files; the harness prompt (`en.md`); whether a replacement prompt survives auto-compaction, which since 2.1.328 rebuilds the system prompt; and the process tree the self-kill guard reads. Since 2026-12-06 that tree shows the version as a session's comm, and `session_proc.VERSION_COMM` matches any dotted version. These are read on the first account upgraded.
 - Long-lived behaviour: the background-shell reap and an idle session's inbox watch (2026-11-27, 2026-11-22). These are watched on the first upgraded account over a night.
