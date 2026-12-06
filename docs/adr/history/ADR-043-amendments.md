@@ -38,7 +38,7 @@ A dispatch guard's rewrite still takes effect when another managed hook runs on 
 
 The subagent transcript gains a `data-flow-records` record, which the ledger's user/assistant filter skips, and the sidecar gains `modelNotNamed`.
 
-The one difference found: 2.1.332 reads no `CLAUDE.md` from a working directory under `~/.cache/claude-tmp/`, the launched sessions' Claude Code temp root. Folder trust does not decide it. The same path components elsewhere load, and a worktree-isolated subagent receives its repository's `CLAUDE.md` on both builds. No session works under that root, so it changes how a live check builds its fixtures, not what the fleet does.
+The one difference found: 2.1.332 reads no `CLAUDE.md` from a working directory in a session's scratchpad under `~/.cache/claude-tmp/`; no other directory there was run. Folder trust does not decide it. The same path components elsewhere load, and a worktree-isolated subagent receives its repository's `CLAUDE.md` on both builds. No session works in a scratchpad, so it changes how a live check builds its fixtures, not what the fleet does.
 
 2.1.332 adds a `PreSkillShellCommand` hook event, which opens a dialog on 2.1.331 and older. No settings file names it while any account runs an older build.
 

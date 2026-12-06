@@ -54,7 +54,10 @@ class HarnessUnit(unittest.TestCase):
         self.assertTrue(path.startswith("%h/projects/agent-fabric/"))
         with open(os.path.join(HERE, path.replace("%h/projects/agent-fabric/", "")), "rb") as fh:
             config = tomllib.load(fh)
-        self.assertEqual(config, {"update": {"version_check": False, "manifest_check": False}})
+        self.assertEqual(config["update"], {"version_check": False, "manifest_check": False})
+        # Committed because a harness server wrote it into a checkout and left the tree dirty (j1307).
+        self.assertIs(config.pop("onboarding"), False)
+        self.assertEqual(set(config), {"update"})
 
     def test_a_stop_is_sigterm_to_every_process_and_outlasts_the_sessions_own_stop(self):
         s = self.cp["Service"]
