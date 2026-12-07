@@ -316,9 +316,10 @@ def _git(repo: str, *args: str) -> subprocess.CompletedProcess:
                           timeout=GIT_TIMEOUT_S, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
 
 
-def diff_changes(repo: str, base: str, head: str) -> tuple[list[str], list[str]]:
-    """(the paths `git diff --name-only <base>..<head>` prints, the source paths of its renames and copies) in `repo`,
-    read from one `--name-status -z` so the two cannot disagree. NUL-separated so a path with a newline or a quote is
+def diff_records(repo: str, base: str, head: str) -> list[tuple[str, str | None, str]]:
+    """One (status letter, source or None, path) per record of `git diff --name-status -z <base>..<head>` in `repo`:
+    the source is set for a rename or copy. diff_changes and gate 4c's judging-range reader share it, so they cannot
+    disagree on what a range changed. NUL-separated so a path with a newline or a quote is
     one entry. Renames are detected, as git does by default and as the reviewer's own `git diff` shows them: pinned
     here so a user's diff.renames cannot change which paths a review owes. A source is a path the reviewer sees in
     `--name-status` and `review_diff` and a review may name; `--name-only`, the brief's own instruction, does not
@@ -333,8 +334,7 @@ def diff_changes(repo: str, base: str, head: str) -> tuple[list[str], list[str]]
     fields = [f.decode("utf-8", errors="surrogateescape") for f in r.stdout.split(b"\0")]
     if fields and fields[-1] == "":
         fields.pop()   # the terminator of the last record, not an empty path
-    paths: list[str] = []
-    sources: list[str] = []
+    records: list[tuple[str, str | None, str]] = []
     i = 0
     while i < len(fields):
         status = fields[i]
@@ -343,10 +343,31 @@ def diff_changes(repo: str, base: str, head: str) -> tuple[list[str], list[str]]
         names = fields[i + 1:i + 1 + width]
         if not status or len(names) != width or not all(names):
             raise CoverageError(f"git diff --name-status {base[:12]}..{head[:12]} printed a record that cannot be read")
-        paths.append(names[-1])
-        sources += names[:-1]
+        records.append((status[:1], names[0] if width == 2 else None, names[-1]))
         i += 1 + width
-    return paths, sources
+    return records
+
+
+def diff_changes(repo: str, base: str, head: str) -> tuple[list[str], list[str]]:
+    """(the paths `git diff --name-only <base>..<head>` prints, the source paths of its renames and copies): a
+    source is a path the reviewer sees in `--name-status` and `review_diff` and a review may name; `--name-only`,
+    the brief's own instruction, does not print it, so a review is never required to."""
+    records = diff_records(repo, base, head)
+    return [p for _, _, p in records], [src for _, src, _ in records if src is not None]
+
+
+def range_reader(clone: str | None):
+    """What gate 4c asks of a judging review's range: (base, head) -> diff_records, None when it cannot be read (no clone
+    of the repository, a commit the clone lacks, git failing). Unknown stays unknown: the caller holds a path open
+    on it, never assumes the path outside the range."""
+    def records(base: str, head: str):
+        if clone is None:
+            return None
+        try:
+            return diff_records(clone, base, head)
+        except CoverageError:
+            return None
+    return records
 
 
 def diff_paths(repo: str, base: str, head: str) -> list[str]:

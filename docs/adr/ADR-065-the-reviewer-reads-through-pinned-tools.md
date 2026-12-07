@@ -248,6 +248,15 @@ means a full review.
    such a report is held to the adjudication's checks alone, wherever its
    base is, and every other report to the merge-base or the checkpoint
    alone; headers naming different purposes are refused (A 2026-12-06).
+   A `fixed` or `not-real` judgement from a review whose range holds the
+   finding's path (its path part, either name of a rename) and whose
+   coverage block marks that path `not read`, or that path deleted at
+   the judging head, counts as absent at gate 4c: the finding keeps what
+   the judgements before it left, and one that stays open for it is named
+   `not_reviewed`; a range gate 4c cannot read holds such a path the
+   same way; a path outside the judging range, a finding with no path,
+   and a review with no readable block are judged as before
+   (A 2026-12-07).
 6. The reviewer does not post. The session posts its report with
    `fabric-pr post-review`.
 7. `review-bash-guard` stays as the fence `subagent-clone-guard` applies to
@@ -324,3 +333,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-05 | bwrap is in the fabric's host contract | §6, §5 rule 3: `bwrap` (package `bubblewrap`) is in every profile's package list, and provisioning's host audit names a host without it, before a review there runs nothing |
 | 2026-12-06 | The brief's purpose decides an adjudication | §5 rule 5: a report whose headers name `finding-adjudication` on base..head, base ≠ head, posts as an adjudication or not at all, whatever its base; every other report is held to the merge-base or checkpoint; the brief no longer refuses checkpoint ranges |
 | 2026-12-07 | An imported path counts as read | §2 C, §5 rule 4: a path not read whose content came in only through a `policies/signing.json` `imported` tip (ADR-057 §5 rule 10), its blob at the head the tip's and at the base the shared one, is covered; the policy is the control plane's; no clone or no tip, not covered |
+| 2026-12-07 | A judgement on a path its review did not read is absent | §5 rule 5: at gate 4c a `fixed` or `not-real` judgement from a review whose range holds the finding's path and whose block marks it `not read` (or that path deleted at its head) counts as absent; a finding left open by it is named `not_reviewed`; an unreadable range holds it the same way; out-of-range paths, no path and no readable block unchanged |
