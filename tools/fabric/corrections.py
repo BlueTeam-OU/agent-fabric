@@ -88,12 +88,19 @@ def applied_stems(entries: Iterable[Any]) -> list[tuple[str | None, str, str]]:
     return found
 
 
+# The stems of an unsplit class file (assembler.core.CLASS_FILES): copied here because this module is stdlib-only and the
+# harvest runs without the assembler beside it.
+CLASS_FILE_STEMS = frozenset({"domain", "solution", "intersection", "rationale", "workflow", "threads"})
+
+
 def unique_stems(found: Iterable[tuple[str | None, str, str]]) -> dict[tuple[str | None, str], str]:
     """{(role, name): stem} for each memory that moved to exactly one stem other than its own name: a name two slices
-    claim is left as written, because pointing at either would guess."""
+    claim is left as written, because pointing at either would guess. A flat class file's stem is no stem: `[[workflow]]`
+    names no topic, and every project has a workflow.md, while the link as written resolves by the file's `topic:`. Pointing
+    at it made a second drain rewrite `[[topic]]` into `[[workflow]]` (j214); the link stays as written."""
     stems: dict[tuple[str | None, str], set[str]] = defaultdict(set)
     for role, name, stem in found:
-        if name != stem:
+        if name != stem and stem not in CLASS_FILE_STEMS:
             stems[(role, name)].add(stem)
     return {key: next(iter(s)) for key, s in stems.items() if len(s) == 1}
 
