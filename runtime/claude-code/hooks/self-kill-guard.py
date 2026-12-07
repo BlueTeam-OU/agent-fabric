@@ -59,9 +59,10 @@ mention of the written file's name (`k` run from PATH). The decision is the comm
 these (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`, `ls /tmp`, `mkdir -p /tmp/x`, `cd /repo && git
 commit -F - <<'EOF'`, `cat > cat`) is denied though it never runs the file, a rephrase. A write beside commands that
 are none of these (`chmod +x k.sh && cat k.sh`, `find . -name k.sh | grep k`, `ionice -c3 cargo build`) stays allowed
-with its body dropped. The file under another name (`mv k.sh j.sh && bash j.sh`), a program that runs a file and is no
-runner (`awk -f`), and an unreadable word or the bare written name behind a wrapper not in RUN_WRAPPERS (`mywrap k`)
-are not followed.
+with its body dropped. The file under another name is followed only when the opening line gives it and the command word
+or a prefix runs it (`cat > k.sh <<'X' && cp k.sh k && nohup k`); given on a later line, or run behind a run-wrapper
+(`ionice -c3 k`), it is not. Nor are a program that runs a file and is no runner (`awk -f`), and an unreadable word or
+the bare written name behind a wrapper not in RUN_WRAPPERS (`mywrap k`).
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
@@ -823,28 +824,37 @@ def _store_segments(line: str) -> list[list[str]]:
     return out
 
 
-def _written_names(rest: str, rest_segments: list[list[str]], openers: list[str]) -> set[str]:
-    """The base names of the files a command may write: each redirection's target (a `cat <<'X' > k.sh` as well as `cat >
-    k.sh <<'X'`) and each file operand of tee (`tee k.sh <<'X'`), read from the text with its bodies dropped, as
-    _writes_file reads them. And, failing closed, every operand of a command that receives a dropped body
-    (_store_segments of each line in `openers`) and is no pure data reader: `cp /dev/stdin k.sh <<'X'` and `dd of=k.sh
-    <<'X'` store the body as well, and the guard knows no program's way of naming its output, so each operand (and the
-    value of a `key=value` one) counts. Not the rest of the opening line: `cat > notes <<'X' && ionice -c3 cargo build`
-    would make `cargo` a written name and its run a run of the file. These are the names _runs_what_it_writes looks for
-    in a command word. One pass and one set: a command of thousands of words stays linear."""
+def _written_names(rest: str, rest_segments: list[list[str]], openers: list[str]) -> tuple[set[str], set[str]]:
+    """The base names of the files a command may write, as two sets (wide, narrow). Both hold each redirection's
+    target (a `cat <<'X' > k.sh` as well as `cat > k.sh <<'X'`) and each file operand of tee (`tee k.sh <<'X'`), read
+    from the text with its bodies dropped, as _writes_file reads them; and, failing closed, every operand of a command
+    that receives a dropped body (_store_segments of each line in `openers`) and is no pure data reader: `cp /dev/stdin
+    k.sh <<'X'` and `dd of=k.sh <<'X'` store the body as well, and the guard knows no program's way of naming its
+    output, so each operand (and the value of a `key=value` one) counts. The wide set adds the operands of every other
+    non-reader on an opening line, since one of them may copy the file to a new name (`cat > k.sh <<'X' && cp k.sh k &&
+    nohup k`, review of #820, F2); _runs_what_it_writes looks for it in command position and behind a prefix, as before
+    j920. The narrow set is the only one looked for behind RUN_WRAPPERS, where every word is a candidate: with the wide
+    set, `cat > notes <<'X' && ionice -c3 cargo build` would make `cargo` a written name and its run a run of the file.
+    One pass per line: a command of thousands of words stays linear."""
     names = [m.group(1) for m in WRITE_REDIRECT.finditer(rest)]
     for words in rest_segments:
         tee = next((i for i, name in enumerate(words) if os.path.basename(name) == "tee"), None)
         if tee is not None:
             names += _tee_files(words[tee + 1:])
+    wide, narrow = list(names), names
     for line in openers:
-        for words in _store_segments(line):
+        store = {tuple(words) for words in _store_segments(line)}
+        for words in segments(line):
             if words and os.path.basename(words[0]) not in DATA_READERS:
-                for w in words[1:]:
-                    if not w.startswith("-"):
-                        names += [w, w.partition("=")[2]]
+                operands = [n for w in words[1:] if not w.startswith("-") for n in (w, w.partition("=")[2])]
+                wide += operands
+                if tuple(words) in store:
+                    narrow += operands
     nowhere = {os.path.basename(f) for f in NO_FILE}
-    return {n for n in (os.path.basename(re.sub(r"['\"\\]", "", n)) for n in names) if n and n not in nowhere}
+
+    def bases(found: list[str]) -> set[str]:
+        return {n for n in (os.path.basename(re.sub(r"['\"\\]", "", n)) for n in found) if n and n not in nowhere}
+    return bases(wide), bases(narrow)
 
 
 def _is_runner(w: str) -> bool:
@@ -885,9 +895,10 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
       store; the rest of its opening line is judged as any other line (`cat > k.sh <<'X' && flock /tmp/l ./k.sh`, j920);
     - a word the guard cannot read ($f, a substitution) in command position, by the same reckoning (behind a prefix
       such as `timeout 5` or `sudo`, or a wrapper in RUN_WRAPPERS such as `ionice -c3`, any of its words);
-    - a mention of a written file's name, whole-word, in command position or anywhere behind a prefix or a
-      RUN_WRAPPERS wrapper: the file run by its bare name from a PATH directory (`chmod +x ~/.local/bin/k && nohup k`,
-      `env PATH=. k.sh`, `chrt -f 1 k`).
+    - a mention of a written file's name, whole-word, in command position or anywhere behind a prefix (the wide set of
+      _written_names, which holds an opening line's other operands: `cat > k.sh <<'X' && cp k.sh k && nohup k`) or a
+      RUN_WRAPPERS wrapper (the narrow set): the file run by its bare name from a PATH directory (`chmod +x
+      ~/.local/bin/k && nohup k`, `env PATH=. k.sh`, `chrt -f 1 k`).
     The cost, accepted: a command that writes a file from a here-document and also holds any runner word, an argument
     included (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`), or any `/` word outside a data reader or a
     command that receives the body (`./other.sh`, `ls /tmp`, `cd /repo && ls`, `cd /repo && git commit -F - <<'EOF'`,
@@ -897,17 +908,19 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
     false deny and a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat k.sh`, `find .
     -name k.sh | grep k`, `ionice -c3 cargo build`, `gh pr comment 5 --body-file notes.md`) stays allowed.
 
-    Not covered: the file under another name (`mv k.sh j.sh && bash j.sh`, `cp k.sh j.sh`), an unreadable word or the
-    bare written name behind a wrapper not in RUN_WRAPPERS (`mywrap "$f"`, `mywrap k`: reading every unknown program's
-    operands as a command would deny `gh pr comment --body-file notes.md`), and a program that runs a file and is no
-    runner (`awk -f k.awk`)."""
+    Not covered: the file under another name given on a later line (`cp k.sh j` there, then `nohup j`), or given on
+    the opening line and run by that name behind a run-wrapper (`cat > k.sh <<'X' && cp k.sh k && ionice -c3 k`: the
+    wide set there would deny `ionice -c3 cargo build`); an unreadable word or the bare written name behind a wrapper
+    not in RUN_WRAPPERS (`mywrap "$f"`, `mywrap k`: reading every unknown program's operands as a command would deny
+    `gh pr comment --body-file notes.md`); and a program that runs a file and is no runner (`awk -f k.awk`)."""
     parsed = segments(rest)
-    names = _written_names(rest, parsed, openers)
+    wide, narrow = _written_names(rest, parsed, openers)
     opening = {tuple(words) for line in openers for words in _store_segments(line)}
-    stores = bool(names) or any(words and os.path.basename(words[0]) not in DATA_READERS for words in opening)
+    # Whether a body is stored at all is the narrow set's: `cat <<'X' && cp a k` hands the body to cat alone.
+    stores = bool(narrow) or any(words and os.path.basename(words[0]) not in DATA_READERS for words in opening)
     if not stores:
         return False
-    mention = _mentions(names)
+    mention_wide, mention_narrow = _mentions(wide), _mentions(narrow)
     for raw in parsed:
         words = raw
         while words and (words[0] in COMPOUND or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])):
@@ -921,9 +934,12 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
                 or (prefixed and "." in words[1:]):
             return True
         # Behind a prefix or a run-wrapper every word is a candidate for the command it wraps (`timeout 5 ./k.sh`,
-        # `env -i $f`, `ionice -c3 "$f"`).
-        position = words if prefixed or os.path.basename(words[0]) in RUN_WRAPPERS else words[:1]
-        if any("$" in w or "`" in w or mention(w) for w in position):
+        # `env -i $f`, `ionice -c3 "$f"`). A written name is looked for in the wide set in command position and behind a
+        # prefix, in the narrow one behind a run-wrapper (_written_names).
+        wrapped = os.path.basename(words[0]) in RUN_WRAPPERS
+        position = words if prefixed or wrapped else words[:1]
+        if any("$" in w or "`" in w for w in position) or any(mention_wide(w) for w in (words if prefixed else words[:1])) \
+                or (wrapped and any(mention_narrow(w) for w in words)):
             return True
         if any("/" in w for w in (position if tuple(raw) in opening or words[0] in DATA_READERS else words)):
             return True

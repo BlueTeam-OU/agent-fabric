@@ -712,6 +712,18 @@ def main() -> int:
                "if true; then dd of=k; fi <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
               ("while … dd of=k; done <<X, then nohup k",
                "while true; do dd of=k; break; done <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
+              # Review of #820, F2: the file copied to a new name on the opening line, run by that name in command
+              # position or behind a prefix. Kills: the wide set of _written_names, every non-reader operand of the
+              # opening line, looked for there.
+              ("cp k.sh k on the opening line, env PATH=. k",
+               "cat > k.sh <<'X' && cp k.sh k && chmod +x k && env PATH=. k\n{kill}\nX"),
+              ("mv k.sh k on the opening line, nohup k",
+               "cat > k.sh <<'X' && mv k.sh k && chmod +x k && nohup k\n{kill}\nX"),
+              ("ln -s k.sh k on the opening line, env PATH=. k",
+               "cat > k.sh <<'X' && ln -s k.sh k && env PATH=. k\n{kill}\nX"),
+              ("install -m755 k.sh k on the opening line, nohup k",
+               "cat > k.sh <<'X' && install -m755 k.sh k && nohup k\n{kill}\nX"),
+              ("cp k.sh k on the opening line, nohup k on a later one", "cat > k.sh <<'X' && cp k.sh k\n{kill}\nX\nnohup k"),
               # j920, gaps 2 and 3: an unreadable word or the written name behind a wrapper that runs its argument and
               # is no prefix. Kills: RUN_WRAPPERS in _runs_what_it_writes.
               ("ionice -c3 \"$f\"", "cat > k.sh <<'X'\n{kill}\nX\nchmod +x k.sh; f=./k.sh; ionice -c3 \"$f\""),
