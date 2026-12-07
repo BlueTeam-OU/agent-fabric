@@ -5,8 +5,12 @@ topic: "harness-pane-enter-lost-at-start"
 description: "after a reboot or unit restart, an account's harness pane can sit at a bare shell instead of moveto's --wait prompt, so fleet-deck start --auto activates nothing"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: user
     host: "develop-qzapp"
     project: herdr

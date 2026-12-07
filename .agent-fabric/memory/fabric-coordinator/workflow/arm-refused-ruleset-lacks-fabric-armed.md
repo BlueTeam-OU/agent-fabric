@@ -5,8 +5,12 @@ topic: "arm-refused-ruleset-lacks-fabric-armed"
 description: "fabric-pr arm refuses on a repo whose ruleset predates ADR-019 A 2026-11-01 (no fabric/armed required check); applying it is the owner's decision (j551)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: user
     host: "develop-qzapp"
     project: herdr

@@ -3,7 +3,7 @@ role: "domain-transit"
 class: index
 description: "What domain-transit knows and where it lives."
 tier: 1
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 ---
 
 # domain-transit — knowledge index
@@ -51,6 +51,7 @@ control plane checked out beside it.
 - [`.agent-fabric/memory/domain-transit/workflow/job-intake-homes-project-requests-in-agent-fabric.md`](.agent-fabric/memory/domain-transit/workflow/job-intake-homes-project-requests-in-agent-fabric.md) — a REQUEST sent with PROJECT agent-fabric becomes a job homed in agent-fabric even when the work is in another repo; the commit guard then blocks it
 - [`.agent-fabric/memory/domain-transit/workflow/memory-is-filed-by-session-directory.md`](.agent-fabric/memory/domain-transit/workflow/memory-is-filed-by-session-directory.md) — a memory lands in the corpus of the repository the session stood in, not the one it is about; write a fact about another repo from that repo's session, and no home-directory paths
 - [`.agent-fabric/memory/domain-transit/workflow/old-claude-code-binaries-are-the-free-space.md`](.agent-fabric/memory/domain-transit/workflow/old-claude-code-binaries-are-the-free-space.md) — in a disk-hygiene round on an account with no build trees, the old Claude Code binaries kept after an update are what frees space; check no process runs one before removing it
+- [`.agent-fabric/memory/domain-transit/workflow/reflection-check-corpus-before-admitting.md`](.agent-fabric/memory/domain-transit/workflow/reflection-check-corpus-before-admitting.md) — In a fabric-reflect pass, grep origin/main's .agent-fabric/memory across every role before writing a lesson; broadcasts are often already slices
 
 ## recall
 

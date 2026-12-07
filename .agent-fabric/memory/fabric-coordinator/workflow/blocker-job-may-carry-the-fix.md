@@ -5,13 +5,14 @@ topic: "blocker-job-may-carry-the-fix"
 description: "a job blocked on another agent's job may already be fixed by it — grep main for the fix before starting"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 1dd9152ceae6bd16
   - 2e1ebdbdaf0022d9
   - fad24c94a90831c4
 ---
@@ -33,6 +34,13 @@ branch `master`, not main) retired its 6 fabric-coordinator copies in 002fbf91. 
 check the managed repo's default branch for the residue as well as the fix. `done`
 verifies evidence against the job's own repo: a sha in another repository is
 refused as "did not land" — name the PR alone.
+
+Third case, j1012 (2026-12-01): blocked on python-dev-01's j280, yet the fix
+came from a third agent's PR — python-dev-02's j189, #743 (34b0e76ad, rehome pin
+test in tests/test_assemble_drain_defects.py:92). The blocker's REPLY said so
+(01a23124, read from `~/.local/state/agent-fabric/agents/<me>/interweave/inbox.jsonl`
+by grepping the request id from the job log). So grep main for the defect's text
+and test name, not only for the blocker's job id.
 
 *References: done-takes-merged-pr, in-flight-branch-may-be-landed*
 

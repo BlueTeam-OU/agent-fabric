@@ -5,7 +5,7 @@ topic: "s13337-is-gzapp-prod-node"
 description: s13337 is the Proxmox node running gzapp production; no agent runs on it — agent stage hosts are VMs on it (H2, AlmaLinux 10)
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 1aa36f6055dcac54
+  - 5c13e514a8a40927
 ---
 
 ## s13337 is the Proxmox node running gzapp production; no agent runs on it — agent stage hosts are VMs on it (H2, AlmaLinux 10)
@@ -34,6 +35,14 @@ path) with gzapp production, so anything claimed independent of gzapp — a stat
 surface, a recovery path — cannot live on H2 ([[gzapp-status-hostnames-2026-10-19]]).
 On EL10, check the user manager, linger under polkit and SELinux on units
 running binaries from ~ before following a Fedora-recorded procedure.
+
+**Update 2026-12-05:** the VM is named fabric-h2. The owner decided that day
+that this login moves there, keeping its keyring and agent id, rather than a
+second login being placed. A move tool is being built. Before the cut-over,
+fabric-coordinator sends a REQUEST for plan section 3.5 step 1: drain memory,
+push every branch, no active job, clean working copies. Nothing is due before
+that REQUEST arrives, and develop-qzapp stays this login's home until the
+cut-over (INFO 01a245a7).
 
 *References: gzapp-status-hostnames-2026-10-19*
 

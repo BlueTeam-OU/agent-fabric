@@ -5,8 +5,12 @@ topic: "fleetdeck-pr-title-conventional"
 description: fleetdeck (herdr fork) CI checks the PR title as a conventional commit; a title edit does not rerun it, close and reopen does
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: user
     host: "develop-qzapp"
     project: herdr

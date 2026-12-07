@@ -5,13 +5,14 @@ topic: "after-host-crash-check-repos-before-cleanup"
 description: "After a host freeze or crash, check every git store's consistency before any cleanup removes anything; one pass per shared object store, commit-graph-only fsck lines are repairable, anything else stops the work"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: "web-dev-02"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 15c395983e844067
   - f17061de403bf5f6
 ---
 
@@ -39,6 +40,18 @@ it):
    against its upstream and its reflog: a branch behind where you
    left it is a finding.
 Only then run `fabric-jobs tidy` and `fabric-branches --sweep`.
+
+A signed commit that hangs after the reboot on
+`gpg: ... waiting for lock (held by <pid>)` is a stale keyring lock:
+the pid was reused. `ps -o user,lstart -p <pid>` against `uptime -s`
+shows it is another login's or started after boot. Then, in your own
+account only: `gpgconf --kill all`, and remove the `*.lock` and
+`.#lk0x*` files in ~/.gnupg and ~/.gnupg/public-keys.d that name that
+pid. Never kill the process the pid names now, and never commit
+unsigned to get past it. If the pid is a gpg of your own that is
+still running, stop and tell fabric-coordinator. The python-dev and
+flutter-dev slices record the same lock (stale-keyboxd-lock-after-reboot,
+gpg-keyboxd-stale-lock).
 
 An unborn `main` is not necessarily damage: check the reflog and the
 remote's HEAD first (~/projects/blueteam-fabric was cloned that way

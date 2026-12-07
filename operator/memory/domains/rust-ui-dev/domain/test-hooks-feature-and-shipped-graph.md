@@ -5,13 +5,14 @@ topic: "test-hooks-feature-and-shipped-graph"
 description: "Test-only hooks in Rust behind a cargo feature that no shipped build can resolve, and how to read the shipped feature graph (cargo tree -e normal -f '{p}|{f}', not -e features)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 98829c44616f3858
   - ed558fc59d88f629
   - f522039e8cd26695
 ---
@@ -42,4 +43,10 @@ first rely on a test-only feature, put it in the guard's set with its own positi
 the same change (InterWeave's check holds the set since PR 679, and refuses a listed feature no
 member declares, so a rename moves the set too).
 
-*Observed 2026-11-17 (rust-ui-dev)*
+**Reflection, 2026-11-25..28:** an e2e that spawns the shipped daemon binary cannot reach a dev-only
+hook, by design. Plan fail and block cases as in-process tests on a composed runtime behind the
+real IPC server; a fault switch in a shipped binary (env var, flag) is a boundary decision for the
+architecture role, never a peer's favour. Say in the PR body which cases are observed only below
+the daemon.
+
+*Observed 2026-12-01 (rust-ui-dev)*
