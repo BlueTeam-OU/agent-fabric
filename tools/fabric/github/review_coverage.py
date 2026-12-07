@@ -31,6 +31,10 @@ line that opens a second one makes the whole block unreadable.
 WHAT A READER MAY COUNT. A v2 review is coverage of its head only when marker and block both read and every path is
 "read" (Review.counts). A review that does not read is not counted and is not an error: unknown stays unknown, and
 the caller shows it (classify's `partial`). v1 is not handled here; it counts as before and is never a checkpoint.
+
+A path an imported history brought in (policies/signing.json `imported`, ADR-057 §5 rule 10) counts as read where a reader
+holds a clone of the PR's repository: review_counts decides it, counts() is the reader's way in, and Review.counts alone
+is the answer only where no clone is at hand. A reader that gates on a review calls counts(), never Review.counts.
 """
 from __future__ import annotations
 
@@ -377,3 +381,148 @@ def check_paths(coverage: Coverage, expected: list[str], sources: list[str] | tu
     if extra:
         return f"the coverage block names {len(extra)} path(s) outside the range, first {extra[0]!r}"
     return ""
+
+
+# --- paths an imported history brought in (ADR-065 §5 rule 4 as amended 2026-12-07, ADR-057 §5 rule 10) ----------
+
+def imported_tips_for(repo: str | None, environ=None) -> list[str]:
+    """The tips the control plane's policies/signing.json `imported` lists for `repo` (owner/name): read as the pre-push
+    guard reads them (roots.policy, signing_policy.imported_tips), never from the tree under review, since a tip is
+    trusted only once its own policy change has merged. [] for none and for a policy that cannot be read: a doubt
+    about the policy leaves a path not read, as before this rule."""
+    if not repo:
+        return []
+    import roots
+    import workingcopy
+    from guards import signing_policy
+    try:
+        policy = signing_policy.load(roots.policy("signing.json", environ=environ))
+        registry = workingcopy.load_registry(roots.projects_registry(environ=environ))
+        return signing_policy.imported_tips(policy, repo, registry, workingcopy.parse_remote)
+    except (signing_policy.PolicyError, OSError, ValueError, AttributeError, TypeError, KeyError):
+        return []   # a registry of the wrong shape too: a doubt about the policy is no tip
+
+
+def clone_for(repo: str | None, cwd: str | None = None) -> str | None:
+    """`cwd` when it is a clone whose origin is `repo` (owner/name, case-insensitive), else None: a reader that holds a
+    clone of another repository holds none of this one, and its tips name commits the PR's repository has."""
+    if not repo:
+        return None
+    from guards import signing_policy
+    import workingcopy
+    cwd = cwd or os.getcwd()
+    try:
+        r = _git(cwd, "config", "--get", "remote.origin.url")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    slug = signing_policy.slug_of(r.stdout.decode("utf-8", "replace").strip(), workingcopy.parse_remote) if r.returncode == 0 else None
+    return cwd if slug and slug.lower() == repo.lower() else None
+
+
+def _git_lines(repo: str, *args: str) -> list[str]:
+    """NUL-separated output of a git that must succeed; CoverageError otherwise."""
+    try:
+        r = _git(repo, *args)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CoverageError(f"git {args[0]} could not run ({type(e).__name__})") from None
+    if r.returncode != 0:
+        raise CoverageError(f"git {args[0]} failed: {r.stderr.decode(errors='replace').strip()[:200] or r.returncode}")
+    return [f.decode("utf-8", errors="surrogateescape") for f in r.stdout.split(b"\0") if f]
+
+
+def _changed_between(repo: str, a: str, b: str) -> set[str]:
+    """Every path whose mode or content differs between two commits, both sides of a rename listed."""
+    return set(_git_lines(repo, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", a, b))
+
+
+def _range_statuses(repo: str, base: str, head: str) -> dict[str, str]:
+    """path -> the one-letter status of `git diff --name-status --no-renames base..head`: A is a path absent at base,
+    D one absent at head. Renames are not detected so a destination is an A and a source a D, as the blobs are."""
+    f = _git_lines(repo, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", f"{base}..{head}")
+    if len(f) % 2:
+        raise CoverageError("git diff --name-status printed a record that cannot be read")
+    return {f[i + 1]: f[i][:1] for i in range(0, len(f), 2)}
+
+
+def _merge_base(repo: str, a: str, b: str) -> str | None:
+    """The merge-base of two commits; None when they share no history (exit 1); CoverageError for anything else."""
+    try:
+        r = _git(repo, "merge-base", a, b)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CoverageError(f"git merge-base could not run ({type(e).__name__})") from None
+    if r.returncode == 1 and not r.stdout.strip():
+        return None
+    if r.returncode != 0:
+        raise CoverageError(f"git merge-base failed: {r.stderr.decode(errors='replace').strip()[:200] or r.returncode}")
+    return r.stdout.decode().strip()
+
+
+def _owed(review: Review, clone: str) -> tuple[set[str], dict[str, str]]:
+    """(the paths the review did not read, the range's statuses). Named "not read" paths, plus every path of the range
+    the block does not name when its default is "not read": enumerated here as post_review computes the set, since the
+    block alone does not list them. A named path outside the range is owed too and is never covered (statuses lacks it)."""
+    cov, m = review.coverage, review.marker
+    owed = {p for p in cov.not_read}
+    statuses = _range_statuses(clone, m.base, m.head)
+    if cov.default_not_read:
+        # From the no-renames status map, not diff_paths: a rename's source is a deletion the block did not name, and a
+        # deletion is never covered (the D test in review_counts).
+        owed |= set(statuses) - set(cov.paths)
+    return owed, statuses
+
+
+def review_counts(review: Review, clone: str | None, tips: list[str]) -> bool:
+    """WHETHER A V2 REVIEW IS COVERAGE OF ITS HEAD, with the paths an imported history brought in counted as read
+    (ADR-065 §5 rule 4, A 2026-12-07). The ONE place that decides it: no reader reads `review.counts` for a gate and
+    no reader tests a path itself, since two readings of one review are how it counts for one tool and not the next.
+
+    A path the review marks "not read", named or under a "not read" default, counts when, in `clone` (a clone of the PR's
+    repository): (a) one of `tips` (the control plane's policy, imported_tips_for) is an ancestor of the review's head;
+    (b) the path at head is that tip's, mode and blob; (c) at the base it is what base and tip last shared
+    (merge-base), or it is absent at the base when they share no history. Each path may be covered by a different tip.
+    A path deleted at head, or named outside the range, is never covered. Any doubt, no clone, no tip, a shallow clone, a
+    commit the clone lacks, a failed git, is "not covered": the review counts only as it did, never on a guess."""
+    if review.counts:
+        return True
+    if review.marker is None or review.coverage is None or review.problem:
+        return False
+    if not clone or not tips:
+        return False
+    m = review.marker
+    try:
+        if [l.strip() for l in _git_lines(clone, "rev-parse", "--is-shallow-repository")] != ["false"]:
+            return False   # merge-base would read a cut history as "no shared commit"; anything but a plain false is a doubt
+        owed, statuses = _owed(review, clone)
+        left = {p for p in owed if statuses.get(p, "D") != "D"}
+        if left != owed:
+            return False
+        for tip in tips:
+            if not left:
+                break
+            try:
+                if not is_ancestor(clone, tip, m.head):
+                    continue
+                shared = _merge_base(clone, m.base, tip)
+                differs_from_tip = _changed_between(clone, tip, m.head)
+                changed_at_base = _changed_between(clone, shared, m.base) if shared else None
+            except CoverageError:
+                continue   # this tip cannot be judged in this clone; another may
+            left = {p for p in left if p in differs_from_tip
+                    or (changed_at_base is not None and p in changed_at_base)
+                    or (changed_at_base is None and statuses.get(p) != "A")}
+        return not left
+    except CoverageError:
+        return False
+
+
+def counts(review: Review | None, repo: str | None, cwd: str | None = None, environ=None) -> bool:
+    """review_counts for a reader that has the repository's name and a working directory: the clone is `cwd` when its
+    origin is `repo`, the tips the control plane's. False for no review."""
+    if review is None:
+        return False
+    if review.counts:
+        return True
+    if review.marker is None or review.coverage is None or review.problem:
+        return False
+    tips = imported_tips_for(repo, environ)
+    return bool(tips) and review_counts(review, clone_for(repo, cwd), tips)

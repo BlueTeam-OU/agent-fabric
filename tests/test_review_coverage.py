@@ -372,6 +372,251 @@ def main() -> int:
         finally:
             rc.subprocess.run = real_run
 
+    print("imported paths count as read (ADR-065 §5 rule 4, A 2026-12-07): a real repository, the one decision function")
+    with tempfile.TemporaryDirectory() as imp_tmp:
+        ienv = git_env()
+
+        def repo_at(name: str) -> str:
+            path = os.path.join(imp_tmp, name)
+            os.makedirs(path)
+            subprocess.run(["git", "-C", path, "init", "-q", "-b", "main"], env=ienv, check=True, timeout=60)
+            return path
+
+        def ig(path: str, *args: str) -> str:
+            r = subprocess.run(["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True,
+                               env=ienv, timeout=60)
+            if r.returncode:
+                raise RuntimeError(f"git {args}: {r.stderr.decode()}")
+            return r.stdout.decode().strip()
+
+        def icommit(path: str, msg: str, files: dict[str, str | None]) -> str:
+            for name, text in files.items():
+                full = os.path.join(path, name)
+                if text is None:
+                    os.remove(full)
+                    continue
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as f:
+                    f.write(text)
+            ig(path, "add", "-A")
+            ig(path, "commit", "-q", "-m", msg)
+            return ig(path, "rev-parse", "HEAD")
+
+        def review(base: str, head: str, paths: dict, default: dict | None = None) -> rc.Review:
+            cov = rc.Coverage({p: (e["status"], e.get("reason", "")) for p, e in paths.items()}, {},
+                              (default["status"], default["reason"]) if default else None)
+            return rc.Review(rc.Marker(base, head, CARD, CONFIG), cov, "")
+
+        NOT_READ_ALL = {"status": "not read", "reason": "imported history"}
+        NAMED = {"NOTES.md": {"status": "read"}}
+
+        # blueteam-fabric#2's shape: the base shares no history with the imported tip; the merge adds one file of its own.
+        w = repo_at("unrelated")
+        base0 = icommit(w, "base", {"own.py": "own\n"})
+        ig(w, "checkout", "-q", "--orphan", "src")
+        ig(w, "rm", "-rqf", ".")
+        tip = icommit(w, "imported", {"lib/a.py": "a\n", "lib/b.py": "b\n", "docs/x.md": "x\n"})
+        ig(w, "checkout", "-q", "main")
+        ig(w, "merge", "-q", "--allow-unrelated-histories", "--no-commit", tip)
+        with open(os.path.join(w, "NOTES.md"), "w", encoding="utf-8") as f:
+            f.write("the import\n")
+        ig(w, "add", "-A")
+        ig(w, "commit", "-q", "-m", "import")
+        head = ig(w, "rev-parse", "HEAD")
+        check("(shape) the base and the tip share no history", subprocess.run(["git", "-C", w, "merge-base", base0, tip],
+              capture_output=True, env=ienv).returncode == 1)
+        r_def = review(base0, head, NAMED, NOT_READ_ALL)
+        check("(control) with no tips the review does not count, as before", not rc.review_counts(r_def, w, []))
+        check("one named read path, a not-read default, the rest imported: counted", rc.review_counts(r_def, w, [tip]))
+        check("any listed tip may satisfy it (an unusable tip first)", rc.review_counts(r_def, w, ["f" * 40, tip]))
+        check("a review with every path read counts with no clone and no tip", rc.review_counts(
+            review(base0, head, {"NOTES.md": {"status": "read"}}, {"status": "read", "reason": ""}), None, []))
+        named = review(base0, head, {"NOTES.md": {"status": "read"}, "lib/a.py": {"status": "not read", "reason": "imported"},
+                                     "lib/b.py": {"status": "not read", "reason": "imported"},
+                                     "docs/x.md": {"status": "not read", "reason": "imported"}})
+        check("named not-read paths count the same way", rc.review_counts(named, w, [tip]))
+        check("a named not-read path outside the range is never covered", not rc.review_counts(
+            review(base0, head, {"NOTES.md": {"status": "read"}, "elsewhere.py": {"status": "not read", "reason": "x"}},
+                   NOT_READ_ALL), w, [tip]))
+        check("no clone: not counted", not rc.review_counts(r_def, None, [tip]))
+        check("a clone that lacks the review's commits: not counted", not rc.review_counts(r_def, repo_at("empty"), [tip]))
+        check("a tip the clone lacks: not counted", not rc.review_counts(r_def, w, ["e" * 40]))
+        check("a review that does not read (a problem): not counted", not rc.review_counts(rc.Review(None, None, "bad"), w, [tip]))
+
+        ig(w, "checkout", "-q", "-B", "alt", head)
+        altered = icommit(w, "alter an imported path", {"lib/a.py": "changed\n"})
+        check("a path the merge or a later commit altered against the tip: not counted", not rc.review_counts(
+            review(base0, altered, NAMED, NOT_READ_ALL), w, [tip]))
+        ig(w, "checkout", "-q", "-B", "mine", head)
+        own2 = icommit(w, "own path", {"own2.py": "mine\n"})
+        check("an unnamed path no tip brings in: not counted", not rc.review_counts(review(base0, own2, NAMED, NOT_READ_ALL), w, [tip]))
+        check("(control) the same path named read: counted", rc.review_counts(
+            review(base0, own2, {**NAMED, "own2.py": {"status": "read"}}, NOT_READ_ALL), w, [tip]))
+        ig(w, "checkout", "-q", "-B", "stray", base0)
+        stray = icommit(w, "side", {"lib/a.py": "a\n", "lib/b.py": "b\n", "docs/x.md": "x\n", "NOTES.md": "the import\n"})
+        check("a tip that is not an ancestor of the head: not counted", not rc.review_counts(review(base0, stray, NAMED, NOT_READ_ALL), w, [tip]))
+        ig(w, "checkout", "-q", "-B", "gone", head)
+        gone = icommit(w, "delete an own path", {"own.py": None})
+        check("a path deleted at the head is never covered", not rc.review_counts(review(base0, gone, NAMED, NOT_READ_ALL), w, [tip]))
+        ig(w, "checkout", "-q", "main")
+
+        # No shared history, but the base already has a path of its own at the tip's name.
+        ig(w, "checkout", "-q", "-B", "ownlib", base0)
+        base_lib = icommit(w, "base has its own lib/a.py", {"lib/a.py": "other\n"})
+        ig(w, "merge", "-q", "--allow-unrelated-histories", "--no-edit", "-X", "theirs", tip)
+        head_lib = ig(w, "rev-parse", "HEAD")
+        check("(shape) the merge took the tip's lib/a over the base's", ig(w, "show", f"{head_lib}:lib/a.py") == "a")
+        check("a path the base has, with no history shared with the tip: not counted", not rc.review_counts(
+            review(base_lib, head_lib, NAMED, NOT_READ_ALL), w, [tip]))
+        check("(control) the same review with that path named read: counted", rc.review_counts(
+            review(base_lib, head_lib, {**NAMED, "lib/a.py": {"status": "read"}}, NOT_READ_ALL), w, [tip]))
+        ig(w, "checkout", "-q", "main")
+
+        # Shared history: the imported tip descends from a commit the base also has.
+        h = repo_at("shared")
+        ig(h, "config", "uploadpack.allowAnySHA1InWant", "true")
+        s0 = icommit(h, "shared", {"lib/x.py": "v1\n", "own.py": "own\n"})
+        ig(h, "checkout", "-q", "-b", "src")
+        tip_h = icommit(h, "imported", {"lib/x.py": "v2\n", "lib/new.py": "n\n"})
+        ig(h, "checkout", "-q", "main")
+        base_h = icommit(h, "base moves an own path only", {"own.py": "own2\n"})
+        ig(h, "merge", "-q", "--no-ff", "-m", "import", tip_h)
+        head_h = ig(h, "rev-parse", "HEAD")
+        check("the base unchanged since the shared commit: the tip's paths are counted",
+              rc.review_counts(review(base_h, head_h, NAMED, NOT_READ_ALL), h, [tip_h]))
+        ig(h, "checkout", "-q", "-B", "main2", s0)
+        base_moved = icommit(h, "base changed lib/x since the shared commit", {"lib/x.py": "v3\n"})
+        ig(h, "merge", "-q", "--no-ff", "-X", "theirs", "-m", "import", tip_h)
+        head_moved = ig(h, "rev-parse", "HEAD")
+        check("(shape) the merge took the tip's lib/x", ig(h, "show", f"{head_moved}:lib/x.py") == "v2")
+        check("a path the base changed since the shared commit: not counted", not rc.review_counts(
+            review(base_moved, head_moved, NAMED, NOT_READ_ALL), h, [tip_h]))
+        check("(control) the same review with that path named read: counted",
+              rc.review_counts(review(base_moved, head_moved, {**NAMED, "lib/x.py": {"status": "read"}}, NOT_READ_ALL), h, [tip_h]))
+        ig(h, "checkout", "-q", "main")
+        shallow_dir = os.path.join(imp_tmp, "shallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "2", "--no-local", "--branch", "main", h, shallow_dir], env=ienv,
+                       check=True, timeout=60, capture_output=True)
+        only_new = {"NOTES.md": {"status": "read"}, "lib/x.py": {"status": "read"}}
+        check("(shape) the shallow clone reads the shared history as none",
+              subprocess.run(["git", "-C", shallow_dir, "merge-base", base_h, tip_h], capture_output=True, env=ienv).returncode == 1)
+        check("(control) the full clone counts a review the shallow one would, with 'absent at base' as the only test",
+              rc.review_counts(review(base_h, head_h, only_new, NOT_READ_ALL), h, [tip_h]))
+        check("a shallow clone is never read as 'no shared history': not counted",
+              not rc.review_counts(review(base_h, head_h, only_new, NOT_READ_ALL), shallow_dir, [tip_h]))
+
+        # A deletion no tip made, and a path no commit touches: with shared history only the deletion guard refuses them.
+        sd = repo_at("deleted")
+        icommit(sd, "shared", {"lib/x.py": "v1\n", "own.py": "own\n"})
+        ig(sd, "checkout", "-q", "-b", "src")
+        sd_tip = icommit(sd, "imported: deletes lib/x, adds lib/new", {"lib/x.py": None, "lib/new.py": "n\n"})
+        ig(sd, "checkout", "-q", "main")
+        sd_base = icommit(sd, "base moves an own path", {"own.py": "own2\n"})
+        ig(sd, "merge", "-q", "--no-ff", "-m", "import", sd_tip)
+        sd_head = ig(sd, "rev-parse", "HEAD")
+        check("(shape) the merge deleted lib/x", subprocess.run(["git", "-C", sd, "cat-file", "-e", f"{sd_head}:lib/x.py"], capture_output=True, env=ienv).returncode != 0)
+        check("a path the tip's own history deleted, unnamed: the deletion is not covered", not rc.review_counts(
+            review(sd_base, sd_head, NAMED, NOT_READ_ALL), sd, [sd_tip]))
+        check("(control) the same review naming the deleted path read: counted", rc.review_counts(
+            review(sd_base, sd_head, {**NAMED, "lib/x.py": {"status": "read"}}, NOT_READ_ALL), sd, [sd_tip]))
+        check("a named not-read path no commit touches (shared history): not covered", not rc.review_counts(
+            review(sd_base, sd_head, {**NAMED, "lib/x.py": {"status": "read"}, "elsewhere.py": {"status": "not read", "reason": "x"}},
+                   NOT_READ_ALL), sd, [sd_tip]))
+
+        # A rename's source is a deletion the block did not name, whatever diff_paths prints.
+        rn = repo_at("renamed")
+        guard_text = "".join(f"line {i}\n" for i in range(40)) + "SECURITY CHECK\n"
+        rn_base = icommit(rn, "base", {"guard.py": guard_text})
+        ig(rn, "checkout", "-q", "--orphan", "src")
+        ig(rn, "rm", "-rqf", ".")
+        rn_tip = icommit(rn, "imported", {"lib/a.py": guard_text})
+        ig(rn, "checkout", "-q", "main")
+        ig(rn, "merge", "-q", "--allow-unrelated-histories", "--no-commit", rn_tip)
+        ig(rn, "rm", "-q", "guard.py")
+        ig(rn, "commit", "-q", "-m", "import, and drop guard.py")
+        rn_head = ig(rn, "rev-parse", "HEAD")
+        check("(shape) git sees one rename, guard.py to lib/a.py", rc.diff_paths(rn, rn_base, rn_head) == ["lib/a.py"], rc.diff_paths(rn, rn_base, rn_head))
+        check("an unread deletion of a base file that git prints as a rename source: not counted", not rc.review_counts(
+            review(rn_base, rn_head, NAMED, NOT_READ_ALL), rn, [rn_tip]))
+        check("(control) the deletion named read: counted", rc.review_counts(
+            review(rn_base, rn_head, {**NAMED, "guard.py": {"status": "read"}}, NOT_READ_ALL), rn, [rn_tip]))
+
+        # Step D: a second import on top of the first.
+        d = repo_at("stepd")
+        d_base = icommit(d, "base", {"own.py": "own\n"})
+        ig(d, "checkout", "-q", "--orphan", "src")
+        ig(d, "rm", "-rqf", ".")
+        t1 = icommit(d, "tip1", {"lib/a.py": "a\n"})
+        t2 = icommit(d, "tip2", {"lib/a.py": "a2\n", "lib/b.py": "b\n"})
+        ig(d, "checkout", "-q", "main")
+        ig(d, "merge", "-q", "--allow-unrelated-histories", "--no-edit", t1)
+        first = ig(d, "rev-parse", "HEAD")
+        ig(d, "merge", "-q", "--no-edit", t2)
+        second = ig(d, "rev-parse", "HEAD")
+        check("a second import over the first, base paths the shared tip's: counted (tips: the new one)",
+              rc.review_counts(review(first, second, {}, NOT_READ_ALL), d, [t2]))
+        check("(control) only the old tip listed: the new paths are not its, not counted",
+              not rc.review_counts(review(first, second, {}, NOT_READ_ALL), d, [t1]))
+        check("(control) the first import counts on its own tip", rc.review_counts(review(d_base, first, {}, NOT_READ_ALL), d, [t1]))
+
+        print("the reader entry: the policy is the control plane's, the clone is the PR's repository's")
+        op = os.path.join(imp_tmp, "operator")
+        os.makedirs(os.path.join(op, "policies"))
+        os.makedirs(os.path.join(op, "projects"))
+        with open(os.path.join(op, "projects", "registry.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "projects": {}}, f)
+        policy_doc = {"default": {"format": "ssh", "since": None}, "repositories": {},
+                      "imported": {"acme/widget": [{"tip": tip, "source": "acme/src@" + "c" * 40, "note": "step C"}]}}
+        with open(os.path.join(op, "policies", "signing.json"), "w", encoding="utf-8") as f:
+            json.dump(policy_doc, f)
+        penv = {"AGENT_FABRIC_OPERATOR": op}
+        check("the tips are the policy's for that repository", rc.imported_tips_for("acme/widget", penv) == [tip], rc.imported_tips_for("acme/widget", penv))
+        check("another repository has none", rc.imported_tips_for("acme/other", penv) == [])
+        check("an unreadable policy leaves none", rc.imported_tips_for("acme/widget", {"AGENT_FABRIC_OPERATOR": os.path.join(imp_tmp, "nowhere")}) == [])
+        check("no repository, no tips", rc.imported_tips_for(None, penv) == [])
+        broken = os.path.join(imp_tmp, "broken")
+        os.makedirs(os.path.join(broken, "policies"))
+        os.makedirs(os.path.join(broken, "projects"))
+        with open(os.path.join(broken, "policies", "signing.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        with open(os.path.join(broken, "projects", "registry.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "projects": {}}, f)
+        check("a policy that does not parse leaves none, never a tip", rc.imported_tips_for("acme/widget", {"AGENT_FABRIC_OPERATOR": broken}) == [])
+        check("a clone whose origin is not the repository is no clone of it", rc.clone_for("acme/widget", w) is None)
+        ig(w, "remote", "add", "origin", "https://github.com/Acme/Widget.git")
+        check("a clone whose origin is the repository (any case) is its clone", rc.clone_for("acme/widget", w) == w)
+        check("counts(): clone and policy found, counted", rc.counts(r_def, "acme/widget", w, penv))
+        check("counts(): the same review for a repository the policy does not list: not counted", not rc.counts(r_def, "acme/other", w, penv))
+        check("counts(): no review, not counted", not rc.counts(None, "acme/widget", w, penv))
+
+        print("the readers: the same review counts in the clone and not outside it")
+        import results
+        from github import pr_counts
+        from github.review_status import verdicts
+        body = "\n".join([rc.format_marker(base0, head, CARD, CONFIG), rc.partial_line(r_def.coverage), "", rc.render_block(r_def.coverage)])
+        row = {"body": body, "commit_id": head, "commit": {"oid": head}}
+        pr = {"headRefOid": head, "reviews": {"nodes": [row]}}
+        was_cwd, was_op = os.getcwd(), os.environ.get("AGENT_FABRIC_OPERATOR")
+        try:
+            os.environ["AGENT_FABRIC_OPERATOR"] = op
+            os.chdir(w)
+            check("uncounted_v2 in the clone: counts", verdicts.uncounted_v2(row, "acme/widget") == "", verdicts.uncounted_v2(row, "acme/widget"))
+            check("engines_on_head in the clone: an engine on the head", pr_counts.engines_on_head(pr, [], "acme/widget") == {"claude"})
+            check("covers_head in the clone: the head's coverage", results.covers_head({**row, "commit": {"oid": head}}, head, "acme/widget"))
+            for label, repo_arg in (("no repository named", None), ("a repository the policy lists no tip for", "acme/other")):
+                check(f"uncounted_v2, {label}: as before", "partial coverage" in verdicts.uncounted_v2(row, repo_arg), verdicts.uncounted_v2(row, repo_arg))
+                check(f"engines_on_head, {label}: none", pr_counts.engines_on_head(pr, [], repo_arg) == set())
+                check(f"covers_head, {label}: not the head's", not results.covers_head(row, head, repo_arg))
+            os.chdir(imp_tmp)
+            check("uncounted_v2 outside a clone: as before", "partial coverage" in verdicts.uncounted_v2(row, "acme/widget"))
+            check("engines_on_head outside a clone: none", pr_counts.engines_on_head(pr, [], "acme/widget") == set())
+        finally:
+            os.chdir(was_cwd)
+            if was_op is None:
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+            else:
+                os.environ["AGENT_FABRIC_OPERATOR"] = was_op
+
     print(f"\ntest_review_coverage: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0
 
