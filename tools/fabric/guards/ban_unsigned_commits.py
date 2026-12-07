@@ -12,8 +12,10 @@ filter-branch) ignores commit.gpgsign: on 2026-10-11 one pushed 36 unsigned
 commits that the ruleset then refused to merge. The guard is three things
 (policies/AUTHORITY.md): the pre-push hook (githooks_prepush.py calls
 `unsigned` for the refs pushed), this entry point for CI (the commits the
-branch adds, the range found as ban_generated_by_attribution finds it), and
-tests/test_ban_unsigned_commits.py, tests/test_signing_rule5.py.
+branch adds, the range found as ban_generated_by_attribution finds it), and its suites: tests/test_ban_unsigned_commits.py,
+tests/test_signing_rule5.py and tests/test_signing_imported.py directly,
+tests/test_githooks_prepush.py and tests/test_prepush_proofs.py through
+the pre-push hook.
 
 "SIGNED" IS A SIGNATURE HEADER IN THE COMMIT OBJECT, not git's `%G?`.
 Whether the signer's key is known is not asked by `unsigned`: CI has no

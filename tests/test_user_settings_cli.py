@@ -193,7 +193,7 @@ class SettingsOfItsOwn(Base):
         d = self.doc()
         check_base(self, d)
         self.assertEqual(d["theme"], "dark")
-        self.assertEqual(d["permissions"]["deny"], ["WebSearch"])
+        self.assertEqual(d["permissions"]["deny"], ["WebSearch", "RemoteTrigger"])
         self.assertEqual(d["attribution"]["extra"], 1)
         self.assertNotIn("includeCoAuthoredBy", d)
         self.assertEqual(d["env"]["KEEP_ME"], "yes")
@@ -440,8 +440,41 @@ class PermissionRules(Base):
 
     def test_ask_and_deny_untouched_fabric_ask_added(self) -> None:
         perm = self.written()
-        self.assertEqual(perm["ask"], ["Bash(gzcoord-send *)", "Bash(moli serve *)"])
-        self.assertEqual(perm["deny"], ["Bash(rm *)"])
+        self.assertEqual(perm["ask"], ["Bash(gzcoord-send *)", "Bash(moli serve *)", "Artifact"])
+        self.assertEqual(perm["deny"], ["Bash(rm *)", "RemoteTrigger"])
+
+    def test_outward_tools_on_a_fresh_file_idempotent_and_settled(self) -> None:
+        # RemoteTrigger denied, Artifact asked (j1331): written once, never duplicated.
+        self.run_raw(self.s)
+        perm = self.doc()["permissions"]
+        self.assertEqual(perm["deny"], ["RemoteTrigger"])
+        self.assertEqual(perm["ask"].count("Artifact"), 1)
+        before = self.text()
+        self.assertEqual(self.run_s(self.s), self.current)
+        self.assertEqual(self.text(), before)
+
+    def test_file_missing_an_outward_rule_is_not_settled(self) -> None:
+        self.written()
+        for kind, tool in (("deny", "RemoteTrigger"), ("ask", "Artifact")):
+            d = self.doc()
+            d["permissions"][kind].remove(tool)
+            self.put_json(d)
+            self.assertEqual(self.run_s(self.s), self.wrote, tool)
+            self.assertIn(tool, self.doc()["permissions"][kind])
+            # the other rule was present and the file was rewritten: it is not appended twice
+            perm = self.doc()["permissions"]
+            self.assertEqual(perm["deny"].count("RemoteTrigger"), 1)
+            self.assertEqual(perm["ask"].count("Artifact"), 1)
+
+    def test_own_allow_of_an_outward_tool_is_kept_beside_the_rules(self) -> None:
+        self.put_json({"permissions": {"allow": ["Artifact", "RemoteTrigger"]}})
+        self.run_raw(self.s)
+        perm = self.doc()["permissions"]
+        self.assertIn("Artifact", perm["allow"])
+        self.assertIn("RemoteTrigger", perm["allow"])
+        self.assertIn("Artifact", perm["ask"])
+        self.assertIn("RemoteTrigger", perm["deny"])
+        self.assertEqual(self.run_s(self.s), self.current)
 
     def test_wrappers_get_no_rule(self) -> None:
         allow = self.written()["allow"]

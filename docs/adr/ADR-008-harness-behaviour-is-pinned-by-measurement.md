@@ -7,7 +7,7 @@
 **Scope:** runtime/claude-code/user-settings.py and the keys it writes into every login's `~/.claude/settings.json`; runtime/claude-code/harness.json (the pinned version); runtime/claude-code/harness/ (the captured harness prompt); how a harness behaviour becomes a fabric rule
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-17-claude-code-harness-prompt.md, docs/live-checks/2026-09-18-attribution-reminder-off.md
+**Evidence:** docs/live-checks/2026-09-17-claude-code-harness-prompt.md, docs/live-checks/2026-09-18-attribution-reminder-off.md, docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md
 
 ## 1. Context and Problem
 
@@ -67,6 +67,10 @@ directory it starts in. The keys, and why:
   `skillOverrides` `auto-mode-setup` `"off"`: a login's own setup wizard
   sees one project's transcripts and would write that project's picture
   over the fleet's (A 2026-10-01).
+- `permissions.deny` `RemoteTrigger` and `permissions.ask` `Artifact`
+  — the two tools that reach outside the host on their own: a cloud
+  agent runs as no Linux login, and a page published to claude.ai is
+  published, so it waits for the person at the keyboard (A 2026-12-07).
 
 The harness's system prompt is kept verbatim as
 `runtime/claude-code/harness/en.md`, the source a locale translates.
@@ -106,7 +110,7 @@ behaviour a property of the account, not of where a session was started.
    claude`.
 5. `runtime/claude-code/harness/en.md` is the captured text as sent,
    slips included (a sentence glued to the next, as in "publish
-   again.Write"), with the memory
+   again.When"), with the memory
    directory as `{memory_dir}`. Refreshing it is a live-check duty on a
    new build; a translation that lags by digest is served and named by
    lint, never a launch failure. The launcher stamps
@@ -120,6 +124,14 @@ behaviour a property of the account, not of where a session was started.
    its own; the setup wizard stays off, and `user-settings.py` puts back
    an `autoMode` edited by hand. When the harness's defaults cannot be
    read, an existing `autoMode` is kept and the run says so (A 2026-10-01).
+8. Where a harness tool's description disagrees with the fabric's text,
+   the fabric's text is in force, and `CLAUDE.md`'s Claude Code section
+   names each such case (A 2026-12-07): `git.md` over the Bash tool's
+   commit default, delegation as the default over the Agent tool's
+   caution, GZCoord over `SendMessage` to another session, and only the
+   review class's report as the review gate, never the `advisor` tool or
+   the harness's own review skill. The tool descriptions are read on
+   each new build, as the harness prompt is (rule 5).
 
 ## 6. Consequences
 
@@ -160,3 +172,4 @@ The body above reads current; each change's full note is in [history/ADR-008-ame
 | 2026-09-28 | The settings writer adds the memory-write check | §2: a user-scope PostToolUse hook for ADR-013 rule 14 |
 | 2026-10-01 | The fleet's auto-mode picture is written centrally | §2 the keys and §5 rule 7: `autoMode` from policies/auto-mode.json, the setup wizard off |
 | 2026-11-07 | Rule 5's example slip follows the 2.1.311 capture | §5 rule 5 |
+| 2026-12-07 | The fabric's text wins over a tool description; two outward tools fenced | §2: `RemoteTrigger` denied, `Artifact` asked; §5 rule 8 |

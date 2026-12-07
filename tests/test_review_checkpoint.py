@@ -190,6 +190,47 @@ def main() -> int:
               ask([rv(body(c0, c1, ("not read",)), at=round1[1]), rv(round2[0], commit_id=c2, at=round2[1])],
                   listed=(c1, c2), exclude_head=c2) is None)
 
+        print("last_checkpoint: a review counted through an imported history (ADR-065 §5 rule 4) is a checkpoint")
+        git("checkout", "-q", "--orphan", "src")
+        git("rm", "-rqf", ".")
+        with open(os.path.join(tmp, "lib.py"), "w", encoding="utf-8") as f:
+            f.write("lib")
+        git("add", "lib.py")
+        git("commit", "-q", "-m", "lib.py")
+        tip = git("rev-parse", "HEAD")
+        git("checkout", "-q", "-B", "importing", c2)
+        git("merge", "-q", "--allow-unrelated-histories", "--no-commit", tip)
+        with open(os.path.join(tmp, "notes.md"), "w", encoding="utf-8") as f:
+            f.write("n")
+        git("add", "notes.md")
+        git("commit", "-q", "-m", "import")
+        imp = git("rev-parse", "HEAD")
+        git("remote", "add", "origin", "https://github.com/o/r.git")
+        op = os.path.join(tmp, "operator-root")
+        os.makedirs(os.path.join(op, "policies"))
+        os.makedirs(os.path.join(op, "projects"))
+        with open(os.path.join(op, "projects", "registry.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "projects": {}}, f)
+
+        def policy(tips: list[str]) -> dict:
+            doc = {"default": {"format": "ssh", "since": None}, "repositories": {},
+                   "imported": {"o/r": [{"tip": t, "source": "a/b@" + "c" * 40, "note": "n"} for t in tips]} if tips else {}}
+            with open(os.path.join(op, "policies", "signing.json"), "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+            return {"AGENT_FABRIC_OPERATOR": op}
+
+        block_imp = (f"```{rcov.BLOCK_INFO}\n" + json.dumps({"paths": {"notes.md": {"status": "read"}}, "lenses": {},
+                     "default": {"status": "not read", "reason": "imported"}}) + "\n```\n")
+        imp_body = f"<!-- agent-fabric-review v2 base={c2} head={imp} card={CARD} config={CONFIG} -->\n**Blind review**\n\n{block_imp}"
+        got = ask([rv(imp_body, commit_id=imp)], current=imp, listed=(c1, c2, imp), environ=policy([tip]))
+        check("a tip the policy lists: the review is the checkpoint", got == (c2, imp, CARD), got)
+        got = ask([rv(imp_body, commit_id=imp)], current=imp, listed=(c1, c2, imp), environ=policy([]))
+        check("(control) no tip listed: not a checkpoint, a full review", got is None, got)
+        got = ask([rv(imp_body, commit_id=imp)], current=imp, listed=(c1, c2, imp), environ=policy([tip]), cwd=elsewhere)
+        check("(control) a clone that is not the repository's: not a checkpoint", got is None, got)
+        git("remote", "remove", "origin")
+        git("checkout", "-q", "main")
+
         print("last_checkpoint: any doubt is a full review")
         check("no review at all", ask([]) is None)
         check("a v1 review is never a checkpoint", ask([rv("<!-- agent-fabric-review v1 -->\nx")]) is None)

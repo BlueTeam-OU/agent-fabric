@@ -30,7 +30,7 @@ be a one-line jq string inside settings.json, which nothing exercised.
 
 TWO CLASSES OF DISPATCH, decided in this order:
 
-  fork            -> allowed; a fork continues the session.
+  fork            -> allowed only with isolation worktree, denied otherwise.
   REVIEW class    -> subagent_type "code-review" AND description
                      beginning "review" / "re-review" (any word
                      form: Reviewing, Re-review of ...) AND model
@@ -368,7 +368,13 @@ def decide(call) -> dict | None:
     shown_model = raw_model if raw_model is not None else "unset"
 
     if kind == "fork":
-        return None
+        # `model` is not checked: the harness ignores it, a fork always rides the session model.
+        if iso == "worktree":
+            return None
+        return deny("A fork has every tool and writes in the session clone unless it is isolated. Set isolation: "
+                    '"worktree" (a fork so isolated was read back on 2.1.332 on 2026-12-07: its own worktree under '
+                    "the main checkout's .claude/worktrees/, its own branch, its git fenced to the worktree). A "
+                    "read-only search goes to Explore instead. " + SKILL)
     if kind == "blind-reviewer":
         return deny('subagent_type "blind-reviewer" is the retired name of the review class; dispatch it as '
                     "subagent_type: code-review (the capability class, like code-low/medium/high/plan), everything "
@@ -506,7 +512,7 @@ NO_MODEL = ("Agent dispatch has no model set. Omitting it is not a neutral defau
 WORKTREE = ("Agent dispatch does not set isolation to worktree. Every writing subagent works in its own worktree, "
             "never the session clone: the dispatcher opens and closes it, the agent stays in the path it is given, "
             "runs no git, and never commits. A premium-model authorisation grants a model tier, not an isolation "
-            "exemption. Forks and the review class are the only carve-outs. " + SKILL)
+            "exemption. The read-only types, locale-worker and the review class are the carve-outs; a fork needs the worktree too. " + SKILL)
 
 
 def main() -> int:

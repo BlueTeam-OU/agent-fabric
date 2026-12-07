@@ -9,7 +9,15 @@ THE RULE (j836, 2026-11-14). A session's process is the nearest ancestor that is
   Under a version comm, a readable argv[0] must be the harness itself (2026-12-06 live check, j888): basename `claude` or a
   dotted version (the path of the versioned binary). Every harness process of a `claude --bg` session has comm
   `2.1.322`, so comm alone also takes in bg-pty-host (argv[0] the one string `claude bg-pty-host`), bg-spare
-  (`claude bg-spare`) and the harness binary run as a tool (an orphaned `ugrep`): none of them is a session.
+  (`claude bg-spare`) and the harness binary run as a tool (an orphaned `ugrep`): none of them is a session, with one
+  exception below.
+  Under 2.1.332 a claimed spare IS a session (2026-12-07 read-back, j234): the daemon hands the prompt to a spare that
+  is already running, and that process keeps comm `<version>` and argv[0] `claude bg-spare` after the claim (its parent
+  bg-pty-host and its argv are the spare's too, the same bytes as before the claim). The one thing /proc shows that
+  changes is the claim socket named in argv (`--bg-spare <dir>/<id>.claim.sock`): an unclaimed spare listens on it, a
+  claimed one has removed it (and moved its cwd from <dir> to the session's). So a spare whose argv names a claim
+  socket that is gone, in a directory that is still there, is a session; one whose socket is there, or whose state
+  cannot be told (relative path, directory gone, a stat error other than ENOENT), is not: unknown stays no session.
 WHY the daemon is excluded. Under the new layout the daemon is an ancestor of every session; its comm follows how it
 was exec'd (`claude` in the 2026-11-13 tree, `2.1.322` under `claude --bg`), and its argv[1] `daemon` removes it either
 way (cwd the home directory, argv `claude daemon ...`). A walk that stops at the first comm `claude` stops there:
@@ -21,14 +29,19 @@ What is NOT known and so not decided here: a harness version whose comm is neith
 session, as the walks did before this module (a same-login ancestor's cmdline is readable; the fixtures of the older
 suites carry none); only a cmdline that says `daemon` removes it.
 
-`proc` is the /proc root, so a test builds the tree it asks about. Everything is read from /proc; nothing is run."""
+`proc` is the /proc root, so a test builds the tree it asks about. Everything is read from /proc; nothing is run,
+except two stats: a claimed-spare test (above) stats the claim socket's directory and lstats the path argv names, in the caller's own mount
+namespace and independent of `proc`, so a test of that case needs real files."""
 from __future__ import annotations
 
+import os
 import re
 
 PROC = "/proc"
 SESSION_COMM = "claude"
 MAX_HOPS = 64
+SPARE_TITLE = "claude bg-spare"
+SPARE_FLAG = "--bg-spare"
 # comm is the kernel's name for the process, at most 15 bytes: a version fits.
 VERSION_COMM = re.compile(r"\d+\.\d+\.\d+\Z")
 
@@ -57,6 +70,27 @@ def read_argv(pid: int, proc: str = PROC) -> list[str] | None:
     return [a.decode("utf-8", "replace") for a in raw.split(b"\0") if a]
 
 
+def claimed_spare(argv: list[str]) -> bool:
+    """A `claude bg-spare` process that has been claimed: the claim socket its argv names is gone, its directory is not.
+    The directory test keeps a swept /tmp (or a daemon that removed the whole spare directory) from reading as a claim."""
+    if argv[1:2] != [SPARE_FLAG] or len(argv) < 3 or not os.path.isabs(argv[2]):
+        return False
+    # read_argv decodes with errors=replace: a name that held other bytes would stat as missing, an unclaimed spare as a claim.
+    if "\ufffd" in argv[2]:
+        return False
+    try:
+        os.stat(os.path.dirname(argv[2]))
+    except OSError:
+        return False
+    try:
+        os.lstat(argv[2])
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def matches(comm: str, argv: list[str] | None, session_comm: str = SESSION_COMM) -> bool:
     """The rule on what a caller already holds: a process's comm and argv (None: unreadable). `session_comm` is the
     name looked for: the suites (fabric-fresh's AGENT_FABRIC_FRESH_COMM) look for a fake name, which is matched
@@ -72,6 +106,8 @@ def matches(comm: str, argv: list[str] | None, session_comm: str = SESSION_COMM)
     if comm == SESSION_COMM:
         # Not measured for argv[0]: the older layout's launchers, and the suites' fake `claude` scripts (argv[0] bash).
         return True
+    if argv[0] == SPARE_TITLE:
+        return claimed_spare(argv)
     # argv[0] is one string: a process title such as `claude bg-pty-host` has a basename that is no name of the harness.
     name = argv[0].rsplit("/", 1)[-1]
     return name == SESSION_COMM or bool(VERSION_COMM.match(name))
