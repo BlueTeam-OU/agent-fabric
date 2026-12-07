@@ -244,7 +244,11 @@ oldest memory a held claim stands on (or not moved, when one has no
 recorded time), so the next drain without the hold writes the slice.
 Under a hold the report's `watermarks` for that store is therefore lower
 than its harvest's own `next_watermark`; the former is what the next
-harvest reads.
+harvest reads. A slice re-homed out of its project cannot be held:
+`--hold` names the project's own. A claim title that held a line break
+once decoded is no hold either: the run exits 1 under `TITLES WITH A
+LINE BREAK`, naming each memory and its agent, and the memory is fixed
+at its source before the drain lands.
 
 One `assemble.py --bundle` run per bundle, all with the drain's one
 `--stamp`, build one drain report: a run finding a report of the same
