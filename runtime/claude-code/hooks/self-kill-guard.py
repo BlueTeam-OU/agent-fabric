@@ -797,15 +797,26 @@ def _tee_files(operands: list[str]) -> list[str]:
     return files
 
 
+# Words that open or close a keyword compound. A redirection on its closer (`fi <<'X'`, `done <<'X'`, `esac <<'X'`)
+# feeds every command inside the block, which segments() splits into commands of their own.
+KEYWORD_BLOCK = COMPOUND | {"fi", "done", "esac", "case", "for", "select", "function"}
+
+
 def _store_segments(line: str) -> list[list[str]]:
     """The simple commands of an opening line that receive its here-document's body: the one holding the `<<`, and
     each one piped after it (`cat <<'X' | dd of=k`), which may store the body under an operand's name. The rest of the
     line (`&& chmod +x k.sh && flock /tmp/l ./k.sh`) is an ordinary command: judging the whole line as the store let a
-    path-run behind a wrapper there pass (j920)."""
+    path-run behind a wrapper there pass (j920). A line holding a keyword compound is all store, failing closed: the
+    `<<` on its closer reaches every command in the block (`if true; then dd of=k; fi <<'X'`), and telling which
+    commands the block holds would take a parser of bash's grammar (review of #820, F1)."""
     marks: list[tuple[str, bool]] = []
+    parsed = segments(line, marks)
+    if any(words and words[0] in KEYWORD_BLOCK for words in parsed):
+        return parsed
     out, piped = [], False
-    for words, (before, heredoc) in zip(segments(line, marks), marks):
-        # No parenthesis: heredoc_operators reads no line with one beside a `<<`, so such a line never opens a body.
+    for words, (before, heredoc) in zip(parsed, marks):
+        # No parenthesis or brace group: heredoc_operators reads no line with one beside a `<<`, so such a line never
+        # opens a body. A keyword compound it does read is taken whole above.
         piped = heredoc or (piped and before in ("|", "|&"))
         if piped:
             out.append(words)

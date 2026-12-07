@@ -706,6 +706,12 @@ def main() -> int:
               # j920: the body piped from the `<<` command into a store, its name used later. Kills: _store_segments
               # follows the pipe, so `k` stays a written name.
               ("cat <<X | dd of=k, then nohup k", "cat <<'X' | dd of=k\n{kill}\nX\nchmod +x k; nohup k"),
+              # Review of #820, F1: the `<<` on a keyword compound's closer feeds every command in the block. Kills: a
+              # line with a KEYWORD_BLOCK word is all store in _store_segments, so `k` stays a written name.
+              ("if … dd of=k; fi <<X, then nohup k",
+               "if true; then dd of=k; fi <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
+              ("while … dd of=k; done <<X, then nohup k",
+               "while true; do dd of=k; break; done <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
               # j920, gaps 2 and 3: an unreadable word or the written name behind a wrapper that runs its argument and
               # is no prefix. Kills: RUN_WRAPPERS in _runs_what_it_writes.
               ("ionice -c3 \"$f\"", "cat > k.sh <<'X'\n{kill}\nX\nchmod +x k.sh; f=./k.sh; ionice -c3 \"$f\""),
