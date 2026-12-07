@@ -16,11 +16,12 @@ CONTRACT
              cap that the result says it reached, a wall budget, and its whole process group ended on expiry (runner.py).
   writes     none: no tool names a verb that writes, fetches or moves a ref, and review_check runs where nothing it can reach is writable.
   stamp      every tool result, an error too, opens with one line `OBS: obs-<n>` (n from 1, per server process) and the server appends one
-             JSON line {id, tool, args, ok, bytes} to its observation log: a report that cites [[obs-<n>]] can be checked against what the
+             JSON line {id, tool, args, ok, bytes, resolved} (resolved: the commit ids of rev/base/head) to its observation log: a report that cites [[obs-<n>]] can be checked against what the
              reviewer actually read (github/review_observations.py; advisory). bytes is the size of the result text without the stamp.
              The log is FABRIC_REVIEW_OBS_LOG when set, else <agent state dir>/review-observations/<utc>-<pid>.jsonl
-             (runtime/identity.py agent_state_dir): the posting session
-             reads it afterwards. A log path inside the reviewed clone is refused (the review would write into what it reviews), and a log
+             (runtime/identity.py agent_state_dir). A server serves one Claude Code session, so its rounds and subagents share one
+             counter and one file; the posting session, also a fresh one, reads the directory and keeps the rows whose resolved
+             commits lie in the review's range. A log path inside the reviewed clone is refused (the review would write into what it reviews), and a log
              that cannot be written is said on stderr and never ends the server; the id is still stamped, so the validator calls it unlogged.
   exit       0 at end of input.
 """
@@ -93,9 +94,25 @@ class Server:
         ident = f"obs-{self.observations}"
         text = result["content"][0]["text"]
         self._log({"id": ident, "tool": name if isinstance(name, str) else None, "args": args if isinstance(args, dict) else None,
-                   "ok": not result["isError"], "bytes": len(text.encode("utf-8"))})
+                   "ok": not result["isError"], "bytes": len(text.encode("utf-8")),
+                   "resolved": self._resolved(args)})
         result["content"][0]["text"] = f"OBS: {ident}\n{text}"
         return result
+
+    @staticmethod
+    def _resolved(args: object) -> dict[str, str]:
+        """The commits a call named (rev, base, head), as git resolves them: the log is read by the review of a range, which
+        knows commit ids, never the branch names or `HEAD` the reviewer typed. A name git does not resolve is left out."""
+        out: dict[str, str] = {}
+        if not isinstance(args, dict):
+            return out
+        for key in ("rev", "base", "head"):
+            if key in args:
+                try:
+                    out[key] = gittools.resolve(gittools.repository_of(args), key, args[key])
+                except Exception:  # noqa: BLE001 - a log field never fails the call it describes; the row simply names no commit
+                    pass
+        return out
 
     def _log(self, row: dict) -> None:
         if self.log_refused:

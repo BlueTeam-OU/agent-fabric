@@ -20,7 +20,8 @@ from instance_fixtures import own_instance_tree  # noqa: E402
 own_instance_tree()
 
 from review_mcp import server as srv  # noqa: E402
-from github import review_observations as obs  # noqa: E402
+import errors  # noqa: E402
+from github import review_coverage, review_observations as obs  # noqa: E402
 
 BIN = os.path.join(HERE, "bin", "fabric-review-mcp")
 fails = 0
@@ -32,20 +33,36 @@ def check(label: str, ok: bool, detail: str = "") -> None:
     fails += 0 if ok else 1
 
 
-def finding(label: str, cite: str = "") -> str:
-    return f"Finding: {label} | P2 | high | tools/x.py | a defect {cite}".rstrip()
+BASE = "b" * 40
+MID = "c" * 40
+HEAD = "d" * 40
+RANGE = {BASE, MID, HEAD}
+
+
+def finding(label: str, path: str = "tools/x.py") -> str:
+    return f"Finding: {label} | P2 | certain | {path} | a defect, see [[obs-9]] in prose"
 
 
 def report(*lines: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def log(*rows: dict) -> str:
-    return "".join(json.dumps(r) + "\n" for r in rows)
+def row(n: int, tool: str, ok: bool = True, resolved: dict | None = None, **args) -> dict:
+    return {"id": f"obs-{n}", "tool": tool, "args": args, "ok": ok, "bytes": 3, "resolved": {"head": HEAD} if resolved is None else resolved}
 
 
-GOOD = {"id": "obs-1", "tool": "review_show", "args": {}, "ok": True, "bytes": 3}
-BAD = {"id": "obs-2", "tool": "review_show", "args": {}, "ok": False, "bytes": 3}
+def log(*rows: dict) -> list[str]:
+    return ["".join(json.dumps(r) + "\n" for r in rows)]
+
+
+def probs(text: str, rows: list[str]) -> list[str]:
+    return obs.problems(text, rows, BASE, HEAD, RANGE)
+
+
+SHOW = row(1, "review_show", rev=HEAD, path="tools/x.py", resolved={"rev": HEAD})
+FAILED = row(2, "review_show", ok=False, rev=HEAD, path="tools/x.py", resolved={"rev": HEAD})
+OTHER = row(3, "review_show", rev=HEAD, path="tools/y.py", resolved={"rev": HEAD})
+GOOD = report(finding("F1"), "Evidence: F1 | obs-1")
 
 
 def main() -> int:
@@ -63,39 +80,98 @@ def main() -> int:
     os.environ.update({"PATH": "/usr/bin:/bin", "HOME": home, "LANG": "C.UTF-8", "CLAUDE_PROJECT_DIR": clone})
 
     print("-- the validator")
-    two = log(GOOD, BAD)
-    check("a valid report passes", obs.problems(report(finding("F1", "[[obs-1]]")), two) == [])
-    check("two findings, one citing two calls, pass", obs.problems(report(finding("F1", "[[obs-1]] [[obs-1]]"), finding("F2", "[[obs-1]]")), two) == [])
-    check("`Finding: none` needs no citation", obs.problems(report("Finding: none"), "") == [])
-    p = obs.problems(report(finding("F1"), finding("F2", "[[obs-1]]")), two)
-    check("a finding that cites nothing is named, the citing one is not", len(p) == 1 and "F1" in p[0] and "cites no" in p[0], str(p))
-    for bad in ("[[obs-]]", "[[obs-0]]", "[[obs-01]]", "[[OBS-1]]", "[[obs-1x]]", "[[obs 1]]", "[[obs]]"):
-        p = obs.problems(report(finding("F1", bad)), two)
-        check(f"malformed {bad}", len(p) == 1 and "not an observation id" in p[0], str(p))
-    check("control: the same finding with a well-formed id passes", obs.problems(report(finding("F1", "[[obs-1]]")), two) == [])
-    p = obs.problems(report(finding("F1", "[[obs-9]]")), two)
-    check("an id the log has no call for", len(p) == 1 and "no such call" in p[0], str(p))
-    p = obs.problems(report(finding("F1", "[[obs-1]]")), "")
-    check("an empty log is no call at all, never a pass", len(p) == 1 and "no such call" in p[0], str(p))
-    p = obs.problems(report(finding("F1", "[[obs-2]]")), two)
+    rows = log(SHOW, FAILED, OTHER)
+    check("a valid report passes", probs(GOOD, rows) == [], str(probs(GOOD, rows)))
+    check("`Finding: none` needs no Evidence", probs("Finding: none\n", rows) == [])
+    p = probs(report(finding("F1")), rows)
+    check("a finding with no Evidence line", p == ["finding F1 has no Evidence line"], str(p))
+    p = probs(report(finding("F1").replace("[[obs-9]]", "[[obs-1]]")), rows)
+    check("[[obs-1]] in the summary is no citation", p == ["finding F1 has no Evidence line"], str(p))
+    for bad in ("F1 | obs-0", "F1 | obs-01", "F1 | OBS-1", "F1 | obs-1x", "F1 | obs 1", "F1 | ", "F1 | obs-1,", "F1 | obs-1, obs-1", "obs-1", "F1 | obs-1 | x"):
+        p = probs(report(finding("F1"), "Evidence: " + bad), rows)
+        check(f"malformed `Evidence: {bad}`", any("does not fit" in x for x in p) and any("no Evidence line" in x for x in p), str(p))
+    p = probs(report(finding("F1"), "Evidence: F1 | obs-1", "Evidence: F1 | obs-3"), rows)
+    check("a label with two Evidence lines", len(p) == 1 and "repeated label" in p[0], str(p))
+    p = probs(report(finding("F1"), "Evidence: F1 | obs-1", "Evidence: F7 | obs-1"), rows)
+    check("an Evidence line naming no finding", p == ["Evidence line names F7, which is no finding of the report"], str(p))
+    p = probs(report(finding("F1"), "Evidence: F1 | obs-7"), rows)
+    check("an id with no call", len(p) == 1 and "no such call" in p[0], str(p))
+    p = probs(report(finding("F1"), "Evidence: F1 | obs-2"), rows)
     check("a failed call", len(p) == 1 and "failed" in p[0] and "review_show" in p[0], str(p))
-    p = obs.problems(report(finding("F1", "[[obs-1]]")), "not json\n" + log(GOOD, {"id": "obs-3"}))
+    p = probs(report(finding("F1"), "Evidence: F1 | obs-1, obs-2"), rows)
+    check("one good call among a failed one: the failed one is still named", len(p) == 1 and "obs-2" in p[0], str(p))
+    p = probs(report(finding("F1"), "Evidence: F1 | obs-3"), rows)
+    check("a call that read another path covers nothing", len(p) == 1 and "covers tools/x.py" in p[0], str(p))
+    check("a finding with path - has none to cover", probs(report(finding("F1", "-"), "Evidence: F1 | obs-3"), rows) == [])
+    check("path:line is the path", probs(report(finding("F1", "tools/x.py:12"), "Evidence: F1 | obs-1"), rows) == [])
+    p = probs(GOOD, log(SHOW, {**SHOW, "tool": "review_blame"}))
+    check("an id logged twice in the range is ambiguous", len(p) == 1 and "two servers" in p[0], str(p))
+    other_review = {**SHOW, "resolved": {"rev": "e" * 40}}
+    check("control: the same id of another review's range is not counted", probs(GOOD, log(SHOW, other_review)) == [])
+    p = probs(GOOD, log(other_review))
+    check("a log of another range is one 'no observation log', not a dangling id",
+          len(p) == 1 and p[0].startswith("no observation log"), str(p))
+    check("no log at all is the same one problem", probs(GOOD, []) == p and probs(GOOD, [""]) == p)
+    p = probs(GOOD, ["not json\n"] + log(SHOW, {"id": "obs-3"}))
     check("a log line that is no call record is a problem", sum("not a call record" in x for x in p) == 2, str(p))
-    p = obs.problems(report(finding("F1", "[[obs-1]]")), log(GOOD, GOOD))
-    check("an id logged twice is a problem", len(p) == 1 and "twice" in p[0], str(p))
-    check("a report with no Finding line has nothing to check", obs.problems("Verdict: ok\n", two) == [])
+    check("a row naming no commit is in no range", probs(GOOD, log(row(1, "review_show", resolved={}, path="tools/x.py")))[0].startswith("no observation log"))
+    print("-- what covers a path")
+    for label, r, want in (
+            ("review_blame of it", row(1, "review_blame", rev=HEAD, path="tools/x.py", line_start=1, resolved={"rev": HEAD}), True),
+            ("review_grep with a directory pathspec", row(1, "review_grep", rev=HEAD, pattern="a", pathspec="tools/"), True),
+            ("review_grep with a glob list", row(1, "review_grep", rev=HEAD, pattern="a", pathspec=["z", "tools/*.py"]), True),
+            ("review_grep with no pathspec", row(1, "review_grep", rev=HEAD, pattern="a"), False),
+            ("review_grep of another directory", row(1, "review_grep", rev=HEAD, pattern="a", pathspec="tests/"), False),
+            ("review_diff of exactly the range", row(1, "review_diff", base=BASE, head=HEAD, resolved={"base": BASE, "head": HEAD}), True),
+            ("review_diff of a sub-range, no pathspec", row(1, "review_diff", base=MID, head=HEAD, resolved={"base": MID, "head": HEAD}), False),
+            ("review_diff of a sub-range with the pathspec", row(1, "review_diff", base=MID, head=HEAD, pathspec=["tools/x.py"], resolved={"base": MID, "head": HEAD}), True),
+            ("review_diff of the range, names only", row(1, "review_diff", base=BASE, head=HEAD, output="name-only", resolved={"base": BASE, "head": HEAD}), False),
+            ("review_log of the path", row(1, "review_log", head=HEAD, path="tools/x.py"), False),
+            ("review_check", row(1, "review_check", head=HEAD, argv=["cat", "tools/x.py"]), False)):
+        p = probs(GOOD, log(r))
+        check(f"{label} {'covers' if want else 'does not cover'} it", (p == []) if want else (len(p) == 1 and "covers" in p[0]), str(p))
 
-    print("-- the validator's command line")
-    rep, lg = os.path.join(scratch, "r.md"), os.path.join(scratch, "l.jsonl")
-    for path, text in ((rep, report(finding("F1"))), (lg, two)):
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
-    r = subprocess.run([sys.executable, "-I", "-B", os.path.join(HERE, "tools", "fabric", "github", "review_observations.py"), rep, lg],
-                       capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, timeout=60)
-    check("a problem is a line on stdout and exit 1", r.returncode == 1 and "F1 cites no" in r.stdout, r.stdout + r.stderr)
-    r = subprocess.run([sys.executable, "-I", "-B", os.path.join(HERE, "tools", "fabric", "github", "review_observations.py"), rep, lg + ".none"],
-                       capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, timeout=60)
-    check("an unreadable log is exit 2, no traceback", r.returncode == 2 and "Traceback" not in r.stderr, r.stdout + r.stderr)
+    print("-- the validator's command line and its reader")
+    rev, _bad = errors.read_evidence("Evidence: F1 | obs-1, obs-2\nEvidence: F1 | obs-3\nEvidence: nonsense\n")
+    check("errors.read_evidence: ids in order, a repeated label and a misfit both named", rev == [("F1", ["obs-1", "obs-2"])] and len(_bad) == 2, str((rev, _bad)))
+    gate = errors.parse_machine_lines("Finding: F1 | P2 | certain | a.py | s\nJudgement: F2 | fixed | why\nEvidence: F1 | obs-1\n")
+    odd = errors.parse_machine_lines("Finding: F1 | P2 | certain | a.py | s\nJudgement: F2 | fixed | why\nEvidence: F1 | obs-0\nEvidence: junk\nEvidence: F9 | obs-1\n")
+    check("a report with a bad or dangling Evidence line parses for the gates exactly as without it",
+          odd is not None and not odd.unparsed and (odd.findings, odd.judgements) == (gate.findings, gate.judgements)
+          and (odd.findings, odd.judgements) == ([("F1", "P2")], [("F2", "fixed", "why")]), str(odd))
+    marker = review_coverage.format_marker(BASE, HEAD, "a" * 40, "f" * 64)
+    repo = os.path.join(scratch, "rg")
+    os.makedirs(repo)
+    shas = []
+    for i in range(3):
+        subprocess.run(["git", "-C", repo, "init", "-q", "-b", "main"] if i == 0 else ["true"], env=env, check=True, capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", repo, "commit", "-q", "--allow-empty", "-m", str(i)], env=env, check=True, capture_output=True, timeout=60)
+        shas.append(subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True).stdout.strip())
+    check("range_commits: base, head and what lies between", obs.range_commits(repo, shas[0], shas[2]) == set(shas))
+    rep = os.path.join(scratch, "r.md")
+    logdir = os.path.join(scratch, "logs")
+    os.makedirs(logdir)
+    with open(rep, "w", encoding="utf-8") as fh:
+        fh.write(report(finding("F1")))
+    with open(os.path.join(logdir, "a.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write(log({**SHOW, "resolved": {"rev": shas[1]}})[0])
+    cli = [sys.executable, "-I", "-B", os.path.join(HERE, "tools", "fabric", "github", "review_observations.py")]
+    run = lambda *a: subprocess.run(cli + list(a), capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, timeout=60)  # noqa: E731
+    r = run(rep, logdir, "--repo", repo, "--range", shas[0], shas[2])
+    check("a problem is a line on stdout and exit 1; the log directory is read", r.returncode == 1 and r.stdout == "finding F1 has no Evidence line\n", r.stdout + r.stderr)
+    with open(rep, "w", encoding="utf-8") as fh:
+        fh.write(report(finding("F1"), "Evidence: F1 | obs-1"))
+    r = run(rep, logdir, "--repo", repo, "--range", shas[0], shas[2])
+    check("control: a cited, covering, in-range call is exit 0", r.returncode == 0 and r.stdout == "", r.stdout + r.stderr)
+    r = run(rep, os.path.join(scratch, "no-such-log"), "--repo", repo, "--range", shas[0], shas[2])
+    check("a missing log is 'no observation log' and exit 1, not unreadable", r.returncode == 1 and r.stdout.startswith("no observation log"), r.stdout + r.stderr)
+    with open(rep, "w", encoding="utf-8") as fh:
+        fh.write(marker + "\n" + report(finding("F1")))
+    r = run(rep, logdir, "--repo", repo)
+    check("the range is the report's marker when --range is absent: here it is not in the repository, so exit 2, no traceback",
+          r.returncode == 2 and "Traceback" not in r.stderr, r.stdout + r.stderr)
+    r = run(os.path.join(scratch, "no-such-report"), logdir)
+    check("an unreadable report is exit 2", r.returncode == 2 and "Traceback" not in r.stderr, r.stdout + r.stderr)
 
     print("-- the server's stamp and log")
     state = os.path.join(scratch, "state")
@@ -125,11 +201,13 @@ def main() -> int:
           and rows[0]["args"] == {"head": head, "max_count": 1} and rows[0]["bytes"] == len(text.split("\n", 1)[1].encode()) and rows[3]["args"] is None, str(rows))
     mode = os.stat(os.path.join(logdir, files[0])).st_mode & 0o777
     check("the log is private to its account", mode == 0o600, oct(mode))
-    # the pieces together: the report cites what the log says
-    with open(os.path.join(logdir, files[0]), encoding="utf-8") as fh:
+    check("the log names the commits a call read, as git resolved them", rows[0]["resolved"] == {"head": head} and rows[1]["resolved"] == {}, str(rows))
+    short = server.call("review_log", {"head": "HEAD"})
+    check("a name is logged as its commit id", json.loads(open(server.log_path, encoding="utf-8").readlines()[-1])["resolved"] == {"head": head} and not short["isError"])
+    with open(server.log_path, encoding="utf-8") as fh:
         logged = fh.read()
-    check("a report citing the good call passes against the real log, the refused one does not",
-          obs.problems(report(finding("F1", "[[obs-1]]")), logged) == [] and len(obs.problems(report(finding("F1", "[[obs-2]]")), logged)) == 1)
+    check("the real log is read by the validator: a call over the range's head, citing it, covers a path only if it read it",
+          obs.problems(report(finding("F1", "-"), "Evidence: F1 | obs-1"), [logged], head, head, {head}) == [])
 
     inside = os.path.join(clone, "obs.jsonl")
     os.environ["FABRIC_REVIEW_OBS_LOG"] = inside
