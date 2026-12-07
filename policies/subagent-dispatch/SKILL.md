@@ -323,10 +323,12 @@ agent with none, so the file says `tools: TaskStop`.
 ## A fork is a writing dispatch
 
 `subagent_type: "fork"` carries your whole context, every tool, and your
-own model, whatever `model` says. The subagent clone guard cannot tell a
-fork from the main session, so a fork with no isolation wrote in your
-clone with nothing stopping it, and the dispatch guard let it through
-until a reading of the 2.1.332 tool descriptions found it. Now the guard
+own model, whatever `model` says. The subagent clone guard leaves a fork
+alone, so a fork with no isolation could write in your clone with
+nothing stopping it, and the dispatch guard let it through until a
+reading of the 2.1.332 tool descriptions found it. What a fork's own
+tool calls carry to a hook was not read, nor whether a fork resumed by
+`SendMessage` keeps its worktree (a resumed class agent did not). Now the guard
 denies a fork without `isolation: "worktree"`, and leaves `model` alone.
 An isolated fork gets its own worktree and branch, with its git held to
 the worktree (read back live), and like every isolated agent from a job
@@ -354,7 +356,7 @@ reviewer, and the harness built-ins a class-less call names — whose
 `.claude/worktrees/`, and gives its Bash the review fence. A dispatch
 the guard above never saw still cannot edit the tree it should not be
 in; it can only report. The main session, a fork and an unknown type
-are untouched (a fork is held at dispatch instead, below); whether a Workflow-spawned agent's tool calls carry the
+are untouched (a fork is held at dispatch instead: "A fork is a writing dispatch", above); whether a Workflow-spawned agent's tool calls carry the
 `agent_id` / `agent_type` / `cwd` fields the guard reads has not been
 observed live, and absent fields allow — it fails open there, not
 closed. Its decision is `subagent-clone-guard.py` beside it; tested by

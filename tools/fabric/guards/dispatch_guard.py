@@ -512,7 +512,7 @@ NO_MODEL = ("Agent dispatch has no model set. Omitting it is not a neutral defau
 WORKTREE = ("Agent dispatch does not set isolation to worktree. Every writing subagent works in its own worktree, "
             "never the session clone: the dispatcher opens and closes it, the agent stays in the path it is given, "
             "runs no git, and never commits. A premium-model authorisation grants a model tier, not an isolation "
-            "exemption. The review class is the only carve-out; a fork needs the worktree too. " + SKILL)
+            "exemption. The read-only types, locale-worker and the review class are the carve-outs; a fork needs the worktree too. " + SKILL)
 
 
 def main() -> int:

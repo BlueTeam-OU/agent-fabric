@@ -162,9 +162,8 @@ profile layer or a local override.
     an agent never pushes or merges. Rules 1–3 bind every such dispatch.
 12. A `fork` dispatch carries `isolation: "worktree"`, or the dispatch
     guard denies it (A 2026-12-07). A fork inherits the session's
-    context, model and every tool, and the subagent clone guard takes it
-    for the main session, so unisolated it writes in the session's
-    clone; its `model` is not checked, since the harness runs a fork on
+    context, model and every tool, and the subagent clone guard leaves
+    it alone, so unisolated it could write in the session's clone; its `model` is not checked, since the harness runs a fork on
     the session's model whatever the call says.
 
 ## 6. Consequences

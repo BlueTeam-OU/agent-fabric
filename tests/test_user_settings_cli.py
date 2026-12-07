@@ -461,6 +461,10 @@ class PermissionRules(Base):
             self.put_json(d)
             self.assertEqual(self.run_s(self.s), self.wrote, tool)
             self.assertIn(tool, self.doc()["permissions"][kind])
+            # the other rule was present and the file was rewritten: it is not appended twice
+            perm = self.doc()["permissions"]
+            self.assertEqual(perm["deny"].count("RemoteTrigger"), 1)
+            self.assertEqual(perm["ask"].count("Artifact"), 1)
 
     def test_own_allow_of_an_outward_tool_is_kept_beside_the_rules(self) -> None:
         self.put_json({"permissions": {"allow": ["Artifact", "RemoteTrigger"]}})

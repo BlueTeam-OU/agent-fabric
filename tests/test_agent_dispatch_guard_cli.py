@@ -105,6 +105,8 @@ def main() -> int:
     print("forks")
     expect("a fork with nothing set is denied", "deny", '{"subagent_type":"fork","description":"continue"}')
     expect("a fork with empty isolation is denied", "deny", '{"subagent_type":"fork","description":"continue","isolation":""}')
+    expect("a fork with another isolation is denied", "deny", '{"subagent_type":"fork","description":"continue","isolation":"remote"}')
+    expect("a fork with a worktree on a premium model is allowed, never asked", "allow", '{"subagent_type":"fork","description":"continue","isolation":"worktree","model":"opus"}')
     expect("a fork with a worktree is allowed", "allow", '{"subagent_type":"fork","description":"continue","isolation":"worktree"}')
     expect("a fork with a worktree and a model is allowed (the model is ignored)", "allow", '{"subagent_type":"fork","description":"continue","isolation":"worktree","model":"sonnet"}')
 

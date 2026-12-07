@@ -65,9 +65,10 @@ change takes effect once the owner installs main's managed settings.
 Claude Code's Agent tool takes `subagent_type: "fork"`: a subagent that
 inherits the session's whole context and every tool and always rides the
 session's model. The dispatch guard allowed it with nothing set, and the
-subagent clone guard treats a fork like the main session, so a fork
-could write in the session's clone with no class, no routed model and
-no isolation; no fabric text named it (found reading 2.1.332's tool
+subagent clone guard leaves a fork alone, so a fork could write in the
+session's clone with no class, no routed model and no isolation; no
+rule text (CLAUDE.md, AGENTS.md, a record) named it, and the clone
+guard called such writing by design (found reading 2.1.332's tool
 descriptions, j1331). The owner said "go on" to fixing it on
 2026-12-07. A fork dispatched with `isolation: "worktree"` was read back
 the same day (`docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md`,
