@@ -100,9 +100,10 @@ def unique_stems(found: Iterable[tuple[str | None, str, str]]) -> dict[tuple[str
     at it made a second drain rewrite `[[topic]]` into `[[workflow]]` (j214); the link stays as written."""
     stems: dict[tuple[str | None, str], set[str]] = defaultdict(set)
     for role, name, stem in found:
-        if name != stem and stem not in CLASS_FILE_STEMS:
+        if name != stem:
             stems[(role, name)].add(stem)
-    return {key: next(iter(s)) for key, s in stems.items() if len(s) == 1}
+    # Counted before filtered: a name a flat file and another slice both claim is still two claims (pointing at the other would guess).
+    return {key: only for key, s in stems.items() if len(s) == 1 and (only := next(iter(s))) not in CLASS_FILE_STEMS}
 
 
 def names_in(unique: Mapping[tuple[str | None, str], str], scopes: tuple[str | None, ...]) -> dict[str, str]:

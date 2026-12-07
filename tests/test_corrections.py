@@ -61,6 +61,8 @@ class Pointing(unittest.TestCase):
         # j214: a second drain rewrote [[drain-project-half-index-only-check]] into [[workflow]], a name that is no topic
         found = [("r", "topic-a", "workflow"), ("r", "topic-b", "solution"), (None, "topic-c", "threads"), ("r", "m", "split-topic")]
         self.assertEqual(unique_stems(found), {("r", "m"): "split-topic"})
+        # a flat claim still counts as a claim: the name another slice also claims is not pointed at that slice (review F1)
+        self.assertEqual(unique_stems([("r", "m", "workflow"), ("r", "m", "y")]), {})
         text = "See [[topic-a]].\n\n*References: topic-a*"
         self.assertEqual(point_text(text, names_in(unique_stems(found), ("r", None))), text)
 
