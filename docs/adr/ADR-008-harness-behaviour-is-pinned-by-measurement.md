@@ -110,7 +110,7 @@ behaviour a property of the account, not of where a session was started.
    claude`.
 5. `runtime/claude-code/harness/en.md` is the captured text as sent,
    slips included (a sentence glued to the next, as in "publish
-   again.Write"), with the memory
+   again.When"), with the memory
    directory as `{memory_dir}`. Refreshing it is a live-check duty on a
    new build; a translation that lags by digest is served and named by
    lint, never a launch failure. The launcher stamps

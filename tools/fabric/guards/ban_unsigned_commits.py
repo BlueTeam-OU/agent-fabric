@@ -13,7 +13,8 @@ commits that the ruleset then refused to merge. The guard is three things
 (policies/AUTHORITY.md): the pre-push hook (githooks_prepush.py calls
 `unsigned` for the refs pushed), this entry point for CI (the commits the
 branch adds, the range found as ban_generated_by_attribution finds it), and
-tests/test_ban_unsigned_commits.py, tests/test_signing_rule5.py.
+tests/test_ban_unsigned_commits.py, tests/test_signing_rule5.py,
+tests/test_signing_imported.py.
 
 "SIGNED" IS A SIGNATURE HEADER IN THE COMMIT OBJECT, not git's `%G?`.
 Whether the signer's key is known is not asked by `unsigned`: CI has no
