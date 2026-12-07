@@ -131,3 +131,7 @@ never passes. The first entry names blueteam-fabric's filtered tip
 98c0c82904866e478a519cd52640f62dab7b79c0, from agent-fabric
 2a38b0be12b8c5119c1c53b347aaa5e36aea8d98 (job j1303; the pre-push half
 by python-dev-04, job j192).
+
+### Amendment 2026-12-07 — An imported tip also covers review
+
+ADR-065 §5 rule 4 (amended the same day) counts a path not read in a review as covered when only a tip this record's rule 10 lists brought its content in. Rule 10 now says so: a tip added to `policies/signing.json` `imported` waives line-by-line reading of what it alone brings in, not only the signature checks, so the policy change that adds one is reviewed as a review decision too. The reproducibility rule 10 already asks of the rewrite is what makes that safe: the history is the source's, filtered, and the tree identity is checked, not read. blueteam-fabric#2 is the first case (j1319).
