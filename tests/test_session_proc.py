@@ -229,7 +229,7 @@ def main() -> int:
         check("the table walk and the /proc walk agree on every start in both layouts",
               all(session_proc.nearest_session_in({p: (v[1], v[0], v[2]) for p, v in tree.items()}, start)
                   == session_proc.nearest_session(start, root)
-                  for tree, root in ((OLD, old), (NEW, new)) for start in tree))
+                  for tree, root in ((OLD, old), (NEW, new), (CLAIMED, claimed)) for start in tree))
         # watch_running asks for the watch after finding the session: no session is None, a session with none above is False.
         sstart = hook("session-start")
         check("session-start.watch_running, new layout: a session with no watch is False", sstart.watch_running(new, 60) is False)

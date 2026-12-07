@@ -29,7 +29,9 @@ What is NOT known and so not decided here: a harness version whose comm is neith
 session, as the walks did before this module (a same-login ancestor's cmdline is readable; the fixtures of the older
 suites carry none); only a cmdline that says `daemon` removes it.
 
-`proc` is the /proc root, so a test builds the tree it asks about. Everything is read from /proc; nothing is run."""
+`proc` is the /proc root, so a test builds the tree it asks about. Everything is read from /proc; nothing is run,
+except one stat: a claimed-spare test (above) lstats the claim-socket path argv names, in the caller's own mount
+namespace and independent of `proc`, so a test of that case needs real files."""
 from __future__ import annotations
 
 import os
