@@ -244,9 +244,13 @@ def main() -> int:
     check("a log path inside a worktree of the clone (outside the clone's directory) is refused too", not os.path.exists(os.path.join(wt, "obs.jsonl")))
     os.environ["FABRIC_REVIEW_OBS_LOG"] = os.path.join(scratch, "unknown-repo.jsonl")
     del os.environ["CLAUDE_PROJECT_DIR"]
-    srv.Server().call("review_log", {"head": head})
+    s3 = srv.Server()
+    s3.call("review_log", {"head": head})
     os.environ["CLAUDE_PROJECT_DIR"] = clone
     check("where the repository cannot be named nothing is known to be outside it: nothing is written", not os.path.exists(os.path.join(scratch, "unknown-repo.jsonl")))
+    s3.call("review_log", {"head": head})
+    check("that refusal is of one row, not of the server: the next call, the clone named again, is logged",
+          [json.loads(ln)["id"] for ln in open(os.path.join(scratch, "unknown-repo.jsonl"), encoding="utf-8")] == ["obs-2"])
     real_append = srv.identity.append_line
     srv.identity.append_line = lambda *a, **k: (_ for _ in ()).throw(ValueError("encode"))
     try:

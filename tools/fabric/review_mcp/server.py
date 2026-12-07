@@ -21,7 +21,9 @@ CONTRACT
              The log is FABRIC_REVIEW_OBS_LOG when set, else <agent state dir>/review-observations/<utc>-<pid>.jsonl
              (runtime/identity.py agent_state_dir). A server serves one Claude Code session, so its rounds and subagents share one
              counter and one file; the posting session, also a fresh one, reads the directory and keeps the rows whose resolved
-             commits lie in the review's range. A log path inside the reviewed clone is refused (the review would write into what it reviews), and a log
+             commits lie in the review's range. A log path inside the reviewed clone or any of its worktrees is refused for the life of the server (the review would write into
+             what it reviews); where the clone cannot be named or listed (CLAUDE_PROJECT_DIR unset, a git failure) that call's row is not
+             written and the next call asks again. A log
              that cannot be written is said on stderr and never ends the server; the id is still stamped, so the validator calls it unlogged.
   exit       0 at end of input.
 """
@@ -127,11 +129,12 @@ class Server:
             # where they cannot be listed nothing is known to be outside them, so nothing is written.
             try:
                 inside = any((where + os.sep).startswith(r + os.sep) for r in gittools.allowed_repositories())
-            except Exception:  # noqa: BLE001 - ToolError, a git failure: the same refusal
-                inside = True
+            except Exception:  # noqa: BLE001 - ToolError, a git failure: this row is not written, the next call asks again
+                print("fabric-review: the reviewed repository cannot be listed; this observation is not logged", file=sys.stderr)
+                return
             if inside:
                 self.log_refused = True
-                print("fabric-review: the observation log is inside the reviewed repository, or the repository is unknown; nothing is logged", file=sys.stderr)
+                print("fabric-review: the observation log is inside the reviewed repository; nothing is logged", file=sys.stderr)
                 return
             # ASCII escapes, not UTF-8: a lone surrogate in an argument is valid JSON from the model and cannot be encoded raw.
             # wait: a stalled lock holder must not hang a review's tool call.
