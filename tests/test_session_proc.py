@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
+import socket
 import sys
 import tempfile
 
@@ -60,6 +61,14 @@ def old_walk(start: int, proc: str) -> int | None:
     return None
 
 
+# The daemon's spare directory (/tmp/cc-daemon-<uid>/<hash>/spare) with one unclaimed spare's claim socket listening in
+# it, as read on 2026-12-07 under 2.1.332 (j234); a claimed spare names a claim socket the daemon's directory no longer
+# holds. Real files, because the rule asks the filesystem.
+SPARE_DIR = tempfile.mkdtemp(prefix="spare-")
+UNCLAIMED_SOCK = os.path.join(SPARE_DIR, "d3243b52.claim.sock")
+CLAIMED_SOCK = os.path.join(SPARE_DIR, "02e86fcc.claim.sock")
+_listener = socket.socket(socket.AF_UNIX)
+_listener.bind(UNCLAIMED_SOCK)
 OLD = {1: ("systemd", 0, ["systemd"]),
        30: ("claude", 1, ["claude", "--model", "x"], b"CLAUDE_CODE_OAUTH_TOKEN=old\0"),
        40: ("bash", 30, ["bash"]), 50: ("fabric-python", 40, ["fabric-python"])}
@@ -70,10 +79,21 @@ NEW = {1: ("systemd", 0, ["systemd"]),
        100: ("2.1.322", 1, [VBIN, "daemon", "run", "--origin", "transient"], b"CLAUDE_CODE_OAUTH_TOKEN=daemon\0"),
        90: ("2.1.322", 100, ["claude bg-pty-host", "--bg-pty-host", "/tmp/s.sock", "200", "50", "--", VBIN]),
        80: ("2.1.322", 90, [VBIN, "--session-id", "abc"], b"CLAUDE_CODE_OAUTH_TOKEN=session\0"),
-       85: ("2.1.322", 100, ["claude bg-spare", "--bg-spare", "/tmp/c.sock"]),
+       85: ("2.1.322", 100, ["claude bg-spare", "--bg-spare", UNCLAIMED_SOCK]),
        86: ("2.1.322", 1, ["ugrep", "-G", "--ignore-files"]),
        70: ("bash", 80, ["bash"]), 60: ("fabric-python", 70, ["fabric-python"])}
 # The 2026-11-13 tree (j800): the daemon was comm `claude`, bg-pty-host and the session as above.
+# 2.1.332, a spare claimed by `claude --bg` (read live, j234): bg-pty-host 95 hosts spare 96, which keeps comm
+# `2.1.332` and argv `claude bg-spare --bg-spare <claim sock>` after the claim; the tool shell hangs off it.
+CLAIMED = {1: ("systemd", 0, ["systemd"]),
+           100: ("2.1.332", 1, [VBIN, "daemon", "run", "--origin", "transient"]),
+           95: ("2.1.332", 100, ["claude bg-pty-host", "--bg-pty-host", "/s/02e86fcc.pty.sock", "200", "50", "--", VBIN,
+                                 "--bg-spare", CLAIMED_SOCK]),
+           96: ("2.1.332", 95, ["claude bg-spare", "--bg-spare", CLAIMED_SOCK]),
+           97: ("2.1.332", 100, ["claude bg-pty-host", "--bg-pty-host", "/s/d3243b52.pty.sock", "200", "50", "--", VBIN,
+                                 "--bg-spare", UNCLAIMED_SOCK]),
+           98: ("2.1.332", 97, ["claude bg-spare", "--bg-spare", UNCLAIMED_SOCK]),
+           70: ("bash", 96, ["bash"]), 60: ("fabric-python", 70, ["fabric-python"])}
 J800 = {1: ("systemd", 0, ["systemd"]),
         100: ("claude", 1, ["claude", "daemon"]),
         90: ("claude", 100, ["claude bg-pty-host", "--bg-pty-host", "/tmp/s.sock"]),
@@ -152,6 +172,34 @@ def main() -> int:
         check("a comm `claude` is not narrowed by argv[0] (unmeasured: its bg-pty-host stays as before this change)",
               session_proc.nearest_session(90, j800) == 90 and session_proc.matches("claude", ["/bin/bash", "x"]))
 
+        print("a claimed bg-spare under 2.1.332 (j234)")
+        claimed = build(os.path.join(tmp, "claimed"), CLAIMED)
+        check("the claimed spare is the session of a walk from its tool shell (and the old walk finds nothing)",
+              session_proc.nearest_session(60, claimed) == 96 and old_walk(60, claimed) is None)
+        check("…and from itself, by is_session, matches and the table read once",
+              session_proc.nearest_session(96, claimed) == 96 and session_proc.is_session(96, "2.1.332", claimed)
+              and session_proc.nearest_session_in({p: (v[1], v[0], v[2]) for p, v in CLAIMED.items()}, 60) == 96)
+        check("the unclaimed spare beside it stays no session, and so does its bg-pty-host",
+              session_proc.nearest_session(98, claimed) is None and session_proc.nearest_session(97, claimed) is None)
+        check("the claimed spare's bg-pty-host is no session (its argv[0] is the host's title), nor the daemon",
+              session_proc.nearest_session(95, claimed) is None and session_proc.nearest_session(100, claimed) is None)
+        check("an unclaimed spare is one whose claim socket exists, whatever file it is",
+              not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", UNCLAIMED_SOCK])
+              and not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", SPARE_DIR]))
+        check("a claim socket named in a directory that is gone is unknown, not a claim",
+              not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", os.path.join(tmp, "swept", "x.claim.sock")]))
+        regular = os.path.join(tmp, "regular")
+        open(regular, "w").close()
+        check("a stat that fails for another reason than ENOENT is unknown, not a claim",
+              not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", os.path.join(regular, "x.claim.sock")]))
+        check("a spare whose argv does not name an absolute claim socket after --bg-spare is no session",
+              not any(session_proc.matches("2.1.332", a) for a in (
+                  ["claude bg-spare"], ["claude bg-spare", "--bg-spare"], ["claude bg-spare", "--bg-spare", "x.claim.sock"],
+                  ["claude bg-spare", "--bg-spare", "./x.claim.sock"],
+                  ["claude bg-spare", "--other", CLAIMED_SOCK], ["claude bg-spare", CLAIMED_SOCK])))
+        check("a claimed spare under a named fake comm is not matched (the version rule is off there)",
+              session_proc.nearest_session(60, claimed, "claude-fake") is None)
+
         print("fresh.session_pid")
         import fresh  # noqa: PLC0415 — only this case needs the module
         check("old layout", fresh.session_pid("claude", old, 50) == 30)
@@ -192,6 +240,8 @@ def main() -> int:
         check("session-start.watch_running: a watch under the daemon only is not the session's (the old rule said True)",
               sstart.watch_running(under_daemon, 60) is False)
     finally:
+        _listener.close()
+        shutil.rmtree(SPARE_DIR, ignore_errors=True)
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"{FAILS} failed" if FAILS else "all ok")
     return 1 if FAILS else 0
