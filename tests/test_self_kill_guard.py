@@ -693,7 +693,7 @@ def main() -> int:
               ("strace -f ./k.sh", "cat > k.sh <<'X'\n{kill}\nX\nstrace -f ./k.sh"),
               ("watch -n1 ./k.sh", "cat > k.sh <<'X'\n{kill}\nX\nwatch -n1 ./k.sh"),
               # j920, gap 1: the same path-run on the here-document's opening line, after `&&` or `;`. Kills: only the
-              # commands that receive the body (_store_segments) are judged as the opening line; the rest of the line
+              # commands that receive the body (_receivers) are judged as the opening line; the rest of the line
               # is judged as any later line. The unknown wrapper is the discriminating case: the others are also
               # caught by RUN_WRAPPERS's mention.
               ("an unknown wrapper's ./k.sh on the opening line",
@@ -728,6 +728,11 @@ def main() -> int:
                "cat > k.sh <<'X'; time -p true; mywrap ./k.sh\n{kill}\nX"),
               ("case … :;; esac, then mywrap ./k.sh on the opening line",
                "cat > k.sh <<'X'; case x in x) :;; esac; mywrap ./k.sh\n{kill}\nX"),
+              # Review of #820, F9: the accepted cost of the line above. A store inside a keyword compound is no
+              # receiver (_receivers keeps the closer that carries the `<<`), so its `/` operand keeps the body judged
+              # though nothing runs `k`. Kills: _store_segments in place of _receivers for `opening`.
+              ("cp /dev/stdin k inside case … esac <<X, nothing run (accepted cost)",
+               "case x in x) cp /dev/stdin k;; esac <<'X'\n{kill}\nX"),
               # Review of #820, F2: the file copied to a new name on the opening line, run by that name in command
               # position or behind a prefix. Kills: the wide set of _written_names, every non-reader operand of the
               # opening line, looked for there.
