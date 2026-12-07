@@ -188,8 +188,8 @@ def test_a_reharvest_entry_says_written_only_for_a_slice_the_run_wrote(tmp: str)
     wrote = [n for n in json.loads(ta.read(ta.report_path(out)))["reharvested_replaced"] if "memory 'fix-a'" in n]
     assert wrote and all("; written (a revert" in n for n in wrote), wrote
 
-    # Not written: after the revert the correction's section is put back by hand, as a curator might, so the replay's text is
-    # already there. The run may refuse for another reason; its notes say what it did with the replay.
+    # The revert's replay with the correction's section put back by hand: the writer still overwrites the replaced section
+    # with the correction's text, so the entry says written (a review of #808, F1).
     drain, claims_dir, out = ta.build(os.path.join(tmp, "second"), {"alpha": ta.claims("alpha", [])})
     ta.with_agents(drain, AGENTS)
     for bundle in ([ORIGINAL], [CORRECTION_A], [revert]):
@@ -202,7 +202,22 @@ def test_a_reharvest_entry_says_written_only_for_a_slice_the_run_wrote(tmp: str)
     ta.set_claims(claims_dir, "alpha", [CORRECTION_A])
     proc = ta.run_assemble(drain, claims_dir, out)
     notes = [line for line in proc.stderr.splitlines() if "memory 'fix-a'" in line and "re-applies" in line]
-    assert notes and all("; not written (the slice already holds this text)" in n and "; written" not in n for n in notes), proc.stderr
+    assert notes and all("; written (a revert" in n and "not written" not in n for n in notes), proc.stderr
+
+
+def test_outcome_says_not_written_only_where_the_write_changes_nothing(_tmp: str) -> None:
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools", "fabric"))
+    from assembler import shapes
+    c = claim("t", "H", "Body of the claim.", "h1")
+    key = shapes.section_key(shapes.claim_block(c).split("\n", 1)[1].strip())
+    stands = {"H": shapes.claim_block(c).split("\n", 1)[1].strip()}
+    assert shapes._outcome(stands, c, "H", key).startswith("not written"), "text stands under its heading"
+    assert shapes._outcome({}, c, "H", key) == "written", "control: the heading is absent"
+    assert shapes._outcome({"H": "Other text."}, c, "H", key) == "written", "control: other text stands there"
+    own = {**c, "merge_target": "H"}
+    assert shapes._outcome(stands, own, "H", key).startswith("not written"), "a target equal to the heading replaces nothing else"
+    other = {**c, "merge_target": "Old"}
+    assert shapes._outcome({**stands, "Old": "Old text."}, other, "H", key) == "written", "it overwrites the standing target"
 
 
 def test_other_text_under_a_replaced_heading_is_named_with_both_keys(tmp: str) -> None:
@@ -797,6 +812,7 @@ def main() -> int:
         test_a_correction_recorded_before_replaced_sections_existed_drops_the_replayed_original,
         test_a_correction_replayed_after_its_revert_is_written_and_named,
         test_a_reharvest_entry_says_written_only_for_a_slice_the_run_wrote,
+        test_outcome_says_not_written_only_where_the_write_changes_nothing,
         test_other_text_under_a_replaced_heading_is_named_with_both_keys,
         test_a_decision_stated_again_by_a_rerun_keeps_its_place_in_the_report,
         test_a_replayed_original_whose_links_the_run_points_is_still_a_replay,
