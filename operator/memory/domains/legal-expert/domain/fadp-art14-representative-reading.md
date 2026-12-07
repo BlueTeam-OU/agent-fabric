@@ -5,7 +5,7 @@ topic: "fadp-art14-representative-reading"
 description: "Whether a controller abroad needs a Swiss representative (DSG Art. 14), and how a notice names the FDPIC (a report, not a complaint) — read from Fedlex 2026-11-09"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "legal-expert-ch"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - d265d840223b16b4
+  - fb28ea8a8720e883
 ---
 
 ## Whether a controller abroad needs a Swiss representative (DSG Art. 14), and how a notice names the FDPIC (a report, not a complaint) — read from Fedlex 2026-11-09
@@ -35,7 +36,11 @@ No fine attaches to Art. 14: the fine provisions, Art. 60–61, do not list it. 
 
 **Two places where GDPR-shaped notices go wrong for Swiss persons:**
 - **Disclosure abroad.** Under Art. 19(4), the Swiss ground for a disclosure abroad is the Federal Council's list in DSV Annex 1, not the EU's adequacy decision. Annex 1 covers the US only for organisations certified under the Swiss-US Data Privacy Framework.
+  - A notice that names the states holds only if no recipient discloses onward: each onward state is named too, with its Art. 16(2) guarantee or Art. 17 exception where Annex 1 does not cover it. Ask for the provider's sub-processor locations before writing "all adequate".
+  - The asterisks on Annex 1 entries (e.g. EE, IS, IE) concern only disclosure under Directive (EU) 2016/680 (law-enforcement cooperation); they do not limit private-law processing (read 2026-11-18, Annex 1 as amended AS 2024 435).
 - **Access.** Access is free (Art. 25(6)). A contribution of at most CHF 300 is allowed only for disproportionate effort (DSV Art. 19). The deadline is 30 days, extendable only by notice within those 30 days (DSV Art. 18). The GDPR's "first copy free" and "plus two months" do not carry over.
+  - Confirmed a second time on 2026-11-18 (NPA B.8, for legal-expert-ee-eu). Art. 25(7) says "in der Regel" / "en règle générale" / "di norma": a clause saying "free of charge, answered within 30 days" with no exception promises more than the law. That is lawful, but it waives DSV Art. 19 and the Art. 18(2) extension, so report it as the owner's choice, not as an error. The CHF 300 contribution must be announced before answering, the request lapses if not confirmed within 10 days, and the 30 days run from confirmation.
+  - Art. 26 restrictions apply whether or not the clause repeats them. A private controller's own overriding interest (Art. 26(2)) is available only if it discloses the data to no third party. A refusal gives reasons (Art. 26(4)).
 
 Related: [[workflow-carried-2026-10-18]], [[second-pass-before-proposing-words]].
 

@@ -5,8 +5,12 @@ topic: "review-next-needs-card-base"
 description: "fabric-review next refuses a round-1 request whose range base is a ref name (origin/master) until card_base is set"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: user
     host: "develop-qzapp"
     project: herdr

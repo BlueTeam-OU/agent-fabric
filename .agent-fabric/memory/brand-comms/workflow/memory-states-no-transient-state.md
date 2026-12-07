@@ -5,7 +5,7 @@ topic: "memory-states-no-transient-state"
 description: "Writing or keeping a memory with a roles_class — no 'uncommitted', 'waits on the owner', 'open job' or open-PR work stated as done; point at the authority instead of copying its list; correct it the moment the state changes"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: "brand-comms-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 27aa61e697aa98d1
+  - e21f572f5e80b401
 ---
 
 ## Writing or keeping a memory with a roles_class — no 'uncommitted', 'waits on the owner', 'open job' or open-PR work stated as done; point at the authority instead of copying its list; correct it the moment the state changes
@@ -31,6 +32,10 @@ these reasons:
   merged;
 - renderer changes described as done while they sat only on an open PR;
 - a copied list of the arm boundary's paths, after the boundary had changed.
+The next drain (W48 reflection) found it again: a page described as held for
+its date when it had been published and dated, and a procedure whose "fixed
+on main" note sat below the steps it retired, so heading and description still
+taught the retired steps.
 
 **How to apply:**
 - Write the durable rule, and leave the state to the job list, the PR or the

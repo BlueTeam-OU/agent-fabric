@@ -5,7 +5,7 @@ topic: "deferred-finding-job-closed-by-another-pr"
 description: "a job I queued for a deferred review finding may already be done by a contributor's PR; read main for the test before starting it"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - "0842305680698286"
   - 3545ab595f3aee0a
+  - ccbd29e5462f39d5
 ---
 
 ## a job I queued for a deferred review finding may already be done by a contributor's PR; read main for the test before starting it
@@ -67,6 +68,8 @@ A blocked job whose blocker has landed cannot be closed directly: `fabric-jobs d
 
 Twenty-second case, 2026-11-25: j1051 (#688 F11/F12, launch --print under a managed snapshot) was launched active, with `blocked on: dispatched to python-dev-04` still showing. The log had repointed it to job:python-dev-04/j157 on 11-23, but `show` printed the original free text. j157 had merged that same day as BlueTeam-OU/agent-fabric#693 (fe99ba08f). The tests are at tests/test_launch_cli.py:362-403. `gh pr list --state all --head <host>/<holder>/feat/j157-…` (the branch carries the holder's job number) found it in one call. **How to apply:** read the job's `--json` log, not just its `blocked on` line, and look the repointed job up by branch name.
 
+Twenty-third case, 2026-12-03: j1160 ("j1103 redesign" after #735 dropped the quoted-blank rule) was launched active with no blocker. A later session redid the redesign under the original job id, j1103 (branch feat/j1103-self-kill-guard-false-positive-a, `_reaches_kill_tool`), and BlueTeam-OU/agent-fabric#755 merged it on 12-02. #735's three rounds' cases are at tests/test_self_kill_guard.py:290-301, and all 24 pass on main. Its note job j1161 was moot too. `git log origin/main -S<new function>` would have found it, but `grep -n <job's subject id> tests/` found it first. **How to apply:** when I split a "redesign" job off from an original job, close or block the split job the moment the original job's session takes the work back. A launch with no blocker still needs a grep of main for the subject job's id.
+
 *References: in-flight-branch-may-be-landed*
 
-*Observed 2026-11-25 (fabric-coordinator)*
+*Observed 2026-12-03 (fabric-coordinator)*

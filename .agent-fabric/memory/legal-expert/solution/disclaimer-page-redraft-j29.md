@@ -5,13 +5,14 @@ topic: "disclaimer-page-redraft-j29"
 description: "blueteam.ee disclaimer (service-scope) page plain-language redraft — where it is, what conditions it holds under, who places it"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "legal-expert-ee-eu"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - c05aaab7bc1f2c5a
   - f3619a19d46b3988
 ---
 
@@ -30,8 +31,9 @@ j34 (2026-11-12, REQUEST 01a1cfc2, REPLY 01a1cfc4): owner ruled the "How we use 
 j35 (2026-11-12, REQUEST 01a1cfce, REPLY 01a1cfd0): native-read spans on blueteam.ee 2fa9db6 — A (line 80 "requires us to disclose that content was made or changed by AI") and B ("put into use") accepted; C legal paragraph accepted (link text "..., the AI Act", "third-party providers", "if") plus last sentence in Art 50(4) words; bullet 3 reworded to "under our own name". New page condition: integrating a client's high-risk system must not change its intended purpose or substantially modify it (Art 25(1)(b)); offered the owner a clarifying clause, not drafted. Still owed: sync docs/legal draft from blueteam.ee main once the AI section lands.
 j36 (2026-11-12): docs/legal draft synced to blueteam.ee ccf2266 as 4931dade (section 7, Art 25(1) condition in section 4, page date in section 5), pushed to the j29 for/user branch. Four commits await a fold to main (50e6e791, 049e6b86, 7c691e3b, 4931dade); INFO 01a1cff9 told fabric-coordinator.
 j37 (2026-11-13): owner ruled (brand-comms-01 INFO 01a1d435) the AI Act Art 25(1) "we do not become provider" commitment stays off the page and goes in each client's contract; section 4 records it as ae1897a0 on the same branch, pushed. Five commits await a fold (50e6e791, 049e6b86, 7c691e3b, 4931dade, ae1897a0); INFO 01a1d437 told fabric-coordinator (01a1cc29, 01a1cff9 unanswered).
+Merged (checked 2026-12-06): every commit above is on agent-fabric main through #800 (j29 branch merged in ba147ba4a); nothing awaits a fold. Later wording fix j58 is [[j58-disclaimer-art50-handoff]].
 
-*References: ai-act-scope-sentence-condition, legal-wording-over-language-culture*
+*References: ai-act-scope-sentence-condition, j58-disclaimer-art50-handoff, legal-wording-over-language-culture*
 
 *Anchors: `docs/legal/2026-11-11-disclaimer-service-scope-blueteam-ee-draft.md::the contract applies`*
 

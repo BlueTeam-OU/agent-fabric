@@ -5,8 +5,12 @@ topic: "drain-half-delete-rehomed-copies"
 description: "a project's drain half must delete its old copies of fabric-coordinator slices the fabric half re-homed to agent-fabric; the assembler re-indexes them instead"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: user
     host: "develop-qzapp"
     project: herdr

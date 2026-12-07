@@ -5,7 +5,7 @@ topic: "supply-onto-pr-branch-in-job-copy"
 description: "before fixing anything on a contributor's PR branch — never `git worktree add`; switch the job's own copy to the branch (refused at commit otherwise, hit twice: j632, j757)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 03650c473e4efe90
   - 49641743804db39c
+  - 4e73ad61ad5a7021
   - c0918a3f3d93700d
   - cbd11348019035ec
 ---
@@ -69,6 +70,12 @@ j1010 (2026-11-21): when the target branch is still checked out in its own (bloc
 with `merge` in it is refused by the copy guard, so run it alone), fold, push, then switch both copies
 back to their own branches. ru fold 17fc6875 → 18c0258d on the j718 branch.
 
+j1110 (2026-11-30): the recipe held first time — the contributor's branch had moved past the
+handed-off sha (two main merges), the diff still applied, commit 1a299017a pushed. A job that cites
+a short message id (`HANDOFF 01a21816`): `gzcoord-inbox --replay` takes only the full UUID; find it
+as `mid` in `~/.local/state/agent-fabric/agents/<login>/gzcoord-arrivals.jsonl` by the job's created
+time, and read its body before replying — it may ask a question the job title leaves out.
+
 *References: guard-counts-session-cwd*
 
-*Observed 2026-11-21 (fabric-coordinator)*
+*Observed 2026-11-30 (fabric-coordinator)*

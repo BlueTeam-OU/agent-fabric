@@ -2,7 +2,7 @@
 
 **Status 2026-11-19.** The owner answered D1, D2, D4, D5 and D10 on 2026-11-13, and D6, D7 and
 D8 on 2026-11-15, each as recommended (§7). D3's first half is done: #573 merged on 2026-11-13.
-W1 is done: #573's real-carrier read-back is the 2026-11-15 drill's record. D9 is partly answered. Two records say what was decided: ADR-041 rule 7 (D4, with two conditions of fabric-coordinator's, §7)
+W1 is done: #573's real-carrier read-back is the 2026-11-15 drill's record. D9 is answered: the two-host read-back of 2026-11-29 passed, data and control (§7). Two records say what was decided: ADR-041 rule 7 (D4, with two conditions of fabric-coordinator's, §7)
 and ADR-064 §7 (D1, D2, D5, D10), both amended 2026-11-14. The other records in §4 change when
 each gate's word is given. W2 to W14, W17 and W18 are done (§5): W6, W7 and W8 merged as
 #613, W7's Stop-hook probe is on #612, W11 and W17's code are #623, W17's records
@@ -190,7 +190,7 @@ account answers its newest state record to the `state` op (ADR-029 rule 16).
 | presence | a control op on the relay | unchanged by the data plane; control's dual run is on, and `presence.ask_presence` and `queue.ask_holder` also ask through the account's own agentd (#586, W12) | in code the relay's outage no longer stops an addressed send; not yet read back with the relay stopped (gate 2) |
 | the human relay (ADR-033 rule 7) | a person carries text between terminals when the relay is down | the same procedure, used when a carrier cannot deliver; it never used the relay | given; rule 7's trigger is reworded |
 | journal-off break-glass (ADR-041 rule 10) | the relay alone in `relay-record` (ADR-064 rule 8); `carrier/main.py` `cmd_run` refuses to start | a send goes through `CarrierPrimary` with its bypass line, the outbox keeping the text; a receive is refused (#623) | done (D7, W17): code #623, ADR-064 rule 8 and ADR-041 rule 10 amended 2026-11-16 |
-| reach to a second host | none: the relay binds loopback | the profile's listener. The carrier no longer assumes one host (#585, W10): `Carrier.recipients` carries a `TO` to the roster row whose host matches, and `Carrier.finish` judges and journals a sender as `<row's host>/<login>`, both through `Carrier.row_host` | done in code; the two-host read-back with a throwaway login is not run, and for an account on fabric-h2 InterWeave is the only route from its first day |
+| reach to a second host | none: the relay binds loopback | the profile's listener. The carrier no longer assumes one host (#585, W10): `Carrier.recipients` carries a `TO` to the roster row whose host matches, and `Carrier.finish` judges and journals a sender as `<row's host>/<login>`, both through `Carrier.row_host` | done in code; the two-host read-back with a throwaway login passed 2026-11-29, data and control (`docs/live-checks/2026-11-29-two-host-read-back-data.md`, `-control.md`), and for an account on fabric-h2 InterWeave is the only route from its first day |
 | one place to back up | one database, copied every 6 h | 30 state directories, copied daily | changed: the copy takes the outbox since W15 (this plan's gate-2 pull request, #728) |
 
 Two new single points come with the move, and belong in the operator's inventory (ADR-069 §1):
@@ -315,7 +315,7 @@ devex-tooling's `tools/fabric/github/`; **FC** is fabric-coordinator: `tools/fab
 | W7 | **Done, #613** (the Stop hook's carrier probe is on #612). The watch under a carrier primary: no relay-down exit while the carrier answers; exit 5 and its marker mean the carrier; the Stop hook probes the carrier | PD (`inbox.py`, `inbox_parts/watchlock.py`); PD-supply (`runtime/claude-code/hooks/watch-on-stop.py`) | a relay stopped for 30 minutes ends no watch on a `carrier-record` account; a stopped carrier ends it with a line naming `fabric-ctl <login> interweave` | M | W6 |
 | W8 | **Done, #613.** `gzcoord-send` under a carrier primary: exit 0 only when the carrier accepted; no seq on stdout; a carrier that is absent is exit 3, "not sent", the pending row marked failed; a `TO` no roster row carries is said | PD (`send.py`); FC for the stdout contract, `i18n/en-US.json` and the skills; each locale's holder for its dictionary | `tests/test_gzcoord_carrier_send.py` covers the four outcomes of `Adapter.post`; `tests/test_gzcoord_i18n.py` passes in every locale; W7's and W8's carrier lines are the dictionary's (`watch.carrier-*`, `transport.carrier-*`, `send.carrier-*`, j891), their translations each locale holder's | M | W6 |
 | W9 | **Done, #611; the backfill deleted with W15-A, #723.** The backfill read the mode: on in `relay-record` and `carrier-record`, a no-op in `carrier-only` | PD (`gzcoord/backfill.py`, deleted) | a test per mode; no relay call in `carrier-only` | S | W1, W5 |
-| W10 | **Done, #585** (the two-host read-back with a throwaway login is not run). Addresses across hosts: `Carrier.recipients` and `Carrier.finish` use the roster row's host | PD (`carrier/engine.py`) | `tests/test_gzcoord_carrier_engine.py`: a `TO` on another host is queued to its row; an arrival from it is `ok` and journaled under its own host; then one message each way with the throwaway login of ADR-069 rule 2 | S to M | - |
+| W10 | **Done, #585**; the two-host read-back with a throwaway login passed 2026-11-29, data and control (`docs/live-checks/2026-11-29-two-host-read-back-data.md`, `-control.md`). Addresses across hosts: `Carrier.recipients` and `Carrier.finish` use the roster row's host | PD (`carrier/engine.py`) | `tests/test_gzcoord_carrier_engine.py`: a `TO` on another host is queued to its row; an arrival from it is `ok` and journaled under its own host; then one message each way with the throwaway login of ADR-069 rule 2 | S to M | - |
 | W11 | TO-ROLE at arrival: a test of a role bound after the message arrived, and the behaviour the owner chose (D6: decided at arrival; the presence check refuses a role with no running holder unless forced). Done (#623), both routes; a record the relay serves again is judged again | PD, done | the test states the chosen behaviour | S | - |
 | W17 | Journal-off under a carrier primary (D7): a `GZCOORD_JOURNAL=off` send in `carrier-record` or `carrier-only` goes through the carrier with its bypass line, the outbox keeping the text; a journal-off receive in either carrier mode is refused; the human relay is the break-glass. **Done**: code #623 (`open_transport`), ADR-064 rule 8 and ADR-041 rule 10 amended 2026-11-16 | PD (`transport/__init__.py`, `send.py`), FC (the two records) | a test per mode: the send's route and its bypass line; a journal-off receive refused in both | S | - |
 | W18 | **Done, #618** (j871, found in the 2026-11-14 live check `docs/live-checks/2026-11-14-agentd-restart-held-by-ctl-session.md`). The operator's own row without the relay: a request `fabric-ctl` addresses to its own account loops back in-process to agentd's handler and its reply to the waiter, never through the child; `fabric-ctl` hands the own address to the socket with the others | PD (`gzcoord/carrier/control_link.py`, `control/ctl.py`, `control/presence.py`, `control/queue.py`) | the suite's loopback cases; live, the operator's `control-arrivals.jsonl` shows its own replies as `interweave`, `ok` from 2026-11-15T00:07:08Z, where it showed none before | S | - |
@@ -450,7 +450,8 @@ other than `NotInRoster`, a roster that fails to verify on any account, or an ac
   agent moves (ADR-064 rule 1, ADR-069 rule 2). One question in it is architect-cto's, not the
   owner's: fabric-h2 cannot open a connection to develop-qzapp
   (`docs/live-checks/2026-11-11-fabric-h2-registered.md`), so whether a login there can send at
-  all depends on what InterWeave does over a connection the other side opened.
+  all depends on what InterWeave does over a connection the other side opened. Answered on
+  2026-11-29: it can, both ways, over the connection develop-qzapp opened (§7).
 - **D10. Where the mode lives.** Recommended: signed action and account state (§6), not a
   committed file: it moves one account in seconds and needs no pull request per stage. The
   cost is that the fleet's modes are read from the accounts, not from git.
@@ -473,7 +474,9 @@ recommended:
 - D5: give up all three. The owner has not yet named the retention period for the relay's
   last database copy.
 - D9, in part: fabric-h2 gets a public InterWeave address and port, which the owner accepted on
-  2026-11-14 (#597). Whether a login there can send without dialling out is still open.
+  2026-11-14 (#597). A login there sends without dialling out: the 2026-11-29 two-host read-back
+  carried messages both ways and fabric-ctl's control over the connection develop-qzapp opened, and
+  fabric-h2 dials nobody (`docs/live-checks/2026-11-29-two-host-read-back-data.md`, `-control.md`).
 
 ## 8. What happens first
 

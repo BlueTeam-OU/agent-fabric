@@ -5,8 +5,12 @@ topic: "deck-boot-summary-not-in-deck-log"
 description: "fleet-deck start --auto prints its \"up: N; skipped\" boot summary to its own terminal, not deck.log; use presence instead"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
+  - agent: user
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: user
     host: "develop-qzapp"
     project: herdr

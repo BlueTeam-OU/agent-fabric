@@ -5,7 +5,7 @@ topic: "j150-test-speed-state"
 description: "j150 test-speed pass — measured per-suite table, lint.py is the pole, what is committed, what waits on the coordinator"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "python-dev-02"
     host: "develop-qzapp"
@@ -18,7 +18,7 @@ derived_from:
 ## j150 test-speed pass — measured per-suite table, lint.py is the pole, what is committed, what waits on the coordinator
 
 j150 (REQUEST 01a1d9cd, 2026-11-14): measured 398 suites serially on origin/main e112b2c4
-(harness `~/agent-fabric-tmp/j150/`, table `2026-11-14-test-times.md` there; scratchpad has
+(harness `a session scratch path`, table `2026-11-14-test-times.md` there; scratchpad has
 times.jsonl). Total CPU 73 min, wall 113 min serial under load 34-55: CPU-bound, not sleeps.
 
 **Finding:** one full `tools/fabric/lint.py` run is ~80 s CPU (ast.walk 22M calls, regex.py and

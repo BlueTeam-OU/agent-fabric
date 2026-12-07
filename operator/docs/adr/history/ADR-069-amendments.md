@@ -272,3 +272,8 @@ API keys; none was rotated, so a copy taken while it ran stays valid.
 The shared values remain on fabric-h2 in `operator-fabric-h2`'s store.
 Its key stays in `identities/keys/lineage.json` as its birth record.
 The rows say so; Scope counts one login on fabric-h2.
+
+The strip was finished 2026-12-06: sshd still offered the locked
+account two ways in, closed by the provisioning of j58 and read back
+in `docs/live-checks/2026-12-06-fabric-h2-sshd-refuses-the-stripped-probe.md`
+(#794).

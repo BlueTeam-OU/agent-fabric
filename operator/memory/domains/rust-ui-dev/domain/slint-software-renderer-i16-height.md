@@ -5,7 +5,7 @@ topic: "slint-software-renderer-i16-height"
 description: "Slint 1.18.1 software renderer keeps geometry in i16 - a filled rectangle or the window taller than 32767 physical px panics; vector-font Text does not (parley); Skia (Android) does not"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
@@ -32,7 +32,7 @@ Measured 2026-11-04 (j90/j92) with a desktop release probe (draw_cost.rs harness
 InterWeave state: the message row (`app.slint` row-box, the full-row surface Rectangle ~7470 and the bubble fill)
 spans the whole body, so a long message from a peer panics the desktop. That is job j92; the OBSERVATION went to
 architect-cto-01 (01a1a896-4c46) and the QUESTION on how a long body is drawn to ux-designer-01 (01a1a896-4cec).
-Probe kept at ~/agent-fabric-tmp/j92-open_probe.rs, a copy of draw_cost.rs harness plus open_probe() (env BIG=<lines>, SHORT=1, PARA=1); copy it into crates/human/ui-slint/tests/ to run it, and do not commit it as-is.
+Probe kept at a session scratch path, a copy of draw_cost.rs harness plus open_probe() (env BIG=<lines>, SHORT=1, PARA=1); copy it into crates/human/ui-slint/tests/ to run it, and do not commit it as-is.
 
 Related: [[desktop-paging-relayout-cost]] [[slint-row-init-reads-layout]] [[j90-a40-open-stall]]
 

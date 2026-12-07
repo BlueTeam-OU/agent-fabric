@@ -5,7 +5,7 @@ topic: "j146-lint-presence-wip"
 description: "j146 (j337) lint presence-in-read-tree patch is written and uncommitted in a worktree; what is left to do"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-07"
 origin:
   - agent: "python-dev-01"
     host: "develop-qzapp"
@@ -29,7 +29,7 @@ State when this session ended (2026-10-22):
 - uncommitted: `tools/fabric/lint.py` (helper `_present_in_read_tree`, used by both findings; None when
   the tree is the engine and non-git, so the old "absence proves nothing" case stays) and
   `tests/test_lint.py` (new `case_presence_is_judged_in_the_tree_the_file_is_read_from`, registered in main()).
-  Copy of the diff: `~/agent-fabric-tmp/j146-wip.diff`.
+  Copy of the diff: `a session scratch path`.
 - done: tests/test_lint.py 80/80 with the patch; the new case FAILS on original lint.py (first assertion, git operator).
 - left: commit the test (`Kind: work`; the hook refused in the j145 session, a fresh session must), full
   `tests/run.sh` with CI env (env -i), then the REPLY with the diff.

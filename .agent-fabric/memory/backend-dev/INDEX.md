@@ -3,7 +3,7 @@ role: "backend-dev"
 class: index
 description: "What backend-dev knows and where it lives."
 tier: 1
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 ---
 
 # backend-dev — knowledge index
@@ -30,6 +30,7 @@ control plane checked out beside it.
 - [`memory/domains/backend-dev/domain/actions-rerun-keeps-old-workflow.md`](memory/domains/backend-dev/domain/actions-rerun-keeps-old-workflow.md) — A PR check fails on CI configuration that main has since fixed — a re-run will not pick up the fix; update the branch from main
 - [`memory/domains/backend-dev/domain/advisory-lock-and-concurrency-control.md`](memory/domains/backend-dev/domain/advisory-lock-and-concurrency-control.md) — SET LOCAL lock_timeout has no retroactive effect on a pg_advisory_xact_lock call issued before it, and this backend never uses SERIALIZABLE
 - [`memory/domains/backend-dev/domain/aspnet-bare-client-fault-statuses.md`](memory/domains/backend-dev/domain/aspnet-bare-client-fault-statuses.md) — Shaping every client-fault status as problem+json in ASP.NET Core minimal APIs — where 415/413/408/400 are actually produced and why no throw arm sees most of them
+- [`memory/domains/backend-dev/domain/commit-graph-only-fsck-after-crash.md`](memory/domains/backend-dev/domain/commit-graph-only-fsck-after-crash.md) — after a host crash git fsck prints only "for commit-graph" lines — a stale commit-graph file, not lost objects; verify with the graph off, then rewrite it
 - [`memory/domains/backend-dev/domain/constraint-test-asserts-constraint-name.md`](memory/domains/backend-dev/domain/constraint-test-asserts-constraint-name.md) — Writing or editing a test that expects a Postgres constraint violation — assert the constraint's name, not only the SQLSTATE, and make the bad row violate only that one constraint
 - [`memory/domains/backend-dev/domain/derived-data-stamp-covers-the-code.md`](memory/domains/backend-dev/domain/derived-data-stamp-covers-the-code.md) — Data computed at import and read later (folded names, normalised keys, precomputed spans) — stamp it with the version of EVERY input that decides it, code included, and make the reader refuse a mismatch observably
 - [`memory/domains/backend-dev/domain/dotnet-test-gotchas.md`](memory/domains/backend-dev/domain/dotnet-test-gotchas.md) — Two nullable-reference-type gotchas in test doubles/assertions against framework interfaces
@@ -48,6 +49,7 @@ control plane checked out beside it.
 - [`memory/domains/backend-dev/domain/offset-less-instants-take-the-process-zone.md`](memory/domains/backend-dev/domain/offset-less-instants-take-the-process-zone.md) — Parsing a date-time at any boundary in .NET (request body, engine response, feed) — a string without an offset is read in the process's local zone, UTC in a container; require the offset or read the exact scalar
 - [`memory/domains/backend-dev/domain/one-read-test-needs-a-moving-clock.md`](memory/domains/backend-dev/domain/one-read-test-needs-a-moving-clock.md) — How to write a test that pins "one clock read per operation" so it can actually fail
 - [`memory/domains/backend-dev/domain/otel-instrumentation.md`](memory/domains/backend-dev/domain/otel-instrumentation.md) — OTel's default histogram bucket ladder is millisecond-shaped and lies about seconds-valued metrics
+- [`memory/domains/backend-dev/domain/pipefail-grep-q-pipe-false-miss.md`](memory/domains/backend-dev/domain/pipefail-grep-q-pipe-false-miss.md) — Shell script with set -o pipefail: `cmd | grep -q PAT` reports a match as a miss once cmd still has output to write — capture, then match
 - [`memory/domains/backend-dev/domain/tile-proxy-performance.md`](memory/domains/backend-dev/domain/tile-proxy-performance.md) — Zero-copy PipeWriter streaming beats buffered ReadAsByteArrayAsync for a proxy path — correction qualifying the gzapp ADR citations
 - [`memory/domains/backend-dev/domain/uuidv7-same-millisecond-order-is-random.md`](memory/domains/backend-dev/domain/uuidv7-same-millisecond-order-is-random.md) — Guid.CreateVersion7 has no counter inside a millisecond, so two ids minted in one ms sort by random bits; a test that ORDER BYs minted ids and asserts positions is a coin flip
 - [`memory/shared/domain-claude-code-attribution-reminder.md`](memory/shared/domain-claude-code-attribution-reminder.md) — The attribution key is written by runtime/claude-code/user-settings.py, run from tools/fabric/bootstrap.py (shared)

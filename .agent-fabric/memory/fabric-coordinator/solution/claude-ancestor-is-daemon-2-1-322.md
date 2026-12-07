@@ -5,7 +5,7 @@ topic: "claude-ancestor-is-daemon-2-1-322"
 description: "a nearest-'claude'-ancestor lookup finds `claude daemon` (cwd ~), not the session, under 2.1.322 bg-pty-host; fixed by session_proc.nearest_session (#606 + j836 branch)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 59d3651d41963308
+  - 726f4f199ac96384
 ---
 
 ## a nearest-'claude'-ancestor lookup finds `claude daemon` (cwd ~), not the session, under 2.1.322 bg-pty-host; fixed by session_proc.nearest_session (#606 + j836 branch)
@@ -45,8 +46,20 @@ j143) and review_brief + self-kill-guard folded on branch j836 (commit 403dc692)
 self-kill-guard is a managed hook: it uses the new rule only after the owner reinstalls the
 managed snapshot at a sha that has it. Open: #606 F3 (stale watch mark records the daemon pid).
 
+Measured 2026-12-06 (j888, operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md):
+under `claude --bg` EVERY harness process has comm `2.1.322`, the daemon included;
+bg-pty-host's argv[0] is the one string `claude bg-pty-host`, so its argv[1] is
+`--bg-pty-host`. The daemon's comm is set by how it was exec'd, so it is not fixed by the layout.
+session_proc.matches accepts bg-pty-host, bg-spare and an orphaned `ugrep` (harness
+grep), REQUEST 01a248f5 to python-dev-03 (their j226). SIGTERM bg-pty-host: session
+exits 143, daemon resumes it in 10 s under new pids. SIGTERM daemon: session lives on
+reparented to systemd --user. self-kill-guard harness_ancestors stopped only at comm
+`claude` → guarded nothing; fixed c50e87aff on #795. Probe recipe: HOME and
+XDG_STATE_HOME in scratch + trust pre-set in that HOME's .claude.json → no
+credentials, binding untouched; clean up with `claude daemon stop --any`.
+
 *References: session-clone-from-claude-cwd*
 
 *Anchors: `tools/fabric/review_brief.py::def dispatching_session_pid`, `tools/fabric/gzcoord/inbox_parts/session.py::SESSION_COMM`, `runtime/claude-code/hooks/self-kill-guard.py::SESSION_NAME`*
 
-*Observed 2026-11-13 (fabric-coordinator)*
+*Observed 2026-12-06 (fabric-coordinator)*

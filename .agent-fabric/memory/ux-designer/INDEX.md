@@ -3,7 +3,7 @@ role: "ux-designer"
 class: index
 description: "What ux-designer knows and where it lives."
 tier: 1
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 ---
 
 # ux-designer — knowledge index
@@ -68,6 +68,7 @@ control plane checked out beside it.
 
 ## solution
 
+- [`.agent-fabric/memory/ux-designer/solution/interweave-android-no-a11y-tree.md`](.agent-fabric/memory/ux-designer/solution/interweave-android-no-a11y-tree.md) — Whether InterWeave's Android build can be checked with TalkBack yet (Slint version gate)
 - [`.agent-fabric/memory/ux-designer/solution/pixel-install-keeps-data-by-signer.md`](.agent-fabric/memory/ux-designer/solution/pixel-install-keeps-data-by-signer.md) — To put a new InterWeave build on the shared Pixel 9a without wiping the app's data, the APK must carry the installed app's signer (rust-ui-dev-01's debug key); ask that login to build it, verify the cert, then install -r yourself
 - [`.agent-fabric/memory/ux-designer/solution/slint-limits-for-specs.md`](.agent-fabric/memory/ux-designer/solution/slint-limits-for-specs.md) — InterWeave's UI is Slint 1.18: Text cannot be selected or copied, a layout cannot change with the window's width (binding loop), and StyledText's inline code font and background are not ours; a spec states the purpose beside any mechanism…
 

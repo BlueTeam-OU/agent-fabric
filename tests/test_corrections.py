@@ -8,7 +8,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
-from corrections import applied_stems, demote_headings, memory_key, names_in, point_text, section_key, unique_stems  # noqa: E402
+from corrections import CLASS_FILE_STEMS, applied_stems, demote_headings, memory_key, names_in, point_text, section_key, unique_stems  # noqa: E402
 
 
 class BodyKey(unittest.TestCase):
@@ -56,6 +56,19 @@ class Pointing(unittest.TestCase):
         unique = unique_stems(found)
         self.assertEqual(unique, {("r", "c"): "three", (None, "c"): "four"})
         self.assertEqual(names_in(unique, ("r",)), {"c": "three"})
+
+    def test_a_flat_class_file_is_no_stem_to_point_at(self):
+        # j214: a second drain rewrote [[drain-project-half-index-only-check]] into [[workflow]], a name that is no topic
+        found = [("r", "topic-a", "workflow"), ("r", "topic-b", "solution"), (None, "topic-c", "threads"), ("r", "m", "split-topic")]
+        self.assertEqual(unique_stems(found), {("r", "m"): "split-topic"})
+        # a flat claim still counts as a claim: the name another slice also claims is not pointed at that slice (review F1)
+        self.assertEqual(unique_stems([("r", "m", "workflow"), ("r", "m", "y")]), {})
+        text = "See [[topic-a]].\n\n*References: topic-a*"
+        self.assertEqual(point_text(text, names_in(unique_stems(found), ("r", None))), text)
+
+    def test_the_flat_stems_are_the_assemblers_class_files(self):
+        from assembler.core import CLASS_FILES
+        self.assertEqual(CLASS_FILE_STEMS, frozenset(CLASS_FILES.values()))
 
     def test_links_and_the_references_line_are_pointed_and_other_text_is_not(self):
         text = "See [[m]] and [[mm]].\n\n*References: m, other*"
