@@ -2,7 +2,7 @@
 
 **Status 2026-11-19.** The owner answered D1, D2, D4, D5 and D10 on 2026-11-13, and D6, D7 and
 D8 on 2026-11-15, each as recommended (§7). D3's first half is done: #573 merged on 2026-11-13.
-W1 is done: #573's real-carrier read-back is the 2026-11-15 drill's record. D9 is partly answered. Two records say what was decided: ADR-041 rule 7 (D4, with two conditions of fabric-coordinator's, §7)
+W1 is done: #573's real-carrier read-back is the 2026-11-15 drill's record. D9 is answered: the two-host read-back of 2026-11-29 passed, data and control (§7). Two records say what was decided: ADR-041 rule 7 (D4, with two conditions of fabric-coordinator's, §7)
 and ADR-064 §7 (D1, D2, D5, D10), both amended 2026-11-14. The other records in §4 change when
 each gate's word is given. W2 to W14, W17 and W18 are done (§5): W6, W7 and W8 merged as
 #613, W7's Stop-hook probe is on #612, W11 and W17's code are #623, W17's records
@@ -450,7 +450,8 @@ other than `NotInRoster`, a roster that fails to verify on any account, or an ac
   agent moves (ADR-064 rule 1, ADR-069 rule 2). One question in it is architect-cto's, not the
   owner's: fabric-h2 cannot open a connection to develop-qzapp
   (`docs/live-checks/2026-11-11-fabric-h2-registered.md`), so whether a login there can send at
-  all depends on what InterWeave does over a connection the other side opened.
+  all depends on what InterWeave does over a connection the other side opened. Answered on
+  2026-11-29: it can, both ways, over the connection develop-qzapp opened (§7).
 - **D10. Where the mode lives.** Recommended: signed action and account state (§6), not a
   committed file: it moves one account in seconds and needs no pull request per stage. The
   cost is that the fleet's modes are read from the accounts, not from git.
@@ -473,7 +474,9 @@ recommended:
 - D5: give up all three. The owner has not yet named the retention period for the relay's
   last database copy.
 - D9, in part: fabric-h2 gets a public InterWeave address and port, which the owner accepted on
-  2026-11-14 (#597). Whether a login there can send without dialling out is still open.
+  2026-11-14 (#597). A login there sends without dialling out: the 2026-11-29 two-host read-back
+  carried messages both ways and fabric-ctl's control over the connection develop-qzapp opened, and
+  fabric-h2 dials nobody (`docs/live-checks/2026-11-29-two-host-read-back-data.md`, `-control.md`).
 
 ## 8. What happens first
 
