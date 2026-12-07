@@ -39,7 +39,12 @@ on stderr, never a failed delivery or a failed post:
             halves run in, or running at once, gives one job.
 
 Not TO-ROLE, not BROADCAST, not any other type: only an assignment names
-one login (SPEC §13), and only an assignment is work."""
+one login (SPEC §13), and only an assignment is work.
+
+A third thing, answered_lines(): a REPLY or DECISION to this login that
+answers a REQUEST a job of its list stands on (a request: blocker, or the job
+queued from it) prints what the answer made of that job below the delivery.
+It adds and closes nothing."""
 from __future__ import annotations
 
 import json
@@ -157,9 +162,6 @@ def queue_received(classified: list[dict], me: dict, *, jobs: Any = None, err: A
     return out
 
 
-OPEN_STATES = ("queued", "active", "paused", "blocked")
-
-
 def answered_lines(classified: list[dict], me: dict, *, read_jobs: Any = None, refresh: Any = None, err: Any = None) -> list[str]:
     """The lines to print with a delivery that answers a REQUEST a job of this login stands on: a REPLY (or a DECISION,
     which answers as a REPLY does) to this login whose IN-REPLY-TO is that REQUEST.
@@ -178,7 +180,10 @@ def answered_lines(classified: list[dict], me: dict, *, read_jobs: Any = None, r
         rid = meta.get("IN-REPLY-TO")
         if (c.get("isMine") and msg.get("type") in ("REPLY", "DECISION") and meta.get("TO") == me.get("address")
                 and isinstance(rid, str) and MESSAGE_ID.fullmatch(rid.lower())):
-            answers.append((rid.lower(), str(meta.get("MESSAGE-ID")), str((c.get("rec") or {}).get("sender") or meta.get("FROM"))))
+            # The REPLY's MESSAGE-ID is its sender's text (gzmsg only warns on a bad one): only an id is repeated, as queue_received does.
+            mid = meta.get("MESSAGE-ID")
+            sender = str((c.get("rec") or {}).get("sender") or meta.get("FROM"))[:80]
+            answers.append((rid.lower(), mid if isinstance(mid, str) and MESSAGE_ID.fullmatch(mid) else "an answer", sender))
     if not answers:
         return []
     out: list[str] = []
@@ -187,7 +192,7 @@ def answered_lines(classified: list[dict], me: dict, *, read_jobs: Any = None, r
         doc = (read_jobs or jobs.identity.read_jobs)()
         for rid, mid, sender in answers:
             for job in doc.get("jobs") or []:
-                if job.get("state") not in OPEN_STATES:
+                if job.get("state") not in jobs.OPEN:   # the list's own notion of open: delivered (a PR up, not merged) is open
                     continue
                 spec = f"request:{rid}"
                 if spec in [b for b in (job.get("blockers") or []) if isinstance(b, str)]:

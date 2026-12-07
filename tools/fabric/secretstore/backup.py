@@ -83,14 +83,20 @@ def _proton_folder(path: str) -> str:
 
 def _upload(local: str, folder: str) -> None:
     # A new revision, never a replacement: Proton keeps what was there.
-    r = _proton("filesystem", "upload", "-f", "create-new-revision", "-t", local, folder)
+    name = os.path.basename(local)
+    try:
+        r = _proton("filesystem", "upload", "-f", "create-new-revision", "-t", local, folder)
+    except StoreError as e:
+        # _proton names the CLI's verb, never the item: with a dozen bundles and copies going up, that is no answer.
+        raise StoreError(f"proton-drive upload of {name} to {folder} failed: {e}") from e
     # The CLI reports a failed item as "N item(s) failed to upload" and still exits 0 (seen 2026-11-29), so
     # the exit status alone made a backup that lost a bundle look whole. One item goes up per call, so the
     # item that failed is the one named here.
     said = (r.stdout or b"").decode(errors="replace") + (r.stderr or b"").decode(errors="replace")
-    if re.search(r"failed to upload", said, re.I):
-        detail = next((l.strip() for l in said.splitlines() if re.search(r"failed to upload", l, re.I)), "")
-        raise StoreError(f"proton-drive upload of {os.path.basename(local)} to {folder} failed: {detail}")
+    # "0 item(s) failed to upload" is a summary a clean run might print: only a failure is one.
+    failed = [l.strip() for l in said.splitlines() if re.search(r"failed to upload", l, re.I) and not re.search(r"\b0 item\(s\) failed", l, re.I)]
+    if failed:
+        raise StoreError(f"proton-drive upload of {name} to {folder} failed: {failed[0]}")
 
 
 def _sha256_file(path: str) -> str:

@@ -1153,6 +1153,8 @@ elif cmd == ["filesystem", "create-folder"]:
 elif cmd == ["filesystem", "upload"]:
     if os.path.exists(os.path.join(D, "..", "fail-upload")):
         print("Error: upload failed", file=sys.stderr); sys.exit(1)
+    if os.path.exists(os.path.join(D, "..", "zero-failed")):
+        print("proton-drive filesystem upload: 0 item(s) failed to upload")
     if os.path.exists(os.path.join(D, "..", "partial-upload")):
         # What the real CLI did on 2026-11-29: a failed item, said, and exit 0.
         print("proton-drive filesystem upload: 1 item(s) failed to upload"); sys.exit(0)
@@ -1188,6 +1190,16 @@ else:
                   p.returncode != 0 and ".bundle" in p.stderr + p.stdout and "failed to upload" in p.stderr + p.stdout,
                   f"{p.returncode} {p.stdout} {p.stderr}")
             os.remove(os.path.join(tmp, "partial-upload"))
+            open(os.path.join(tmp, "fail-upload"), "w").close()
+            p = run(penv, "backup")
+            os.remove(os.path.join(tmp, "fail-upload"))
+            check("a backup whose upload fails with a non-zero exit names the item too",
+                  p.returncode != 0 and ".bundle" in p.stderr + p.stdout and "upload failed" in p.stderr + p.stdout,
+                  f"{p.returncode} {p.stdout} {p.stderr}")
+            open(os.path.join(tmp, "zero-failed"), "w").close()
+            p = run(penv, "backup")
+            os.remove(os.path.join(tmp, "zero-failed"))
+            check("…and a CLI summary of 0 items failed is no failure", p.returncode == 0, f"{p.returncode} {p.stdout} {p.stderr}")
             p = run(penv, "backup", "--verify")
             check("backup --verify: every bundle matches its manifest", p.returncode == 0 and "matches" in p.stdout, p.stdout + p.stderr)
             with open(os.path.join(up, f"fabric-agent-{KID}.bundle"), "ab") as fh:
