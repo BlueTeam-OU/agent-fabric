@@ -902,7 +902,8 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
     The cost, accepted: a command that writes a file from a here-document and also holds any runner word, an argument
     included (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`), or any `/` word outside a data reader or a
     command that receives the body (`./other.sh`, `ls /tmp`, `cd /repo && ls`, `cd /repo && git commit -F - <<'EOF'`,
-    `mkdir -p /tmp/x`, `chmod +x ./k.sh`), or a file named like a command it holds (`cat > cat`), or behind a
+    `cd /repo && gh pr create --body-file - <<'EOF'`, `mkdir -p /tmp/x`, `chmod +x ./k.sh`), or a file named like a
+    command it holds (`cat > cat`), or behind a
     run-wrapper a `$` word or a written name that is not the file run (`flock "$LOCK" make`, `ionice -c3 git commit -F -
     <<'EOF'`, whose `commit` the store's operands made a written name), keeps the body judged, a
     false deny and a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat k.sh`, `find .

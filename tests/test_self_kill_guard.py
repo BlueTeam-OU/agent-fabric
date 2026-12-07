@@ -732,6 +732,11 @@ def main() -> int:
               ("chrt -f 1 k", "cat > k <<'X'\n{kill}\nX\nchmod +x k; chrt -f 1 k"),
               ("taskset -c 0 k", "cat > k <<'X'\n{kill}\nX\nchmod +x k; taskset -c 0 k"),
               ("su -c k me", "cat > k <<'X'\n{kill}\nX\nchmod +x k; su -c k me"),
+              # Review of #820, F4: a quoted shell behind a run-wrapper reads the body itself, on the `<<` command or
+              # piped after it. _expands_outside_reader sees no `$` inside quotes. Kills: RUN_WRAPPERS in the
+              # `position` of _runs_what_it_writes, for a command that receives the body as well.
+              ("ionice -c3 \"$SHELL\" <<X", "ionice -c3 \"$SHELL\" <<'X'\n{kill}\nX"),
+              ("cat <<X | ionice -c3 \"$SHELL\"", "cat <<'X' | ionice -c3 \"$SHELL\"\n{kill}\nX"),
               # Round 3 and re-review round 4, F13: the cost as the rule applies it. A write from a heredoc beside a
               # runner word (an argument counts), a `/` word outside a data reader, or a command named like the written
               # file denies, though nothing runs the file (codex round 5, F2 and F3).
@@ -745,6 +750,7 @@ def main() -> int:
               ("a note, then flock /tmp/l make", "cat > notes.txt <<'X'\n{kill}\nX\nflock /tmp/l make"),
               # j920: the opening line's other commands are judged as any line's, so a `/` word there counts too.
               ("cd /repo && a commit message", "cd /repo && git commit -F - <<'EOF'\n{kill}\nEOF"),
+              ("cd /repo && a PR body", "cd /repo && gh pr create --body-file - <<'EOF'\n{kill}\nEOF"),
               # j920: behind a run-wrapper every word is a candidate, a `$` word or a word the store was handed too.
               ("a note, then flock \"$LOCK\" make", "cat > notes.txt <<'X'\n{kill}\nX\nflock \"$LOCK\" make"),
               ("ionice -c3 git commit -F -", "ionice -c3 git commit -F - <<'EOF'\n{kill}\nEOF"),
@@ -800,12 +806,15 @@ def main() -> int:
               "xvfb-run"):
         d = g.decision(f"cat > k <<'X'\npkill -f claude-fable\nX\nchmod +x k; {w} k", CLAUDE, shell=False)
         check(f"a stored body run behind a run-wrapper denies: {w} k", d is not None and d[0] == "deny", d)
-    # j920: commands RUN_WRAPPERS and the opening line's other commands now reach, with no kill in a body: nothing.
-    for cmd in ("flock /tmp/l make", "ionice -c3 cargo build",
-                "git commit -m \"$(cat <<'EOF'\nfix: the guard reads wrappers\nEOF\n)\"",
-                "cd /repo && git commit -F - <<'EOF'\nfix: the guard reads wrappers\nEOF\nflock /tmp/l git push"):
-        d = g.decision(cmd, CLAUDE, shell=False)
-        check(f"no kill, no decision: {cmd.splitlines()[0]}", d is None, d)
+    # j920: commands RUN_WRAPPERS and the opening line's other commands now reach, beside a body that holds a kill line
+    # and that nothing runs: nothing. The kill is in the body, so decision() reaches the here-document code (with no kill
+    # it returns first, review of #820, F3). Mutation: _runs_what_it_writes always True denies each.
+    for cmd in ("cat <<'X' | grep pkill\n{kill}\nX\nflock /tmp/l make",
+                "git commit -F - <<'EOF' && ionice -c3 cargo build\n{kill}\nEOF",
+                "git commit -F - <<'EOF'\n{kill}\nEOF\nflock -x 9 git push"):
+        d = g.decision(cmd.format(kill="pkill -f claude-fable"), CLAUDE, shell=False)
+        check(f"a kill in a body nothing runs, beside a wrapper: {cmd.splitlines()[0]} … {cmd.splitlines()[-1]}",
+              d is None, d)
     # Codex round 5 of #637, F1: thousands of written names outside [\w.-] made one alternation tried at every
     # character. Past ODD_NAMES_CAP every word counts as a mention (fails closed). Counted, not timed: this host runs
     # at load 49. Mutation: drop the cap's early return in _mentions.
