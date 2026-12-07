@@ -706,12 +706,18 @@ def main() -> int:
               # j920: the body piped from the `<<` command into a store, its name used later. Kills: _store_segments
               # follows the pipe, so `k` stays a written name.
               ("cat <<X | dd of=k, then nohup k", "cat <<'X' | dd of=k\n{kill}\nX\nchmod +x k; nohup k"),
-              # Review of #820, F1: the `<<` on a keyword compound's closer feeds every command in the block. Kills: a
-              # line with a KEYWORD_BLOCK word is all store in _store_segments, so `k` stays a written name.
+              # Review of #820, F1: the `<<` on a keyword compound's closer feeds every command in the block, and the
+              # file it stores is run by its bare name behind a prefix. Kills: dropping the wide set (`wide +=
+              # operands`) from _written_names. Deleting the KEYWORD_BLOCK branch alone does not: `k` is a wide name
+              # as an operand of the block's `then`/`do` segment (review of #820, F7).
               ("if … dd of=k; fi <<X, then nohup k",
                "if true; then dd of=k; fi <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
               ("while … dd of=k; done <<X, then nohup k",
                "while true; do dd of=k; break; done <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
+              # Review of #820, F7: the same stored file run behind a run-wrapper, where only the narrow set is looked
+              # for. Kills: deleting the KEYWORD_BLOCK branch of _store_segments, which leaves `k` out of the narrow set.
+              ("case … dd of=k;; esac <<X, then ionice -c3 k",
+               "case x in x) dd of=k;; esac <<'X'\n{kill}\nX\nchmod +x k; ionice -c3 k"),
               # Review of #820, F6: a keyword anywhere on the opening line spares no command beside it the `/` check.
               # Kills: _store_segments (the keyword-widened set) in place of _receivers for `opening` in
               # _runs_what_it_writes.
@@ -743,8 +749,9 @@ def main() -> int:
               ("taskset -c 0 k", "cat > k <<'X'\n{kill}\nX\nchmod +x k; taskset -c 0 k"),
               ("su -c k me", "cat > k <<'X'\n{kill}\nX\nchmod +x k; su -c k me"),
               # Review of #820, F4: a quoted shell behind a run-wrapper reads the body itself, on the `<<` command or
-              # piped after it. _expands_outside_reader sees no `$` inside quotes. Kills: RUN_WRAPPERS in the
-              # `position` of _runs_what_it_writes, for a command that receives the body as well.
+              # piped after it. _expands_outside_reader sees no `$` inside quotes. Kills: `wrapped = False` in
+              # _runs_what_it_writes. Dropping RUN_WRAPPERS from `position` alone does not: `"$SHELL"` is an operand of
+              # the store, so the narrow mention behind the wrapper finds it too (review of #820, F7).
               ("ionice -c3 \"$SHELL\" <<X", "ionice -c3 \"$SHELL\" <<'X'\n{kill}\nX"),
               ("cat <<X | ionice -c3 \"$SHELL\"", "cat <<'X' | ionice -c3 \"$SHELL\"\n{kill}\nX"),
               # Round 3 and re-review round 4, F13: the cost as the rule applies it. A write from a heredoc beside a
