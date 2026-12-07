@@ -76,7 +76,8 @@ judged.
    default branch that ends the old signing (`since`): `since` and
    every commit reachable from it keep the signatures they have, rule 5
    applies to every commit not reachable from it, and nothing else is
-   exempt but the forge's own commits rule 8 admits. Once every repository the fleet commits to has its `since`,
+   exempt but the forge's own commits rule 8 admits and the imported
+   histories rule 10 names (A 2026-12-06). Once every repository the fleet commits to has its `since`,
    the shared key is removed from every account. Deferred by the owner
    (A 2026-12-03): until the fleet moves to per-agent keys, every
    account signs with the owner's shared key, 6E760A4C55CBA02F, through
@@ -162,6 +163,20 @@ judged.
    anchors. The wrapper's two guarantees are already `fabric-sign`'s:
    verification never consults a timestamp, and signing fails without
    one.
+10. A history a rewrite brings into a repository is imported, not
+   signed anew (A 2026-12-06). `git filter-repo` strips every signature,
+   and re-signing would put one agent's signature on every other
+   agent's commits. `policies/signing.json` `imported` names, per
+   repository, the rewritten history's tip, the source commit it was
+   rewritten from, whose originals keep their signatures, and why. A
+   commit a listed tip reaches is judged by neither check: not by the
+   pre-push hook's refusal of an unsigned commit (ADR-019 §5 rule 1),
+   and not by rule 5. The commit that brings the history in, a merge
+   with the tip as a parent, is judged as any other. A tip the clone
+   lacks is a refusal. A tip is added by a policy change in review, and
+   the rewrite that made it is reproducible from its source: ADR-045's
+   step C, the operator's history filtered out of agent-fabric, is the
+   first entry.
 
 ## 6. Consequences
 
@@ -208,3 +223,4 @@ The body above reads current; each change's full note is in [history/ADR-057-ame
 | 2026-10-20 | A commit the forge makes | §5 rule 8 (new), rule 1: a commit signed by a listed forge key passes rule 5 only as a clean two-parent merge or a Dependabot workflows-only commit; every other forge-signed commit refused |
 | 2026-12-03 | Signing is agent-fabric's | §5 rule 9 (new): the OpenTimestamps install and a readiness check are the fabric's |
 | 2026-12-03 | One shared key for now, staged by host | §5 rule 1 deferred, rule 2, rule 9, §6, §8: every account signs with the owner's key through `fabric-sign` in OpenPGP; a repository is listed per host once its client is installed, bootstrap switching only copies that pass the check; fabric-h2 and InterWeave first; gzapp's wrapper goes once develop-qzapp signs through `fabric-sign` |
+| 2026-12-06 | An imported history | §5 rule 10 (new), rule 1: a history a rewrite brought in unsigned is left unjudged by the tip `policies/signing.json` `imported` lists for its repository; the commit that brings it in is judged |

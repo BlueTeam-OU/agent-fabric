@@ -107,7 +107,8 @@ not on a pipe's exit status.
    push is always a fast-forward. `policies/githooks/pre-push`
    refuses a direct push that breaks this; in a project without
    `direct` it applies no direct-push rule, and still refuses a push
-   that adds an unsigned commit, as in every project. Declared for the projects
+   that adds an unsigned commit, as in every project (but an
+   imported history, ADR-057 §5 rule 10). Declared for the projects
    whose `arm.json` declares `direct`, where one agent
    writes copy a commit at a time and the band, the gate and the
    branch cost more than they catch. A PR whose every file matches the

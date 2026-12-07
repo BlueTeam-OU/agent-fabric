@@ -2,11 +2,12 @@
 its three readers: bootstrap (the git settings a working copy signs with), the
 checker (ban_unsigned_commits.py: which format a repository admits, from
 which commit rule 5 applies, which keys are the forge's) and lint
-(agent-fabric ADR-057 §5 rules 1, 3, 5, 8).
+(agent-fabric ADR-057 §5 rules 1, 3, 5, 8, 10).
 
 CONTRACT
   file      {"default": {"format", "since", "key"?}, "repositories": {"<owner>/<name>":
-            {"format"?, "since"?, "key"?}}, "forge_keys"?: {"<FINGERPRINT>": "<what>"}};
+            {"format"?, "since"?, "key"?}}, "forge_keys"?: {"<FINGERPRINT>": "<what>"},
+            "imported"?: {"<owner>/<name>": [{"tip", "source", "note"}]}};
             identities/schemas/signing.schema.json is its shape. A repository
             entry's missing key is the default's.
   format    "ssh" | "openpgp": the one format git signs in there and the one
@@ -23,6 +24,14 @@ CONTRACT
             committed as policies/forge-keys/<FINGERPRINT>.asc. Absent or
             empty: no forge commit passes rule 5. Fleet-wide, not per
             repository: one forge signs for every repository on it.
+  imported  {"<owner>/<name>": [{"tip", "source", "note"}]}, optional: the tips
+            of histories a rewrite brought in unsigned (ADR-057 §5 rule 10, the
+            operator's history that ADR-045's step C filters out of agent-fabric).
+            A commit a listed tip reaches is not judged for its signature; the
+            commit that brings it in is. tip is the full 40-hex sha in that
+            repository, source "<owner>/<name>@<full sha>" the commit it was
+            filtered from, whose originals are signed. Matched to a repository
+            as an entry is, by any of its project's registry remotes.
   covered   a repository is covered when an entry names it, by any of its
             project's registry remotes (projects/registry.json); an uncovered
             one gets the default and bootstrap leaves its working copies'
@@ -48,6 +57,12 @@ SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 FPR_RE = re.compile(r"^[0-9A-F]{40}\Z")
 FORGE_KEYS_DIR = "forge-keys"
 SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
+# An imported tip is a SHA-1 commit: the filter that makes one (git
+# filter-repo) and every repository it lands in are SHA-1 today, and a tip
+# that cannot be a sha there is a typo, not a future format.
+TIP_RE = re.compile(r"^[0-9a-f]{40}\Z")
+SOURCE_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}\Z")
+IMPORT_KEYS = ("tip", "source", "note")
 FLEET_DEFAULT = {"format": "ssh", "since": None}
 # Where fabric-sign's proofs are kept as notes (signing/notes.py REF); bootstrap
 # removes a notes.rewriteRef naming it (rule 4).
@@ -95,7 +110,7 @@ def shape_problems(doc: object) -> list[str]:
     lint would refuse."""
     if not isinstance(doc, dict):
         return ["not an object"]
-    out = [f"unknown key {k!r}" for k in sorted(doc) if k not in ("$schema", "description", "default", "repositories", "forge_keys")]
+    out = [f"unknown key {k!r}" for k in sorted(doc) if k not in ("$schema", "description", "default", "repositories", "forge_keys", "imported")]
     out += _entry_problems("default", doc.get("default"), partial=False)
     default = doc.get("default")
     if isinstance(default, dict) and default.get("since") is not None:
@@ -111,6 +126,7 @@ def shape_problems(doc: object) -> list[str]:
                 out.append(f"forge_keys: {fpr!r} is not a full uppercase 40-hex OpenPGP fingerprint")
             if not isinstance(what, str):
                 out.append(f"forge_keys[{fpr}] is not a string")
+    out += _imported_problems(doc.get("imported", {}))
     repos = doc.get("repositories", {})
     if not isinstance(repos, dict):
         return out + ["repositories is not an object"]
@@ -118,6 +134,35 @@ def shape_problems(doc: object) -> list[str]:
         if not SLUG_RE.match(slug):
             out.append(f"repositories: {slug!r} is not <owner>/<name>")
         out += _entry_problems(f"repositories[{slug}]", entry, partial=True)
+    return out
+
+
+def _imported_problems(imported: object) -> list[str]:
+    if not isinstance(imported, dict):
+        return ["imported is not an object"]
+    out: list[str] = []
+    for slug, imports in sorted(imported.items()):
+        where = f"imported[{slug}]"
+        if not SLUG_RE.match(slug):
+            out.append(f"imported: {slug!r} is not <owner>/<name>")
+        # An empty list admits nothing and says nothing: a leftover, refused
+        # so that what is listed is always what is admitted.
+        if not isinstance(imports, list) or not imports:
+            out.append(f"{where} is not a non-empty list")
+            continue
+        for i, imp in enumerate(imports):
+            at = f"{where}[{i}]"
+            if not isinstance(imp, dict):
+                out.append(f"{at} is not an object")
+                continue
+            out += [f"{at}: unknown key {k!r}" for k in sorted(imp) if k not in IMPORT_KEYS]
+            out += [f"{at}: no {k}" for k in IMPORT_KEYS if k not in imp]
+            if "tip" in imp and not (isinstance(imp["tip"], str) and TIP_RE.match(imp["tip"])):
+                out.append(f"{at}: tip {imp['tip']!r} is not a full lowercase 40-hex commit sha")
+            if "source" in imp and not (isinstance(imp["source"], str) and SOURCE_RE.match(imp["source"])):
+                out.append(f"{at}: source {imp['source']!r} is not <owner>/<name>@<full 40-hex sha>")
+            if "note" in imp and not (isinstance(imp["note"], str) and imp["note"].strip()):
+                out.append(f"{at}: note is not a non-empty string")
     return out
 
 
@@ -167,3 +212,23 @@ def entry_for(policy: dict[str, Any], slug: str | None, registry: dict[str, Any]
         if key is not None:
             return key, {**default, **repos[key]}
     return None, default
+
+
+def imported_tips(policy: dict[str, Any], slug: str | None, registry: dict[str, Any], parse_remote) -> list[str]:
+    """The tips `imported` lists for a repository, matched by any of its
+    project's registry remotes as entry_for matches an entry; [] for none.
+    Only shapes are checked here (load did): whether a tip is a commit in
+    the clone is the reader's, which has the clone (ban_unsigned_commits
+    imported_excludes)."""
+    if not slug:
+        return []
+    imported = policy.get("imported") or {}
+    by_lower: dict[str, list[str]] = {}
+    for key, imports in imported.items():
+        by_lower.setdefault(key.lower(), []).extend(imp["tip"] for imp in imports)
+    tips: list[str] = []
+    for candidate in _project_slugs(slug, registry, parse_remote):
+        for tip in by_lower.get(candidate.lower(), []):
+            if tip not in tips:
+                tips.append(tip)
+    return tips

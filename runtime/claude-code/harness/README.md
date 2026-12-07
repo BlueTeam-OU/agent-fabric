@@ -2,9 +2,9 @@
 
 `en.md` is the text Claude Code puts before the fabric's appended prompt
 — Anthropic's, not ours — captured verbatim from a live session
-(`docs/live-checks/2026-11-21-claude-code-harness-prompt.md`, build
-2.1.322 on Opus 5.5; before it 2.1.311, `2026-11-07-…`, and the first,
-2.1.274, `2026-09-17-…`), with the
+(`docs/live-checks/2026-12-07-claude-code-harness-prompt.md`, build
+2.1.332 on Opus 5.5; before it 2.1.322, `2026-11-21-…`, 2.1.311,
+`2026-11-07-…`, and the first, 2.1.274, `2026-09-17-…`), with the
 one login-specific span, the memory directory, replaced by the
 placeholder `{memory_dir}` that `tools/fabric/launch_prompt.py` fills at
 render (`harvest_memory.default_memory_dir`, the path the harness uses).
@@ -22,8 +22,8 @@ section — which is why the Memory section is in here with its path as a
 placeholder.
 
 **As captured, verbatim.** The text carries the harness's own slips
-(build 2.1.322: "…correct the Edit and publish again.When you use a
-pronoun…" — two paragraphs glued at a lost newline, which on 2.1.311
+(builds 2.1.322 and 2.1.332: "…correct the Edit and publish again.When
+you use a pronoun…" — two paragraphs glued at a lost newline, which on 2.1.311
 glued a "Write code that reads…" sentence there, and on 2.1.274
 followed "it's clickable."), and they stay: the file is what the harness
 sends. Where a slip puts a tool name at a sentence's start, the token

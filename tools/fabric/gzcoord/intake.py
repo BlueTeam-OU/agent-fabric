@@ -39,7 +39,12 @@ on stderr, never a failed delivery or a failed post:
             halves run in, or running at once, gives one job.
 
 Not TO-ROLE, not BROADCAST, not any other type: only an assignment names
-one login (SPEC §13), and only an assignment is work."""
+one login (SPEC §13), and only an assignment is work.
+
+A third thing, answered_lines(): a REPLY or DECISION to this login that
+answers a REQUEST a job of its list stands on (a request: blocker, or the job
+queued from it) prints what the answer made of that job below the delivery.
+It adds and closes nothing."""
 from __future__ import annotations
 
 import json
@@ -154,6 +159,58 @@ def queue_received(classified: list[dict], me: dict, *, jobs: Any = None, err: A
             continue
         if job:
             out.append(f"queued as {job['id']}: {job['title']}")
+    return out
+
+
+def answered_lines(classified: list[dict], me: dict, *, read_jobs: Any = None, refresh: Any = None, err: Any = None) -> list[str]:
+    """The lines to print with a delivery that answers a REQUEST a job of this login stands on: a REPLY (or a DECISION,
+    which answers as a REPLY does) to this login whose IN-REPLY-TO is that REQUEST.
+
+    A `request:<id>` blocker is checked at once, not at the next ten-minute look: the answer is in the journal by now (the
+    journal comes first), so the job's listing already says what the answer made of it (cleared, or re-pointed at the
+    job the answerer made of the request). A job QUEUED FROM that REQUEST is only named, never closed: a REPLY from the
+    REQUEST's sender can withdraw the work or only answer a question about it, and a message cannot tell which, so
+    the receiver decides and `drop`s it with the reason. Best effort like queue_received: a list that cannot be read is
+    a line on stderr, never a failed delivery."""
+    err = err or sys.stderr
+    answers: list[tuple[str, str, str]] = []
+    for c in classified:
+        msg = c.get("msg") or {}
+        meta = msg.get("metadata") or {}
+        rid = meta.get("IN-REPLY-TO")
+        if (c.get("isMine") and msg.get("type") in ("REPLY", "DECISION") and meta.get("TO") == me.get("address")
+                and isinstance(rid, str) and MESSAGE_ID.fullmatch(rid.lower())):
+            # The REPLY's MESSAGE-ID is its sender's text (gzmsg only warns on a bad one): only an id is repeated, as queue_received does.
+            mid = meta.get("MESSAGE-ID")
+            sender = str((c.get("rec") or {}).get("sender") or meta.get("FROM"))[:80]
+            answers.append((rid.lower(), f"the answer {mid}" if isinstance(mid, str) and MESSAGE_ID.fullmatch(mid) else "an answer", sender))
+    if not answers:
+        return []
+    out: list[str] = []
+    try:
+        jobs = _jobs()
+        doc = (read_jobs or jobs.identity.read_jobs)()
+        for rid, mid, sender in answers:
+            for job in doc.get("jobs") or []:
+                if job.get("state") not in jobs.OPEN:   # the list's own notion of open: delivered (a PR up, not merged) is open
+                    continue
+                spec = f"request:{rid}"
+                if spec in [b for b in (job.get("blockers") or []) if isinstance(b, str)]:
+                    entry = ((refresh or jobs.blockers.refresh)([spec], decide=True) or {}).get(spec) or {}
+                    if entry.get("state") == "cleared":
+                        out.append(f"{job['id']}: blocker {spec} cleared by {mid} from {sender}")
+                    elif entry.get("became"):
+                        out.append(f"{job['id']}: {spec} answered by {mid} from {sender}; now waiting on {entry['became']}")
+                    else:
+                        out.append(f"{job['id']}: {mid} from {sender} answers {spec}, which still reads {entry.get('state', 'unknown')}"
+                                   f" ({entry.get('detail') or 'no detail'})")
+                if (job.get("source") or {}).get("message_id") == rid or named_in(str(job.get("title", "")), rid):
+                    out.append(f"{job['id']} was queued from REQUEST {rid}, and {mid} from {sender} answers it: read it, and if it "
+                               f"settles the request, drop {job['id']} with the reason (fabric-jobs drop)")
+    except BaseException as e:  # noqa: BLE001 — any failure is a line; the delivery stands
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        err.write(f"gzcoord: a REPLY to a REQUEST of yours could not be matched against your job list: {e}\n")
     return out
 
 
