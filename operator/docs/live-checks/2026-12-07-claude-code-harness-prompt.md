@@ -18,11 +18,9 @@ Every other section — `# Harness`, the artifact and pronoun paragraph
 (still glued, "…publish again.When you use a pronoun…"), confirm-first,
 privacy, `# Session-specific guidance`, `# Environment`, the
 `mcp__easel__chart` line, `# Context management`, the games, EndConversation
-and WebSearch paragraphs — is unchanged, in the same order. The size
-fits the 2026-12-06 read-back (`2026-12-06-claude-code-2-1-332-readback.md`
-R2: the default body grew from 9,543 to 9,775 bytes on a haiku child);
-the new sentences are 361 bytes with their joining space, so not every byte of that growth is in
-this text, and what the rest is was not read.
+and WebSearch paragraphs — is unchanged, in the same order. The body
+grew from 8,979 to 9,340 bytes: the new sentences, 361 bytes with their
+joining space.
 
 ## What it decides
 
@@ -37,6 +35,13 @@ this text, and what the rest is was not read.
 
 ## Not verified
 
+- Whether the 2026-12-06 read-back corroborates this text. Its R2
+  (`2026-12-06-claude-code-2-1-332-readback.md`) measured the default
+  body of a `-p` haiku child growing from 9,543 to 9,775 bytes: 232
+  bytes, fewer than the 361 added here. Either the haiku body carries
+  other or shorter text, or something else in it shrank; the two R2
+  bodies were not diffed, and an interactive Opus body and a haiku
+  child's are not comparable by size.
 - Whether the new sentences are gated per model (a server capability) or
   carried by the build for every model. Only Opus 5.5 was read; the
   language-culture logins run Opus 5.5 (`routing/profiles.json`), so
