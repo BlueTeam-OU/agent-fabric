@@ -219,7 +219,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import gh  # noqa: E402
 import git  # noqa: E402
 import roots  # noqa: E402
-from github import arm_findings, arm_policy, common, evidence, landed, pr_gate, repo_policy, review_posters as posters_of  # noqa: E402
+from github import arm_findings, arm_policy, common, evidence, landed, pr_gate, repo_policy, review_coverage, review_posters as posters_of  # noqa: E402
 # The rules' names stay importable from here, where the oracle and callers
 # reach them as arm.<name>.
 from github.arm_rules import (  # noqa: E402, F401
@@ -882,7 +882,18 @@ def check_open_findings(repo: str, num: str, pr: dict, defers: list, refuse) -> 
         raise Unanswered(f"cannot list #{num}'s reviews ({e.reason}): gate 4c reads every chain") from None
     if not isinstance(reviews, list):
         raise Unanswered(f"#{num}'s reviews did not read as a list: gate 4c reads every chain")
-    got = arm_findings.read(reviews, trusted)
+    clone = review_coverage.clone_for(repo)
+
+    def range_records(base: str, head: str) -> list | None:
+        # None = unknown, which arm_findings holds open: a clone that lacks the commits cannot say what was in range.
+        if clone is None:
+            return None
+        try:
+            return review_coverage.diff_records(clone, base, head)
+        except review_coverage.CoverageError:
+            return None
+
+    got = arm_findings.read(reviews, trusted, range_records)
     if got.unknown:
         ids = ", ".join(got.supersedable)
         raise refuse(f"{len(got.unknown)} review(s) whose findings cannot be read — {'; '.join(got.unknown[:3])}"
@@ -901,7 +912,10 @@ def check_open_findings(repo: str, num: str, pr: dict, defers: list, refuse) -> 
         lifted += [(f, why) for f in hit]
     if still:
         named = "; ".join(f"{f.label} | {f.level} | {f.path} | {f.summary} (review {f.review_id}, raised on head"
-                          f" {f.head[:8]}, its chain now at {got.chains[f.chain][:8]})" for f in still[:5])
+                          f" {f.head[:8]}, its chain now at {got.chains[f.chain][:8]})"
+                          + (f" NOT_REVIEWED: review {f.not_reviewed_by} judged it fixed or not real but its coverage did"
+                             f" not read {f.path}, so it closes nothing; a review that reads it must judge it"
+                             if f.not_reviewed_by else "") for f in still[:5])
         more = f" (and {len(still) - 5} more)" if len(still) > 5 else ""
         raise refuse(f"{len(still)} finding(s) open in a review chain — {named}{more}: a re-review on that chain"
                      f" (base = the chain's head) or an adjudication (base = the head it was raised on, judgements only)"

@@ -790,6 +790,15 @@ def main() -> int:
         rc, out = run("7", "--basis", "b")
         check("control: a later review on that chain judges F5 fixed: armed",
               rc == 0 and "no finding open across 3 review(s) in 2 chain(s)" in out and "ARMED #7" in out, out)
+        cover = "\n```agent-fabric-coverage v1\n" + json.dumps({"paths": {"tools/fabric/lease.py": {"status": "not read", "reason": "big"}},
+                                                           "lenses": {}}) + "\n```"
+        plain(); reviews(first, fresh, review(5710450123, h2, HEAD, "Judgement: F5 | fixed | the lease is removed\nFinding: none" + cover))
+        rc, out = run("7", "--basis", "b")
+        check("a fixed judgement from a review that did not read the path closes nothing: refused, NOT_REVIEWED names it and the review",
+              rc == 1 and "NOT_REVIEWED: review 5710450123" in out and "pr merge" not in calls(), out)
+        plain(); reviews(first, fresh)
+        rc, out = run("7", "--basis", "b")
+        check("…an unjudged finding is not named NOT_REVIEWED", rc == 1 and "NOT_REVIEWED" not in out, out)
         plain(); reviews(review(5710450123, h2, HEAD, "Judgement: F5 | fixed | the lease is removed\nFinding: none"), fresh, first)
         rc, out = run("7", "--basis", "b")
         check("…listed newest first by the API: read oldest first, the same answer", rc == 0 and "ARMED #7" in out, out)
