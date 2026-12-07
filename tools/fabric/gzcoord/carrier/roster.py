@@ -144,10 +144,11 @@ class GitMainKeys:
         top = self._git("rev-parse", "-q", "--show-toplevel")
         if top.returncode or not top.stdout.strip():
             raise RosterError(f"{self.root} is not a git working tree: fetch the fabric")
+        rel = "identities/keys"
         try:
-            directory = roots.git_path("identities", "keys", base=os.fsdecode(top.stdout).strip())
+            directory = roots.git_path(*rel.split("/"), base=os.fsdecode(top.stdout).strip())
         except ValueError as e:
-            raise RosterError(f"cannot name identities/keys on origin/main of {self.root}: {e}") from None
+            raise RosterError(f"cannot name {rel} on origin/main of {self.root}: {e}") from None
         listing = self._git("ls-tree", "-z", "--full-tree", "refs/remotes/origin/main", "--", directory + "/")
         if listing.returncode:
             return {}
@@ -219,10 +220,10 @@ class Verifier:
     """Detached-signature checks against committed keys, in one scratch GnuPG home.
 
     Each distinct key is imported once into a keyring file of its own and a signature is
-    checked with gpgv against that one file, so "only that key is in the keyring the
+    checked with gpg against that one file, so "only that key is in the keyring the
     check runs in" holds for every row: a row's signature never verifies against another
-    row's key, whatever else was imported before it. gpgv and `gpg --no-autostart` never
-    start gpg-agent, scdaemon or keyboxd: this check reads public keys only, and a per-row
+    row's key, whatever else was imported before it. `gpg --no-autostart` never
+    starts gpg-agent, scdaemon or keyboxd: this check reads public keys only, and a per-row
     agent (and the processes to stop it) was most of what a render cost. A key file that
     also holds secret key packets does not import (gpg then wants the agent): refused as
     "does not import", where it was once imported; a committed secret is no key to trust.
@@ -283,7 +284,8 @@ class Verifier:
                 fh.write(armored_sig)
             with open(data_path, "wb") as fh:
                 fh.write(data)
-            r = subprocess.run(["gpgv", "--homedir", home, "--keyring", ring, "--status-fd=1", sig_path, data_path],
+            r = subprocess.run(["gpg", "--batch", "--no-tty", "--no-autostart", "--homedir", home, "--no-default-keyring",
+                                "--keyring", ring, "--status-fd=1", "--verify", sig_path, data_path],
                                capture_output=True, timeout=GPG_TIMEOUT, check=False)
         except UnicodeEncodeError:
             return "the signature is not ASCII armor"

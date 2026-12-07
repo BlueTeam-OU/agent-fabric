@@ -179,7 +179,7 @@ def main() -> int:
             check("a countersignature by a roster row's key (not the root's) does not verify against the root's",
                   other == {"gamma": "countersignature: the signature does not verify"}, str(other))
 
-            # What a render runs: gpg once per distinct key (imports), gpgv once per signature, one gpgconf (to remove the socket directory), no agent.
+            # What a render runs: gpg once per distinct key (imports), gpg once per signature, no gpgv (a minimal Debian has none), one gpgconf (to remove the socket directory), no agent.
             shims = os.path.join(d, "shims")
             log = counting_shims(shims, ("gpg", "gpgv", "gpgconf", "gpg-connect-agent", "gpg-agent", "scdaemon", "keyboxd", "git"))
             scratch = os.path.join(d, "scratch-tmp")
@@ -198,8 +198,8 @@ def main() -> int:
                 os.environ["PATH"], tempfile.tempdir = saved_path, saved_tmp
             check("three rows: all count", len(good3) == 3 and not bad3, str(bad3))
             check("the counting shims see gpg runs (positive control)", control and tools_run["gpg"] > 0, str(tools_run))
-            check("a render imports each distinct key once (3 agents + the root) and verifies each signature once with gpgv",
-                  tools_run["gpg"] == 4 and tools_run["gpgv"] == 6, str(tools_run))
+            check("a render imports each distinct key once (3 agents + the root) and verifies each signature once, with gpg and no gpgv",
+                  tools_run["gpg"] == 4 + 6 and not tools_run["gpgv"], str(tools_run))
             args = open(log + ".args").read().splitlines()
             gpgconf_args = [a for a in args if a.startswith("gpgconf ")]
             check("a render runs one gpgconf, to remove its socket directory, and no gpg-connect-agent, agent or scdaemon, "
