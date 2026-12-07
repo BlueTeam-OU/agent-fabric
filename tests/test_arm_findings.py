@@ -96,6 +96,17 @@ check("control: the same block, not deleted in the range: closes", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: None)
 check("range unreadable, own entry not read: open", f is not None)
 
+f, _ = run("old.py:9", "fixed", {"paths": {"old.py": entry("read")}, "default": entry("not read")},
+           lambda b, h: [M("new.py", "old.py", "R")])
+check("renamed: the source read, the destination left to a not-read default: not read (review F2)", f is not None)
+f, _ = run("old.py:9", "fixed", {"paths": {"old.py": entry("read")}, "default": entry("read")},
+           lambda b, h: [M("new.py", "old.py", "R")])
+check("control: the same with the default read closes", f is None)
+f, _ = run("a.py:3", "fixed", {"paths": {}, "default": entry("not read")}, lambda b, h: None)
+check("range unreadable: flagged range_unknown, apart from a path marked not read", f is not None and f.range_unknown)
+f, _ = run("a.py:3", "fixed", {"paths": {"a.py": entry("not read")}}, lambda b, h: None)
+check("…an own entry not read is no range_unknown", f is not None and not f.range_unknown)
+
 # An ignored judgement counts as absent: earlier judgements stand.
 raised = review(1, H0, H1, F1.format(path="a.py:3"))
 nr = {"paths": {"a.py": entry("not read")}}

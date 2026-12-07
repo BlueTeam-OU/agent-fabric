@@ -799,6 +799,32 @@ def main() -> int:
         plain(); reviews(first, fresh)
         rc, out = run("7", "--basis", "b")
         check("…an unjudged finding is not named NOT_REVIEWED", rc == 1 and "NOT_REVIEWED" not in out, out)
+        dflt = "\n```agent-fabric-coverage v1\n" + json.dumps({"paths": {}, "default": {"status": "not read", "reason": "big"},
+                                                           "lenses": {}}) + "\n```"
+
+        def ranged(records) -> tuple:
+            """arm with a clone that has the commits and whose diff of the judging range is `records` (an exception
+            instance: git failing)."""
+            def diff(clone, base, head):
+                if isinstance(records, Exception):
+                    raise records
+                return records
+            with mock.patch.object(arm.review_coverage, "clone_for", lambda repo, cwd=None: "/clone"), \
+                    mock.patch.object(arm.review_coverage, "diff_records", diff):
+                return run("7", "--basis", "b")
+
+        plain(); reviews(first, fresh, review(5710450123, h2, HEAD, "Judgement: F5 | fixed | the lease is removed\nFinding: none" + dflt))
+        rc, out = ranged([("M", None, "docs/other.md")])
+        check("a default not read, the finding's path outside the judging range (read from the clone's diff): the judgement closes: armed",
+              rc == 0 and "ARMED #7" in out, out)
+        plain(); reviews(first, fresh, review(5710450123, h2, HEAD, "Judgement: F5 | fixed | the lease is removed\nFinding: none" + dflt))
+        rc, out = ranged([("M", None, "docs/other.md"), ("M", None, "tools/fabric/lease.py")])
+        check("…the path in the range: refused, NOT_REVIEWED names the path not read",
+              rc == 1 and "NOT_REVIEWED: review 5710450123" in out and "did not read tools/fabric/lease.py" in out, out)
+        plain(); reviews(first, fresh, review(5710450123, h2, HEAD, "Judgement: F5 | fixed | the lease is removed\nFinding: none" + dflt))
+        rc, out = ranged(arm.review_coverage.CoverageError("git failed"))
+        check("…a range git cannot read: refused, saying the range was unreadable and from where to run arm",
+              rc == 1 and "could not read that review's range" in out and "from a clone of" in out, out)
         plain(); reviews(review(5710450123, h2, HEAD, "Judgement: F5 | fixed | the lease is removed\nFinding: none"), fresh, first)
         rc, out = run("7", "--basis", "b")
         check("…listed newest first by the API: read oldest first, the same answer", rc == 0 and "ARMED #7" in out, out)

@@ -356,6 +356,20 @@ def diff_changes(repo: str, base: str, head: str) -> tuple[list[str], list[str]]
     return [p for _, _, p in records], [src for _, src, _ in records if src is not None]
 
 
+def range_reader(clone: str | None):
+    """What gate 4c asks of a judging review's range: (base, head) -> diff_records, None when it cannot be read (no clone
+    of the repository, a commit the clone lacks, git failing). Unknown stays unknown: the caller holds a path open
+    on it, never assumes the path outside the range."""
+    def records(base: str, head: str):
+        if clone is None:
+            return None
+        try:
+            return diff_records(clone, base, head)
+        except CoverageError:
+            return None
+    return records
+
+
 def diff_paths(repo: str, base: str, head: str) -> list[str]:
     """The paths of `git diff --name-only <base>..<head>`; diff_changes has the rest."""
     return diff_changes(repo, base, head)[0]

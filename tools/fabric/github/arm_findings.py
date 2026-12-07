@@ -69,6 +69,9 @@ class Finding:
     # The id of the review whose fixed / not-real judgement was withheld because that review did not read this path
     # (j301); "" once any judgement is applied. A finding with it is open and named apart from an unjudged one.
     not_reviewed_by: str = ""
+    # True when it is held for want of the judging range, not for a path the review marked not read: the refusal says
+    # which, because the remedy differs (a clone that has the commits, against a review that reads the path).
+    range_unknown: bool = False
 
 
 @dataclass
@@ -88,11 +91,12 @@ class Reading:
 RangeRecords = Callable[[str, str], "list[tuple[str, str | None, str]] | None"]
 
 
-def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, cache: dict) -> bool:
-    """True when the judging review did not read the finding's path, and the path is in that review's range.
+def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, cache: dict) -> str:
+    """"not read" when the judging review did not read the finding's path and the path is in its range; "range unknown"
+    when only a range that cannot be read keeps it from being outside; "" otherwise.
     post_review refuses a block naming a path outside its range, so a fix-range re-review can never mark an untouched
-    path read: such a path keeps today's reading (the judgement closes), or the gate would hold (a) and (b) open
-    forever. Within the range:
+    path read: such a path keeps today's reading (the judgement closes), or the gate would hold every not-real, and
+    every fix landed in another file, open forever. Within the range:
       - the path deleted at the judging head is never read, whatever the block says;
       - a path renamed in the range is the block's to name by either name, and not read under either is not read;
       - an own entry decides; a path left to `default` is in the range only if the range says so, and a range that
@@ -101,11 +105,11 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
     The Finding path is `<path>[:<line>]`: the line is no part of a coverage key, but a path that really ends in
     :<digits> is named whole."""
     if f.path == "-":
-        return False
+        return ""
     review = review_coverage.read_review(body)
     cov = review.coverage if review else None
     if cov is None:
-        return False
+        return ""
     path = f.path
     if path not in cov.paths and LINE_SUFFIX.search(path):
         path = LINE_SUFFIX.sub("", path)
@@ -116,14 +120,20 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
     names = {path}
     if records is not None:
         if any(st == "D" and p == path for st, _, p in records):
-            return True
+            return "not read"
         names |= {p for _, src, p in records if src == path} | {src for _, src, p in records if p == path and src}
-    entries = [cov.paths[n] for n in names if n in cov.paths]
-    if entries:
-        return any(status != review_coverage.READ for status, _ in entries)
-    if not cov.default_not_read:
-        return False
-    return records is None or any(path in (src, p) for _, src, p in records)
+    unknown = False
+    for name in names:
+        if name in cov.paths:
+            if cov.paths[name][0] != review_coverage.READ:
+                return "not read"
+        elif cov.default_not_read:
+            # Decided per name: a rename's source read and its destination left to a not-read default is not read.
+            if records is None:
+                unknown = True
+            elif any(name in (src, p) for _, src, p in records):
+                return "not read"
+    return "range unknown" if unknown else ""
 
 
 def _where(body: str, label: str) -> tuple[str, str]:
@@ -151,7 +161,7 @@ def _superseded(reviews: list, trusted: set[str]) -> set[int]:
     return out
 
 
-def read(reviews: list, trusted: set[str], range_records: RangePaths | None = None) -> Reading:
+def read(reviews: list, trusted: set[str], range_records: RangeRecords | None = None) -> Reading:
     """The open findings of every chain, from the REST review objects of one PR (any order). `range_records(base, head)`
     is that range's changes (RangeRecords), None when they cannot be read (see _unread)."""
     out = Reading()
@@ -266,11 +276,12 @@ def _apply(pool: list[Finding], verdict: str, rid: str, body: str, marker, range
     if not pool:
         return
     f = pool[0]
-    if verdict in CLEARS and f.open and _unread(f, body, marker, range_records, cache):
-        f.not_reviewed_by = rid
+    why = _unread(f, body, marker, range_records, cache) if verdict in CLEARS and f.open else ""
+    if why:
+        f.not_reviewed_by, f.range_unknown = rid, why == "range unknown"
         return
     f.open = verdict not in CLEARS
-    f.not_reviewed_by = ""
+    f.not_reviewed_by, f.range_unknown = "", False
 
 
 def raised_on(reviews: list, trusted: set[str], head: str) -> set[str]:
