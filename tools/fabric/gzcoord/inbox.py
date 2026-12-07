@@ -123,7 +123,8 @@ CONTRACT, frozen from the Node:
             GZCOORD_TEST_BUS_ANY=1, XDG_RUNTIME_DIR, HOME,
             GZCOORD_DEFAULT_LOCALE_ONLY
   stdout    deliveries (below one, a `queued as jN: <title>` line for each
-            REQUEST to this login it put on the job list, intake.py), the
+            REQUEST to this login it put on the job list, and a line for each
+            job an answering REPLY or DECISION concerns, intake.py), the
             drain's listing, replay/history output, the
             keyword hit, the watch's carrier-down/back lines, the
             journal's held-messages line and, under GZCOORD_JOURNAL=off,
@@ -377,9 +378,9 @@ def show_page(res: dict, write: Callable[[], None]) -> None:
 
 def with_queued(shown: str, classified: list[dict], me: dict) -> str:
     """A delivery, and below it a line for each REQUEST to this login it put
-    on the job list (intake.py). After the journal; the carrier's acknowledgement
+    on the job list and for each job an answering REPLY or DECISION concerns (intake.py). After the journal; the carrier's acknowledgement
     follows the showing (show_page): a job the list could not take is a line on stderr, never an unshown message."""
-    lines = intake.queue_received(classified, me)
+    lines = intake.queue_received(classified, me) + intake.answered_lines(classified, me)
     return shown + "".join(f"\n{x}" for x in lines)
 
 

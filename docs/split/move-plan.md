@@ -237,6 +237,18 @@ removes `operator/` from and merges only what is new. Step D proves that the ope
 operator's data are still written only in agent-fabric's `operator/`; a change to a §1 path
 on blueteam-fabric before step D is refused in review.
 
+The filtered commits carry no signatures: `git filter-repo` rewrites
+every commit and drops its signature, and the pre-push hook refuses an
+unsigned commit in every project. They are not re-signed, and the push
+does not skip the hook. They land as an imported history (ADR-057 §5
+rule 10, the owner's choice of 2026-12-06): `policies/signing.json`
+`imported` names, for `BlueTeam-OU/blueteam-fabric`, the filtered tip
+and the agent-fabric commit it was filtered from. The checker leaves out
+what that tip reaches, and the merge that brings it in is signed and
+judged as any other. That entry lands in agent-fabric before step C's
+pull request is pushed. Step D adds its own tip beside it, after its
+re-run and before its merge is pushed.
+
 ```sh
 git clone --no-local --no-tags --single-branch --branch main <agent-fabric> scratch && cd scratch
 git remote remove origin

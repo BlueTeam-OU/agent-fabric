@@ -62,6 +62,7 @@ is not in the roster has no profile to render.
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -112,37 +113,79 @@ class KeySource(Protocol):
 class GitMainKeys:
     """identities/keys/ as the fabric's origin/main has it (the same rule as
     secretstore.trust: a checkout with no origin/main is an error, never a
-    fallback to the working tree)."""
+    fallback to the working tree).
+
+    The directory is read once, at one commit of origin/main, on the first question: a
+    roster of N rows cost 2N+1 reads, each of them three git processes, and a render
+    runs under the step's 30 s bound. One commit also means the lineage and the keys
+    always agree with each other, which a main that moved between two reads did not
+    guarantee. A fresh instance reads again."""
 
     def __init__(self, root: str, timeout: float = 30.0) -> None:
         self.root, self.timeout = root, timeout
+        self._files: dict[str, bytes] | None = None
 
-    def _show(self, rel: str) -> bytes | None:
-        def git(*a: str) -> subprocess.CompletedProcess:
-            try:
-                return subprocess.run(["git", "-C", self.root, *a], capture_output=True, timeout=self.timeout, check=False)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                # A RosterError, so a stuck or missing git leaves the carrier carrying
-                # nothing (rule 2) and does not end it.
-                raise RosterError(f"git could not read the committed keys: {type(e).__name__}") from e
-        if git("rev-parse", "-q", "--verify", "refs/remotes/origin/main").returncode:
+    def _git(self, *a: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run(["git", "-C", self.root, *a], input=stdin, capture_output=True,
+                                  timeout=self.timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            # A RosterError, so a stuck or missing git leaves the carrier carrying
+            # nothing (rule 2) and does not end it.
+            raise RosterError(f"git could not read the committed keys: {type(e).__name__}") from e
+
+    def _read_all(self) -> dict[str, bytes]:
+        if self._git("rev-parse", "-q", "--verify", "refs/remotes/origin/main").returncode:
             raise RosterError(f"{self.root} has no origin/main to read the keys from: fetch the fabric")
-        # `git show <rev>:<path>` spells the path from the repository's top whatever -C names, and a
+        # `git ls-tree --full-tree` spells the path from the repository's top whatever -C names, and a
         # symlink shim at the old path is no file to it: the operator's prefix under that top, as
         # secretstore.trust asks for it. The prefix is this code's own (roots), not main's: a main
         # on the other side of the move reads as having no keys, never as keys at another place.
-        top = git("rev-parse", "-q", "--show-toplevel")
+        top = self._git("rev-parse", "-q", "--show-toplevel")
         if top.returncode or not top.stdout.strip():
             raise RosterError(f"{self.root} is not a git working tree: fetch the fabric")
+        rel = "identities/keys"
         try:
-            rel = roots.git_path(*rel.split("/"), base=os.fsdecode(top.stdout).strip())
+            directory = roots.git_path(*rel.split("/"), base=os.fsdecode(top.stdout).strip())
         except ValueError as e:
             raise RosterError(f"cannot name {rel} on origin/main of {self.root}: {e}") from None
-        r = git("show", f"refs/remotes/origin/main:{rel}")
-        return r.stdout if r.returncode == 0 else None
+        listing = self._git("ls-tree", "-z", "--full-tree", "refs/remotes/origin/main", "--", directory + "/")
+        if listing.returncode:
+            return {}
+        blobs: dict[str, str] = {}  # file name -> object id
+        for entry in listing.stdout.split(b"\0"):
+            meta, tab, path = entry.partition(b"\t")
+            fields = meta.split()
+            # A blob only, as `git show` of a path would have read it; a name with a slash is no direct child.
+            if tab and len(fields) == 3 and fields[1] == b"blob":
+                name = os.fsdecode(path)
+                if name.startswith(directory + "/") and "/" not in name[len(directory) + 1:]:
+                    blobs[name[len(directory) + 1:]] = fields[2].decode("ascii")
+        if not blobs:
+            return {}
+        oids = sorted(set(blobs.values()))
+        batch = self._git("cat-file", "--batch", stdin="".join(f"{o}\n" for o in oids).encode("ascii"))
+        if batch.returncode:
+            raise RosterError("git could not read the committed keys: cat-file failed")
+        content: dict[str, bytes] = {}
+        data, at = batch.stdout, 0
+        for oid in oids:
+            end = data.find(b"\n", at)
+            header = data[at:end].split() if end >= 0 else []
+            if len(header) != 3 or header[0].decode("ascii", "replace") != oid or header[1] != b"blob":
+                raise RosterError("git could not read the committed keys: cat-file answered out of order")
+            size = int(header[2])
+            content[oid] = data[end + 1:end + 1 + size]
+            at = end + 1 + size + 1
+        return {name: content[oid] for name, oid in blobs.items()}
+
+    def _show(self, name: str) -> bytes | None:
+        if self._files is None:
+            self._files = self._read_all()
+        return self._files.get(name)
 
     def lineage(self) -> dict:
-        raw = self._show("identities/keys/lineage.json")
+        raw = self._show("lineage.json")
         try:
             doc = json.loads(raw) if raw is not None else None
         except ValueError:
@@ -152,7 +195,7 @@ class GitMainKeys:
         return doc
 
     def public_key(self, agent_id: str) -> bytes | None:
-        return self._show(f"identities/keys/{agent_id}.asc")
+        return self._show(f"{agent_id}.asc")
 
 
 def peer_id_ok(peer_id: str) -> bool:
@@ -173,46 +216,81 @@ def canonical_row(row: dict) -> bytes:
                       ensure_ascii=True).encode("ascii")
 
 
-def _drop_homedir_agents(home: str) -> None:
-    """Stop the agents gpg started for a scratch homedir and remove the socket
-    directory gpg made for it under /run/user/<uid>/gnupg/, which nothing else
-    removes: one per verification would otherwise pile up for as long as the
-    carrier runs."""
-    socketdir = subprocess.run(["gpgconf", "--homedir", home, "--list-dirs", "socketdir"], capture_output=True,
-                               text=True, timeout=30, check=False).stdout.strip()
-    subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True, timeout=30, check=False)
-    if os.path.basename(socketdir).startswith("d."):
-        try:
-            os.rmdir(socketdir)
-        except OSError:
-            pass
+class Verifier:
+    """Detached-signature checks against committed keys, in one scratch GnuPG home.
 
+    Each distinct key is imported once into a keyring file of its own and a signature is
+    checked with gpg against that one file, so "only that key is in the keyring the
+    check runs in" holds for every row: a row's signature never verifies against another
+    row's key, whatever else was imported before it. `gpg --no-autostart` never
+    starts gpg-agent, scdaemon or keyboxd: this check reads public keys only, and a per-row
+    agent (and the processes to stop it) was most of what a render cost. A key file that
+    also holds secret key packets does not import (gpg then wants the agent): refused as
+    "does not import", where it was once imported; a committed secret is no key to trust.
+    Even without an agent `gpg --import` makes the socket directory it would use,
+    /run/user/<uid>/gnupg/d.<hash of the home>, which nothing else removes: one gpgconf at
+    exit takes it away. Use as a context manager: the home is made on the first check and
+    removed on exit."""
 
-def verify_detached(armored_sig: str, data: bytes, public_key: bytes, primary_fpr: str) -> str | None:
-    """None when `armored_sig` is a good signature over `data` by a signing
-    SUBKEY of `public_key`, whose primary is `primary_fpr`; else the reason.
-    Only that key is in the keyring the check runs in."""
-    with tempfile.TemporaryDirectory(prefix="gz-roster-") as tmp:
-        os.chmod(tmp, 0o700)
-        base = ["gpg", "--batch", "--no-tty", "--homedir", tmp]
+    def __init__(self) -> None:
+        self._tmp: tempfile.TemporaryDirectory | None = None
+        self._rings: dict[str, str | None] = {}  # sha256 of the key bytes -> keyring path, None if it did not import
+        self._work = 0
+
+    def __enter__(self) -> "Verifier":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        if self._tmp is not None:
+            # Whenever a home was made, not only after a finished import: a gpg killed at its timeout has made the directory too.
+            try:
+                subprocess.run(["gpgconf", "--homedir", self._tmp.name, "--remove-socketdir"],
+                               capture_output=True, timeout=GPG_TIMEOUT, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # a socket directory left is a leak, not a verdict: the checks are done
+            self._tmp.cleanup()
+            self._tmp = None
+
+    def _home(self) -> str:
+        if self._tmp is None:
+            self._tmp = tempfile.TemporaryDirectory(prefix="gz-roster-")
+            os.chmod(self._tmp.name, 0o700)
+        return self._tmp.name
+
+    def _keyring(self, public_key: bytes) -> str | None:
+        """A keyring holding exactly `public_key`, None when it does not import (remembered: the same
+        bytes are asked about again for each row that names the key)."""
+        digest = hashlib.sha256(public_key).hexdigest()
+        if digest not in self._rings:
+            home = self._home()
+            ring = os.path.join(home, f"{digest}.kbx")
+            imp = subprocess.run(["gpg", "--batch", "--no-tty", "--no-autostart", "--homedir", home,
+                                  "--no-default-keyring", "--keyring", ring, "--import"],
+                                 input=public_key, capture_output=True, timeout=GPG_TIMEOUT, check=False)
+            self._rings[digest] = None if imp.returncode else ring
+        return self._rings[digest]
+
+    def verify(self, armored_sig: str, data: bytes, public_key: bytes, primary_fpr: str) -> str | None:
+        """None when `armored_sig` is a good signature over `data` by a signing
+        SUBKEY of `public_key`, whose primary is `primary_fpr`; else the reason."""
         try:
-            imp = subprocess.run(base + ["--import"], input=public_key, capture_output=True,
-                                 timeout=GPG_TIMEOUT, check=False)
-            if imp.returncode:
+            ring = self._keyring(public_key)
+            if ring is None:
                 return "the committed public key does not import"
-            with open(os.path.join(tmp, "sig.asc"), "w", encoding="ascii") as fh:
+            home = self._home()
+            self._work += 1
+            sig_path, data_path = (os.path.join(home, f"{self._work}.{ext}") for ext in ("sig", "data"))
+            with open(sig_path, "w", encoding="ascii") as fh:
                 fh.write(armored_sig)
-            with open(os.path.join(tmp, "data"), "wb") as fh:
+            with open(data_path, "wb") as fh:
                 fh.write(data)
-            r = subprocess.run(base + ["--status-fd=1", "--verify", os.path.join(tmp, "sig.asc"),
-                                       os.path.join(tmp, "data")],
+            r = subprocess.run(["gpg", "--batch", "--no-tty", "--no-autostart", "--homedir", home, "--no-default-keyring",
+                                "--keyring", ring, "--status-fd=1", "--verify", sig_path, data_path],
                                capture_output=True, timeout=GPG_TIMEOUT, check=False)
         except UnicodeEncodeError:
             return "the signature is not ASCII armor"
         except (OSError, subprocess.TimeoutExpired) as e:
             return f"gpg could not run: {type(e).__name__}"
-        finally:
-            _drop_homedir_agents(tmp)
         status = r.stdout.decode("utf-8", "replace").splitlines()
         valid = [l.split() for l in status if l.startswith("[GNUPG:] VALIDSIG ")]
         bad = [l for l in status if l.split(" ")[1:2] in (["BADSIG"], ["EXPKEYSIG"], ["REVKEYSIG"],
@@ -226,6 +304,12 @@ def verify_detached(armored_sig: str, data: bytes, public_key: bytes, primary_fp
         if signer.upper() == primary.upper():
             return "signed by the primary, not by a signing subkey"
         return None
+
+
+def verify_detached(armored_sig: str, data: bytes, public_key: bytes, primary_fpr: str) -> str | None:
+    """One check in a home of its own; a caller with several rows holds a Verifier."""
+    with Verifier() as v:
+        return v.verify(armored_sig, data, public_key, primary_fpr)
 
 
 @dataclass(frozen=True)
@@ -367,6 +451,16 @@ def valid_rows(roster: Roster, keys: KeySource) -> tuple[list[dict], list[Refusa
     if len(roots) != 1:
         raise RosterError("the lineage does not have exactly one root: the coordinator's key is unknown")
     root_id = roots[0]
+    with Verifier() as verifier:
+        _check_signatures(roster, keys, lineage, root_id, refused, refuse, verifier)
+    good = [dict(r) for i, r in enumerate(roster.rows) if i not in refused]
+    bad = [Refusal(str(r.get("agent_id", "")), str(r.get("login", "")), refused[i])
+           for i, r in enumerate(roster.rows) if i in refused]
+    return good, bad
+
+
+def _check_signatures(roster: Roster, keys: KeySource, lineage: dict, root_id: str, refused: dict[int, str],
+                      refuse, verifier: Verifier) -> None:
     for i, row in enumerate(roster.rows):
         if i in refused:
             continue
@@ -382,19 +476,15 @@ def valid_rows(roster: Roster, keys: KeySource) -> tuple[list[dict], list[Refusa
         if agent_key is None or root_key is None:
             refuse(i, "a committed key is missing")
             continue
-        why = verify_detached(str(row["login_signature"]), str(row["identity_show"]).encode("utf-8"),
+        why = verifier.verify(str(row["login_signature"]), str(row["identity_show"]).encode("utf-8"),
                               agent_key, str(rec.get("fingerprint", "")))
         if why:
             refuse(i, f"login signature: {why}")
             continue
-        why = verify_detached(str(row["countersignature"]), canonical_row(row), root_key,
+        why = verifier.verify(str(row["countersignature"]), canonical_row(row), root_key,
                               str(lineage[root_id].get("fingerprint", "")))
         if why:
             refuse(i, f"countersignature: {why}")
-    good = [dict(r) for i, r in enumerate(roster.rows) if i not in refused]
-    bad = [Refusal(str(r.get("agent_id", "")), str(r.get("login", "")), refused[i])
-           for i, r in enumerate(roster.rows) if i in refused]
-    return good, bad
 
 
 def row_host(row: dict, roster: Roster, own_host: str) -> str:

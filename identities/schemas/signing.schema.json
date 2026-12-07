@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:agent-fabric:policies:signing",
-  "title": "policies/signing.json — the signature format and the cut-over commit of each repository, and the forge's keys",
-  "description": "agent-fabric ADR-057 §5 rules 1, 3, 5 and 8. tools/fabric/guards/signing_policy.py reads it for bootstrap and the checker and says the same shape again, so neither acts on a file lint refuses; tools/fabric/lint_rules/signing.py adds what a schema cannot say (each repository is one the registry names, no project twice; each forge key's file is under policies/forge-keys/ and is the key its fingerprint names, and no file there is unlisted).",
+  "title": "policies/signing.json — the signature format, the cut-over commit of each repository, the forge's keys and the imported histories",
+  "description": "agent-fabric ADR-057 §5 rules 1, 3, 5, 8 and 10. tools/fabric/guards/signing_policy.py reads it for bootstrap and the checker and says the same shape again, so neither acts on a file lint refuses; tools/fabric/lint_rules/signing.py adds what a schema cannot say (each repository is one the registry names, no project twice; each forge key's file is under policies/forge-keys/ and is the key its fingerprint names, and no file there is unlisted; each imported repository is one the registry names).",
   "type": "object",
   "required": ["default", "repositories"],
   "additionalProperties": false,
@@ -23,6 +23,16 @@
       "propertyNames": {"pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
       "additionalProperties": {"$ref": "#/$defs/entry"}
     },
+    "imported": {
+      "description": "The tips of histories a rewrite brought into a repository unsigned (ADR-057 §5 rule 10): owner/name, as one of the project's projects/registry.json remotes names it, to the imports there. A commit a listed tip reaches is not judged for its signature, neither by the unsigned-commit refusal nor by rule 5; the commit that brings the history in is. Absent: nothing is admitted.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {"$ref": "#/$defs/import"}
+      }
+    },
     "forge_keys": {
       "description": "The keys the forge signs its own commits with (ADR-057 §5 rule 8): the full uppercase fingerprint of each key's primary, to one line saying whose and since when. Its public key is committed as policies/forge-keys/<fingerprint>.asc. Absent or empty: no commit the forge makes passes rule 5.",
       "type": "object",
@@ -31,6 +41,16 @@
     }
   },
   "$defs": {
+    "import": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tip", "source", "note"],
+      "properties": {
+        "tip": {"description": "The full sha, in the repository the entry names, of the rewritten history's last commit.", "type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "source": {"description": "owner/name@<full sha>: the commit the history was rewritten from, where its originals keep their signatures; with the filter it is what makes the tip reproducible.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}$"},
+        "note": {"description": "Why: the step, the decision and the job.", "type": "string", "pattern": "\\S"}
+      }
+    },
     "entry": {
       "type": "object",
       "additionalProperties": false,

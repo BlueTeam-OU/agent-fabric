@@ -1201,6 +1201,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-11 — rule 2: personas, the clients registry and routing/policies are instance; the guards' exception lists are engine (§5 rule 2).
 - A 2026-11-22 — from step B the operator root falls back to operator/ in the engine tree, until step D (§5 rule 1); the forge keys signing.json lists move with it (rule 2, the owner's choice).
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
+- A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1465,7 +1466,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-20 — a forge-signed commit passes rule 5 only as a clean merge or a Dependabot workflows-only bump (§5 rule 8).
 - A 2026-12-03 — signing is the fabric's alone: the OpenTimestamps install and a readiness check, writing no git configuration, move here (§5 rule 9).
 - A 2026-12-03 — one shared key for now, the owner's, in OpenPGP through fabric-sign; rollout staged by host, only copies passing the check switch; fabric-h2 and InterWeave first; gzapp's wrapper goes when develop-qzapp signs through fabric-sign (§5 r1, r2, r9, §6).
-- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots.
+- A 2026-12-06 — an imported history: what a tip under signing.json `imported` reaches is judged by neither the unsigned refusal nor rule 5; the commit bringing it in is; a tip the clone lacks refuses (§5 rule 10, rule 1).
+- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots, imported history, filter-repo, unsigned import.
 
 ### ADR-058 — A reflection pass turns an agent's own messages into memory candidates (Accepted)
 

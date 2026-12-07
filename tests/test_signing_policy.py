@@ -246,6 +246,48 @@ def main() -> None:
         rule.GPG = saved
     check("(control) the same with gpg: clean", findings(listed) == [], findings(listed))
 
+    print("imported (ADR-057 §5 rule 10)")
+    tip, src = "b" * 40, "acme/source@" + "c" * 40
+    imp = {"tip": tip, "source": src, "note": "step C"}
+    imported = {**listed, "imported": {"oldorg/thing": [imp]}}
+    write(imported)
+    idoc = sp.load(POLICY)
+    check("the reader takes an import", idoc["imported"] == {"oldorg/thing": [imp]}, idoc.get("imported"))
+    check("a project's tips are found by any of its names", sp.imported_tips(idoc, "neworg/thing", REGISTRY, pr) == [tip],
+          sp.imported_tips(idoc, "neworg/thing", REGISTRY, pr))
+    check("another repository's tip admits nothing there", sp.imported_tips(idoc, "acme/widget", REGISTRY, pr) == [])
+    check("no slug, no tips", sp.imported_tips(idoc, None, REGISTRY, pr) == [])
+    write(listed)
+    check("(control) no imported key, no tips", sp.imported_tips(sp.load(POLICY), "neworg/thing", REGISTRY, pr) == [])
+    check("an import of a registered repository: lint clean", findings(imported) == [], findings(imported))
+    f = findings({**listed, "imported": {"nobody/here": [imp]}})
+    check("an import no registry remote names", any("imported names nobody/here" in x for x in f), f)
+    for label, bad in (("a short tip", {**imp, "tip": tip[:12]}),
+                       ("an upper-case tip", {**imp, "tip": tip.upper()}),
+                       ("a 64-hex tip", {**imp, "tip": "b" * 64}),
+                       ("a source with no sha", {**imp, "source": "acme/source"}),
+                       ("a source with a short sha", {**imp, "source": "acme/source@" + "c" * 12}),
+                       ("an empty note", {**imp, "note": " "}),
+                       ("no note", {"tip": tip, "source": src}),
+                       ("an unknown key", {**imp, "signed": True})):
+        doc_bad = {**listed, "imported": {"oldorg/thing": [bad]}}
+        write(doc_bad)
+        try:
+            sp.load(POLICY)
+            check(f"the reader refuses {label}", False, "loaded")
+        except sp.PolicyError as e:
+            check(f"the reader refuses {label}", "imported[oldorg/thing][0]" in str(e), e)
+        f = findings(doc_bad)
+        check("  ... and so does the lint", any("imported" in x for x in f), f)
+    for label, bad in (("an empty list", {"oldorg/thing": []}), ("not a list", {"oldorg/thing": imp}),
+                       ("not an object", [imp]), ("a slug that is not owner/name", {"thing": [imp]})):
+        write({**listed, "imported": bad})
+        try:
+            sp.load(POLICY)
+            check(f"the reader refuses imported as {label}", False, "loaded")
+        except sp.PolicyError as e:
+            check(f"the reader refuses imported as {label}", "imported" in str(e), e)
+
 
 
 try:
