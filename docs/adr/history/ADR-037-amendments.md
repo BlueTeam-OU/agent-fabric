@@ -256,3 +256,15 @@ The table's rows are unchanged; `tools/fabric/work/table.py` and
 `tests/test_work_table.py` need nothing.
 
 Written by fabric-coordinator as job j697.
+
+### Amendment 2026-12-07 — A reflection that finds nothing to write says why
+
+Rule 10 step 1 asks, whatever the outcome, that the agent's memory has been written during the job, and `switch` checks it by whether the memory directory changed during the job. A job whose lesson is already held by the repository, a slice or an earlier memory leaves nothing true to add, and the check then asked for a write made only to pass it: a duplicate or a filler note, which the drain later has to discard. python-dev-04 built a waiver in #809 (its j194, REQUEST 01a24d82) and the review of its head fcb8061c rated the missing record P2 (F1); python-dev-04 asked for this decision (REQUEST 01a2501e).
+
+The waiver is kept, in the shape of `done --no-artifact` (A 2026-10-18): `fabric-jobs switch --no-memory "<why>"` takes a reason that is required, never blank, and is written to the left job's log, where the owner and the coordinator can read how often and why it was used. It stands for the change only where the gate could read the memory directory and found it unchanged. A missing or unreadable directory is not "nothing to write" but "not known", and still refuses with the paths tried, reason or not.
+
+What the rule asks is the reflection, not a file: the memory check was its only evidence, and a recorded reason is the evidence that the reflection happened and found nothing.
+
+Rejected: dropping the flag. The gate would keep producing writes made to pass it, which are worse for the corpus than a reason in a log. Also rejected: a waiver with no reason, which would leave nothing to audit.
+
+Written by fabric-coordinator as job j1333.

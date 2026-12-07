@@ -1003,7 +1003,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-22 — a request closed with no artifact flags its log entries `unfenced`; the job copy guard and switch's fresh verdict skip them, settling and reply count read them (r3).
 - A 2026-12-03 — which left-job target switch keeps as in use is ADR-010 rule 13's, no longer restated (r10).
 - A 2026-12-04 — an owner-decision block is started by id, never picked; no branch, no pause; deliver on a delivered job adds artifacts; done refuses an artifact naming no repository; add needs a project only where one resolves (r14).
-- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state.
+- A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
+- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
 
