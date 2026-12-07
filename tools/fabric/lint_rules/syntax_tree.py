@@ -9,10 +9,11 @@ import warnings
 # calls, and a path key (even with size and mtime) answers for the old file the moment a write lands inside one mtime tick.
 # A changed file is a different key, so no run boundary is needed for correctness; lint.main() clears it only to bound memory.
 # Rules share the trees and must not mutate them (tests/test_syntax_tree.py holds that).
-# The cost is memory: every tree is held until the run ends, about 780 MiB peak for the corpus lint against 66 MiB parsing
-# per rule, for about 8 s of its 70 (#624 review, measured in its sandbox). That fits SUITE_MEM_MIB (1024), what the
-# test pool assumes per slot, the lint being one of its entries. No eviction: each rule walks every file in turn, so a
-# bounded cache would drop each tree before the next rule asks for it and keep only the cost (j910).
+# The cost is memory: every tree is held until the run ends, 896 MiB peak for the corpus lint against 66 MiB parsing per
+# rule, for about 20 s of its 89 s of CPU (j910, on develop-qzapp: operator/docs/live-checks/2026-12-07-lint-parse-cache-
+# memory-on-develop-qzapp.md). That fits SUITE_MEM_MIB (1024), what the test pool assumes per slot, the lint being one of
+# its entries. No eviction: each rule walks every file in turn, so a bounded cache would drop each tree before the next
+# rule asks for it and keep only the cost. Past 1024, raise the lint's slot or make the lint file-major, not evict.
 _TREES: dict[str, ast.Module] = {}
 # ast.walk over a whole module is the dearest step of every rule that scans for a node kind (j914: ~7 walks of the same 2.6M-node
 # corpus per lint, each rebuilding the BFS order through iter_child_nodes). The tree is held beside its node list so a recycled id()
