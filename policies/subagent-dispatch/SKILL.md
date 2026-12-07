@@ -320,6 +320,20 @@ design), no isolation (its one inert tool writes nothing). Read back
 live: an empty `tools:` inherits every tool and the harness refuses an
 agent with none, so the file says `tools: TaskStop`.
 
+## A fork is a writing dispatch
+
+`subagent_type: "fork"` carries your whole context, every tool, and your
+own model, whatever `model` says. The subagent clone guard cannot tell a
+fork from the main session, so a fork with no isolation wrote in your
+clone with nothing stopping it, and the dispatch guard let it through
+until a reading of the 2.1.332 tool descriptions found it. Now the guard
+denies a fork without `isolation: "worktree"`, and leaves `model` alone.
+An isolated fork gets its own worktree and branch, with its git held to
+the worktree (read back live), and like every isolated agent from a job
+copy its worktree is under the main checkout and may start at
+`origin/main`. Reach for a fork only when the work needs the context
+you hold; a contract goes to a class agent, a search to `Explore`.
+
 ## What the hook cannot see: `Workflow` scripts
 
 The `PreToolUse` hook matches the tool name `Agent`. A `Workflow`
@@ -340,7 +354,7 @@ reviewer, and the harness built-ins a class-less call names — whose
 `.claude/worktrees/`, and gives its Bash the review fence. A dispatch
 the guard above never saw still cannot edit the tree it should not be
 in; it can only report. The main session, a fork and an unknown type
-are untouched; whether a Workflow-spawned agent's tool calls carry the
+are untouched (a fork is held at dispatch instead, below); whether a Workflow-spawned agent's tool calls carry the
 `agent_id` / `agent_type` / `cwd` fields the guard reads has not been
 observed live, and absent fields allow — it fails open there, not
 closed. Its decision is `subagent-clone-guard.py` beside it; tested by

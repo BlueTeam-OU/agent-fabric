@@ -103,7 +103,10 @@ def expect(label: str, want: str, tool_input: str) -> None:
 
 def main() -> int:
     print("forks")
-    expect("a fork is allowed with nothing set", "allow", '{"subagent_type":"fork","description":"continue"}')
+    expect("a fork with nothing set is denied", "deny", '{"subagent_type":"fork","description":"continue"}')
+    expect("a fork with empty isolation is denied", "deny", '{"subagent_type":"fork","description":"continue","isolation":""}')
+    expect("a fork with a worktree is allowed", "allow", '{"subagent_type":"fork","description":"continue","isolation":"worktree"}')
+    expect("a fork with a worktree and a model is allowed (the model is ignored)", "allow", '{"subagent_type":"fork","description":"continue","isolation":"worktree","model":"sonnet"}')
 
     print("the review class: all five conditions, or denied -- never asked")
     R = '{"subagent_type":"code-review","model":"fable","description":"Review PR 626 diff","prompt":"..."}'
