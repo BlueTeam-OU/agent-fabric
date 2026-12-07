@@ -12,7 +12,7 @@ origin:
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
-  - 5d8e8db06fd0af5a
+  - d6bbe3eb5544e63a
 ---
 
 ## a fresh session launched for an AUTHORIZES/arm REQUEST may find it already authorized, merged and distributed — read the job's blocker, the PR state and the fleet head first
@@ -84,6 +84,24 @@ Also before *sending* an ask: j1190 (2026-12-07) asked rust-ui-dev-02 for a swee
 sent on 12-05 (01a248b0, its job j212 — named in the live-check's "Not measured" line). A peer job gone from
 its list has ended (done or dropped), so look for its reply: replay my arrivals since the blocker began (`gzcoord-inbox --replay <mid>` per
 arrival to a scratch file, grep `FROM:`), then ask. Cost: a withdrawal and a dropped job on their side.
+
+j1211 + j1212 (2026-12-07): launched fresh on j1211 whose `blocked on` still named the delegating REQUEST
+(01a24b33); the session-start jobs line said "blocker cleared: job:python-dev-01/j296" for j1212. The
+peer's work was already merged: `git log origin/main -S'process_time' -- <test file>` found f59acc558
+(both test files), merged in #805. A "blocker cleared: job:<peer>/jN" line means look for the peer's PR
+before writing anything. `done` refuses a blocked job: `fabric-jobs start <id>` then `done <id> <pr> <sha>`.
+
+j1250 (2026-12-07): third job off the same delegating REQUEST 01a24b33 relaunched fresh with its `blocked on`
+still naming it. The comment's under-count line was already on main: 4dd318c24 (python-dev-02, j211), #801.
+`git log origin/main -S'<the phrase the job asks for>' -- <file>` answered it in one call; the job title's
+path was stale (`control/` is `tools/fabric/control/`), so grep the symbol across the tree first. Every job
+delegated by one REQUEST: close them all when the first is found landed (`fabric-jobs list | grep 01a24b33`).
+j1222 closed the same turn on the same commit (it touched session.py too): `git show <sha> --stat` lists every file a delegated fix carried — match each against the queue.
+
+j1268 (2026-12-07): fourth job off REQUEST 01a24b33, launched fresh with `blocked on: job:user/j715` (an unrelated
+own job that had just ended). python-dev-03's j227 had landed it two hours earlier in #808 (03a451f8b); the PR
+title on `git log --oneline -8 origin/main` named the fix outright. Read main's last merges against the job title
+first: one call, before any memory_find or code read.
 
 *References: queue-sweep-merged-pr-not-stale*
 

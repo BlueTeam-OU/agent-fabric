@@ -5,7 +5,7 @@ topic: "consultant-agreement-review-2026-11"
 description: "BlueTeam consultant (network participation) agreement review of 2026-11-11: where the opinion is, what is open, and why it is not in the public repo"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: "legal-expert-ee-eu"
     host: "develop-qzapp"
@@ -32,7 +32,7 @@ Open facts M1–M6: consultants' countries and form; who holds blueteam.ge; the 
 
 **Owner, 2026-11-11 (later):** asked ch for its offered Art. 361/362 CO list (REQUEST 01a1caf0-acc2-7d00-a29e-44c52c9e5ea6, reply expected) for the Rome I Art. 8 comparison in opinion 4.7. Answered same day (REPLY 01a1caf6, Fedlex SR 220 status 1 Oct 2026, DE/FR/IT), saved in ~/handoff/j23-ch-list-reply.txt; Folded on the owner's word, 2026-11-11: section 9 (both ch replies), 4.7 Rome I comparison (TLS §§ 55/85/97/109, RaKS § 56(1) read 2026-11-11; who pays Estonian sick days 2–8 unread), 4.8 Swiss data section. Pre-fold copy in the session scratchpad only.
 
-**Owner's answers, 2026-11-18:** M4 yes — consultants will handle data BlueTeam processes as processor for its clients (Annex B needs a sub-processor clause, Art 28(2),(4)). M5 no real need — drop date and place of birth. M6 — read the public e-Business Register entry myself. M3 — the owner will supply the CPNA/Guide text through a browser session I open for them. Folded M4–M6 into ~/handoff opinion 2026-11-18 (sha256 64ae254a; pre-fold copy ~/agent-fabric-tmp/j23-opinion-pre-2026-11-18.md); M6: register shows one board member who may represent alone. The .html copy in ~/handoff is now stale. Chrome opened with profile ~/agent-fabric-tmp/j23-chrome-profile for the CPNA.
+**Owner's answers, 2026-11-18:** M4 yes — consultants will handle data BlueTeam processes as processor for its clients (Annex B needs a sub-processor clause, Art 28(2),(4)). M5 no real need — drop date and place of birth. M6 — read the public e-Business Register entry myself. M3 — the owner will supply the CPNA/Guide text through a browser session I open for them. Folded M4–M6 into ~/handoff opinion 2026-11-18 (sha256 64ae254a; pre-fold copy a session scratch path); M6: register shows one board member who may represent alone. The .html copy in ~/handoff is now stale. Chrome opened with profile a session scratch path for the CPNA.
 
 **How to apply:** when the owner answers, finish the opinion and commit it only where the owner says; send the reclassification and court-clause questions to the Georgian or Swiss holder as M1 dictates.
 

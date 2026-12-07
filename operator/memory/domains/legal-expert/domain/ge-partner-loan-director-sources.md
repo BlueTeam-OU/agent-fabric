@@ -12,7 +12,7 @@ origin:
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
-  - 65f8de6f83cfcb50
+  - f4d1fa2dcad80713
 ---
 
 ## Georgian rules for an LLC's sole-partner decisions, partner loans (Civil Code 625(7) lari rule) and director service agreements, read on Matsne 2026-12-06
@@ -46,6 +46,6 @@ Read in the Georgian original on Matsne on 2026-12-06 (job j36). Versions: Law o
 **Law on Electronic Documents and Electronic Trust Services**
 - Art 3(1): a qualified electronic signature has the same legal force as a handwritten one.
 
-Applied in the Gzapi LLC drafts review: ~/agent-fabric-tmp/claude-1030/-home-legal-expert-ge-projects/63b65f98-3a72-458a-9c73-42289ca3b919/scratchpad/2026-12-06-gzapi-corporate-drafts-review.md. That file is not yet filed in any repository.
+First applied on 2026-12-06 in a review of an LLC's sole-partner decision, shareholder loan and director service agreement drafts.
 
-*Observed 2026-12-06 (legal-expert)*
+*Observed 2026-12-07 (legal-expert)*
