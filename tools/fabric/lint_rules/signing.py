@@ -1,4 +1,4 @@
-"""tools/fabric/lint_rules/signing.py — policies/signing.json and policies/forge-keys/ (agent-fabric ADR-057 §5 rules 1, 3, 5, 8).
+"""tools/fabric/lint_rules/signing.py — policies/signing.json and policies/forge-keys/ (agent-fabric ADR-057 §5 rules 1, 3, 5, 8, 10).
 A part of tools/fabric/lint.py, the entry point."""
 from __future__ import annotations
 
@@ -144,4 +144,11 @@ def signing_findings(root: str, policy_path: str, registry_path: str) -> list[st
             findings.append(f"{WHERE}: {named[pid]} and {slug} both name project {pid}; one entry per repository")
             continue
         named[pid] = slug
+    # The checker matches imports to a repository as it matches entries; a
+    # slug no registry remote names would admit a history nowhere and look
+    # as if it did.
+    for slug in sorted(doc.get("imported") or {}):
+        if owner.get(slug.lower()) is None:
+            findings.append(f"{WHERE}: imported names {slug}, which is not the owner/name of any remote in "
+                            "projects/registry.json")
     return findings
