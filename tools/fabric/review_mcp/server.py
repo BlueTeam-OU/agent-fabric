@@ -15,6 +15,13 @@ CONTRACT
   children   no shell; git with config that names a program overridden; every child in the review guard's CLEAN_ENV (scope.py), a byte
              cap that the result says it reached, a wall budget, and its whole process group ended on expiry (runner.py).
   writes     none: no tool names a verb that writes, fetches or moves a ref, and review_check runs where nothing it can reach is writable.
+  stamp      every tool result, an error too, opens with one line `OBS: obs-<n>` (n from 1, per server process) and the server appends one
+             JSON line {id, tool, args, ok, bytes} to its observation log: a report that cites [[obs-<n>]] can be checked against what the
+             reviewer actually read (github/review_observations.py; advisory). bytes is the size of the result text without the stamp.
+             The log is FABRIC_REVIEW_OBS_LOG when set, else <agent state dir>/review-observations/<utc>-<pid>.jsonl
+             (runtime/identity.py agent_state_dir): the posting session
+             reads it afterwards. A log path inside the reviewed clone is refused (the review would write into what it reviews), and a log
+             that cannot be written is said on stderr and never ends the server; the id is still stamped, so the validator calls it unlogged.
   exit       0 at end of input.
 """
 from __future__ import annotations
@@ -22,10 +29,13 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 sys.dont_write_bytecode = True   # before the imports below: a server run from an install tree leaves no __pycache__ in it (as subagent-clone-guard.py)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "runtime"))
+import identity  # noqa: E402 — the state directory's one resolver (ADR-003 rule 1)
 from review_mcp import gittools, sandbox, scope  # noqa: E402
 
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -61,11 +71,48 @@ def tool_table(box: sandbox.Sandbox) -> dict:
     }
 
 
+def obs_log_path(now: float | None = None) -> str:
+    explicit = os.environ.get("FABRIC_REVIEW_OBS_LOG")
+    if explicit:
+        return os.path.abspath(explicit)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    return os.path.join(identity.agent_state_dir(), "review-observations", f"{stamp}-{os.getpid()}.jsonl")
+
+
 class Server:
     def __init__(self) -> None:
         self.tools = tool_table(sandbox.Sandbox())
+        self.observations = 0
+        self.log_path = obs_log_path()
+        self.log_refused = False
 
     def call(self, name: str, args: object) -> dict:
+        """The result of one tool call, stamped and logged as an observation (see CONTRACT, stamp)."""
+        result = self._call(name, args)
+        self.observations += 1
+        ident = f"obs-{self.observations}"
+        text = result["content"][0]["text"]
+        self._log({"id": ident, "tool": name if isinstance(name, str) else None, "args": args if isinstance(args, dict) else None,
+                   "ok": not result["isError"], "bytes": len(text.encode("utf-8"))})
+        result["content"][0]["text"] = f"OBS: {ident}\n{text}"
+        return result
+
+    def _log(self, row: dict) -> None:
+        if self.log_refused:
+            return
+        try:
+            where = os.path.realpath(self.log_path)
+            project = os.environ.get("CLAUDE_PROJECT_DIR")
+            if project and (where + os.sep).startswith(os.path.realpath(project) + os.sep):
+                self.log_refused = True
+                print("fabric-review: the observation log is inside the reviewed clone; nothing is logged", file=sys.stderr)
+                return
+            # wait: a stalled lock holder must not hang a review's tool call.
+            identity.append_line(where, json.dumps(row, ensure_ascii=False, separators=(",", ":"), default=str), wait=5)
+        except OSError as e:
+            print(f"fabric-review: the observation log cannot be written ({type(e).__name__})", file=sys.stderr)
+
+    def _call(self, name: str, args: object) -> dict:
         entry = self.tools.get(name)
         if entry is None:
             return _result(f"unknown tool {name}", error=True)

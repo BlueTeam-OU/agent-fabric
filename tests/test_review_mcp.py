@@ -49,6 +49,12 @@ def sh(argv: list[str], cwd: str, timeout: int = 60) -> str:
     return subprocess.run(argv, cwd=cwd, env=env, check=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
 
 
+def unstamped(text: str) -> str:
+    """The result without its `OBS: obs-N` line: the older cases are the oracle for everything after it, unchanged."""
+    first, _, rest = text.partition("\n")
+    return rest if first.startswith("OBS: obs-") else text
+
+
 def alive(pid: int) -> bool:
     """A zombie is not alive: the container's pid 1 may not reap what a killed group leaves."""
     try:
@@ -149,7 +155,7 @@ def main() -> int:
 
     def call(name: str, **args) -> tuple[bool, str]:
         r = server.call(name, args)
-        return r["isError"], r["content"][0]["text"]
+        return r["isError"], unstamped(r["content"][0]["text"])
 
     print("-- option injection: a leading \"-\" in every field")
     valid = {"review_diff": {"base": base, "head": head, "pathspec": "f.txt"},
@@ -669,7 +675,7 @@ def main() -> int:
     check("tools/list: the six tools, each with an input schema",
           [t["name"] for t in by[2]["result"]["tools"]] == ["review_diff", "review_log", "review_show", "review_blame", "review_grep", "review_check"]
           and all(t["inputSchema"]["type"] == "object" for t in by[2]["result"]["tools"]), str(by[2]))
-    check("tools/call: a log of the head", by[3]["result"]["isError"] is False and by[3]["result"]["content"][0]["text"].startswith(head))
+    check("tools/call: a log of the head", by[3]["result"]["isError"] is False and by[3]["result"]["content"][0]["text"].startswith("OBS: obs-1\n" + head))
     check("a refusal is a result with isError, not a protocol error", by[4]["result"]["isError"] is True and "error" not in by[4])
     check("an unknown method is -32601; a line that is not JSON is -32700 with a null id",
           by[5]["error"]["code"] == -32601 and by[None]["error"]["code"] == -32700, str(by))
@@ -803,7 +809,7 @@ def ast_clean_env() -> tuple[str, ...]:
 def fresh(tool: str, **args) -> tuple[bool, str]:
     """A server of its own: the proofs of the one the other cases used are not the proofs of this one."""
     r = srv.Server().call(tool, args)
-    return r["isError"], r["content"][0]["text"]
+    return r["isError"], unstamped(r["content"][0]["text"])
 
 
 def sandbox_cases(server, call, head, base, clone, evidence, scratch, home, secret_file, ssh_file, marks) -> None:
