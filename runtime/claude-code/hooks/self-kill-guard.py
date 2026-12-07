@@ -774,7 +774,7 @@ RUNNERS = NESTED | {"perl", "ruby", "node", "source", "."}
 # Programs that run a command they are given, beside PREFIXES, for _runs_what_it_writes alone: every word behind one is
 # a candidate for the command it runs, as behind a prefix, so `ionice -c3 "$f"` and `chrt -f 1 k` reach the written
 # file (j920). Named rather than inferred: `ionice -c3 k` and `chmod 755 k` have one shape, and reading every unknown
-# program's operands as a command denied `gh pr comment --body-file notes.md` after a notes file was written. Kept out
+# program's operands as a command would deny `gh pr comment --body-file notes.md` after a notes file was written. Kept out
 # of PREFIXES, which also steers the kill reading (kill_after_prefixes, TOOL_NAMES) and _runs_a_shell.
 RUN_WRAPPERS = {"flock", "ionice", "chrt", "taskset", "numactl", "strace", "ltrace", "valgrind", "watch", "su",
                 "runuser", "doas", "setpriv", "unshare", "nsenter", "chroot", "firejail", "systemd-run", "xvfb-run",
@@ -805,8 +805,8 @@ def _store_segments(line: str) -> list[list[str]]:
     marks: list[tuple[str, bool]] = []
     out, piped = [], False
     for words, (before, heredoc) in zip(segments(line, marks), marks):
-        # A parenthesis keeps the pipe (`cat <<'X' | ( dd of=k )`): a subshell's stdin is the pipe's.
-        piped = heredoc or (piped and before in ("|", "|&", "(", ")"))
+        # No parenthesis: heredoc_operators reads no line with one beside a `<<`, so such a line never opens a body.
+        piped = heredoc or (piped and before in ("|", "|&"))
         if piped:
             out.append(words)
     return out
@@ -880,8 +880,9 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
     The cost, accepted: a command that writes a file from a here-document and also holds any runner word, an argument
     included (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`), or any `/` word outside a data reader or a
     command that receives the body (`./other.sh`, `ls /tmp`, `cd /repo && ls`, `cd /repo && git commit -F - <<'EOF'`,
-    `mkdir -p /tmp/x`, `chmod +x ./k.sh`), or a file named like a command it holds (`cat > cat`), or a written name
-    behind a wrapper that runs something else (`cat > make <<'X'`, then `flock -x 9 make`), keeps the body judged, a
+    `mkdir -p /tmp/x`, `chmod +x ./k.sh`), or a file named like a command it holds (`cat > cat`), or behind a
+    run-wrapper a `$` word or a written name that is not the file run (`flock "$LOCK" make`, `ionice -c3 git commit -F -
+    <<'EOF'`, whose `commit` the store's operands made a written name), keeps the body judged, a
     false deny and a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat k.sh`, `find .
     -name k.sh | grep k`, `ionice -c3 cargo build`, `gh pr comment 5 --body-file notes.md`) stays allowed.
 
@@ -902,13 +903,15 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
             words = words[1:]
         if not words:
             continue
-        prefixed = os.path.basename(words[0]) in PREFIXES | RUN_WRAPPERS
+        prefixed = os.path.basename(words[0]) in PREFIXES
         # `.` and `exec` are runners as the command word only (`find .` is no run), or behind a prefix (`command .`).
+        # Not behind RUN_WRAPPERS: a program execs no builtin, and `ionice -c3 find .` is common.
         if any(w2 != "." and _is_runner(w2) for w in words for w2 in w.split()) or words[0] in (".", "exec") \
                 or (prefixed and "." in words[1:]):
             return True
-        # Behind a prefix every word is a candidate for the command it wraps (`timeout 5 ./k.sh`, `env -i $f`).
-        position = words if prefixed else words[:1]
+        # Behind a prefix or a run-wrapper every word is a candidate for the command it wraps (`timeout 5 ./k.sh`,
+        # `env -i $f`, `ionice -c3 "$f"`).
+        position = words if prefixed or os.path.basename(words[0]) in RUN_WRAPPERS else words[:1]
         if any("$" in w or "`" in w or mention(w) for w in position):
             return True
         if any("/" in w for w in (position if tuple(raw) in opening or words[0] in DATA_READERS else words)):

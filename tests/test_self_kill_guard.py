@@ -727,6 +727,9 @@ def main() -> int:
               ("a note, then flock /tmp/l make", "cat > notes.txt <<'X'\n{kill}\nX\nflock /tmp/l make"),
               # j920: the opening line's other commands are judged as any line's, so a `/` word there counts too.
               ("cd /repo && a commit message", "cd /repo && git commit -F - <<'EOF'\n{kill}\nEOF"),
+              # j920: behind a run-wrapper every word is a candidate, a `$` word or a word the store was handed too.
+              ("a note, then flock \"$LOCK\" make", "cat > notes.txt <<'X'\n{kill}\nX\nflock \"$LOCK\" make"),
+              ("ionice -c3 git commit -F -", "ionice -c3 git commit -F - <<'EOF'\n{kill}\nEOF"),
               ("cat > cat, the writer's own name", "cat > cat <<'X'\n{kill}\nX"))
     for label, tmpl in stored:
         d = by_pid(tmpl.format(kill=f"kill {W}"))
@@ -762,13 +765,23 @@ def main() -> int:
                         ("a PR body from stdin", "gh pr create --title t --body-file - <<'EOF'\n{kill}\nEOF"),
                         ("a note, then gh pr comment --body-file it",
                          "cat > notes.md <<'X'\n{kill}\nX\ngh pr comment 5 --body-file notes.md"),
-                        ("a note that names pkill", "cat > notes.txt <<'X'\npkill is a tool\nX")):
+                        ("a note that names pkill", "cat > notes.txt <<'X'\npkill is a tool\nX"),
+                        # `.` behind a run-wrapper is a directory: no program execs the builtin. Mutation: read `.`
+                        # behind RUN_WRAPPERS as behind a prefix.
+                        ("a note, then ionice -c3 find .", "cat > k.sh <<'X'\n{kill}\nX\nionice -c3 find . -name k")):
         # By pid a file write already keeps the body (_data_only, review of #612 P3), so only the readers are pinned (git is no data reader).
         if label.startswith("cat <<X"):
             d = by_pid(tmpl.format(kill=f"kill {W}"))
             check(f"a body no command runs stays allowed by pid: {label}", d is None, d)
         d = g.decision(tmpl.format(kill="pkill -f claude-fable"), CLAUDE, shell=False)
         check(f"a body no command runs stays allowed by pattern: {label}", d is None, d)
+    # j920: every run-wrapper reaches the written name behind it. Spelled here, not read from g.RUN_WRAPPERS, so a
+    # member dropped from the set fails its case instead of taking the case with it. Mutation: drop "strace".
+    for w in ("chroot", "chrt", "doas", "entr", "firejail", "flock", "ionice", "ltrace", "nsenter", "numactl", "parallel",
+              "runuser", "script", "setpriv", "strace", "su", "systemd-run", "taskset", "unshare", "valgrind", "watch",
+              "xvfb-run"):
+        d = g.decision(f"cat > k <<'X'\npkill -f claude-fable\nX\nchmod +x k; {w} k", CLAUDE, shell=False)
+        check(f"a stored body run behind a run-wrapper denies: {w} k", d is not None and d[0] == "deny", d)
     # j920: commands RUN_WRAPPERS and the opening line's other commands now reach, with no kill in a body: nothing.
     for cmd in ("flock /tmp/l make", "ionice -c3 cargo build",
                 "git commit -m \"$(cat <<'EOF'\nfix: the guard reads wrappers\nEOF\n)\"",
