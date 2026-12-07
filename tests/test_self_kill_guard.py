@@ -771,6 +771,11 @@ def main() -> int:
               # j920: behind a run-wrapper every word is a candidate, a `$` word or a word the store was handed too.
               ("a note, then flock \"$LOCK\" make", "cat > notes.txt <<'X'\n{kill}\nX\nflock \"$LOCK\" make"),
               ("ionice -c3 git commit -F -", "ionice -c3 git commit -F - <<'EOF'\n{kill}\nEOF"),
+              # Review of #820, F8: a prefix-led command on the opening line, whose own operands the wide set made
+              # written names. Kept failing closed: narrowing the wide set releases F2's renames. Kills: `wide =
+              # narrow` in _written_names.
+              ("a note && timeout 60 cargo build on the opening line",
+               "cat > notes.txt <<'X' && timeout 60 cargo build\n{kill}\nX"),
               ("cat > cat, the writer's own name", "cat > cat <<'X'\n{kill}\nX"))
     for label, tmpl in stored:
         d = by_pid(tmpl.format(kill=f"kill {W}"))

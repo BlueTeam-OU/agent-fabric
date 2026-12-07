@@ -916,8 +916,11 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
     `cd /repo && gh pr create --body-file - <<'EOF'`, `mkdir -p /tmp/x`, `chmod +x ./k.sh`), or a file named like a
     command it holds (`cat > cat`), or behind a
     run-wrapper a `$` word or a written name that is not the file run (`flock "$LOCK" make`, `ionice -c3 git commit -F -
-    <<'EOF'`, whose `commit` the store's operands made a written name), keeps the body judged, a
-    false deny and a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat k.sh`, `find .
+    <<'EOF'`, whose `commit` the store's operands made a written name), or a prefix- or keyword-led command on the
+    opening line (`cat > notes.txt <<'X' && timeout 60 cargo build`, `&& sudo make install`, `&& time make`, `&& if
+    true; then make; fi`, `git commit -F - <<'EOF' && nohup make`, whose own operands the wide set made written names
+    and which then mention themselves; the wide set is kept, since narrowing it releases the renames of review of #820,
+    F2), keeps the body judged, a false deny and a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat k.sh`, `find .
     -name k.sh | grep k`, `ionice -c3 cargo build`, `gh pr comment 5 --body-file notes.md`) stays allowed.
 
     Not covered: the file under another name given on a later line (`cp k.sh j` there, then `nohup j`), or given on
