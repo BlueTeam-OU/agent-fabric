@@ -129,9 +129,11 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
                 return "not read"
         elif cov.default_not_read:
             # Decided per name: a rename's source read and its destination left to a not-read default is not read.
+            # The default covers the range's paths, which are destinations (`git diff --name-only`): a rename source
+            # a block need not name is no path of the range, and the default says nothing of it.
             if records is None:
                 unknown = True
-            elif any(name in (src, p) for _, src, p in records):
+            elif any(name == p for _, _, p in records):
                 return "not read"
     return "range unknown" if unknown else ""
 

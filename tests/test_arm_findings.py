@@ -102,6 +102,11 @@ check("renamed: the source read, the destination left to a not-read default: not
 f, _ = run("old.py:9", "fixed", {"paths": {"old.py": entry("read")}, "default": entry("read")},
            lambda b, h: [M("new.py", "old.py", "R")])
 check("control: the same with the default read closes", f is None)
+for old in ("old.py:9", "new.py:9"):
+    f, _ = run(old, "fixed", {"paths": {"new.py": entry("read")}, "default": entry("not read")},
+               lambda b, h: [M("new.py", "old.py", "R")])
+    check(f"renamed: the destination named read, the source unnamed under a not-read default ({old}): closes (review F7)",
+          f is None)
 f, _ = run("a.py:3", "fixed", {"paths": {}, "default": entry("not read")}, lambda b, h: None)
 check("range unreadable: flagged range_unknown, apart from a path marked not read", f is not None and f.range_unknown)
 f, _ = run("a.py:3", "fixed", {"paths": {"a.py": entry("not read")}}, lambda b, h: None)
