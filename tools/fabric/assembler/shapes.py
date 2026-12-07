@@ -288,7 +288,7 @@ def drop_replayed(run: Run) -> None:
                     f"{where} is text an applied correction or supersede replaced (last-drain-report.json replaced_sections or "
                     f"applied_corrections); not written — update or delete {claim['topic']!r}")
             else:
-                # The heading was replaced and this text is not the text it replaced: written, and the replaced heading stands
+                # The heading was replaced and this text is not the text it replaced: written unless the slice already holds it, and the replaced heading stands
                 # again, which verify_replacements refuses for a run of this drain. Named here so the key says why it was no replay.
                 run.reharvested_replaced.append(
                     f"{where} carries other text than the section {heading!r} a correction replaced (claim key {key}, replaced "

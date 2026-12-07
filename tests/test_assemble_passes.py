@@ -232,6 +232,13 @@ def test_other_text_under_a_replaced_heading_is_named_with_both_keys(tmp: str) -
     proc = ta.run_assemble(drain, claims_dir, out)
     assert proc.returncode == 1 and "REPLACED SECTION STANDS" in proc.stderr, proc.stderr
     assert "carries other text than the section 'Status v1 of the thing' a correction replaced" in proc.stderr, proc.stderr
+    assert any("carries other text" in n and n.endswith("; written") for n in proc.stderr.splitlines()), proc.stderr
+    # The same claim again: the slice holds its text now, the run writes nothing, and the entry says so (a review of #808, F3).
+    before = ta.tree(out)
+    again = ta.run_assemble(drain, claims_dir, out)
+    assert again.returncode == 1 and ta.tree(out) == before, again.stderr
+    assert any("carries other text" in n and n.endswith("; not written (the slice already holds this text)")
+               for n in again.stderr.splitlines()), again.stderr
 
 
 def test_a_decision_stated_again_by_a_rerun_keeps_its_place_in_the_report(tmp: str) -> None:
