@@ -227,6 +227,19 @@ def still_replaced(run: Run, entries: list[dict[str, str]]) -> list[dict[str, st
     return kept
 
 
+def _outcome(present: dict[str, str], claim: dict, heading: str, key: str) -> str:
+    """What the run did with a reharvested entry. The write is a no-op only where the files already hold the claim's text under
+    its heading AND the claim replaces nothing else: a correction whose merge_target is another standing section overwrites
+    that section with its text, whatever the claim's own heading holds, so it is written."""
+    target = (claim.get("merge_target") or "").strip()
+    if target and target != heading and target in present:
+        return "written"
+    held = present.get(heading)
+    if held is not None and section_key(held.strip()) == key:
+        return "not written (the slice already holds this text)"
+    return "written"
+
+
 def drop_replayed(run: Run) -> None:
     """A claim whose text an earlier replacement took out is that replacement, harvested again: a second pass over one drain's
     bundles (or a later drain over a memory nobody updated) brought the original back beside, or over, its correction
@@ -264,10 +277,10 @@ def drop_replayed(run: Run) -> None:
             where = f"{label}/{klass}:{topic}#{claim_heading(claim)}: memory {memory_ref(run, claim)}"
             if (claim.get("merge_target") or "").strip() in present:
                 # Replaying a correction after a revert and a revert's first run are one claim to the corpus: nothing in it says
-                # which (the revert's own record is pruned once its text stands). Written, and said, so the pass is not silent.
+                # which (the revert's own record is pruned once its text stands). Said, written or not, so the pass is not silent.
                 if any(e["key"] == key for e in same_heading):
-                    run.reharvested_replaced.append(f"{where} re-applies a text an earlier replacement took out; written (a revert, or "
-                                                    "a correction replayed after its revert)")
+                    run.reharvested_replaced.append(f"{where} re-applies a text an earlier replacement took out; {_outcome(present, claim, heading, key)} "
+                                                    "(a revert, or a correction replayed after its revert)")
             elif any(e["key"] == key for e in same_heading):
                 group.remove(claim)
                 note_superseded(
@@ -275,11 +288,11 @@ def drop_replayed(run: Run) -> None:
                     f"{where} is text an applied correction or supersede replaced (last-drain-report.json replaced_sections or "
                     f"applied_corrections); not written — update or delete {claim['topic']!r}")
             else:
-                # The heading was replaced and this text is not the text it replaced: written, and the replaced heading stands
+                # The heading was replaced and this text is not the text it replaced: written unless the slice already holds it, and the replaced heading stands
                 # again, which verify_replacements refuses for a run of this drain. Named here so the key says why it was no replay.
                 run.reharvested_replaced.append(
                     f"{where} carries other text than the section {heading!r} a correction replaced (claim key {key}, replaced "
-                    f"{', '.join(sorted({e['key'] for e in same_heading}))}); written")
+                    f"{', '.join(sorted({e['key'] for e in same_heading}))}); {_outcome(present, claim, heading, key)}")
 
 
 GIT_TIMEOUT_S = 60

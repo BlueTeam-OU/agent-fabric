@@ -1621,6 +1621,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-28 — gate 2: every account in `carrier-only`, InterWeave alone, the dual run ended; default `carrier-only` since W15-A (#723), no mode builds a relay transport; an account off the channel is carried by no one, its senders' outboxes retry (§2, §6, §7, rules 8, 11, 14).
 - A 2026-11-28 — W15: one transport, the mode picks none: since #723 the carrier alone in every mode, the modes name past stages; the mode file is read by presence, the position report, the Stop hook and the send's token line; no relay-outage drill is judged (§2, §6, rules 7, 9, 11, 14).
 - A 2026-11-29 — a row without `host` is on the coordinator's host (the registry's one with no `ssh`); other hosts' rows name theirs; a second host allowlists the coordinator's peers without a bootstrap dial; rule 2 now names `host` (rule 2).
+- A 2026-12-07 — an agent moves to a second host on the owner's word for that move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted there (rule 1).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
