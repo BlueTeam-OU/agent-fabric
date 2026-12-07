@@ -176,7 +176,10 @@ judged.
    lacks is a refusal. A tip is added by a policy change in review, and
    the rewrite that made it is reproducible from its source: ADR-045's
    step C, the operator's history filtered out of agent-fabric, is the
-   first entry.
+   first entry. What such a history alone brings in is not read line by
+   line in review either: a listed tip also counts its paths as covered,
+   by ADR-065 §5 rule 4 (A 2026-12-07), so adding one is a review
+   decision as much as a signing one.
 
 ## 6. Consequences
 
@@ -224,3 +227,4 @@ The body above reads current; each change's full note is in [history/ADR-057-ame
 | 2026-12-03 | Signing is agent-fabric's | §5 rule 9 (new): the OpenTimestamps install and a readiness check are the fabric's |
 | 2026-12-03 | One shared key for now, staged by host | §5 rule 1 deferred, rule 2, rule 9, §6, §8: every account signs with the owner's key through `fabric-sign` in OpenPGP; a repository is listed per host once its client is installed, bootstrap switching only copies that pass the check; fabric-h2 and InterWeave first; gzapp's wrapper goes once develop-qzapp signs through `fabric-sign` |
 | 2026-12-06 | An imported history | §5 rule 10 (new), rule 1: a history a rewrite brought in unsigned is left unjudged by the tip `policies/signing.json` `imported` lists for its repository; the commit that brings it in is judged |
+| 2026-12-07 | An imported tip also covers review | §5 rule 10: a path only a listed tip brings in counts as read in a review's coverage (ADR-065 §5 rule 4), so adding a tip is a review decision too |

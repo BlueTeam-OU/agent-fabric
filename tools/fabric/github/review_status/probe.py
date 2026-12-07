@@ -310,7 +310,7 @@ def probe(ctx: "Ctx") -> Probe | None:
         # count climbs with correspondence rather than with coverage.
         reviews = gh.api_list(f"repos/{ctx.repo}/pulls/{ctx.pr}/reviews") or []
         posters = review_posters.for_pr(meta.get("author"), cfg.review_posters)
-        p.buckets = classify(reviews, ctx.author, replace(cfg, review_posters=posters))
+        p.buckets = classify(reviews, ctx.author, replace(cfg, review_posters=posters), repo=ctx.repo)
 
         # VERDICT COMMENTS. Unreadable rather than empty, for the same reason
         # the reviews call is: a swallowed failure here would report a clean
