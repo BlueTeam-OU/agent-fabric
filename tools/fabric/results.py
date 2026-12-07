@@ -99,17 +99,18 @@ def fixes_forward(n: int, later: list[dict], cls=classify, repo: str = "") -> li
     return [c for c in later if naming.search(c["subject"]) and cls(c["subject"], c["body"], n, repo) == "fix"]
 
 
-def covers_head(review: dict, head: str) -> bool:
+def covers_head(review: dict, head: str, repo: str | None = None) -> bool:
     """Whether a review, as `gh pr view --json reviews` gives it, is a posted review on `head`: a v1 marker, or a v2
     marker whose coverage block reads with every path read and whose own head is `head` (agent-fabric ADR-065 §5
-    rule 4). A v2 review with a path not read, or a block that does not read, is not coverage of the head."""
+    rule 4). A v2 review with a path not read, or a block that does not read, is not coverage of the head, unless
+    the cwd is a clone of `repo` and an imported history brought the path in (review_coverage.counts)."""
     body, oid = review.get("body") or "", (review.get("commit") or {}).get("oid")
     if oid != head:
         return False
     if body.startswith(REVIEW_MARKER):
         return True
     v2 = review_coverage.read_review(body)
-    return bool(v2 and v2.counts and v2.marker.head == head)
+    return bool(v2 and review_coverage.counts(v2, repo) and v2.marker.head == head)
 
 
 def judge(pr: dict, later: list[dict], now: dt.datetime, window_days: int, cls=classify, repo: str = "",
@@ -118,7 +119,7 @@ def judge(pr: dict, later: list[dict], now: dt.datetime, window_days: int, cls=c
     `later` holds {sha, subject, body, when} for main's commits inside the window."""
     n, head = pr["number"], pr["headRefOid"]
     merged = dt.datetime.fromisoformat(pr["mergedAt"].replace("Z", "+00:00"))
-    reviewed = any(covers_head(rv, head) for rv in pr.get("reviews") or [])
+    reviewed = any(covers_head(rv, head, repo) for rv in pr.get("reviews") or [])
     checks = [c.get("conclusion") or c.get("state") for c in pr.get("statusCheckRollup") or []]
     green = bool(checks) and all(c in GREEN for c in checks)
     own = {c["oid"] for c in pr.get("commits") or []} | {(pr.get("mergeCommit") or {}).get("oid")}

@@ -66,14 +66,16 @@ class Buckets:
         return self.independent + self.blind
 
 
-def uncounted_v2(review: dict) -> str:
+def uncounted_v2(review: dict, repo: str | None = None) -> str:
     """Why a review whose first line opens a v2 marker is not coverage of the commit it is on, or "" when it is (or
     when it is no v2 review). The marker's head must be the commit the review was posted on: post-review writes both
-    from one header, so a disagreement is a review that did not come from it."""
+    from one header, so a disagreement is a review that did not come from it. `repo` (owner/name) lets a path an
+    imported history brought in count as read when the cwd is a clone of it (review_coverage.counts); without it a
+    "not read" path is not covered."""
     v2 = review_coverage.read_review(review.get("body") or "")
     if v2 is None:
         return ""
-    if not v2.counts:
+    if not review_coverage.counts(v2, repo):
         return v2.why_not[:200]
     # Its reviewer was told to raise no finding and post-review refuses one that does, so it read nothing of base..head
     # for defects: counted here it would stand as the engine's review of a head whose new commits nobody may have
@@ -85,7 +87,7 @@ def uncounted_v2(review: dict) -> str:
     return ""
 
 
-def classify(reviews: list[dict], author: str, cfg: Config) -> Buckets:
+def classify(reviews: list[dict], author: str, cfg: Config, repo: str | None = None) -> Buckets:
     """Independent = not authored by the PR author. The empty-body test is
     NOT used to classify: a genuine reviewer may leave an empty-bodied
     review carrying only inline comments. Authorship is the honest axis.
@@ -144,8 +146,9 @@ def classify(reviews: list[dict], author: str, cfg: Config) -> Buckets:
     # reported, login and all, as not coverage.
     posted = [r for r in marked if login_of(r) == author or login_of(r) in cfg.review_posters]
     # A v2 review is coverage only when its block reads and every path is read (ADR-065 §5 rule 4); v1 as before.
-    b.blind = [r for r in posted if not uncounted_v2(r)]
-    b.partial = [r for r in posted if uncounted_v2(r)]
+    why = [uncounted_v2(r, repo) for r in posted]
+    b.blind = [r for r, w in zip(posted, why) if not w]
+    b.partial = [r for r, w in zip(posted, why) if w]
     b.unavailable = [r for r in gone if login_of(r) == author or login_of(r) in cfg.review_posters]
     b.marked_others = [r for r in marked + gone if login_of(r) != author and login_of(r) not in cfg.review_posters]
     b.self_ = [r for r in unmarked if login_of(r) == author]

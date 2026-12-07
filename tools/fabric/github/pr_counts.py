@@ -278,10 +278,11 @@ def checks_word(pr: dict) -> str:
             "EXPECTED": "pending"}.get(state, "none yet" if state is None else f"{str(state).lower()}")
 
 
-def engines_on_head(pr: dict, markers: list[str]) -> set[str]:
+def engines_on_head(pr: dict, markers: list[str], repo: str | None = None) -> set[str]:
     """The engines (review_status's engine_of) of the marked reviews posted on the head: a v1 or legacy marker, or a v2
     review the gate counts (review_coverage reads it in full and its marker names the head). A v2 review with a path
-    not read, or one that does not read, is no engine on the head, as the gate has it."""
+    not read, or one that does not read, is no engine on the head, as the gate has it; a path an imported history brought
+    in counts as read when the cwd is a clone of `repo` (review_coverage.counts)."""
     head = pr.get("headRefOid")
 
     def marked(r: dict) -> bool:
@@ -289,7 +290,7 @@ def engines_on_head(pr: dict, markers: list[str]) -> set[str]:
         v2 = review_coverage.read_review(body)
         if v2 is not None:
             # An adjudication is never the head's review at gates 4 and 4b (review_status.verdicts.uncounted_v2).
-            return v2.counts and v2.marker.head == head and not review_coverage.is_adjudication(body)
+            return review_coverage.counts(v2, repo) and v2.marker.head == head and not review_coverage.is_adjudication(body)
         return any(m in body for m in markers)
 
     return {engine_of(r) for r in (pr.get("reviews") or {}).get("nodes") or []
@@ -415,7 +416,7 @@ def describe(label: str, repo: str, pid: str | None, number: int, pr: dict, budg
             review = "review unread (" + why + ")"
         else:
             engines, unread = required()
-            review = arm_policy.review_summary(engines_on_head(pr, markers), list(engines), str(pr.get("headRefOid") or ""),
+            review = arm_policy.review_summary(engines_on_head(pr, markers, repo), list(engines), str(pr.get("headRefOid") or ""),
                                                unread=unread, additional=list(additional()),
                                                unavailable=engines_unavailable(pr, budget.left))
             review = review if arm_policy.is_head_reviewed(review) else "review " + review
