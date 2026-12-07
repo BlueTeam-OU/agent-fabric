@@ -34,6 +34,9 @@ fi
 # bwrap is called by no hook or script of the fabric: review_check's sandbox (ADR-065 rule 3, review_mcp/sandbox.py) refuses every check
 # without it, so a host lacking it is told at provisioning, not by a review that ran nothing.
 FABRIC_HOST_TOOLS=(bash sudo ssh getent pgrep timeout flock stat sha256sum cmp useradd usermod shred install curl python3 node npm git gh jq gpg paperkey openssl bwrap)
+# Shared libraries the contract needs, named by their key in pkg_for; not in FABRIC_HOST_TOOLS, which CI proves with
+# `command -v`. The soname is host_platform.py's FABRIC_HOST_LIBRARIES.
+FABRIC_HOST_LIBRARIES=(libatomic)
 # What the operator's desktop needs on the host the deck is attached from:
 # kitty, for the graphics protocol the deck shows the agents' avatars with. Not
 # in FABRIC_HOST_TOOLS on purpose: no account calls it, and CI installs that

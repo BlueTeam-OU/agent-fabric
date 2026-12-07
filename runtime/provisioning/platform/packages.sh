@@ -19,7 +19,7 @@ if [[ "${1:-}" == --operator ]]; then operator=1; shift; fi
 # A tool the platform has no package for (almalinux: paperkey) is not listed.
 host_list() {
     local tool skip
-    for tool in "${FABRIC_HOST_TOOLS[@]}"; do
+    for tool in "${FABRIC_HOST_TOOLS[@]}" "${FABRIC_HOST_LIBRARIES[@]}"; do
         for skip in "${PLATFORM_NO_PACKAGE[@]}"; do [[ "$tool" == "$skip" ]] && continue 2; done
         pkg_for "$tool"
     done | sort -u
