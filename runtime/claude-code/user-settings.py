@@ -91,6 +91,19 @@ rules `Bash(fabric)` and `Bash(fabric help)`. Granted only where ~/.local/bin/fa
 bin/fabric, like every command. Every allow or ask rule that starts `Bash(fabric ` is the writer's: one the table
 no longer yields is dropped on the next run.
 
+`permissions.deny` "RemoteTrigger" and `permissions.ask` "Artifact" (the
+owner, 2026-12-07, "go on" on j1331; Claude Code 2.1.332's outward tools,
+OUTWARD_TOOLS below). RemoteTrigger creates cloud scheduled agents, which
+run as no Linux login, and the login is the agent. Artifact publishes a
+page to claude.ai and its own description tells the model to publish
+without being asked; an ask rule still wins in auto mode, so a page goes
+out only when the person at the keyboard approves. Written if absent,
+never duplicated, and a file lacking one is not settled; the account's
+other deny and ask rules stay as read. An account's own allow rule naming
+either tool is kept as read: deny and ask win over allow in Claude Code.
+ListAgents is left alone (it only lists); SendMessage cannot be denied,
+because a session resumes its own subagents with it.
+
 `permissions.defaultMode` "auto" (the owner, 2026-09-26): every agent's
 session starts in auto mode. Eight accounts provisioned by hand had no
 mode and started in the default one, asking for what the classifier
@@ -527,6 +540,20 @@ def ask_rules() -> list[str]:
     return [f"Bash({prefix} *)" for prefix in doc.get("also_asked", {}) if prefix != "_comment"] + fabric_forms(doc)[1]
 
 
+# Tools of the harness that reach outside the login, by the permission list that holds them (see the docstring). A tool
+# name, not a Bash rule, so fabric_owned() never matches it: the stale-rule sweep of `Bash(fabric ...)` leaves it alone.
+OUTWARD_TOOLS = {"RemoteTrigger": "deny", "Artifact": "ask"}
+
+
+def tool_rules(kind: str) -> list[str]:
+    return [tool for tool, k in OUTWARD_TOOLS.items() if k == kind]
+
+
+def denied(doc: dict) -> list:
+    perms = doc.get("permissions") if isinstance(doc.get("permissions"), dict) else {}
+    return perms.get("deny") if isinstance(perms.get("deny"), list) else []
+
+
 def asked(doc: dict) -> list:
     perms = doc.get("permissions") if isinstance(doc.get("permissions"), dict) else {}
     return perms.get("ask") if isinstance(perms.get("ask"), list) else []
@@ -571,7 +598,8 @@ def settled(doc: dict, auto: dict | None) -> bool:
     return (all(current.get(k) == v for k, v in ATTRIBUTION.items())
             and perms.get("defaultMode") == "auto"
             and all(r in allowed(doc) for r in allow_rules())
-            and all(r in asked(doc) for r in ask_rules())
+            and all(r in asked(doc) for r in ask_rules() + tool_rules("ask"))
+            and all(r in denied(doc) for r in tool_rules("deny"))
             and not any(r in allowed(doc) for r in rules()[1])
             and not any(fabric_owned(r) and r not in allow_rules() for r in allowed(doc))
             and not any(fabric_owned(r) and r not in ask_rules() for r in asked(doc))
@@ -649,7 +677,8 @@ def main(argv: list[str]) -> int:
     perms["allow"] = ([r for r in allowed(doc) if r not in withheld and not (fabric_owned(r) and r not in granted)]
                       + [r for r in granted if r not in allowed(doc)])
     perms["ask"] = ([r for r in asked(doc) if not (fabric_owned(r) and r not in ours_ask)]
-                    + [r for r in ours_ask if r not in asked(doc)])
+                    + [r for r in ours_ask + tool_rules("ask") if r not in asked(doc)])
+    perms["deny"] = denied(doc) + [r for r in tool_rules("deny") if r not in denied(doc)]
     perms["defaultMode"] = "auto"
     doc["permissions"] = perms
     doc["hooks"] = with_fabric_hooks(doc.get("hooks"))

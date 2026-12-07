@@ -48,3 +48,27 @@ hard block plus the fleet's one.
 ### Amendment 2026-11-07 — Rule 5's example slip follows the 2.1.311 capture
 
 `runtime/claude-code/harness/en.md` was re-captured on Claude Code 2.1.311 (`docs/live-checks/2026-11-07-claude-code-harness-prompt.md`, j579). The glued sentence rule 5 cited, 2.1.274's "clickable.Write", is no longer in the text; the build's glued sentence is now "publish again.Write". Rule 5 names that one, without a build, so the example holds as long as the capture does; the rule itself is unchanged.
+
+### Amendment 2026-12-07 — The fabric's text wins over a tool description; two outward tools fenced
+
+The fabric replaces the harness's system prompt, not its tool
+descriptions, and nothing had read those. On 2026-12-07 the owner asked
+where Claude Code 2.1.332's tool descriptions and the fabric disagree
+(`docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md`)
+and said "go on" to the fixes (j1331). The Bash tool says to commit only
+when the user asks, where `git.md` says to commit after each logical
+unit, and `git.md` arrives as hook context, outside the `CLAUDE.md`
+override line; the Agent tool counsels against spawning, where ADR-005
+rule 11 makes delegation the default; the `advisor` tool forwards the
+whole transcript to a model routing did not choose; `ListAgents` and
+`SendMessage` reach other local sessions beside GZCoord. Rule 8 says the
+fabric's text is in force, and `CLAUDE.md` names each case where a
+session reads it.
+
+Two tools reach outside the host by themselves, and the settings writer
+now fences them: `RemoteTrigger`, denied, since a cloud agent runs as no
+Linux login (the invariant); `Artifact`, asked, since its description
+tells the model to publish without being asked, and an ask rule still
+holds in auto mode. `SendMessage` is not denied: a session resumes its
+own subagents with it. Its limit stays prose. An account takes the two
+rules at its next `upgrade fabric`.
