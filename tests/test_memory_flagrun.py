@@ -194,6 +194,16 @@ class Phase(FlagRun):
         self.assertEqual(sorted(o.sent), [f"{HOST}/rust-dev-01"])
         self.assertIn("  held: agent-fabric:domains/d/domain/a.md#moved", "\n".join(fr.lines(o, False)))
 
+    def test_the_hold_reads_the_writer_under_the_key_the_slice_lives_at(self):
+        """A merge now records a fabric section under operator/memory/... (j198); execute's hold must find it there."""
+        self.fleet_files(presence=[presence("python-dev-01", "python-dev", True), {"account": "python-dev-02", "host": HOST, "status": "failed"},
+                                   presence("rust-dev-01", "rust-dev", False)])
+        self.report["section_writers"] = {"operator/memory/domains/d/domain/a.md#moved": {"agent": "python-dev-02"}}
+        o = self.go(send=True)
+        self.assertEqual([f.heading for f, _ in o.held], ["moved"])
+        self.assertEqual(sorted(o.sent), [f"{HOST}/rust-dev-01"])
+        self.assertIn("  held: agent-fabric:domains/d/domain/a.md#moved", "\n".join(fr.lines(o, False)))
+
     def test_a_flag_whose_open_request_sits_with_a_silent_account_is_not_sent_to_its_neighbour(self):
         self.go(send=True)                      # no writer recorded: the running holder, python-dev-01, was asked
         self.fleet_files(presence=[{"account": "python-dev-01", "host": HOST, "status": "failed"}, presence("python-dev-02", "python-dev", True),

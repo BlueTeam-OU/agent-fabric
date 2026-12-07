@@ -50,7 +50,8 @@ def claim_identity(item: dict[str, Any]) -> tuple:
 
 def merge_reports(previous: dict[str, Any], current: dict[str, Any],
                   exists: Callable[[str], bool] = lambda _path: True,
-                  holds: Callable[[str, str], bool] = lambda _path, _heading: True) -> dict[str, Any]:
+                  holds: Callable[[str, str], bool] = lambda _path, _heading: True,
+                  canonical: Callable[[str], str] = lambda path: path) -> dict[str, Any]:
     """The drain report this run leaves, given the one already on disk.
 
     A drain across accounts is one run per bundle into the same working
@@ -76,37 +77,56 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     run's, for a reader of one. `files` keeps only what `exists` finds:
     a later run of the stamp may retire or move a file an earlier run
     wrote, and a report naming it counted it in `files_written` (a
-    drain's blind review, 2026-09-26)."""
+    drain's blind review, 2026-09-26).
+
+    `canonical` names the path a ledger path really lives at (see report_canonical): a slice that moved leaves its old path
+    resolving through a compatibility symlink, so an old key passed `exists` and stood beside the new one (memory/domains ->
+    operator/memory/domains, 2026-12-07). The three ledgers are re-keyed to the canonical path; where both are recorded, the
+    canonical key's entry is the one the drain wrote there."""
     marks = {h: v for h, v in (previous.get("watermarks") or {}).items() if isinstance(v, (int, float))}
     for host, mark in (current.get("watermarks") or {}).items():
         marks[host] = mark
     # Who last wrote each section accumulates across drains (ADR-050 rule 3): a section written by an earlier drain
     # keeps its writer until it is written again, and a slice that is gone takes its sections' writers with it.
-    gone = set(current.get("section_writers_gone") or [])
-    moves = current.get("section_moves") or {}
+    def rekey(key: str) -> str:
+        path, hash_, heading = key.partition("#")
+        return f"{canonical(path)}#{heading}" if hash_ else key
+    # The hand-offs name paths as the run spelled them, and a --fabric run spells a moved slice through its alias: re-keyed as the
+    # keys are, or a move of the run never matches the key it moves and the section's writer is dropped with its old file.
+    gone = {rekey(k) for k in current.get("section_writers_gone") or []}
+    moves = {canonical(k): canonical(v) for k, v in (current.get("section_moves") or {}).items()}
 
     def moved(key: str) -> str:
         path, hash_, heading = key.partition("#")
         return f"{moves[path]}#{heading}" if hash_ and path in moves else key
-    # Re-keyed before `gone` and `exists` are asked: both name the path a section lives at now.
-    writers = {moved(k): v for k, v in (previous.get("section_writers") or {}).items() if isinstance(v, dict)}
+    old_writers = {k: v for k, v in (previous.get("section_writers") or {}).items() if isinstance(v, dict)}
+    writers: dict[str, Any] = {}
+    # The aliases first: a canonical key's own entry replaces what the alias said.
+    for k in sorted(old_writers, key=lambda key: rekey(key) == key):
+        writers[moved(rekey(k))] = old_writers[k]
     # ADR-050 rule 3, one writer per section THAT EXISTS: a key whose file is gone, or whose heading the file no longer holds
     # (a section removed outside the assembler), goes too.
     writers = {k: v for k, v in writers.items()
                if k not in gone and exists(k.partition("#")[0]) and holds(k.partition("#")[0], k.partition("#")[2])}
-    writers.update(current.get("section_writers") or {})
+    # This run's keys too: a drain run with --fabric names a slice through the alias (report_rel keys the abspath), and left as
+    # written its entry would sit beside the real key, to be overwritten by the older writer at the next merge.
+    writers.update({rekey(k): v for k, v in (current.get("section_writers") or {}).items()})
     assembled = {claim_identity(c) for c in current.get("claims_assembled") or [] if isinstance(c, dict)}
     current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves", "claims_assembled")}   # hand-offs to this merge, not a record
     # ADR-050 rule 10: every correction the drain applied, kept while the slice it corrected exists (the harvest reads them to
     # skip an applied correction and to name a superseded original), each once.
     applied: dict[tuple, dict[str, Any]] = {}
     for entry in [*(previous.get("applied_corrections") or []), *(current.get("applied_corrections") or [])]:
-        if isinstance(entry, dict) and isinstance(entry.get("slice"), str) and exists(entry["slice"]):
+        if isinstance(entry, dict) and isinstance(entry.get("slice"), str):
+            entry = dict(entry, slice=canonical(entry["slice"]))
+            if not exists(entry["slice"]):
+                continue
             applied[(entry["slice"], entry.get("heading"), entry.get("applied_key"))] = entry
     # j82: the texts replacements took out, across drains too — a later pass over an old bundle must not write them back.
     replaced: dict[tuple, dict[str, Any]] = {}
     for entry in [*(previous.get("replaced_sections") or []), *(current.get("replaced_sections") or [])]:
         if isinstance(entry, dict) and all(isinstance(entry.get(k), str) for k in ("home", "heading", "key")):
+            entry = dict(entry, home=canonical(entry["home"]))
             replaced[(entry["home"], entry["heading"], entry["key"])] = entry
     current = dict(current, replaced_sections=list(replaced.values()))
     if previous.get("stamp") != current["stamp"]:

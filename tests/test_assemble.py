@@ -3478,6 +3478,84 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
         layout._WORKING_COPIES.pop("demo-two", None)
 
 
+def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_lives(tmp: str) -> None:
+    """A slice that moved left its old directory as a compatibility symlink (memory/domains -> operator/memory/domains), so the
+    old key still resolved and stood beside the new one in every project's report (2026-12-07). The key is rewritten to the
+    path the file lives at; where both are recorded the new key's writer stays and the old key goes; applied corrections and
+    replaced sections follow the same rule."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+    with_agents(drain, {"h1": "dev-01"})
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    report = json.loads(read(report_path(out)))
+    real = "operator/memory/domains/rust-ui-dev/domain"
+    os.makedirs(os.path.join(out, real))
+    os.makedirs(os.path.join(out, "memory"))
+    os.symlink("../operator/memory/domains", os.path.join(out, "memory", "domains"))
+    for name, heading in (("both", "Both"), ("alias-only", "Alias only")):
+        with open(os.path.join(out, real, f"{name}.md"), "w", encoding="utf-8") as fh:
+            fh.write(f"## {heading}\n\nText.\n")
+    old, new = "memory/domains/rust-ui-dev/domain", real
+    older, newer, lone = {"agent": "dev-01", "host": "hostA"}, {"agent": "dev-02", "host": "hostB"}, {"agent": "dev-03", "host": "hostC"}
+    report["section_writers"].update({
+        f"{old}/both.md#Both": older, f"{new}/both.md#Both": newer, f"{old}/alias-only.md#Alias only": lone,
+        f"{old}/gone.md#Gone": older})
+    report["applied_corrections"] = [{"slice": f"{old}/both.md", "heading": "Both", "applied_key": "k"}]
+    report["replaced_sections"] = [{"home": f"{old}/both.md", "heading": "Both", "key": "r"}]
+    with open(report_path(out), "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    after = json.loads(read(report_path(out)))
+    writers = after["section_writers"]
+    assert not [k for k in writers if k.startswith("memory/domains/")], "no key under the old path of a moved slice"
+    assert writers[f"{new}/both.md#Both"] == newer, "the key written at the new path is the writer"
+    assert writers[f"{new}/alias-only.md#Alias only"] == lone, "an alias-only key is rewritten, not lost"
+    assert f"{new}/gone.md#Gone" not in writers and f"{old}/gone.md#Gone" not in writers, "a file nowhere is still dropped"
+    # The other two ledgers are filtered again by their own holders in a whole run, so they are asked of the merge itself.
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.slices import merge_reports
+
+    def move(path: str) -> str:
+        return path.replace("memory/domains/", "operator/memory/domains/", 1) if path.startswith("memory/") else path
+    merged = merge_reports(
+        {"stamp": "s0", "applied_corrections": [{"slice": f"{old}/both.md", "heading": "Both", "applied_key": "k"}],
+         "replaced_sections": [{"home": f"{old}/both.md", "heading": "Both", "key": "r"}]},
+        {"stamp": "s", "files": [],
+         "applied_corrections": [{"slice": f"{new}/both.md", "heading": "Both", "applied_key": "k"}]},
+        canonical=move)
+    # A drain run through the alias writes its keys through the alias: they are re-keyed too, and the newer writer stands.
+    through_alias = merge_reports(
+        {"stamp": "s0", "section_writers": {f"{new}/both.md#Both": older}},
+        {"stamp": "s", "files": [], "section_writers": {f"{old}/both.md#Both": newer}}, canonical=move)
+    assert through_alias["section_writers"] == {f"{new}/both.md#Both": newer}, through_alias["section_writers"]
+    # A moved flat file: the run's moves and gone keys are spelled through the alias too, and its writer follows the file.
+    moved_through_alias = merge_reports(
+        {"stamp": "s0", "section_writers": {f"{old}/flat.md#H": older}},
+        {"stamp": "s", "files": [], "section_moves": {f"{old}/flat.md": f"{old}/flat/topic.md"}}, canonical=move)
+    assert moved_through_alias["section_writers"] == {f"{new}/flat/topic.md#H": older}, moved_through_alias["section_writers"]
+    # The real canonicalisation: a stem that is no file is resolved through its parent; a link out of its root stays as it is.
+    from assembler.report import report_canonical
+    from assembler.core import layout
+    wc = os.path.join(tmp, "wc-three")
+    os.makedirs(os.path.join(wc, "operator", "memory", "shared"))
+    os.makedirs(os.path.join(wc, "memory"))
+    os.symlink("../operator/memory/shared", os.path.join(wc, "memory", "shared"))
+    outside = os.path.join(tmp, "outside.md")
+    with open(outside, "w", encoding="utf-8") as fh:
+        fh.write("## X\n")
+    os.symlink(outside, os.path.join(wc, "operator", "memory", "link.md"))
+    layout._WORKING_COPIES["demo-three"] = wc
+    try:
+        assert report_canonical("demo-three", "memory/shared/domain") == "operator/memory/shared/domain", "a stem, through its parent"
+        assert report_canonical("demo-three", "operator/memory/link.md") == "operator/memory/link.md", "a target outside the root"
+        assert report_canonical("demo-three", "memory/nowhere/x.md") == "memory/nowhere/x.md", "nothing resolves: as it is"
+    finally:
+        layout._WORKING_COPIES.pop("demo-three", None)
+    assert [e["slice"] for e in merged["applied_corrections"]] == [f"{new}/both.md"], "one entry, at the path the slice lives at"
+    assert [e["home"] for e in merged["replaced_sections"]] == [f"{new}/both.md"]
+
+
 def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wrote(tmp: str) -> None:
     """A report of a stamp is merged run by run and an oversized entry carries its token count: a rewrite still over budget left
     the old count beside the new, one under budget left the old entry and a split request nobody needed (a project's drain of
@@ -4753,6 +4831,7 @@ def main() -> int:
         test_a_held_slice_takes_its_retitles_out_of_the_report,
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
+        test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_lives,
         test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wrote,
         test_an_oversized_entry_that_names_no_claim_heading_is_carried_by_the_same_stamp_merge,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,
