@@ -188,8 +188,11 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
    and a third host is a further amendment. Its first account is a
    throwaway login for the two-host check, under the limits and waivers
    the operator's record gives for it (ADR-069 here). An agent moves there only on
-   the owner's word on the control parity report, its keyring carried
-   over, not rotated.
+   the owner's word for that move, asked per move: a word on the control
+   parity report is not one (A 2026-12-07). The move
+   (`tools/fabric/move_agent.py`) carries its keyring, agent id, store and
+   jobs over, not rotated; its transport and `fabric-control` keys are
+   minted there (rule 3).
 2. The roster (`runtime/interweave/roster.json`) is the only source of a
    login's PeerId, endpoint and port. A row is keyed by agent id
    (ADR-039) and carries its login, PeerId, endpoint and port, and a
@@ -549,3 +552,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-11-28 | Gate 2: every account in carrier-only, the dual run ends | §2 dual run; §5 rule 8: `relay-record`'s journal-off route named by no account, the default `carrier-only` (W15, #723); §5 rule 11: InterWeave alone in `carrier-only`, every account's mode; §5 rule 14: an account off the channel is carried by no one, its senders retry; §6 first bullet; §7 |
 | 2026-11-28 | W15: one transport, the mode picks none | §2 dual run: past; §5 rule 7: the carrier alone reports to the journal row; rule 9: the re-show after a relay copy holds only for a ledger line from before W15; rule 11: the modes name stages, the mode file's readers, no relay-outage drill judged; rule 14 and §6 first bullet: in every mode (#723) |
 | 2026-11-29 | A row without `host` is on the coordinator's host; a second host renders no dial for it | §5 rule 2 |
+| 2026-12-07 | An agent moves to a second host on the owner's word for that move, by the move tool, its keyring carried | §5 rule 1: a word per move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted on the target |

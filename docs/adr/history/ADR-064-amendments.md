@@ -777,3 +777,45 @@ forbids on the first host; and develop-qzapp has no address fabric-h2
 can dial. The renderer and engine change, with `roster-admit` taking a
 row's host, is python-dev's (fabric-coordinator's job j1072); fabric-h2's
 first row is signed and admitted after it lands.
+
+### Amendment 2026-12-07 — An agent moves to a second host on the owner's word for that move, by the move tool, its keyring carried
+
+What changed. Rule 1 said an agent moves to the second host "on the
+owner's word on the control parity report, its keyring carried over,
+not rotated". It now asks for the owner's word for each move, and names
+the tool and what it carries.
+
+The word. The owner's word of 2026-11-26 was on the control parity
+report (ADR-029 rule 18, A 2026-11-26), and control moved to InterWeave
+only at gate 3 (ADR-029, A 2026-12-02). Neither said anything about
+moving an agent, so on 2026-12-05 the move was asked again, in the
+coordinator's session (j715): the owner chose "move edge-hosting", now,
+the agent directly in the VM, keyring and agent id carried, not
+rotated. The arming word for the two changes the move needs (the roster
+row, the placement) followed on 2026-12-07 ("Arm both"). A word on a
+parity report is about a transport; a move changes where an agent's
+key lives, so it is the owner's each time.
+
+The tool. No carry path existed: `new_agent.py` refuses a host for an
+already-placed login, and enrolling a lineage login re-keys its store.
+`tools/fabric/move_agent.py` (python-dev's j189, #787) moves an existing
+account: the keyring piped account to account through two `hostexec`
+processes, read back against `identities/keys/<id>.asc` and tested with
+a signature; the store cloned with its key ids unchanged; the jobs
+exported and imported with their ids. The transport key is minted on
+the target and the old roster row removed before the new one is
+countersigned (rule 3); the `fabric-control` key is minted by agentd's
+first run there. The cut-over stops the source, waits for the placement
+change in `runtime/hosts/registry.json`, then starts the target and
+pings it. The old account is kept stopped; locking it is the owner's.
+
+The plan. `docs/proposals/j422-control-plane-on-interweave-cli.md`
+§3.4 proposed rotating the ADR-038 subkey on the new host (its Q5). The
+owner's "move means move" (2026-10-30) and the 2026-12-05 word answer
+Q5: carry. The plan now says so.
+
+The first move is edge-hosting's, from develop-qzapp to fabric-h2
+(`operator/docs/live-checks/2026-12-07-edge-hosting-move-to-fabric-h2.md`).
+A rename of the login to `edge-hosting-fabric-h2`, which the owner
+preferred on 2026-11-29, follows as its own step after the move
+(the owner, 2026-12-07: "Move, rename later").

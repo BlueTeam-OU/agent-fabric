@@ -189,17 +189,17 @@ ssh-backend read-back as a live check (ADR-010 §7).
   - The pinned release, installed by its own `install.sh` (ADR-064 rule 4).
   - `interweave-human` added to `release.json` `reports` and `program_sha256`. Today the pin's
     description says the human clients are "installed … and not checked"; that is gap F1.
-- **Keys** (Q5 below asks whether to rotate or carry; the decision is to rotate):
-  - The ADR-038 signing subkey is **rotated**: minted in the H2 account and attested by the
-    parent's certification. "Rotation keeps the identity" (ADR-038 line 43); the key is never
-    copied between hosts.
+- **Keys** (Q5 below, answered 2026-12-05: carry, not rotate; ADR-064 rule 1, A 2026-12-07):
+  - The ADR-038 keyring, primary and signing subkey, is **carried**: piped from the source
+    account to the H2 account by `tools/fabric/move_agent.py`, read back against the committed
+    key and tested with a signature (ADR-038 rule 4: a login moved with its home keeps its key).
   - The transport key is **re-minted** with `transportctl identity init`. This is ADR-064 rule 3's
     re-key: the old PeerId row is removed and revoked on every profile.
   - The `fabric-control` identity key, `<state>/identity-keys/fabric-control.key`, is provisioned
     state (R3): minted on H2 by the first run, owner-only, never copied between hosts, and its
     card is never shared.
-- **Secrets.** The store `BlueTeam-OU/fabric-agent-<id>` is cloned on H2. The old account first
-  re-encrypts it to both key ids, and drops the old key id at cut-over. Then
+- **Secrets.** The store `BlueTeam-OU/fabric-agent-<id>` is cloned on H2 with its key ids
+  unchanged, since the keyring is carried (Q5); no re-encryption. Then
   `fabric-secrets sync` runs on H2. A provider credential reaches H2 only inside the store.
 - **Clocks (R10).** ADR-029's freshness window and "strictly newer" rule compare timestamps made
   on different hosts. Both hosts run chrony (or another NTP client) against a common source, and
@@ -219,8 +219,8 @@ ssh-backend read-back as a live check (ADR-010 §7).
 | 1 | The old account drains its memory (`fabric-ctl edge-hosting memory`), pushes every branch (`fabric-branches`), takes `fabric-jobs` to no active job, and its working copies are clean | edge-hosting |
 | 2 | Jobs move: `fabric-jobs export` on the old account and `import` on H2, piped through hostexec stdin (gap F2). Job state is runtime state, never in git | coordinator |
 | 3 | H2 is provisioned (§3.4) while dormant: agentd is installed but not started, and the working copies are cloned fresh from GitHub. No file is copied between homes | H2 operator, coordinator |
-| 4 | The new PeerId's row (host H2) is signed by the login and countersigned. Every develop-qzapp account re-renders. H2's daemon and carrier start | coordinator |
-| 5 | Cut-over: on the old account `interweave-stop`, then agentd stopped and its user units disabled. `placement.edge-hosting` changes to H2. The address becomes `H2/edge-hosting` (ADR-039: the name changes, the id stays). H2's agentd starts. `fabric-ctl edge-hosting ping` answers over InterWeave | coordinator |
+| 4 | The new PeerId's row (host H2) is signed by the login and countersigned. Every develop-qzapp account re-renders. H2's daemon and carrier stay stopped until step 5: two daemons never answer for one agent id (`move_cutover.py`) | coordinator |
+| 5 | Cut-over: on the old account `interweave-stop`, then agentd stopped and its user units disabled. `placement.edge-hosting` changes to H2. The address becomes `H2/edge-hosting` (ADR-039: the name changes, the id stays). H2's agentd and carrier start. `fabric-ctl edge-hosting ping` answers over InterWeave | coordinator |
 | 6 | The old account is locked, not deleted: a `userdel` on Qubes is undone at boot (ADR-029 §7, lines 306-307). It is retired once a week of H2 rows is clean | owner |
 
 **GZCoord for the remote agent.** The account has no relay, so InterWeave is its only GZCoord
@@ -622,7 +622,8 @@ ADR-064 rule 2 amendment and a render change, both when H2's first row is admitt
 - **Q4 (answered 2026-11-24).** Does H2 get its own operator key, so `fabric-ctl` could run there, or no signer at all?
   The owner, asked whether `op@fabric-h2` gets one: "Mint one for op@fabric-h2". It waits on `op` holding a fabric
   checkout and an own store.
-- **Q5.** Rotate edge-hosting's ADR-038 subkey on H2 (proposed), or carry the keyring over ssh?
+- **Q5 (answered 2026-12-05).** Rotate edge-hosting's ADR-038 subkey on H2, or carry the keyring?
+  The owner: "move edge-hosting", keyring and agent id carried, not rotated (ADR-064 rule 1, A 2026-12-07).
 - **Q6 (answered 2026-10-27).** Break-glass hostexec over SSH for now; an InterWeave peer on a
   public address next.
 - **Q7.** InterWeave's ADR-0064, which is only Proposed, gives automated clients sealed messages
