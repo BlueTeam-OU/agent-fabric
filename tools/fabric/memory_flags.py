@@ -88,6 +88,19 @@ class Flag:
         return f"{self.report_prefix}{self.slice}#{self.heading}"
 
 
+def writer_of(flag: Flag, writers: dict[str, Any]) -> str | None:
+    """The agent that last wrote a flag's section. The drain report keys a fabric slice by where it lives, `operator/memory/...`,
+    since the slices moved; `memory/...` is the old key of a report written before, so both are asked, the current one first."""
+    keys = [flag.report_key]
+    if flag.report_prefix == REPORT_PREFIX["f"]:
+        keys.insert(0, f"operator/{flag.report_key}")
+    for key in keys:
+        agent = (writers.get(key) or {}).get("agent")
+        if agent:
+            return agent
+    return None
+
+
 @dataclass
 class Plan:
     requests: dict[str, list[Flag]] = field(default_factory=dict)       # address -> flags to send
@@ -226,7 +239,7 @@ def route(flag: Flag, writers: dict[str, dict], holders: dict[str, list[str]], r
     held = sorted(holders.get(flag.role, []), key=lambda a: number_of(login_of(a)))
     if not held:
         return None, f"role {flag.role!r} has no holder"
-    writer = (writers.get(flag.report_key) or {}).get("agent")
+    writer = writer_of(flag, writers)
     if writer:
         for a in held:
             if login_of(a) == writer:

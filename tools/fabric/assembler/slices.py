@@ -107,7 +107,9 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     # (a section removed outside the assembler), goes too.
     writers = {k: v for k, v in writers.items()
                if k not in gone and exists(k.partition("#")[0]) and holds(k.partition("#")[0], k.partition("#")[2])}
-    writers.update(current.get("section_writers") or {})
+    # This run's keys too: a drain run with --fabric names a slice through the alias (report_rel keys the abspath), and left as
+    # written its entry would sit beside the real key, to be overwritten by the older writer at the next merge.
+    writers.update({rekey(k): v for k, v in (current.get("section_writers") or {}).items()})
     assembled = {claim_identity(c) for c in current.get("claims_assembled") or [] if isinstance(c, dict)}
     current = {k: v for k, v in current.items() if k not in ("section_writers_gone", "section_moves", "claims_assembled")}   # hand-offs to this merge, not a record
     # ADR-050 rule 10: every correction the drain applied, kept while the slice it corrected exists (the harvest reads them to

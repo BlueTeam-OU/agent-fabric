@@ -3524,6 +3524,29 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
         {"stamp": "s", "files": [],
          "applied_corrections": [{"slice": f"{new}/both.md", "heading": "Both", "applied_key": "k"}]},
         canonical=move)
+    # A drain run through the alias writes its keys through the alias: they are re-keyed too, and the newer writer stands.
+    through_alias = merge_reports(
+        {"stamp": "s0", "section_writers": {f"{new}/both.md#Both": older}},
+        {"stamp": "s", "files": [], "section_writers": {f"{old}/both.md#Both": newer}}, canonical=move)
+    assert through_alias["section_writers"] == {f"{new}/both.md#Both": newer}, through_alias["section_writers"]
+    # The real canonicalisation: a stem that is no file is resolved through its parent; a link out of its root stays as it is.
+    from assembler.report import report_canonical
+    from assembler.core import layout
+    wc = os.path.join(tmp, "wc-three")
+    os.makedirs(os.path.join(wc, "operator", "memory", "shared"))
+    os.makedirs(os.path.join(wc, "memory"))
+    os.symlink("../operator/memory/shared", os.path.join(wc, "memory", "shared"))
+    outside = os.path.join(tmp, "outside.md")
+    with open(outside, "w", encoding="utf-8") as fh:
+        fh.write("## X\n")
+    os.symlink(outside, os.path.join(wc, "operator", "memory", "link.md"))
+    layout._WORKING_COPIES["demo-three"] = wc
+    try:
+        assert report_canonical("demo-three", "memory/shared/domain") == "operator/memory/shared/domain", "a stem, through its parent"
+        assert report_canonical("demo-three", "operator/memory/link.md") == "operator/memory/link.md", "a target outside the root"
+        assert report_canonical("demo-three", "memory/nowhere/x.md") == "memory/nowhere/x.md", "nothing resolves: as it is"
+    finally:
+        layout._WORKING_COPIES.pop("demo-three", None)
     assert [e["slice"] for e in merged["applied_corrections"]] == [f"{new}/both.md"], "one entry, at the path the slice lives at"
     assert [e["home"] for e in merged["replaced_sections"]] == [f"{new}/both.md"]
 

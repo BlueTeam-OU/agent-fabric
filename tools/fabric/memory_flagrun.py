@@ -234,7 +234,7 @@ def execute(flags: list[memory_flags.Flag], sources: dict, writers: dict, fleet:
     held: list[tuple[memory_flags.Flag, str]] = []
     routable = []
     for f in flags:
-        writer = (writers.get(f.report_key) or {}).get("agent")
+        writer = memory_flags.writer_of(f, writers)
         prior = sent.get(f.key, {}).get("to")
         if writer in silent_logins or (prior and (prior in fleet.silent or fleet.open_jobs.get(prior, ()) is None)):
             held.append((f, "the account that last wrote it or was last asked about it did not answer"))

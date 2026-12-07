@@ -79,6 +79,20 @@ class Routing(unittest.TestCase):
                          "python-dev-02 before python-dev-10: numbered, not alphabetical")
         self.assertEqual(mf.route(f, {}, holders, running=set())[1], "lowest-numbered-holder", "no record of a writer")
 
+    def test_the_writer_is_found_under_the_key_the_slice_lives_at_or_the_old_one(self):
+        """The drain report re-keys a moved slice to operator/memory/...; a flag's key is memory/... (j198)."""
+        f = self.flag()
+        holders = {"python-dev": [ADDR[2], ADDR[3]]}
+        moved = {f"operator/{f.report_key}": {"agent": "python-dev-03"}}
+        self.assertEqual(mf.route(f, moved, holders, set()), (ADDR[3], "last-writer"))
+        old = {f.report_key: {"agent": "python-dev-03"}}
+        self.assertEqual(mf.route(f, old, holders, set()), (ADDR[3], "last-writer"), "a report written before the move")
+        both = {**old, f"operator/{f.report_key}": {"agent": "python-dev-02"}}
+        self.assertEqual(mf.route(f, both, holders, set()), (ADDR[2], "last-writer"), "the key where it lives wins")
+        project = _flag("demo", "s.md", "H", "python-dev", [], report_prefix=".agent-fabric/memory/")
+        self.assertIsNone(mf.writer_of(project, {f"operator/{project.report_key}": {"agent": "python-dev-03"}}),
+                          "only a fabric slice moved: a project's key is not asked under operator/")
+
     def test_a_section_no_role_names_and_a_role_nobody_holds_are_unrouted_with_the_reason(self):
         none = mf.route(self.flag(role=None), {}, {"python-dev": [ADDR[1]]}, set())
         self.assertEqual(none[0], None)

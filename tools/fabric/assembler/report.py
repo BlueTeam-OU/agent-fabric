@@ -245,11 +245,13 @@ def report_canonical(project: str, rel: str) -> str:
     """The path a report path lives at once symlinks are followed, keyed as `report_rel` keys it. A slice that moved leaves
     its old directory as a compatibility symlink (memory/domains -> operator/memory/domains): the old key resolved, passed
     the existence check and stayed beside the new one. A path nothing resolves, or one whose target lies outside the root it
-    was found under, is returned as it is: unknown stays unknown."""
+    was found under, is returned as it is: unknown stays unknown. A path that does not exist itself (a replaced section's
+    home is a stem, `memory/shared/domain`) is resolved through its parent and keeps its last component."""
     full = report_path_found(project, rel)
     if full is None:
-        return rel
-    root = full[:len(full) - len(rel)].rstrip(os.sep) if full.endswith(rel) else ""
+        parent, name = os.path.split(rel)
+        return os.path.join(report_canonical(project, parent), name) if parent else rel
+    root = full[:len(full) - len(rel)].rstrip(os.sep)
     real_root, real = os.path.realpath(root or "/"), os.path.realpath(full)
     if not root or os.path.commonpath([real, real_root]) != real_root:
         return rel
