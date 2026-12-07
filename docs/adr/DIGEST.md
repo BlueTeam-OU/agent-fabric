@@ -1166,10 +1166,15 @@ its record disagree, the record wins. Look it up, never read it whole:
   fabric-status names both windows (§5 rule 10).
 - A 2026-12-06 — the pin moves to 2.1.332, `stable` that day, the owner's
   choice with no tag rule; each move names its build; read back first (§8).
+- A 2026-12-07 — Code Mode is not adopted; the guards keep rewriting with
+  updatedInput, since its refusal fires only on a rewritten REPL call or
+  after an earlier rewrite in the same response; adopting reads it back
+  live first (§7).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
-  agent file routing, effort denied, snapshot behind main.
+  agent file routing, effort denied, snapshot behind main, Code Mode, REPL,
+  updatedInput.
 
 ### ADR-044 — Identity kinds: an agent and a human (Accepted)
 

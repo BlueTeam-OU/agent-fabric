@@ -59,7 +59,7 @@ A managed hook that runs a script from a login's own checkout is no stronger tha
 
 ## 7. Future Evolution
 
-The GZCoord inbox as a mod with a timer and a pane, replacing the monitor a session re-arms. Panes for the fleet's state (`fabric-ctl` status, memory pressure, the open pull request's checks). An audit mod, loaded first, that records every call other mods make. Each one is a later amendment and a pull request.
+The GZCoord inbox as a mod with a timer and a pane, replacing the monitor a session re-arms. Panes for the fleet's state (`fabric-ctl` status, memory pressure, the open pull request's checks). An audit mod, loaded first, that records every call other mods make. Each one is a later amendment and a pull request. Claude Code's Code Mode (a `REPL` tool whose scripts call the other tools) is not adopted. The guards that answer with `updatedInput` keep rewriting: Code Mode refuses a script only when its own `REPL` call was rewritten, or, with server-classifier results, an earlier call in the same response, and no guard matches `REPL` (`docs/live-checks/2026-12-07-code-mode-hook-rewrite-bundle-read.md`, read from the binary). A proposal to adopt it reads that back live first (A 2026-12-07).
 
 ## 8. Decision Status
 
@@ -85,3 +85,4 @@ The body above reads current; each change's full note is in [history/ADR-043-ame
 | 2026-11-10 | The pin moves to 2.1.322, npm's `latest` | §5 rule 6: it gated the first move past 2.1.286, and each install (upgrade or `new-agent`) is the gate after it; §8 status: the pin is 2.1.322, `latest` that day by the owner's choice (2026-11-10), after the read-back on that build |
 | 2026-11-21 | Agent files are routed from the tree the guard reads | §5 rule 10 added: an agent file's routed `model:` and `effort:` come from the installed snapshot where managed settings are in force, so a routing change reaches dispatches at the reinstall; running sessions are refused the changed classes until their files are rewritten; `fabric-status` names both windows; §6 consequence |
 | 2026-12-06 | The pin moves to 2.1.332 | §8 status: the pin is 2.1.332, `stable` that day, the owner's choice for this move with no tag rule (2026-12-06), after the read-back on that build |
+| 2026-12-07 | Code Mode is not adopted; the guards keep rewriting | §7: Code Mode is not adopted; the guards that answer with `updatedInput` keep rewriting, since its refusal fires only on a rewritten `REPL` call or, with server-classifier results, after an earlier rewrite in the same response; adopting it reads that back live first |
