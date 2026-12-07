@@ -3529,6 +3529,11 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
         {"stamp": "s0", "section_writers": {f"{new}/both.md#Both": older}},
         {"stamp": "s", "files": [], "section_writers": {f"{old}/both.md#Both": newer}}, canonical=move)
     assert through_alias["section_writers"] == {f"{new}/both.md#Both": newer}, through_alias["section_writers"]
+    # A moved flat file: the run's moves and gone keys are spelled through the alias too, and its writer follows the file.
+    moved_through_alias = merge_reports(
+        {"stamp": "s0", "section_writers": {f"{old}/flat.md#H": older}},
+        {"stamp": "s", "files": [], "section_moves": {f"{old}/flat.md": f"{old}/flat/topic.md"}}, canonical=move)
+    assert moved_through_alias["section_writers"] == {f"{new}/flat/topic.md#H": older}, moved_through_alias["section_writers"]
     # The real canonicalisation: a stem that is no file is resolved through its parent; a link out of its root stays as it is.
     from assembler.report import report_canonical
     from assembler.core import layout

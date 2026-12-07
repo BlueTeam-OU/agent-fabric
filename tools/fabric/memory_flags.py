@@ -14,7 +14,7 @@ THE FLAG   one per SECTION, however many of its anchors failed or readers marked
            `helpful` marks are not flags. A model's hint (rule 6) may be attached to a flag by the
            caller; it is rendered, marked as a guess, and changes nothing else.
 
-THE OWNER  rule 3, per section: the agent that last wrote it (`writers[flag.report_key]["agent"]`, the drain's
+THE OWNER  rule 3, per section: the agent that last wrote it (`writer_of`: the report key under `operator/` first, the old one after; the drain's
            state, the assembler's per-section record) if it still holds the section's role; else the
            role's running holder; else its lowest-numbered holder. The section's role is the one in
            its Observed tail, else the first directory of a project corpus's slice. A section no
@@ -84,7 +84,8 @@ class Flag:
 
     @property
     def report_key(self) -> str:
-        """The section as the drain report's `section_writers` names it."""
+        """The section as a report written before the slices moved to `operator/` names it in `section_writers`; for a fabric slice the
+        key now carries that prefix (see `writer_of`)."""
         return f"{self.report_prefix}{self.slice}#{self.heading}"
 
 

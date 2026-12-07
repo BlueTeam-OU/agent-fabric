@@ -88,16 +88,17 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
         marks[host] = mark
     # Who last wrote each section accumulates across drains (ADR-050 rule 3): a section written by an earlier drain
     # keeps its writer until it is written again, and a slice that is gone takes its sections' writers with it.
-    gone = set(current.get("section_writers_gone") or [])
-    moves = current.get("section_moves") or {}
+    def rekey(key: str) -> str:
+        path, hash_, heading = key.partition("#")
+        return f"{canonical(path)}#{heading}" if hash_ else key
+    # The hand-offs name paths as the run spelled them, and a --fabric run spells a moved slice through its alias: re-keyed as the
+    # keys are, or a move of the run never matches the key it moves and the section's writer is dropped with its old file.
+    gone = {rekey(k) for k in current.get("section_writers_gone") or []}
+    moves = {canonical(k): canonical(v) for k, v in (current.get("section_moves") or {}).items()}
 
     def moved(key: str) -> str:
         path, hash_, heading = key.partition("#")
         return f"{moves[path]}#{heading}" if hash_ and path in moves else key
-    # Re-keyed before `gone` and `exists` are asked: both name the path a section lives at now.
-    def rekey(key: str) -> str:
-        path, hash_, heading = key.partition("#")
-        return f"{canonical(path)}#{heading}" if hash_ else key
     old_writers = {k: v for k, v in (previous.get("section_writers") or {}).items() if isinstance(v, dict)}
     writers: dict[str, Any] = {}
     # The aliases first: a canonical key's own entry replaces what the alias said.
