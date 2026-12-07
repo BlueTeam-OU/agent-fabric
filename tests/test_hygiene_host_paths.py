@@ -32,6 +32,8 @@ FINE = [
     # The scratchpad root named alone, or with a placeholder, is the convention, not an artifact.
     "the scratchpad lives under ~/agent-fabric-tmp/claude-<uid>/", "~/agent-fabric-tmp/ is wiped", "TMPDIR is ~/agent-fabric-tmp.",
     "/var/tmp/agent-fabric-tmp-old is a TMPDIR",
+    # A mktemp template names how a scratch dir is made, not an artifact in one.
+    "`mktemp -d ~/agent-fabric-tmp/afs.XXXX` (pruned weekly", "(`mktemp -d ~/agent-fabric-tmp/j184.XXXX`):",
 ]
 # The path ends before a sentence's period or colon: what the slice says stays one sentence (review of #310, round 3).
 REFER_AS = {"/var/tmp/x.apk was": "a host scratch path was", "~/scratch/j97 was": "a scratch path was",
