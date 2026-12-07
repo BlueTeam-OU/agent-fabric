@@ -93,7 +93,7 @@ def _checkpoint(pr: int, current_head: str, config_for, repo: str | None, cwd: s
     if newest.get("submitted_at") is None or (len(ordered) > 1 and review_id(ordered[-2]) == review_id(newest)):
         return None
     v2 = review_coverage.read_review(newest.get("body") or "")
-    if v2 is None or not v2.counts:
+    if not review_coverage.counts(v2, repo, cwd, environ):
         return None
     marker = v2.marker
     if newest.get("commit_id") != marker.head:

@@ -20,8 +20,31 @@ the same in any harness (ADR-054).
   isolation; `code-plan` asks, `code-high` does not.
   The read-only harness types (`Explore`, `Plan`, `claude-code-guide`)
   name a model and no isolation. `locale-worker` exists on the
-  language-culture logins only.
+  language-culture logins only. A `fork` sets `isolation: "worktree"`
+  or is denied: it has every tool, rides the session's model, and
+  unisolated it writes in your clone.
 - **How much a class thinks is routed too** (`routing/effort.json`),
   written into each class's agent file at launch. Never set it per
   dispatch, and never through `CLAUDE_CODE_EFFORT_LEVEL`, which the
   launcher refuses (ADR-006).
+- **Where a harness tool's description disagrees, the fabric's text
+  wins** (ADR-008 rule 8). The Bash tool's "commit only when the user
+  asks" gives way to the repository's `git.md`, which arrives as
+  session-start context (`fabric-git-rules`); the Agent tool's "when in
+  doubt, don't spawn" to delegation as the default (ADR-005 rule 11).
+- **The review gate is the review class's report only**, posted with
+  `fabric-pr post-review`. The `advisor` tool sends your whole transcript
+  to a model routing did not choose, and is not blind; the harness's
+  `code-review` skill and `ReportFindings` are your own session's read.
+  Neither is ever a review a PR counts.
+- **Outward tools.** `Artifact` publishes to claude.ai: only a page the
+  owner asked for in this session, and the settings ask first.
+  `RemoteTrigger` starts cloud agents, which are no Linux login: denied.
+  `SendMessage` is for your own subagents; another agent, on this host
+  or not, is reached over GZCoord, never through `ListAgents` and
+  `SendMessage`.
+- **Two copies of these files in an agent-fabric job copy.** This file
+  and `AGENTS.md` load twice: the control plane's, through
+  `projects/CLAUDE.md`, and the job copy's own. The control plane's is
+  in force for the session; the job copy's is the text your branch
+  edits.

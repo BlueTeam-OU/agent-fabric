@@ -1268,7 +1268,7 @@ def announce_unavailable(repo: str, pr: str, head: str, e: "ModelUnavailable") -
     reviews = [r for r in gh.api(f"repos/{slug}/pulls/{pr}/reviews?per_page=100", paginate=True)
                if r.get("commit_id") == head]
     try:
-        counted = classify(reviews, author, read_config(os.environ))
+        counted = classify(reviews, author, read_config(os.environ), repo=slug)
     except Die as err:
         raise gh.GhError("the arm's review configuration", str(err)) from None
     if any(engine_of(r) == ENGINE for r in counted.blind):

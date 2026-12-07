@@ -24,7 +24,7 @@ DECISIONS, in order, with their exact words:
   2. nothing read (stdin not JSON before any value, or every value failed) -> nothing
   3. agent_id "-" or empty (the main session)                         -> nothing
   4. agent_type not exactly one of code-low code-medium code-high code-plan code-review general-purpose
-     claude Explore Plan (a fork, a type this control plane does not dispatch) -> nothing
+     claude Explore Plan (a fork, held to a worktree at dispatch; a type this control plane does not dispatch) -> nothing
   5. cwd contains "/.claude/worktrees/" (isolated: it may write there) -> nothing
   6. tool Bash: the payload (as `"$(cat)"` held it) is piped to `/bin/bash <this directory>/review-bash-guard.sh`;
      for every type but code-review, an answer whose permissionDecision is deny has its reason prefixed with
@@ -66,7 +66,7 @@ rewritten by the fence to run with a clean environment (no secret inherited, the
 
 SCOPE, deliberately narrow: only when the hook input carries an agent_id (a subagent — the main session is never
 touched) AND the agent_type is one this control plane dispatches (the classes, the reviewer, and the harness
-built-ins a class-less call would have named). A fork continues the session and may write in the clone by design;
+built-ins a class-less call would have named). A fork is left to the dispatch guard, which denies one without isolation worktree (ADR-005 rule 12);
 an unknown type is left alone rather than guessed at.
 
 Verified on Claude Code 2.1.270: a subagent's tool call carries agent_id, agent_type and cwd in the hook input,
@@ -187,7 +187,7 @@ def main() -> int:
     if agent_id in ("-", ""):
         return 0                                  # the main session, or unparsable
     if agent_type not in TYPES:
-        return 0                                  # a fork, or a type this control plane does not dispatch
+        return 0                                  # a fork (worktree-held at dispatch), or a type not dispatched here
     if "/.claude/worktrees/" in cwd:
         return 0                                  # isolated: it may write there
     if tool == "Bash":

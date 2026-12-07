@@ -180,6 +180,17 @@ class SettingsFile(cli.Base):
         self.assertIn("Bash(rm *)", perm["ask"])
         self.assertEqual(self.run_s(self.s), self.current)
 
+    def test_stale_sweep_keeps_the_artifact_ask_rule(self) -> None:
+        # `Artifact` is a tool name, not a `Bash(fabric ...)` rule: the owned-rule sweep must not take it.
+        self.write()
+        d = self.doc()
+        d["permissions"]["ask"].append("Bash(fabric jobs old *)")
+        self.put_json(d)
+        self.assertEqual(self.run_s(self.s), self.wrote)
+        perm = self.doc()["permissions"]
+        self.assertEqual(perm["ask"].count("Artifact"), 1)
+        self.assertNotIn("Bash(fabric jobs old *)", perm["ask"])
+
     def test_stale_ask_rule_alone_makes_the_file_unsettled(self) -> None:
         self.write()
         d = self.doc()

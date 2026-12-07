@@ -109,7 +109,8 @@ read back before this was decided (§1).
   not name; a named path keeps its own entry, and a path named outside
   the range is still refused. A review with a `not read` path, or a
   `not read` default, posts, says so in its first lines, and the arm
-  does not count it as coverage of the head.
+  does not count it as coverage of the head, unless every path it did
+  not read came in only through an imported history (§5 rule 4).
 - *Checkpoint marker.* The marker becomes
   `<!-- agent-fabric-review v2 base=<sha> head=<sha> card=<sha> config=<sha256> -->`,
   where `base..head` is the range that review read, `card` the commit
@@ -206,7 +207,19 @@ means a full review.
    top-level `default` entry for every path it does not name.
    `post-review` refuses a block that omits one without a default, or
    names one outside the range; a review with a path `not read`, or a
-   `not read` default, is not coverage of its head.
+   `not read` default, is not coverage of its head. A path not read,
+   named or under the default, is read as covered when its content came
+   in only through a history `policies/signing.json` `imported` lists
+   for the PR's repository, as ADR-057 §5 rule 10 leaves its signatures
+   unjudged (A 2026-12-07): a listed tip is an ancestor of the head, the
+   path's blob at the head is the tip's, and its blob at the base is
+   the one the base and the tip last shared, or none where they share
+   no history. A path the merge that brings the history in altered, or
+   one the base changed since that shared commit, is read as any other,
+   as that merge is judged as any other commit. The policy is
+   the control plane's, never the tree under review's, so a tip covers
+   once its own policy change has merged. A tip the clone lacks, or a
+   reader with no clone of the repository, reads the path as not read.
 5. A re-review's base is the `head`, and its `card_base` the `card`, of
    the last `v2` marker on the PR that `post-review` posted, whose `head`
    is an ancestor of the current head and whose `config` matches;
@@ -310,3 +323,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-11-13 | An adjudication closes a finding from any earlier round | §5 rule 5: a judgements-only review based on an earlier round's head, marked on its second line, closes the findings raised there; never a checkpoint, a chain link or a review of its head |
 | 2026-12-05 | bwrap is in the fabric's host contract | §6, §5 rule 3: `bwrap` (package `bubblewrap`) is in every profile's package list, and provisioning's host audit names a host without it, before a review there runs nothing |
 | 2026-12-06 | The brief's purpose decides an adjudication | §5 rule 5: a report whose headers name `finding-adjudication` on base..head, base ≠ head, posts as an adjudication or not at all, whatever its base; every other report is held to the merge-base or checkpoint; the brief no longer refuses checkpoint ranges |
+| 2026-12-07 | An imported path counts as read | §2 C, §5 rule 4: a path not read whose content came in only through a `policies/signing.json` `imported` tip (ADR-057 §5 rule 10), its blob at the head the tip's and at the base the shared one, is covered; the policy is the control plane's; no clone or no tip, not covered |

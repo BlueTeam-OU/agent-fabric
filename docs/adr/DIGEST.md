@@ -213,6 +213,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-12 — delegation to subagents is the default for every role: contract work to a worktree class agent, searches to Explore, the session commits (§5 rule 11).
 - A 2026-11-12 — `code-plan` is Fable 5.2 and the review class stays Opus 5.5, both at high effort; read-back pending (§2).
 - A 2026-11-27 — a `code-high` dispatch is no longer asked; `code-plan` still is (§5 rule 2).
+- A 2026-12-07 — a `fork` dispatch is denied without `isolation: "worktree"`; its model is not checked (§5 rule 12).
 - Keywords: model, routing, capability class, alias, provider, OpenRouter,
   broker, review-grade, shim, preset, Opus 5.5, Sonnet 5.5, Fable 5.2, DeepSeek, GLM, profile.
 
@@ -270,6 +271,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   policies/auto-mode.json, written into every login's user settings; the
   setup wizard is off (§5 rule 7).
 - A 2026-11-07 — rule 5 cites the 2.1.311 capture's slip (§5 rule 5).
+- A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
   auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
 
@@ -1467,6 +1469,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — signing is the fabric's alone: the OpenTimestamps install and a readiness check, writing no git configuration, move here (§5 rule 9).
 - A 2026-12-03 — one shared key for now, the owner's, in OpenPGP through fabric-sign; rollout staged by host, only copies passing the check switch; fabric-h2 and InterWeave first; gzapp's wrapper goes when develop-qzapp signs through fabric-sign (§5 r1, r2, r9, §6).
 - A 2026-12-06 — an imported history: what a tip under signing.json `imported` reaches is judged by neither the unsigned refusal nor rule 5; the commit bringing it in is; a tip the clone lacks refuses (§5 rule 10, rule 1).
+- A 2026-12-07 — a listed imported tip also counts the paths only it brings in as read in review coverage (§5 rule 10, ADR-065 rule 4).
 - Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots, imported history, filter-repo, unsigned import.
 
 ### ADR-058 — A reflection pass turns an agent's own messages into memory candidates (Accepted)
@@ -1651,8 +1654,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — the headers' `finding-adjudication` purpose, not the
   base, makes a report an adjudication; anything else is held to the
   merge-base or checkpoint (§5 rule 5).
+- A 2026-12-07 — a path not read counts as covered when only an
+  imported tip (signing.json `imported`, ADR-057 r10) brought its blob
+  in; the control plane's policy; no clone, not covered (§2 C, §5 rule 4).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
-  read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, checkpoint
+  read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
   open-code-review, P3.
