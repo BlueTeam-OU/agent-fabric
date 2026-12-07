@@ -18,11 +18,11 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from provisioning import host_platform as hp  # noqa: E402
 
 TOOL = os.path.join(HERE, "tools", "fabric", "provisioning", "host_platform.py")
-FEDORA = ("bash bubblewrap coreutils curl diffutils gh git-core gnupg2 jq nodejs nodejs-npm openssh-clients openssl paperkey procps-ng "
+FEDORA = ("bash bubblewrap coreutils curl diffutils gh git-core gnupg2 jq libatomic nodejs nodejs-npm openssh-clients openssl paperkey procps-ng "
           "python3 shadow-utils sudo util-linux").split()
 # gh is EPEL's, paperkey has no package on EL10 (measured on almalinux:10.2): left out, not guessed.
 ALMALINUX = [p for p in FEDORA if p != "paperkey"]
-DEBIAN = ("bash bubblewrap coreutils curl diffutils gh git gnupg jq libc-bin nodejs npm openssh-client openssl paperkey passwd procps "
+DEBIAN = ("bash bubblewrap coreutils curl diffutils gh git gnupg jq libatomic1 libc-bin nodejs npm openssh-client openssl paperkey passwd procps "
           "python3 sudo util-linux").split()
 
 
@@ -83,6 +83,18 @@ def main() -> int:
               "bwrap" in hp.FABRIC_HOST_TOOLS and all(pr.pkg_for("bwrap") == "bubblewrap" and "bwrap" not in pr.no_package
                                                       for pr in hp.PROFILES.values() if pr.id != "unknown")
               and hp.split_missing(al, ["bwrap"]) == (["bubblewrap"], []))
+        # libatomic: pnpm 11 needs it, AlmaLinux 10 lacks it; a library is checked by loading it, never by `command -v`.
+        check("libatomic is a library of the contract, packaged per platform, and not a tool CI asks `command -v` of",
+              hp.FABRIC_HOST_LIBRARIES == {"libatomic": "libatomic.so.1"} and "libatomic" not in hp.FABRIC_HOST_TOOLS
+              and "libatomic" in hp.packages(al) and "libatomic1" in hp.packages(hp.profile("debian"))
+              and hp.split_missing(al, ["libatomic"]) == (["libatomic"], []))
+        saved = hp.FABRIC_HOST_LIBRARIES
+        try:
+            hp.FABRIC_HOST_LIBRARIES = {"libc": "libc.so.6", "nolib": "libfabric-no-such-library.so.9"}
+            check("a library the loader cannot load is absent, one it can is not (positive control: libc)",
+                  hp.absent_libraries() == ["nolib"])
+        finally:
+            hp.FABRIC_HOST_LIBRARIES = saved
         import importlib
         hs = importlib.import_module("provisioning.host_steps")
         one = hs.audit("almalinux", "1", al.pkg_install_hint, "24", [], unpackaged=["paperkey"])

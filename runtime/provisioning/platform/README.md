@@ -33,6 +33,8 @@ provisioning call, whatever the platform:
 usermod shred install curl python3 node npm git gh jq gpg paperkey openssl bwrap`
 (`paperkey` prints an agent's key for the owner's paper backup, ADR-038)
 (`bwrap`, package `bubblewrap`, is no script's call: `review_check`'s sandbox needs it, ADR-065 rule 3)
+(`libatomic`, package `libatomic` on Fedora and AlmaLinux and `libatomic1` on Debian and Ubuntu, is a library and no command:
+step 0 of provisioning asks the dynamic loader for `libatomic.so.1`, never `command -v`; pnpm 11 needs it; `FABRIC_HOST_LIBRARIES` in `detect.sh` and `host_platform.py`)
 (`openssl` signs and verifies the control plane's requests in its Python
 port, `tools/fabric/control/sign.py`, ADR-040; plain Fedora, Debian and
 Ubuntu images ship without it)

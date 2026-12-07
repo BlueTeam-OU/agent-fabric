@@ -112,6 +112,21 @@ def main() -> int:
               persist[:5] == ["sudo", "-n", worker.PY, "-I", os.path.join(HERE, "tools", "fabric", "provisioning", "persist_accounts.py")]
               and persist[-1] == LOGIN, str(persist))
 
+    print("prepare: a library the loader lacks is named before step 9 (libatomic, the first real move)")
+    for libs, want in (([], False), (["libatomic"], True)):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as etc, mock.patch.object(subprocess, "run", recorder([], lambda argv: 2 if argv[0] == "getent" else 0,
+                                                                                           stop_at="persist_accounts.py")), \
+                mock.patch.object(worker, "pin_problem", lambda root: None), \
+                mock.patch.object(worker.host_platform, "absent_libraries", lambda: libs), \
+                mock.patch.object(worker.host_platform, "FABRIC_HOST_TOOLS", ()), redirect_stderr(err):
+            try:
+                worker.prepare(make_worker(env={"AGENT_FABRIC_ETC": etc, "PATH": os.environ.get("PATH", ""), "AGENT_FABRIC_PLATFORM": "fedora"}))
+            except Reached:
+                pass
+        check(f"step 0 {'names libatomic as the package to install' if want else 'is clean when every library loads'}",
+              ("this host lacks libatomic" in err.getvalue()) == want and ("host tools present" in err.getvalue()) == (not want), err.getvalue())
+
     print("prepare: the pin, not the host's python3 (ADR-040 rule 1)")
     import python_pin
     with tempfile.TemporaryDirectory() as etc, tempfile.TemporaryDirectory() as root:

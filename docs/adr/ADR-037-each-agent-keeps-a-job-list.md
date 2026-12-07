@@ -249,7 +249,12 @@ Why these choices:
        head are recorded by rule 14 (A 2026-11-11). `dropped`: a reason.
        Whatever the outcome, the working copy has nothing uncommitted,
        every `REPLY-EXPECTED: yes` addressed to the agent is answered,
-       and the agent's memory has been written during the job.
+       and the agent's memory has been written during the job, or, when
+       the agent's reflection on the job found nothing to write, the
+       reason it gave with `fabric-jobs switch --no-memory "<why>"`,
+       recorded in the left job's log; the reason stands only where the
+       memory directory was read and is unchanged, and a missing or
+       unreadable directory still refuses (A 2026-12-07).
        Once the job is settled, the cargo `target` directories of its
        worktree are removed (A 2026-10-21); `switch` does it since #350
        (python-dev's j75) (A 2026-10-31). This covers every outcome,
@@ -466,3 +471,4 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-11-22 | A request closed with no artifact is not work | §5 rule 3: its log entries are flagged `unfenced`; the job copy guard and the fresh verdict skip them, `switch`'s settling and reply count read them |
 | 2026-12-03 | Switch keeps a target in use, by ADR-010 | §5 rule 10 step 1: which target is in use is ADR-010 rule 13's, no longer restated here; no decision changed |
 | 2026-12-04 | Where rule 14 is silent | §5 rule 14: an owner's-decision block is taken by `start` or `switch <id>`, never picked; no branch, no pause; `deliver` on a delivered job adds artifacts, no transition; the done test refuses an artifact naming no repository; `add` needs a project only where one resolves |
+| 2026-12-07 | A reflection that finds nothing to write says why | §5 rule 10 step 1: `switch --no-memory "<why>"` stands for the memory change when the memory directory was read and is unchanged, the reason recorded in the left job's log; a missing or unreadable directory still refuses; built in #809 (python-dev-04's j194) |

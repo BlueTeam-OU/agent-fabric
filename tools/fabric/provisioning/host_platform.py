@@ -64,6 +64,10 @@ FABRIC_HOST_TOOLS = ("bash", "sudo", "ssh", "getent", "pgrep", "timeout", "flock
 # out of FABRIC_HOST_TOOLS on purpose: no account calls it, and CI installs
 # that whole list in its containers.
 FABRIC_OPERATOR_TOOLS = ("kitty",)
+# A shared library the host contract needs, by the key its package map names it under -> the soname it must load. Not in
+# FABRIC_HOST_TOOLS: CI proves that list with `command -v`, which a library has no answer to. pnpm 11's @pnpm/exe links
+# libatomic.so.1, which AlmaLinux 10's plain install lacks (seen on the first real move, 2026-12-07: step 9 stopped).
+FABRIC_HOST_LIBRARIES = {"libatomic": "libatomic.so.1"}
 QUBESDB_TIMEOUT_S = 10
 
 
@@ -107,7 +111,8 @@ DEBIAN = Profile("debian", True, "sudo apt-get install --no-install-recommends",
                  "sudo is the sudo group's", "sudo apt-get install -y", {
     "node": "nodejs", "gpg": "gnupg", "ssh": "openssh-client", "getent": "libc-bin", "useradd": "passwd",
     "usermod": "passwd", "pgrep": "procps", "timeout": "coreutils", "stat": "coreutils", "sha256sum": "coreutils",
-    "shred": "coreutils", "install": "coreutils", "flock": "util-linux", "cmp": "diffutils", "bwrap": "bubblewrap"})
+    "shred": "coreutils", "install": "coreutils", "flock": "util-linux", "cmp": "diffutils", "bwrap": "bubblewrap",
+    "libatomic": "libatomic1"})
 
 # A TemplateVM's AppVM under Qubes OS: only /home, /rw and /usr/local survive
 # a reboot, so a package is installed in the TemplateVM, never here, and sudo
@@ -172,7 +177,20 @@ def profile(name: str) -> Profile:
 
 
 def packages(prof: Profile) -> list[str]:
-    return sorted({prof.pkg_for(t) for t in FABRIC_HOST_TOOLS if t not in prof.no_package})
+    return sorted({prof.pkg_for(t) for t in (*FABRIC_HOST_TOOLS, *FABRIC_HOST_LIBRARIES) if t not in prof.no_package})
+
+
+def absent_libraries() -> list[str]:
+    """The keys of FABRIC_HOST_LIBRARIES this host cannot load: asked of the dynamic loader itself, the only
+    answer that is what pnpm will get (a file under /usr/lib64 is not)."""
+    import ctypes
+    absent = []
+    for key, soname in FABRIC_HOST_LIBRARIES.items():
+        try:
+            ctypes.CDLL(soname)
+        except OSError:
+            absent.append(key)
+    return absent
 
 
 def split_missing(prof: Profile, absent: list[str]) -> tuple[list[str], list[str]]:

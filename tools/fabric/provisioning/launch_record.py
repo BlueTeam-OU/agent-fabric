@@ -6,6 +6,9 @@ launch took the launcher's default instead of the account's).
 
     launch_record.py <provider>      run AS the account: write its launch-provider.json
 
+stdout is one line, which the worker's step 6b reports: `recorded <provider>` when this call wrote the record,
+`kept <provider>` when one was already there (the provider that record names).
+
 The record is written by tools/fabric/launch_provider_record.py, the one writer of
 that file, which the launcher's record_launch_provider (launcher/session.py) uses
 too, so the launcher and provisioning cannot drift; its readers are install_agent_files.last_launch_provider
@@ -64,6 +67,18 @@ def choose(profile: str | None, account: str, no_account: bool) -> str | None:
     return None
 
 
+def kept_provider(path: str) -> str:
+    """The provider an existing record names, for the one stdout line the worker reports: a move carries the source's
+    record (carry_launch) before step 6b, so what is kept is not what was chosen. A record that does not parse, or
+    names no provider, is said so, never taken for the chosen one."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            p = json.load(fh).get("provider")
+    except (OSError, ValueError, AttributeError):
+        return "a record that could not be read"
+    return p if isinstance(p, str) and p else "a record that names no provider"
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 1 or argv[0] not in PROVIDERS:
         print(f"launch_record: usage: launch_record.py {'|'.join(PROVIDERS)}", file=sys.stderr)
@@ -75,9 +90,12 @@ def main(argv: list[str]) -> int:
     import launch_provider_record
     state = fabric_writes.state_dir()
     if launch_provider_record.write(state, argv[0], keep_existing=True, say=lambda m: print(m, file=sys.stderr)):
+        print(f"recorded {argv[0]}")
         return 0
-    if os.path.exists(os.path.join(state, RECORD)):
+    path = os.path.join(state, RECORD)
+    if os.path.exists(path):
         print("launch_record: the account already has a launch record; kept", file=sys.stderr)
+        print(f"kept {kept_provider(path)}")
         return 0
     return 1      # record_launch_provider said why
 

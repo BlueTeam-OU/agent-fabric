@@ -18,7 +18,10 @@ copy, with the job in its opening prompt. An unknown job is refused
 has uncommitted changes held by another unfinished job's worktree (or a job
 list that cannot be read) is the launcher's to refuse, and it says so and
 starts in the old directory; a job's own uncommitted changes are why it
-starts there.
+starts there. Another job being active is refused (exit 2), and so is a
+job list that cannot be read (exit 2, unknown is never none): the fresh
+session could not start the named one, and the job copy guard would read
+the active one as its own.
 
 Refused (exit 3) too, --force or not, when the launcher would refuse the relaunch:
 the fabric checkout is behind origin/main and cannot fast-forward.
@@ -43,7 +46,8 @@ session may still end, since nothing is then started.
 #     never read as a flag: `--note --force` is the note "--force".
 #   - the checks in the bash order, each with its exit: not launched (2),
 #     a launcher older than fabric-fresh (2), a launch with its own prompt
-#     (2), an unknown job (2, jobs.py's own refusal on stderr), a fabric
+#     (2), an unknown job (2, jobs.py's own refusal on stderr), another job
+#     active (2) or a job list that cannot be read (2: unknown, never none), a fabric
 #     checkout the launcher could not bring current (3, --force or not), uncommitted
 #     changes unless --force (3), no claude process above (2), the state
 #     directory or the marker not written (1), the stop not sent (1, the
@@ -193,8 +197,29 @@ def job_known(job: str) -> bool:
     return r.returncode == 0
 
 
+def other_active(job: str) -> str | None:
+    """The id of a job other than `job` that is active, or None when none is. The fresh session starts `job` and `start` refuses
+    while another is active; the job copy guard (ADR-037 rule 3) then reads that other job as this session's, and refuses its
+    commits (j194, from j1273/j1252). Said here, where the session that can pause it still stands. A list that does not answer is
+    a refusal too: it is not known that nothing is active."""
+    env = {**os.environ, "AGENT_FABRIC_ROOT": FABRIC}
+    try:
+        r = subprocess.run([sys.executable, os.path.join(FABRIC, "tools", "fabric", "jobs.py"), "list", "--json", "--stored"],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=TIMEOUT_S)
+        if r.returncode != 0:
+            raise ValueError(f"fabric-jobs list exited {r.returncode}")
+        rows = json.loads(r.stdout)
+        if not isinstance(rows, list):
+            raise ValueError("not a list of jobs")
+        return next((j["id"] for j in rows if j.get("state") == "active" and j["id"] != job), None)
+    except subprocess.TimeoutExpired:
+        raise Unknown(f"the job list did not answer within {TIMEOUT_S} s") from None
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        raise Unknown(f"the job list could not be read: {e}") from None
+
+
 class Unknown(Exception):
-    """Whether the working copy has uncommitted changes cannot be told."""
+    """Whether the working copy has uncommitted changes, or the job list's active job, cannot be told."""
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
@@ -312,6 +337,16 @@ def run(argv: list[str]) -> int:
             return 2
     if job and not job_known(job):
         return 2
+    if job:
+        try:
+            busy = other_active(job)
+        except Unknown as e:
+            say(f"cannot tell whether another job is active ({e}); job {job} is not started")
+            return 2
+        if busy:
+            say(f"{busy} is active, so the session for {job} would be taken for {busy}'s and its commits refused: deliver, block, "
+                f"pause or drop {busy}, or fabric-fresh --job {busy}")
+            return 2
     # Not --force's: it is for work not yet committed, and a relaunch that
     # dies is the same for committed work.
     why = relaunch_refusal()

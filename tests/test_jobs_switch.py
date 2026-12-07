@@ -864,6 +864,19 @@ def main() -> int:
         rc, out, err = w.switch()
         check("…and written, it switches (the positive control)", rc == 0, err)
 
+        # A reflection that found nothing to write says so (j194): the reason stands for the memory change, and is in the log.
+        w = World()
+        j1 = w.working("nothing to write")
+        w.sw("drop", j1, "done with it")
+        w.add("next")
+        os.utime(os.path.join(home, ".claude", "projects", jobs_world.re.sub(r"[^A-Za-z0-9]", "-", w.repo), "memory", "fact.md"), (1, 1))
+        rc, out, err = w.sw("switch", "--no-memory", "  ")
+        check("--no-memory with an empty reason is refused", rc == 1 and "--no-memory needs the reason" in err, err)
+        rc, out, err = w.sw("switch", "--no-memory", "the reflection found no fact the repository did not hold")
+        check("an unchanged memory with a recorded reason switches, and the log says why",
+              rc == 0 and "memory: nothing to write (the reflection found no fact" in out + err
+              and "nothing to write (the reflection" in json.dumps(w.job(j1).get("log")), out + err)
+
         # The clock pinned, not raced: `started_at` is whole seconds, memory mtimes are fractions. A write after the start but in
         # the same second must count; one from the second before must not (that is the held-next flake's setup, made certain).
         start = 1_800_000_005
@@ -913,6 +926,8 @@ def main() -> int:
         shutil.rmtree(key(w.repo))
         rc, out, err = w.sw("switch")
         check("with none existing, the refusal lists the paths tried", rc == 1 and "no memory directory" in err and key(w.repo) in err, err)
+        rc, out, err = w.sw("switch", "--no-memory", "nothing to write")
+        check("…and a stated reason does not pass an unknown memory state (j194)", rc == 1 and "no memory directory" in err, err)
 
         w = World(under=workspace)
         wt = w.repo + "-wt"

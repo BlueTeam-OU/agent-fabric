@@ -184,6 +184,7 @@ check that failed and changing nothing:
      (one whose receipt time cannot be read counts as inside the window, all of them when neither start is known) or whose record cannot be read, has an answer of this login in the journal (any accepted outbound message whose IN-REPLY-TO names it, a DECISION as well as a REPLY); and a file changed since the job last became active in the memory directory of
      the working copy, of its repository's main checkout, or of an ancestor of either below the home (any memory directory
      of the login for a job with topic reflection). A check that cannot be told is a failure, said as such, never a pass.
+     A reflection that found nothing to write says so: `switch --no-memory "<why>"` stands for the memory change when the directory was read and had not changed (the reason is in the job's log); an unreadable or missing directory stays a failure.
      `done <id> --no-artifact "<what was done>"` records the reason on the job (shown by show and list) and settle takes it as the
      evidence of a done job that has none; on a job already done without evidence it adds the reason. An empty reason is refused,
      and it never outweighs a problem the artifacts raise (an open pull request, an unfolded branch).
@@ -363,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         n.add_argument("id", nargs="?")
         n.add_argument("--json", action="store_true")
         n.add_argument("--type", choices=TYPES, default="feat", help="the kind of a new branch's name (default feat)")
+        n.add_argument("--no-memory", metavar="WHY", help="the reflection on the job being left found nothing to write: the reason stands for the memory change the switch asks for (recorded in the job's log)")
         n.add_argument("--keep-targets", action="store_true", help="do not clear the left job's cargo target directories (a job resumed within the hour)")
         n.add_argument("--repoint", action="store_true", help="a paused job whose recorded branch a pull request landed: take it to this agent's one open pull request in the repository (refused with none or several)")
         n.add_argument("--needs-merged", action="store_true", help="the job needs this agent's open pull request merged first: if it cannot take more commits, block on it")

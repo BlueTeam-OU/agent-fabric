@@ -107,13 +107,28 @@ class Record(unittest.TestCase):
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
         self.assertIn("usage", bad.stderr)
         ok = subprocess.run([sys.executable, "-I", SCRIPT, "anthropic"], env=env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual((ok.returncode, ok.stdout), (0, "recorded anthropic\n"), ok.stderr)
         found = [os.path.join(d, f) for d, _, fs in os.walk(env["AGENT_FABRIC_STATE_DIR"]) for f in fs]
         self.assertEqual([os.path.basename(f) for f in found], ["launch-provider.json"])
         again = subprocess.run([sys.executable, "-I", SCRIPT, "openrouter"], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(again.returncode, 0)
         self.assertIn("kept", again.stderr)
+        self.assertEqual(again.stdout, "kept anthropic\n", "the provider the record names, not the one asked for")
         self.assertEqual(load(found[0])["provider"], "anthropic")
+
+    def test_a_kept_record_that_cannot_be_read_or_names_no_provider_is_said_so(self):
+        state = os.path.join(self.tmp.name, "s")
+        env = {"PATH": os.environ["PATH"], "AGENT_FABRIC_STATE_DIR": state, "HOME": self.tmp.name}
+        first = subprocess.run([sys.executable, "-I", SCRIPT, "anthropic"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(first.stdout, "recorded anthropic\n", first.stderr)  # the positive control: a good record is reported by its provider
+        record = [os.path.join(d, f) for d, _, fs in os.walk(state) for f in fs][0]
+        for body, said in (("not json", "kept a record that could not be read\n"),
+                           ("{}", "kept a record that names no provider\n"),
+                           ('{"provider": ""}', "kept a record that names no provider\n")):
+            with open(record, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            got = subprocess.run([sys.executable, "-I", SCRIPT, "openrouter"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual((got.returncode, got.stdout), (0, said), got.stderr)
 
     def test_a_state_dir_that_cannot_be_written_is_a_failure_not_a_kept_record(self):
         blocker = os.path.join(self.tmp.name, "file")
@@ -131,12 +146,12 @@ class Step(unittest.TestCase):
         w.home = f"/home/{LOGIN}"
         return w
 
-    def run_step(self, w, profile=None):
+    def run_step(self, w, profile=None, out=None):
         calls, err = [], io.StringIO()
 
         def fake(argv, **kw):
             calls.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+            return subprocess.CompletedProcess(argv, 0, stdout=out if out is not None else f"recorded {argv[-1]}\n", stderr="")
         with mock.patch.object(subprocess, "run", fake), mock.patch.object(lr, "profile_provider", return_value=profile), \
                 redirect_stderr(err):
             worker.record_launch_provider(w)
@@ -150,7 +165,17 @@ class Step(unittest.TestCase):
                       "run from the account's own clone: it cannot read the worker's checkout (homes are 700)")
         self.assertIn("-u", calls[0])
         self.assertIn(LOGIN, calls[0])
-        self.assertIn("6b. first launch on anthropic recorded", err)
+        self.assertIn("6b. launch provider recorded anthropic", err)
+
+    def test_the_step_reports_what_the_recorder_did_not_what_it_chose(self):
+        # A move carries the source's record first (anthropic); the profile then chooses openrouter and the recorder keeps.
+        _, err = self.run_step(self.worker("--no-claude-account"), out="launch_record: the account already has a launch record; kept\nkept anthropic\n")
+        self.assertIn("6b. launch provider kept anthropic", err)
+        self.assertNotIn("recorded", err)
+
+    def test_a_recorder_that_says_neither_recorded_nor_kept_stops_the_run(self):
+        with self.assertRaises(worker.Stop):
+            self.run_step(self.worker("--no-claude-account"), out="\n")
 
     def test_a_profile_layer_outranks_the_account_and_a_dry_run_runs_nothing(self):
         calls, _ = self.run_step(self.worker("--claude-account", "slug=aabbccddeeff"), profile="openrouter")

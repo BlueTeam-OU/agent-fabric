@@ -304,7 +304,7 @@ def prepare(w: Worker) -> int:
     login, etc = a.login, w.env.get("AGENT_FABRIC_ETC") or "/etc"
     # ---- 0. the host: the fabric's contract (host_platform), each missing tool's package
     prof = host_platform.profile(host_platform.detect(w.env))
-    absent = [t for t in host_platform.FABRIC_HOST_TOOLS if shutil.which(t) is None]
+    absent = [t for t in host_platform.FABRIC_HOST_TOOLS if shutil.which(t) is None] + host_platform.absent_libraries()
     missing, unpackaged = host_platform.split_missing(prof, absent)
     # One Python on every host, the pin (the owner's word, 2026-11-11): the host's own python3 is never asked its
     # version here; only python_pin.py and the entries ADR-040 rule 4 still lists run on it.
@@ -632,7 +632,12 @@ def record_launch_provider(w: Worker) -> None:
     if got.returncode != 0:
         tail(got.stdout)
         w.die(f"step failed: launch_record.py {provider} as {a.login}; nothing after it ran")
-    w.say(f"6b. first launch on {provider} recorded")
+    # stdout and stderr arrive merged: the verdict is the recorder's own line, not the chosen provider, which a
+    # carried record (a move) may have preempted.
+    verdict = next((ln for ln in (got.stdout or "").splitlines() if ln.startswith(("recorded ", "kept "))), None)
+    if verdict is None:
+        w.die(f"step failed: launch_record.py {provider} as {a.login} exited 0 and said neither recorded nor kept; nothing after it ran")
+    w.say(f"6b. launch provider {verdict}")
 
 
 def bootstrap_and_bind(w: Worker) -> None:
