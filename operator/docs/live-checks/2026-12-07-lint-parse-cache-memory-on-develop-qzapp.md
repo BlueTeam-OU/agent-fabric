@@ -16,7 +16,10 @@ A script in the session's scratchpad loads `lint_rules/syntax_tree.py`
 as `fabric_syntax_tree` (the name every rule and checker finds it by),
 optionally replaces its functions, then runs `tools/fabric/lint.py` in
 process with `runpy` and reads `getrusage(RUSAGE_SELF)`: peak RSS, user
-plus system CPU, and a sha256 of stdout and stderr together. Three modes:
+plus system CPU, and a sha256 of stdout and stderr together. The 948
+is the line count of `git ls-files '*.py'` at that commit. How the wall
+times, the load averages and the swap figures were read is not
+recorded. Three modes:
 
 - **shipped**: the cache as merged (`parse` keyed on the text, `walk`
   held per tree).
@@ -46,11 +49,15 @@ plus system CPU, and a sha256 of stdout and stderr together. Three modes:
   rule removes exactly that reuse: it would cost the whole 20 s and save
   no memory that the no-cache mode does not already save.
 - **The cache stays unbounded.** 896 MiB fits `SUITE_MEM_MIB` (1024),
-  the per-slot memory `tests/run.py`'s pool assumes, with 128 MiB to
-  spare. The full lint runs only there, in CI and by hand; no hook runs
+  with 128 MiB to spare. That is one constant in
+  `tests/run_python_suites.py`, the peak it assumes for every suite
+  when it divides MemAvailable into a job count; `tests/run.py` does
+  not read it. The full lint runs only there, in CI and by hand; no hook runs
   it (`memory-write-check.py` reads only its constants).
 - **The margin is the thing to watch.** Peak memory grows with the
-  number of Python files tracked. When a suite run reports the lint
-  slot near 1024 MiB, the choice is between raising `SUITE_MEM_MIB` for
-  the lint's entry and making the lint file-major (all rules per file,
-  one tree at a time), not evicting per rule.
+  number of Python files tracked. When the lint's peak nears 1024 MiB,
+  no per-entry budget exists to raise: raising `SUITE_MEM_MIB` lowers
+  the job count for every suite. The choice is between teaching
+  `tests/run_python_suites.py` a memory figure per entry, so the lint
+  alone counts for more, and making the lint file-major (all rules per
+  file, one tree at a time), not evicting per rule.

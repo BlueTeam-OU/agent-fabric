@@ -11,9 +11,11 @@ import warnings
 # Rules share the trees and must not mutate them (tests/test_syntax_tree.py holds that).
 # The cost is memory: every tree is held until the run ends, 896 MiB peak for the corpus lint against 66 MiB parsing per
 # rule, for about 20 s of its 89 s of CPU (j910, on develop-qzapp: operator/docs/live-checks/2026-12-07-lint-parse-cache-
-# memory-on-develop-qzapp.md). That fits SUITE_MEM_MIB (1024), what the test pool assumes per slot, the lint being one of
-# its entries. No eviction: each rule walks every file in turn, so a bounded cache would drop each tree before the next
-# rule asks for it and keep only the cost. Past 1024, raise the lint's slot or make the lint file-major, not evict.
+# memory-on-develop-qzapp.md). That fits SUITE_MEM_MIB (1024), the one peak tests/run_python_suites.py assumes for every
+# suite when it divides MemAvailable into a job count, the lint being one of its entries. No eviction: each rule walks
+# every file in turn, so a bounded cache would drop each tree before the next rule asks for it and keep only the cost.
+# Past 1024 there is no lint slot to raise: SUITE_MEM_MIB is shared, so a lint-specific budget would take
+# run_python_suites.py weighing an entry's memory on its own. Do that or make the lint file-major, not evict.
 _TREES: dict[str, ast.Module] = {}
 # ast.walk over a whole module is the dearest step of every rule that scans for a node kind (j914: ~7 walks of the same 2.6M-node
 # corpus per lint, each rebuilding the BFS order through iter_child_nodes). The tree is held beside its node list so a recycled id()
