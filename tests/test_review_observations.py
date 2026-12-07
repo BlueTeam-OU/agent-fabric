@@ -112,8 +112,9 @@ def main() -> int:
     check("a log of another range is one 'no observation log', not a dangling id",
           len(p) == 1 and p[0].startswith("no observation log"), str(p))
     check("no log at all is the same one problem", probs(GOOD, []) == p and probs(GOOD, [""]) == p)
-    p = probs(GOOD, ["not json\n"] + log(SHOW, {"id": "obs-3"}))
-    check("a log line that is no call record is a problem", sum("not a call record" in x for x in p) == 2, str(p))
+    p = probs(GOOD, ["not json\n"] + log(SHOW, {"id": "obs-3"}, {**SHOW, "id": "obs-4", "resolved": {"rev": ["x"]}}))
+    check("a log line that is no call record, a non-string commit included, is a problem and no traceback",
+          sum("not a call record" in x for x in p) == 3, str(p))
     check("a row naming no commit is in no range", probs(GOOD, log(row(1, "review_show", resolved={}, path="tools/x.py")))[0].startswith("no observation log"))
     print("-- what covers a path")
     for label, r, want in (
@@ -147,7 +148,10 @@ def main() -> int:
         subprocess.run(["git", "-C", repo, "init", "-q", "-b", "main"] if i == 0 else ["true"], env=env, check=True, capture_output=True, timeout=60)
         subprocess.run(["git", "-C", repo, "commit", "-q", "--allow-empty", "-m", str(i)], env=env, check=True, capture_output=True, timeout=60)
         shas.append(subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True).stdout.strip())
-    check("range_commits: base, head and what lies between", obs.range_commits(repo, shas[0], shas[2]) == set(shas))
+    check("range_commits: full ids of base and head, and what lies between",
+          obs.range_commits(repo, shas[0], shas[2]) == (shas[0], shas[2], set(shas)))
+    check("range_commits: a short id and a symbolic name resolve to the same",
+          obs.range_commits(repo, shas[0][:12], "HEAD") == (shas[0], shas[2], set(shas)))
     rep = os.path.join(scratch, "r.md")
     logdir = os.path.join(scratch, "logs")
     os.makedirs(logdir)
@@ -157,6 +161,9 @@ def main() -> int:
         fh.write(log({**SHOW, "resolved": {"rev": shas[1]}})[0])
     cli = [sys.executable, "-I", "-B", os.path.join(HERE, "tools", "fabric", "github", "review_observations.py")]
     run = lambda *a: subprocess.run(cli + list(a), capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, timeout=60)  # noqa: E731
+    r = run(rep, logdir, "--repo", repo, "--range", shas[0][:12], "HEAD")
+    check("a short base and a symbolic head are resolved before rows are matched (no 'no observation log')",
+          r.returncode == 1 and r.stdout == "finding F1 has no Evidence line\n", r.stdout + r.stderr)
     r = run(rep, logdir, "--repo", repo, "--range", shas[0], shas[2])
     check("a problem is a line on stdout and exit 1; the log directory is read", r.returncode == 1 and r.stdout == "finding F1 has no Evidence line\n", r.stdout + r.stderr)
     with open(rep, "w", encoding="utf-8") as fh:
@@ -206,8 +213,23 @@ def main() -> int:
     check("a name is logged as its commit id", json.loads(open(server.log_path, encoding="utf-8").readlines()[-1])["resolved"] == {"head": head} and not short["isError"])
     with open(server.log_path, encoding="utf-8") as fh:
         logged = fh.read()
-    check("the real log is read by the validator: a call over the range's head, citing it, covers a path only if it read it",
-          obs.problems(report(finding("F1", "-"), "Evidence: F1 | obs-1"), [logged], head, head, {head}) == [])
+    with open(os.path.join(clone, "f.txt"), "w", encoding="utf-8") as fh:
+        fh.write("x\n")
+    subprocess.run(["git", "-C", clone, "add", "f.txt"], env=env, check=True, capture_output=True, timeout=60)
+    subprocess.run(["git", "-C", clone, "commit", "-q", "-m", "f"], env=env, check=True, capture_output=True, timeout=60)
+    head2 = subprocess.run(["git", "-C", clone, "rev-parse", "HEAD"], env=env, check=True, capture_output=True, text=True).stdout.strip()
+    server.call("review_show", {"rev": head2, "path": "f.txt"})
+    with open(server.log_path, encoding="utf-8") as fh:
+        logged = fh.read()
+    n = len(logged.splitlines())
+    check("the real log is read by the validator: the call that read f.txt covers it, the earlier log call does not",
+          obs.problems(report(finding("F1", "f.txt"), f"Evidence: F1 | obs-{n}"), [logged], head2, head2, {head2}) == []
+          and len(obs.problems(report(finding("F1", "f.txt"), "Evidence: F1 | obs-1"), [logged], head2, head2, {head, head2})) == 1)
+    odd = server.call("review_log", {"head": "\ud800"})
+    after = server.call("review_log", {"head": head})
+    check("a lone surrogate in an argument is an error result, logged, and the next call is answered",
+          odd["isError"] and odd["content"][0]["text"].startswith("OBS: obs-") and not after["isError"]
+          and json.loads(open(server.log_path, encoding="utf-8").readlines()[-2])["args"] == {"head": "\ud800"})
 
     inside = os.path.join(clone, "obs.jsonl")
     os.environ["FABRIC_REVIEW_OBS_LOG"] = inside
@@ -215,6 +237,24 @@ def main() -> int:
     r = s2.call("review_log", {"head": head})
     check("a log path inside the clone is refused: nothing written, the call still answered and stamped",
           not os.path.exists(inside) and r["content"][0]["text"].startswith("OBS: obs-1\n") and not r["isError"])
+    wt = os.path.join(scratch, "wt")
+    subprocess.run(["git", "-C", clone, "worktree", "add", "-q", "--detach", wt, head], env=env, check=True, capture_output=True, timeout=60)
+    os.environ["FABRIC_REVIEW_OBS_LOG"] = os.path.join(wt, "obs.jsonl")
+    srv.Server().call("review_log", {"head": head})
+    check("a log path inside a worktree of the clone (outside the clone's directory) is refused too", not os.path.exists(os.path.join(wt, "obs.jsonl")))
+    os.environ["FABRIC_REVIEW_OBS_LOG"] = os.path.join(scratch, "unknown-repo.jsonl")
+    del os.environ["CLAUDE_PROJECT_DIR"]
+    srv.Server().call("review_log", {"head": head})
+    os.environ["CLAUDE_PROJECT_DIR"] = clone
+    check("where the repository cannot be named nothing is known to be outside it: nothing is written", not os.path.exists(os.path.join(scratch, "unknown-repo.jsonl")))
+    real_append = srv.identity.append_line
+    srv.identity.append_line = lambda *a, **k: (_ for _ in ()).throw(ValueError("encode"))
+    try:
+        os.environ["FABRIC_REVIEW_OBS_LOG"] = os.path.join(scratch, "valueerror.jsonl")
+        r = srv.Server().call("review_log", {"head": head})
+    finally:
+        srv.identity.append_line = real_append
+    check("a ValueError from the log write never fails the call", not r["isError"] and r["content"][0]["text"].startswith("OBS: obs-1\n"))
     os.environ["FABRIC_REVIEW_OBS_LOG"] = os.path.join(scratch, "elsewhere", "o.jsonl")
     srv.Server().call("review_log", {"head": head})
     check("FABRIC_REVIEW_OBS_LOG names the file, its directory made", os.path.isfile(os.path.join(scratch, "elsewhere", "o.jsonl")))

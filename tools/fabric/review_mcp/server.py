@@ -16,7 +16,7 @@ CONTRACT
              cap that the result says it reached, a wall budget, and its whole process group ended on expiry (runner.py).
   writes     none: no tool names a verb that writes, fetches or moves a ref, and review_check runs where nothing it can reach is writable.
   stamp      every tool result, an error too, opens with one line `OBS: obs-<n>` (n from 1, per server process) and the server appends one
-             JSON line {id, tool, args, ok, bytes, resolved} (resolved: the commit ids of rev/base/head) to its observation log: a report that cites [[obs-<n>]] can be checked against what the
+             JSON line {id, tool, args, ok, bytes, resolved} (resolved: the commit ids of rev/base/head) to its observation log: a report that cites them in `Evidence: F<n> | obs-<n>` lines can be checked against what the
              reviewer actually read (github/review_observations.py; advisory). bytes is the size of the result text without the stamp.
              The log is FABRIC_REVIEW_OBS_LOG when set, else <agent state dir>/review-observations/<utc>-<pid>.jsonl
              (runtime/identity.py agent_state_dir). A server serves one Claude Code session, so its rounds and subagents share one
@@ -94,7 +94,7 @@ class Server:
         ident = f"obs-{self.observations}"
         text = result["content"][0]["text"]
         self._log({"id": ident, "tool": name if isinstance(name, str) else None, "args": args if isinstance(args, dict) else None,
-                   "ok": not result["isError"], "bytes": len(text.encode("utf-8")),
+                   "ok": not result["isError"], "bytes": len(text.encode("utf-8", "replace")),
                    "resolved": self._resolved(args)})
         result["content"][0]["text"] = f"OBS: {ident}\n{text}"
         return result
@@ -104,13 +104,17 @@ class Server:
         """The commits a call named (rev, base, head), as git resolves them: the log is read by the review of a range, which
         knows commit ids, never the branch names or `HEAD` the reviewer typed. A name git does not resolve is left out."""
         out: dict[str, str] = {}
-        if not isinstance(args, dict):
+        if not isinstance(args, dict) or not any(k in args for k in ("rev", "base", "head")):
+            return out
+        try:
+            repo = gittools.repository_of(args)
+        except Exception:  # noqa: BLE001 - a log field never fails the call it describes; the row simply names no commit
             return out
         for key in ("rev", "base", "head"):
             if key in args:
                 try:
-                    out[key] = gittools.resolve(gittools.repository_of(args), key, args[key])
-                except Exception:  # noqa: BLE001 - a log field never fails the call it describes; the row simply names no commit
+                    out[key] = gittools.resolve(repo, key, args[key])
+                except Exception:  # noqa: BLE001 - as above
                     pass
         return out
 
@@ -119,14 +123,20 @@ class Server:
             return
         try:
             where = os.path.realpath(self.log_path)
-            project = os.environ.get("CLAUDE_PROJECT_DIR")
-            if project and (where + os.sep).startswith(os.path.realpath(project) + os.sep):
+            # The reviewed repository is the clone and its worktrees (the pinned head checkout is one, outside the clone's directory);
+            # where they cannot be listed nothing is known to be outside them, so nothing is written.
+            try:
+                inside = any((where + os.sep).startswith(r + os.sep) for r in gittools.allowed_repositories())
+            except Exception:  # noqa: BLE001 - ToolError, a git failure: the same refusal
+                inside = True
+            if inside:
                 self.log_refused = True
-                print("fabric-review: the observation log is inside the reviewed clone; nothing is logged", file=sys.stderr)
+                print("fabric-review: the observation log is inside the reviewed repository, or the repository is unknown; nothing is logged", file=sys.stderr)
                 return
+            # ASCII escapes, not UTF-8: a lone surrogate in an argument is valid JSON from the model and cannot be encoded raw.
             # wait: a stalled lock holder must not hang a review's tool call.
-            identity.append_line(where, json.dumps(row, ensure_ascii=False, separators=(",", ":"), default=str), wait=5)
-        except OSError as e:
+            identity.append_line(where, json.dumps(row, separators=(",", ":"), default=str), wait=5)
+        except (OSError, ValueError) as e:
             print(f"fabric-review: the observation log cannot be written ({type(e).__name__})", file=sys.stderr)
 
     def _call(self, name: str, args: object) -> dict:

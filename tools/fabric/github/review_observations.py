@@ -55,7 +55,7 @@ def read_rows(texts: list[str]) -> tuple[list[dict], list[str]]:
             except ValueError:
                 row = None
             if (not isinstance(row, dict) or not isinstance(row.get("id"), str) or not isinstance(row.get("ok"), bool)
-                    or not isinstance(row.get("resolved"), dict)):
+                    or not isinstance(row.get("resolved"), dict) or not all(isinstance(v, str) for v in row["resolved"].values())):
                 problems.append(f"observation log line {number} is not a call record (an object with a string id, a boolean ok and a resolved object)")
             else:
                 rows.append(row)
@@ -129,12 +129,19 @@ def problems(report: str, log_texts: list[str], base: str, head: str, range_comm
     return out
 
 
-def range_commits(repo: str, base: str, head: str) -> set[str]:
-    ran = subprocess.run(["git", "-C", repo, "rev-list", f"{base}..{head}"], capture_output=True, text=True, timeout=60, check=False,
+def _git(repo: str, *args: str) -> str:
+    ran = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, timeout=60, check=False,
                          env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     if ran.returncode != 0:
-        raise ValueError("git cannot list the range")
-    return set(ran.stdout.split()) | {base, head}
+        raise ValueError(f"git {args[0]} failed")
+    return ran.stdout
+
+
+def range_commits(repo: str, base: str, head: str) -> tuple[str, str, set[str]]:
+    """(base, head as full commit ids, the commits of base..head with both): the log holds full ids, so a short or symbolic
+    name the caller typed is resolved before it is compared with them."""
+    full = [_git(repo, "rev-parse", "--verify", "--end-of-options", f"{x}^{{commit}}").strip() for x in (base, head)]
+    return full[0], full[1], set(_git(repo, "rev-list", f"{full[0]}..{full[1]}").split()) | set(full)
 
 
 def main(argv: list[str]) -> int:
@@ -170,11 +177,11 @@ def main(argv: list[str]) -> int:
             if marker is None:
                 raise ValueError("the report names no range")
             rng = (marker.base, marker.head)
-        commits = range_commits(repo, *rng)
+        base, head, commits = range_commits(repo, *rng)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print(f"review_observations: cannot read input ({type(e).__name__}: {e})", file=sys.stderr)
         return 2
-    found = problems(report, texts, rng[0], rng[1], commits)
+    found = problems(report, texts, base, head, commits)
     for line in found:
         print(line)
     return 1 if found else 0
