@@ -48,7 +48,11 @@ shows a gap in the AlmaLinux package list: `libatomic` is missing.
      and the store was "already on fabric-h2 at 05088a57a655".
    - Step 9 passed.
    - ssh: edge-hosting is in `AllowUsers` with its keys file.
-   - 47 jobs moved, ids kept.
+   - 47 jobs moved, ids kept. The 47th is edge-hosting's j47, queued
+     on delivery of the coordinator's hold REQUEST (01a24f3e) between
+     the dry run (46) and the move. Every job the source holds at the
+     cut-over must be one the move carried (`move_cutover.py`), so no
+     further REQUEST goes to edge-hosting before then.
    - The roster row was left for the coordinator, with a new PeerId
      `12D3KooWMaXPETNh…`. The old one was `12D3KooWShnbNnP9…`.
 

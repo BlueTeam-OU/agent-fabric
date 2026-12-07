@@ -219,8 +219,8 @@ ssh-backend read-back as a live check (ADR-010 §7).
 | 1 | The old account drains its memory (`fabric-ctl edge-hosting memory`), pushes every branch (`fabric-branches`), takes `fabric-jobs` to no active job, and its working copies are clean | edge-hosting |
 | 2 | Jobs move: `fabric-jobs export` on the old account and `import` on H2, piped through hostexec stdin (gap F2). Job state is runtime state, never in git | coordinator |
 | 3 | H2 is provisioned (§3.4) while dormant: agentd is installed but not started, and the working copies are cloned fresh from GitHub. No file is copied between homes | H2 operator, coordinator |
-| 4 | The new PeerId's row (host H2) is signed by the login and countersigned. Every develop-qzapp account re-renders. H2's daemon and carrier start | coordinator |
-| 5 | Cut-over: on the old account `interweave-stop`, then agentd stopped and its user units disabled. `placement.edge-hosting` changes to H2. The address becomes `H2/edge-hosting` (ADR-039: the name changes, the id stays). H2's agentd starts. `fabric-ctl edge-hosting ping` answers over InterWeave | coordinator |
+| 4 | The new PeerId's row (host H2) is signed by the login and countersigned. Every develop-qzapp account re-renders. H2's daemon and carrier stay stopped until step 5: two daemons never answer for one agent id (`move_cutover.py`) | coordinator |
+| 5 | Cut-over: on the old account `interweave-stop`, then agentd stopped and its user units disabled. `placement.edge-hosting` changes to H2. The address becomes `H2/edge-hosting` (ADR-039: the name changes, the id stays). H2's agentd and carrier start. `fabric-ctl edge-hosting ping` answers over InterWeave | coordinator |
 | 6 | The old account is locked, not deleted: a `userdel` on Qubes is undone at boot (ADR-029 §7, lines 306-307). It is retired once a week of H2 rows is clean | owner |
 
 **GZCoord for the remote agent.** The account has no relay, so InterWeave is its only GZCoord

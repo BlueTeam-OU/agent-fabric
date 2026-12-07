@@ -785,8 +785,9 @@ owner's word on the control parity report, its keyring carried over,
 not rotated". It now asks for the owner's word for each move, and names
 the tool and what it carries.
 
-The word. The owner's word of 2026-11-26 accepted InterWeave as the
-control plane's transport (gate 2, ADR-033). It said nothing about
+The word. The owner's word of 2026-11-26 was on the control parity
+report (ADR-029 rule 18, A 2026-11-26), and control moved to InterWeave
+only at gate 3 (ADR-029, A 2026-12-02). Neither said anything about
 moving an agent, so on 2026-12-05 the move was asked again, in the
 coordinator's session (j715): the owner chose "move edge-hosting", now,
 the agent directly in the VM, keyring and agent id carried, not
