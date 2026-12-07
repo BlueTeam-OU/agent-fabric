@@ -116,6 +116,8 @@ FOLD = re.compile(r"^Merge (?:remote-tracking )?branch '(?:origin/)?([^'/\s]+)/(
 UNATTRIBUTED = "unattributed"
 FINDING_LINE = re.compile(r"^Finding:(.*)$", re.M)
 JUDGEMENT_LINE = re.compile(r"^Judgement:(.*)$", re.M)
+EVIDENCE_LINE = re.compile(r"^Evidence:(.*)$", re.M)
+OBSERVATION_ID = re.compile(r"obs-[1-9][0-9]*")
 CONFIDENCES = set(review_lines.CONFIDENCES)
 VERDICTS = set(review_lines.VERDICTS)
 FINDING_LABEL = re.compile(r"F[0-9]+")
@@ -316,6 +318,35 @@ def parse_judgement_line(rest: str) -> tuple[str, str, str] | None:
     if len(fields) != 3 or not (FINDING_LABEL.fullmatch(fields[0]) and fields[1] in VERDICTS and fields[2]):
         return None
     return fields[0], fields[1], fields[2]
+
+
+def parse_evidence_line(rest: str) -> tuple[str, list[str]] | None:
+    """(label, observation ids) of one `Evidence: F<n> | obs-<n>[, obs-<n>...]` line's text after the colon (the ids are the
+    `OBS:` stamps of review_mcp/server.py), None when it does not fit: an id repeated or not `obs-<n>` is a misfit, not a skip."""
+    fields = [f.strip() for f in rest.split("|")]
+    if len(fields) != 2 or not FINDING_LABEL.fullmatch(fields[0]):
+        return None
+    ids = [i.strip() for i in fields[1].split(",")]
+    if not all(OBSERVATION_ID.fullmatch(i) for i in ids) or len(set(ids)) != len(ids):
+        return None
+    return fields[0], ids
+
+
+def read_evidence(body: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
+    """(the report's Evidence: lines as (label, ids), the lines that do not fit or repeat a label), for the observation validator
+    only. Deliberately not part of parse_machine_lines: citations are advisory (j236), so a bad Evidence line must never make a
+    report unparsed for post-review or the arm gate, which read Finding:/Judgement: lines exactly as before."""
+    cited: dict[str, list[str]] = {}
+    bad: list[str] = []
+    for rest in EVIDENCE_LINE.findall(body):
+        got = parse_evidence_line(rest)
+        if got is None:
+            bad.append(named("Evidence:" + rest))
+        elif got[0] in cited:
+            bad.append(named("Evidence:" + rest) + "   (repeated label)")
+        else:
+            cited[got[0]] = got[1]
+    return list(cited.items()), bad
 
 
 def parse_machine_lines(body: str, whole: bool = False) -> Review | None:
