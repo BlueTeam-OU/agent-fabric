@@ -145,7 +145,8 @@ def classify(reviews: list[dict], author: str, cfg: Config, repo: str | None = N
     # review counts only from the PR author or a named poster; any other is
     # reported, login and all, as not coverage.
     posted = [r for r in marked if login_of(r) == author or login_of(r) in cfg.review_posters]
-    # A v2 review is coverage only when its block reads and every path is read (ADR-065 §5 rule 4); v1 as before.
+    # A v2 review is coverage only when its block reads and every path is read or an imported tip covers it
+    # (ADR-065 §5 rule 4, review_coverage.counts); v1 as before.
     why = [uncounted_v2(r, repo) for r in posted]
     b.blind = [r for r, w in zip(posted, why) if not w]
     b.partial = [r for r, w in zip(posted, why) if w]

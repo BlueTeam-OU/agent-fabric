@@ -505,6 +505,42 @@ def main() -> int:
         check("a shallow clone is never read as 'no shared history': not counted",
               not rc.review_counts(review(base_h, head_h, only_new, NOT_READ_ALL), shallow_dir, [tip_h]))
 
+        # A deletion no tip made, and a path no commit touches: with shared history only the deletion guard refuses them.
+        sd = repo_at("deleted")
+        icommit(sd, "shared", {"lib/x.py": "v1\n", "own.py": "own\n"})
+        ig(sd, "checkout", "-q", "-b", "src")
+        sd_tip = icommit(sd, "imported: deletes lib/x, adds lib/new", {"lib/x.py": None, "lib/new.py": "n\n"})
+        ig(sd, "checkout", "-q", "main")
+        sd_base = icommit(sd, "base moves an own path", {"own.py": "own2\n"})
+        ig(sd, "merge", "-q", "--no-ff", "-m", "import", sd_tip)
+        sd_head = ig(sd, "rev-parse", "HEAD")
+        check("(shape) the merge deleted lib/x", subprocess.run(["git", "-C", sd, "cat-file", "-e", f"{sd_head}:lib/x.py"], capture_output=True, env=ienv).returncode != 0)
+        check("a path the tip's own history deleted, unnamed: the deletion is not covered", not rc.review_counts(
+            review(sd_base, sd_head, NAMED, NOT_READ_ALL), sd, [sd_tip]))
+        check("(control) the same review naming the deleted path read: counted", rc.review_counts(
+            review(sd_base, sd_head, {**NAMED, "lib/x.py": {"status": "read"}}, NOT_READ_ALL), sd, [sd_tip]))
+        check("a named not-read path no commit touches (shared history): not covered", not rc.review_counts(
+            review(sd_base, sd_head, {**NAMED, "lib/x.py": {"status": "read"}, "elsewhere.py": {"status": "not read", "reason": "x"}},
+                   NOT_READ_ALL), sd, [sd_tip]))
+
+        # A rename's source is a deletion the block did not name, whatever diff_paths prints.
+        rn = repo_at("renamed")
+        guard_text = "".join(f"line {i}\n" for i in range(40)) + "SECURITY CHECK\n"
+        rn_base = icommit(rn, "base", {"guard.py": guard_text})
+        ig(rn, "checkout", "-q", "--orphan", "src")
+        ig(rn, "rm", "-rqf", ".")
+        rn_tip = icommit(rn, "imported", {"lib/a.py": guard_text})
+        ig(rn, "checkout", "-q", "main")
+        ig(rn, "merge", "-q", "--allow-unrelated-histories", "--no-commit", rn_tip)
+        ig(rn, "rm", "-q", "guard.py")
+        ig(rn, "commit", "-q", "-m", "import, and drop guard.py")
+        rn_head = ig(rn, "rev-parse", "HEAD")
+        check("(shape) git sees one rename, guard.py to lib/a.py", rc.diff_paths(rn, rn_base, rn_head) == ["lib/a.py"], rc.diff_paths(rn, rn_base, rn_head))
+        check("an unread deletion of a base file that git prints as a rename source: not counted", not rc.review_counts(
+            review(rn_base, rn_head, NAMED, NOT_READ_ALL), rn, [rn_tip]))
+        check("(control) the deletion named read: counted", rc.review_counts(
+            review(rn_base, rn_head, {**NAMED, "guard.py": {"status": "read"}}, NOT_READ_ALL), rn, [rn_tip]))
+
         # Step D: a second import on top of the first.
         d = repo_at("stepd")
         d_base = icommit(d, "base", {"own.py": "own\n"})

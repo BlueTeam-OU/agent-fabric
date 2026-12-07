@@ -110,7 +110,7 @@ def covers_head(review: dict, head: str, repo: str | None = None) -> bool:
     if body.startswith(REVIEW_MARKER):
         return True
     v2 = review_coverage.read_review(body)
-    return bool(v2 and review_coverage.counts(v2, repo) and v2.marker.head == head)
+    return bool(v2 and v2.marker and v2.marker.head == head and review_coverage.counts(v2, repo))
 
 
 def judge(pr: dict, later: list[dict], now: dt.datetime, window_days: int, cls=classify, repo: str = "",

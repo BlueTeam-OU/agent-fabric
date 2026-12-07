@@ -399,8 +399,8 @@ def imported_tips_for(repo: str | None, environ=None) -> list[str]:
         policy = signing_policy.load(roots.policy("signing.json", environ=environ))
         registry = workingcopy.load_registry(roots.projects_registry(environ=environ))
         return signing_policy.imported_tips(policy, repo, registry, workingcopy.parse_remote)
-    except (signing_policy.PolicyError, OSError, ValueError):
-        return []
+    except (signing_policy.PolicyError, OSError, ValueError, AttributeError, TypeError, KeyError):
+        return []   # a registry of the wrong shape too: a doubt about the policy is no tip
 
 
 def clone_for(repo: str | None, cwd: str | None = None) -> str | None:
@@ -465,7 +465,9 @@ def _owed(review: Review, clone: str) -> tuple[set[str], dict[str, str]]:
     owed = {p for p in cov.not_read}
     statuses = _range_statuses(clone, m.base, m.head)
     if cov.default_not_read:
-        owed |= set(diff_paths(clone, m.base, m.head)) - set(cov.paths)
+        # From the no-renames status map, not diff_paths: a rename's source is a deletion the block did not name, and a
+        # deletion is never covered (the D test in review_counts).
+        owed |= set(statuses) - set(cov.paths)
     return owed, statuses
 
 
@@ -520,4 +522,7 @@ def counts(review: Review | None, repo: str | None, cwd: str | None = None, envi
         return False
     if review.counts:
         return True
-    return review_counts(review, clone_for(repo, cwd), imported_tips_for(repo, environ))
+    if review.marker is None or review.coverage is None or review.problem:
+        return False
+    tips = imported_tips_for(repo, environ)
+    return bool(tips) and review_counts(review, clone_for(repo, cwd), tips)

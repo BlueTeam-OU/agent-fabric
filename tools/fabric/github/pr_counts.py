@@ -290,7 +290,7 @@ def engines_on_head(pr: dict, markers: list[str], repo: str | None = None) -> se
         v2 = review_coverage.read_review(body)
         if v2 is not None:
             # An adjudication is never the head's review at gates 4 and 4b (review_status.verdicts.uncounted_v2).
-            return review_coverage.counts(v2, repo) and v2.marker.head == head and not review_coverage.is_adjudication(body)
+            return v2.marker is not None and v2.marker.head == head and review_coverage.counts(v2, repo) and not review_coverage.is_adjudication(body)
         return any(m in body for m in markers)
 
     return {engine_of(r) for r in (pr.get("reviews") or {}).get("nodes") or []
