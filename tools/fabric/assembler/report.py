@@ -241,6 +241,21 @@ def report_path_found(project: str, rel: str) -> str | None:
     return next((full for full in (os.path.join(root, rel) for root in roots_ if root) if os.path.exists(full)), None)
 
 
+def report_canonical(project: str, rel: str) -> str:
+    """The path a report path lives at once symlinks are followed, keyed as `report_rel` keys it. A slice that moved leaves
+    its old directory as a compatibility symlink (memory/domains -> operator/memory/domains): the old key resolved, passed
+    the existence check and stayed beside the new one. A path nothing resolves, or one whose target lies outside the root it
+    was found under, is returned as it is: unknown stays unknown."""
+    full = report_path_found(project, rel)
+    if full is None:
+        return rel
+    root = full[:len(full) - len(rel)].rstrip(os.sep) if full.endswith(rel) else ""
+    real_root, real = os.path.realpath(root or "/"), os.path.realpath(full)
+    if not root or os.path.commonpath([real, real_root]) != real_root:
+        return rel
+    return os.path.relpath(real, real_root)
+
+
 def report_section_held(project: str, rel: str, heading: str) -> bool:
     """Whether the file the report names still holds a section under `heading`."""
     full = report_path_found(project, rel)
@@ -313,7 +328,8 @@ def record_rehomed(other: Run) -> int:
         "anchors_kept": other.anchors_kept, "anchors_lost": other.anchors_lost, "titles_one_lined": other.titles_one_lined,
     }
     merged = merge_reports(previous or {}, current, lambda rel: report_path_exists(other.project, rel),
-                           lambda rel, heading: report_section_held(other.project, rel, heading))
+                           lambda rel, heading: report_section_held(other.project, rel, heading),
+                           lambda rel: report_canonical(other.project, rel))
     decisions = {d.get("key"): d for d in (previous or {}).get("collision_decisions") or [] if isinstance(d, dict)}
     for d in current["collision_decisions"]:
         decisions[d["key"]] = d
@@ -520,7 +536,8 @@ def report(run: Run) -> int:
         return 1
     previous = previous or {}
     report = merge_reports(previous, report, lambda rel: report_path_exists(run.project, rel),
-                           lambda rel, heading: report_section_held(run.project, rel, heading))
+                           lambda rel, heading: report_section_held(run.project, rel, heading),
+                           lambda rel: report_canonical(run.project, rel))
     report["obsolete_memories"] = carry_obsolete(previous.get("obsolete_memories"), run)
     report["dropped_collisions"] = carry_dropped(previous.get("dropped_collisions"), run)
     # Derived from the corpus and the drain's reads each time, like the collisions: never carried from an earlier report.
