@@ -11,7 +11,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
-import socket
 import sys
 import tempfile
 
@@ -61,14 +60,13 @@ def old_walk(start: int, proc: str) -> int | None:
     return None
 
 
-# The daemon's spare directory (/tmp/cc-daemon-<uid>/<hash>/spare) with one unclaimed spare's claim socket listening in
+# The daemon's spare directory (/tmp/cc-daemon-<uid>/<hash>/spare) with one unclaimed spare's claim socket standing in
 # it, as read on 2026-12-07 under 2.1.332 (j234); a claimed spare names a claim socket the daemon's directory no longer
 # holds. Real files, because the rule asks the filesystem.
 SPARE_DIR = tempfile.mkdtemp(prefix="spare-")
 UNCLAIMED_SOCK = os.path.join(SPARE_DIR, "d3243b52.claim.sock")
 CLAIMED_SOCK = os.path.join(SPARE_DIR, "02e86fcc.claim.sock")
-_listener = socket.socket(socket.AF_UNIX)
-_listener.bind(UNCLAIMED_SOCK)
+open(UNCLAIMED_SOCK, "w").close()  # a regular file: the rule only lstats the path, and a bound socket fails on a long TMPDIR
 OLD = {1: ("systemd", 0, ["systemd"]),
        30: ("claude", 1, ["claude", "--model", "x"], b"CLAUDE_CODE_OAUTH_TOKEN=old\0"),
        40: ("bash", 30, ["bash"]), 50: ("fabric-python", 40, ["fabric-python"])}
@@ -186,6 +184,9 @@ def main() -> int:
         check("an unclaimed spare is one whose claim socket exists, whatever file it is",
               not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", UNCLAIMED_SOCK])
               and not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", SPARE_DIR]))
+        lossy = os.path.join(SPARE_DIR, "\ufffd.claim.sock")  # what read_argv makes of a name with a byte that is no UTF-8
+        check("a claim-socket name decoded with replacement characters is unknown, not a claim",
+              not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", lossy]))
         check("a claim socket named in a directory that is gone is unknown, not a claim",
               not session_proc.matches("2.1.332", ["claude bg-spare", "--bg-spare", os.path.join(tmp, "swept", "x.claim.sock")]))
         regular = os.path.join(tmp, "regular")
@@ -240,7 +241,6 @@ def main() -> int:
         check("session-start.watch_running: a watch under the daemon only is not the session's (the old rule said True)",
               sstart.watch_running(under_daemon, 60) is False)
     finally:
-        _listener.close()
         shutil.rmtree(SPARE_DIR, ignore_errors=True)
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"{FAILS} failed" if FAILS else "all ok")

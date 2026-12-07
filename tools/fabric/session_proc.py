@@ -30,7 +30,7 @@ session, as the walks did before this module (a same-login ancestor's cmdline is
 suites carry none); only a cmdline that says `daemon` removes it.
 
 `proc` is the /proc root, so a test builds the tree it asks about. Everything is read from /proc; nothing is run,
-except one stat: a claimed-spare test (above) lstats the claim-socket path argv names, in the caller's own mount
+except two stats: a claimed-spare test (above) stats the claim socket's directory and lstats the path argv names, in the caller's own mount
 namespace and independent of `proc`, so a test of that case needs real files."""
 from __future__ import annotations
 
@@ -74,6 +74,9 @@ def claimed_spare(argv: list[str]) -> bool:
     """A `claude bg-spare` process that has been claimed: the claim socket its argv names is gone, its directory is not.
     The directory test keeps a swept /tmp (or a daemon that removed the whole spare directory) from reading as a claim."""
     if argv[1:2] != [SPARE_FLAG] or len(argv) < 3 or not os.path.isabs(argv[2]):
+        return False
+    # read_argv decodes with errors=replace: a name that held other bytes would stat as missing, an unclaimed spare as a claim.
+    if "\ufffd" in argv[2]:
         return False
     try:
         os.stat(os.path.dirname(argv[2]))
