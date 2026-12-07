@@ -8,10 +8,12 @@ other valid rows and nothing else. Plain script: prints ok/FAIL, exit 1 on
 any failure."""
 from __future__ import annotations
 
+import collections
 import copy
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,6 +108,40 @@ def refused_for(rows: list[dict], keys: Keys, hosts: dict | None = None) -> dict
     return {b.login: b.reason for b in bad}
 
 
+def counting_shims(directory: str, tools: tuple[str, ...]) -> str:
+    """A directory of shims that append their own name to `calls` and exec the real tool, for
+    PATH to put first: the count of what a render runs. Returns the log's path."""
+    log = os.path.join(directory, "calls")
+    os.makedirs(directory, exist_ok=True)
+    for tool in tools:
+        real = shutil.which(tool)
+        if real is None:
+            continue
+        path = os.path.join(directory, tool)
+        with open(path, "w") as fh:
+            fh.write(f'#!/bin/sh\necho {tool} >> "{log}"\necho "{tool} $*" >> "{log}.args"\nexec {real} "$@"\n')
+        os.chmod(path, 0o755)
+    open(log, "w").close()
+    open(log + ".args", "w").close()
+    return log
+
+
+def lingering(marker: str) -> list[str]:
+    """Command lines of live processes naming `marker`: the agents a gpg left running for a scratch home."""
+    mine = os.getpid()
+    out = []
+    for pid in os.listdir("/proc"):
+        if pid.isdigit() and int(pid) != mine:
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                    cmd = fh.read().replace(b"\0", b" ").decode("utf-8", "replace")
+            except OSError:
+                continue
+            if marker in cmd:
+                out.append(cmd)
+    return out
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="gzr-") as d:
         root = Agent(d, "root", "00000000-0000-7000-8000-000000000001", "user")
@@ -133,6 +169,75 @@ def main() -> int:
                 check(f"  and the good row beside it still counts: {name}",
                       [g["login"] for g in R.valid_rows(doc([ra, bad_row]), keys)[0]] == ["alpha"])
 
+            # Each row's signature is checked against its own key's keyring only. A signature by ANOTHER
+            # row's key is "does not verify" (that key is not in the ring), never "signed by a key that is not
+            # the committed agent key", which is what a keyring shared between rows would answer.
+            other = refused_for([ra, rb, row(c, root, "c", 47103, signer=a)], keys)
+            check("a login signature by another roster row's key does not verify against this row's key",
+                  other == {"gamma": "login signature: the signature does not verify"}, str(other))
+            other = refused_for([ra, rb, row(c, root, "c", 47103, countersigner=a)], keys)
+            check("a countersignature by a roster row's key (not the root's) does not verify against the root's",
+                  other == {"gamma": "countersignature: the signature does not verify"}, str(other))
+
+            # What a render runs: gpg once per distinct key (imports), gpg once per signature, no gpgv (a minimal Debian has none), one gpgconf (to remove the socket directory), no agent.
+            shims = os.path.join(d, "shims")
+            log = counting_shims(shims, ("gpg", "gpgv", "gpgconf", "gpg-connect-agent", "gpg-agent", "scdaemon", "keyboxd", "git"))
+            scratch = os.path.join(d, "scratch-tmp")
+            os.makedirs(scratch)
+            three = doc([ra, rb, row(c, root, "c", 47103)])  # signed before the shims count: signing runs gpg too
+            saved_path, saved_tmp = os.environ["PATH"], tempfile.tempdir
+            os.environ["PATH"] = shims + os.pathsep + saved_path
+            tempfile.tempdir = scratch
+            try:
+                good3, bad3 = R.valid_rows(three, keys)
+                tools_run = collections.Counter(open(log).read().split())
+                left = lingering(scratch)
+                subprocess.run(["gpg", "--version"], capture_output=True, check=True, timeout=30)
+                control = collections.Counter(open(log).read().split())["gpg"] == tools_run["gpg"] + 1
+            finally:
+                os.environ["PATH"], tempfile.tempdir = saved_path, saved_tmp
+            check("three rows: all count", len(good3) == 3 and not bad3, str(bad3))
+            check("the counting shims see gpg runs (positive control)", control and tools_run["gpg"] > 0, str(tools_run))
+            check("a render imports each distinct key once (3 agents + the root) and verifies each signature once, with gpg and no gpgv",
+                  tools_run["gpg"] == 4 + 6 and not tools_run["gpgv"], str(tools_run))
+            args = open(log + ".args").read().splitlines()
+            gpgconf_args = [a for a in args if a.startswith("gpgconf ")]
+            check("a render runs one gpgconf, to remove its socket directory, and no gpg-connect-agent, agent or scdaemon, "
+                  "and leaves none behind",
+                  not any(tools_run[t] for t in ("gpg-connect-agent", "gpg-agent", "scdaemon", "keyboxd"))
+                  and len(gpgconf_args) == 1 and gpgconf_args[0].endswith("--remove-socketdir") and not left,
+                  f"{tools_run} {gpgconf_args} {left}")
+            # gpg makes the socket directory it would use even when it starts no agent; it must not outlive the render.
+            # (`gpgconf --list-dirs` makes the directory too, so the name is asked for while the home is made, before the
+            # render's own gpg runs, and only its existence afterwards is read.)
+            socks: list[str] = []
+
+            class RecordingDir(tempfile.TemporaryDirectory):
+                def __init__(self, *a, **kw) -> None:
+                    super().__init__(*a, **kw)
+                    socks.append(subprocess.run(["gpgconf", "--homedir", self.name, "--list-dirs", "socketdir"],
+                                                capture_output=True, text=True, check=True, timeout=30).stdout.strip())
+
+            real_dir, tempfile.TemporaryDirectory = tempfile.TemporaryDirectory, RecordingDir
+            try:
+                R.valid_rows(three, keys)
+            finally:
+                tempfile.TemporaryDirectory = real_dir
+            if len(socks) == 1 and not os.path.basename(socks[0]).startswith("d."):
+                # Without /run/user/<uid> gpg's socket directory is the home itself, removed with it whatever gpgconf did.
+                print("skip a render leaves no GnuPG socket directory for its scratch home: not checked, no /run/user/<uid>")
+            else:
+                check("a render leaves no GnuPG socket directory for its scratch home",
+                      len(socks) == 1 and not os.path.exists(socks[0]), str(socks))
+            check("a render leaves nothing in its scratch temp directory", os.listdir(scratch) == [], str(os.listdir(scratch)))
+
+            secret = subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--armor",
+                                     "--export-secret-keys", a.primary], env={**os.environ, "GNUPGHOME": a.home},
+                                    capture_output=True, check=True, timeout=30).stdout
+            check("positive control: the exported secret key is a real key block", b"PRIVATE KEY BLOCK" in secret)
+            check("a committed key file that also holds the secret key does not import: a leaked secret is no key to trust",
+                  R.verify_detached(a.sign(b"data"), b"data", a.pub + secret, a.primary)
+                  == "the committed public key does not import")
             phome, pfpr = make_key(os.path.join(d, "plain"))
             penv = {**os.environ, "GNUPGHOME": phome}
             ppub = subprocess.run(["gpg", "--batch", "--armor", "--export", pfpr], env=penv,
@@ -171,6 +276,7 @@ def main() -> int:
                   refused_for([wrong], keys) == {"gamma2": "the lineage has no such agent under that login"}, str(refused_for([wrong], keys)))
             ghost = Agent(d, "g", "00000000-0000-7000-8000-0000000000ff", "ghost")
             check("refused: an agent id the lineage does not know", list(refused_for([row(ghost, root, "g", 47109)], keys)) == ["ghost"])
+            drop_key(ghost.home)  # its gpg-agent and socket directory would outlive the run otherwise
 
             for field, value in (("agent_id", 7), ("login", ["x"]), ("peer_id", None), ("endpoint", 1), ("port", "47103"),
                                  ("port", True), ("identity_show", 5), ("login_signature", None)):
