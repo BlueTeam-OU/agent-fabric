@@ -174,6 +174,52 @@ def test_a_correction_replayed_after_its_revert_is_written_and_named(tmp: str) -
     assert "REHARVESTED UNDER A REPLACED HEADING" in proc.stderr, proc.stderr
 
 
+def test_a_reharvest_entry_says_written_only_for_a_slice_the_run_wrote(tmp: str) -> None:
+    """The report ended every entry with "written", also where the slice already held the text (R4 on a gzapp drain). A
+    revert's replay writes; a replay whose text already stands under its heading writes nothing, and the entry says so."""
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    revert = claim("revert", "Status v1 of the thing", "Original text of the finding.", "h6", "Status v2 of the thing")
+    for bundle in ([ORIGINAL], [CORRECTION_A], [revert]):
+        ta.set_claims(claims_dir, "alpha", [*bundle])
+        assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    ta.set_claims(claims_dir, "alpha", [CORRECTION_A])
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    wrote = [n for n in json.loads(ta.read(ta.report_path(out)))["reharvested_replaced"] if "memory 'fix-a'" in n]
+    assert wrote and all("; written (a revert" in n for n in wrote), wrote
+
+    # The revert's replay with the correction's section put back by hand: the writer still overwrites the replaced section
+    # with the correction's text, so the entry says written (a review of #808, F1).
+    drain, claims_dir, out = ta.build(os.path.join(tmp, "second"), {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    for bundle in ([ORIGINAL], [CORRECTION_A], [revert]):
+        ta.set_claims(claims_dir, "alpha", bundle)
+        assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    tree = ta.tree(out)
+    path = next(k for k in tree if "/solution" in k and k.endswith(".md") and "Status v1" in tree[k])
+    with open(os.path.join(out, path), "a", encoding="utf-8") as fh:
+        fh.write("\n## Status v2 of the thing\n\nText A, a longer correction.\n")
+    ta.set_claims(claims_dir, "alpha", [CORRECTION_A])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    notes = [line for line in proc.stderr.splitlines() if "memory 'fix-a'" in line and "re-applies" in line]
+    assert notes and all("; written (a revert" in n and "not written" not in n for n in notes), proc.stderr
+
+
+def test_outcome_says_not_written_only_where_the_write_changes_nothing(_tmp: str) -> None:
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools", "fabric"))
+    from assembler import shapes
+    c = claim("t", "H", "Body of the claim.", "h1")
+    key = shapes.section_key(shapes.claim_block(c).split("\n", 1)[1].strip())
+    stands = {"H": shapes.claim_block(c).split("\n", 1)[1].strip()}
+    assert shapes._outcome(stands, c, "H", key).startswith("not written"), "text stands under its heading"
+    assert shapes._outcome({}, c, "H", key) == "written", "control: the heading is absent"
+    assert shapes._outcome({"H": "Other text."}, c, "H", key) == "written", "control: other text stands there"
+    own = {**c, "merge_target": "H"}
+    assert shapes._outcome(stands, own, "H", key).startswith("not written"), "a target equal to the heading replaces nothing else"
+    other = {**c, "merge_target": "Old"}
+    assert shapes._outcome({**stands, "Old": "Old text."}, other, "H", key) == "written", "it overwrites the standing target"
+
+
 def test_other_text_under_a_replaced_heading_is_named_with_both_keys(tmp: str) -> None:
     """The control of the drop: reworded text is no replay, so it is written (verify_replacements judges it) and the note says
     which keys differ, so a person can tell a reworded memory from a defect in the drop."""
@@ -186,6 +232,13 @@ def test_other_text_under_a_replaced_heading_is_named_with_both_keys(tmp: str) -
     proc = ta.run_assemble(drain, claims_dir, out)
     assert proc.returncode == 1 and "REPLACED SECTION STANDS" in proc.stderr, proc.stderr
     assert "carries other text than the section 'Status v1 of the thing' a correction replaced" in proc.stderr, proc.stderr
+    assert any("carries other text" in n and n.endswith("; written") for n in proc.stderr.splitlines()), proc.stderr
+    # The same claim again: the slice holds its text now, the run writes nothing, and the entry says so (a review of #808, F3).
+    before = ta.tree(out)
+    again = ta.run_assemble(drain, claims_dir, out)
+    assert again.returncode == 1 and ta.tree(out) == before, again.stderr
+    assert any("carries other text" in n and n.endswith("; not written (the slice already holds this text)")
+               for n in again.stderr.splitlines()), again.stderr
 
 
 def test_a_decision_stated_again_by_a_rerun_keeps_its_place_in_the_report(tmp: str) -> None:
@@ -765,6 +818,8 @@ def main() -> int:
         test_a_replayed_text_is_named_in_the_report_and_not_written,
         test_a_correction_recorded_before_replaced_sections_existed_drops_the_replayed_original,
         test_a_correction_replayed_after_its_revert_is_written_and_named,
+        test_a_reharvest_entry_says_written_only_for_a_slice_the_run_wrote,
+        test_outcome_says_not_written_only_where_the_write_changes_nothing,
         test_other_text_under_a_replaced_heading_is_named_with_both_keys,
         test_a_decision_stated_again_by_a_rerun_keeps_its_place_in_the_report,
         test_a_replayed_original_whose_links_the_run_points_is_still_a_replay,
