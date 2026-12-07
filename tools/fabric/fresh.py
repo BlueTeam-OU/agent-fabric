@@ -18,7 +18,8 @@ copy, with the job in its opening prompt. An unknown job is refused
 has uncommitted changes held by another unfinished job's worktree (or a job
 list that cannot be read) is the launcher's to refuse, and it says so and
 starts in the old directory; a job's own uncommitted changes are why it
-starts there. Another job being active is refused (exit 2): the fresh
+starts there. Another job being active is refused (exit 2), and so is a
+job list that cannot be read (exit 2, unknown is never none): the fresh
 session could not start the named one, and the job copy guard would read
 the active one as its own.
 
@@ -45,7 +46,8 @@ session may still end, since nothing is then started.
 #     never read as a flag: `--note --force` is the note "--force".
 #   - the checks in the bash order, each with its exit: not launched (2),
 #     a launcher older than fabric-fresh (2), a launch with its own prompt
-#     (2), an unknown job (2, jobs.py's own refusal on stderr), a fabric
+#     (2), an unknown job (2, jobs.py's own refusal on stderr), another job
+#     active (2) or a job list that cannot be read (2: unknown, never none), a fabric
 #     checkout the launcher could not bring current (3, --force or not), uncommitted
 #     changes unless --force (3), no claude process above (2), the state
 #     directory or the marker not written (1), the stop not sent (1, the

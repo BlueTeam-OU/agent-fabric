@@ -116,6 +116,20 @@ class Record(unittest.TestCase):
         self.assertEqual(again.stdout, "kept anthropic\n", "the provider the record names, not the one asked for")
         self.assertEqual(load(found[0])["provider"], "anthropic")
 
+    def test_a_kept_record_that_cannot_be_read_or_names_no_provider_is_said_so(self):
+        state = os.path.join(self.tmp.name, "s")
+        env = {"PATH": os.environ["PATH"], "AGENT_FABRIC_STATE_DIR": state, "HOME": self.tmp.name}
+        first = subprocess.run([sys.executable, "-I", SCRIPT, "anthropic"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(first.stdout, "recorded anthropic\n", first.stderr)  # the positive control: a good record is reported by its provider
+        record = [os.path.join(d, f) for d, _, fs in os.walk(state) for f in fs][0]
+        for body, said in (("not json", "kept a record that could not be read\n"),
+                           ("{}", "kept a record that names no provider\n"),
+                           ('{"provider": ""}', "kept a record that names no provider\n")):
+            with open(record, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            got = subprocess.run([sys.executable, "-I", SCRIPT, "openrouter"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual((got.returncode, got.stdout), (0, said), got.stderr)
+
     def test_a_state_dir_that_cannot_be_written_is_a_failure_not_a_kept_record(self):
         blocker = os.path.join(self.tmp.name, "file")
         open(blocker, "w").close()

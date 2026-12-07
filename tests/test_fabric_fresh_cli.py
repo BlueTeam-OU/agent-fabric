@@ -212,7 +212,7 @@ def main() -> int:
         fresh = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fresh)
         from unittest import mock
-        for label, result in (("a failing list", subprocess.CompletedProcess([], 1, "", "x")),
+        for label, result in (("a failing list", subprocess.CompletedProcess([], 1, "[]", "x")),
                               ("a list that is not JSON", subprocess.CompletedProcess([], 0, "not json", "")),
                               ("a list that is not rows", subprocess.CompletedProcess([], 0, "{}", "")),
                               ("a timeout", subprocess.TimeoutExpired([], 1))):
@@ -232,7 +232,15 @@ def main() -> int:
              mock.patch.object(fresh, "job_known", lambda j: True), \
              mock.patch.object(fresh, "_identity", lambda: None), \
              mock.patch.object(fresh, "_hold_view", lambda: mock.Mock(read=lambda i: None)):
-            check("run() with an unknown active job refuses with exit 2", fresh.run(["--job", "j1"]) == 2)
+            import io
+            from contextlib import redirect_stderr
+            err = io.StringIO()
+            # Falling through the refusal must fail loudly here, not land on the "no claude above" exit 2 a CI run also gives.
+            with mock.patch.object(fresh, "relaunch_refusal", side_effect=AssertionError("fell through the unknown-list refusal")), \
+                 redirect_stderr(err):
+                rc = fresh.run(["--job", "j1"])
+            check("run() with an unknown active job refuses with exit 2, naming why",
+                  rc == 2 and "cannot tell whether another job is active" in err.getvalue(), f"{rc} {err.getvalue()}")
 
         print("fabric-fresh: --job while the fleet hold is set (ADR-037 rule 13)")
         hold_file = f"{state}/agents/{LOGIN}/hold.json"
