@@ -692,6 +692,28 @@ def main() -> int:
               ("ionice -c3 ./k.sh", "cat > k.sh <<'X'\n{kill}\nX\nionice -c3 ./k.sh"),
               ("strace -f ./k.sh", "cat > k.sh <<'X'\n{kill}\nX\nstrace -f ./k.sh"),
               ("watch -n1 ./k.sh", "cat > k.sh <<'X'\n{kill}\nX\nwatch -n1 ./k.sh"),
+              # j920, gap 1: the same path-run on the here-document's opening line, after `&&` or `;`. Kills: only the
+              # commands that receive the body (_store_segments) are judged as the opening line; the rest of the line
+              # is judged as any later line. The unknown wrapper is the discriminating case: the others are also
+              # caught by RUN_WRAPPERS's mention.
+              ("an unknown wrapper's ./k.sh on the opening line",
+               "cat > k.sh <<'X' && chmod +x k.sh && mywrap -q ./k.sh\n{kill}\nX"),
+              ("flock /tmp/l ./k.sh on the opening line",
+               "cat > k.sh <<'X' && chmod +x k.sh && flock /tmp/l ./k.sh\n{kill}\nX"),
+              ("ionice -c3 ./k.sh on the opening line", "cat > k.sh <<'X' && chmod +x k.sh && ionice -c3 ./k.sh\n{kill}\nX"),
+              ("strace -f ./k.sh on the opening line", "cat > k.sh <<'X'; chmod +x k.sh; strace -f ./k.sh\n{kill}\nX"),
+              ("watch -n1 ./k.sh on the opening line", "cat > k.sh <<'X' && chmod +x k.sh && watch -n1 ./k.sh\n{kill}\nX"),
+              # j920: the body piped from the `<<` command into a store, its name used later. Kills: _store_segments
+              # follows the pipe, so `k` stays a written name.
+              ("cat <<X | dd of=k, then nohup k", "cat <<'X' | dd of=k\n{kill}\nX\nchmod +x k; nohup k"),
+              # j920, gaps 2 and 3: an unreadable word or the written name behind a wrapper that runs its argument and
+              # is no prefix. Kills: RUN_WRAPPERS in _runs_what_it_writes.
+              ("ionice -c3 \"$f\"", "cat > k.sh <<'X'\n{kill}\nX\nchmod +x k.sh; f=./k.sh; ionice -c3 \"$f\""),
+              ("ionice -c3 \"$f\" on the opening line", "f=./k.sh; cat > k.sh <<'X' && ionice -c3 \"$f\"\n{kill}\nX"),
+              ("ionice -c3 k", "cat > k <<'X'\n{kill}\nX\nchmod +x k; ionice -c3 k"),
+              ("chrt -f 1 k", "cat > k <<'X'\n{kill}\nX\nchmod +x k; chrt -f 1 k"),
+              ("taskset -c 0 k", "cat > k <<'X'\n{kill}\nX\nchmod +x k; taskset -c 0 k"),
+              ("su -c k me", "cat > k <<'X'\n{kill}\nX\nchmod +x k; su -c k me"),
               # Round 3 and re-review round 4, F13: the cost as the rule applies it. A write from a heredoc beside a
               # runner word (an argument counts), a `/` word outside a data reader, or a command named like the written
               # file denies, though nothing runs the file (codex round 5, F2 and F3).
@@ -702,6 +724,9 @@ def main() -> int:
               ("a commit message, then python3 t.py", "git commit -F- <<'EOF'\n{kill}\nEOF\npython3 t.py"),
               ("an unrelated echo hi | python3", "cat > k.sh <<'X'\n{kill}\nX\necho hi | python3"),
               ("cat > k.sh, then ls /tmp", "cat > k.sh <<'X'\n{kill}\nX\nls /tmp"),
+              ("a note, then flock /tmp/l make", "cat > notes.txt <<'X'\n{kill}\nX\nflock /tmp/l make"),
+              # j920: the opening line's other commands are judged as any line's, so a `/` word there counts too.
+              ("cd /repo && a commit message", "cd /repo && git commit -F - <<'EOF'\n{kill}\nEOF"),
               ("cat > cat, the writer's own name", "cat > cat <<'X'\n{kill}\nX"))
     for label, tmpl in stored:
         d = by_pid(tmpl.format(kill=f"kill {W}"))
@@ -709,8 +734,9 @@ def main() -> int:
               and "inbox watch" in d[1], d)
         d = g.decision(tmpl.format(kill="pkill -f claude-fable"), CLAUDE, shell=False)
         check(f"a stored body the command runs denies by pattern: {label}", d is not None and d[0] == "deny", d)
-    # Writing the file beside nothing that may run it (no runner word, no `/` word outside a data reader or the opening
-    # line, no unreadable word or written name as a command word), or a body that is only data, stays allowed.
+    # Writing the file beside nothing that may run it (no runner word, no `/` word outside a data reader or a command
+    # that receives the body, no unreadable word or written name as a command word or behind a prefix or RUN_WRAPPERS),
+    # or a body that is only data, stays allowed.
     for label, tmpl in (("cat > k.sh, not run", "cat > k.sh <<'X'\n{kill}\nX"),
                         ("tee k.sh, not run", "tee k.sh <<'X' >/dev/null\n{kill}\nX"),
                         ("cat > k.sh, then chmod and cat it", "cat > k.sh <<'X'\n{kill}\nX\nchmod +x k.sh && cat k.sh"),
@@ -720,13 +746,35 @@ def main() -> int:
                         ("tee -- -k.sh, not run", "tee -- -k.sh <<'X' >/dev/null\n{kill}\nX"),
                         ("write, then find . and grep", "cat > k.sh <<'X'\n{kill}\nX\nfind . -name k.sh | grep k"),
                         ("a commit message", "git commit -F- <<'EOF'\nfix: {kill} no longer runs\nEOF"),
-                        ("cat <<X | grep pkill", "cat <<'X' | grep pkill\n{kill}\nX")):
+                        ("cat <<X | grep pkill", "cat <<'X' | grep pkill\n{kill}\nX"),
+                        # j920: a wrapper running a command that is not the written file, on a later line or on the
+                        # opening line; a commit or PR body; a file the next program only reads (the reason RUN_WRAPPERS
+                        # is named, not inferred). Mutation for the opening-line cargo case: the whole opening line in
+                        # _written_names's openers loop makes `cargo` a written name.
+                        ("a note, then ionice -c3 cargo build",
+                         "cat > notes.txt <<'X'\n{kill}\nX\nionice -c3 cargo build"),
+                        ("a note && ionice -c3 cargo build on the opening line",
+                         "cat > notes.txt <<'X' && ionice -c3 cargo build\n{kill}\nX"),
+                        ("a note, then flock -x 9 make", "cat > notes.txt <<'X'\n{kill}\nX\nflock -x 9 make"),
+                        ("a note && flock -x 9 make on the opening line",
+                         "cat > notes.txt <<'X' && flock -x 9 make\n{kill}\nX"),
+                        ("a commit message && git push", "git commit -F - <<'EOF' && git push\n{kill}\nEOF"),
+                        ("a PR body from stdin", "gh pr create --title t --body-file - <<'EOF'\n{kill}\nEOF"),
+                        ("a note, then gh pr comment --body-file it",
+                         "cat > notes.md <<'X'\n{kill}\nX\ngh pr comment 5 --body-file notes.md"),
+                        ("a note that names pkill", "cat > notes.txt <<'X'\npkill is a tool\nX")):
         # By pid a file write already keeps the body (_data_only, review of #612 P3), so only the readers are pinned (git is no data reader).
         if label.startswith("cat <<X"):
             d = by_pid(tmpl.format(kill=f"kill {W}"))
             check(f"a body no command runs stays allowed by pid: {label}", d is None, d)
         d = g.decision(tmpl.format(kill="pkill -f claude-fable"), CLAUDE, shell=False)
         check(f"a body no command runs stays allowed by pattern: {label}", d is None, d)
+    # j920: commands RUN_WRAPPERS and the opening line's other commands now reach, with no kill in a body: nothing.
+    for cmd in ("flock /tmp/l make", "ionice -c3 cargo build",
+                "git commit -m \"$(cat <<'EOF'\nfix: the guard reads wrappers\nEOF\n)\"",
+                "cd /repo && git commit -F - <<'EOF'\nfix: the guard reads wrappers\nEOF\nflock /tmp/l git push"):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"no kill, no decision: {cmd.splitlines()[0]}", d is None, d)
     # Codex round 5 of #637, F1: thousands of written names outside [\w.-] made one alternation tried at every
     # character. Past ODD_NAMES_CAP every word counts as a mention (fails closed). Counted, not timed: this host runs
     # at load 49. Mutation: drop the cap's early return in _mentions.
