@@ -712,6 +712,16 @@ def main() -> int:
                "if true; then dd of=k; fi <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
               ("while … dd of=k; done <<X, then nohup k",
                "while true; do dd of=k; break; done <<'X'\n{kill}\nX\nchmod +x k; nohup k"),
+              # Review of #820, F6: a keyword anywhere on the opening line spares no command beside it the `/` check.
+              # Kills: _store_segments (the keyword-widened set) in place of _receivers for `opening` in
+              # _runs_what_it_writes.
+              ("case … mywrap ./k.sh;; esac on the opening line",
+               "cat > k.sh <<'X'; case x in x) mywrap ./k.sh;; esac\n{kill}\nX"),
+              ("time -p ./k.sh on the opening line", "cat > k.sh <<'X' && chmod +x k.sh && time -p ./k.sh\n{kill}\nX"),
+              ("time -p true, then mywrap ./k.sh on the opening line",
+               "cat > k.sh <<'X'; time -p true; mywrap ./k.sh\n{kill}\nX"),
+              ("case … :;; esac, then mywrap ./k.sh on the opening line",
+               "cat > k.sh <<'X'; case x in x) :;; esac; mywrap ./k.sh\n{kill}\nX"),
               # Review of #820, F2: the file copied to a new name on the opening line, run by that name in command
               # position or behind a prefix. Kills: the wide set of _written_names, every non-reader operand of the
               # opening line, looked for there.

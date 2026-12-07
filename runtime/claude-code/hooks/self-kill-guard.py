@@ -803,25 +803,35 @@ def _tee_files(operands: list[str]) -> list[str]:
 KEYWORD_BLOCK = COMPOUND | {"fi", "done", "esac", "case", "for", "select", "function"}
 
 
-def _store_segments(line: str) -> list[list[str]]:
-    """The simple commands of an opening line that receive its here-document's body: the one holding the `<<`, and
-    each one piped after it (`cat <<'X' | dd of=k`), which may store the body under an operand's name. The rest of the
-    line (`&& chmod +x k.sh && flock /tmp/l ./k.sh`) is an ordinary command: judging the whole line as the store let a
-    path-run behind a wrapper there pass (j920). A line holding a keyword compound is all store, failing closed: the
-    `<<` on its closer reaches every command in the block (`if true; then dd of=k; fi <<'X'`), and telling which
-    commands the block holds would take a parser of bash's grammar (review of #820, F1)."""
+def _receivers(line: str) -> list[list[str]]:
+    """The simple commands of an opening line that receive its here-document's body for certain: the one holding the
+    `<<`, and each one piped after it (`cat <<'X' | dd of=k`), which may store the body under an operand's name. Only
+    these are spared the `/` check on their operands in _runs_what_it_writes (`cp /dev/stdin k.sh` names the store).
+    The rest of the line (`&& chmod +x k.sh && flock /tmp/l ./k.sh`) is an ordinary command: judging the whole line
+    as the store let a path-run behind a wrapper there pass (j920)."""
     marks: list[tuple[str, bool]] = []
-    parsed = segments(line, marks)
-    if any(words and words[0] in KEYWORD_BLOCK for words in parsed):
-        return parsed
     out, piped = [], False
-    for words, (before, heredoc) in zip(parsed, marks):
+    for words, (before, heredoc) in zip(segments(line, marks), marks):
         # No parenthesis or brace group: heredoc_operators reads no line with one beside a `<<`, so such a line never
-        # opens a body. A keyword compound it does read is taken whole above.
+        # opens a body. A keyword compound it does read is widened in _store_segments, never here.
         piped = heredoc or (piped and before in ("|", "|&"))
         if piped:
             out.append(words)
     return out
+
+
+def _store_segments(line: str) -> list[list[str]]:
+    """The simple commands of an opening line that may store its here-document's body: its _receivers, or, failing
+    closed, every command of a line that holds a keyword compound. A `<<` on the closer of a block written on that one
+    line (`if true; then dd of=k; fi <<'X'`) reaches every command in it, and telling which commands the block holds
+    would take a parser of bash's grammar (review of #820, F1). A block opened on an earlier line is not seen: only
+    the line holding the `<<` is an opener (_drop_bodies). This set only adds denials (whether a body is stored, the
+    narrow written names): it never spares a command a check, since a keyword anywhere on the line (`time -p true`)
+    would spare `mywrap ./k.sh` beside it (review of #820, F6)."""
+    parsed = segments(line)
+    if any(words and words[0] in KEYWORD_BLOCK for words in parsed):
+        return parsed
+    return _receivers(line)
 
 
 def _written_names(rest: str, rest_segments: list[list[str]], openers: list[str]) -> tuple[set[str], set[str]]:
@@ -891,8 +901,9 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
       (`command . k.sh`);
     - a word with a `/` in a segment whose first word is no pure data reader: `./k.sh`, `"$PWD/k.sh"`, `timeout 5
       ./k.sh`, and `flock /tmp/l ./k.sh` or `mywrap ./k.sh`, whatever the wrapper. A command that receives the body
-      (_store_segments) is judged by its command position alone, since its operands (`cp /dev/stdin k.sh`) name the
-      store; the rest of its opening line is judged as any other line (`cat > k.sh <<'X' && flock /tmp/l ./k.sh`, j920);
+      (_receivers) is judged by its command position alone, since its operands (`cp /dev/stdin k.sh`) name the
+      store; the rest of its opening line is judged as any other line (`cat > k.sh <<'X' && flock /tmp/l ./k.sh`, j920),
+      a keyword compound's commands on it included (`cat > k.sh <<'X'; case x in x) mywrap ./k.sh;; esac`);
     - a word the guard cannot read ($f, a substitution) in command position, by the same reckoning (behind a prefix
       such as `timeout 5` or `sudo`, or a wrapper in RUN_WRAPPERS such as `ionice -c3`, any of its words);
     - a mention of a written file's name, whole-word, in command position or anywhere behind a prefix (the wide set of
@@ -913,12 +924,16 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
     the opening line and run by that name behind a run-wrapper (`cat > k.sh <<'X' && cp k.sh k && ionice -c3 k`: the
     wide set there would deny `ionice -c3 cargo build`); an unreadable word or the bare written name behind a wrapper
     not in RUN_WRAPPERS (`mywrap "$f"`, `mywrap k`: reading every unknown program's operands as a command would deny
-    `gh pr comment --body-file notes.md`); and a program that runs a file and is no runner (`awk -f k.awk`)."""
+    `gh pr comment --body-file notes.md`); a program that runs a file and is no runner (`awk -f k.awk`); and a
+    here-document on a keyword compound's closer whose block opens on an earlier line (`if true; then` NL `dd of=k`
+    NL `fi <<'X'` … `nohup k`): only the line holding the `<<` is an opener, so the block's commands are no store."""
     parsed = segments(rest)
     wide, narrow = _written_names(rest, parsed, openers)
-    opening = {tuple(words) for line in openers for words in _store_segments(line)}
-    # Whether a body is stored at all is the narrow set's: `cat <<'X' && cp a k` hands the body to cat alone.
-    stores = bool(narrow) or any(words and os.path.basename(words[0]) not in DATA_READERS for words in opening)
+    # Whether a body is stored at all is the narrow set's: `cat <<'X' && cp a k` hands the body to cat alone. Only the
+    # _receivers are spared the `/` check on their operands; the keyword-widened _store_segments add denials alone.
+    stores = bool(narrow) or any(words and os.path.basename(words[0]) not in DATA_READERS
+                                 for line in openers for words in _store_segments(line))
+    opening = {tuple(words) for line in openers for words in _receivers(line)}
     if not stores:
         return False
     mention_wide, mention_narrow = _mentions(wide), _mentions(narrow)
@@ -1041,7 +1056,7 @@ def segments(piece: str, marks: list[tuple[str, bool]] | None = None) -> list[li
     operator token (`|<`, `|&`, `<(`) is taken apart first, so a word after it
     still starts a segment of its own. A line the lexer cannot read (an
     unbalanced quote) is split on its plain separators. `marks`, when given, gets
-    one (boundary before it, holds a `<<`) per segment, for _store_segments; a line
+    one (boundary before it, holds a `<<`) per segment, for _receivers; a line
     the lexer cannot read marks every segment as holding one."""
     lex = shlex.shlex(strip_non_arguments(piece), posix=True, punctuation_chars="();<>|&\n")
     lex.commenters = ""
