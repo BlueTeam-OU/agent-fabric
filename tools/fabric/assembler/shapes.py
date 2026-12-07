@@ -227,6 +227,15 @@ def still_replaced(run: Run, entries: list[dict[str, str]]) -> list[dict[str, st
     return kept
 
 
+def _outcome(present: dict[str, str], claim: dict, key: str) -> str:
+    """What the run did with a reharvested entry. A section the files already hold under the claim's heading with the claim's
+    text is a replay: the write changes nothing, and the report must not say it wrote what a previous drain did."""
+    held = present.get(claim_heading(claim))
+    if held is not None and section_key(held.strip()) == key:
+        return "not written (the slice already holds this text)"
+    return "written"
+
+
 def drop_replayed(run: Run) -> None:
     """A claim whose text an earlier replacement took out is that replacement, harvested again: a second pass over one drain's
     bundles (or a later drain over a memory nobody updated) brought the original back beside, or over, its correction
@@ -266,8 +275,8 @@ def drop_replayed(run: Run) -> None:
                 # Replaying a correction after a revert and a revert's first run are one claim to the corpus: nothing in it says
                 # which (the revert's own record is pruned once its text stands). Written, and said, so the pass is not silent.
                 if any(e["key"] == key for e in same_heading):
-                    run.reharvested_replaced.append(f"{where} re-applies a text an earlier replacement took out; written (a revert, or "
-                                                    "a correction replayed after its revert)")
+                    run.reharvested_replaced.append(f"{where} re-applies a text an earlier replacement took out; {_outcome(present, claim, key)} "
+                                                    "(a revert, or a correction replayed after its revert)")
             elif any(e["key"] == key for e in same_heading):
                 group.remove(claim)
                 note_superseded(
@@ -279,7 +288,7 @@ def drop_replayed(run: Run) -> None:
                 # again, which verify_replacements refuses for a run of this drain. Named here so the key says why it was no replay.
                 run.reharvested_replaced.append(
                     f"{where} carries other text than the section {heading!r} a correction replaced (claim key {key}, replaced "
-                    f"{', '.join(sorted({e['key'] for e in same_heading}))}); written")
+                    f"{', '.join(sorted({e['key'] for e in same_heading}))}); {_outcome(present, claim, key)}")
 
 
 GIT_TIMEOUT_S = 60
