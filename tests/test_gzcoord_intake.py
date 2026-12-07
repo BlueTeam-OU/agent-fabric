@@ -288,7 +288,7 @@ def _():
     lines, err, asked = answered([reply()], [job], {spec: {"state": "cleared"}})
     check(asked == [[spec]] and lines == [f"j4: blocker {spec} cleared by the answer {REPLY_MID} from host-a/user"], (lines, asked, err))
     lines, _, _ = answered([reply()], [job], {spec: {"state": "waiting", "became": "job:dev-02/j9"}})
-    check(lines == [f"j4: {spec} answered by {REPLY_MID} from host-a/user; now waiting on job:dev-02/j9"], lines)
+    check(lines == [f"j4: {spec} answered by the answer {REPLY_MID} from host-a/user; now waiting on job:dev-02/j9"], lines)
     lines, _, _ = answered([reply()], [job])     # the control: not cleared is said, never claimed cleared
     check(len(lines) == 1 and "cleared" not in lines[0] and "still reads waiting" in lines[0], lines)
 
@@ -331,6 +331,9 @@ def _():
     item = reply()
     item["rec"] = {"seq": 1, "sender": "host-a/" + "u" * 500}
     check(len(answered([item], [job])[0][0]) < 400, "bounded")
+    blocked = {"id": "j4", "state": "blocked", "blockers": [f"request:{MID}"]}
+    lines, _, _ = answered([reply(**{"MESSAGE-ID": hostile})], [blocked], {f"request:{MID}": {"state": "cleared"}})
+    check(lines == [f"j4: blocker request:{MID} cleared by an answer from host-a/user"], lines)
 
 
 @case("a job list that cannot be read is a line on stderr, never a failed delivery")

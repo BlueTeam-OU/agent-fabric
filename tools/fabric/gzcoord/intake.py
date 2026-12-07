@@ -183,7 +183,7 @@ def answered_lines(classified: list[dict], me: dict, *, read_jobs: Any = None, r
             # The REPLY's MESSAGE-ID is its sender's text (gzmsg only warns on a bad one): only an id is repeated, as queue_received does.
             mid = meta.get("MESSAGE-ID")
             sender = str((c.get("rec") or {}).get("sender") or meta.get("FROM"))[:80]
-            answers.append((rid.lower(), mid if isinstance(mid, str) and MESSAGE_ID.fullmatch(mid) else "an answer", sender))
+            answers.append((rid.lower(), f"the answer {mid}" if isinstance(mid, str) and MESSAGE_ID.fullmatch(mid) else "an answer", sender))
     if not answers:
         return []
     out: list[str] = []
@@ -198,7 +198,7 @@ def answered_lines(classified: list[dict], me: dict, *, read_jobs: Any = None, r
                 if spec in [b for b in (job.get("blockers") or []) if isinstance(b, str)]:
                     entry = ((refresh or jobs.blockers.refresh)([spec], decide=True) or {}).get(spec) or {}
                     if entry.get("state") == "cleared":
-                        out.append(f"{job['id']}: blocker {spec} cleared by the answer {mid} from {sender}")
+                        out.append(f"{job['id']}: blocker {spec} cleared by {mid} from {sender}")
                     elif entry.get("became"):
                         out.append(f"{job['id']}: {spec} answered by {mid} from {sender}; now waiting on {entry['became']}")
                     else:

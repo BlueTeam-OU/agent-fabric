@@ -8,7 +8,7 @@
 # marker adds nothing, so a daily run never stacks jobs.
 # gh reads this login's token from its own configuration (the keyring), which a user unit reaches: read back live on
 # 2026-11-03 with systemd-run --user. 5 min bounds the whole run: the runs read; for a red or cancelled newest run its
-# jobs and an annotation read per cancelled job; then at most one job write, one job naming every failed job's marker.
+# jobs and an annotation read per cancelled job; then at most one job write, one job naming the markers of the failed jobs no open job already carries.
 [Unit]
 Description=agent-fabric: a red scheduled run of the stripped nightly becomes a coordinator job
 
