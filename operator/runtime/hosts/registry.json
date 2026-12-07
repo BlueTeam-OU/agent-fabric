@@ -48,7 +48,7 @@
     "web-dev-02": "develop-qzapp",
     "db-admin": "develop-qzapp",
     "devex-tooling": "develop-qzapp",
-    "edge-hosting": "develop-qzapp",
+    "edge-hosting": "fabric-h2",
     "domain-transit": "develop-qzapp",
     "brand-comms-01": "develop-qzapp",
     "language-culture-ge": "develop-qzapp",
