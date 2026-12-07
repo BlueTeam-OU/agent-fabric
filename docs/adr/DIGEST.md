@@ -1657,11 +1657,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — a path not read counts as covered when only an
   imported tip (signing.json `imported`, ADR-057 r10) brought its blob
   in; the control plane's policy; no clone, not covered (§2 C, §5 rule 4).
+- A 2026-12-07 — at gate 4c a fixed or not-real judgement from a review
+  whose range holds the finding's path and whose block marks it not read
+  counts as absent; one left open is named not_reviewed (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
-  open-code-review, P3.
+  open-code-review, P3, not_reviewed.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 
