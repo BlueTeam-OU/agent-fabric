@@ -160,6 +160,12 @@ profile layer or a local override.
     (Anthropic's measurements: the orchestrator alone wins a dependent
     chain), reads what an agent produced and commits it in its own clone;
     an agent never pushes or merges. Rules 1–3 bind every such dispatch.
+12. A `fork` dispatch carries `isolation: "worktree"`, or the dispatch
+    guard denies it (A 2026-12-07). A fork inherits the session's
+    context, model and every tool, and the subagent clone guard takes it
+    for the main session, so unisolated it writes in the session's
+    clone; its `model` is not checked, since the harness runs a fork on
+    the session's model whatever the call says.
 
 ## 6. Consequences
 
@@ -216,3 +222,4 @@ The body above reads current; each change's full note is in [history/ADR-005-ame
 | 2026-11-12 | Delegation to subagents is the default for every role | §2, §5 rule 11, §6: work with a contract goes to a worktree-isolated class agent, wide searches to Explore; the session commits what lands |
 | 2026-11-12 | code-plan on Fable 5.2, plan and review at high effort | §2's current mapping: `code-plan` is `claude-fable-5-2`, the `fable` alias binds to it, the review class stays `claude-opus-5-5`; plan and review ask `high`; the read-back of both dispatches is pending (rule 10) |
 | 2026-11-27 | A code-high dispatch is no longer asked | §5 rule 2: the guard still checks a code-high dispatch's alias and isolation and then allows it; `code-plan` still asks |
+| 2026-12-07 | A fork is worktree-isolated or denied | §5 rule 12: the dispatch guard denies a `fork` without `isolation: "worktree"`; read back on 2.1.332 |

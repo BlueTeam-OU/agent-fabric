@@ -59,3 +59,21 @@ whose effort no routing chose; a dispatch that passes those checks is
 allowed. `code-plan` keeps its ask: the owner's word named `code-high`
 alone. The guard runs from the managed settings snapshot, so the
 change takes effect once the owner installs main's managed settings.
+
+### Amendment 2026-12-07 — A fork is worktree-isolated or denied
+
+Claude Code's Agent tool takes `subagent_type: "fork"`: a subagent that
+inherits the session's whole context and every tool and always rides the
+session's model. The dispatch guard allowed it with nothing set, and the
+subagent clone guard treats a fork like the main session, so a fork
+could write in the session's clone with no class, no routed model and
+no isolation; no fabric text named it (found reading 2.1.332's tool
+descriptions, j1331). The owner said "go on" to fixing it on
+2026-12-07. A fork dispatched with `isolation: "worktree"` was read back
+the same day (`docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md`,
+case F): its own worktree and branch, its git held to the worktree. So
+the guard now denies a fork without it, and leaves its `model` alone.
+Denying forks outright was rejected: a fork is the one dispatch that
+carries the session's context, which a brief cannot always restate. The
+guard runs from the managed snapshot, so the rule holds on a host once
+its operator installs main's managed settings.
