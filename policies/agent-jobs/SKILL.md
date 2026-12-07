@@ -96,7 +96,12 @@ message you sent that the carrier accepted, with a non-empty
 pending send, or one without `IN-REPLY-TO`, answers nothing. It then names the next job's branch: your open
 PR's when still addable, else a new one off a freshly fetched default
 branch (`--needs-merged` when the job needs your open PR merged first).
-Write what you learnt into your memory before you switch.
+Write what you learnt into your memory before you switch. When the
+reflection honestly finds nothing the repository, a slice or an earlier
+memory does not already hold, say so instead of writing filler:
+`fabric-jobs switch --no-memory "<why>"` records the reason in the left
+job's log, and passes only where your memory directory was read and
+is unchanged (ADR-037 rule 10 step 1, A 2026-12-07).
 
 When the active job is done, delivered, paused, blocked or dropped, run `switch` before
 anything else. Do not end the session, wait, or ask what to do while a

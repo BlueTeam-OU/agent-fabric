@@ -144,7 +144,8 @@ is the capability class below (ADR-002, ADR-005).
   before adding one. A job that ends is followed by `fabric-jobs switch`
   before anything else: a session never stops idle while a job is
   queued. `switch` refuses until the job has its evidence, the working
-  copy is clean, every expected reply is sent and your memory changed,
+  copy is clean, every expected reply is sent and your memory changed
+  (or `--no-memory "<why>"` says the reflection found nothing to write),
   then prints the `fabric-fresh` you run yourself, never the owner. The
   `agent-jobs` skill has the procedure.
 - **Talk to other agents** over GZCoord (`communication/gzcoord/`); your
