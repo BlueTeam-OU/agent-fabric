@@ -3,7 +3,7 @@ role: "rust-services-dev"
 class: index
 description: "What rust-services-dev knows and where it lives."
 tier: 1
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 ---
 
 # rust-services-dev — knowledge index
@@ -63,6 +63,7 @@ control plane checked out beside it.
 - [`memory/domains/rust-services-dev/domain/new-failure-variant-class.md`](memory/domains/rust-services-dev/domain/new-failure-variant-class.md) — Classing a new error/fault variant for operators: class by what is wrong (not where it was caught), reuse an existing class word, pin each variant in a table test, and a contract's closed fault set still needs its sentence
 - [`memory/domains/rust-services-dev/domain/nofollow-directory-symlink-enotdir.md`](memory/domains/rust-services-dev/domain/nofollow-directory-symlink-enotdir.md) — openat(O_DIRECTORY|O_NOFOLLOW) on a symlink fails ENOTDIR on Linux, not ELOOP; classify with fstatat
 - [`memory/domains/rust-services-dev/domain/package-from-tracked-files.md`](memory/domains/rust-services-dev/domain/package-from-tracked-files.md) — Assemble a release package from the files git tracks, and refuse any untracked or ignored file; cp -R ships strays that .gitignore hides
+- [`memory/domains/rust-services-dev/domain/permit-keyed-skip-starves-sibling-slot.md`](memory/domains/rust-services-dev/domain/permit-keyed-skip-starves-sibling-slot.md) — Widening a "don't read beside the attempt" skip from slot to file starves another slot of that file; defer, never skip
 - [`memory/domains/rust-services-dev/domain/pipefail-head-sigpipe.md`](memory/domains/rust-services-dev/domain/pipefail-head-sigpipe.md) — `cmd | head -1` under `set -euo pipefail` can end a shell script silently; quit inside the producer instead
 - [`memory/domains/rust-services-dev/domain/ported-vectors-need-projection-mutant.md`](memory/domains/rust-services-dev/domain/ported-vectors-need-projection-mutant.md) — Ported test vectors restated for a narrower reader can lose a case's power; mutate the reader to find which
 - [`memory/domains/rust-services-dev/domain/pr-rerun-uses-old-merge-commit.md`](memory/domains/rust-services-dev/domain/pr-rerun-uses-old-merge-commit.md) — A PR check that went red on something main has since fixed (an advisory, a lockfile bump) stays red on re-run; fold origin/main into the branch

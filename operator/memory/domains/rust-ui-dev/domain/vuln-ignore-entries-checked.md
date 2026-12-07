@@ -5,12 +5,16 @@ topic: "vuln-ignore-entries-checked"
 description: "Accepting a known vulnerability on a build-tool classpath (an OSV or cargo-deny ignore): the entry says what was checked and when, and expires early on a new stable release"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

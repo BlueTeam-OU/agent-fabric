@@ -5,7 +5,7 @@ topic: "ui-text-true-in-every-state"
 description: "A UI string (placeholder included) must be true in every state and case it shows in: tense before the act, no claim of a step that never happened, location by reading order"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - c8576b4f4e5a48a6
+  - cb123141008f5ff3
 ---
 
 ## A UI string (placeholder included) must be true in every state and case it shows in: tense before the act, no claim of a step that never happened, location by reading order
@@ -38,7 +39,15 @@ and false in another state the same key shows in.
 - Joins in code: when a fragment becomes a whole sentence ("The card includes your photo."),
   the code joining it (", ") and appending (". ") must change too, or the reader hears
   "..., The card includes your photo.. Sent". Compose spoken labels from whole sentences.
+- The empty case: "does not use the key" was false when the folder held no key file; "any
+  key kept there" is true in both. An empty-list text ("no conversations") shown while a read is
+  still in flight is false; InterWeave's ruling (identities design note §5.4) is a blank list,
+  a progress row after a delay, a failure row with Try again (2026-11-23..25).
 - Referents: "That must not happen" had two antecedents; name the rule instead.
+- CLI lines too: "settles it first" used the record's internal word and promised the identity
+  would be usable after, when it might be gone; "completes or undoes that add" names both
+  outcomes. A cold read took a status line as an instruction until "by itself" was added; words
+  that name actions elsewhere (Remove, Cancel) are avoided in it.
 
 **How to apply:** before sending a placeholder to the copy owner, list every state and case the
 key renders in (from the model, not the mockup) and check the draft against each: tense
@@ -46,4 +55,4 @@ relative to the act, what has actually happened to the object, what is drawn the
 other labels sit on the same screen. Put that list in the brief (see the workflow slices on
 briefing language-culture).
 
-*Observed 2026-10-31 (rust-ui-dev)*
+*Observed 2026-12-01 (rust-ui-dev)*

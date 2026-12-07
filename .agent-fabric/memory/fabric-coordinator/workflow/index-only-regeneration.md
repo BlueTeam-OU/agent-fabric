@@ -5,7 +5,7 @@ topic: "index-only-regeneration"
 description: "How to regenerate a project's drifted .agent-fabric/memory/<role>/INDEX.md with no drain, and what to revert after"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 1a0d2c62c1084250
+  - 2a551b84e00c36d7
   - 6fdee17f8242a69d
 ---
 
@@ -29,6 +30,8 @@ Two more checks before you trust a lint result:
 Outcome (2026-10-31): fleetdeck #53 and gateway #76 merged; the lint against all three repos at origin then reported no index findings. InterWeave never needed a PR, because its drift existed only in the stale local checkout. Its 10 over-budget slices are j484.
 
 Outcome (2026-11-09, j647): the drift left after pulling the stale siblings (devex-tooling, architect-cto in InterWeave, gzapp, gateway) needed no index-only run. The 2026-11-08 drain's project halves re-indexed all three. Before you start an index-only run, check whether a drain half is merging or has merged in the meantime. The lint at origin also caught a city and a country name in an InterWeave language-culture slice (j687), because the drain half let them through (j679).
+
+Outcome (2026-12-01, j896): gateway #88 F4 (fabric-coordinator INDEX listing domain slices) needed no run either; the 2026-11-17 drain half (gateway bd7fe6b) ran on #621's assembler and fixed it. Lint at origin: 0 fabric-coordinator findings, 16 other roles' drift (j740). The local gateway checkout sat on a gone branch, so read origin/main before you dry-run.
 
 *References: guard-counts-session-cwd*
 

@@ -5,7 +5,7 @@ topic: "wording-pass-keeps-conditions"
 description: "Read every language/English pass on a spec as a diff for meaning: a reworded if/else can drop a case"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-07"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - b19535ad392eccd6
+  - e784a6edaa43acf1
 ---
 
 ## Read every language/English pass on a spec as a diff for meaning: a reworded if/else can drop a case
@@ -35,6 +36,8 @@ rules whose wording decides behaviour (for example a definition such as
 
 Related: [[focus-table-in-spec]]
 
+Also a scope word: on #815 (2026-12-02) LC's pass turned an appositive naming THE one switch into "such as one made by ...", widening a rule's scope to a class; I read it as wording only, and review round 8 caught it (F9). Check "such as", "for example", "a/the" and "only" too.
+
 *References: focus-table-in-spec*
 
-*Observed 2026-10-17 (ux-designer)*
+*Observed 2026-12-02 (ux-designer)*

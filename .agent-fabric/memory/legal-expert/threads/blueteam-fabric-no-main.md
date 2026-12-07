@@ -2,10 +2,10 @@
 role: "legal-expert"
 class: threads
 topic: "blueteam-fabric-no-main"
-description: "blueteam-fabric clone has no main; origin HEAD is an ee-eu for/ branch, so sweeps count against it (seen 2026-11-23)"
+description: "blueteam-fabric got a main on 2026-12-04 (4290daa); the no-main state seen 2026-11-23 has ended"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: "legal-expert-ch"
     host: "develop-qzapp"
@@ -13,16 +13,19 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 1c77d4151bc955fc
+  - cf1a90aec514507f
 ---
 
-## blueteam-fabric clone has no main; origin HEAD is an ee-eu for/ branch, so sweeps count against it (seen 2026-11-23)
+## blueteam-fabric got a main on 2026-12-04 (4290daa); the no-main state seen 2026-11-23 has ended
 
-On 2026-11-23 `git ls-remote --symref origin HEAD` in BlueTeam-OU/blueteam-fabric gave
-`refs/heads/develop-qzapp/legal-expert-ee-eu/for/user/j23-legal-documents`; no `main` on GitHub,
-and the local clone's `main` is unborn. `fabric-branches --sweep` there counts against that branch.
-Reported to the owner in REPLY 01a209dc (j25). Before relying on a "0 off default" there, check
-the remote's HEAD again. Disk cleanup routine: [[disk-cleanup-at-job-end]].
+Closed thread. From 2026-11-23 BlueTeam-OU/blueteam-fabric had no `main`: origin HEAD pointed at
+`develop-qzapp/legal-expert-ee-eu/for/user/j23-legal-documents` and local clones had an unborn
+`main`. On the owner's word of 2026-12-04, fabric-coordinator created `main` at 4290daa (the head
+of that for/ branch, so all legal work to date is on it); INFO 01a2418b. blueteam-fabric#1 adds its
+first `.agent-fabric/` (legal/ bound to legal-expert). This account's clone was reset to track
+origin/main on 2026-12-04. Base new work there on origin/main; legal work still reaches the
+coordinator as a for/ branch. Disk cleanup routine: [[disk-cleanup-at-job-end]].
 
 *References: disk-cleanup-at-job-end*
 
-*Observed 2026-11-23 (legal-expert)*
+*Observed 2026-12-06 (legal-expert)*

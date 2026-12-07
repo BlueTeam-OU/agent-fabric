@@ -5,7 +5,7 @@ topic: "close-folded-jobs-with-the-pr"
 description: "a job folded into another job's PR stays blocked with no working copy; repoint it to the PR's copy, start, done with the PR, then send the REPLY its note promised"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 2eecc122bb54c564
+  - 8f16a6f144c1ab93
 ---
 
 ## a job folded into another job's PR stays blocked with no working copy; repoint it to the PR's copy, start, done with the PR, then send the REPLY its note promised
@@ -29,6 +30,8 @@ Arm also refuses while a job on the branch is blocked on work that is in the hea
 
 Related: [[request-job-closes-with-the-pr-it-rode]].
 
+The same applies to a queued job: `done` refuses it ("done takes a job that is active or delivered"), so run `start` before `done` (j702 by deck #64, j1152 by deck #67, 2026-12-05). The switch then checks for a memory change during the job just left, and it reads the memory directory of *that job's* working copy, not the session's.
+
 *References: request-job-closes-with-the-pr-it-rode*
 
-*Observed 2026-11-25 (fabric-coordinator)*
+*Observed 2026-12-05 (fabric-coordinator)*

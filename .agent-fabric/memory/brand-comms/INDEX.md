@@ -3,7 +3,7 @@ role: "brand-comms"
 class: index
 description: "What brand-comms knows and where it lives."
 tier: 1
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-07"
 ---
 
 # brand-comms — knowledge index
@@ -53,6 +53,7 @@ control plane checked out beside it.
 - [`.agent-fabric/memory/brand-comms/workflow/avatar-appearance-follows-surname-culture.md`](.agent-fabric/memory/brand-comms/workflow/avatar-appearance-follows-surname-culture.md) — ADR-056 avatars — the face is drawn from the surname's culture (the surnames.json `from`), not cast freely; the owner's ruling
 - [`.agent-fabric/memory/brand-comms/workflow/blueteam-owner-wants-imagery-flag-curves.md`](.agent-fabric/memory/brand-comms/workflow/blueteam-owner-wants-imagery-flag-curves.md) — What the owner rejects and wants in blueteam.ee's look — never a text-only page; the flag's blue/black/white sections with curves; woven imagery
 - [`.agent-fabric/memory/brand-comms/workflow/capture-handover-by-for-branch.md`](.agent-fabric/memory/brand-comms/workflow/capture-handover-by-for-branch.md) — When asking another role (flutter-dev, any capturer) for a screenshot or image for a deck, name a for/ branch in gzapp.decks as the landing place, never a design system or artifact page
+- [`.agent-fabric/memory/brand-comms/workflow/consistency-check-after-freeze.md`](.agent-fabric/memory/brand-comms/workflow/consistency-check-after-freeze.md) — What a repository consistency check after a host freeze or reboot covers, per working copy, and how to keep it cheap
 - [`.agent-fabric/memory/brand-comms/workflow/draining-memory-no-urls-or-host-paths.md`](.agent-fabric/memory/brand-comms/workflow/draining-memory-no-urls-or-host-paths.md) — Writing a memory that carries a roles_class — no claude.ai share URL, no host path, no [[link]] to a memory that does not drain
 - [`.agent-fabric/memory/brand-comms/workflow/finding-in-one-language-check-the-other.md`](.agent-fabric/memory/brand-comms/workflow/finding-in-one-language-check-the-other.md) — When a language review finds a defect in one language, or a ruling changes one language, check the same span in every other language against the same rule before release
 - [`.agent-fabric/memory/brand-comms/workflow/fleet-avatars-kept-current.md`](.agent-fabric/memory/brand-comms/workflow/fleet-avatars-kept-current.md) — Owner standing instruction 2026-10-16 — a new agent gets its avatar drawn as soon as it can be, and the fleet sheet is rebuilt after every draw

@@ -2,30 +2,30 @@
 role: "fabric-coordinator"
 class: solution
 topic: "sweep-keeps-worktrees-for-ruff-cache"
-description: "fabric-branches --sweep kept 52 clean worktrees at 0 only for .ruff_cache (and cargo target/); clearing git-ignored caches then re-sweeping removed 50 (j587, 2026-11-08)"
+description: "fabric-branches kept 80 of 97 worktrees for 'ignored path(s)' that were all .ruff_cache; fix is a CACHEDIR.TAG-signed dir counting like bytecode"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 3a9a29a406015f97
   - 6013ae926231db28
 ---
 
-## fabric-branches --sweep kept 52 clean worktrees at 0 only for .ruff_cache (and cargo target/); clearing git-ignored caches then re-sweeping removed 50 (j587, 2026-11-08)
+## fabric-branches kept 80 of 97 worktrees for 'ignored path(s)' that were all .ruff_cache; fix is a CACHEDIR.TAG-signed dir counting like bytecode
 
-On 2026-11-08 (j587), `fabric-branches --sweep --all` exempted Python bytecode but not `.ruff_cache/`. Every agent-fabric worktree that ruff had run in therefore stayed as "N ignored path(s)", even at 0 with no job naming it. That was 52 worktrees, about 3.7G with cargo `target/` in InterWeave spikes. I deleted only the paths that `git status --ignored` listed and that matched `__pycache__/`, `.ruff_cache/`, `.pytest_cache/` or `*/target/`, checked that no process had its cwd inside, and swept again: 50 removed, home 56G → 50G. The other 2 had uncommitted changes.
+Read 2026-12-05 on the control-plane main checkout (main 4d47d01e0, after #787's patch-id rule): 97 linked worktrees, all kept; 80 for "N ignored path(s)", and every non-bytecode ignored file was `.ruff_cache/` (343 in 26 agent worktrees, 2055 in 61 job copies). `is_bytecode` exempts only `__pycache__`/`.pyc`. Decided: an ignored path under a dir whose `CACHEDIR.TAG` starts with the spec signature (`Signature: 8a477f597d28d172789f06886806bc55`) does not count — ruff, cargo target/, pytest. Contracted to python-dev-03 (REQUEST 01a24817); ADR-022 r11 text supplied by me onto their branch.
 
-The Bash safety check refuses `rm -rf "$w/$p"` in a loop. `rm -rf -- "${w:?}/${p:?}"` passes it.
+Also seen: a rebased twin (same change, different context lines) has a different patch-id and stays kept although every touched path is byte-identical on main (the j1190 branch itself). Waiting for a second sighting (rust-ui-dev-02 j222) before a content-equality rule.
 
-**Why:** a cache is regenerable. The sweep's "no ignored files" rule exists for a `.env` or a build, not for a linter cache.
-**How to apply:** before a disk sweep, clear git-ignored caches in worktrees at 0, then sweep. Worth proposing that the sweep exempts `.ruff_cache`/`.pytest_cache` like bytecode (a python-dev entry). Related: [[jobs-and-switching]].
+Lesson: tally the keep reasons of everything a sweep kept (`grep -E '^  [0-9]'` on the worktrees section, then group the ignored paths by top dir) before deciding which rule is wrong; per-worktree reading hid that one cache was 80% of it. Related: [[sweep-landed-merge-tree-false-negative]].
 
-*References: jobs-and-switching*
+*References: sweep-landed-merge-tree-false-negative*
 
-*Anchors: `tools/fabric/branches.py::__pycache__`*
+*Anchors: `tools/fabric/branches.py::is_bytecode`, `docs/adr/ADR-022-the-session-lifecycle.md::Python bytecode does not count`*
 
-*Observed 2026-11-08 (fabric-coordinator)*
+*Observed 2026-12-05 (fabric-coordinator)*

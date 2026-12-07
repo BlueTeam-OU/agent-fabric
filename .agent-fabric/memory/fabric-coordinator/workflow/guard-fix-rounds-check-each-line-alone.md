@@ -5,13 +5,14 @@ topic: "guard-fix-rounds-check-each-line-alone"
 description: "When a guard fix adds two lines for one finding, mutate each alone before pushing — a second line \"for safety\" can reopen a refusal the base made (#637 round 6 F22)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 3067ac39cab22f1d
   - 973b3c2f0a0b8d35
 ---
 
@@ -26,7 +27,9 @@ the restore line was unneeded and let `runuser -u me sg test "$c" post-review 1 
 **How to apply:** before pushing a guard fix, mutate every added line alone and confirm a named case fails for each
 (drop a line no case needs); run a base-vs-head differential on the refused list. A codex timeout/ReDoS finding on
 crafted input: cap the work and fail closed, pinned by a count-based case, never a wall-clock one (host at load 45).
-`fabric-review next --adjudicate` refuses the last checkpoint head: the next re-review is what judges its findings,
-and the claude brief carries only claude's findings, while the arm gate still read "no finding open" after round 8.
+On #637 `fabric-review next --adjudicate` refused the last checkpoint head. Since j837 (#795, 629ff2c28) it renders:
+post-review decides an adjudication by the dispatch header's purpose `finding-adjudication` (ADR-065 §5 rule 5,
+A 2026-12-06), refused only when no review raised a finding on that base. Re-review or adjudication is still the
+dispatcher's call: a re-review may raise new findings, an adjudication may not.
 
 *Observed 2026-11-17 (fabric-coordinator)*
