@@ -206,6 +206,34 @@ def main() -> int:
         check("…and once it is dropped, --job j1 goes through", rc == 0 and os.path.exists(killed), f"rc={rc}\n{out}")
         rm(marker, killed)
 
+        print("fabric-fresh: --job with a job list that cannot be read (j194)")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fresh_under_test", os.path.join(ROOT, "tools", "fabric", "fresh.py"))
+        fresh = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fresh)
+        from unittest import mock
+        for label, result in (("a failing list", subprocess.CompletedProcess([], 1, "", "x")),
+                              ("a list that is not JSON", subprocess.CompletedProcess([], 0, "not json", "")),
+                              ("a list that is not rows", subprocess.CompletedProcess([], 0, "{}", "")),
+                              ("a timeout", subprocess.TimeoutExpired([], 1))):
+            def fake_run(*a, _r=result, **k):
+                if isinstance(_r, Exception):
+                    raise _r
+                return _r
+            with mock.patch.object(fresh.subprocess, "run", fake_run):
+                try:
+                    fresh.other_active("j1")
+                    got = "answered"
+                except fresh.Unknown:
+                    got = "unknown"
+            check(f"{label}: other_active is unknown, never 'none active'", got == "unknown", got)
+        with mock.patch.object(fresh, "other_active", side_effect=fresh.Unknown("x")), \
+             mock.patch.object(fresh, "launch_refusal", lambda env: None), \
+             mock.patch.object(fresh, "job_known", lambda j: True), \
+             mock.patch.object(fresh, "_identity", lambda: None), \
+             mock.patch.object(fresh, "_hold_view", lambda: mock.Mock(read=lambda i: None)):
+            check("run() with an unknown active job refuses with exit 2", fresh.run(["--job", "j1"]) == 2)
+
         print("fabric-fresh: --job while the fleet hold is set (ADR-037 rule 13)")
         hold_file = f"{state}/agents/{LOGIN}/hold.json"
         os.makedirs(os.path.dirname(hold_file), exist_ok=True)

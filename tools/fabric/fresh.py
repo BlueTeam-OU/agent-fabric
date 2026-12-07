@@ -207,6 +207,8 @@ def other_active(job: str) -> str | None:
         if r.returncode != 0:
             raise ValueError(f"fabric-jobs list exited {r.returncode}")
         rows = json.loads(r.stdout)
+        if not isinstance(rows, list):
+            raise ValueError("not a list of jobs")
         return next((j["id"] for j in rows if j.get("state") == "active" and j["id"] != job), None)
     except subprocess.TimeoutExpired:
         raise Unknown(f"the job list did not answer within {TIMEOUT_S} s") from None

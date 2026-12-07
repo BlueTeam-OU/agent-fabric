@@ -926,6 +926,8 @@ def main() -> int:
         shutil.rmtree(key(w.repo))
         rc, out, err = w.sw("switch")
         check("with none existing, the refusal lists the paths tried", rc == 1 and "no memory directory" in err and key(w.repo) in err, err)
+        rc, out, err = w.sw("switch", "--no-memory", "nothing to write")
+        check("…and a stated reason does not pass an unknown memory state (j194)", rc == 1 and "no memory directory" in err, err)
 
         w = World(under=workspace)
         wt = w.repo + "-wt"
