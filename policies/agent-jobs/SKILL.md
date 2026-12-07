@@ -101,7 +101,7 @@ reflection honestly finds nothing the repository, a slice or an earlier
 memory does not already hold, say so instead of writing filler:
 `fabric-jobs switch --no-memory "<why>"` records the reason in the left
 job's log, and passes only where your memory directory was read and
-is unchanged (ADR-037 rule 10 step 1, A 2026-12-07).
+is unchanged (ADR-037 rule 10 step 1).
 
 When the active job is done, delivered, paused, blocked or dropped, run `switch` before
 anything else. Do not end the session, wait, or ask what to do while a
