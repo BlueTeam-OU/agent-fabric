@@ -14,7 +14,9 @@ and never the value (tools/fabric/guards/secret_values.py, ADR-012 §5 rule 9):
 the commit hooks judged each commit made here, but not one made with
 --no-verify, on another machine or before the check existed. A push that
 adds an unsigned commit is
-refused (tools/fabric/guards/ban_unsigned_commits.py), and the timestamp
+refused (tools/fabric/guards/ban_unsigned_commits.py), except one a tip
+policies/signing.json lists as imported for the repository reaches (ADR-057
+§5 rule 10); and the timestamp
 proofs of the commits it adds go with it (ADR-057 §5 rule 4): the ones still
 waiting in the account's spool become notes under refs/notes/fabric-ots, and
 that ref, merged with the remote's, is pushed. A push of that ref alone is
@@ -253,7 +255,8 @@ def _excludes(env: dict[str, str]) -> list[str]:
 
 def _signed(lines: list[str], excludes: list[str]) -> None:
     """Every commit the refs add carries a signature git can read, in every
-    project (ban_unsigned_commits says why). Before the direct-push rules,
+    project (ban_unsigned_commits says why), but those an imported tip reaches:
+    `excludes` are their ^tip args (ADR-057 §5 rule 10). Before the direct-push rules,
     which most projects do not have; this one is for all."""
     found: list[tuple[str, str]] = []
     for line in lines:

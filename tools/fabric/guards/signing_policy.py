@@ -2,11 +2,12 @@
 its three readers: bootstrap (the git settings a working copy signs with), the
 checker (ban_unsigned_commits.py: which format a repository admits, from
 which commit rule 5 applies, which keys are the forge's) and lint
-(agent-fabric ADR-057 §5 rules 1, 3, 5, 8).
+(agent-fabric ADR-057 §5 rules 1, 3, 5, 8, 10).
 
 CONTRACT
   file      {"default": {"format", "since", "key"?}, "repositories": {"<owner>/<name>":
-            {"format"?, "since"?, "key"?}}, "forge_keys"?: {"<FINGERPRINT>": "<what>"}};
+            {"format"?, "since"?, "key"?}}, "forge_keys"?: {"<FINGERPRINT>": "<what>"},
+            "imported"?: {"<owner>/<name>": [{"tip", "source", "note"}]}};
             identities/schemas/signing.schema.json is its shape. A repository
             entry's missing key is the default's.
   format    "ssh" | "openpgp": the one format git signs in there and the one

@@ -180,6 +180,14 @@ def run() -> None:
     policy(None, since=base_sha)
     r = push("feat")
     check("  ... positive control: without the entry the hook stops at the unsigned commits", r.returncode != 0 and "unsigned commit(s)" in r.stderr, r.stderr)
+    # CI's main() wiring, not only its helper: a main() that stops passing the tips to rule 5 judges 3, not 1.
+    policy(entry(tip), since=base_sha)
+    r = guard()
+    check("CI judges the merge alone under rule 5", r.returncode != 0 and "1 of 1 commit(s) refused" in r.stderr, r.stderr)
+    policy(None, since=base_sha)
+    r = guard()
+    check("  ... positive control: without the entry CI stops at the unsigned commits",
+          r.returncode != 0 and "unsigned" in r.stderr and "commit(s) refused under" not in r.stderr, r.stderr)
     import githooks_prepush
     saved, saved_env = os.getcwd(), dict(os.environ)
     os.chdir(REPO)

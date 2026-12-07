@@ -647,7 +647,7 @@ def main(env: dict[str, str]) -> int:
         return 0
     try:
         excludes = imported_excludes(".", entry["imported"])
-    except signing_policy.PolicyError as e:
+    except (signing_policy.PolicyError, git.GitError) as e:
         print(f"ban_unsigned_commits: FAIL {e}", file=sys.stderr)
         return 1
     try:
