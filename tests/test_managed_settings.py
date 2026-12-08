@@ -149,6 +149,14 @@ def main() -> int:
                # each bad shape again on the marketplace, behind a valid plugin
                {"plugin": "a", "marketplace": "B"}, {"plugin": "a", "marketplace": "-b"},
                {"plugin": "a", "marketplace": "b_c"}, {"plugin": "a", "marketplace": ""}, {"plugin": "a", "marketplace": 1}]
+    # Generated, not picked: every ASCII code point and one non-ASCII letter, first and after a valid first character,
+    # in each part with the other part valid, so any one-character change to either class, an anchor or match for
+    # fullmatch, shows on one side alone. A trailing newline and a leading digit are named because `$` and a
+    # letters-only first character pass everything else.
+    for ch in [chr(c) for c in range(128)] + ["\u00e9"]:
+        for word in (ch, "a" + ch):
+            samples += [{"plugin": word, "marketplace": "b"}, {"plugin": "a", "marketplace": word}]
+    samples += [{"plugin": "1a", "marketplace": "b"}, {"plugin": "a\n", "marketplace": "b"}, {"plugin": "a", "marketplace": "b\n"}]
     parity = []
     with tempfile.TemporaryDirectory() as pd:
         for n, cp in enumerate(samples):
