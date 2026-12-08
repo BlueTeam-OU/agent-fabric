@@ -1400,6 +1400,28 @@ else:
             put_file(os.path.join(sdir, "jobs.json"), '{"jobs": [1]}')
             p = run_state(senv, "backup")
             check("…a changed file is a new commit", p.returncode == 0 and "written" in p.stdout and head() != before, p.stdout + p.stderr)
+            # `state apply` (j199, the move's restore step): the copy committed at a revision, put back at the home paths.
+            first_rev = before.strip()
+            jobs = os.path.join(sdir, "jobs.json")
+            os.utime(jobs, (4_000_000_000, 4_000_000_000))
+            EXC = ("--except", "state/episodic.db")      # the journal is held open here: whether its copy differs from the backup's bytes depends on the sqlite build, so it is left out
+            p = run_state(senv, "apply", "--rev", first_rev, *EXC)
+            check("state apply at the first backup's revision: a file the login changed since is kept (stderr names it), the others are present",
+                  p.returncode == 0 and open(jobs).read() == '{"jobs": [1]}' and "kept " + jobs in p.stderr
+                  and "state-apply memory restored=0 present=1 kept=0" in p.stdout and "kept=1" in p.stdout.split("state-apply state")[1].splitlines()[0], p.stdout + p.stderr)
+            os.utime(jobs, (946_684_800, 946_684_800))
+            p = run_state(senv, "apply", "--rev", first_rev, "--except", "state/jobs.json", *EXC)
+            check("…--except leaves a member to its own step, whatever its time", p.returncode == 0 and open(jobs).read() == '{"jobs": [1]}', p.stdout + p.stderr)
+            p = run_state(senv, "apply", "--rev", first_rev, *EXC)
+            check("…an older file that differs is replaced by the copy of that revision, not the latest",
+                  p.returncode == 0 and open(jobs).read() == '{"jobs": []}' and "kept=0" in p.stdout.split("state-apply state")[1].splitlines()[0], p.stdout + p.stderr)
+            p = run_state(senv, "apply", "--rev", "0" * 40)
+            check("…a revision with no copy, and one that is no commit id, are refusals, no traceback",
+                  p.returncode == 1 and "no backup of this login" in p.stderr and "Traceback" not in p.stderr
+                  and run_state(senv, "apply", "--rev", "--output=x").returncode in (1, 2), p.stdout + p.stderr)
+            p = run_state(senv, "count")
+            check("state count: the file set per class, the files never listed or read into the line",
+                  p.returncode == 0 and p.stdout == "state-count memory=1 plans=1 state=7\n", p.stdout + p.stderr)
             packets = subprocess.run(["gpg", "--list-packets", os.path.join(child["AGENT_FABRIC_SECRET_STORE"], ckey)], env=child,
                                      capture_output=True, text=True).stdout.count(":pubkey enc packet:")
             check("…encrypted to the login's key and the owner's recovery key", packets == 2, str(packets))

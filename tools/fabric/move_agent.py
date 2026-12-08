@@ -38,6 +38,12 @@ THE MOVE, in order (the plan's section 3.5; each step is idempotent, so a re-run
      bootstrap, the role, the carrier release; the transport key minted fresh and the roster row written
      with `host` (the countersignature is the coordinator's); agentd installed and stopped.
   5. the jobs: fabric-jobs export on the source piped to import on the target, ids kept.
+  5b. the working state (j199): `fabric-secrets state apply --rev <the store revision carried> --except state/jobs.json` on the
+     target as the account puts the backup committed at that revision back at its home paths (Claude memory and plans, role
+     history, outbox, reviews, journal): a file changed after the backup was taken is kept and named, role-history.jsonl is
+     merged; then `fabric-secrets state count` on both hosts, and the files per class are printed side by side (a difference is
+     said, not refused). A restore or count that answers anything but its lines, or fails, is exit 1 with the jobs already moved;
+     a re-run converges. The move takes no backup: the one in the store at the carried revision is what returns.
 THE CUT-OVER verb: the source's carrier and user units stopped and read back; waits (exit 3) for
 the placement change; then the target's control agent and carrier started and `fabric-ctl <login> ping` asked.
 
