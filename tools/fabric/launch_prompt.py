@@ -171,6 +171,21 @@ def _piece(role_dir: str, locale: str, name: str, default_text: str) -> tuple[st
 ADDENDUM_MAX_CHARS = 4000
 
 
+# A piece of the launcher's own, not a template: identities/ is the
+# coordinator's, and the paragraph says what the launcher does. English in every
+# locale until a translation of it is asked for. Rendered for every session,
+# channel or not: it is conditional in its own words, and the prompt is
+# rendered before the launcher has checked the plugin.
+CHANNEL_SECTION = """## InterWeave channel
+
+When this session was launched with InterWeave's channel, a turn that opens
+`<channel source="interweave">` is a GZCoord delivery, like the inbox
+watch's: read it and verify it the same way. Answer with `gzcoord-send`,
+never the channel's reply tool, so the record stays the carrier's. The inbox
+watch stays armed as it is: it is the fallback when the channel is down.
+"""
+
+
 def build(agent: str, host: str, role: str, holder: dict | None = None) -> str:
     """The prompt text for one (agent, host, role): the fabric's part —
     header, charter, brief (or the missing-brief line), the shared
@@ -212,6 +227,7 @@ def build(agent: str, host: str, role: str, holder: dict | None = None) -> str:
         text, loc = _piece(role_dir, locale, name[:-3], _read(path))
         localized = localized or loc
         parts.append(text.replace("{role}", role).strip("\n") + "\n")
+    parts.append(CHANNEL_SECTION)
     text = "\n".join(parts)
     # Each addendum is one more joined part, so it adds its length and one
     # separator; the ceiling grows by exactly that (ADR-060 §5 rule 6).
