@@ -44,6 +44,18 @@ SPARE_TITLE = "claude bg-spare"
 SPARE_FLAG = "--bg-spare"
 # comm is the kernel's name for the process, at most 15 bytes: a version fits.
 VERSION_COMM = re.compile(r"\d+\.\d+\.\d+\Z")
+# pgrep -x's pattern for the comm of a possible session (j238): `-x claude` alone never lists a harness whose comm is its
+# version, so `fabric-ctl all presence` said "none" for a working session (2026-12-08, 15:15Z). The pattern is only the
+# candidate list: not_a_helper() drops the helpers that share a version comm, from argv, and keeps every comm `claude`.
+PGREP_COMM = r"claude|[0-9]+\.[0-9]+\.[0-9]+"
+
+
+def not_a_helper(pid: int, proc: str = PROC) -> bool:
+    """False only for a pgrep candidate that is a helper sharing the harness's version comm (bg-pty-host, an unclaimed
+    spare). Argv is asked of that comm alone: a comm `claude` (the daemon of the older layout included) and a stat line
+    that cannot be read are kept, as the callers counted them before the version comm was listed."""
+    parsed = read_stat(pid, proc)
+    return parsed is None or not VERSION_COMM.match(parsed[0]) or is_session(pid, parsed[0], proc)
 
 
 def read_stat(pid: int, proc: str = PROC) -> tuple[str, int] | None:
