@@ -1404,10 +1404,7 @@ else:
             first_rev = before.strip()
             jobs = os.path.join(sdir, "jobs.json")
             os.utime(jobs, (4_000_000_000, 4_000_000_000))
-            EXC = ("--except", "state/episodic.db")      # the journal is held open here, with its -wal and -shm beside it
-            p = run_state(senv, "apply", "--rev", first_rev)
-            check("state apply on a journal that is open (its write-ahead log beside it) is refused, nothing laid",
-                  p.returncode == 1 and "write-ahead log" in p.stderr and "Traceback" not in p.stderr, p.stdout + p.stderr)
+            EXC = ("--except", "state/episodic.db")      # the journal is held open here: whether its copy differs from the backup's bytes depends on the sqlite build, so it is left out
             p = run_state(senv, "apply", "--rev", first_rev, *EXC)
             check("state apply at the first backup's revision: a file the login changed since is kept (stderr names it), the others are present",
                   p.returncode == 0 and open(jobs).read() == '{"jobs": [1]}' and "kept " + jobs in p.stderr

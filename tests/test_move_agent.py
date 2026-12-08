@@ -353,9 +353,9 @@ def main() -> int:
     rc, said = lab.move()
     check("a class whose counts differ is named as differing, the move still ends 0",
           rc == 0 and "memory 3 -> 2, plans 1 -> 1, state 7 -> 7; memory differ" in said, (rc, said))
-    lab = fresh(apply_err="fabric-secrets state: kept /home/edge-hosting/.local/state/agent-fabric/agents/edge-hosting/role-history.jsonl (changed after the backup was taken)\n")
+    lab = fresh(apply_err="fabric-secrets state: kept /home/edge-hosting/.local/state/agent-fabric/agents/edge-hosting/gzcoord-sent.jsonl (changed after the backup was taken)\n")
     rc, said = lab.move()
-    check("a file kept as newer is named in the move's output", rc == 0 and "role-history.jsonl (changed after the backup was taken)" in said, said)
+    check("a file kept as newer is named in the move's output", rc == 0 and "gzcoord-sent.jsonl (changed after the backup was taken)" in said, said)
     lab = fresh(apply_rc=1)
     rc, said = lab.move()
     check("a restore the target refuses ends 1, names the revision, and the jobs had moved before it",
@@ -466,7 +466,8 @@ def main() -> int:
         check("a home path whose parent is a file is a refusal, not a traceback", said != "" and "nothing was restored" in said or "the restore stopped here" in said, said)
         put(os.path.join(t, "s7"), "episodic.db-wal", b"stale")
         said = apply_to(os.path.join(t, "s7"), os.path.join(t, "c7"))
-        check("a journal to be laid beside a stale write-ahead log is refused, nothing laid", "write-ahead log" in said and not os.path.exists(os.path.join(t, "s7", "episodic.db")), said)
+        check("a journal to be laid beside a stale write-ahead log is refused before any write: neither the journal nor the memory and plans",
+              "write-ahead log" in said and not os.path.exists(os.path.join(t, "s7", "episodic.db")) and not os.path.exists(os.path.join(t, "c7")), said)
         calls_to_git = []
         with mock.patch.object(sc, "backup_at", lambda r, aid=None: calls_to_git.append(r) or (b"", 0)):
             try:

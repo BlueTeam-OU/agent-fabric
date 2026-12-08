@@ -472,7 +472,8 @@ def backup_at(rev: str, aid: str | None = None) -> tuple[bytes, int]:
 def state_apply(state_dir: str, claude_dir: str, rev: str, skip: tuple[str, ...] = ()) -> dict:
     """The backup committed at store revision `rev`, each file of the collect set put back at its home path.
     A file already there with the same bytes is left; one the login changed after the backup was taken (its mtime is later than
-    the backup's commit) is kept and named, never overwritten; the rest is laid atomically, 0600. `skip` names files another step
+    the backup's commit) is kept and named, never overwritten, except an APPEND_ONLY member, which is merged with the backup's lines;
+    the rest is laid atomically, 0600. A journal to be laid beside a -wal or -shm file refuses the whole restore before any write. `skip` names files another step
     carries (the jobs). Returns {class: {"restored", "present", "kept"}, "kept": [paths], "taken": unix time}."""
     if not REV.fullmatch(rev):
         raise StoreError("the store revision is not a full commit id")
@@ -516,8 +517,10 @@ def state_apply(state_dir: str, claude_dir: str, rev: str, skip: tuple[str, ...]
         else:
             todo.append((name, root, path, data))
     for name, root, path, data in todo:
+        # Before the first write, so "nothing was restored" is true: members are laid in name order and claude/ comes first.
         if name == f"state/{EPISODIC}" and any(os.path.lexists(path + sfx) for sfx in ("-wal", "-shm")):
             raise StoreError(f"{path} has a write-ahead log or shared-memory file beside it, which sqlite would replay onto the restored journal; nothing was restored")
+    for name, root, path, data in todo:
         _lay(root, path, data)
         res[file_class(name)]["restored"] += 1
     res["kept"], res["taken"] = kept, taken
