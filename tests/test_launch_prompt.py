@@ -89,6 +89,14 @@ def case_charter_and_brief_bodies_without_frontmatter() -> None:
             < out.index("Your long-term memory"), "sections out of order"
 
 
+def case_channel_section_is_rendered_after_the_shared_sections() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Fixture(tmp).run("--print").stdout
+        assert '`<channel source="interweave">`' in out and "`gzcoord-send`" in out and "reply tool" in out
+        assert "fallback when the channel is down" in out
+        assert out.index("Your long-term memory") < out.index("## InterWeave channel")
+
+
 def case_shared_sections_are_rendered_for_the_role() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp)

@@ -368,8 +368,35 @@ def mark_onboarding_done(path: str) -> None:
         say("launch: marked the harness's onboarding done — a template login has no /login to onboard")
 
 
+# InterWeave's channel: the control and data plane delivered into the session
+# itself (the owner, 2026-12-08). The plugin is installed per account (j1355 A);
+# an account without it starts without the channel and the launch line says so,
+# because a launch that fails on a missing plugin would leave a pane at a shell.
+CHANNEL = "plugin:interweave@interweave"
+CHANNEL_PLUGIN = "interweave@interweave"
+
+
+def channel_installed(config_dir: str, home: str) -> bool:
+    """Whether the account lists the plugin: installed_plugins.json under the
+    harness's config directory. Unreadable or malformed reads as not installed —
+    the session still starts, on the inbox watch alone."""
+    root = config_dir or f"{home}/.claude"
+    try:
+        with open(f"{root}/plugins/installed_plugins.json", encoding="utf-8") as fh:
+            data = json.load(fh)
+        entry = data["plugins"][CHANNEL_PLUGIN]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return bool(entry)
+
+
+def channel_requested(args: list[str]) -> bool:
+    """The caller already named a channel list: the launcher adds none."""
+    return any(a == "--channels" or a.startswith("--channels=") for a in args)
+
+
 def session_command(provider: str, session: str, caller_model: bool, session_effort: str, caller_effort: bool,
-                    prompt_flag: str, prompt_file: str, args: list[str]) -> list[str]:
+                    prompt_flag: str, prompt_file: str, args: list[str], channel: bool = False) -> list[str]:
     """The session's command line up to the caller's own arguments: the
     launcher's --model and --effort only where the caller passed none, so
     the child sees one of each and the stamps say what it applies."""
@@ -378,6 +405,9 @@ def session_command(provider: str, session: str, caller_model: bool, session_eff
         cmd += ["--model", session]
     if not caller_effort and session_effort:
         cmd += ["--effort", session_effort]
+    if channel and not channel_requested(args):
+        # --channels is variadic: placed before a fixed option, never last.
+        cmd += ["--channels", CHANNEL]
     return cmd + [prompt_flag, prompt_file, *args]
 
 
