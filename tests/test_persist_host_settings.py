@@ -791,12 +791,12 @@ class AccountMemory(Case):
         self.assertIn("MemoryMax=8G", self.text(self.dropin))
 
     def test_values_are_systemds_units_and_nothing_else(self):
-        for value, want in (("12G", 12 * 1024 ** 3), ("512M", 512 * 1024 ** 2), ("4194304K", 4 * 1024 ** 3), ("1T", 1024 ** 4), ("1073741824", 1024 ** 3)):
+        for value, want in (("12G", 12 * 1024 ** 3), ("512M", 512 * 1024 ** 2), ("4194304K", 4 * 1024 ** 3), ("1T", 1024 ** 4), ("1073741824", 1024 ** 3), ("1M", 1024 ** 2)):
             self.assertEqual(phs.memory_bytes(value), want, value)
-        for bad in ("infinity", "max", "", "0", "0G", "12g", "12 G", "12G;x", "-1G", "1.5G", "12GB"):
+        for bad in ("infinity", "max", "", "0", "0G", "12g", "12 G", "12G;x", "-1G", "1.5G", "12GB", "12", "4095", "1023K"):
             with self.assertRaises(phs.MemoryError_, msg=bad):
                 phs.memory_bytes(bad)
-        for bad in ("infinity", "12G\nMemoryHigh=1G", 12, True, ["12G"]):
+        for bad in ("infinity", "12", "12G\nMemoryHigh=1G", 12, True, ["12G"]):
             self.set_policy(bad)
             rc, _, err = self.go("almalinux")
             self.assertEqual(rc, 1, bad)

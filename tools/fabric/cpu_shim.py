@@ -148,7 +148,7 @@ def run(argv: list[str]) -> int:
     if tool == "cargo" and policy.need_mem_mb is not None:
         # After the slot, while holding it. Two builds on different slots starting together both read the same MemAvailable and
         # both pass: this is a floor per start, not a serialisation (that would be `heavy`, which rule 9 does not give cargo);
-        # the account's MemoryMax (rule 15) is what bounds the sum. A refusal exits this process, which frees the slot.
+        # each account's MemoryMax (rule 15) bounds that account's builds; across accounts nothing here bounds the sum. A refusal exits this process, which frees the slot.
         floor = lease.Args()
         floor.name, floor.need = label, str(policy.need_mem_mb)
         lease.check_memory(floor, os.environ.get("AGENT_FABRIC_MEMINFO") or lease.DEFAULT_MEMINFO)
