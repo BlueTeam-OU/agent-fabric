@@ -231,13 +231,14 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
     fabric-host <host> run -- sudo -n /home/<op>/projects/agent-fabric/bin/fabric-managed install --sha <that sha> --plugin-archive <dir>/<asset>
     ```
 
-    - The second line fetches, as the operator's login, the session-channel plugin's release archive, which the
+    - The third line fetches, as the operator's login, the session-channel plugin's release archive, which the
       managed settings load from a root-owned marketplace (ADR-043 rules 1 and 3). The tag, the repository and the
       asset are the carrier pin's `current` build (`runtime/interweave/release.json`), and the install's refusal
       prints the exact line when the archive is missing. Root trusts the file only at the pin's size and SHA-256.
-      Once the pinned version is in place, `--plugin-archive` may be left out.
+      Once the pinned version is in place, `--plugin-archive` may be left out. The marketplace install is made only
+      from a main that carries #832 (ADR-043 rule 1): its first session withdraws the accounts' user-scope record.
 
-    - Without it, `new_agent.py` stops at step 2, before claude is
+    - Without the managed-settings install, `new_agent.py` stops at step 2, before claude is
       installed, even with `--no-claude-account`.
     - The install prints `installed: managed settings in force from fabric-<sha>`.
     - Check: `fabric-host <host> run -- /home/<op>/projects/agent-fabric/bin/fabric-managed check`
