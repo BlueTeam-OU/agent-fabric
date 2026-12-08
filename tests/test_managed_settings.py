@@ -245,6 +245,20 @@ def main() -> int:
     check("root's copies: the profile rule is roster.PROFILE_RE, the architectures gateway.ARCHES",
           (ms.PROFILE_NAME.pattern, ms.PROFILE_NAME.flags) == (carrier_roster.PROFILE_RE.pattern, carrier_roster.PROFILE_RE.flags)
           and ms.ARCHES == gateway.ARCHES)
+    # The fixtures below write their own builds into a pin; this is the committed one, which root reads on every host.
+    real = json.loads(release_text)
+    for machine, arch_key in (("x86_64", "x86_64"), ("aarch64", "aarch64")):
+        build = real["releases"][real["current"]].get(arch_key)
+        if build is None:
+            continue
+        try:
+            got = ms.channel_pin(release_text, machine)
+        except ms.Failed as e:
+            got = {"refused": str(e)}
+        check(f"the committed pin's {arch_key} build passes root's checks, the gh line naming its repository",
+              got.get("sha256") == build["sha256"] and got.get("bridge_sha256") == build.get("channel_bridge_sha256")
+              and got.get("repo") == "BlueTeam-OU/InterWeave"
+              and ms.version_dir(got) == f"interweave-{real['current']}-{build['sha256'][:12]}", got)
     check("the template asks for the marketplace; the comment's mention of a placeholder does not count",
           ms.template_asks_marketplace(tpl_text)
           and not ms.template_asks_marketplace(json.dumps({"_comment": "@MARKETPLACE_PATH@", "hooks": {}})))
