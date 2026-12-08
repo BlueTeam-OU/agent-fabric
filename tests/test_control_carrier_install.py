@@ -2237,6 +2237,19 @@ class StartStop(StartStopHarness):
         self.assertIn("did not finish", r["reason"])
         self.assertEqual(self.events, [f"lease {iw.RENDER_LEASE} wait_s={iw.RENDER_LEASE_WAIT_S}", "release"])
 
+    def test_the_render_is_given_120_s_and_a_timeout_names_that_bound(self):
+        # j218: the current roster check took 15-30 s at load 80-87 on 10 cores, at or past the earlier 30 s bound.
+        seen = []
+        def slow(argv, **kw):
+            if os.path.basename(argv[0]) == "gzcoord-carrier" and argv[1] == "render-config":
+                seen.append(kw["timeout"])
+                raise subprocess.TimeoutExpired(argv, kw["timeout"])
+            return self.systemd(argv, **kw)
+        r = self.start(run=slow)
+        self.assertEqual(seen, [120])
+        self.assertEqual(iw.RENDER_TIMEOUT_S, 120)
+        self.assertIn("did not finish within 120 s", r["reason"])
+
     def test_a_lease_held_or_unavailable_renders_nothing(self):
         self.lease_refused = iw.LeaseRefused(75, "fabric-lease: held", iw.LEASE_HELD)
         r = self.start()

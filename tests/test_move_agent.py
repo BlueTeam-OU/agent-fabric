@@ -28,7 +28,7 @@ import move_agent  # noqa: E402
 from provisioning import move, move_keys as mk, worker_args  # noqa: E402
 from provisioning.move import Env, Move, Refused  # noqa: E402
 from provisioning.move_cutover import CutOver  # noqa: E402
-from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP  # noqa: E402
+from control.carrier_install import CARRIER_NAME, CARRIER_START_BUDGET_S, CARRIER_STOP_BUDGET_S, START_OP, STOP_OP  # noqa: E402
 from provisioning.move_host import Hx  # noqa: E402
 
 LOGIN, AID = "edge-hosting", "01a00bc1-4805-7e5b-ab38-2fe6e65b2eed"
@@ -938,6 +938,9 @@ def main() -> int:
     ctl = ctl_ops(lab)
     check("in the order stop(source) by fabric-ctl, then, once placed on the target, start and ping: the stop with --from goes by unit name, "
           "never by fabric-ctl, which would address the target", ctl == [STOP_OP, START_OP, "ping"], ctl)
+    given = {json.loads(ln)["argv"][1]: json.loads(ln)["argv"][json.loads(ln)["argv"].index("--timeout") + 1] for ln in open(os.path.join(lab.state, "ctl.log"))}
+    check("the carrier stop and start are given their own budgets, not the cut-over's 120 s default (a render alone may take longer)",
+          given[STOP_OP] == str(CARRIER_STOP_BUDGET_S) and given[START_OP] == str(CARRIER_START_BUDGET_S) and given["ping"] == "30", given)
     check("the source's units, its carrier units among them, were all stopped when the target started (the ctl log records each call's unit table)",
           all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[1])["units"][SRC].values()))
     lab = fresh(placed=DST)
