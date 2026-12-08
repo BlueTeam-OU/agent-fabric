@@ -553,7 +553,9 @@ class Presence(Base):
         def enoent(cmd, **kw):
             raise FileNotFoundError(2, "No such file", cmd[0])
         self.assertEqual(ops.presence(proc=proc, self_pid=999, run=enoent, who=who, binding=binding)["status"], "failed", 'a pgrep that cannot run is not "offline"')
-        self.assertEqual(ops.presence(proc=proc, self_pid=999, run=pgrep("", 2), who=who, binding=binding)["status"], "failed")
+        failed = ops.presence(uid=4242, proc=proc, self_pid=999, run=pgrep("", 2), who=who, binding=binding)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["error"], r"pgrep: Command failed: pgrep -u 4242 -x claude|[0-9]+\.[0-9]+\.[0-9]+", "the error names the command that ran")
         self.assertIs(ops.presence(proc=proc, self_pid=999, run=pgrep("100\n"), who=who, binding=binding, hold_status=lambda: {"held": True})["planning"], True, "a held inbox is planning")
         self.assertIs(ops.presence(proc=proc, self_pid=999, run=pgrep("", 1), who=who, binding=binding, hold_status=lambda: {"held": True})["planning"], False,
                       "no session is never planning, whatever a stale marker says")
@@ -566,6 +568,8 @@ class Presence(Base):
         # j238: 2.1.322+ runs as comm `2.1.322`; `pgrep -x claude` never listed it and presence said "none" for a working
         # session. The fake pgrep is the real one's regex over the table, so the pattern asked for is what decides.
         import re
+        from unittest import mock
+        import session_proc
         proc = self.scratch("presence-version-proc-")
         write(os.path.join(proc, "stat"), "cpu  1 2 3\nbtime 1790000000\n")
         table = {}
@@ -591,8 +595,10 @@ class Presence(Base):
         who = {"agent": "web-dev-01", "host": "h", "role": "web-dev", "binding": "/nonexistent"}
         r = ops.presence(proc=proc, self_pid=999, run=run, who=who, binding={"project": "p"}, hold_status=lambda: {"held": False})
         self.assertEqual([r["online"], r["sessions"]], [True, 1], "the version-comm harness is the one session; pty host and daemon are not")
-        # positive control: the old pattern lists nothing here
-        self.assertIsNone(re.compile("claude").fullmatch("2.1.322"))
+        # positive control: the old pattern lists nothing here, so presence has no session
+        with mock.patch.object(session_proc, "PGREP_COMM", "claude"):
+            old = ops.presence(proc=proc, self_pid=999, run=run, who=who, binding={"project": "p"}, hold_status=lambda: {"held": False})
+        self.assertNotEqual(old.get("sessions"), 1, "with the old pattern the version-comm harness is missed")
 
 
 if __name__ == "__main__":
