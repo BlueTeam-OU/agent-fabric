@@ -10,6 +10,15 @@
                                            the copy decrypted into DIR, which is empty or absent; never
                                            over live state. FILE defaults to this store's own copy.
 
+    fabric-secrets state apply --rev REV [--except NAME]…
+                                           (j199, the move) the copy committed at store revision REV put back at
+                                           this login's own home paths; a file changed after the backup was taken
+                                           is kept, never overwritten. NAME (state/jobs.json) is a member another
+                                           step carries. stdout: `state-apply CLASS restored=N present=N kept=N`
+                                           per class, then `state-apply taken UNIXTIME`; the files kept, on stderr.
+    fabric-secrets state count             `state-count memory=N plans=N state=N`: the file set the backup would
+                                           hold now, per class.
+
 Runs AS THE LOGIN, by hand, or from the daily user timer
 (runtime/control/agent-fabric-state-backup.timer) once bootstrap installs it. Environment read:
 AGENT_FABRIC_STATE_DIR / XDG_STATE_HOME (runtime/identity.py: the state
@@ -28,7 +37,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "runtime
 sys.path.insert(0, HERE)
 import identity  # noqa: E402
 from secretstore.core import StoreError  # noqa: E402
-from secretstore.statecopy import state_copy, state_restore  # noqa: E402
+from secretstore.statecopy import CLASSES, state_apply, state_copy, state_counts, state_restore  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,6 +47,10 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("restore")
     r.add_argument("dest", metavar="DIR")
     r.add_argument("--from", dest="source", metavar="FILE")
+    a = sub.add_parser("apply")
+    a.add_argument("--rev", required=True)
+    a.add_argument("--except", dest="skip", action="append", default=[], metavar="NAME")
+    sub.add_parser("count")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "backup":
@@ -48,6 +61,16 @@ def main(argv: list[str] | None = None) -> int:
             # and the files read, and CodeQL's clear-text-logging rule takes
             # anything derived from them for a secret. The copy is state/<agent id>.tar.gpg.
             print("state backup: " + ("written" if res["changed"] else "unchanged"))
+        elif args.cmd == "apply":
+            res = state_apply(identity.agent_state_dir(), os.path.join(os.path.expanduser("~"), ".claude"), args.rev, tuple(args.skip))
+            for path in res["kept"]:
+                print(f"fabric-secrets state: kept {path} (changed after the backup was taken)", file=sys.stderr)
+            for c in CLASSES:
+                print(f"state-apply {c} " + " ".join(f"{k}={res[c][k]}" for k in ("restored", "present", "kept")))
+            print(f"state-apply taken {res['taken']}")
+        elif args.cmd == "count":
+            counts = state_counts(identity.agent_state_dir(), os.path.join(os.path.expanduser("~"), ".claude"))
+            print("state-count " + " ".join(f"{c}={counts[c]}" for c in CLASSES))
         else:
             res = state_restore(args.dest, args.source)
             print(f"{res['dest']}: {res['files']} file(s) restored")

@@ -46,12 +46,26 @@ CONTRACT of `state_restore(dest, source)`
   regular file, a name that stays inside dest under one of the two roots
   (state/, claude/) — and written 0600 with O_EXCL. Anything else in the tar
   refuses the whole restore before the first file.
+
+CONTRACT of `state_apply(state_dir, claude_dir, rev, skip)` (j199, the move's restore step)
+  the copy as COMMITTED at store revision `rev` (a full commit id; never the working
+  tree's, which a later backup may have replaced), each member put back at its home
+  path: state/ under state_dir, claude/ under claude_dir. A member must be a name
+  collect() produces (file_class), else the whole backup is refused before the first
+  write. A file already there with the same bytes is "present"; one whose mtime is
+  later than the commit that took the backup is "kept", never overwritten, and named;
+  an older, different one is replaced. Written atomically, 0600; a link below the root
+  is refused. `skip` names members another step carries (the jobs). Idempotent: a
+  repeat finds every file present or kept, an interrupted one converges.
+  Unknown stays unknown: no copy at `rev`, no commit time, a decryption that fails
+  is a refusal, never "nothing to restore".
 """
 from __future__ import annotations
 
 import hashlib
 import io
 import os
+import re
 import sqlite3
 import stat
 import tarfile
@@ -309,6 +323,37 @@ def _member_name(name: str) -> str:
     return name
 
 
+def _members(plain: bytes, source: str) -> list[tuple[str, bytes]]:
+    """The backup's regular files, each (archive name, bytes), the whole tar checked before a caller writes any."""
+    try:
+        tar = tarfile.open(fileobj=io.BytesIO(plain), mode="r:")
+    except tarfile.TarError as e:
+        raise StoreError(f"{source}: not a state backup ({e}); nothing was restored") from None
+    with tar:
+        names = set()
+        out = []
+        for m in tar.getmembers():
+            if not m.isreg():
+                raise StoreError(f"the backup holds {m.name!r}, which is not a regular file; nothing was restored")
+            _member_name(m.name)
+            if m.name in names:
+                raise StoreError(f"the backup holds {m.name!r} twice; nothing was restored")
+            names.add(m.name)
+            out.append((m.name, tar.extractfile(m).read()))
+    for n in names:
+        parts = n.split("/")
+        if any("/".join(parts[:i]) in names for i in range(1, len(parts))):
+            raise StoreError(f"the backup holds {n!r} below a file of the same name; nothing was restored")
+    return out
+
+
+def _decrypt(sealed: bytes) -> bytes:
+    plain = gpg("--decrypt", stdin=sealed, check=False)
+    if plain.returncode != 0:
+        raise StoreError("the copy could not be decrypted with this login's key (the owner's recovery key opens it otherwise)")
+    return plain.stdout
+
+
 def state_restore(dest: str, source: str | None = None) -> dict:
     if os.path.islink(dest) or (os.path.exists(dest) and (not os.path.isdir(dest) or os.listdir(dest))):
         raise StoreError(f"{dest} is not an empty directory; a restore never writes over anything")
@@ -319,36 +364,145 @@ def state_restore(dest: str, source: str | None = None) -> dict:
         source = os.path.join(store_dir(), "state", f"{aid}.tar.gpg")
     if not os.path.isfile(source):
         raise StoreError(f"{source}: no such backup copy")
-    plain = gpg("--decrypt", source, check=False)
-    if plain.returncode != 0:
-        raise StoreError("the copy could not be decrypted with this login's key (the owner's recovery key opens it otherwise)")
-    try:
-        tar = tarfile.open(fileobj=io.BytesIO(plain.stdout), mode="r:")
-    except tarfile.TarError as e:
-        raise StoreError(f"{source}: not a state backup ({e}); nothing was restored") from None
-    with tar:
-        members = tar.getmembers()
-        names = set()
-        for m in members:
-            if not m.isreg():
-                raise StoreError(f"the backup holds {m.name!r}, which is not a regular file; nothing was restored")
-            _member_name(m.name)
-            if m.name in names:
-                raise StoreError(f"the backup holds {m.name!r} twice; nothing was restored")
-            names.add(m.name)
-        for n in names:
-            parts = n.split("/")
-            if any("/".join(parts[:i]) in names for i in range(1, len(parts))):
-                raise StoreError(f"the backup holds {n!r} below a file of the same name; nothing was restored")
-        os.makedirs(dest, mode=0o700, exist_ok=True)
-        for m in members:
-            target = os.path.join(dest, m.name)
-            os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
-            data = tar.extractfile(m).read()
-            try:
-                fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-                with os.fdopen(fd, "wb") as fh:
-                    fh.write(data)
-            except OSError as e:
-                raise StoreError(f"{target}: {e.strerror}; the restore stopped here") from None
+    with open(source, "rb") as fh:
+        members = _members(_decrypt(fh.read()), source)
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    for name, data in members:
+        target = os.path.join(dest, name)
+        os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+        except OSError as e:
+            raise StoreError(f"{target}: {e.strerror}; the restore stopped here") from None
     return {"dest": dest, "files": len(members)}
+
+
+# ---- the working state, back at its home paths (j199: the move's restore step) -------------------------------------------
+REV = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+CLASSES = ("memory", "plans", "state")
+_STATE_NAMES = {f"state/{n}" for n in STATE_FILES} | {f"state/{EPISODIC}"}
+
+
+def file_class(name: str) -> str | None:
+    """Which class a collected archive name is in, None for a name collect() never produces: state_apply refuses the whole
+    backup on one, because the home paths it writes are a closed list and a tar is not the authority for them."""
+    parts = name.split("/")
+    if name in _STATE_NAMES or (parts[:2] == ["state", "reviews"] and len(parts) > 2):
+        return "state"
+    if parts[:2] == ["claude", "plans"] and len(parts) > 2:
+        return "plans"
+    if parts[:2] == ["claude", "projects"] and len(parts) > 4 and parts[3] == HARNESS_MEMORY:
+        return "memory"
+    return None
+
+
+def class_counts(names) -> dict[str, int]:
+    counts = dict.fromkeys(CLASSES, 0)
+    for n in names:
+        c = file_class(n)
+        if c is not None:
+            counts[c] += 1
+    return counts
+
+
+def _home_path(name: str, state_dir: str, claude_dir: str) -> tuple[str, str]:
+    """(the root a file belongs under, its path)."""
+    root, rest = name.split("/", 1)
+    base = state_dir if root == "state" else claude_dir
+    return base, os.path.join(base, rest)
+
+
+def _lay(root: str, path: str, data: bytes) -> None:
+    """`data` at `path` whole or not at all: a temporary file in the same directory, renamed over it. A directory below `root`
+    that is a link is refused, never followed (a link in a login's own home is not this backup's to write through); `root`
+    itself may be reached through one, as a home on a symlinked mount is."""
+    here = root
+    for part in os.path.relpath(os.path.dirname(path), root).split(os.sep):
+        if part == ".":
+            continue
+        here = os.path.join(here, part)
+        try:
+            if stat.S_ISLNK(os.lstat(here).st_mode):
+                raise StoreError(f"{here}: is a link; the restore stopped here")
+        except FileNotFoundError:
+            pass
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".restore-")
+    except OSError as e:
+        raise StoreError(f"{path}: {e.strerror}; the restore stopped here") from None
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except OSError as e:
+        raise StoreError(f"{path}: {e.strerror}; the restore stopped here") from None
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+
+
+def backup_at(rev: str, aid: str | None = None) -> tuple[bytes, int]:
+    """This store's copy as committed at `rev` (never the working tree's, which a later commit may have moved on) and the time
+    of the commit that last changed it, the moment the backup was taken."""
+    store = store_dir()
+    aid = aid or own_agent_id(store)
+    if not aid:
+        raise StoreError("this store has no agent id yet")
+    rel = f"state/{aid}.tar.gpg"
+    blob = git(store, "cat-file", "blob", f"{rev}:{rel}", check=False)
+    if blob.returncode != 0:
+        raise StoreError(f"the store holds no backup of this login at {rev[:12]}")
+    when = git(store, "log", "-1", "--format=%ct", rev, "--", rel, check=False).stdout.decode().strip()
+    if not when.isdigit():
+        raise StoreError(f"the time of the backup at {rev[:12]} could not be read")
+    return blob.stdout, int(when)
+
+
+def state_apply(state_dir: str, claude_dir: str, rev: str, skip: tuple[str, ...] = ()) -> dict:
+    """The backup committed at store revision `rev`, each file of the collect set put back at its home path.
+    A file already there with the same bytes is left; one the login changed after the backup was taken (its mtime is later than
+    the backup's commit) is kept and named, never overwritten; the rest is laid atomically, 0600. `skip` names files another step
+    carries (the jobs). Returns {class: {"restored", "present", "kept"}, "kept": [paths], "taken": unix time}."""
+    if not REV.fullmatch(rev):
+        raise StoreError("the store revision is not a full commit id")
+    sealed, taken = backup_at(rev)
+    members = _members(_decrypt(sealed), f"the backup at {rev[:12]}")
+    for name, _ in members:
+        if file_class(name) is None:
+            raise StoreError(f"the backup holds {name!r}, which is not a file of the working-state set; nothing was restored")
+    res: dict = {c: {"restored": 0, "present": 0, "kept": 0} for c in CLASSES}
+    kept: list[str] = []
+    todo = []
+    for name, data in members:
+        if name in skip:
+            continue
+        root, path = _home_path(name, state_dir, claude_dir)
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            todo.append((name, root, path, data))
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            raise StoreError(f"{path}: is not a regular file; nothing was restored")
+        mine = _read_regular(path)
+        if mine == data:
+            res[file_class(name)]["present"] += 1
+        elif st.st_mtime > taken:
+            res[file_class(name)]["kept"] += 1
+            kept.append(path)
+        else:
+            todo.append((name, root, path, data))
+    for name, root, path, data in todo:
+        _lay(root, path, data)
+        res[file_class(name)]["restored"] += 1
+    res["kept"], res["taken"] = kept, taken
+    return res
+
+
+def state_counts(state_dir: str, claude_dir: str) -> dict[str, int]:
+    """The collect set of the live home, counted per class: what a move compares between the two hosts."""
+    files, _ = collect(state_dir, claude_dir)
+    return class_counts(files)
