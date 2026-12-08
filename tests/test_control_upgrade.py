@@ -455,6 +455,12 @@ class FabricFx:
         git(self.seed, "push", "-q", "origin", "main")
         git(self.base, "clone", "-q", origin, self.root)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.base, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        # Every upgrade ends with the plugin step, which would run this host's claude and fetch an archive: a test of another step
+        # sees it current. PluginStep replaces this stand-in with the cases.
+        from control import carrier_plugin
+        stand_in = mock.patch.object(carrier_plugin, "plugin_install", lambda *a, **k: {"status": "current"})
+        stand_in.start()
+        tc.addCleanup(stand_in.stop)
 
     def advance(self, msg: str, files: dict[str, str] | None = None) -> str:
         for rel, text in (files or {f"{msg}.txt": msg}).items():
@@ -836,6 +842,41 @@ class RosterStep(unittest.TestCase):
         with mock.patch.object(carrier_install, "rerender_running", lambda *a, **k: {"status": "re-rendered", "units": {}}):
             r = U.upgrade_fabric(freq(f.head()), **f.opts())
         self.assertEqual((r["status"], r["roster"]), ("current", "re-rendered"))
+
+
+class PluginStep(unittest.TestCase):
+    """`upgrade fabric` ends with the plugin step (j1355): the carrier's Claude Code plugin follows the pin the commit carries."""
+
+    def go(self, outcome, head=False):
+        from control import carrier_plugin
+        f = FabricFx(self)
+        seen = []
+
+        def step(request, **kw):
+            seen.append((request, kw["root"], kw["home"], kw["state"]))
+            return outcome
+        with mock.patch.object(carrier_plugin, "plugin_install", step):
+            r = U.upgrade_fabric(freq(f.head() if head else f.advance("two")), **f.opts())
+        return r, seen, f
+
+    def test_an_installed_plugin_is_said_in_the_reply_and_is_not_a_failure(self):
+        r, seen, f = self.go({"status": "installed", "version": "0.4.0"})
+        self.assertEqual((r["status"], r["plugin"]), ("upgraded", "installed"))
+        self.assertNotIn("reason", r)
+        (request, root, home, state), = seen
+        self.assertEqual((request, root, home), ({}, f.root, f.base))
+        self.assertEqual(state, U.state_dir(f.base, f.env))
+
+    def test_a_current_plugin_says_nothing_and_a_current_checkout_runs_the_step_too(self):
+        r, seen, _ = self.go({"status": "current"}, head=True)
+        self.assertEqual(r["status"], "current")
+        self.assertNotIn("plugin", r)
+        self.assertEqual(len(seen), 1)
+
+    def test_a_plugin_step_that_failed_or_was_refused_is_the_upgrades_failure_in_its_answer(self):
+        for status in ("failed", "refused"):
+            r, _, _ = self.go({"status": status, "reason": "claude is not installed"})
+            self.assertEqual((r["status"], r["plugin"], r["reason"]), ("failed", f"{status} (claude is not installed)", f"plugin: {status} (claude is not installed)"), status)
 
 
 class PortAdditions(unittest.TestCase):

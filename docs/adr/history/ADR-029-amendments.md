@@ -801,6 +801,9 @@ which says a process runs, never a unit state. The code merged first;
 this amendment brings rule 20 to it, at python-dev-02's request.
 Written by fabric-coordinator as job j27.
 
+### Amendment 2026-12-08 — The InterWeave plugin install is an action, and upgrade fabric runs it
+
+On 2026-12-08 the owner made it the top priority that an agent's Claude Code session receives the control and data plane over InterWeave itself (job j1355). The host allows the session channel through managed settings (ADR-043 rule 1, A 2026-12-08); each account also needs the channel's plugin, which ships inside the pinned InterWeave archive. python-dev-01 built `interweave-plugin-install` (`tools/fabric/control/carrier_plugin.py`), a signed action like `interweave-install`: same pin, same download lease and checks, no arguments, so a request names no url, digest or path. It installs at user scope, since bootstrap keeps a login's user-scope plugin keys as read, and reads the result back before it writes its marker, so a second run answers `current` rather than reinstalling. `upgrade fabric` runs it after the roster step, and a failure fails the upgrade: a fabric whose launcher asks for the channel on an account that cannot install the plugin is a drift said at once, not found at the next session. The budget is the sum of its bounded steps; the blind review of #823 found the first count left out the enable call and two read-backs (F2) and that this record did not yet name the action (F4).
 
 ### Amendment 2026-12-08 — A carrier render may take 120 s
 

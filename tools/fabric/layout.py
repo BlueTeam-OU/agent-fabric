@@ -118,11 +118,35 @@ def memory_slug(directory: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(directory))
 
 
+def main_checkout(directory: str) -> str:
+    """The directory whose memory Claude Code uses for a session launched in
+    `directory`: for a git worktree, the main checkout's toplevel, else the
+    directory itself. Read on 2.1.332 (docs/live-checks/2026-12-08-
+    worktree-memory-dir.md): the transcript stays under the worktree's own
+    slug, the memory directory is the main checkout's. Files are read, not
+    `git` run: this is called from status lines and the launch prompt, and a
+    missing git must not change the answer. Anything unrecognised (a
+    submodule, a bare main repository, an unreadable link) is the directory
+    itself, the rule before 2.1.322."""
+    directory = os.path.abspath(directory)
+    try:
+        with open(os.path.join(directory, ".git"), encoding="utf-8", errors="replace") as fh:
+            first = fh.readline().rstrip("\n")
+        if not first.startswith("gitdir: "):
+            return directory
+        gitdir = os.path.join(directory, first[len("gitdir: "):])
+        with open(os.path.join(gitdir, "commondir"), encoding="utf-8", errors="replace") as fh:
+            common = os.path.normpath(os.path.join(gitdir, fh.readline().rstrip("\n")))
+    except OSError:      # not a file `.git` (a plain checkout is a directory), or no commondir (a submodule)
+        return directory
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else directory
+
+
 def default_memory_dir(working_copy: str) -> str:
     """The memory directory Claude Code keeps for a launch directory. A
     location, not an identity — the same agent has one such directory per
-    directory it has launched from."""
-    return os.path.expanduser(f"~/.claude/projects/{memory_slug(working_copy)}/memory")
+    checkout it has launched from; a worktree shares its main checkout's."""
+    return os.path.expanduser(f"~/.claude/projects/{memory_slug(main_checkout(working_copy))}/memory")
 
 
 def project_ids() -> list[str]:
