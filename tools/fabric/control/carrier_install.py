@@ -201,7 +201,12 @@ CHECK_BUDGET_S = (2 * (CHECK_POLLS * SYSTEMCTL_TIMEOUT_S + (CHECK_POLLS - 1) * P
 # A start: the linger question, the programs' versions, the config render, at most two restarts (a running pair onto a changed file, or the one unit that ran), two
 # `enable --now`, one channel check, and on a failure two `disable --now` and the states; a TIME_WAIT port adds PORT_WAIT_S (below, in the sum).
 LOGINCTL_TIMEOUT_S = 10
-RENDER_TIMEOUT_S = 30
+# Sized from a measurement on the shared host (j218, 2026-12-08, 10 cores, one render at a time on the lease): the roster check is CPU
+# work in many short git and gpg processes, no lock and no network, so its wall time follows the host's run queue: 2 s at load 24, 15-30 s
+# at load 80-87 (40 busy loops added). The check before 2026-12-07 took 8-14 s at load 24-29 and 91-137 s at load 80. 30 s was the bound that
+# failed two accounts at load 40-55 on 2026-12-03; 120 s is four times the slowest render measured at eight times the cores. The render holds the
+# host's lease, so a long bound delays only the render queued behind it, and only when the host is that loaded.
+RENDER_TIMEOUT_S = 120
 # `fabric-ctl all <carrier>-start` made 30 accounts render at once on 2026-10-26: each render verifies the roster's rows with gpg, and four
 # of them overran RENDER_TIMEOUT_S where each alone finished well inside it. One render at a time per HOST, on the host lease
 # (bin/fabric-lease) under its own name, so a render and a download do not wait for each other; held for the render alone, never through the restart. The wait is the number of accounts at a render's turn.
