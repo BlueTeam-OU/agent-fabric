@@ -130,7 +130,7 @@ if sys.path and os.path.realpath(sys.path[0] or ".") == os.path.dirname(os.path.
     sys.path[0] = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 else:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from control import carrier_cfg, clone as clone_mod, gateway as gateway_mod, carrier_install as carrier_mod, carrier_evidence as evidence_mod, gzcoord, js, ops, pressure, sessions, tools as tools_mod, usage_resets  # noqa: E402
+from control import carrier_cfg, clone as clone_mod, gateway as gateway_mod, carrier_install as carrier_mod, carrier_plugin as plugin_mod, carrier_evidence as evidence_mod, gzcoord, js, ops, pressure, sessions, tools as tools_mod, usage_resets  # noqa: E402
 from control.gzcoord import FABRIC_ROOT  # noqa: E402
 from gzcoord.carrier import CARRIER_LABEL, control_link  # noqa: E402
 from control.carrier_install import CARRIER_NAME, INSTALL_OP, START_OP, STOP_OP  # noqa: E402
@@ -960,6 +960,8 @@ def answer(request: dict, ctx: dict) -> dict:
         data = {"gateway-install": gateway_mod.gateway_install(request, home=home, root=root, **(ctx.get("gateway_install_opts") or {}))}
     elif op == INSTALL_OP:
         data = {INSTALL_OP: carrier_mod.carrier_install(request, home=home, root=root, **(ctx.get("carrier_install_opts") or {}))}
+    elif op == plugin_mod.PLUGIN_OP:
+        data = {plugin_mod.PLUGIN_OP: plugin_mod.plugin_install(request, home=home, root=root, **(ctx.get("carrier_plugin_opts") or {}))}
     elif op == START_OP:
         data = {START_OP: carrier_mod.carrier_start(request, home=home, root=root, **(ctx.get("carrier_unit_opts") or {}))}
     elif op == STOP_OP:
