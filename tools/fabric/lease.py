@@ -546,6 +546,9 @@ class CpuPolicy:
     nproc: int
     slots: int
     wait_s: int
+    # The host's MemAvailable floor for a cargo build (`cargo_need_mem_mb`, ADR-010 §5 rule 9, A 2026-12-08); None is a host
+    # without one, which is no floor, not a guessed one.
+    need_mem_mb: int | None = None
 
     @property
     def jobs(self) -> int:
@@ -613,7 +616,8 @@ def cpu_policy(path: str | None = None, host: str | None = None, nproc: int | No
         refuse(2, "cpu-policy", f"hosts in {path} is not a table of tables")
     per_slot = _whole(doc.get("cores_per_slot", 4), "cores_per_slot", 1)
     slots = _whole(entry["cpu_slots"], "cpu_slots", 1) if "cpu_slots" in entry else max(1, nproc // per_slot)
-    return CpuPolicy(host, nproc, slots, _whole(doc.get("wait_s", 1500), "wait_s", 0))
+    need = _whole(entry["cargo_need_mem_mb"], "cargo_need_mem_mb", 1) if "cargo_need_mem_mb" in entry else None
+    return CpuPolicy(host, nproc, slots, _whole(doc.get("wait_s", 1500), "wait_s", 0), need)
 
 
 def cpu_wait(policy: CpuPolicy) -> int:

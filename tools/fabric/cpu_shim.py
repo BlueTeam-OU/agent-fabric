@@ -14,9 +14,20 @@ CONTRACT
                                     that runs cargo never waits on its own slot
             CI                      set: no slot
             AGENT_FABRIC_LEASES     the lease directory, as fabric-lease reads it
+            AGENT_FABRIC_MEMINFO    where MemAvailable is read for cargo's floor,
+                                    /proc/meminfo when unset or empty
             AGENT_FABRIC_CPU_TOOLS  where the real tools are, /usr/bin when
                                     unset or empty (tests; /usr/bin/cargo named
                                     by path bypasses the shim, accepted in the ADR)
+  memory    cargo's heavy subcommands also pass this host's `cargo_need_mem_mb`
+            (policies/host-load.json, ADR-010 §5 rule 9, A 2026-12-08) as
+            fabric-lease's --need-mem does: with less MemAvailable the build is
+            refused, exit 75, reason=memory, after the cpu slot is taken and
+            before the tool starts; unreadable MemAvailable is exit 2,
+            reason=memory-unknown. A host without the value has no floor; dotnet
+            has none. The shim takes `cpu` and no `heavy`: `heavy` would allow
+            one build host-wide. The floor is checked at the start only; a build
+            that grows afterwards is bounded by the account's MemoryMax (rule 15).
   heavy     cargo build b test t check c clippy run r bench doc install nextest
             llvm-cov; dotnet build test publish run pack. Everything else — fmt,
             metadata, tree, --version, new, add, restore, --info, and any
@@ -131,7 +142,14 @@ def run(argv: list[str]) -> int:
         return plain(path, args, pipe_ignored)
     policy = lease.cpu_policy()
     leases = os.environ.get("AGENT_FABRIC_LEASES") or lease.DEFAULT_LEASES
-    slot = lease.acquire_cpu(leases, policy, lease.clean_label(f"{tool} {sub}"), lease.cpu_wait(policy))
+    label = lease.clean_label(f"{tool} {sub}")
+    slot = lease.acquire_cpu(leases, policy, label, lease.cpu_wait(policy))
+    if tool == "cargo" and policy.need_mem_mb is not None:
+        # After the slot and still holding it, as fabric-lease checks under its lease: two builds starting together do not
+        # both pass. A refusal exits this process, which frees the slot; no `heavy` is taken (rule 9).
+        floor = lease.Args()
+        floor.name, floor.need = label, str(policy.need_mem_mb)
+        lease.check_memory(floor, os.environ.get("AGENT_FABRIC_MEMINFO") or lease.DEFAULT_MEMINFO)
     return lease.hold_and_exec([path, *args], slot, pipe_ignored)
 
 
