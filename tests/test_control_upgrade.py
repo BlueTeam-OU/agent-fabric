@@ -231,6 +231,21 @@ class UpgradeClaude(unittest.TestCase):
         self.assertEqual(out[0]["status"], "upgraded")
         self.assertFalse(U.upgrade_running())
 
+    def test_session_pids_counts_a_version_comm_harness_and_not_its_pty_host(self):
+        # j238: the same comm-only pgrep blindness as presence; an upgrade or restart would not have seen the session.
+        proc = tempfile.mkdtemp(prefix="upgrade-proc-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(proc, ignore_errors=True))
+        for pid, argv in ((100, "/v/2.1.322\0--x"), (200, "claude bg-pty-host"), (300, "claude\0daemon")):
+            os.mkdir(os.path.join(proc, str(pid)))
+            with open(os.path.join(proc, str(pid), "stat"), "w") as fh:
+                fh.write(f"{pid} (2.1.322) S 60 1 1 0 -1")
+            with open(os.path.join(proc, str(pid), "cmdline"), "w") as fh:
+                fh.write(argv + "\0")
+        seen: list[list[str]] = []
+        self.assertEqual(U.session_pids(self_pid=999, proc=proc, run=lambda a: seen.append(a) or "100\n200\n300\n"), [100])
+        import re
+        self.assertTrue(re.fullmatch(seen[0][seen[0].index("-x") + 1], "2.1.322"), "pgrep is asked for the version comm too")
+
     def test_session_pids_this_uids_claude_except_the_daemons_own_children(self):
         proc = tempfile.mkdtemp(prefix="upgrade-proc-")
         self.addCleanup(lambda: __import__("shutil").rmtree(proc, ignore_errors=True))
@@ -256,7 +271,7 @@ class UpgradeClaude(unittest.TestCase):
             U.session_pids(self_pid=999, proc=proc, run=broken)
         argv_seen: list[list[str]] = []
         U.session_pids(uid=1234, self_pid=999, proc=proc, run=lambda a: argv_seen.append(a) or "")
-        self.assertEqual(argv_seen, [["pgrep", "-u", "1234", "-x", "claude"]])
+        self.assertEqual(argv_seen, [["pgrep", "-u", "1234", "-x", r"claude|[0-9]+\.[0-9]+\.[0-9]+"]])
 
     def test_a_pgrep_that_fails_nothing_installed_nothing_signalled_the_reason_said(self):
         f = Fx(self)
@@ -873,7 +888,7 @@ class PortAdditions(unittest.TestCase):
         def pgrep(argv):
             raise subprocess.CalledProcessError(2, argv)
         r = U.upgrade_once(req(), **f.opts(me="h/db-admin", pgrep=pgrep))
-        self.assertRegex(r["reason"], r"\(pgrep: Command failed: pgrep -u \d+ -x claude\)")
+        self.assertRegex(r["reason"], r"\(pgrep: Command failed: pgrep -u \d+ -x [^)]+\)")
 
         def missing(argv):
             raise FileNotFoundError(2, "No such file", "pgrep")

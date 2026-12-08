@@ -44,6 +44,16 @@ SPARE_TITLE = "claude bg-spare"
 SPARE_FLAG = "--bg-spare"
 # comm is the kernel's name for the process, at most 15 bytes: a version fits.
 VERSION_COMM = re.compile(r"\d+\.\d+\.\d+\Z")
+# pgrep -x's pattern for the comm of a possible session (j238): `-x claude` alone never lists a harness whose comm is its
+# version, so `fabric-ctl all presence` said "none" for a working session (2026-12-08, 15:15Z). The pattern is only the
+# candidate list; matches() still decides, from argv, which candidates are sessions.
+PGREP_COMM = r"claude|[0-9]+\.[0-9]+\.[0-9]+"
+
+
+def session_pid(pid: int, proc: str = PROC) -> bool:
+    """Is `pid` (a pgrep candidate) a harness session? A process that has gone is not."""
+    stat = read_stat(pid, proc)
+    return stat is not None and is_session(pid, stat[0], proc)
 
 
 def read_stat(pid: int, proc: str = PROC) -> tuple[str, int] | None:

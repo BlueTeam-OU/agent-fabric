@@ -11,6 +11,7 @@ from . import util
 from gzcoord import gzmsg  # noqa: E402 — util puts tools/fabric on sys.path
 from gzcoord.inbox_parts import hold, tokens  # noqa: E402
 import roots  # noqa: E402
+import session_proc  # noqa: E402
 
 PGREP_TIMEOUT_S = 5
 FLEETDECK = "agent-fabric-fleetdeck"
@@ -83,14 +84,14 @@ def fabric(root: str | None = None, run: Callable[..., Any] = subprocess.run) ->
     return {"status": "ok", **out}
 
 
-def session(uid: int | None = None, run: Callable[..., Any] = subprocess.run) -> dict:
+def session(uid: int | None = None, run: Callable[..., Any] = subprocess.run, proc: str = "/proc") -> dict:
     """Whether a harness runs as this account, and whether it is planning."""
     uid = os.getuid() if uid is None else uid
     try:
-        r = run(["pgrep", "-u", str(uid), "-x", "claude"], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
+        r = run(["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
                 stdin=subprocess.DEVNULL)
         # pgrep exits 1 when nothing matches
-        n = len([x for x in r.stdout.strip().split("\n") if x]) if r.returncode == 0 else 0
+        n = len([x for x in r.stdout.strip().split("\n") if x.isdigit() and session_proc.session_pid(int(x), proc)]) if r.returncode == 0 else 0
     except (subprocess.SubprocessError, OSError):
         n = 0
     return {"claude_processes": n, "planning": hold.hold_status()["held"]}
@@ -155,9 +156,11 @@ def presence(uid: int | None = None, run: Callable[..., Any] = subprocess.run, p
     self_pid = os.getpid() if self_pid is None else self_pid
     pids: list[int] = []
     try:
-        r = run(["pgrep", "-u", str(uid), "-x", "claude"], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
+        r = run(["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
                 check=True, stdin=subprocess.DEVNULL)
         pids = [int(x) for x in str(r.stdout).strip().split("\n") if x]
+        # pgrep lists by comm only: a bg-pty-host or an unclaimed spare shares the harness's version comm.
+        pids = [p for p in pids if session_proc.session_pid(p, proc)]
     except subprocess.CalledProcessError as e:
         if e.returncode != 1:
             return {"status": "failed", "error": f"pgrep: {_pgrep_failure(e, uid).split(chr(10))[0][:120]}"}

@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -298,9 +299,15 @@ class FabricAndSession(Base):
 
     def test_session_counts_the_harness_processes_of_the_uid_none_is_zero(self):
         def run(cmd, **kw):
-            self.assertEqual(cmd[1:], ["-u", "4242", "-x", "claude"])
+            self.assertEqual(cmd[1:], ["-u", "4242", "-x", r"claude|[0-9]+\.[0-9]+\.[0-9]+"])
             return done("111\n222\n")
-        s = ops.session(4242, run)
+        proc = tempfile.mkdtemp(prefix="session-proc-")
+        self.addCleanup(lambda: shutil.rmtree(proc, ignore_errors=True))
+        for pid in (111, 222):
+            os.mkdir(os.path.join(proc, str(pid)))
+            with open(os.path.join(proc, str(pid), "stat"), "w") as fh:
+                fh.write(f"{pid} (claude) S 1 1 1 0 -1")
+        s = ops.session(4242, run, proc)
         self.assertEqual(s["claude_processes"], 2)
         self.assertIsInstance(s["planning"], bool)
         self.assertEqual(ops.session(4242, lambda cmd, **kw: done("", "", 1))["claude_processes"], 0)
