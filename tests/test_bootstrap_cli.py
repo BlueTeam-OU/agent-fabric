@@ -667,7 +667,7 @@ def first_run() -> None:
 
     # Step 6.
     unit = f"{a.units}/{UNIT}.service"
-    k = j + 11
+    k = j + 12
     check("step 6: the unit installed, and why it is not started",
           L[k:k + 2] == [f"  +  {unit}",
                          f"  !  {UNIT}: installed, not started — no user manager at {a.run}/bus "
