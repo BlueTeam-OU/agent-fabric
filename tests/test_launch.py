@@ -112,6 +112,29 @@ def main() -> int:
         check("…and the launcher's own when the caller passed none, through ori on the broker",
               cmd == ["ori", "claude", "--model", "s@p", "--effort", "high", "--append-system-prompt-file", "p"])
 
+        print("InterWeave's channel")
+        cmd = launch.session_command("anthropic", "claude-x", False, "low", False, "--append-system-prompt-file", "p", ["-p", "x"], channel=True)
+        check("the flag is added when the plugin is listed, before the caller's arguments (print mode too)",
+              cmd[cmd.index("--channels"):cmd.index("--channels") + 2] == ["--channels", "plugin:interweave@interweave"]
+              and cmd.index("--channels") < cmd.index("-p"))
+        cmd = launch.session_command("anthropic", "claude-x", False, "low", False, "--append-system-prompt-file", "p", ["-p", "x"], channel=False)
+        check("…and not when it is not", "--channels" not in cmd)
+        cmd = launch.session_command("anthropic", "claude-x", False, "low", False, "--append-system-prompt-file", "p", ["--resume", "s-1"], channel=True)
+        check("a resume keeps the flag", cmd.count("--channels") == 1 and cmd[-2:] == ["--resume", "s-1"])
+        cmd = launch.session_command("anthropic", "claude-x", False, "low", False, "--append-system-prompt-file", "p", ["--channels", "server:x"], channel=True)
+        check("a caller's own --channels is the only one", cmd.count("--channels") == 1 and "server:x" in cmd)
+        for listed, why in (({"plugins": {"interweave@interweave": [{"scope": "user"}]}}, True), ({"plugins": {}}, False),
+                            ({"plugins": {"interweave@interweave": []}}, False), ({}, False), ([], False)):
+            home = tempfile.mkdtemp(dir=tmp)
+            put(f"{home}/.claude/plugins/installed_plugins.json", json.dumps(listed))
+            check(f"installed_plugins.json {json.dumps(listed)} reads installed={why}", launch.channel_installed("", home) is why)
+        home = tempfile.mkdtemp(dir=tmp)
+        check("no installed_plugins.json reads not installed", launch.channel_installed("", home) is False)
+        put(f"{home}/.claude/plugins/installed_plugins.json", "{torn")
+        check("a torn file reads not installed, never an error", launch.channel_installed("", home) is False)
+        put(f"{home}/cfg/plugins/installed_plugins.json", json.dumps({"plugins": {"interweave@interweave": [{}]}}))
+        check("CLAUDE_CONFIG_DIR, when set, is where it is read", launch.channel_installed(f"{home}/cfg", home) is True)
+
         print("the files a launch needs")
         present = put(f"{tmp}/routing/capabilities.json", "{}")
         try:
@@ -721,6 +744,8 @@ def main() -> int:
                         ignore=shutil.ignore_patterns("__pycache__"))
         for f in ("launch.py", "git.py", "roots.py", "launch_provider_record.py", "addenda_check.py", "launch_locale.py", "process.py", "operator_checkout.py"):   # launcher/holder.py loads these: its locale rules, the record it leaves
             shutil.copy(os.path.join(os.path.dirname(MODULE), f), f"{copy}/{f}")
+        os.makedirs(f"{copy}/gzcoord/carrier")      # launcher/session.py loads the carrier's names
+        shutil.copy(os.path.join(os.path.dirname(MODULE), "gzcoord", "carrier", "__init__.py"), f"{copy}/gzcoord/carrier/__init__.py")
         os.makedirs(f"{tmp}/copy/runtime")
         shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(MODULE))), "runtime", "identity.py"), f"{tmp}/copy/runtime/identity.py")   # launcher/base.py and launch_locale.py load it
         code = ("import importlib.util, inspect, sys\n"

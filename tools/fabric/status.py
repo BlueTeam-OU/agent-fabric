@@ -19,7 +19,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             AGENT_FABRIC_MANAGED_ETC (where the managed settings file is, for a
             non-root run; install_agent_files.dispatch_guard_tree),
             AGENT_FABRIC_LAUNCH_{PROVIDER,SESSION_MODEL,ROLE,PROMPT_DIGEST,
-            PROFILE,EFFORT,STORE_SHA,ADDENDA_COMMIT}, ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_{HAIKU,
+            PROFILE,EFFORT,STORE_SHA,ADDENDA_COMMIT,CHANNEL}, ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_{HAIKU,
             SONNET,OPUS,FABLE}_MODEL (the pins), every other ANTHROPIC_*,
             OPENROUTER_API_KEY, CLAUDE_CODE_SUBAGENT_MODEL,
             CLAUDE_CODE_EFFORT_LEVEL, CLAUDE_CODE_SUBAGENT_EFFORT (reported set, never echoed),
@@ -207,6 +207,18 @@ def signin_drift_line(sign_env, sign_file, base):
         return (f"this session runs on {'setup-token ' + fp12(sign_env) if sign_env else 'no token'}, the login's synced record "
                 f"names {'setup-token ' + fp12(sign_file) if sign_file else 'none'} — the next launch uses the record")
     return None
+
+
+# Chosen over reading the session's debug log: the launcher does not pass
+# --debug-file (a debug log grows without bound on every session), so the
+# `Channel notifications registered` line is not kept anywhere to read, and
+# the bridge exposes no status this module may call. What is known is what the
+# launch asked for; whether the harness registered it is said not to be known.
+def channel_of(environ) -> dict | None:
+    asked = environ.get("AGENT_FABRIC_LAUNCH_CHANNEL")
+    if asked is None:
+        return None
+    return {"asked": asked, "registered": "unknown (not read; a live check greps the debug log for 'Channel notifications registered')"}
 
 
 def claude_sign_in(sign_env, sign_file, environ=None):
@@ -629,6 +641,7 @@ def build_report(root, environ=None, cred_environ=None):
         "launch_prompt_digest": digest,
         "drift": [d for d in (role_drift, model_drift, effort_drift, prompt_drift, holder_drift, placement_drift, fallback_drift, signin_drift) if d] or None,
         "session_effort": session_effort,
+        "channel": channel_of(environ),
         "undrained_memories": undrained,
         "obsolete_memories": obsolete,
         "jobs": jobs,
@@ -1006,6 +1019,8 @@ def render(report, base):
         p(f"launch profile {report['api']['launch_profile']}")
     p(f"pins         {report['api']['pins'] if isinstance(report['api']['pins'], str) else ', '.join(f'{k}={v}' for k, v in report['api']['pins'].items())}")
     p(f"credentials  {report['api']['credentials'] if isinstance(report['api']['credentials'], str) else ', '.join(f'{k}: set' for k in report['api']['credentials'])}")
+    if report.get("channel"):
+        p(f"channel        {report['channel']['asked']} (launch request); registered: {report['channel']['registered']}")
     p(f"claude sign-in {report['api']['claude_sign_in']}" + ("" if provider == "anthropic" and not base else f"  (plain claude's; this session goes to {path} and uses neither)"))
     p("")
     p(f"capabilities on {provider} (fabric-model list for every choice, per provider, with its source):")
