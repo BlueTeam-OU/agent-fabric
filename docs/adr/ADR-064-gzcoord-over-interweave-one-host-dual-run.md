@@ -458,10 +458,12 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     message itself stays in the recipient's journal and inbox, read with
     `gzcoord-inbox`. A doorbell is sent once per delivery, best effort: no
     delivery record, no retry, no receipt, and it never changes a
-    delivery's state; a refusal (`no_route` when no session holds the
-    endpoint), an overload or a timeout is counted and dropped, an
+    delivery's state; a refusal (`RemoteEndpointUnavailable` when no
+    session holds the endpoint, though `ipc.py` calls that code
+    retryable), an overload or a timeout is counted and dropped, an
     overload pausing sends as any other does, since both share the
-    recipient's per-peer bucket. `TO-ROLE` and broadcast copies, a
+    recipient's per-peer bucket. An accepted doorbell is no proof a
+    session saw it: one sent before a session's first turn is lost. `TO-ROLE` and broadcast copies, a
     message to the sender itself and presence ring nothing: only the
     receiving carrier knows whether a copy is kept, and it cannot reach
     its own `claude` endpoint. The inbox watch stays the delivery of
