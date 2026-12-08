@@ -19,7 +19,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             AGENT_FABRIC_MANAGED_ETC (where the managed settings file is, for a
             non-root run; install_agent_files.dispatch_guard_tree),
             AGENT_FABRIC_LAUNCH_{PROVIDER,SESSION_MODEL,ROLE,PROMPT_DIGEST,
-            PROFILE,EFFORT,STORE_SHA,ADDENDA_COMMIT,CHANNEL}, ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_{HAIKU,
+            PROFILE,EFFORT,STORE_SHA,ADDENDA_COMMIT,CHANNEL,CHANNEL_SOURCE (managed, user,
+            none, or caller when the launch's own arguments named --channels)}, ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_{HAIKU,
             SONNET,OPUS,FABLE}_MODEL (the pins), every other ANTHROPIC_*,
             OPENROUTER_API_KEY, CLAUDE_CODE_SUBAGENT_MODEL,
             CLAUDE_CODE_EFFORT_LEVEL, CLAUDE_CODE_SUBAGENT_EFFORT (reported set, never echoed),

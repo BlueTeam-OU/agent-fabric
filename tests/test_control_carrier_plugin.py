@@ -226,6 +226,21 @@ class Retire(Base):
         self.assertEqual(r["retired"], ["user-scope plugin", "marketplace directory", "install marker"])
         self.assertEqual(self.claude.markets[0]["path"], self.managed_dir)
 
+    def test_a_copy_that_is_a_link_to_the_managed_directory_does_not_make_the_managed_entry_ours(self):
+        # The real `marketplace list --json` row, read back on claude 2.1.332: name, source "directory", path, installLocation.
+        self.managed()
+        os.makedirs(os.path.dirname(self.own_copy))
+        os.symlink(self.managed_dir, self.own_copy)
+        self.claude.markets.append({"name": MKT, "source": "directory", "path": self.managed_dir, "installLocation": self.managed_dir})
+        r = self.go()
+        self.assertEqual(r["retired"], ["marketplace directory"])
+        self.assertEqual(self.claude.mutating(), [])
+        self.assertEqual(self.claude.markets[0]["path"], self.managed_dir)
+        # positive control: an entry naming the account's own path (the link) is the account's and goes
+        os.symlink(self.managed_dir, self.own_copy)
+        self.claude.markets[0]["path"] = self.own_copy
+        self.assertEqual(self.go()["retired"], ["user marketplace", "marketplace directory"])
+
     def test_only_what_exists_is_retired(self):
         self.managed()
         self.old_install(plugin=False, market=False)
