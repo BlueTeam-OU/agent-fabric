@@ -50,15 +50,19 @@ its expansions empty or split, can reach kill, pkill or killall from it (command
 spelling alone took a kept here-document's prose for kill and held a session five hours (j1103).
 A body a command stores in a file (a redirection, tee, or a here-document opened by anything but a data reader) is
 kept judged when anywhere in the rest of that command there is a runner word (a shell, an interpreter, `source`,
-`eval`; an argument counts: `grep bash notes.txt`), or a `/` word in a segment that is neither a data reader's nor
-part of a here-document's opening line (`./k.sh`, `flock /tmp/l ./k.sh` on a later line); or, as the command word or
-any word behind a known prefix (PREFIXES), `.` (`exec` as the command word only), a word it cannot read, or a mention
-of the written file's name (`k` run from PATH). The decision is the command's whole, never one segment's
+`eval`; an argument counts: `grep bash notes.txt`), or a `/` word in a segment that is neither a data reader's nor one
+that receives a here-document's body (`./k.sh`, `flock /tmp/l ./k.sh`, on a later line or after `&&` on the opening
+line); or, as the command word or any word behind a known prefix (PREFIXES) or a wrapper that runs its argument
+(RUN_WRAPPERS: `ionice -c3 "$f"`, `chrt -f 1 k`), `.` (`exec` as the command word only), a word it cannot read, or a
+mention of the written file's name (`k` run from PATH). The decision is the command's whole, never one segment's
 (_runs_what_it_writes). The cost, accepted: a command that writes a file from a here-document and also holds one of
-these (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`, `ls /tmp`, `mkdir -p /tmp/x`, `cat > cat`) is
-denied though it never runs the file, a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat
-k.sh`, `find . -name k.sh | grep k`) stays allowed with its body dropped. The file under another name (`mv k.sh j.sh &&
-bash j.sh`) and a program that runs a file and is no runner (`awk -f`) are not followed.
+these (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`, `ls /tmp`, `mkdir -p /tmp/x`, `cd /repo && git
+commit -F - <<'EOF'`, `cat > cat`) is denied though it never runs the file, a rephrase. A write beside commands that
+are none of these (`chmod +x k.sh && cat k.sh`, `find . -name k.sh | grep k`, `ionice -c3 cargo build`) stays allowed
+with its body dropped. The file under another name is followed only when the opening line gives it and the command word
+or a prefix runs it (`cat > k.sh <<'X' && cp k.sh k && nohup k`); given on a later line, or run behind a run-wrapper
+(`ionice -c3 k`), it is not. Nor are a program that runs a file and is no runner (`awk -f`), and an unreadable word or
+the bare written name behind a wrapper not in RUN_WRAPPERS (`mywrap k`).
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
@@ -641,8 +645,9 @@ def _expands_outside_reader(line: str) -> bool:
     guard knows nothing of (`ionice -c3 $SHELL <<'X'`, `cat <<'X' | flock /tmp/l $SHELL`), which the `$` in
     OPENS_SYNTAX refused until a data reader's `--to $P` had to pass (review of #694, round 1 F1). The exact name, not
     the basename: `./cat` is any program. A reader's redirection target or tee operand counts as well: the file it
-    names is one _runs_what_it_writes cannot match with a later `ionice -c3 $f` that runs it (review of #694, round 2
-    F1). Quoted, the `$` was hidden from that scan too (`ionice -c3 "$SHELL"`, `cat > "$f"`, not covered)."""
+    names is one _runs_what_it_writes cannot match by name, and a later `$f` behind a wrapper it does not know runs it
+    (review of #694, round 2 F1). Quoted, the `$` is hidden from this scan (`cat > "$f"`, `mywrap "$SHELL"`, not
+    covered); behind a prefix or RUN_WRAPPERS (`ionice -c3 "$SHELL"`) _runs_what_it_writes still reads it."""
     blank = _blank_quoted(line)
     # The whole line, before the split on | and &, which would take `>|` and `&>` apart.
     if any(re.search(r"[$`]", m.group(1)) for m in WRITE_REDIRECT.finditer(blank)):
@@ -767,6 +772,14 @@ def _writes_file(text: str, pieces: list[list[str]]) -> bool:
 
 # What runs a file or a text it is given: the shells of NESTED, the interpreters, `source` and `.`.
 RUNNERS = NESTED | {"perl", "ruby", "node", "source", "."}
+# Programs that run a command they are given, beside PREFIXES, for _runs_what_it_writes alone: every word behind one is
+# a candidate for the command it runs, as behind a prefix, so `ionice -c3 "$f"` and `chrt -f 1 k` reach the written
+# file (j920). Named rather than inferred: `ionice -c3 k` and `chmod 755 k` have one shape, and reading every unknown
+# program's operands as a command would deny `gh pr comment --body-file notes.md` after a notes file was written. Kept out
+# of PREFIXES, which also steers the kill reading (kill_after_prefixes, TOOL_NAMES) and _runs_a_shell.
+RUN_WRAPPERS = {"flock", "ionice", "chrt", "taskset", "numactl", "strace", "ltrace", "valgrind", "watch", "su",
+                "runuser", "doas", "setpriv", "unshare", "nsenter", "chroot", "firejail", "systemd-run", "xvfb-run",
+                "script", "entr", "parallel"}
 # Written names outside [\w.-] (`k@x`, `a b`) are searched as one alternation; a real command writes a handful, so past
 # this many _mentions fails closed rather than spend the hook's budget (codex round 5 of #637, F1).
 ODD_NAMES_CAP = 32
@@ -785,27 +798,73 @@ def _tee_files(operands: list[str]) -> list[str]:
     return files
 
 
-def _written_names(rest: str, rest_segments: list[list[str]], openers: list[str]) -> set[str]:
-    """The base names of the files a command may write: each redirection's target (a `cat <<'X' > k.sh` as well as `cat >
-    k.sh <<'X'`) and each file operand of tee (`tee k.sh <<'X'`), read from the text with its bodies dropped, as
-    _writes_file reads them. And, failing closed, every operand of an opening line (`openers`: the lines whose
-    here-document body was dropped) whose command is no pure data reader: `cp /dev/stdin k.sh <<'X'` and `dd of=k.sh
-    <<'X'` store the body as well, and the guard knows no program's way of naming its output, so each operand (and the
-    value of a `key=value` one) counts. These are the names _runs_what_it_writes looks for in a command word. One pass
-    and one set: a command of thousands of words stays linear."""
+# Words that open or close a keyword compound. A redirection on its closer (`fi <<'X'`, `done <<'X'`, `esac <<'X'`)
+# feeds every command inside the block, which segments() splits into commands of their own.
+KEYWORD_BLOCK = COMPOUND | {"fi", "done", "esac", "case", "for", "select", "function"}
+
+
+def _receivers(line: str) -> list[list[str]]:
+    """The simple commands of an opening line that receive its here-document's body for certain: the one holding the
+    `<<`, and each one piped after it (`cat <<'X' | dd of=k`), which may store the body under an operand's name. Only
+    these are spared the `/` check on their operands in _runs_what_it_writes (`cp /dev/stdin k.sh` names the store).
+    The rest of the line (`&& chmod +x k.sh && flock /tmp/l ./k.sh`) is an ordinary command: judging the whole line
+    as the store let a path-run behind a wrapper there pass (j920)."""
+    marks: list[tuple[str, bool]] = []
+    out, piped = [], False
+    for words, (before, heredoc) in zip(segments(line, marks), marks):
+        # No parenthesis or brace group: heredoc_operators reads no line with one beside a `<<`, so such a line never
+        # opens a body. A keyword compound it does read is widened in _store_segments, never here.
+        piped = heredoc or (piped and before in ("|", "|&"))
+        if piped:
+            out.append(words)
+    return out
+
+
+def _store_segments(line: str) -> list[list[str]]:
+    """The simple commands of an opening line that may store its here-document's body: its _receivers, or, failing
+    closed, every command of a line that holds a keyword compound. A `<<` on the closer of a block written on that one
+    line (`if true; then dd of=k; fi <<'X'`) reaches every command in it, and telling which commands the block holds
+    would take a parser of bash's grammar (review of #820, F1). A block opened on an earlier line is not seen: only
+    the line holding the `<<` is an opener (_drop_bodies). This set only adds denials (whether a body is stored, the
+    narrow written names): it never spares a command a check, since a keyword anywhere on the line (`time -p true`)
+    would spare `mywrap ./k.sh` beside it (review of #820, F6)."""
+    parsed = segments(line)
+    if any(words and words[0] in KEYWORD_BLOCK for words in parsed):
+        return parsed
+    return _receivers(line)
+
+
+def _written_names(rest: str, rest_segments: list[list[str]], openers: list[str]) -> tuple[set[str], set[str]]:
+    """The base names of the files a command may write, as two sets (wide, narrow). Both hold each redirection's
+    target (a `cat <<'X' > k.sh` as well as `cat > k.sh <<'X'`) and each file operand of tee (`tee k.sh <<'X'`), read
+    from the text with its bodies dropped, as _writes_file reads them; and, failing closed, every operand of a command
+    that receives a dropped body (_store_segments of each line in `openers`) and is no pure data reader: `cp /dev/stdin
+    k.sh <<'X'` and `dd of=k.sh <<'X'` store the body as well, and the guard knows no program's way of naming its
+    output, so each operand (and the value of a `key=value` one) counts. The wide set adds the operands of every other
+    non-reader on an opening line, since one of them may copy the file to a new name (`cat > k.sh <<'X' && cp k.sh k &&
+    nohup k`, review of #820, F2); _runs_what_it_writes looks for it in command position and behind a prefix, as before
+    j920. The narrow set is the only one looked for behind RUN_WRAPPERS, where every word is a candidate: with the wide
+    set, `cat > notes <<'X' && ionice -c3 cargo build` would make `cargo` a written name and its run a run of the file.
+    One pass per line: a command of thousands of words stays linear."""
     names = [m.group(1) for m in WRITE_REDIRECT.finditer(rest)]
     for words in rest_segments:
         tee = next((i for i, name in enumerate(words) if os.path.basename(name) == "tee"), None)
         if tee is not None:
             names += _tee_files(words[tee + 1:])
+    wide, narrow = list(names), names
     for line in openers:
+        store = {tuple(words) for words in _store_segments(line)}
         for words in segments(line):
             if words and os.path.basename(words[0]) not in DATA_READERS:
-                for w in words[1:]:
-                    if not w.startswith("-"):
-                        names += [w, w.partition("=")[2]]
+                operands = [n for w in words[1:] if not w.startswith("-") for n in (w, w.partition("=")[2])]
+                wide += operands
+                if tuple(words) in store:
+                    narrow += operands
     nowhere = {os.path.basename(f) for f in NO_FILE}
-    return {n for n in (os.path.basename(re.sub(r"['\"\\]", "", n)) for n in names) if n and n not in nowhere}
+
+    def bases(found: list[str]) -> set[str]:
+        return {n for n in (os.path.basename(re.sub(r"['\"\\]", "", n)) for n in found) if n and n not in nowhere}
+    return bases(wide), bases(narrow)
 
 
 def _is_runner(w: str) -> bool:
@@ -832,38 +891,57 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
     """Whether the command, its here-document bodies dropped, may run a file it wrote. Judged on the whole command,
     never segment by segment, and it fails closed, because three review rounds each found a spelling past a rule that
     tried to say which word names the file or which segment runs it. The command stores a body when a redirection or
-    a tee operand names a file (_written_names), or when a here-document's opening command is no pure data reader
-    (not DATA_READERS: `sort -ok.sh`, `cp /dev/stdin k.sh`, `dd of=k.sh`, `git commit -F-`), which may store it under a
-    name the guard cannot read. Then the body stays judged when ANYWHERE in the rest of the command there is
+    a tee operand names a file (_written_names), or when a command that receives a dropped body (_store_segments) is no
+    pure data reader (not DATA_READERS: `sort -ok.sh`, `cp /dev/stdin k.sh`, `dd of=k.sh`, `git commit -F-`), which may
+    store it under a name the guard cannot read. Then the body stays judged when ANYWHERE in the rest of the command
+    there is
     - a runner word: a shell, an interpreter, `source`, `eval`, in any position and any segment and in any
       whitespace-separated part of a word (`env -S 'bash k.sh'`), so a stdin inherited from a group, a subshell, a loop
       or `exec <` (`( bash -s x ) < k.sh`) is no way out; or `.`, or `exec`, as a command word, or `.` behind a prefix
       (`command . k.sh`);
     - a word with a `/` in a segment whose first word is no pure data reader: `./k.sh`, `"$PWD/k.sh"`, `timeout 5
-      ./k.sh`, and `flock /tmp/l ./k.sh`, where the wrapper is no prefix the guard knows. The opening line of a
-      here-document is judged by its command position alone, since its operands (`cp /dev/stdin k.sh`) name the store;
+      ./k.sh`, and `flock /tmp/l ./k.sh` or `mywrap ./k.sh`, whatever the wrapper. A command that receives the body
+      (_receivers) is judged by its command position alone, since its operands (`cp /dev/stdin k.sh`) name the
+      store; the rest of its opening line is judged as any other line (`cat > k.sh <<'X' && flock /tmp/l ./k.sh`, j920),
+      a keyword compound's commands on it included (`cat > k.sh <<'X'; case x in x) mywrap ./k.sh;; esac`);
     - a word the guard cannot read ($f, a substitution) in command position, by the same reckoning (behind a prefix
-      such as `timeout 5` or `sudo`, any of its words);
-    - a mention of a written file's name, whole-word, in command position or anywhere behind a prefix: the file run
-      by its bare name from a PATH directory (`chmod +x ~/.local/bin/k && nohup k`, `env PATH=. k.sh`).
+      such as `timeout 5` or `sudo`, or a wrapper in RUN_WRAPPERS such as `ionice -c3`, any of its words);
+    - a mention of a written file's name, whole-word, in command position or anywhere behind a prefix (the wide set of
+      _written_names, which holds an opening line's other operands: `cat > k.sh <<'X' && cp k.sh k && nohup k`) or a
+      RUN_WRAPPERS wrapper (the narrow set): the file run by its bare name from a PATH directory (`chmod +x
+      ~/.local/bin/k && nohup k`, `env PATH=. k.sh`, `chrt -f 1 k`).
     The cost, accepted: a command that writes a file from a here-document and also holds any runner word, an argument
-    included (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`), or any `/` word outside a data reader
-    (`./other.sh`, `ls /tmp`, `cd /repo && ls`, `mkdir -p /tmp/x`, `chmod +x ./k.sh`), or a file named like a command
-    it holds (`cat > cat`), keeps the body judged, a false deny and a rephrase. A write beside commands that are none of
-    these (`chmod +x k.sh && cat k.sh`, `find . -name k.sh | grep k`) stays allowed.
+    included (`python3 t.py`, `grep bash notes.txt`, `echo hi | python3`), or any `/` word outside a data reader or a
+    command that receives the body (`./other.sh`, `ls /tmp`, `cd /repo && ls`, `cd /repo && git commit -F - <<'EOF'`,
+    `cd /repo && gh pr create --body-file - <<'EOF'`, `mkdir -p /tmp/x`, `chmod +x ./k.sh`, and a store inside a
+    keyword compound whose closer carries the `<<`, `case x in x) cp /dev/stdin k;; esac <<'X'`: only the closer is
+    a receiver, so the `cp` is judged whole although bash feeds it the body), or a file named like a
+    command it holds (`cat > cat`), or behind a
+    run-wrapper a `$` word or a written name that is not the file run (`flock "$LOCK" make`, `ionice -c3 git commit -F -
+    <<'EOF'`, whose `commit` the store's operands made a written name), or a prefix- or keyword-led command on the
+    opening line (`cat > notes.txt <<'X' && timeout 60 cargo build`, `&& sudo make install`, `&& time make`, `&& if
+    true; then make; fi`, `git commit -F - <<'EOF' && nohup make`, whose own operands the wide set made written names
+    and which then mention themselves; the wide set is kept, since narrowing it releases the renames of review of #820,
+    F2), keeps the body judged, a false deny and a rephrase. A write beside commands that are none of these (`chmod +x k.sh && cat k.sh`, `find .
+    -name k.sh | grep k`, `ionice -c3 cargo build`, `gh pr comment 5 --body-file notes.md`) stays allowed.
 
-    Not covered: the file under another name (`mv k.sh j.sh && bash j.sh`, `cp k.sh j.sh`), a path-run behind a
-    wrapper on the here-document's opening line itself (`cat > k.sh <<'X' && flock /tmp/l ./k.sh`), an
-    unreadable word or bare name behind a wrapper the guard does not know (`ionice -c3 "$f"`), and a program that runs a
-    file and is no runner (`awk -f k.awk`)."""
+    Not covered: the file under another name given on a later line (`cp k.sh j` there, then `nohup j`), or given on
+    the opening line and run by that name behind a run-wrapper (`cat > k.sh <<'X' && cp k.sh k && ionice -c3 k`: the
+    wide set there would deny `ionice -c3 cargo build`); an unreadable word or the bare written name behind a wrapper
+    not in RUN_WRAPPERS (`mywrap "$f"`, `mywrap k`: reading every unknown program's operands as a command would deny
+    `gh pr comment --body-file notes.md`); a program that runs a file and is no runner (`awk -f k.awk`); and a
+    here-document on a keyword compound's closer whose block opens on an earlier line (`if true; then` NL `dd of=k`
+    NL `fi <<'X'` … `nohup k`): only the line holding the `<<` is an opener, so the block's commands are no store."""
     parsed = segments(rest)
-    names = _written_names(rest, parsed, openers)
-    stores = bool(names) or any(words and os.path.basename(words[0]) not in DATA_READERS
-                                for line in openers for words in segments(line))
+    wide, narrow = _written_names(rest, parsed, openers)
+    # Whether a body is stored at all is the narrow set's: `cat <<'X' && cp a k` hands the body to cat alone. Only the
+    # _receivers are spared the `/` check on their operands; the keyword-widened _store_segments add denials alone.
+    stores = bool(narrow) or any(words and os.path.basename(words[0]) not in DATA_READERS
+                                 for line in openers for words in _store_segments(line))
+    opening = {tuple(words) for line in openers for words in _receivers(line)}
     if not stores:
         return False
-    mention = _mentions(names)
-    opening = {tuple(words) for line in openers for words in segments(line)}
+    mention_wide, mention_narrow = _mentions(wide), _mentions(narrow)
     for raw in parsed:
         words = raw
         while words and (words[0] in COMPOUND or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])):
@@ -872,12 +950,17 @@ def _runs_what_it_writes(rest: str, openers: list[str]) -> bool:
             continue
         prefixed = os.path.basename(words[0]) in PREFIXES
         # `.` and `exec` are runners as the command word only (`find .` is no run), or behind a prefix (`command .`).
+        # Not behind RUN_WRAPPERS: a program execs no builtin, and `ionice -c3 find .` is common.
         if any(w2 != "." and _is_runner(w2) for w in words for w2 in w.split()) or words[0] in (".", "exec") \
                 or (prefixed and "." in words[1:]):
             return True
-        # Behind a prefix every word is a candidate for the command it wraps (`timeout 5 ./k.sh`, `env -i $f`).
-        position = words if prefixed else words[:1]
-        if any("$" in w or "`" in w or mention(w) for w in position):
+        # Behind a prefix or a run-wrapper every word is a candidate for the command it wraps (`timeout 5 ./k.sh`,
+        # `env -i $f`, `ionice -c3 "$f"`). A written name is looked for in the wide set in command position and behind a
+        # prefix, in the narrow one behind a run-wrapper (_written_names).
+        wrapped = os.path.basename(words[0]) in RUN_WRAPPERS
+        position = words if prefixed or wrapped else words[:1]
+        if any("$" in w or "`" in w for w in position) or any(mention_wide(w) for w in (words if prefixed else words[:1])) \
+                or (wrapped and any(mention_narrow(w) for w in words)):
             return True
         if any("/" in w for w in (position if tuple(raw) in opening or words[0] in DATA_READERS else words)):
             return True
@@ -969,7 +1052,7 @@ OPERATOR = re.compile(r"&>>|<<<|<<-?|>>|\|&|&&|\|\||;;|&>|>&|<&|<>|>\||[|;&\n()<
 BOUNDARIES = {"|", "||", "|&", ";", ";;", "&", "&&", "\n", "(", ")"}
 
 
-def segments(piece: str) -> list[list[str]]:
+def segments(piece: str, marks: list[tuple[str, bool]] | None = None) -> list[list[str]]:
     """The simple commands of a command line, each as its words, split on
     |, ;, &, newlines and a subshell's parentheses OUTSIDE quotes (splitting
     the raw text first made a quoted argument that mentions a kill a
@@ -977,7 +1060,9 @@ def segments(piece: str) -> list[list[str]]:
     and `)>` included — and the word after it are not arguments. A glued
     operator token (`|<`, `|&`, `<(`) is taken apart first, so a word after it
     still starts a segment of its own. A line the lexer cannot read (an
-    unbalanced quote) is split on its plain separators."""
+    unbalanced quote) is split on its plain separators. `marks`, when given, gets
+    one (boundary before it, holds a `<<`) per segment, for _receivers; a line
+    the lexer cannot read marks every segment as holding one."""
     lex = shlex.shlex(strip_non_arguments(piece), posix=True, punctuation_chars="();<>|&\n")
     lex.commenters = ""
     lex.whitespace = " \t\r"
@@ -986,24 +1071,32 @@ def segments(piece: str) -> list[list[str]]:
     try:
         toks = list(lex)
     except ValueError:
-        return [seg.split() for seg in re.split(r"[|;&\n]+", piece)]
-    skip = False
+        out = [seg.split() for seg in re.split(r"[|;&\n]+", piece)]
+        if marks is not None:
+            marks += [("", True)] * len(out)
+        return out
+    skip, before, heredoc = False, "", False
     for tok in toks:
         if tok and set(tok) <= set("|;&\n()<>"):
             for op in OPERATOR.findall(tok):
                 if op in BOUNDARIES:
                     out.append(cur)
-                    cur = []
+                    if marks is not None:
+                        marks.append((before, heredoc))
+                    cur, before, heredoc = [], op, False
                     # A boundary ends a redirection that had no target; `<(` and `>(` open a command of their own.
                     skip = False
                 elif "<" in op or ">" in op:
                     skip = True    # the redirection's target: a file, or the fd of >&1
+                    heredoc |= op in ("<<", "<<-")
             continue
         if skip:
             skip = False
             continue
         cur.append(tok)
     out.append(cur)
+    if marks is not None:
+        marks.append((before, heredoc))
     return out
 
 
