@@ -19,24 +19,30 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tests"))
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
+import managed_settings  # noqa: E402
 from control import agentd, carrier_install as iw, carrier_plugin as cp, ctl, ops  # noqa: E402
 from control.sign import ACTION_OPS  # noqa: E402
 from test_control_carrier_install import OTHER_FIXTURE_ENTROPY, TOKEN, VERSION, Case, default_members, minisig_for  # noqa: E402
 
-MARKET_JSON = json.dumps({"name": "interweave", "owner": {"name": "InterWeave"}, "metadata": {"description": "d"},
-                          "plugins": [{"name": "interweave", "source": "./interweave"}]})
+# The names are the checked-in pin's channel_plugin, as the action reads them: a test that spelled them would pass a code that did too.
+with open(os.path.join(HERE, iw.PIN_REL), encoding="utf-8") as _fh:
+    NAMES = managed_settings.channel_plugin(_fh.read())
+PLUG, MKT = NAMES["plugin"], NAMES["marketplace"]
+PID = f"{PLUG}@{MKT}"
+MARKET_JSON = json.dumps({"name": MKT, "owner": {"name": "o"}, "metadata": {"description": "d"},
+                          "plugins": [{"name": PLUG, "source": f"./{PLUG}"}]})
 
 
-def plugin_json(version: str = VERSION, name: str = "interweave") -> bytes:
+def plugin_json(version: str = VERSION, name: str = PLUG) -> bytes:
     return json.dumps({"name": name, "version": version}).encode()
 
 
 def members(version: str = VERSION, **drop) -> list[tuple[str, bytes, str]]:
-    over = {"claude-plugin": (b"", "dir"), "claude-plugin/.claude-plugin": (b"", "dir"), "claude-plugin/interweave": (b"", "dir"),
-            "claude-plugin/interweave/.claude-plugin": (b"", "dir"), "claude-plugin/interweave/bin": (b"", "dir"),
+    over = {"claude-plugin": (b"", "dir"), "claude-plugin/.claude-plugin": (b"", "dir"), f"claude-plugin/{PLUG}": (b"", "dir"),
+            f"claude-plugin/{PLUG}/.claude-plugin": (b"", "dir"), f"claude-plugin/{PLUG}/bin": (b"", "dir"),
             "claude-plugin/.claude-plugin/marketplace.json": (MARKET_JSON.encode(), "file"),
-            "claude-plugin/interweave/.claude-plugin/plugin.json": (plugin_json(version), "file"),
-            "claude-plugin/interweave/bin/claude-channel": (b"#!/bin/sh\n# the bridge\n", "exec")}
+            f"claude-plugin/{PLUG}/.claude-plugin/plugin.json": (plugin_json(version), "file"),
+            f"claude-plugin/{PLUG}/bin/claude-channel": (b"#!/bin/sh\n# the bridge\n", "exec")}
     return default_members({k: v for k, v in over.items() if k not in drop})
 
 
@@ -57,12 +63,12 @@ class FakeClaude:
         self.drop_options = False         # an install that does not write the options (a claude that changed its settings keys)
 
     def folder_version(self) -> str:
-        with open(os.path.join(self.markets[-1], "interweave", ".claude-plugin", "plugin.json")) as fh:
+        with open(os.path.join(self.markets[-1], PLUG, ".claude-plugin", "plugin.json")) as fh:
             return json.load(fh)["version"]
 
     def write_options(self, options: dict) -> None:
         os.makedirs(os.path.dirname(self.settings), exist_ok=True)
-        doc = {"pluginConfigs": {"interweave@interweave": {"options": options}}}
+        doc = {"pluginConfigs": {PID: {"options": options}}}
         with open(self.settings, "w") as fh:
             json.dump(doc, fh)
 
@@ -83,7 +89,7 @@ class FakeClaude:
                 return done(0, "not json")
             rows = [{"id": "cc-plugin-privacy@builtin", "version": "unknown", "scope": "user", "enabled": True}]
             if self.installed:
-                rows.append({"id": "interweave@interweave", "scope": "user", "readFromFolder": os.path.join(self.markets[-1], "interweave"),
+                rows.append({"id": PID, "scope": "user", "readFromFolder": os.path.join(self.markets[-1], PLUG),
                              "version": self.installed["version"], "enabled": self.installed["enabled"]})
             return done(0, json.dumps(rows))
         if verb == "marketplace add":
@@ -92,12 +98,12 @@ class FakeClaude:
             return done()
         if verb == "install":
             opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for i, a in enumerate(argv) if i and argv[i - 1] == "--config"}
-            assert argv[3:6] == ["interweave@interweave", "--scope", "user"], argv
+            assert argv[3:6] == [PID, "--scope", "user"], argv
             self.installed = self.installed or {"version": self.folder_version(), "enabled": True}
             self.write_options({} if self.drop_options else opts)
             return done()
         if verb == "enable":
-            assert argv[3:] == ["interweave@interweave", "--scope", "user"], argv
+            assert argv[3:] == [PID, "--scope", "user"], argv
             self.installed["enabled"] = True
             return done()
         if verb == "update":
@@ -120,6 +126,19 @@ class Plugin(Case):
         self.claude = FakeClaude(self.home)
         self.sentinel_calls = self.claude.calls
         self.release(members())
+
+    def release(self, members=None, pin_over=None, artifact=None):
+        """The pin as the install suite writes it, plus the channel_plugin the real pin carries (the names are the pin's to say)."""
+        art = super().release(members, pin_over, artifact)
+        self.set_names(NAMES)
+        return art
+
+    def set_names(self, names):
+        with open(os.path.join(self.root, iw.PIN_REL)) as fh:
+            pin = json.load(fh)
+        pin["channel_plugin"] = names
+        with open(os.path.join(self.root, iw.PIN_REL), "w") as fh:
+            json.dump(pin, fh)
 
     def run_logged(self, argv, **kw):
         self.events.append(f"run {os.path.basename(argv[0])} {' '.join(argv[2:4])}")
@@ -145,20 +164,20 @@ class Install(Plugin):
     def test_it_installs_the_plugin_of_the_pinned_archive_at_user_scope_with_the_two_options(self):
         r = self.plugin()
         sha = hashlib.sha256(self.artifact).hexdigest()
-        self.assertEqual(r, {"status": "installed", "version": VERSION, "sha256": sha, "options": {"profile": "gzcoord", "endpoint": "claude"}})
+        self.assertEqual(r, {"status": "installed", "version": VERSION, "sha256": sha, "plugin": PID, "options": {"profile": "gzcoord", "endpoint": "claude"}})
         market = cp.marketplace_dir(self.home)
         self.assertEqual(self.mutating(), [["plugin", "marketplace", "add", market],
-                                           ["plugin", "install", "interweave@interweave", "--scope", "user", "--config", "profile=gzcoord", "--config", "endpoint=claude"]])
+                                           ["plugin", "install", PID, "--scope", "user", "--config", "profile=gzcoord", "--config", "endpoint=claude"]])
         with open(self.claude.settings) as fh:
-            self.assertEqual(json.load(fh)["pluginConfigs"]["interweave@interweave"]["options"], {"profile": "gzcoord", "endpoint": "claude"})
-        with open(os.path.join(market, "interweave", ".claude-plugin", "plugin.json"), "rb") as fh:
+            self.assertEqual(json.load(fh)["pluginConfigs"][PID]["options"], {"profile": "gzcoord", "endpoint": "claude"})
+        with open(os.path.join(market, PLUG, ".claude-plugin", "plugin.json"), "rb") as fh:
             self.assertEqual(fh.read(), plugin_json())
-        self.assertTrue(os.stat(os.path.join(market, "interweave", "bin", "claude-channel")).st_mode & 0o100, "the bridge keeps its execute bit")
+        self.assertTrue(os.stat(os.path.join(market, PLUG, "bin", "claude-channel")).st_mode & 0o100, "the bridge keeps its execute bit")
         (url, token, k), = self.fetched
         self.assertEqual((url, token, k["max_bytes"]), ("https://api.github.com/repos/o/r/releases/assets/1", TOKEN, len(self.artifact) + 1))
         self.assertEqual([e for e in self.events if e.startswith(("lease", "fetch", "release"))], [f"lease {iw.DOWNLOAD_LEASE} wait_s={iw.LEASE_WAIT_S}", "fetch", "release"])
         marker = cp._read_marker(self.state)
-        self.assertEqual(marker, {"version": VERSION, "tag": f"v{VERSION}", "sha256": sha, "options": r["options"]})
+        self.assertEqual(marker, {"version": VERSION, "tag": f"v{VERSION}", "sha256": sha, "options": r["options"], "plugin": PID})
         self.assertEqual(sorted(os.listdir(self.state)), sorted([cp.LOCK, cp.MARKER]), "no temporary file survives")
         self.assertEqual(sorted(os.listdir(os.path.dirname(market))), ["claude-plugin"], "no staging directory survives")
         self.assertNotIn(TOKEN, json.dumps(r) + json.dumps(marker))
@@ -203,8 +222,30 @@ class Install(Plugin):
         r = self.plugin()
         self.assertEqual((r["status"], r.get("version"), r.get("reason")), ("installed", "0.1.1", None))
         self.assertEqual(self.claude.installed["version"], "0.1.1")
-        self.assertEqual(self.mutating()[-1], ["plugin", "update", "interweave@interweave", "--scope", "user"])
+        self.assertEqual(self.mutating()[-1], ["plugin", "update", PID, "--scope", "user"])
         self.assertEqual(self.plugin()["status"], "current")
+
+
+class Names(Plugin):
+    def test_the_names_are_the_pins_not_the_codes(self):
+        """A release that renames the plugin is one pin commit: the archive check follows it, and nothing is installed from a mismatch."""
+        for names, why in (({"plugin": PLUG, "marketplace": "renamed-market"}, r"marketplace is not named renamed-market"),
+                           ({"plugin": "renamed", "marketplace": MKT}, r"no usable claude-plugin/")):
+            with self.subTest(names):
+                self.set_names(names)
+                r = self.plugin()
+                self.assertEqual(r["status"], "failed")
+                self.assertRegex(r["reason"], why)
+                self.assertEqual(self.mutating(), [])
+
+    def test_a_pin_without_a_usable_channel_plugin_installs_nothing(self):
+        for bad in (None, {"plugin": "x"}, {"plugin": "A B", "marketplace": "m"}, "interweave@interweave"):
+            with self.subTest(bad=bad):
+                self.set_names(bad)
+                r = self.plugin()
+                self.assertEqual(r["status"], "failed")
+                self.assertRegex(r["reason"], "channel_plugin")
+                self.assertEqual(self.mutating(), [])
 
 
 class Refusals(Plugin):
@@ -240,9 +281,9 @@ class Refusals(Plugin):
         self.assertEqual(self.plugin({"args": {"version": "0.4.0"}})["status"], "refused")
 
     def test_an_archive_whose_plugin_is_not_the_pinned_release_installs_nothing(self):
-        for why, mem in {"another version": members("9.9.9"), "no plugin": members(**{"claude-plugin/interweave/.claude-plugin/plugin.json": 0}),
+        for why, mem in {"another version": members("9.9.9"), "no plugin": members(**{f"claude-plugin/{PLUG}/.claude-plugin/plugin.json": 0}),
                          "another name": [(n, plugin_json(name="other") if n.endswith("plugin.json") else c, k) for n, c, k in members()],
-                         "no bridge": members(**{"claude-plugin/interweave/bin/claude-channel": 0}),
+                         "no bridge": members(**{f"claude-plugin/{PLUG}/bin/claude-channel": 0}),
                          "a bridge that cannot run": [(n, c, "file" if n.endswith("claude-channel") else k) for n, c, k in members()]}.items():
             with self.subTest(why):
                 self.release(mem)

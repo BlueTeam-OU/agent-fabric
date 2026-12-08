@@ -4,7 +4,7 @@ over the carrier's channel and not only through the inbox watch (agent-fabric AD
 
 THE SOURCE is the pinned release archive, fetched, size- and SHA-256-checked and minisign-verified by carrier_install's own
 fetch_and_unpack (the same pin, runtime/<carrier>/release.json, never a checkout build), under the host's download lease. The archive
-carries the plugin as `claude-plugin/`, a Claude Code marketplace named `interweave` holding the plugin `interweave`.
+carries the plugin as `claude-plugin/`, a Claude Code marketplace holding the plugin (both named by the pin's channel_plugin).
 
 THE REQUEST has no arguments: the release is the pin's `current`, the options are the account's roster profile and the `claude`
 endpoint (roster.CLAUDE_ENDPOINT), and nothing in a request names a url, a digest or a path.
@@ -46,14 +46,13 @@ else:
 
 from control import carrier_install as ci  # noqa: E402
 from control import opsutil as util  # noqa: E402
+import managed_settings  # noqa: E402
 from control.gateway import PinError, _fsync_dir, download  # noqa: E402
 from control.upgrade import LEASE_HELD, LeaseRefused, hold_lease  # noqa: E402
 from gzcoord.carrier import CARRIER_NAME  # noqa: E402
 from gzcoord.carrier.roster import CLAUDE_ENDPOINT  # noqa: E402
 
 PLUGIN_OP = f"{CARRIER_NAME}-plugin-install"
-MARKET = "interweave"                  # the marketplace's and the plugin's name in the archive's manifests
-PLUGIN_ID = f"{MARKET}@{MARKET}"
 ARCHIVE_DIR = "claude-plugin"
 MARKER = f"{PLUGIN_OP}.json"
 LOCK = f"{PLUGIN_OP}.lock"
@@ -107,7 +106,11 @@ class _Unknown(Exception):
     """What is installed could not be read: unknown, which is not 'absent'."""
 
 
-def read_state(home: str, run: Callable[..., Any], options: dict[str, str]) -> dict:
+def plugin_id(cp: dict) -> str:
+    return f"{cp['plugin']}@{cp['marketplace']}"
+
+
+def read_state(home: str, run: Callable[..., Any], options: dict[str, str], cp: dict) -> dict:
     """What Claude Code holds for the plugin: {"installed": bool, "version", "enabled", "scope", "from", "options_ok"}.
     _Unknown when `claude plugin list --json` or the settings cannot be read, so a broken claude is never an install to repeat."""
     claude = os.path.join(ci.bin_dir(home), "claude")
@@ -126,7 +129,7 @@ def read_state(home: str, run: Callable[..., Any], options: dict[str, str]) -> d
         raise _Unknown("`claude plugin list --json` printed no JSON") from None
     if not isinstance(listed, list):
         raise _Unknown("`claude plugin list --json` printed no list")
-    mine = [p for p in listed if isinstance(p, dict) and p.get("id") == PLUGIN_ID and p.get("scope") == "user"]
+    mine = [p for p in listed if isinstance(p, dict) and p.get("id") == plugin_id(cp) and p.get("scope") == "user"]
     if not mine:
         return {"installed": False}
     plugin = mine[0]
@@ -136,14 +139,14 @@ def read_state(home: str, run: Callable[..., Any], options: dict[str, str]) -> d
     except (OSError, ValueError) as e:
         raise _Unknown(f"the user settings cannot be read ({ci._oneline(e)})") from None
     cfg = settings.get("pluginConfigs") if isinstance(settings, dict) else None
-    held = (cfg.get(PLUGIN_ID) or {}).get("options") if isinstance(cfg, dict) and isinstance(cfg.get(PLUGIN_ID), dict) else None
+    held = (cfg.get(plugin_id(cp)) or {}).get("options") if isinstance(cfg, dict) and isinstance(cfg.get(plugin_id(cp)), dict) else None
     return {"installed": True, "version": plugin.get("version"), "enabled": plugin.get("enabled") is True,
             "from": plugin.get("readFromFolder"), "options_ok": isinstance(held, dict) and all(held.get(k) == v for k, v in options.items())}
 
 
-def is_current(state: dict, version: str, home: str) -> bool:
+def is_current(state: dict, version: str, home: str, cp: dict) -> bool:
     return bool(state.get("installed") and state.get("enabled") and state.get("version") == version and state.get("options_ok")
-                and state.get("from") == os.path.join(marketplace_dir(home), MARKET))
+                and state.get("from") == os.path.join(marketplace_dir(home), cp["plugin"]))
 
 
 def _read_marker(state: str) -> dict | None:
@@ -172,19 +175,19 @@ def _write_marker(state: str, marker: dict) -> None:
         raise
 
 
-def judge_tree(tree: str, version: str) -> str | None:
+def judge_tree(tree: str, version: str, cp: dict) -> str | None:
     """Why the extracted archive is not the plugin the pin names, or None."""
     src = os.path.join(tree, ARCHIVE_DIR)
     try:
         market = _read_json(os.path.join(src, ".claude-plugin", "marketplace.json"))
-        plugin = _read_json(os.path.join(src, MARKET, ".claude-plugin", "plugin.json"))
-        bridge = os.lstat(os.path.join(src, MARKET, "bin", "claude-channel"))
+        plugin = _read_json(os.path.join(src, cp["plugin"], ".claude-plugin", "plugin.json"))
+        bridge = os.lstat(os.path.join(src, cp["plugin"], "bin", "claude-channel"))
     except (OSError, ValueError) as e:
         return f"the archive has no usable {ARCHIVE_DIR}/ ({ci._oneline(e)})"
-    if not (isinstance(market, dict) and market.get("name") == MARKET):
-        return f"the archive's marketplace is not named {MARKET}"
-    if not (isinstance(plugin, dict) and plugin.get("name") == MARKET):
-        return f"the archive's plugin is not named {MARKET}"
+    if not (isinstance(market, dict) and market.get("name") == cp["marketplace"]):
+        return f"the archive's marketplace is not named {cp['marketplace']}"
+    if not (isinstance(plugin, dict) and plugin.get("name") == cp["plugin"]):
+        return f"the archive's plugin is not named {cp['plugin']}"
     if plugin.get("version") != version:
         return f"the archive's plugin says version {json.dumps(plugin.get('version'))[:40]}, the pin says {version}"
     if not (stat.S_ISREG(bridge.st_mode) and bridge.st_mode & 0o100):
@@ -251,6 +254,13 @@ def plugin_install(request: Any, root: str | None = None, home: str | None = Non
     unsigned = ci.unsigned_reason(version, pin["releases"][version])
     if unsigned:
         return _refused(unsigned)
+    # The plugin's name is the pin's to say (runtime/interweave/release.json channel_plugin), the one the managed settings allow and the
+    # launcher passes to --channels; spelled here it would drift from them in a release that renames it.
+    try:
+        with open(os.path.join(root, ci.PIN_REL), encoding="utf-8") as fh:
+            cp = managed_settings.channel_plugin(fh.read())
+    except (OSError, managed_settings.Failed) as e:
+        return _failed(version, f"the pin names no usable channel_plugin ({ci._oneline(e)})")
     try:
         options = {"profile": ci.roster_profile(root), "endpoint": CLAUDE_ENDPOINT}
     except ci.InstallError as e:
@@ -265,24 +275,25 @@ def plugin_install(request: Any, root: str | None = None, home: str | None = Non
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return _refused(f"another {PLUGIN_OP} is running on this account")
-        return _install(version, pin["releases"][version], build, options, state, home, root, fetch, run, token, lease)
+        return _install(version, pin["releases"][version], build, options, cp, state, home, root, fetch, run, token, lease)
     finally:
         os.close(lock_fd)
 
 
-def _install(version: str, release: dict, build: dict, options: dict[str, str], state: str, home: str, root: str,
+def _install(version: str, release: dict, build: dict, options: dict[str, str], cp: dict, state: str, home: str, root: str,
              fetch: Callable[..., tuple[int, str]], run: Callable[..., Any], token: Callable[[str], str | None] | None,
              lease: Callable[..., Any]) -> dict:
-    ok = {"version": version, "sha256": build["sha256"], "options": options}
+    pid = plugin_id(cp)
+    ok = {"version": version, "sha256": build["sha256"], "options": options, "plugin": pid}
     if not os.path.isfile(os.path.join(ci.bin_dir(home), "claude")):
         return _failed(version, f"claude is not installed for this account ({os.path.join(ci.bin_dir(home), 'claude')} is missing)")
     marker = _read_marker(state)
     try:
-        seen = read_state(home, run, options)
+        seen = read_state(home, run, options, cp)
     except _Unknown as e:
-        return _failed(version, f"what Claude Code holds for {PLUGIN_ID} is not known ({e}); nothing was changed")
-    if (marker and marker.get("version") == version and marker.get("sha256") == build["sha256"] and marker.get("options") == options
-            and is_current(seen, version, home)):
+        return _failed(version, f"what Claude Code holds for {pid} is not known ({e}); nothing was changed")
+    if (marker and marker.get("version") == version and marker.get("sha256") == build["sha256"] and marker.get("options") == options and marker.get("plugin") == pid
+            and is_current(seen, version, home, cp)):
         return {"status": "current", **ok}
     work = os.path.join(state, WORK)
     shutil.rmtree(work, ignore_errors=True)
@@ -309,7 +320,7 @@ def _install(version: str, release: dict, build: dict, options: dict[str, str], 
             return _failed(version, str(e))
         finally:
             turn.release()
-        bad = judge_tree(tree, version)
+        bad = judge_tree(tree, version, cp)
         if bad:
             return _failed(version, f"{bad}; nothing was installed")
         try:
@@ -317,32 +328,32 @@ def _install(version: str, release: dict, build: dict, options: dict[str, str], 
         except OSError as e:
             return _failed(version, f"the marketplace could not be put in {marketplace_dir(home)} ({ci._why(e, tok)})")
         steps = [["plugin", "marketplace", "add", marketplace_dir(home)],
-                 ["plugin", "install", PLUGIN_ID, "--scope", "user", *[x for k, v in options.items() for x in ("--config", f"{k}={v}")]]]
+                 ["plugin", "install", pid, "--scope", "user", *[x for k, v in options.items() for x in ("--config", f"{k}={v}")]]]
         for argv in steps:
             failed = _claude(argv, home, run)
             if failed:
                 return _failed(version, failed)
         try:
-            after = read_state(home, run, options)
+            after = read_state(home, run, options, cp)
             if after.get("installed") and not after.get("enabled"):
                 # `install` of a plugin that is installed and disabled rewrites its options and leaves it disabled.
-                failed = _claude(["plugin", "enable", PLUGIN_ID, "--scope", "user"], home, run)
+                failed = _claude(["plugin", "enable", pid, "--scope", "user"], home, run)
                 if failed:
                     return _failed(version, failed)
-                after = read_state(home, run, options)
+                after = read_state(home, run, options, cp)
             if after.get("installed") and after.get("version") != version:
                 # An installed plugin of a directory marketplace loads the new files in place but keeps its recorded version until updated.
-                failed = _claude(["plugin", "update", PLUGIN_ID, "--scope", "user"], home, run)
+                failed = _claude(["plugin", "update", pid, "--scope", "user"], home, run)
                 if failed:
                     return _failed(version, failed)
-                after = read_state(home, run, options)
+                after = read_state(home, run, options, cp)
         except _Unknown as e:
             return _failed(version, f"the plugin was installed but what Claude Code holds is not known ({e}); no marker was written")
-        if not is_current(after, version, home):
+        if not is_current(after, version, home, cp):
             return _failed(version, "Claude Code does not show the plugin enabled at user scope on the pinned version with the two options "
                            f"({json.dumps({k: after.get(k) for k in ('installed', 'version', 'enabled', 'options_ok')})}); no marker was written")
         try:
-            _write_marker(state, {"version": version, "tag": release["tag"], "sha256": build["sha256"], "options": options})
+            _write_marker(state, {"version": version, "tag": release["tag"], "sha256": build["sha256"], "options": options, "plugin": pid})
         except OSError as e:
             return _failed(version, f"the plugin is installed but could not be recorded ({ci._why(e, tok)}); a retry installs it again")
         return {"status": "installed", **ok}
