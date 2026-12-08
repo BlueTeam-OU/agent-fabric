@@ -110,6 +110,12 @@ def main() -> int:
     check("rule 1's keys: allowManagedModsOnly under cc-plugin-sec-default@builtin, disableSideloadFlags",
           doc.get("pluginConfigs", {}).get("cc-plugin-sec-default@builtin", {}).get("options") ==
           {"allowManagedModsOnly": True} and doc.get("disableSideloadFlags") is True)
+    # The list replaces Anthropic's for every account on the host: a second pair, or a typo
+    # in this one, silently changes which channel any session may register.
+    check("rule 1's channel keys: channelsEnabled, and InterWeave's plugin as the only allowed channel",
+          doc.get("channelsEnabled") is True and
+          doc.get("allowedChannelPlugins") == [{"plugin": "interweave", "marketplace": "interweave"}],
+          {k: doc.get(k) for k in ("channelsEnabled", "allowedChannelPlugins")})
     r = cli("render", "--prefix", "/p")
     check("the CLI's render is the module's", r.returncode == 0 and r.stdout == a, r.stderr)
 
