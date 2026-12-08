@@ -108,10 +108,13 @@ store="$HOME/''' + STORE_REL + r'''"
 umask 077
 d=
 trap 'rm -rf "$d"' EXIT
-trap 'exit 1' HUP INT TERM
-# The traps come first: a hangup between mktemp and a later trap kills the sh by default and leaves the directory. "$d" is empty
-# until mktemp has answered, and rm -rf "" removes nothing.
+# The EXIT trap is first and "$d" empty until mktemp answers (rm -rf "" removes nothing). The three signals are ignored around
+# mktemp so that a hangup to the whole session cannot kill it between its mkdir and its write of the name, which would leave the
+# directory with d empty; an ignored disposition survives the exec. A hangup lost here still ends the run: the connection is gone,
+# index-pack fails on stdin, set -e runs the EXIT trap.
+trap '' HUP INT TERM
 d=$(mktemp -d "$HOME/.move-store.XXXXXX")
+trap 'exit 1' HUP INT TERM
 git init -q -b main "$d/store"
 git -C "$d/store" index-pack --stdin >/dev/null
 git -C "$d/store" update-ref refs/heads/main "$4"
