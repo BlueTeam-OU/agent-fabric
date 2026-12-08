@@ -56,6 +56,14 @@ def session_pid(pid: int, proc: str = PROC) -> bool:
     return stat is not None and is_session(pid, stat[0], proc)
 
 
+def not_a_helper(pid: int, proc: str = PROC) -> bool:
+    """False only for a pgrep candidate that is a helper sharing the harness's version comm (bg-pty-host, an unclaimed
+    spare). Argv is asked of that comm alone: a comm `claude` (the daemon of the older layout included) and a stat line
+    that cannot be read are kept, as the callers counted them before the version comm was listed."""
+    parsed = read_stat(pid, proc)
+    return parsed is None or not VERSION_COMM.match(parsed[0]) or is_session(pid, parsed[0], proc)
+
+
 def read_stat(pid: int, proc: str = PROC) -> tuple[str, int] | None:
     """(comm, ppid) from /proc/<pid>/stat, or None when the process is not there or the line is not one."""
     try:

@@ -340,7 +340,7 @@ def write_marker(directory: str, marker: dict) -> None:
 
 def _pgrep_said(e: BaseException) -> str:
     """The first line of execFileSync's message for a pgrep that failed:
-    `Command failed: pgrep -u … -x claude`, `spawnSync pgrep ENOENT`."""
+    `Command failed: pgrep -u … -x <comm pattern>`, `spawnSync pgrep ENOENT`."""
     said = util.node_error(e, list(getattr(e, "cmd", None) or ["pgrep"]))
     return "spawnSync " + said[len("spawn "):] if said.startswith("spawn ") else said
 
@@ -379,9 +379,8 @@ def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None 
         except OSError:
             continue   # gone already
         # pgrep lists by comm only, and bg-pty-host and unclaimed spares share the harness's version comm: only that comm
-        # is asked about argv. A comm `claude` and a stat line session_proc cannot read are counted as below, as before.
-        parsed = session_proc.read_stat(pid, proc)
-        if parsed is not None and session_proc.VERSION_COMM.match(parsed[0]) and not session_proc.is_session(pid, parsed[0], proc):
+        # is asked about argv (session_proc.not_a_helper), the same rule presence and the session probe apply.
+        if not session_proc.not_a_helper(pid, proc):
             continue
         # A stat line that does not parse has no parent to compare: the pid is
         # counted, as the Node counted it (NaN is never the daemon's pid) — a

@@ -91,7 +91,7 @@ def session(uid: int | None = None, run: Callable[..., Any] = subprocess.run, pr
         r = run(["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
                 stdin=subprocess.DEVNULL)
         # pgrep exits 1 when nothing matches
-        n = len([x for x in r.stdout.strip().split("\n") if x.isdigit() and session_proc.session_pid(int(x), proc)]) if r.returncode == 0 else 0
+        n = len([x for x in r.stdout.strip().split("\n") if x.isdigit() and session_proc.not_a_helper(int(x), proc)]) if r.returncode == 0 else 0
     except (subprocess.SubprocessError, OSError):
         n = 0
     return {"claude_processes": n, "planning": hold.hold_status()["held"]}
@@ -129,7 +129,8 @@ def replaced_harness_servers(uid: int | None = None, proc: str = "/proc") -> int
 
 
 def _pgrep_failure(e: BaseException, uid: int) -> str:
-    """The message the Node op put in its reply, so the reply's text is the same."""
+    """The message the Node op put in its reply, so the reply's text is the same (it names `-x claude`, not the wider
+    pattern that now runs: the reply's text is a frozen contract)."""
     if isinstance(e, subprocess.TimeoutExpired):
         return "spawnSync pgrep ETIMEDOUT"
     if isinstance(e, subprocess.CalledProcessError):
@@ -160,7 +161,7 @@ def presence(uid: int | None = None, run: Callable[..., Any] = subprocess.run, p
                 check=True, stdin=subprocess.DEVNULL)
         pids = [int(x) for x in str(r.stdout).strip().split("\n") if x]
         # pgrep lists by comm only: a bg-pty-host or an unclaimed spare shares the harness's version comm.
-        pids = [p for p in pids if session_proc.session_pid(p, proc)]
+        pids = [p for p in pids if session_proc.not_a_helper(p, proc)]
     except subprocess.CalledProcessError as e:
         if e.returncode != 1:
             return {"status": "failed", "error": f"pgrep: {_pgrep_failure(e, uid).split(chr(10))[0][:120]}"}
