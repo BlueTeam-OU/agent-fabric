@@ -799,6 +799,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   from the pinned archive, signed, 2370 s budget; `upgrade fabric` ends
   with it and fails with it (§2, rule 12).
 - A 2026-12-08 — a carrier render may take 120 s: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s (rule 12).
+- A 2026-12-08 — `interweave-plugin-install` retires the account's own
+  copy once the host's managed settings carry the plugin, `refused` and
+  unchanged until the reinstall, which upgrade says and does not fail on;
+  240 s budget (§2, rule 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,

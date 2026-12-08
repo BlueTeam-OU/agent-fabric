@@ -123,17 +123,57 @@ def main() -> int:
         check("a resume keeps the flag", cmd.count("--channels") == 1 and cmd[-2:] == ["--resume", "s-1"])
         cmd = launch.session_command("anthropic", "claude-x", False, "low", False, "--append-system-prompt-file", "p", ["--channels", "server:x"], channel=True)
         check("a caller's own --channels is the only one", cmd.count("--channels") == 1 and "server:x" in cmd)
-        for listed, why in (({"plugins": {"interweave@interweave": [{"scope": "user"}]}}, True), ({"plugins": {}}, False),
-                            ({"plugins": {"interweave@interweave": []}}, False), ({}, False), ([], False)):
+        # The host's real managed file never decides a test: every call names its own, absent or planted.
+        nomanaged = f"{tmp}/no-managed/managed-settings.json"
+
+        def installed_at(listed, managed_path=nomanaged):
             home = tempfile.mkdtemp(dir=tmp)
             put(f"{home}/.claude/plugins/installed_plugins.json", json.dumps(listed))
-            check(f"installed_plugins.json {json.dumps(listed)} reads installed={why}", launch.channel_installed("", home) is why)
+            return home, launch.channel_source("", home, managed_path)[0]
+        for listed, why in (({"plugins": {"interweave@interweave": [{"scope": "user"}]}}, "user"), ({"plugins": {}}, "none"),
+                            ({"plugins": {"interweave@interweave": []}}, "none"), ({}, "none"), ([], "none")):
+            check(f"installed_plugins.json {json.dumps(listed)} reads source {why}", installed_at(listed)[1] == why)
         home = tempfile.mkdtemp(dir=tmp)
-        check("no installed_plugins.json reads not installed", launch.channel_installed("", home) is False)
+        check("no installed_plugins.json reads not installed", launch.channel_installed("", home, nomanaged) is False)
         put(f"{home}/.claude/plugins/installed_plugins.json", "{torn")
-        check("a torn file reads not installed, never an error", launch.channel_installed("", home) is False)
+        check("a torn file reads not installed, never an error", launch.channel_installed("", home, nomanaged) is False)
         put(f"{home}/cfg/plugins/installed_plugins.json", json.dumps({"plugins": {"interweave@interweave": [{}]}}))
-        check("CLAUDE_CONFIG_DIR, when set, is where it is read", launch.channel_installed(f"{home}/cfg", home) is True)
+        check("CLAUDE_CONFIG_DIR, when set, is where it is read", launch.channel_source(f"{home}/cfg", home, nomanaged)[0] == "user")
+
+        print("InterWeave's channel from the host's managed settings (j1359)")
+        mdir = tempfile.mkdtemp(dir=tmp)
+
+        def managed(doc, name="managed-settings.json"):
+            return put(f"{tmp}/m-{os.path.basename(mdir)}-{len(os.listdir(tmp))}/{name}", doc if isinstance(doc, str) else json.dumps(doc))
+        good = {"enabledPlugins": {launch.CHANNEL_PLUGIN: True},
+                "extraKnownMarketplaces": {launch.CHANNEL_PLUGIN.split("@")[1]: {"source": {"source": "directory", "path": mdir}}}}
+        user = {"plugins": {launch.CHANNEL_PLUGIN: [{"scope": "user"}]}}
+        h_user, _ = installed_at(user)
+        h_none, _ = installed_at({})
+        check("managed only: source managed", launch.channel_source("", h_none, managed(good)) == ("managed", ""))
+        check("user only: source user, the managed check's reason said", (lambda r: r[0] == "user" and "absent" in r[1])(launch.channel_source("", h_user, nomanaged)))
+        check("both: managed wins", launch.channel_source("", h_user, managed(good))[0] == "managed")
+        check("neither: none, the reason says why", (lambda r: r[0] == "none" and "absent" in r[1])(launch.channel_source("", h_none, nomanaged)))
+        unreadable = managed(good)
+        os.chmod(unreadable, 0)
+        if os.access(unreadable, os.R_OK):   # root reads a mode-0 file: the control would prove nothing
+            check("(running as root: the mode-0 case is skipped)", True)
+        else:
+            check("an unreadable managed file reads not managed, and the user record still counts",
+                  launch.channel_source("", h_user, unreadable)[0] == "user" and launch.channel_source("", h_none, unreadable)[0] == "none")
+        os.chmod(unreadable, 0o644)
+        check("positive control: the same file readable is managed", launch.channel_source("", h_none, unreadable)[0] == "managed")
+        gone = dict(good, extraKnownMarketplaces={launch.CHANNEL_PLUGIN.split("@")[1]: {"source": {"source": "directory", "path": f"{mdir}/gone"}}})
+        r = launch.channel_source("", h_none, managed(gone))
+        check("a managed path that is missing reads not managed, naming it", r[0] == "none" and "does not exist" in r[1])
+        check("…and falls to the user record when there is one", launch.channel_source("", h_user, managed(gone))[0] == "user")
+        for label, doc in (("torn JSON", "{torn"), ("not an object", "[]"),
+                           ("plugin not enabled", dict(good, enabledPlugins={launch.CHANNEL_PLUGIN: False})),
+                           ("enabled as a string", dict(good, enabledPlugins={launch.CHANNEL_PLUGIN: "true"})),
+                           ("no marketplace", {"enabledPlugins": good["enabledPlugins"]}),
+                           ("a github marketplace", dict(good, extraKnownMarketplaces={launch.CHANNEL_PLUGIN.split("@")[1]: {"source": {"source": "github", "repo": "a/b"}}})),
+                           ("a relative path", dict(good, extraKnownMarketplaces={launch.CHANNEL_PLUGIN.split("@")[1]: {"source": {"source": "directory", "path": "rel"}}}))):
+            check(f"managed file with {label} reads not managed", launch.channel_source("", h_none, managed(doc))[0] == "none")
 
         print("the files a launch needs")
         present = put(f"{tmp}/routing/capabilities.json", "{}")
