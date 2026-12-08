@@ -20,6 +20,12 @@ CONTRACT
               the workspace, its pane at a plain shell (a restart restores the
               layout and not the program: measured by rust-ui-dev-01, REPLY
               01a17c6b, 2026-10-27)   `pane run` again in that pane
+              the workspace, its pane not found by `pane process-info` (the
+                          restore listed a pane the server does not have: a unit
+                          killed by an OOM, measured 2026-12-08, failed on it at
+                          every restart)   `workspace close` it, then as for
+                          no such workspace. Only the server's own `pane_not_found`
+                          code means this; any other failure stays one.
               the workspace, its pane already running a program (enter, or the session it started)   nothing
             Either way the line is typed only once the pane's foreground has
             settled: a pane's shell is still sourcing its profile
@@ -124,6 +130,10 @@ class Failed(Exception):
     """One line on stderr, exit 1."""
 
 
+class PaneNotFound(Failed):
+    """The server answered `pane_not_found` (its own error code, on stdout, exit 1): the id is not a live pane."""
+
+
 def real_run(argv: list[str], timeout: float) -> tuple[int, str, str]:
     try:
         p = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
@@ -166,6 +176,8 @@ class Deck:
         what = " ".join(args[:2])
         if rc != 0:
             last = (err.strip().splitlines() or out.strip().splitlines() or [f"exit {rc}"])[-1][:160]
+            if _error_code(out) == "pane_not_found":
+                raise PaneNotFound(f"{what}: {last}")
             raise Failed(f"{what}: {last}")
         try:
             doc = json.loads(out)
@@ -181,6 +193,18 @@ class Deck:
         if rc != 0:
             last = (err.strip().splitlines() or out.strip().splitlines() or [f"exit {rc}"])[-1][:160]
             raise Failed(f"{' '.join(args[:2])}: {last}")
+
+
+def _error_code(out: str) -> str | None:
+    """The `error.code` of the server's failure answer (JSON on stdout, measured 2026-12-08 on 0.10.0:
+    {"error":{"code":"pane_not_found",...}}, exit 1); None for anything else, which stays an ordinary failure."""
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return None
+    error = doc.get("error") if isinstance(doc, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) else None
 
 
 def _field(obj: Any, *path: str, what: str) -> Any:
@@ -351,20 +375,28 @@ def _ensure(deck: Deck, login: str, home: str, clock: Callable[[], float], sleep
     if len(ours) > 1:
         raise Failed(f"{len(ours)} workspaces are labelled {LABEL}; refusing to choose one")
     command = enter_command(login, home, mode)
-    if not ours:
-        made = deck.call("workspace", "create", "--label", LABEL, "--cwd", os.path.join(home, "projects"), "--no-focus")
-        pane = _id(_field(made, "root_pane", "pane_id", what="workspace create"), "workspace create")
-        said = f"opened the {LABEL} pane {pane}"
-        shell_alone(deck, pane, clock, sleep, STARTUP_S)
-    else:
+    said = stale = ""
+    if ours:
         workspace = _id(ours[0].get("workspace_id"), "workspace list")
         panes = _field(deck.call("pane", "list", "--workspace", workspace), "panes", what="pane list")
         if not isinstance(panes, list) or len(panes) != 1:
             raise Failed(f"the {LABEL} workspace holds {len(panes) if isinstance(panes, list) else 'an unreadable list of'} panes, not one; refusing to choose")
         pane = _id(_field(panes[0], "pane_id", what="pane list") if isinstance(panes[0], dict) else None, "pane list")
-        said = f"ran enter again in the restored {LABEL} pane {pane}"
-        if settled(deck, pane, clock, sleep, STARTUP_S, shell_waits=False):
-            return f"the {LABEL} pane {pane} is already running a program (enter, or the session it started)"
+        try:
+            if settled(deck, pane, clock, sleep, STARTUP_S, shell_waits=False):
+                return f"the {LABEL} pane {pane} is already running a program (enter, or the session it started)"
+            said = f"ran enter again in the restored {LABEL} pane {pane}"
+        except PaneNotFound:
+            # A restore after the server's session died with its unit (OOM kill, 2026-12-08) lists a pane its
+            # process table does not have; failing here failed every restart until StartLimitBurst. The listed
+            # workspace holds nothing live, so it is closed and made again: never a second workspace.
+            deck.text("workspace", "close", workspace)
+            stale = f"closed the restored {LABEL} workspace {workspace}, whose pane {pane} was not found; "
+    if not said:
+        made = deck.call("workspace", "create", "--label", LABEL, "--cwd", os.path.join(home, "projects"), "--no-focus")
+        pane = _id(_field(made, "root_pane", "pane_id", what="workspace create"), "workspace create")
+        said = stale + f"opened the {LABEL} pane {pane}"
+        shell_alone(deck, pane, clock, sleep, STARTUP_S)
     # The line is typed only with room for all of `pane run` (CALL_TIMEOUT_S) and then all of the read-back
     # (READBACK_S). A call cut short times out with the line's arrival unknown, and a read-back cut short fails a pane
     # whose enter did start; either fails the unit, and the restart kills that enter. Not typing is the safe side:

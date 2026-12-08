@@ -38,7 +38,8 @@ class FakeServer:
         """`startup`: the non-shell foreground pids of the first process-info reads, one set per read (a shell still
         sourcing its profile), before the pane's own state answers; `typed_lost`: a `pane run` that never arrives."""
         self.workspaces = {w["workspace_id"]: dict(w) for w in workspaces}
-        self.panes = {w["workspace_id"]: [{"pane_id": f"{w['workspace_id']}:p1", "running": w.get("running", False)}] for w in workspaces}
+        self.panes = {w["workspace_id"]: [{"pane_id": f"{w['workspace_id']}:p1", "running": w.get("running", False),
+                                           "dead": w.get("dead", False)}] for w in workspaces}
         self.calls, self.typed, self.refuse = [], [], answers_after
         self.startup, self.typed_lost = list(startup), typed_lost
 
@@ -56,7 +57,7 @@ class FakeServer:
             n = f"w{len(self.workspaces) + 1}"
             label = args[args.index("--label") + 1]
             self.workspaces[n] = {"workspace_id": n, "label": label, "cwd": args[args.index("--cwd") + 1]}
-            self.panes[n] = [{"pane_id": f"{n}:p1", "running": False}]
+            self.panes[n] = [{"pane_id": f"{n}:p1", "running": False, "dead": False}]
             return 0, json.dumps({"result": {"workspace": {"workspace_id": n}, "tab": {"tab_id": f"{n}:t1"}, "root_pane": {"pane_id": f"{n}:p1"}}}), ""
         if args[:2] == ["pane", "list"]:
             return 0, json.dumps({"result": {"panes": [{"pane_id": p["pane_id"], "workspace_id": args[3]} for p in self.panes[args[3]]]}}), ""
@@ -65,12 +66,20 @@ class FakeServer:
             if args[2] != "--pane" or len(args) != 4:
                 return 2, "", f"error: unknown option: {args[2]}\n"
             pane = next(p for ps in self.panes.values() for p in ps if p["pane_id"] == args[3])
+            if pane.get("dead"):
+                # Measured on 0.10.0, 2026-12-08: the JSON error goes to stdout, stderr is empty, exit 1.
+                return 1, json.dumps({"error": {"code": "pane_not_found", "message": "pane not found"}, "id": "cli:pane:process_info"}), ""
             procs = [{"pid": SHELL_PID, "name": "bash", "argv": ["bash"]}]
             if self.startup:
                 procs += [{"pid": pid, "name": "grepconf.sh", "argv": ["/usr/bin/sh", "/usr/libexec/grepconf.sh", "-c"]} for pid in self.startup.pop(0)]
             elif pane["running"]:
                 procs = [{"pid": SHELL_PID + 1, "name": "python", "argv": ["fabric-python", "-I", "/usr/local/share/moveto/moveto.py", "--enter"]}]
             return 0, json.dumps({"result": {"process_info": {"shell_pid": SHELL_PID, "foreground_pgid": 1, "foreground_processes": procs}}}), ""
+        if args[:2] == ["workspace", "close"]:
+            if len(args) != 3 or args[2] not in self.workspaces:
+                return 1, json.dumps({"error": {"code": "workspace_not_found", "message": "no such workspace"}}), ""
+            del self.workspaces[args[2]], self.panes[args[2]]
+            return 0, "{}", ""
         if args[:2] == ["pane", "run"]:
             self.typed.append((args[2], args[3]))
             if not self.typed_lost:
@@ -107,6 +116,40 @@ class Ensure(unittest.TestCase):
         self.assertEqual([c for c in s.calls if c[:2] == ["workspace", "create"]], [])
         self.assertEqual(s.typed, [("w7:p1", "/usr/local/share/moveto/enter /home/a/projects a --wait")])
         self.assertIn("again", said)
+
+    def test_a_restored_workspace_whose_pane_is_not_found_is_made_again_and_enter_typed(self):
+        s = FakeServer([{"workspace_id": "w7", "label": "harness", "dead": True}])
+        said = ensure(s)
+        self.assertEqual([c for c in s.calls if c[:2] == ["workspace", "close"]], [["workspace", "close", "w7"]])
+        self.assertEqual(list(s.workspaces), ["w1"])
+        self.assertEqual((s.pane_count(), [w["label"] for w in s.workspaces.values()]), (1, ["harness"]))
+        self.assertEqual(s.typed, [("w1:p1", "/usr/local/share/moveto/enter /home/a/projects a --wait")])
+        self.assertIn("w7", said)
+        self.assertIn("opened", said)
+
+    def test_only_pane_not_found_is_read_as_no_pane(self):
+        # The positive control of the test above: another failure of the same call stays a failure, nothing closed.
+        s = FakeServer([{"workspace_id": "w7", "label": "harness"}])
+        real = s.__call__
+        def broken(argv, timeout):
+            if argv[3:5] == ["pane", "process-info"]:
+                return 1, json.dumps({"error": {"code": "internal_error", "message": "boom"}}), ""
+            return real(argv, timeout)
+        with self.assertRaisesRegex(hp.Failed, "pane process-info: .*boom"):
+            ensure(broken)
+        self.assertEqual(s.typed, [])
+        self.assertEqual([c for c in s.calls if c[:2] == ["workspace", "close"]], [])
+
+    def test_a_close_that_fails_is_an_error_and_nothing_is_typed(self):
+        s = FakeServer([{"workspace_id": "w7", "label": "harness", "dead": True}])
+        real = s.__call__
+        def no_close(argv, timeout):
+            if argv[3:5] == ["workspace", "close"]:
+                return 1, "", "error: cannot close\n"
+            return real(argv, timeout)
+        with self.assertRaisesRegex(hp.Failed, "workspace close: error: cannot close"):
+            ensure(no_close)
+        self.assertEqual((s.typed, s.pane_count()), ([], 1))
 
     def test_a_pane_already_running_a_program_is_left_alone(self):
         s = FakeServer([{"workspace_id": "w7", "label": "harness", "running": True}])
