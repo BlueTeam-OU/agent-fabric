@@ -171,6 +171,25 @@ def _piece(role_dir: str, locale: str, name: str, default_text: str) -> tuple[st
 ADDENDUM_MAX_CHARS = 4000
 
 
+# A piece of the launcher's own, not a template: identities/ is the
+# coordinator's, and the paragraph says what the launcher does. English in every
+# locale until a translation of it is asked for. Rendered for every session,
+# channel or not: it is conditional in its own words, and the prompt is
+# rendered before the launcher has checked the plugin.
+# The transport's names come from the carrier package (a generic file never spells
+# them) and the source a channel turn carries is the plugin's, from the pin.
+_carrier = _load("fabric_carrier_names", os.path.join(HERE, "gzcoord", "carrier", "__init__.py"))
+_pair = _carrier.channel_plugin()
+CHANNEL_SECTION = f"""## {_carrier.CARRIER_LABEL} channel
+
+When this session was launched with {_carrier.CARRIER_LABEL}'s channel, a turn that opens
+`<channel source="{_pair[0] if _pair else _carrier.CARRIER_NAME}">` is a GZCoord delivery, like the inbox
+watch's: read it and verify it the same way. Answer with `gzcoord-send`,
+never the channel's reply tool, so the record stays the carrier's. The inbox
+watch stays armed as it is: it is the fallback when the channel is down.
+"""
+
+
 def build(agent: str, host: str, role: str, holder: dict | None = None) -> str:
     """The prompt text for one (agent, host, role): the fabric's part —
     header, charter, brief (or the missing-brief line), the shared
@@ -212,6 +231,7 @@ def build(agent: str, host: str, role: str, holder: dict | None = None) -> str:
         text, loc = _piece(role_dir, locale, name[:-3], _read(path))
         localized = localized or loc
         parts.append(text.replace("{role}", role).strip("\n") + "\n")
+    parts.append(CHANNEL_SECTION)
     text = "\n".join(parts)
     # Each addendum is one more joined part, so it adds its length and one
     # separator; the ceiling grows by exactly that (ADR-060 §5 rule 6).

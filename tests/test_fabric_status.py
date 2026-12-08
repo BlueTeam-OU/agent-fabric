@@ -216,6 +216,14 @@ def main() -> int:
                 "pins         none (harness defaults)", "credentials  none visible in the environment", "claude sign-in own /login (none recorded)", "",
                 "capabilities on anthropic (fabric-model list for every choice, per provider, with its source):",
                 "  code-low     haiku", "routing      clean", "control plane /r"])
+            check("channel_of: no launch stamp is no channel line", status.channel_of({}) is None)
+            check("channel_of: the launch request is said, registration said unknown",
+                  status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "off"}) == {"asked": "off", "registered": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["registered"]}
+                  and "unknown" in status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave"})["registered"])
+            report["channel"] = status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave"})
+            check("the human report names the channel the launch asked for",
+                  any(l.startswith("channel        plugin:interweave@interweave (launch request); registered: unknown") for l in status.render(report, "")))
+            del report["channel"]
             report["engines"] = {"openai code-review": "gpt-6.1-sol (from capabilities.providers.openai) effort high (sent on --gateway chatgpt)"}
             check("an engine provider's class follows the capabilities, named as the Codex engine's",
                   status.render(report, "")[-4:-1] == [
@@ -439,7 +447,7 @@ def main() -> int:
         obj = json.loads(b.stdout)
         check("--json is one object with the frozen keys", list(obj) == [
             "agent", "host", "placement", "role", "project", "working_copy", "session", "binding_updated", "launched_role",
-            "launch_prompt_digest", "drift", "session_effort", "undrained_memories", "obsolete_memories", "jobs", "hold", "api", "capabilities", "engines", "routing_check",
+            "launch_prompt_digest", "drift", "session_effort", "channel", "undrained_memories", "obsolete_memories", "jobs", "hold", "api", "capabilities", "engines", "routing_check",
             "host_tools", "control_plane"])
         check("…whose api keys are frozen too", list(obj["api"]) == [
             "provider", "path", "base_url_host", "session_model", "launch_profile", "pins", "credentials", "claude_sign_in"])

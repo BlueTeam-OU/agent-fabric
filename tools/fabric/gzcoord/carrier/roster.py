@@ -97,6 +97,10 @@ LOOPBACK = "127.0.0.1"
 # endpoint, held by agentd's interweave-human. The profile's default endpoint stays `gzcoord`, so a peer-only send
 # never lands a record on it, and `gzcoord` stays automated-only.
 CONTROL_ENDPOINT = "fabric-control"
+# The endpoint the InterWeave Claude Code plugin's bridge claims, so a session receives over the channel (agent-fabric
+# ADR-043 rule 1): the plugin's own default for `endpoint`, declared here because pinned 0.4.0 has no `endpoint init`. It
+# is never the default_direct_endpoint: a peer-only send must keep landing on the carrier's own.
+CLAUDE_ENDPOINT = "claude"
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 GPG_TIMEOUT = 60
 
@@ -548,6 +552,8 @@ def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: 
         "allowed_client_kinds: [automated-client] }\n"
         f"    - {{ id: {CONTROL_ENDPOINT}, enabled: true, advertise: false, "
         "allowed_client_kinds: [human-client] }\n"
+        f"    - {{ id: {CLAUDE_ENDPOINT}, enabled: true, advertise: false, "
+        "allowed_client_kinds: [claude-channel] }\n"
         "channels: { desired: [] }\n"
         "discovery:\n"
         "  providers:\n"
