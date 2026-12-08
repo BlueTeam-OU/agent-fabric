@@ -142,7 +142,13 @@ def main() -> int:
     samples = [{"plugin": "interweave", "marketplace": "interweave"}, {"plugin": "a-1", "marketplace": "b"},
                {"plugin": "interweave", "marketplace": "interweave", "x": "y"}, {"plugin": "-a", "marketplace": "b"},
                {"plugin": "\u00e9", "marketplace": "b"}, {"plugin": "A", "marketplace": "b"}, {"plugin": "", "marketplace": "b"},
-               {"plugin": "a"}, {"plugin": 1, "marketplace": "b"}, ["a", "b"], None]
+               {"plugin": "a"}, {"plugin": 1, "marketplace": "b"}, ["a", "b"], None,
+               # a valid first character then a bad one: a widened class or match-for-fullmatch passes these
+               {"plugin": "a_b", "marketplace": "b"}, {"plugin": "a.b", "marketplace": "b"},
+               {"plugin": "aB", "marketplace": "b"}, {"plugin": "a b", "marketplace": "b"},
+               # each bad shape again on the marketplace, behind a valid plugin
+               {"plugin": "a", "marketplace": "B"}, {"plugin": "a", "marketplace": "-b"},
+               {"plugin": "a", "marketplace": "b_c"}, {"plugin": "a", "marketplace": ""}, {"plugin": "a", "marketplace": 1}]
     parity = []
     with tempfile.TemporaryDirectory() as pd:
         for n, cp in enumerate(samples):

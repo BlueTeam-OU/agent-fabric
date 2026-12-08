@@ -1173,8 +1173,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-08 — managed settings allow InterWeave's session channel:
   `channelsEnabled`, `allowedChannelPlugins` naming only
   `interweave@interweave`; `disableSideloadFlags` stays, read back with
-  the allowlist; the plugin installed by a signed action, `--channels`
-  at launch where installed (§5 rule 1).
+  the allowlist; the plugin installed by a signed action at user scope,
+  an owner-accepted exception to rule 3, rules 5 and 8 still owed;
+  `--channels` at launch where installed (§5 rule 1).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
