@@ -48,6 +48,11 @@ SIGN_LINE = b"move-agent: a test signature\n"
 ACCOUNT_JOBS = "projects/agent-fabric/bin/fabric-jobs"
 ACCOUNT_SECRETS = "projects/agent-fabric/bin/fabric-secrets"
 ACCOUNT_ROLE = "projects/agent-fabric/bin/fabric-role"
+# The working-state classes, in the order `fabric-secrets state count|apply` print them (secretstore/statecopy.CLASSES; the test pins
+# the equality). The jobs are the one member the restore leaves to its own step: that file on the target is the source's current
+# list, the backup's is as old as the backup.
+STATE_CLASSES = ("memory", "plans", "state")
+JOBS_MEMBER = "state/jobs.json"
 
 # Run as the account on the source, one sh, one answer: a line `move-probe<TAB>kind<TAB>...` each. The profile of a login shell
 # may print anything, so only these lines count, and the last must be `done`. A branch counts as unpushed when any of its commits
@@ -396,6 +401,9 @@ class Move:
             f"4. {self.target}: new-agent-worker finish {self.login} --moved (fresh clones of: {pids}; bootstrap; the role bound; the carrier "
             "release installed; a NEW transport key and the roster row written, with host; agentd installed and stopped)",
             f"5. jobs: fabric-jobs export on {self.source} | import on {self.target} ({len(self.job_ids)} job(s))",
+            f"5b. working state: on {self.target} as {self.login}, the state backup committed at the store revision carried "
+            f"({(self.probe.store.get('head') or '<head>')[:12]}, not the latest) put back at its home paths, a file changed after the backup "
+            f"was taken kept; then the file counts per class, {self.source} against {self.target}",
             f"6. left to the coordinator: countersign the row (remove the old row first: ADR-064 rule 3), `move_agent.py {self.login} --to {self.target} "
             f"--cut-over` (stops the source, exits 3), the placement change, then the same with `--from {self.source}`",
         ]
@@ -440,6 +448,7 @@ class Move:
         if rc not in (0, OPEN_EXIT):
             raise Refused("the host half stopped (above); nothing after it ran")
         self.carry_jobs()
+        self.restore_state()
         if rc == OPEN_EXIT:
             self.say("done, with the coordinator's part open (above): countersign the row, --cut-over (stops the source), change the placement, --cut-over --from <source>")
         else:
@@ -564,3 +573,69 @@ class Move:
         if self.target_job_table() != self.job_table:
             raise Refused(f"after the import the job ids on {self.target} are not the source's")
         self.say(f"5. jobs: {len(self.job_ids)} job(s) moved, ids kept")
+
+    # ---- 5b. the working state --------------------------------------------------------------------------------------------
+    def restore_state(self) -> None:
+        """The backup the store revision carried holds the memory, the role history, the outbox, the reviews and the journal (the
+        keyring, the store and the jobs travel in their own steps); put it back, then read both sides' counts. The revision is the
+        one the store was carried at, never whatever the target's store holds later: a newer backup would be state the source
+        never had when it was frozen."""
+        head = self.probe.store["head"]
+        got = self.hx.run(self.target, [ACCOUNT_SECRETS, "state", "apply", "--rev", head, "--except", JOBS_MEMBER], login=self.login)
+        if not got.ok:
+            raise Refused(f"the working state of {self.login} could not be restored on {self.target} from the store revision {head[:12]}: {got.why()}")
+        applied = parse_counts(got.out, "state-apply", lambda ks: ks == ("restored", "present", "kept"), per_class=True)
+        taken = None
+        for ln in got.out.splitlines():
+            f = ln.split()
+            if f[:2] == ["state-apply", "taken"] and len(f) == 3 and f[2].isdigit():
+                taken = f[2]
+        if applied is None or taken is None:
+            raise Refused(f"the restore on {self.target} answered something else than its counts: {got.why()}")
+        when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(taken)))
+        self.say(f"5b. working state: the backup of {when} (store revision {head[:12]}) restored on {self.target}")
+        for c in STATE_CLASSES:
+            a = applied[c]
+            self.say(f"5b.   {c}: {a['restored']} restored, {a['present']} already there, {a['kept']} kept (changed after the backup)")
+        for line in got.err.splitlines():
+            if line.strip():
+                self.say(f"5b.   {line.strip()[:300]}")
+        counts = {}
+        for side in (self.source, self.target):
+            r = self.hx.run(side, [ACCOUNT_SECRETS, "state", "count"], login=self.login)
+            parsed = parse_counts(r.out, "state-count", None) if r.ok else None
+            if parsed is None or tuple(parsed) != STATE_CLASSES:
+                raise Refused(f"the working-state files of {self.login} could not be counted on {side}: {r.why()}")
+            counts[side] = parsed
+        kept = sum(applied[c]["kept"] for c in STATE_CLASSES)
+        differs = [c for c in STATE_CLASSES if counts[self.source][c] != counts[self.target][c]]
+        self.say(f"5b. read-back, files per class ({self.source} -> {self.target}): "
+                 + ", ".join(f"{c} {counts[self.source][c]} -> {counts[self.target][c]}" for c in STATE_CLASSES)
+                 + (f"; {', '.join(differs)} differ: the source has changed since the backup, or the target kept a newer file (above)"
+                    if differs else "; equal")
+                 + (f"; {kept} file(s) kept as newer on {self.target}: equal counts do not say equal content" if kept else ""))
+
+
+def parse_counts(text: str, tag: str, keys, per_class: bool = False) -> dict | None:
+    """`tag key=N …` (state-count) or `tag CLASS key=N …` per class (state-apply) as {class: n} or {class: {key: n}}; None when
+    a line is not that shape or a class is missing or repeated, so a tool that said something else is never read as zero."""
+    out: dict = {}
+    for ln in text.splitlines():
+        f = ln.split()
+        if not f or f[0] != tag:
+            continue
+        if per_class:
+            if len(f) < 3 or f[1] not in STATE_CLASSES or f[1] in out:
+                if len(f) >= 2 and f[1] == "taken":
+                    continue
+                return None
+            pairs = [kv.partition("=") for kv in f[2:]]
+            if not all(v.isdigit() for _, _, v in pairs) or not keys(tuple(k for k, _, _ in pairs)):
+                return None
+            out[f[1]] = {k: int(v) for k, _, v in pairs}
+        else:
+            pairs = [kv.partition("=") for kv in f[1:]]
+            if out or not pairs or not all(v.isdigit() and k in STATE_CLASSES for k, _, v in pairs):
+                return None
+            out = {k: int(v) for k, _, v in pairs}
+    return out if out and (not per_class or set(out) == set(STATE_CLASSES)) else None
