@@ -257,13 +257,14 @@ claimant (rule 4).
     a cargo pin's crate build needs, so a hung fetch or build is its
     verdict, not a silence), 300 s for `gateway-install`
     (its 240 s download bound, two 10 s version bounds and 40 s of margin), 100 s for
-    `interweave`, 4639 s for `interweave-install` (a 1200 s wait for the
+    `interweave`, 4729 s for `interweave-install` (a 1200 s wait for the
     host's download turn and 60 s of grace before the install's own
-    3379 s: the download, the archive, `install.sh`, the version runs,
+    3469 s: the download, the archive, `install.sh`, the version runs,
     two restart-and-check rounds, and between them the stop and start of
     a pair that did not answer (A 2026-11-26), with the restored
-    programs' versions read again), 1695 s for `interweave-start` (a
-    600 s wait for the host's render turn and up to 75 s for its port to
+    programs' versions read again), 1785 s for `interweave-start` (a
+    600 s wait for the host's render turn, a render of up to 120 s
+    (A 2026-12-08), and up to 75 s for its port to
     leave TIME_WAIT; its rule-14 check polls the
     carrier's `status` up to 45 times, a cold carrier having taken 29 s
     to open its socket with 26 roster rows); each check of the two
@@ -664,3 +665,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-03 | A low disk is said: the `space` section, `disk_low`, the disk alarm | §2 table: `status` names its `space` section; §5 rule 16: the record's `disk_low`; §5 rule 21: the coordinator's disk alarm, one message per account and episode (#761, j841) |
 | 2026-12-04 | One INFO per filesystem and episode of a low disk | §5 rule 16: the record's `disk_fs`; §5 rule 21: grouped by host and `disk_fs`, one message per filesystem and episode naming every low account (#773, j204) |
 | 2026-12-04 | An unanswered control agent is said | §5 rule 20: the deaf alarm's INFO for an account with no answer for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (#773, j205) |
+| 2026-12-08 | A carrier render may take 120 s | §5 rule 12: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s, each 90 s more for the render's bound of 120 s (#824, j218) |

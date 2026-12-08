@@ -800,3 +800,20 @@ process table (`pgrep -u <login> -f tools/fabric/control/agentd.py`),
 which says a process runs, never a unit state. The code merged first;
 this amendment brings rule 20 to it, at python-dev-02's request.
 Written by fabric-coordinator as job j27.
+
+
+### Amendment 2026-12-08 — A carrier render may take 120 s
+
+The config render's bound, `RENDER_TIMEOUT_S` in
+`tools/fabric/control/carrier_install.py`, rises from 30 s to 120 s
+(python-dev-02's j218, #824). The render's roster check is CPU work,
+and on the shared host it overran 30 s at load 58 (2026-12-03) and at
+load 70 (2026-12-06). The bound is sized from a measurement under
+load, recorded beside the constant. The budgets that sum it rise by
+the same 90 s: `interweave-start` from 1695 s to 1785 s, and
+`interweave-install` from 4639 s to 4729 s (its own part from 3379 s
+to 3469 s, which holds a start's budget). These were read by importing
+the module at #824's head. The re-render budget,
+`CARRIER_RERENDER_BUDGET_S`, rises from 1444 s to 1534 s. No rule
+quotes it. Written by fabric-coordinator as job j152 and supplied onto
+#824, so the rule and the code land together.

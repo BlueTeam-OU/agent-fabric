@@ -791,6 +791,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — `status` gains `space` (home's disk, low under 10% free), the state record `disk_low`; the coordinator's disk alarm sends one INFO per account and episode (§2, §5 rules 16, 21).
 - A 2026-12-04 — the state record's `disk_fs` names the filesystem; the disk alarm sends one INFO per filesystem and episode, naming every low account on it (§5 rules 16, 21).
 - A 2026-12-04 — the deaf alarm also says an account whose control agent has not answered for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (§5 rule 20).
+- A 2026-12-08 — a carrier render may take 120 s: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s (rule 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
