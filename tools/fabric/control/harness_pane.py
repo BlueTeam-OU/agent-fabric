@@ -390,6 +390,8 @@ def _ensure(deck: Deck, login: str, home: str, clock: Callable[[], float], sleep
             # A restore after the server's session died with its unit (OOM kill, 2026-12-08) lists a pane its
             # process table does not have; failing here failed every restart until StartLimitBurst. The listed
             # workspace holds nothing live, so it is closed and made again: never a second workspace.
+            # `workspace close <id>` is synchronous and the server survives closing its last workspace (measured
+            # 2026-12-08, 0.10.0: the list is empty at once, a create works), so no read-back sits between the two.
             deck.text("workspace", "close", workspace)
             stale = f"closed the restored {LABEL} workspace {workspace}, whose pane {pane} was not found; "
     if not said:

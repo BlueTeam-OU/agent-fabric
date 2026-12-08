@@ -2,9 +2,9 @@
 """tools/fabric/control/harness_pane.py, the harness unit's ExecStartPost step.
 
 A fake FleetDeck server models what the step reads and writes (workspaces, panes,
-what each pane runs); the step is driven against it for the three starts the
+what each pane runs); the step is driven against it for the four starts the
 request names — no pane, a restored pane at a plain shell, a pane already
-running — and the pane count is read after each. The real entry point runs once
+running, a restored pane the server does not have — and the pane count is read after each. The real entry point runs once
 against a fake `agent-fabric-fleetdeck` script to pin argv, stdout, stderr and
 the exit status."""
 from __future__ import annotations
@@ -32,7 +32,7 @@ SHELL_PID = 4000
 
 class FakeServer:
     """What `agent-fabric-fleetdeck --session harness …` answers. `answers_after` calls fail first (a server not yet
-    listening); `panes` maps workspace id to a list of pane dicts {id, running}."""
+    listening); `panes` maps workspace id to a list of pane dicts {pane_id, running, dead}."""
 
     def __init__(self, workspaces=(), answers_after=0, startup=(), typed_lost=False):
         """`startup`: the non-shell foreground pids of the first process-info reads, one set per read (a shell still
@@ -127,18 +127,28 @@ class Ensure(unittest.TestCase):
         self.assertIn("w7", said)
         self.assertIn("opened", said)
 
-    def test_only_pane_not_found_is_read_as_no_pane(self):
-        # The positive control of the test above: another failure of the same call stays a failure, nothing closed.
-        s = FakeServer([{"workspace_id": "w7", "label": "harness"}])
-        real = s.__call__
-        def broken(argv, timeout):
-            if argv[3:5] == ["pane", "process-info"]:
-                return 1, json.dumps({"error": {"code": "internal_error", "message": "boom"}}), ""
-            return real(argv, timeout)
-        with self.assertRaisesRegex(hp.Failed, "pane process-info: .*boom"):
-            ensure(broken)
-        self.assertEqual(s.typed, [])
-        self.assertEqual([c for c in s.calls if c[:2] == ["workspace", "close"]], [])
+    def test_only_the_error_code_pane_not_found_is_read_as_no_pane(self):
+        # Positive control: test_a_restored_workspace_whose_pane_is_not_found_... passes with the well-formed answer.
+        # Each answer below carries the token or a lookalike outside `error.code` and must stay a failure, nothing closed.
+        answers = {
+            "another code": json.dumps({"error": {"code": "internal_error", "message": "boom"}}),
+            "token only in the message": json.dumps({"error": {"code": "internal_error", "message": "pane_not_found"}}),
+            "error is a string": json.dumps({"error": "pane_not_found"}),
+            "code is not a string": json.dumps({"error": {"code": ["pane_not_found"]}}),
+            "not JSON": "error: pane_not_found\n",
+        }
+        for why, out in answers.items():
+            with self.subTest(why):
+                s = FakeServer([{"workspace_id": "w7", "label": "harness"}])
+                real = s.__call__
+                def broken(argv, timeout, out=out):
+                    if argv[3:5] == ["pane", "process-info"]:
+                        return 1, out, ""
+                    return real(argv, timeout)
+                with self.assertRaisesRegex(hp.Failed, "pane process-info: "):
+                    ensure(broken)
+                self.assertEqual(s.typed, [])
+                self.assertEqual([c for c in s.calls if c[:2] == ["workspace", "close"]], [])
 
     def test_a_close_that_fails_is_an_error_and_nothing_is_typed(self):
         s = FakeServer([{"workspace_id": "w7", "label": "harness", "dead": True}])
