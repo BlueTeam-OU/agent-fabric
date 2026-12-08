@@ -2238,7 +2238,7 @@ class StartStop(StartStopHarness):
         self.assertEqual(self.events, [f"lease {iw.RENDER_LEASE} wait_s={iw.RENDER_LEASE_WAIT_S}", "release"])
 
     def test_the_render_is_given_120_s_and_a_timeout_names_that_bound(self):
-        # j218: 15-30 s were measured at load 80-87 on 10 cores, so the earlier 30 s failed accounts on a loaded host.
+        # j218: the current roster check took 15-30 s at load 80-87 on 10 cores, at or past the earlier 30 s bound.
         seen = []
         def slow(argv, **kw):
             if os.path.basename(argv[0]) == "gzcoord-carrier" and argv[1] == "render-config":

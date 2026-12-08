@@ -210,7 +210,7 @@ LOGINCTL_TIMEOUT_S = 10
 # measured to say what a longer wait should be.
 RENDER_TIMEOUT_S = 120
 # `fabric-ctl all <carrier>-start` made 30 accounts render at once on 2026-10-26: each render verifies the roster's rows with gpg, and four
-# of them overran RENDER_TIMEOUT_S where each alone finished well inside it. One render at a time per HOST, on the host lease
+# of them overran the 30 s bound of the time (RENDER_TIMEOUT_S, 120 s since j218) where each alone finished well inside it. One render at a time per HOST, on the host lease
 # (bin/fabric-lease) under its own name, so a render and a download do not wait for each other; held for the render alone, never through the restart. The wait is the number of accounts at a render's turn.
 RENDER_LEASE = f"{CARRIER_NAME}-render"
 RENDER_LEASE_WAIT_S = 600
