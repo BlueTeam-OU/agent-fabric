@@ -6,8 +6,9 @@ for an account are trusted in Claude Code before its first session.
 
 Run AS THE ACCOUNT, by bootstrap.sh: the workspace (~/projects), the
 fabric's checkout and each registered project's working copy — clones the
-fabric made from the remotes projects/registry.json names, and nothing
-else. Claude Code asks, once per folder, whether it is trusted, and keeps
+fabric made from the remotes projects/registry.json names — and the
+drain's working copies, ~/drain-wc/<date>/<copy> (DRAIN_WC_ROOT), and
+nothing else. Claude Code asks, once per folder, whether it is trusted, and keeps
 the answer as `projects.<dir>.hasTrustDialogAccepted` in the account's
 .claude.json; a new account met that question at its first launch, in a
 terminal, for folders the coordinator had just cloned (the owner,
@@ -42,6 +43,13 @@ import os
 import sys
 import tempfile
 
+# The drain's working copies are made BY HAND on an operator's host, as
+# ~/drain-wc/<date>/<copy>; no code makes them (owner's decision j1368, 2026-12-08,
+# after a drain launch stopped on the trust dialog). A tool that makes them later
+# imports this constant rather than spelling the path again. Only the copies two
+# levels down are trusted, never the root, a <date> directory or anything else in it.
+DRAIN_WC_ROOT = "~/drain-wc"
+
 # Every key must be true for a folder to count as settled; a false one is set, never another kept.
 KEYS = ("hasTrustDialogAccepted", "hasClaudeMdExternalIncludesApproved", "hasClaudeMdExternalIncludesWarningShown")
 
@@ -50,6 +58,24 @@ def config_path(environ: dict[str, str] | None = None) -> str:
     env = os.environ if environ is None else environ
     base = env.get("CLAUDE_CONFIG_DIR")
     return os.path.join(base, ".claude.json") if base else os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude.json")
+
+
+def drain_copies(home: str | None = None) -> list[str]:
+    """Each <date>/<copy> directory under the drain's root, sorted; none when the root is absent.
+
+    A symlink is not a copy: it could point the trust at a folder the drain never made."""
+    root = os.path.join(home, DRAIN_WC_ROOT[2:]) if home else os.path.expanduser(DRAIN_WC_ROOT)
+    found: list[str] = []
+    try:
+        for date in sorted(os.listdir(root)):
+            dpath = os.path.join(root, date)
+            if os.path.islink(dpath) or not os.path.isdir(dpath):
+                continue
+            found += [c for c in (os.path.join(dpath, n) for n in sorted(os.listdir(dpath)))
+                      if os.path.isdir(c) and not os.path.islink(c)]
+    except OSError:
+        pass
+    return found
 
 
 def trust(dirs: list[str], path: str, dry_run: bool = False) -> list[tuple[str, str]]:
