@@ -955,6 +955,16 @@ def main() -> int:
             why = settle_mod.memory_changed({"id": "jX", "created": "2000-01-01T00:00:00Z", "log": []}, [wt])
         finally:
             settle_mod.vcs.text = real_text
+        # layout.default_memory_dir reads .git and commondir itself (2.1.332: a worktree session's memory is its main
+        # checkout's), so the main checkout's fresh memory is found even when git cannot name it.
+        check("with git failing, a worktree job's memory written in the main checkout is still found", why is None, why)
+        for name in os.listdir(key(w.repo)):
+            os.utime(os.path.join(key(w.repo), name), (1, 1))
+        settle_mod.vcs.text = failing
+        try:
+            why = settle_mod.memory_changed({"id": "jX", "created": "2000-01-01T00:00:00Z", "log": []}, [wt])
+        finally:
+            settle_mod.vcs.text = real_text
         check("a git failure naming the main checkout is said in the refusal, not read as an unwritten memory",
               why is not None and "git could not name the main checkout" in why and "boom" in why and "has not changed" not in why, why)
         cfg = os.path.join(w.repo, ".git", "config")
