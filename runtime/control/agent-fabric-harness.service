@@ -54,7 +54,7 @@ TimeoutStopSec=100
 # process of the unit's cgroup as the unit's own end. `continue` leaves the server and the session
 # running, and the tool that was killed reports its own failure. Read back on systemd 258 as a user
 # unit: a 64 MB scratch unit with a child killed ended failed/oom-kill under `stop` and stayed
-# active under `continue` (the PR of j304 has the table).
+# active under `continue`.
 OOMPolicy=continue
 # No NoNewPrivileges: the unit hosts an interactive session, whose tools
 # (sudo-less accounts included) may rely on set-id programs.
