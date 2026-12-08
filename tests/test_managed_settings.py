@@ -94,10 +94,11 @@ def main() -> int:
         fails += not good
 
     tpl_text = open(TEMPLATE, encoding="utf-8").read()
+    release_text = open(os.path.join(ROOT, ms.RELEASE), encoding="utf-8").read()
     tpl = json.loads(tpl_text)
 
     print("managed settings: the render")
-    a, b = ms.render(tpl_text, "/p"), ms.render(tpl_text, "/p")
+    a, b = ms.render(tpl_text, "/p", release_text), ms.render(tpl_text, "/p", release_text)
     doc = json.loads(a)
     check("byte-stable: two renders are equal, sorted, indented by two, one trailing newline",
           a == b and a == json.dumps(doc, sort_keys=True, indent=2) + "\n" and not a.endswith("\n\n"))
@@ -112,10 +113,29 @@ def main() -> int:
           {"allowManagedModsOnly": True} and doc.get("disableSideloadFlags") is True)
     # The list replaces Anthropic's for every account on the host: a second pair, or a typo
     # in this one, silently changes which channel any session may register.
-    check("rule 1's channel keys: channelsEnabled, and InterWeave's plugin as the only allowed channel",
-          doc.get("channelsEnabled") is True and
-          doc.get("allowedChannelPlugins") == [{"plugin": "interweave", "marketplace": "interweave"}],
+    pinned = json.loads(release_text)["channel_plugin"]
+    check("rule 1's channel keys: channelsEnabled, and the carrier pin's channel_plugin as the only allowed channel",
+          doc.get("channelsEnabled") is True and doc.get("allowedChannelPlugins") == [pinned]
+          and pinned == {"plugin": "interweave", "marketplace": "interweave"},
           {k: doc.get(k) for k in ("channelsEnabled", "allowedChannelPlugins")})
+
+    def render_refused(release: str | None, tpl: str = tpl_text) -> str:
+        try:
+            ms.render(tpl, "/p", release)
+        except ms.Failed as e:
+            return str(e)
+        return ""
+    bad = json.loads(release_text)
+    check("no pin, or a pin without channel_plugin: the render refuses, never an empty allowlist",
+          "names no channel_plugin" in render_refused(None)
+          and "names no channel_plugin" in render_refused(json.dumps({k: v for k, v in bad.items() if k != "channel_plugin"})))
+    bad["channel_plugin"] = {"plugin": "Inter weave", "marketplace": "interweave"}
+    check("a channel_plugin part that is no lower-case name is refused: root writes it for every account",
+          "not {plugin, marketplace}" in render_refused(json.dumps(bad)))
+    check("the placeholder inside a longer string is refused, not half-filled",
+          "whole list item" in render_refused(release_text, tpl_text.replace('["@CHANNEL_PLUGIN@"]', '["x@CHANNEL_PLUGIN@"]')))
+    check("a template without the placeholder (one older than it) renders with no pin",
+          render_refused(None, json.dumps({"hooks": {}})) == "")
     r = cli("render", "--prefix", "/p")
     check("the CLI's render is the module's", r.returncode == 0 and r.stdout == a, r.stderr)
 
@@ -249,6 +269,7 @@ def main() -> int:
         write(os.path.join(repo, "runtime", "claude-code", "hooks", "x.sh"), "#!/bin/sh\n", 0o755)
         old = commit(repo, "before the template")
         write(os.path.join(repo, ms.TEMPLATE), tpl_text)
+        write(os.path.join(repo, ms.RELEASE), release_text)
         shutil.copy(os.path.join(ROOT, ms.ENTRY), os.path.join(repo, ms.ENTRY))
         write(os.path.join(repo, "tools", "fabric", "a.py"), "A = 1\n")
         write(os.path.join(repo, "routing", "r.json"), "{}\n")
@@ -300,7 +321,7 @@ def main() -> int:
               modes["runtime/claude-code/hooks/x.sh"] == 0o755 and modes["tools/fabric/a.py"] == 0o644
               and modes[ms.ENTRY] == 0o644 and dmodes == {0o755}, (modes, dmodes))
         check("current -> fabric-<sha>, by a relative link", os.readlink(os.path.join(managed, "current")) == f"fabric-{sha_a}")
-        rendered = ms.render(tpl_text, prefix)
+        rendered = ms.render(tpl_text, prefix, release_text)
         check("the managed file and its kept copy are the template rendered for the prefix, 0644",
               open(os.path.join(etc, "managed-settings.json")).read() == rendered
               and open(os.path.join(managed, "managed-settings.json")).read() == rendered
@@ -534,6 +555,7 @@ def main() -> int:
             os.makedirs(r)
             git(r, "init", "-q", "-b", "main")
             write(os.path.join(r, ms.TEMPLATE), tpl_text)
+            write(os.path.join(r, ms.RELEASE), release_text)
             shutil.copy(os.path.join(ROOT, ms.ENTRY), os.path.join(r, ms.ENTRY))
             return r
 

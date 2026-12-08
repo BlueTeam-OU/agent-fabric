@@ -67,7 +67,8 @@ configuration directory were deleted.
 ## What it decides
 
 The template carries `channelsEnabled` and the one `allowedChannelPlugins`
-pair, and keeps `disableSideloadFlags: true` (agent-fabric ADR-043 rule 1,
+pair (rendered from the carrier pin's `channel_plugin`), and keeps
+`disableSideloadFlags: true` (agent-fabric ADR-043 rule 1,
 A 2026-12-08).
 
 edge-hosting's hand-started session on fabric-h2 was also "Not logged

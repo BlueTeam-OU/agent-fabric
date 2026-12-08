@@ -54,6 +54,11 @@ FABRIC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 TEMPLATE = "runtime/claude-code/managed/managed-settings.template.json"
 ENTRY = "runtime/claude-code/managed/hook_entry.py"
 PLACEHOLDER = "@ENTRY@"
+# The carrier's pin names the session channel's plugin (ADR-043 rule 1, A 2026-12-08): read from the same tree as the
+# template, never spelled in it, so the snapshot's file and the accounts' plugin install agree by construction.
+RELEASE = "runtime/interweave/release.json"
+CHANNEL_PLACEHOLDER = "@CHANNEL_PLUGIN@"
+PLUGIN_PART = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
 # What the guards read: their scripts, the modules they import (tools/fabric/), routing/, the policies, the
 # project registry, aliases.json and the role catalogue. A guard that comes to read outside these fails closed
 # in the snapshot (a missing file), which is the signal to add its path here.
@@ -109,17 +114,38 @@ def entry_path(prefix: str) -> str:
     return os.path.join(prefix, "managed", "current", ENTRY)
 
 
-def render(template_text: str, prefix: str) -> str:
-    """The managed file for a host whose snapshot lives under `prefix`: the template without its comment and every
-    @ENTRY@ filled. Byte-stable (sorted keys, two-space indent, ASCII, one trailing newline): check compares bytes."""
+def channel_plugin(release_text: str | None) -> dict:
+    """The pin's `channel_plugin`, both parts checked: a value root writes into every account's managed settings."""
+    if release_text is None:
+        raise Failed(f"the tree has no {RELEASE}, so it names no channel_plugin")
+    try:
+        cp = json.loads(release_text)["channel_plugin"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise Failed(f"{RELEASE} names no channel_plugin ({e.__class__.__name__})") from None
+    if not (isinstance(cp, dict) and set(cp) == {"plugin", "marketplace"}
+            and all(isinstance(v, str) and PLUGIN_PART.fullmatch(v) for v in cp.values())):
+        raise Failed(f"{RELEASE}'s channel_plugin is not {{plugin, marketplace}}, each a lower-case name")
+    return {"plugin": cp["plugin"], "marketplace": cp["marketplace"]}
+
+
+def render(template_text: str, prefix: str, release_text: str | None = None) -> str:
+    """The managed file for a host whose snapshot lives under `prefix`: the template without its comment, every
+    @ENTRY@ filled, and a @CHANNEL_PLUGIN@ list item replaced by the pin's channel_plugin (`release_text`, the
+    tree's RELEASE; needed only when the template holds the placeholder, as one older than it does not).
+    Byte-stable (sorted keys, two-space indent, ASCII, one trailing newline): check compares bytes."""
     doc = json.loads(template_text)
     if not isinstance(doc, dict):
         raise Failed("the template is not a JSON object")
     doc.pop("_comment", None)
     entry = entry_path(prefix)
+    plugin = channel_plugin(release_text) if CHANNEL_PLACEHOLDER in json.dumps(doc) else None
 
     def fill(v):
+        if v == CHANNEL_PLACEHOLDER:
+            return plugin
         if isinstance(v, str):
+            if CHANNEL_PLACEHOLDER in v:
+                raise Failed(f"{CHANNEL_PLACEHOLDER} is a whole list item, never part of a string")
             return v.replace(PLACEHOLDER, entry)
         if isinstance(v, list):
             return [fill(x) for x in v]
@@ -130,6 +156,14 @@ def render(template_text: str, prefix: str) -> str:
     if PLACEHOLDER in out:
         raise Failed(f"{PLACEHOLDER} left in the rendered file (a key holds it)")
     return out
+
+
+def _read_optional(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
 
 
 # --- git, read and verified ----------------------------------------------------------------------------------------
@@ -510,7 +544,8 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
     # its name first and renamed after /etc: written after /etc, its failure left a reboot to restore the old file
     # under the new `current` (#451 fold, F19).
     with open(os.path.join(final, TEMPLATE), encoding="utf-8") as f:
-        rendered = render(f.read(), prefix).encode()
+        template_text = f.read()
+    rendered = render(template_text, prefix, _read_optional(os.path.join(final, RELEASE))).encode()
     _ensure_dir(etc, root)
     kept = os.path.join(managed, "managed-settings.json")
     staged_kept = os.path.join(managed, f".managed-settings.json.tmp-{os.urandom(6).hex()}")
@@ -611,7 +646,11 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
         except OSError as e:
             found.append(("unreadable", f"{etc_file}: {e}"))
     try:
-        want = render(_git(repo, "show", f"{ref}:{TEMPLATE}").decode("utf-8"), prefix).encode()
+        try:
+            release_text = _git(repo, "show", f"{ref}:{RELEASE}").decode("utf-8")
+        except Failed:
+            release_text = None     # a tree without the pin renders only if its template names no channel
+        want = render(_git(repo, "show", f"{ref}:{TEMPLATE}").decode("utf-8"), prefix, release_text).encode()
     except (Failed, ValueError, UnicodeDecodeError) as e:
         want = None
         found.append(("unreadable", f"the template at {ref}: {e}"))
@@ -744,7 +783,7 @@ def main(argv: list[str]) -> int:
     try:
         if args.cmd == "render":
             with open(os.path.join(FABRIC, TEMPLATE), encoding="utf-8") as f:
-                sys.stdout.write(render(f.read(), args.prefix))
+                sys.stdout.write(render(f.read(), args.prefix, _read_optional(os.path.join(FABRIC, RELEASE))))
             return 0
         if args.cmd == "install":
             if not SHA.fullmatch(args.sha):
