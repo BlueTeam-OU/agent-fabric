@@ -892,21 +892,19 @@ class AccountMemory(Case):
         self.assertEqual(rc, 1)
         self.assertEqual(self.get_live(), RANGE, "the reserved ports were made")
 
-    def test_the_value_comes_from_the_operators_policy_when_no_override_is_given(self):
-        # The committed policy: develop-qzapp's account_memory_max reaches this step through roots.policy, never a literal here.
-        root = os.path.join(self.t, "tree")
-        os.makedirs(os.path.join(root, "runtime", "interweave"))
-        shutil.copy(os.path.join(ROOT, carrier_install.ROSTER_REL), os.path.join(root, carrier_install.ROSTER_REL))
-        env = {**self.env("almalinux")}
+    def test_without_an_override_the_policy_is_found_through_roots(self):
+        # ADR-045: no direct path. The file roots names is the one read; the host's own entry is the value.
+        env = self.env("almalinux")
         del env["AGENT_FABRIC_HOST_LOAD"]
-        with open(os.path.join(ROOT, "operator", "policies", "host-load.json"), encoding="utf-8") as fh:
-            doc = json.load(fh)
-        self.assertEqual(doc["hosts"]["develop-qzapp"]["account_memory_max"], "12G", "positive control: the committed value")
-        with unittest.mock.patch.object(phs.roots, "policy", lambda name, **kw: self.host_load), \
-                unittest.mock.patch.object(phs.identity, "current_host", lambda: "develop-qzapp"):
-            with open(self.host_load, "w") as fh:
-                json.dump(doc, fh)
-            self.assertEqual(phs.account_memory_max(env, root, "develop-qzapp"), "12G")
+        asked = []
+
+        def found(name, **kw):
+            asked.append((name, kw))
+            return self.host_load
+        self.set_policy("12G")
+        with unittest.mock.patch.object(phs.roots, "policy", found):
+            self.assertEqual(phs.account_memory_max(env, "/some/root", HOST), "12G")
+        self.assertEqual(asked, [("host-load.json", {"engine": "/some/root"})])
 
 
 class EntryPoint(Case):
