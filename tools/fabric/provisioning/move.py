@@ -106,9 +106,12 @@ set -eu
 store="$HOME/''' + STORE_REL + r'''"
 [ ! -e "$store" ] || { echo "move-agent: $store already exists on this host" >&2; exit 3; }
 umask 077
-d=$(mktemp -d "$HOME/.move-store.XXXXXX")
+d=
 trap 'rm -rf "$d"' EXIT
 trap 'exit 1' HUP INT TERM
+# The traps come first: a hangup between mktemp and a later trap kills the sh by default and leaves the directory. "$d" is empty
+# until mktemp has answered, and rm -rf "" removes nothing.
+d=$(mktemp -d "$HOME/.move-store.XXXXXX")
 git init -q -b main "$d/store"
 git -C "$d/store" index-pack --stdin >/dev/null
 git -C "$d/store" update-ref refs/heads/main "$4"
