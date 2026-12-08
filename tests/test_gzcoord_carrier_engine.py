@@ -332,6 +332,13 @@ def doorbell() -> None:
             check("doorbell: none of them rings: not TO-ROLE, not broadcast, not presence, not a send to this agent itself",
                   not any(bells(m) for m in (m_role, m_all, m_hello, m_self)) and not rang(c, m_role),
                   str(a.daemon.other_sends))
+            # A TO beside BROADCAST: true is carried to every member (recipients()), so it is a broadcast copy too,
+            # though its TO names beta: the validator refuses the pair, the carrier's own rule must still hold.
+            m_both = uid(13)
+            send(m_both, msg(m_both, "h/alpha", to="h/beta").replace("TO: h/beta\n", "TO: h/beta\nBROADCAST: true\n"))
+            check("doorbell: a TO beside BROADCAST: true goes to every member and rings nothing",
+                  until(lambda: gone(a, m_both, "beta") and gone(a, m_both, "gamma")) and time.sleep(0.5) is None
+                  and not bells(m_both), str(bells(m_both)))
 
             # -- refusals: counted, dropped, never retried, the delivery settled ----------------
             m_un = uid(6)
