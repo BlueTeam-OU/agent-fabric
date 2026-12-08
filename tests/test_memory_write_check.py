@@ -131,14 +131,27 @@ def other_project_cases(tmp: str, binding: str, env: dict) -> int:
                                         "gzapi.ge": ["git@example.org:o/gzapi.ge.git"]})}
     home_b = os.path.join(tmp, ".claude", "projects", layout.memory_slug(copies["wc-b"]), "memory")
     os.makedirs(home_b)
+    # j1132: B is "the project the memory names" only through its directory, as the drain reads it (harvest_memory
+    # files a directory under its run's project). Run once with the environment naming B's working copy and once
+    # with nothing but the cwd and the binding, both in A, so the cwd's project is all that could lead the hook astray.
+    b_env = {**env, "AGENT_FABRIC_WORKING_COPY": copies["wc-b"]}
+    # Without the environment, B is found as on a host: a checkout beside the fabric's (sibling_working_copies). A
+    # fabric root linked beside the two copies puts them there; the link is not resolved, so its parent is tmp.
+    fabric = os.path.join(tmp, "fabric")
+    os.symlink(ROOT, fabric)
+    a_only = {**{k: v for k, v in env.items() if k != "AGENT_FABRIC_WORKING_COPY"}, "AGENT_FABRIC_ROOT": fabric}
     cases = [
-        ("cwd in A, memory of B naming a heading of B's slice", "Only in b", None),
-        ("cwd in A, memory of B naming a heading only A's slice has", "Only in a", "no shared_with"),
+        ("cwd in A, memory of B naming a heading of B's slice", "Only in b", None, b_env),
+        ("cwd in A, memory of B naming a heading only A's slice has", "Only in a", "it is a heading of gzapp's", b_env),
+        ("cwd and binding in A, nothing names B: a heading of B's slice", "Only in b", None, a_only),
+        ("cwd and binding in A, nothing names B: a heading on no slice", "Nowhere", "and no shared_with", a_only),
+        ("cwd and binding in A, nothing names B: a heading only A's slice has", "Only in a",
+         "in gzapi.ge, the project this memory's directory drains into; it is a heading of gzapp's", a_only),
     ]
-    for i, (label, heading, expect) in enumerate(cases):
+    for i, (label, heading, expect, case_env) in enumerate(cases):
         path = memory(home_b, f"o{i}", "a correction",
                       f'  roles_class: solution\n{ANCHORS}  merge_target: "{heading}"\n', "body")
-        rc, out = run(path, env={**env, "AGENT_FABRIC_WORKING_COPY": copies["wc-b"]}, cwd=copies["wc-a"])
+        rc, out = run(path, env=case_env, cwd=copies["wc-a"])
         good = rc == 0 and ((not out) if expect is None else expect in out)
         print(f"  {'ok  ' if good else 'FAIL'} merge_target: {label}" + ("" if good else f": {out!r}"))
         fails += not good
