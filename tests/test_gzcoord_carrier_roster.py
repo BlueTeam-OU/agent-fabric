@@ -307,6 +307,9 @@ def main() -> int:
                   cfg_a.count("human-client") == 1 and cfg_a.count("automated-client") == 1
                   and "{ id: fabric-control, enabled: true, advertise: false, allowed_client_kinds: [human-client] }" in cfg_a
                   and "default_direct_endpoint: gzcoord\n" in cfg_a)
+            check("the claude endpoint admits only the session channel kind and is never the default",
+                  "    - { id: claude, enabled: true, advertise: false, allowed_client_kinds: [claude-channel] }\n" in cfg_a
+                  and cfg_a.count("claude-channel") == 1 and "default_direct_endpoint: claude" not in cfg_a)
             try:
                 R.render_config(doc([ra, rb]), good, c.agent_id, own_host="h1")
                 refusing = False
@@ -328,6 +331,7 @@ def main() -> int:
                 f"  allowed_peers: [\"{peer_id('b')}\"]\nendpoints:\n  default_direct_endpoint: gzcoord\n  entries:\n"
                 "    - { id: gzcoord, enabled: true, advertise: false, allowed_client_kinds: [automated-client] }\n"
                 "    - { id: fabric-control, enabled: true, advertise: false, allowed_client_kinds: [human-client] }\n"
+                "    - { id: claude, enabled: true, advertise: false, allowed_client_kinds: [claude-channel] }\n"
                 "channels: { desired: [] }\ndiscovery:\n  providers:\n    - type: static-bootstrap\n      enabled: true\n"
                 f"      priority: 5\n      config:\n        peers: [\"/ip4/127.0.0.1/tcp/47102/p2p/{peer_id('b')}\"]\n"
                 "transport: { listen: { addresses: [\"/ip4/127.0.0.1/tcp/47101\"] } }\nobservability: { log_level: info }\n")

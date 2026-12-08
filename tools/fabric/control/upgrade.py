@@ -718,6 +718,18 @@ def rerender_roster(root: str, home: str, env: dict[str, str], run: Callable[...
     return f"{out['status']}{detail}"
 
 
+def install_plugin(root: str, home: str, env: dict[str, str], run: Callable[..., Any]) -> str | None:
+    """None when the plugin is on the pinned release already, else "installed" or the failure, one line. Runs on every upgrade, moved or
+    not: a pin bump arrives with the commit, a plugin left behind by an earlier failure is repaired by the next, and a plugin already
+    current fetches nothing."""
+    from control import carrier_plugin   # carrier_plugin imports carrier_install, which imports this module
+    out = carrier_plugin.plugin_install({}, root=root, home=home, state=state_dir(home, env), run=run)
+    if out["status"] == "current":
+        return None
+    detail = f" ({out['reason']})" if out.get("reason") else ""
+    return f"{out['status']}{detail}"
+
+
 def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None = None, run: Callable[..., Any] = default_run,
                    pgrep: Callable[[list[str]], str] | None = None, sessions: list[int] | None = None, proc: str = "/proc",
                    env: dict[str, str] | None = None, sleep: Callable[[float], None] = time.sleep, **_unused: Any) -> dict:
@@ -849,9 +861,13 @@ def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None =
     roster_step = rerender_roster(root, home, env, run, sleep)
     if roster_step and roster_step != "re-rendered":
         reason = f"{reason}; roster: {roster_step}" if reason else f"roster: {roster_step}"
+    plugin_step = install_plugin(root, home, env, run)
+    if plugin_step and plugin_step != "installed":
+        reason = f"{reason}; plugin: {plugin_step}" if reason else f"plugin: {plugin_step}"
     return {
         "status": "failed" if reason else "current" if not moved else "upgraded", "piece": "fabric", "from": from_, "to": to,
         **({"roster": roster_step} if roster_step else {}),
+        **({"plugin": plugin_step} if plugin_step else {}),
         **({"provider": provider} if provider else {}), **({"reason": reason} if reason else {}),
         **({"carrier": carrier} if carrier else {}),
         **({"operator": "; ".join(operator_notes)} if operator_notes else {}),

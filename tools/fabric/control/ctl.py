@@ -130,6 +130,7 @@ from control.carrier_install import (CARRIER_INSTALL_BUDGET_S, CARRIER_RESTART_B
                                      INSTALL_OP, START_OP, STOP_OP)
 from control.carrier_evidence import EVIDENCE_BUDGET_S, EVIDENCE_OP, ISO_RE as EVIDENCE_TIME, ALL_SECTIONS as EVIDENCE_SECTIONS
 from control import evidence_collect
+from control.carrier_plugin import CARRIER_PLUGIN_BUDGET_S, PLUGIN_OP
 from gzcoord.carrier import CARRIER_LABEL, CARRIER_NAME, control_link as link, parity as _parity
 from control.tools import TOOL_NAME, TOOLS_INSTALL_BUDGET_S
 from control.upgrade import FABRIC_UPGRADE_BUDGET_S, PIECES, UPGRADE_BUDGET_S, VERSION_RE, pinned_version, state_dir
@@ -235,6 +236,10 @@ VERBS: tuple[Verb, ...] = (
     Verb(INSTALL_OP, f"Install the {CARRIER_LABEL} release the reviewed pin names, from its archive with the archive's own install.sh; size and SHA-256 checked first. Enables nothing.",
          f"fabric-ctl all {INSTALL_OP}",
          usage=((f"<login|all> {INSTALL_OP}", f"an action: install the {CARRIER_LABEL} release the reviewed pin names with the archive's own install.sh, size and SHA-256 checked first; the units that ran are restarted and checked, or the old programs come back; enables nothing"),),
+         signed="always", options=COMMON),
+    Verb(PLUGIN_OP, f"Install the {CARRIER_LABEL} Claude Code plugin of the release the reviewed pin names, at user scope, so a session receives over the channel. Size, SHA-256 and signature checked first; a second run changes nothing.",
+         f"fabric-ctl all {PLUGIN_OP}",
+         usage=((f"<login|all> {PLUGIN_OP}", f"an action: install the {CARRIER_LABEL} plugin from the pinned release archive (size, SHA-256 and signature checked first) at user scope with the roster's profile and the claude endpoint as options; a no-op when it is already on the pinned release; `upgrade fabric` runs it after a pin bump"),),
          signed="always", options=COMMON),
     Verb(START_OP, f"Start the {CARRIER_LABEL} units of the roster's profile: config.yaml rendered from the roster, the daemon then the client enabled and started, the channel checked. A check that fails stops both.",
          f"fabric-ctl db-admin {START_OP}",
@@ -677,10 +682,11 @@ def parse_args(argv: list[str]) -> dict:
     op = out["op"]
     if out["timeout"] is None:
         out["timeout"] = (units.STEP_TIMEOUT_S if op in units.UNIT_OPS or op == units.RESTART_OP else 5 if op == "ping" else 120 if op == "memory" else 60 if op == "tokens" else 300 if op == "accounts"
-                          else 200 if op == "disk" else (FABRIC_UPGRADE_BUDGET_S + CARRIER_RESTART_BUDGET_S + CARRIER_RERENDER_BUDGET_S if out["piece"] == "fabric" else UPGRADE_BUDGET_S) if op == "upgrade"
+                          else 200 if op == "disk" else (FABRIC_UPGRADE_BUDGET_S + CARRIER_RESTART_BUDGET_S + CARRIER_RERENDER_BUDGET_S + CARRIER_PLUGIN_BUDGET_S if out["piece"] == "fabric" else UPGRADE_BUDGET_S) if op == "upgrade"
                           else 240 if op == "secrets-sync" else CLONE_BUDGET_S if op == "clone" else RESTART_BUDGET_S if op == "restart" else TOOLS_INSTALL_BUDGET_S if op == "tools-install"
                           else GATEWAY_INSTALL_BUDGET_S if op == "gateway-install"
                           else CARRIER_INSTALL_BUDGET_S if op == INSTALL_OP
+                          else CARRIER_PLUGIN_BUDGET_S if op == PLUGIN_OP
                           else CARRIER_START_BUDGET_S if op == START_OP
                           else CARRIER_STOP_BUDGET_S if op == STOP_OP
                           else CARRIER_READ_BUDGET_S if op == CARRIER_NAME or (op == MODE_OP and out.get("mode") == mode_mod.CARRIER_ONLY)   # only the move to carrier-only reads the whole fleet first; the others write one account
@@ -968,7 +974,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "keys": g("keys"), "fabric": g("fabric"), "session": g("session"), "script": g("script"), "recall": g("recall"),
                     "tokens": g("tokens"), "memory": g("memory"), "machine": g("host"), "disk": g("disk"), "accounts": g("accounts"),
                     "upgrade": g("upgrade"), "secretsSync": g("secrets-sync"), "restart": g("restart"), "presence": g("presence"), "jobs": g("jobs"), "tools": g("tools"),
-                    "jobsAdd": g("jobs-add"), "toolsInstall": g("tools-install"), "gateway": g("gateway"), "gatewayInstall": g("gateway-install"), CARRIER_NAME: g(CARRIER_NAME), f"{CARRIER_NAME}Install": g(INSTALL_OP), f"{CARRIER_NAME}Start": g(START_OP), f"{CARRIER_NAME}Stop": g(STOP_OP), "poolAdd": g("pool-add"), "local": g("local"),
+                    "jobsAdd": g("jobs-add"), "toolsInstall": g("tools-install"), "gateway": g("gateway"), "gatewayInstall": g("gateway-install"), CARRIER_NAME: g(CARRIER_NAME), f"{CARRIER_NAME}Install": g(INSTALL_OP), f"{CARRIER_NAME}PluginInstall": g(PLUGIN_OP), f"{CARRIER_NAME}Start": g(START_OP), f"{CARRIER_NAME}Stop": g(STOP_OP), "poolAdd": g("pool-add"), "local": g("local"),
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
                     **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold") if dig(d, k) is not UNDEFINED},
@@ -979,7 +985,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
 # What counts as success for each action; anything else fails the run.
 ACTION_OK = {"upgrade": ["current", "upgraded"], "secrets-sync": ["synced"], "jobs-add": ["added", "listed"], "local-prune": ["pruned", "clean"],
              "secrets-selftest": ["pass"], "pool-add": ["added"], "tools-install": ["installed", "current", "skipped"], "clone": ["cloned", "present"],
-             "gateway-install": ["installed", "current"], INSTALL_OP: ["installed", "current"], START_OP: ["started"], STOP_OP: ["stopped"], EVIDENCE_OP: ["ok"], MODE_OP: ["set"], "branches-sweep": ["swept"], "hold": ["held"], "unhold": ["released", "none"], "restart": ["restarted", "no-session", "yours"]}
+             "gateway-install": ["installed", "current"], INSTALL_OP: ["installed", "current"], PLUGIN_OP: ["installed", "current"], START_OP: ["started"], STOP_OP: ["stopped"], EVIDENCE_OP: ["ok"], MODE_OP: ["set"], "branches-sweep": ["swept"], "hold": ["held"], "unhold": ["released", "none"], "restart": ["restarted", "no-session", "yours"]}
 
 
 def targets_of(targets: list[str], placed: list[dict]) -> dict:
@@ -1480,10 +1486,10 @@ def _stranded_cell(u: Any) -> str:
     return S(o["older"]) if o.get("status") == "ok" and isinstance(o.get("older"), int) else "?"
 
 
-def _table_carrier_install(rs: list) -> list[str]:
+def _table_carrier_install(rs: list, key: str | None = None) -> list[str]:
     lines = [f"{pad_end('account', 22)} {pad_end('status', 10)} {pad_end('version', 9)} {pad_end('verified sha256', 16)} reason"]
     for r in rs:
-        u = r.get(f"{CARRIER_NAME}Install")
+        u = r.get(key or f"{CARRIER_NAME}Install")
         if _unless(r, u):
             lines.append(_row(r))
             continue
@@ -2235,6 +2241,8 @@ def table(op: str, rs: list) -> str:
         lines = _table_carrier_mode(rs)
     elif op == INSTALL_OP:
         lines = _table_carrier_install(rs)
+    elif op == PLUGIN_OP:
+        lines = _table_carrier_install(rs, f"{CARRIER_NAME}PluginInstall")
     elif op in (START_OP, STOP_OP):
         lines = _table_carrier_units(rs, op)
     elif op == EVIDENCE_OP:
