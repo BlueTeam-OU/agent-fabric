@@ -40,3 +40,54 @@ def channel_plugin(release: str = RELEASE) -> tuple[str, str] | None:
             and all(isinstance(v, str) and _PLUGIN_PART.fullmatch(v) for v in cp.values())):
         return None
     return (cp["plugin"], cp["marketplace"])
+
+
+MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json"
+# The same override tools/fabric/status.py reads, for a test or a host whose file is elsewhere. It only moves where the
+# launcher and the retire step LOOK: whether the plugin loads is Claude Code's own reading of the real file.
+MANAGED_ETC_ENV = "AGENT_FABRIC_MANAGED_ETC"
+_MANAGED_MAX = 4 * 1024 * 1024
+
+
+def managed_settings_path(environ=None) -> str:
+    etc = (_os.environ if environ is None else environ).get(MANAGED_ETC_ENV)
+    return _os.path.join(etc, "managed-settings.json") if etc else MANAGED_SETTINGS
+
+
+def managed_channel(plugin: str, marketplace: str, path: str | None = None) -> tuple[bool, str]:
+    """(True, "") when the installed managed settings carry the channel plugin from a root-owned directory marketplace
+    (ADR-043 rule 3): enabledPlugins["<plugin>@<marketplace>"] is true, and extraKnownMarketplaces["<marketplace>"].source is a
+    directory whose path exists. Otherwise (False, the one-line reason). Fail-closed: a file that is absent, unreadable, not a
+    JSON object or short of either key reads as not managed, and the reason keeps those apart. The reader is shared by the
+    launcher (which passes --channels) and the retire step (which deletes this account's copy only where this is true)."""
+    path = managed_settings_path() if path is None else path
+    pid = f"{plugin}@{marketplace}"
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(_MANAGED_MAX + 1)
+    except FileNotFoundError:
+        return False, f"{path} is absent"
+    except OSError as e:
+        return False, f"{path} cannot be read ({e.__class__.__name__})"
+    if len(raw) > _MANAGED_MAX:
+        return False, f"{path} is larger than 4 MiB"
+    try:
+        doc = _json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return False, f"{path} is not JSON"
+    if not isinstance(doc, dict):
+        return False, f"{path} is not a JSON object"
+    enabled = doc.get("enabledPlugins")
+    if not (isinstance(enabled, dict) and enabled.get(pid) is True):
+        return False, f"{path} does not enable {pid}"
+    known = doc.get("extraKnownMarketplaces")
+    entry = known.get(marketplace) if isinstance(known, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else None
+    if not (isinstance(source, dict) and source.get("source") == "directory"):
+        return False, f"{path} declares no directory marketplace {marketplace}"
+    where = source.get("path")
+    if not (isinstance(where, str) and _os.path.isabs(where)):
+        return False, f"{path}: the marketplace {marketplace} has no absolute path"
+    if not _os.path.isdir(where):
+        return False, f"{path}: the marketplace directory {where} does not exist"
+    return True, ""

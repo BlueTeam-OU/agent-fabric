@@ -218,7 +218,9 @@ def channel_of(environ) -> dict | None:
     asked = environ.get("AGENT_FABRIC_LAUNCH_CHANNEL")
     if asked is None:
         return None
-    return {"asked": asked, "registered": "unknown (not read; a live check greps the debug log for 'Channel notifications registered')"}
+    # None for a session launched before the launcher exported the source: unknown, not "none".
+    return {"asked": asked, "source": environ.get("AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE") or "unknown (launched before the source was recorded)",
+            "registered": "unknown (not read; a live check greps the debug log for 'Channel notifications registered')"}
 
 
 def claude_sign_in(sign_env, sign_file, environ=None):
@@ -1020,7 +1022,7 @@ def render(report, base):
     p(f"pins         {report['api']['pins'] if isinstance(report['api']['pins'], str) else ', '.join(f'{k}={v}' for k, v in report['api']['pins'].items())}")
     p(f"credentials  {report['api']['credentials'] if isinstance(report['api']['credentials'], str) else ', '.join(f'{k}: set' for k in report['api']['credentials'])}")
     if report.get("channel"):
-        p(f"channel        {report['channel']['asked']} (launch request); registered: {report['channel']['registered']}")
+        p(f"channel        {report['channel']['asked']} (launch request; source: {report['channel']['source']}); registered: {report['channel']['registered']}")
     p(f"claude sign-in {report['api']['claude_sign_in']}" + ("" if provider == "anthropic" and not base else f"  (plain claude's; this session goes to {path} and uses neither)"))
     p("")
     p(f"capabilities on {provider} (fabric-model list for every choice, per provider, with its source):")

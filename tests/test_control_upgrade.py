@@ -473,7 +473,7 @@ class FabricFx:
         # Every upgrade ends with the plugin step, which would run this host's claude and fetch an archive: a test of another step
         # sees it current. PluginStep replaces this stand-in with the cases.
         from control import carrier_plugin
-        stand_in = mock.patch.object(carrier_plugin, "plugin_install", lambda *a, **k: {"status": "current"})
+        stand_in = mock.patch.object(carrier_plugin, "plugin_install", lambda *a, **k: {"status": "managed"})
         stand_in.start()
         tc.addCleanup(stand_in.stop)
 
@@ -874,24 +874,24 @@ class PluginStep(unittest.TestCase):
             r = U.upgrade_fabric(freq(f.head() if head else f.advance("two")), **f.opts())
         return r, seen, f
 
-    def test_an_installed_plugin_is_said_in_the_reply_and_is_not_a_failure(self):
-        r, seen, f = self.go({"status": "installed", "version": "0.4.0"})
-        self.assertEqual((r["status"], r["plugin"]), ("upgraded", "installed"))
+    def test_a_managed_plugin_says_nothing_and_a_current_checkout_runs_the_step_too(self):
+        r, seen, f = self.go({"status": "managed", "retired": ["user-scope plugin"]}, head=True)
+        self.assertEqual(r["status"], "current")
+        self.assertNotIn("plugin", r)
         self.assertNotIn("reason", r)
         (request, root, home, state), = seen
         self.assertEqual((request, root, home), ({}, f.root, f.base))
         self.assertEqual(state, U.state_dir(f.base, f.env))
 
-    def test_a_current_plugin_says_nothing_and_a_current_checkout_runs_the_step_too(self):
-        r, seen, _ = self.go({"status": "current"}, head=True)
-        self.assertEqual(r["status"], "current")
-        self.assertNotIn("plugin", r)
-        self.assertEqual(len(seen), 1)
+    def test_a_plugin_step_that_failed_is_the_upgrades_failure_in_its_answer(self):
+        r, _, _ = self.go({"status": "failed", "reason": "claude is not installed"})
+        self.assertEqual((r["status"], r["plugin"], r["reason"]), ("failed", "failed (claude is not installed)", "plugin: failed (claude is not installed)"))
 
-    def test_a_plugin_step_that_failed_or_was_refused_is_the_upgrades_failure_in_its_answer(self):
-        for status in ("failed", "refused"):
-            r, _, _ = self.go({"status": status, "reason": "claude is not installed"})
-            self.assertEqual((r["status"], r["plugin"], r["reason"]), ("failed", f"{status} (claude is not installed)", f"plugin: {status} (claude is not installed)"), status)
+    def test_a_refusal_is_said_but_is_not_a_failed_upgrade(self):
+        # A host whose operator has not reinstalled the managed settings yet (j1359): the upgrade itself succeeded.
+        r, _, _ = self.go({"status": "refused", "reason": "the host's managed settings do not carry it"})
+        self.assertEqual((r["status"], r["plugin"]), ("upgraded", "refused (the host's managed settings do not carry it)"))
+        self.assertNotIn("reason", r)
 
 
 class PortAdditions(unittest.TestCase):
