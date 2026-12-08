@@ -30,7 +30,7 @@ THE LAYOUT, under <prefix> (/usr/local/lib/agent-fabric, which survives a Qubes 
     managed/current              a link to fabric-<sha>, swapped by one os.replace: the only moment the guards change
     managed/managed-settings.json   the rendered file, kept for `restore` and the AppVM's boot script
     marketplace/<m>-<version>-<archive sha256[:12]>/
-                                 the pinned InterWeave archive's <root>/claude-plugin/ tree and its MANIFEST (a
+                                 the pinned carrier archive's <root>/claude-plugin/ tree and its MANIFEST (a
                                  `marketplace <m> <version> <archive sha256>` line, then `<mode> <sha256>\t<path>`
                                  per file); root:root, files 0644 (0755 where the tar member is executable), dirs
                                  0755, only the directories its files need
@@ -113,7 +113,6 @@ PIN_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}", re.ASCII)
 HEX64 = re.compile(r"[0-9a-f]{64}", re.ASCII)
 ASSET_URL = re.compile(r"https://api\.github\.com/repos/([A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*)"
                        r"/releases/assets/[0-9]+", re.ASCII)
-CARRIER_REPO = "BlueTeam-OU/InterWeave"
 ARCHIVE_DIR = "claude-plugin"
 BRIDGE = ("bin", "claude-channel")
 # The accounts' own extraction allows 1000 members (control/carrier_install.py); the plugin's tree is a few files
@@ -678,10 +677,14 @@ def channel_pin(release_text: str | None, machine: str | None = None) -> dict:
             raise Failed(f"{RELEASE}'s {version} {arch} build has no usable {key}")
     if not (type(build.get("size")) is int and build["size"] > 0):
         raise Failed(f"{RELEASE}'s {version} {arch} build has no usable size")
+    # The repository is the asset url's, never spelled here: a generic file names no managed project, and the url is
+    # what the accounts' own install fetches, so the refusal's `gh` line names the same release.
     m = ASSET_URL.fullmatch(build["url"]) if isinstance(build.get("url"), str) else None
+    if not m:
+        raise Failed(f"{RELEASE}'s {version} {arch} build has no usable url (a GitHub release asset)")
     return {**cp, "version": version, "tag": tag, "name": build["name"], "size": build["size"],
             "sha256": build["sha256"], "root": build["root"], "bridge_sha256": build["channel_bridge_sha256"],
-            "repo": m.group(1) if m else CARRIER_REPO}
+            "repo": m.group(1)}
 
 
 def version_dir(pin: dict) -> str:
@@ -1327,7 +1330,7 @@ USAGE = """usage: fabric-managed render [--prefix P]
        fabric-managed probe
        fabric-managed restore                                   (root)
 The sha is main's as the remote has it, read by the operator: git ls-remote origin refs/heads/main
-(then: sudo fabric-managed install --sha <that sha>). --plugin-archive is the pinned InterWeave archive,
+(then: sudo fabric-managed install --sha <that sha>). --plugin-archive is the carrier's pinned release archive,
 downloaded as the login; install says when it needs one and how to fetch it."""
 
 
