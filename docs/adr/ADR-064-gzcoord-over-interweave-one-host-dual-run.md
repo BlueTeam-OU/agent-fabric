@@ -446,6 +446,26 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     start, it leaves each unit enabled or disabled as it was. The agent
     says the failure in its own session, for the operator: since W15 no
     mode has a relay to report it over (A 2026-11-28).
+15. A session's `claude` endpoint (rule 12) is rung by the sending
+    carrier, never written by the receiving one (A 2026-12-08): InterWeave
+    refuses a direct send to the profile's own PeerId (`InvalidArgument`)
+    and offers no local delivery between a profile's endpoints, at the pin
+    and on its main. When the receipt of a delivery to a direct `TO`
+    recipient arrives, the sender sends that recipient's `claude` endpoint
+    one direct message, the doorbell: its own media type, a text the
+    carrier composes from the MESSAGE-ID, the address the roster maps the
+    sender to and the message type, and nothing else of the message; the
+    message itself stays in the recipient's journal and inbox, read with
+    `gzcoord-inbox`. A doorbell is sent once per delivery, best effort: no
+    delivery record, no retry, no receipt, and it never changes a
+    delivery's state; a refusal (`no_route` when no session holds the
+    endpoint), an overload or a timeout is counted and dropped, an
+    overload pausing sends as any other does, since both share the
+    recipient's per-peer bucket. `TO-ROLE` and broadcast copies, a
+    message to the sender itself and presence ring nothing: only the
+    receiving carrier knows whether a copy is kept, and it cannot reach
+    its own `claude` endpoint. The inbox watch stays the delivery of
+    record; a session acts on a MESSAGE-ID once, whichever told it first.
 
 ## 6. Consequences
 
@@ -556,3 +576,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-11-29 | A row without `host` is on the coordinator's host; a second host renders no dial for it | §5 rule 2 |
 | 2026-12-07 | An agent moves to a second host on the owner's word for that move, by the move tool, its keyring carried | §5 rule 1: a word per move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted on the target |
 | 2026-12-08 | The profile gains the claude endpoint for a session's channel | §5 rule 12: the render adds a `claude` endpoint (client kind `claude-channel`) for a session's channel; the default endpoint stays `gzcoord`; nothing delivers to it yet |
+| 2026-12-08 | The sending carrier rings a session's claude endpoint after its receipt | §5 rule 15: a doorbell per direct `TO` delivery, best effort, after the receipt; `TO-ROLE`, broadcast, self and presence ring nothing; the inbox stays the delivery of record |
