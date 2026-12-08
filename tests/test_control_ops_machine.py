@@ -598,7 +598,7 @@ class Presence(Base):
         # positive control: the old pattern lists nothing here, so presence has no session
         with mock.patch.object(session_proc, "PGREP_COMM", "claude"):
             old = ops.presence(proc=proc, self_pid=999, run=run, who=who, binding={"project": "p"}, hold_status=lambda: {"held": False})
-        self.assertNotEqual(old.get("sessions"), 1, "with the old pattern the version-comm harness is missed")
+        self.assertEqual([old.get("status"), old.get("online"), old.get("sessions")], ["ok", False, 0], "with the old pattern the version-comm harness is missed")
 
 
 if __name__ == "__main__":

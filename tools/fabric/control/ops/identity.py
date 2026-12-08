@@ -130,8 +130,8 @@ def replaced_harness_servers(uid: int | None = None, proc: str = "/proc") -> int
 
 
 def _pgrep_failure(e: BaseException, cmd: list[str]) -> str:
-    """The first line of the message Node's child_process gave for the same failure; it names the command that ran,
-    so an operator can repeat it."""
+    """The first line of the message Node's child_process gave for the same failure; it names the argv that ran,
+    space-joined and unquoted: the pattern's `|` is not shell-safe, so the text is read, not pasted."""
     if isinstance(e, subprocess.TimeoutExpired):
         return "spawnSync pgrep ETIMEDOUT"
     if isinstance(e, subprocess.CalledProcessError):
