@@ -396,6 +396,30 @@ def _replies(found: dict, problems: list[str]) -> list[str]:
     return out
 
 
+def _shas_on_origin(job: dict, found: dict, problems: list[str]) -> list[str]:
+    """A commit counts as delivered when some ref of origin holds it, a pushed for/ branch included: the work is then somewhere
+    another agent can fetch it. A commit only in this clone is refused, because the delivery would not survive the checkout."""
+    if not found["shas"]:
+        return []
+    wc = checkout_of(job)
+    if not wc:
+        problems.append("could not tell whether a commit is on origin: the job has no working copy")
+        return []
+    out = []
+    try:
+        vcs.fetch(wc)
+        for sha in found["shas"]:
+            if not vcs.question(wc, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"):
+                problems.append(f"commit {sha[:12]} is no commit in {wc}: name one this clone has")
+            elif vcs.text(wc, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin"):
+                out.append(f"commit {sha[:12]} on origin")
+            else:
+                problems.append(f"commit {sha[:12]} is only in this clone, on no ref of origin: push the branch that holds it, so the delivery survives this checkout")
+    except vcs.VcsError as e:
+        problems.append(f"could not tell whether a commit is on origin ({e})")
+    return out
+
+
 def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
     opened, merged = [], []
     for repo, number in found["prs"]:
@@ -406,6 +430,8 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
             continue
         (opened if state == "OPEN" else merged if state == "MERGED" else []).append(f"{repo}#{number}")
     replies = _replies(found, problems)
+    sha_problems: list[str] = []
+    shas = _shas_on_origin(job, found, sha_problems)
     default, tips = _branch_tips(job, problems)
     for name, tip in tips:
         try:
@@ -419,7 +445,12 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
             replies.append(f"branch {name} on origin")
     if merged and not opened:
         problems.append(f"{', '.join(merged)} is merged: the job is done, not delivered (fabric-jobs done <id> {merged[0]})")
-    return [f"{p} open" for p in opened] + replies
+    evidence = [f"{p} open" for p in opened] + replies + shas
+    # A sha that is not on origin is no evidence, and sits beside an open PR or a pushed branch without refusing it (as before):
+    # it refuses the delivery only when it was the sole artifact, and then says why.
+    if not evidence and not problems:
+        problems += sha_problems
+    return evidence
 
 
 def _merged_by_subject(where: str, branch: str, default: str) -> bool:

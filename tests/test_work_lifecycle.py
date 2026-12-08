@@ -915,6 +915,31 @@ class Findings(Case):
         self.assertIn("no artifact names a pull request, a commit or a branch it can resolve", self.ok("sweep").stdout)
         self.assertEqual(self.state(j1), "delivered")
 
+    def _git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", self.w.alpha, *args], check=True, capture_output=True, text=True, env=git_env()).stdout.strip()
+
+    def commit_here(self, branch: str) -> str:
+        self._git("checkout", "-q", "-b", branch)
+        self._git("commit", "-q", "--allow-empty", "-m", "work")
+        return self._git("rev-parse", "HEAD")
+
+    def test_f9_deliver_takes_a_sha_on_origin_and_on_the_default_branch(self):
+        j1 = self.working("sha")
+        self.ok("deliver", j1, self._git("rev-parse", "HEAD"))
+        self.assertEqual(self.state(j1), "delivered")
+        j2 = self.working("pushed")
+        sha = self.commit_here("for/x")
+        self.refused("deliver", j2, sha, said="only in this clone")      # the negative control: not pushed yet
+        self._git("push", "-q", "origin", "for/x")
+        self.ok("deliver", j2, sha)
+        self.assertEqual(self.state(j2), "delivered")
+
+    def test_f9_deliver_refuses_a_sha_only_in_this_clone_and_says_why(self):
+        j1 = self.working("local")
+        sha = self.commit_here("local-only")
+        self.refused("deliver", j1, sha, said="is only in this clone, on no ref of origin")
+        self.assertEqual(self.state(j1), "active")
+
     # F8 ── "<project> #N": sweep resolved it through the registry to that project's repository; settle read the #N in the job's own
     # repository. A job sweep closed on landed evidence then could not be left by switch.
     def project_pr_world(self) -> str:
