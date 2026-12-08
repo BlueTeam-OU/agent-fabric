@@ -26,6 +26,7 @@ carrier's own host, which is the same answer while every row is on one host.
 | compressed message | same, plus `;ce=deflate` (zlib; the only codec) |
 | chunk media type | `application/vnd.agentfabric.gzcoord-chunk.v1` |
 | receipt media type | `application/vnd.agentfabric.gzcoord-receipt.v1` |
+| doorbell media type, to a session's `claude` endpoint (§4a) | `application/vnd.agentfabric.gzcoord-doorbell.v1` |
 
 ## 2. Payload framing (one direct send = one InterWeave payload)
 
@@ -104,6 +105,37 @@ member is ignored.
 - Pacing: fan-out is sent one recipient at a time, in roster order. An
   `Overloaded` refusal is retried; the receiving ingress bucket (32 burst,
   then 2 a second per peer) is InterWeave's.
+
+## 4a. Doorbell (ADR-064 rule 15)
+
+A session holds its profile's `claude` endpoint through the InterWeave
+Claude Code plugin (roster `CLAUDE_ENDPOINT`). The receiving carrier cannot
+write to it: InterWeave refuses a direct send naming the profile's own
+PeerId (`InvalidArgument`). So the sender rings it.
+
+- When the receipt of a delivery (§3) arrives and the message was a direct
+  `TO` (no `BROADCAST: true`), not a retired type and not a send to this
+  agent itself, the sender sends that recipient's PeerId, endpoint
+  `claude`, one direct message: media type `...gzcoord-doorbell.v1`,
+  payload UTF-8 text that the carrier composes. It is built from the
+  MESSAGE-ID, the address the roster maps the sender's own row to, the
+  message type, and the drain command that reads that MESSAGE-ID without
+  consuming it. Nothing else of the message goes in.
+- `TO-ROLE` and broadcast copies ring nothing: a receipt also answers a
+  copy the recipient filtered (§3), so the sender cannot tell who kept it.
+- Once per delivery, best effort. No delivery record, no retry, no receipt.
+  A doorbell never changes a delivery's state. A refusal is counted in
+  `status` and dropped, whether `RemoteEndpointUnavailable` (no session
+  holds the endpoint; the code `ipc.py` otherwise retries), an overload or
+  a timeout. An overload pauses sends as a delivery's does, since both draw
+  on the recipient's per-peer bucket. A ring after a restart may repeat
+  one already sent, which is harmless.
+- An accepted doorbell is not a shown message: one sent before a session's
+  first turn is lost (`docs/live-checks/2026-12-08-claude-endpoint-doorbell.md`).
+  The journal and the inbox stay the delivery of record, and a session
+  acts on a MESSAGE-ID once, whichever told it first.
+- A doorbell that reaches a carrier's `gzcoord` endpoint is unreadable: no
+  receipt, no journal entry.
 
 ## 5. Receiver behaviour (ADR-064 rules 9, 10, 11)
 
