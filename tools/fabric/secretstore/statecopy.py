@@ -53,8 +53,9 @@ CONTRACT of `state_apply(state_dir, claude_dir, rev, skip)` (j199, the move's re
   path: state/ under state_dir, claude/ under claude_dir. A member must be a name
   collect() produces (file_class), else the whole backup is refused before the first
   write. A file already there with the same bytes is "present"; one whose mtime is
-  later than the commit that took the backup is "kept", never overwritten, and named;
-  an older, different one is replaced. Written atomically, 0600; a link below the root
+  later than the commit that took the backup is "kept", never overwritten, and named,
+  except an append-only member (role-history.jsonl), which is merged: the backup's
+  lines, then the target's own that the backup lacks; an older, different one is replaced. Written atomically, 0600; a link below the root
   is refused. `skip` names members another step carries (the jobs). Idempotent: a
   repeat finds every file present or kept, an interrupted one converges.
   Unknown stays unknown: no copy at `rev`, no commit time, a decryption that fails
@@ -364,8 +365,12 @@ def state_restore(dest: str, source: str | None = None) -> dict:
         source = os.path.join(store_dir(), "state", f"{aid}.tar.gpg")
     if not os.path.isfile(source):
         raise StoreError(f"{source}: no such backup copy")
-    with open(source, "rb") as fh:
-        members = _members(_decrypt(fh.read()), source)
+    try:
+        with open(source, "rb") as fh:
+            sealed = fh.read()
+    except OSError:
+        raise StoreError("the copy could not be decrypted with this login's key (the owner's recovery key opens it otherwise)") from None
+    members = _members(_decrypt(sealed), source)
     os.makedirs(dest, mode=0o700, exist_ok=True)
     for name, data in members:
         target = os.path.join(dest, name)
@@ -380,6 +385,9 @@ def state_restore(dest: str, source: str | None = None) -> dict:
 
 
 # ---- the working state, back at its home paths (j199: the move's restore step) -------------------------------------------
+# Members that are only ever appended to: a newer file on the target is merged with the backup's lines, never kept whole (which
+# would drop the source's history) and never overwritten (which would drop the target's).
+APPEND_ONLY = ("state/role-history.jsonl",)
 REV = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 CLASSES = ("memory", "plans", "state")
 _STATE_NAMES = {f"state/{n}" for n in STATE_FILES} | {f"state/{EPISODIC}"}
@@ -428,8 +436,8 @@ def _lay(root: str, path: str, data: bytes) -> None:
                 raise StoreError(f"{here}: is a link; the restore stopped here")
         except FileNotFoundError:
             pass
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".restore-")
     except OSError as e:
         raise StoreError(f"{path}: {e.strerror}; the restore stopped here") from None
@@ -485,17 +493,31 @@ def state_apply(state_dir: str, claude_dir: str, rev: str, skip: tuple[str, ...]
         except FileNotFoundError:
             todo.append((name, root, path, data))
             continue
+        except OSError as e:
+            raise StoreError(f"{path}: {e.strerror}; nothing was restored") from None
         if not stat.S_ISREG(st.st_mode):
             raise StoreError(f"{path}: is not a regular file; nothing was restored")
-        mine = _read_regular(path)
+        try:
+            with open(path, "rb") as fh:
+                mine = fh.read(MAX_BYTES + 1)
+        except OSError as e:
+            raise StoreError(f"{path}: {e.strerror}; nothing was restored") from None
+        if name in APPEND_ONLY and st.st_mtime > taken:
+            # The target wrote its own first lines (the role bind of the move's own finish step): the backup's history, then
+            # what the target added, so neither is lost; a repeat finds the merge already there and changes nothing.
+            have = set(data.splitlines())
+            extra = [ln for ln in mine.splitlines() if ln not in have]
+            data = data + (b"" if data.endswith(b"\n") or not data else b"\n") + b"".join(ln + b"\n" for ln in extra)
         if mine == data:
             res[file_class(name)]["present"] += 1
-        elif st.st_mtime > taken:
+        elif st.st_mtime > taken and name not in APPEND_ONLY:
             res[file_class(name)]["kept"] += 1
             kept.append(path)
         else:
             todo.append((name, root, path, data))
     for name, root, path, data in todo:
+        if name == f"state/{EPISODIC}" and any(os.path.lexists(path + sfx) for sfx in ("-wal", "-shm")):
+            raise StoreError(f"{path} has a write-ahead log or shared-memory file beside it, which sqlite would replay onto the restored journal; nothing was restored")
         _lay(root, path, data)
         res[file_class(name)]["restored"] += 1
     res["kept"], res["taken"] = kept, taken

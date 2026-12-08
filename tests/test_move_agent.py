@@ -348,7 +348,7 @@ def main() -> int:
           "5b. working state: the backup of 2026-" in said and "memory: 3 restored, 0 already there, 0 kept" in said
           and "state: 4 restored, 1 already there, 1 kept" in said, said)
     check("it prints the read-back, files per class, source against target, equal here",
-          "5b. read-back, files per class (develop-qzapp -> fabric-h2): memory 3 -> 3, plans 1 -> 1, state 7 -> 7; equal" in said, said)
+          "5b. read-back, files per class (develop-qzapp -> fabric-h2): memory 3 -> 3, plans 1 -> 1, state 7 -> 7; equal; 1 file(s) kept as newer on fabric-h2" in said, said)
     lab = fresh(counts={SRC: COUNTS, DST: "state-count memory=2 plans=1 state=7\n"})
     rc, said = lab.move()
     check("a class whose counts differ is named as differing, the move still ends 0",
@@ -360,7 +360,7 @@ def main() -> int:
     rc, said = lab.move()
     check("a restore the target refuses ends 1, names the revision, and the jobs had moved before it",
           rc == 1 and f"from the store revision {HEAD[:12]}" in said and [j["id"] for j in lab.load()["jobs"][DST]] == ["j1", "j2"], (rc, said))
-    for label, bad in (("an answer that is not its counts", "hello\n"), ("a class missing from it", APPLY_OUT.replace("state-apply plans restored=1 present=0 kept=0\n", "")),
+    for label, bad in (("an answer that is not its counts", "hello\n"), ("a bare taken line", APPLY_OUT.replace("state-apply taken 1796600000\n", "state-apply taken \n")), ("a class missing from it", APPLY_OUT.replace("state-apply plans restored=1 present=0 kept=0\n", "")),
                        ("a class twice", APPLY_OUT + "state-apply plans restored=1 present=0 kept=0\n"), ("no date of the backup", APPLY_OUT.replace("state-apply taken 1796600000\n", "")),
                        ("a count that is not a number", APPLY_OUT.replace("restored=3", "restored=x"))):
         lab = fresh(apply_out=bad)
@@ -384,7 +384,7 @@ def main() -> int:
     print("the restore itself, on files (statecopy.state_apply), the committed copy at a revision")
     from unittest import mock
     sys.path.insert(0, os.path.join(ROOT, "runtime"))
-    from secretstore import statecopy as sc, core as sc_core  # noqa: E402
+    from secretstore import statecopy as sc  # noqa: E402
     from secretstore.core import StoreError  # noqa: E402
     check("the move's class names are the statecopy's, in its order (the two sides parse each other's lines)",
           move.STATE_CLASSES == sc.CLASSES and move.JOBS_MEMBER in sc._STATE_NAMES, (move.STATE_CLASSES, sc.CLASSES))
@@ -415,8 +415,8 @@ def main() -> int:
         put(sdir, "jobs.json", b"IMPORTED-JOBS", new)
         with mock.patch.object(sc, "backup_at", lambda rev, aid=None: (b"sealed", taken)), mock.patch.object(sc, "_decrypt", lambda sealed: tarball):
             r = sc.state_apply(sdir, cdir, HEAD, (move.JOBS_MEMBER,))
-        check("a file changed after the backup was taken is kept, whole, and named", read(os.path.join(sdir, "role-history.jsonl")) == b"written-on-target\n"
-              and r["kept"] == [os.path.join(sdir, "role-history.jsonl")], (r, read(os.path.join(sdir, "role-history.jsonl"))))
+        check("the role history the target wrote itself is merged: the backup's lines, then the target's, none lost",
+              read(os.path.join(sdir, "role-history.jsonl")) == b"from-backup\nwritten-on-target\n" and r["kept"] == [], (r, read(os.path.join(sdir, "role-history.jsonl"))))
         check("…an older file that differs is replaced, an absent one laid, an identical one left",
               read(os.path.join(sdir, "gzcoord-sent.jsonl")) == b"sent\n" and read(os.path.join(sdir, "episodic.db")) == b"DB"
               and read(os.path.join(sdir, "reviews", "r1", "note.md")) == b"review\n" and read(os.path.join(cdir, "plans", "plan.md")) == b"plan\n"
@@ -424,14 +424,57 @@ def main() -> int:
         check("…the jobs member is skipped: the imported file is untouched", read(os.path.join(sdir, "jobs.json")) == b"IMPORTED-JOBS", r)
         check("…counts per class: restored, present, kept",
               r["memory"] == {"restored": 1, "present": 1, "kept": 0} and r["plans"] == {"restored": 1, "present": 0, "kept": 0}
-              and r["state"] == {"restored": 3, "present": 0, "kept": 1} and r["taken"] == taken, r)
+              and r["state"] == {"restored": 4, "present": 0, "kept": 0} and r["taken"] == taken, r)
         check("…files laid are 0600 and no temporary file is left behind",
               os.stat(os.path.join(sdir, "episodic.db")).st_mode & 0o777 == 0o600
               and not [f for d, _, fs in os.walk(t) for f in fs if f.startswith(".restore-")])
         with mock.patch.object(sc, "backup_at", lambda rev, aid=None: (b"sealed", taken)), mock.patch.object(sc, "_decrypt", lambda sealed: tarball):
             again = sc.state_apply(sdir, cdir, HEAD, (move.JOBS_MEMBER,))
         check("a repeat changes nothing: every file is present or kept",
-              all(again[c]["restored"] == 0 for c in sc.CLASSES) and sum(again[c]["present"] for c in sc.CLASSES) == 6 and again["state"]["kept"] == 1, again)
+              all(again[c]["restored"] == 0 for c in sc.CLASSES) and sum(again[c]["present"] for c in sc.CLASSES) == 7 and again["state"]["kept"] == 0
+              and read(os.path.join(sdir, "role-history.jsonl")) == b"from-backup\nwritten-on-target\n", again)
+        keep = put(sdir, "gzcoord-sent.jsonl", b"newer-than-backup\n", new)
+        with mock.patch.object(sc, "backup_at", lambda rev, aid=None: (b"sealed", taken)), mock.patch.object(sc, "_decrypt", lambda sealed: tarball):
+            rk = sc.state_apply(sdir, cdir, HEAD, (move.JOBS_MEMBER,))
+        check("any other file changed after the backup was taken is kept, whole, and named", read(keep) == b"newer-than-backup\n" and rk["kept"] == [keep], (rk, read(keep)))
+        # Failure classes of the home paths: each a refusal in one line, never a traceback, nothing laid.
+        def apply_to(sd: str, cd: str, rev: str = HEAD) -> str:
+            with mock.patch.object(sc, "backup_at", lambda r, aid=None: (b"sealed", taken)), mock.patch.object(sc, "_decrypt", lambda sealed: tarball):
+                try:
+                    sc.state_apply(sd, cd, rev)
+                except StoreError as exc:
+                    return str(exc)
+            return ""
+        if os.geteuid() != 0:
+            put(os.path.join(t, "s4"), "role-history.jsonl", b"x\n", new)
+            os.chmod(os.path.join(t, "s4", "role-history.jsonl"), 0)
+            said = apply_to(os.path.join(t, "s4"), os.path.join(t, "c4"))
+            check("a home file that cannot be read is a refusal worded for a restore, nothing laid",
+                  "Permission denied" in said and "nothing was restored" in said and not os.path.exists(os.path.join(t, "c4")), said)
+            os.chmod(os.path.join(t, "s4", "role-history.jsonl"), 0o600)
+            unreadable = os.path.join(t, "sealed-unreadable")
+            open(unreadable, "wb").close()
+            os.chmod(unreadable, 0)
+            try:
+                sc.state_restore(os.path.join(t, "r5"), unreadable)
+                said = ""
+            except StoreError as exc:
+                said = str(exc)
+            check("state restore of an unreadable --from file is the one-line decrypt refusal, as before", "could not be decrypted" in said, said)
+        put(os.path.join(t, "s6"), "reviews", b"a file where a directory goes")
+        said = apply_to(os.path.join(t, "s6"), os.path.join(t, "c6"))
+        check("a home path whose parent is a file is a refusal, not a traceback", said != "" and "nothing was restored" in said or "the restore stopped here" in said, said)
+        put(os.path.join(t, "s7"), "episodic.db-wal", b"stale")
+        said = apply_to(os.path.join(t, "s7"), os.path.join(t, "c7"))
+        check("a journal to be laid beside a stale write-ahead log is refused, nothing laid", "write-ahead log" in said and not os.path.exists(os.path.join(t, "s7", "episodic.db")), said)
+        calls_to_git = []
+        with mock.patch.object(sc, "backup_at", lambda r, aid=None: calls_to_git.append(r) or (b"", 0)):
+            try:
+                sc.state_apply(os.path.join(t, "s8"), os.path.join(t, "c8"), "--output=x")
+                said = ""
+            except StoreError as exc:
+                said = str(exc)
+        check("a revision that is not a full commit id is refused before the store is asked", "not a full commit id" in said and calls_to_git == [], (said, calls_to_git))
         # What a tar may hold: only what collect() produces, and nothing is written when one member is not that.
         stray = sc.make_tar({"state/jobs.json": b"1", "state/binding.json": b"X", "claude/settings.json": b"Y"})
         empty_s, empty_c = os.path.join(t, "s2"), os.path.join(t, "c2")
@@ -454,8 +497,7 @@ def main() -> int:
             except StoreError as exc:
                 said = str(exc)
         check("a directory of the home that is a link is refused, nothing written through it", "is a link" in said and os.listdir(elsewhere) == [], (said, os.listdir(elsewhere)))
-        check("a store revision that is not a full commit id is refused before git is asked", sc.REV.fullmatch("--output=x") is None
-              and sc.REV.fullmatch(HEAD) is not None)
+        check("a full commit id passes the revision pattern", sc.REV.fullmatch(HEAD) is not None)
         # The counts are the collect set's, per class.
         put(sdir, "interweave/inbox.jsonl", b"never")
         counts = sc.class_counts(["state/jobs.json", "state/reviews/a/b", "claude/plans/p.md", "claude/projects/x/memory/a/b.md", "claude/projects/x/other.jsonl", "state/binding.json"])

@@ -585,7 +585,11 @@ class Move:
         if not got.ok:
             raise Refused(f"the working state of {self.login} could not be restored on {self.target} from the store revision {head[:12]}: {got.why()}")
         applied = parse_counts(got.out, "state-apply", lambda ks: ks == ("restored", "present", "kept"), per_class=True)
-        taken = next((ln.split()[2] for ln in got.out.splitlines() if ln.startswith("state-apply taken ") and ln.split()[2].isdigit()), None)
+        taken = None
+        for ln in got.out.splitlines():
+            f = ln.split()
+            if f[:2] == ["state-apply", "taken"] and len(f) == 3 and f[2].isdigit():
+                taken = f[2]
         if applied is None or taken is None:
             raise Refused(f"the restore on {self.target} answered something else than its counts: {got.why()}")
         when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(taken)))
@@ -603,11 +607,13 @@ class Move:
             if parsed is None or tuple(parsed) != STATE_CLASSES:
                 raise Refused(f"the working-state files of {self.login} could not be counted on {side}: {r.why()}")
             counts[side] = parsed
+        kept = sum(applied[c]["kept"] for c in STATE_CLASSES)
         differs = [c for c in STATE_CLASSES if counts[self.source][c] != counts[self.target][c]]
         self.say(f"5b. read-back, files per class ({self.source} -> {self.target}): "
                  + ", ".join(f"{c} {counts[self.source][c]} -> {counts[self.target][c]}" for c in STATE_CLASSES)
                  + (f"; {', '.join(differs)} differ: the source has changed since the backup, or the target kept a newer file (above)"
-                    if differs else "; equal"))
+                    if differs else "; equal")
+                 + (f"; {kept} file(s) kept as newer on {self.target}: equal counts do not say equal content" if kept else ""))
 
 
 def parse_counts(text: str, tag: str, keys, per_class: bool = False) -> dict | None:
