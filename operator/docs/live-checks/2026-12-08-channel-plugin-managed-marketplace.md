@@ -67,6 +67,26 @@ The managed keys for cases B to E:
 | D, options | the three keys (`profile=rb1359`) | user `pluginConfigs` saying `profile=bogusprof` | the managed directory's, `--profile rb1359` | as in B |
 | E, symlink | the three keys, the path through a symlink | empty | `exe` resolves into the managed directory; `cmdline` shows the link path | as in B |
 
+Case F ran after `fabric-managed` was built, at about 21:42Z.
+
+- **Install, as the login with the override variables.**
+  `tools/fabric/managed_settings.py install --sha 8f4c6c75a --plugin-archive
+  <the archive>` was run into a scratch prefix.
+  - It read the archive as 125730583 bytes with the pin's sha256.
+  - It extracted 5 files, and the bridge's sha256 equalled
+    `channel_bridge_sha256`.
+  - It wrote `marketplace/interweave-0.4.0-22108168ae5c` with its
+    `MANIFEST`, and swapped the `marketplace/interweave` link.
+  - It rendered the three keys with `profile: gzcoord` and `endpoint: claude`.
+- **A session.** It used that marketplace path, with the profile set to
+  `rb1359` for the scratch daemon.
+  - The bridge ran from
+    `marketplace/interweave-0.4.0-22108168ae5c/interweave/bin/claude-channel`.
+  - The debug log has `plugin.register: interweave (prepend, …)
+    admitted`, then `Channel notifications re-registered after
+    reconnect`.
+  - The `MANIFEST` at the marketplace's root did not get in the way.
+
 In every case, `cc-plugin-sec-default@builtin seated outermost: this
 machine has managed settings` was logged. No `prependPlugins` key was set,
 and the built-in guard kept its place.
