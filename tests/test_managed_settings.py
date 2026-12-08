@@ -151,13 +151,15 @@ def main() -> int:
                {"plugin": "a", "marketplace": "b_c"}, {"plugin": "a", "marketplace": ""}, {"plugin": "a", "marketplace": 1}]
     # Two checks, because no finite sample list covers the non-ASCII space. The patterns themselves are compared, which
     # catches any change to either character class or flag. The samples, every ASCII code point and one non-ASCII letter
-    # first and after a valid first character in each part, catch what the pattern cannot show: the calling code
-    # (match for fullmatch, an unchecked part, extra keys), on one side alone.
+    # first and after a valid first character in each part, and the extra-key samples after them, catch what the
+    # pattern cannot show: the calling code (match for fullmatch, an unchecked part, extra keys), on one side alone.
     for ch in [chr(c) for c in range(128)] + ["\u00e9"]:
         for word in (ch, "a" + ch):
             samples += [{"plugin": word, "marketplace": "b"}, {"plugin": "a", "marketplace": word}]
-    # Extra keys, generated beside the rest: each part's name as a third key, and one more of each JSON value type.
-    samples += [{"plugin": "a", "marketplace": "b", k: v} for k in ("plugin2", "x", "") for v in ("y", 1, None, [], {})]
+    # Extra keys: a third key shaped like each part's name, an arbitrary one and the empty one, each with a value of every
+    # JSON type (string, number, boolean, null, array, object).
+    samples += [{"plugin": "a", "marketplace": "b", k: v}
+                for k in ("plugin2", "marketplace2", "x", "") for v in ("y", 1, True, None, [], {})]
     check("the two channel_plugin rules are one pattern with one set of flags",
           (ms.PLUGIN_PART.pattern, ms.PLUGIN_PART.flags) == (carrier_names._PLUGIN_PART.pattern, carrier_names._PLUGIN_PART.flags),
           (ms.PLUGIN_PART, carrier_names._PLUGIN_PART))
