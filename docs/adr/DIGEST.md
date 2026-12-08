@@ -323,8 +323,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
+- A 2026-12-08 — the harness unit carries `OOMPolicy=continue`, so an OOM-killed build leaves the session; no `MemoryHigh`/`MemoryMax` on the unit and no oomd on user slices; the bound is the account quota (§5 rule 15).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
-  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
+  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy, harness unit, oomd, MemoryHigh.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 

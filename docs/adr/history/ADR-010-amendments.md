@@ -343,3 +343,20 @@ over its row's ssh destination, and another host with `ssh: null` is
 refused with exit 2, naming it. This amendment brings §2 to that code,
 at python-dev-04's request (REPLY 01a242d1, review of #780 F8). Written
 by fabric-coordinator on job j39's branch.
+
+### Amendment 2026-12-08 — A harness unit outlives an OOM-killed process and carries no memory cap of its own
+
+At 11:18Z a host-wide OOM on develop-qzapp killed one rustc in
+rust-ui-dev-01's harness unit. systemd's default `OOMPolicy=stop` read
+the kill as the unit's own end, result `oom-kill`, and the Claude
+session went with it. python-dev-01's j1360 (agent-fabric #826) set
+`OOMPolicy=continue` in the unit template; a controlled OOM in two
+scratch user units on systemd 258 read it back: `stop` ended
+failed/oom-kill, `continue` stayed active with the killed child at 137
+(`docs/live-checks/2026-12-08-harness-oom-policy.md`). A global OOM in
+a real harness unit was not provoked. The same record weighs a cap on
+the unit and refuses it: `MemoryHigh` stalls the session with the build
+when swap is full, `MemoryMax` per unit does not bound the sum across
+accounts that ran the host out, and oomd kills the whole unit. The
+bound belongs to the account quota (§2), which j1362 carries. New §5
+rule 15. Written by fabric-coordinator as job j1361.
