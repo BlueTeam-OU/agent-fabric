@@ -49,6 +49,13 @@ KillMode=control-group
 KillSignal=SIGTERM
 SendSIGHUP=no
 TimeoutStopSec=100
+# A host-wide OOM kill of one build process (a rustc, 2026-12-08) ended the whole unit with
+# result 'oom-kill', the session with it; the default (OOMPolicy=stop) treats the kernel killing any
+# process of the unit's cgroup as the unit's own end. `continue` leaves the server and the session
+# running, and the tool that was killed reports its own failure. Read back on systemd 258 as a user
+# unit: a 64 MB scratch unit with a child killed ended failed/oom-kill under `stop` and stayed
+# active under `continue`.
+OOMPolicy=continue
 # No NoNewPrivileges: the unit hosts an interactive session, whose tools
 # (sudo-less accounts included) may rely on set-id programs.
 
