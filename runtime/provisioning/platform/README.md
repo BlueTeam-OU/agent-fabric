@@ -77,6 +77,7 @@ ever done in the TemplateVM**:
 | `/rw/config/rc.local.d/` | `agent-fabric-accounts.rc` (re-adds the records at boot, restores the memberships, enables linger, makes the lease directory `/run/lock/agent-fabric` — ADR-010), `agent-fabric-interweave.rc` (adds the carrier roster's `port_range` to `net.ipv4.ip_local_reserved_ports` at boot — ADR-064 rule 1) and `tmp-size.rc` (`/tmp` size) | `persist_accounts.py` installs and refreshes the first; `persist_host_settings.py` the second, generated from `runtime/interweave/roster.json`; the third is the operator's |
 | `/etc/sysctl.d/90-agent-fabric-interweave.conf` (persistent platforms only) | `net.ipv4.ip_local_reserved_ports` covering the roster's `port_range` for the next boot — on a Qubes AppVM the boot script above sets it instead | `persist_host_settings.py`, which also sets the live value now (adding the range to what is there) and reads it back; `bin/fabric-host <host> persist` runs it after `persist_accounts.py`, and `fabric-ctl <login> interweave` reports `reserved_ports` |
 | `/etc/systemd/journald.conf.d/90-agent-fabric-journal.conf` and `/var/log/journal` (persistent platforms only) | `Storage=persistent`, `SplitMode=uid`, so an account reads its own user journal; EL does not create the directory, journald then stays on `/run` | `persist_host_settings.py`, which restarts journald when the directory for this machine-id is not there |
+| `/etc/systemd/system/user-.slice.d/50-agent-fabric-memory.conf`, and on a Qubes AppVM `/rw/config/rc.local.d/agent-fabric-memory.rc` | `[Slice]` `MemoryMax=` from the host's `account_memory_max` in `host-load.json` (ADR-010 rule 15), on every `user-<uid>.slice`; on an AppVM the boot script makes the drop-in, reloads systemd and sets the value on the slices already running, since `/etc` is volatile | `persist_host_settings.py`, which also applies it to the running slices now and reads `memory.max` back on each |
 | `/etc/tmpfiles.d/agent-fabric.conf` (persistent platforms only) | the lease directory `/run/lock/agent-fabric` for the next boot — on a Qubes AppVM the boot script above makes it instead | `persist_accounts.py` installs it from `platform/agent-fabric.tmpfiles.conf` |
 | `/home/<login>` | everything else: the account's tools (`~/.local`), its checkouts, its unit (`~/.config/systemd/user/`), its secrets | the worker, `bootstrap.sh`, `fabric-secrets sync` |
 
@@ -93,6 +94,7 @@ After a reboot of the AppVM, from the coordinator's checkout:
 
 ```sh
 getent passwd | grep -c agent-fabric        # every placed account is back
+cat /sys/fs/cgroup/user.slice/user-<uid>.slice/memory.max   # the host's account_memory_max in bytes (12884901888 for 12G), before any persist run
 loginctl show-user <login> -p Linger        # Linger=yes: its user manager, and the control agent, run without a login
 bin/fabric-ctl all ping                     # every account answers within seconds (docs/adr/ADR-029-the-control-plane-a-control-agent-per-account.md)
 ```

@@ -309,7 +309,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   6–8).
 - Every memory-heavy job takes the host lease `heavy` (`fabric-lease`,
   `--need-mem`); refusals end with a `reason=` line; call sites are the
-  project's (§5 rules 9–11). Quota and fleet lease are not built (§2).
+  project's (§5 rules 9–11). The fleet lease is not built (§2).
 - Deferred by the owner (2026-09-26): a shared Android SDK/Gradle cache,
   until a second Flutter login needs it (§7).
 - A 2026-09-30 — the coordinator keeps its own store and fills each child's, not Doppler (§2, §5 rule 1).
@@ -323,8 +323,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
+- A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
-  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
+  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, quota, slice, MemoryMax, oomd, swap.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
