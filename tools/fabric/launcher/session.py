@@ -370,7 +370,7 @@ def mark_onboarding_done(path: str) -> None:
 
 # The carrier's session channel: the control and data plane delivered into the
 # session itself (the owner, 2026-12-08). The plugin is installed per account
-# (j1355 A); an account without it starts without the channel and the launch
+# (j1355 A) or by the host's managed settings (j1359); an account with neither starts without the channel and the launch
 # line says so, because a launch that fails on a missing plugin would leave a
 # pane at a shell. Its name is the carrier pin's channel_plugin, read through
 # the carrier package by path (a generic file never spells the transport).
@@ -382,13 +382,10 @@ CHANNEL_PLUGIN = f"{_pair[0]}@{_pair[1]}" if _pair else ""
 CHANNEL = f"plugin:{CHANNEL_PLUGIN}" if _pair else ""
 
 
-def channel_installed(config_dir: str, home: str) -> bool:
-    """Whether the account lists the plugin: installed_plugins.json under the
-    harness's config directory. Unreadable or malformed reads as not installed —
-    the session still starts, on the inbox watch alone."""
+def _user_scope_channel(config_dir: str, home: str) -> bool:
+    """Whether the account's own installed_plugins.json lists the plugin: the record an install at user scope leaves, kept
+    readable until the operator has reinstalled the host with the managed marketplace. Unreadable or malformed reads as no."""
     root = config_dir or f"{home}/.claude"
-    if not CHANNEL_PLUGIN:
-        return False
     try:
         with open(f"{root}/plugins/installed_plugins.json", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -396,6 +393,23 @@ def channel_installed(config_dir: str, home: str) -> bool:
     except (OSError, ValueError, KeyError, TypeError):
         return False
     return bool(entry)
+
+
+def channel_source(config_dir: str, home: str, managed_path: str | None = None) -> tuple[str, str]:
+    """(source, why): where the channel plugin comes from for this launch: "managed" (the host's managed settings enable it
+    from a directory marketplace that exists, ADR-043 rule 3), "user" (this account's own install record), or "none".
+    Managed is asked first and wins, since Claude Code itself withdraws a user-scope record once the managed keys are in force.
+    `why` is what the managed check found when it did not decide, for the launch line."""
+    if not CHANNEL_PLUGIN:
+        return "none", "the pin names no channel_plugin"
+    ok, why = _carrier.managed_channel(_pair[0], _pair[1], managed_path)
+    if ok:
+        return "managed", ""
+    return ("user" if _user_scope_channel(config_dir, home) else "none"), why
+
+
+def channel_installed(config_dir: str, home: str, managed_path: str | None = None) -> bool:
+    return channel_source(config_dir, home, managed_path)[0] != "none"
 
 
 def channel_requested(args: list[str]) -> bool:

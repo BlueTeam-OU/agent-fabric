@@ -218,11 +218,14 @@ def main() -> int:
                 "  code-low     haiku", "routing      clean", "control plane /r"])
             check("channel_of: no launch stamp is no channel line", status.channel_of({}) is None)
             check("channel_of: the launch request is said, registration said unknown",
-                  status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "off"}) == {"asked": "off", "registered": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["registered"]}
+                  status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "off"}) == {"asked": "off", "source": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["source"], "registered": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["registered"]}
                   and "unknown" in status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave"})["registered"])
-            report["channel"] = status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave"})
+            check("channel_of: the launcher's source is named, an unrecorded one is unknown and never a default source",
+                  [status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x", "AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE": src})["source"] for src in ("managed", "user", "none")] == ["managed", "user", "none"]
+                  and status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["source"].startswith("unknown"))
+            report["channel"] = status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave", "AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE": "managed"})
             check("the human report names the channel the launch asked for",
-                  any(l.startswith("channel        plugin:interweave@interweave (launch request); registered: unknown") for l in status.render(report, "")))
+                  any(l.startswith("channel        plugin:interweave@interweave (launch request; source: managed); registered: unknown") for l in status.render(report, "")))
             del report["channel"]
             report["engines"] = {"openai code-review": "gpt-6.1-sol (from capabilities.providers.openai) effort high (sent on --gateway chatgpt)"}
             check("an engine provider's class follows the capabilities, named as the Codex engine's",
