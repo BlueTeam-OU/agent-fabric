@@ -7,7 +7,7 @@
 **Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md, docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md
+**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md, docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md, docs/live-checks/2026-12-08-harness-oom-policy.md
 
 ## 1. Context and Problem
 
@@ -53,8 +53,8 @@ file each under `runtime/provisioning/platform/`.
 
 **Resources have three layers, kept apart**: a **host lease** (one `flock`
 per named resource in `/run/lock/agent-fabric/`, `bin/fabric-lease`) —
-built; an **account quota** (`MemoryHigh`/`MemoryMax`/`CPUWeight` on each
-`user-<uid>.slice`) — next, not built; a **fleet lease** — not built, no
+built; an **account quota** (`MemoryMax` on each `user-<uid>.slice`,
+§5 rule 15) — built (A 2026-12-08); a **fleet lease** — not built, no
 observed need. Each is built when an incident gives it a shape.
 
 ## 3. Alternatives Considered
@@ -127,6 +127,10 @@ that killed the host without privilege and without anything going stale.
    subcommands, `tests/run.py` for any local run after `full-suite`,
    waiting up to 1500 s; `heavy` before `cpu`, a slot's child never waits
    on another, CI and `AGENT_FABRIC_CPU_LEASE=0` skip it (A 2026-10-28).
+   The cargo shim also passes the host's `cargo_need_mem_mb`
+   (`policies/host-load.json`) as `--need-mem`, so a build does not
+   start into a host already short of memory; it keeps `cpu` and takes
+   no `heavy` (A 2026-12-08).
 10. `fabric-lease` fails fast by default (exit 75); every refusal ends with
     `fabric-lease: reason=<r>` on stderr, a contract pinned by
     `tests/test_fabric_lease_cli.py`. It needs no privilege; the directory is
@@ -192,6 +196,17 @@ that killed the host without privilege and without anything going stale.
     commit that makes its own agent the operator removes the entry;
     lint (`tools/fabric/lint.py`) refuses any other multi-agent host
     whose operator is not `operator-<host id>`.
+15. **Each account's memory is bounded by its slice** (A 2026-12-08):
+    every `user-<uid>.slice` on a host carries `MemoryMax` from that
+    host's `account_memory_max` in `policies/host-load.json`; a host
+    without one has no cap. No `MemoryHigh`: with swap full, reclaim
+    stalls every process of the account, its session with the build.
+    `systemd-oomd` stays off: it kills a whole harness unit. Past the
+    cap the kernel kills the largest process of that account, which
+    the harness unit survives (`OOMPolicy=continue`). The cap is made
+    and made to survive a reboot by `fabric-host <host> persist`
+    (`persist_host_settings.py`), and read back as `memory.max` on the
+    slices already running, not as the drop-in's presence.
 
 ## 6. Consequences
 
@@ -215,7 +230,8 @@ that killed the host without privilege and without anything going stale.
 - The ssh backend is read back on a real second host, `fabric-h2`
   (A 2026-11-11); a command as a placed account there (`--as`) waits
   for its first account.
-- The account quota layer is the next piece worth doing. The later crash
+- The account quota is built (A 2026-12-08) as `MemoryMax` alone; a
+  `CPUWeight` per account waits for an incident that needs it. The later crash
   (`docs/live-checks/2026-09-25-develop-qzapp-crash.md`) leaves two
   shapes to the project: a lighter stack profile, or the stack brought
   up under a lease with a memory floor. Whether it was
@@ -258,3 +274,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-03 | Switch keeps a target in use; the session running it does not count | §5 rule 13: switch applies tidy's in-use check, exempting its own session's tree as built by #770 and #774 |
 | 2026-12-04 | One low-disk message per filesystem and episode | §5 rule 13 (#773, j204) |
 | 2026-12-05 | The backend follows the host it runs on; ssh null elsewhere is refused | §2 (#780, j183/j186) |
+| 2026-12-08 | The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim | §2, §5 rules 9 and 15, §7 (j1362) |

@@ -1,8 +1,12 @@
 {
-  "_comment": "ADR-010 §5 rule 9 (A 2026-10-28): the cpu lease's slots per host. A host absent here gets max(1, nproc // cores_per_slot); a slot's child gets nproc // slots threads. wait_s is how long a shim or tests/run.py waits for a slot before exit 75.",
+  "_comment": "ADR-010 §5 rule 9 (A 2026-10-28): the cpu lease's slots per host. A host absent here gets max(1, nproc // cores_per_slot); a slot's child gets nproc // slots threads. wait_s is how long a shim or tests/run.py waits for a slot before exit 75. account_memory_max (A 2026-12-08, §5 rule 15) is MemoryMax on every user-<uid>.slice of the host, made and persisted by fabric-host <host> persist; a host without it has no cap. cargo_need_mem_mb (§5 rule 9) is the MemAvailable floor the cargo shim passes as --need-mem.",
   "cores_per_slot": 4,
   "wait_s": 1500,
   "hosts": {
-    "develop-qzapp": { "cpu_slots": 2 }
+    "develop-qzapp": {
+      "cpu_slots": 2,
+      "account_memory_max": "12G",
+      "cargo_need_mem_mb": 6144
+    }
   }
 }
