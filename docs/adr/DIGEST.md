@@ -1178,11 +1178,18 @@ its record disagree, the record wins. Look it up, never read it whole:
   the allowlist; the plugin installed by a signed action at user scope,
   an owner-accepted exception to rule 3, rules 5 and 8 still owed;
   `--channels` at launch where installed (§5 rule 1).
+- A 2026-12-08 — the channel plugin moves into the root-owned marketplace:
+  managed `extraKnownMarketplaces`, `enabledPlugins`, `pluginConfigs`, no
+  `prependPlugins`; `fabric-managed` places it from the pinned archive,
+  checking archive and bridge digests; the user-scope exception ends at
+  each host's reinstall; rules 5 and 8 met for 0.4.0 (§5 rules 1, 3).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
   agent file routing, effort denied, snapshot behind main, channelsEnabled,
-  allowedChannelPlugins, session channel, InterWeave channel.
+  allowedChannelPlugins, session channel, InterWeave channel,
+  extraKnownMarketplaces, enabledPlugins, pluginConfigs, channel_bridge_sha256,
+  plugin marketplace.
 
 ### ADR-044 — Identity kinds: an agent and a human (Accepted)
 
