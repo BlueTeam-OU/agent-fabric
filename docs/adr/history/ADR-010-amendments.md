@@ -359,4 +359,41 @@ the unit and refuses it: `MemoryHigh` stalls the session with the build
 when swap is full, `MemoryMax` per unit does not bound the sum across
 accounts that ran the host out, and oomd kills the whole unit. The
 bound belongs to the account quota (§2), which j1362 carries. New §5
-rule 15. Written by fabric-coordinator as job j1361.
+rule 16 (numbered 15 on its branch; j1362's quota, merged first, holds 15). Written by fabric-coordinator as job j1361.
+
+### Amendment 2026-12-08 — The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim
+
+At 11:18Z on 2026-12-08 a host-wide OOM on develop-qzapp (31G RAM, swap
+9G: 8G zram and 1G disk, full) killed a rustc in rust-ui-dev-01's
+harness unit, which had reached 17.3G, and the session with it (the
+unit's `OOMPolicy` was then `stop`; it is `continue` since #826). It was one build
+(rust-ui-dev-01, REPLY 01a256fe): Gradle `assembleDebug` with
+cargo-ndk, `CARGO_BUILD_JOBS` unset, so 10 jobs. The cpu shims
+(A 2026-10-28) were not installed on the host (python-dev-04, REPLY
+01a25631), and the per-slice caps the owner applied by hand on
+2026-10-04 (MemoryHigh 10G, MemoryMax 12G, oomd on) were lost at the
+2026-12-01 reboot: an AppVM keeps only `/rw`
+(`docs/live-checks/2026-12-08-harness-oom-policy.md`, j1361).
+
+A floor checked when a build starts would not have stopped a build
+that grows after it; a per-account bound would. The owner chose, on
+2026-12-08 in the coordinator's session (j1362), among the
+recommendations:
+
+- `MemoryMax=12G` on each account slice, **no MemoryHigh**: with swap
+  full, throttling stalls the whole account, the session included;
+- `systemd-oomd` **off**: its swap rule (90%) fires at once with swap
+  full and kills a whole harness unit;
+- the cargo shim **keeps `cpu`** and adds a memory floor (`--need-mem`,
+  6144 MB: python-dev-04's 3.6G at 5 jobs, a floor of a build that did
+  not finish, plus margin); `heavy` would allow one build host-wide.
+
+Rejected: a cap on the harness unit (j1361: it bounds one unit, not the
+account, and stalls or kills the session with the build); the
+10G/12G pair as it was (the throttle above).
+
+Not measured: the true peak of a large build (python-dev-04's j201
+takes it in a quiet window), so 12G may kill a legitimate build; and a
+reboot with the cap persisted (read back at the next boot). The values
+are in `policies/host-load.json`; the persist step and the shim read
+them. Written by fabric-coordinator as job j1362.

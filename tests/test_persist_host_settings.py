@@ -94,6 +94,9 @@ class Case(unittest.TestCase):
         self.machine_id = os.path.join(self.t, "machine-id")
         with open(self.machine_id, "w") as fh:
             fh.write("0123456789abcdef0123456789abcdef\n")
+        self.systemd_d, self.cgroup = os.path.join(self.t, "systemd-system"), os.path.join(self.t, "cgroup")
+        self.host_load = os.path.join(self.t, "host-load.json")
+        self.set_policy(None)
         self.fake_systemctl(0)
         patch = unittest.mock.patch.object(phs, "_journal_gid", lambda: os.getgid())
         patch.start()
@@ -122,7 +125,14 @@ class Case(unittest.TestCase):
         return {"AGENT_FABRIC_PROC_ROOT": self.proc, "AGENT_FABRIC_RC_LOCAL_D": self.rcd, "AGENT_FABRIC_SYSCTL_D": self.sysctld,
                 "AGENT_FABRIC_JOURNALD_D": self.journald_d, "AGENT_FABRIC_JOURNAL_DIR": self.jdir, "AGENT_FABRIC_MACHINE_ID": self.machine_id,
                 "AGENT_FABRIC_PLATFORM": platform, "AGENT_FABRIC_HOSTS_REGISTRY": self.registry,
+                "AGENT_FABRIC_SYSTEMD_D": self.systemd_d, "AGENT_FABRIC_CGROUP_ROOT": self.cgroup, "AGENT_FABRIC_HOST_LOAD": self.host_load,
                 "PATH": path if path is not None else f"{self.fakebin}:/usr/bin:/bin"}
+
+    def set_policy(self, memory_max):
+        """host-load.json with this host's account_memory_max (None: the host's entry has no such field)."""
+        entry = {"cpu_slots": 2} if memory_max is None else {"cpu_slots": 2, "account_memory_max": memory_max}
+        with open(self.host_load, "w") as fh:
+            json.dump({"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: entry}}, fh)
 
     def set_entry(self, entry):
         with open(self.registry, "w") as fh:
@@ -638,6 +648,288 @@ class Journal(Case):
         self.assertEqual((rc, self.get_live()), (1, RANGE))
 
 
+# A systemctl that models the two ways a running slice can take MemoryMax. daemon-reload copies the drop-in's value into every slice's
+# memory.max unless the state dir has `reload-inert` (the case the per-slice fallback is for); set-property --runtime writes the
+# value unless `set-property-inert`. Every call is logged. `fail-reload` makes daemon-reload exit 1.
+FAKE_SYSTEMCTL_MEMORY = """#!{python}
+import os, re, sys
+d = {state!r}
+args = sys.argv[1:]
+if args[:1] == ["restart"]:      # journald's restart is the journal setting's, not the quota's
+    sys.exit(0)
+open(os.path.join(d, "calls"), "a").write(" ".join(args) + "\\n")
+def knob(n):
+    return os.path.exists(os.path.join(d, n))
+def to_bytes(v):
+    m = re.fullmatch(r"([0-9]+)([KMGT]?)", v)
+    n = int(m.group(1)) * 1024 ** ("KMGT".index(m.group(2)) + 1 if m.group(2) else 0)
+    return n - n % os.sysconf("SC_PAGE_SIZE")      # the kernel keeps pages
+slices = [os.path.join({cgroup!r}, "user.slice", n) for n in os.listdir(os.path.join({cgroup!r}, "user.slice")) if re.fullmatch(r"user-[0-9]+\\.slice", n)]
+if args == ["daemon-reload"]:
+    if knob("fail-reload"):
+        sys.stderr.write("Failed to reload\\n")
+        sys.exit(1)
+    dropin = os.path.join({systemd!r}, "user-.slice.d", "50-agent-fabric-memory.conf")
+    if not knob("reload-inert") and os.path.exists(dropin):
+        value = re.search(r"^MemoryMax=(.*)$", open(dropin).read(), re.M).group(1)
+        for s in slices:
+            open(os.path.join(s, "memory.max"), "w").write(str(to_bytes(value)) + "\\n")
+elif args[:2] == ["set-property", "--runtime"]:
+    if not knob("set-property-inert"):
+        value = args[3].split("=", 1)[1]
+        open(os.path.join({cgroup!r}, "user.slice", args[2], "memory.max"), "w").write(str(to_bytes(value)) + "\\n")
+"""
+
+
+class AccountMemory(Case):
+    """The fourth setting: MemoryMax on every user-<uid>.slice (ADR-010 §5 rule 15, A 2026-12-08)."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.t, "sysstate")
+        os.makedirs(self.state)
+        path = os.path.join(self.fakebin, "systemctl")
+        with open(path, "w") as fh:
+            fh.write(FAKE_SYSTEMCTL_MEMORY.format(python=sys.executable, state=self.state, cgroup=self.cgroup, systemd=self.systemd_d))
+        os.chmod(path, 0o755)
+        self.add_slices({"user-1001.slice": "max", "user-1002.slice": "max"})
+        with open(os.path.join(self.cgroup, "cgroup.controllers"), "w") as fh:
+            fh.write("cpu memory pids\n")
+        self.set_policy("12G")
+        self.dropin = os.path.join(self.systemd_d, "user-.slice.d", "50-agent-fabric-memory.conf")
+        self.rc = os.path.join(self.rcd, "agent-fabric-memory.rc")
+
+    def add_slices(self, slices):
+        for name, value in slices.items():
+            d = os.path.join(self.cgroup, "user.slice", name)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "memory.max"), "w") as fh:
+                fh.write(value + "\n")
+
+    @staticmethod
+    def text(path):
+        with open(path) as fh:
+            return fh.read()
+
+    def knob(self, name):
+        with open(os.path.join(self.state, name), "w"):
+            pass
+
+    def calls(self):
+        try:
+            with open(os.path.join(self.state, "calls")) as fh:
+                return fh.read().splitlines()
+        except OSError:
+            return []
+
+    def slice_max(self, name="user-1001.slice"):
+        with open(os.path.join(self.cgroup, "user.slice", name, "memory.max")) as fh:
+            return fh.read().strip()
+
+    def test_the_drop_in_is_slice_memorymax_only_and_every_running_slice_reads_back_12G(self):
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err), (0, ""))
+        with open(self.dropin) as fh:
+            body = fh.read()
+        self.assertIn("[Slice]\nMemoryMax=12G\n", body)
+        self.assertEqual([l for l in body.splitlines() if l and not l.startswith("#")], ["[Slice]", "MemoryMax=12G"],
+                         "MemoryMax and nothing else: no MemoryHigh, no oomd property (rule 15)")
+        self.assertEqual((self.slice_max("user-1001.slice"), self.slice_max("user-1002.slice")), ("12884901888", "12884901888"))
+        self.assertEqual(self.calls(), ["daemon-reload"], "reload alone was enough: no per-slice call")
+        self.assertIn("applied by daemon-reload;", out)
+        self.assertEqual(stat.S_IMODE(os.stat(self.dropin).st_mode), 0o644)
+        self.assertFalse(os.path.exists(self.rc), "a persisting root needs no boot script")
+
+    def test_a_reload_that_does_not_reach_a_running_slice_falls_back_to_set_property_per_slice(self):
+        self.knob("reload-inert")
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err, self.slice_max("user-1002.slice")), (0, "", "12884901888"))
+        self.assertEqual(self.calls(), ["daemon-reload", "set-property --runtime user-1001.slice MemoryMax=12G",
+                                        "set-property --runtime user-1002.slice MemoryMax=12G"])
+        self.assertIn("daemon-reload then set-property --runtime on 2 of 2", out)
+
+    def test_only_the_slices_that_still_disagree_get_set_property(self):
+        self.knob("reload-inert")
+        self.add_slices({"user-1001.slice": "12884901888"})
+        self.go("almalinux")
+        self.assertEqual([c for c in self.calls() if c.startswith("set-property")], ["set-property --runtime user-1002.slice MemoryMax=12G"])
+
+    def test_a_slice_that_never_reads_back_is_a_failure_naming_it(self):
+        self.knob("reload-inert")
+        self.knob("set-property-inert")
+        rc, out, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("user-1001.slice, user-1002.slice does not read back memory.max 12884901888 after daemon-reload and set-property", err)
+        self.assertNotIn("account memory: MemoryMax", out)
+
+    def test_a_memory_max_that_cannot_be_read_is_unknown_not_a_pass(self):
+        os.unlink(os.path.join(self.cgroup, "user.slice", "user-1002.slice", "memory.max"))
+        rc, _, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("the cap of user-1002.slice is unknown", err)
+
+    def test_a_second_run_reloads_nothing_and_writes_nothing(self):
+        self.go("almalinux")
+        before = os.stat(self.dropin).st_mtime_ns
+        n = len(self.calls())
+        rc, out, _ = self.go("almalinux")
+        self.assertEqual((rc, len(self.calls()), os.stat(self.dropin).st_mtime_ns), (0, n, before))
+        self.assertIn("already so;", out)
+        self.assertEqual(os.listdir(os.path.dirname(self.dropin)), ["50-agent-fabric-memory.conf"], "no temporary file is left")
+
+    def test_a_failed_reload_is_a_failure(self):
+        self.knob("fail-reload")
+        rc, _, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("systemctl daemon-reload exited 1: Failed to reload", err)
+
+    def test_a_changed_value_is_rewritten_and_applied(self):
+        self.go("almalinux")
+        self.set_policy("8G")
+        rc, out, _ = self.go("almalinux")
+        self.assertEqual((rc, self.slice_max()), (0, str(8 * 1024 ** 3)))
+        self.assertIn("MemoryMax=8G", self.text(self.dropin))
+
+    def test_values_are_systemds_units_and_nothing_else(self):
+        for value, want in (("12G", 12 * 1024 ** 3), ("512M", 512 * 1024 ** 2), ("4194304K", 4 * 1024 ** 3), ("1T", 1024 ** 4), ("1073741824", 1024 ** 3), ("1M", 1024 ** 2)):
+            self.assertEqual(phs.memory_bytes(value), want, value)
+        for bad in ("infinity", "max", "", "0", "0G", "12g", "12 G", "12G;x", "-1G", "1.5G", "12GB", "12", "4095", "1023K"):
+            with self.assertRaises(phs.MemoryError_, msg=bad):
+                phs.memory_bytes(bad)
+        for bad in ("infinity", "12", "12G\nMemoryHigh=1G", 12, True, ["12G"]):
+            self.set_policy(bad)
+            rc, _, err = self.go("almalinux")
+            self.assertEqual(rc, 1, bad)
+            self.assertFalse(os.path.exists(self.dropin), f"{bad!r}: nothing written for a value that is no cap")
+            self.assertEqual(self.calls(), [], bad)
+
+    def test_a_host_without_the_value_writes_nothing_and_removes_the_drop_in_it_left(self):
+        self.go("almalinux")
+        self.set_policy(None)
+        n = len(self.calls())
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertFalse(os.path.exists(self.dropin))
+        self.assertEqual(self.calls()[n:], ["daemon-reload"], "the removal is loaded")
+        self.assertIn("this host has no account_memory_max: no cap written; removed ", out)
+        n = len(self.calls())
+        rc, out, _ = self.go("almalinux")
+        self.assertEqual((rc, len(self.calls()) - n), (0, 0), "nothing left to remove: no reload")
+        self.assertEqual(out.count("account memory:"), 1)
+        self.assertTrue(out.split("account memory:")[1].strip().endswith("no cap written"))
+
+    def test_a_host_absent_from_the_policy_is_a_host_without_the_value(self):
+        with open(self.host_load, "w") as fh:
+            json.dump({"hosts": {"some-other-host": {"account_memory_max": "12G"}}}, fh)
+        rc, out, _ = self.go("almalinux")
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(self.dropin))
+        self.assertIn("no cap written", out)
+
+    def test_a_policy_that_cannot_be_read_is_a_failure_and_changes_nothing(self):
+        self.go("almalinux")
+        for text in ("{not json", "[]", '{"hosts": []}', '{"hosts": {"%s": []}}' % HOST):
+            with open(self.host_load, "w") as fh:
+                fh.write(text)
+            n = len(self.calls())
+            rc, _, err = self.go("almalinux")
+            self.assertEqual(rc, 1, text)
+            self.assertIn("whether " + HOST + " has an account memory cap is unknown", err, text)
+            self.assertTrue(os.path.exists(self.dropin), f"{text}: the drop-in of before is kept, not removed on an unknown")
+            self.assertEqual(len(self.calls()), n)
+        os.unlink(self.host_load)
+        self.assertEqual(self.go("almalinux")[0], 1)
+
+    def test_no_running_slice_is_said_and_is_not_a_failure(self):
+        shutil.rmtree(os.path.join(self.cgroup, "user.slice"))
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("on 0 running user slice(s)", out)
+        self.assertTrue(os.path.exists(self.dropin))
+
+    def test_a_value_that_is_not_a_page_multiple_reads_back_rounded_down(self):
+        page = os.sysconf("SC_PAGE_SIZE")
+        self.set_policy(str(page * 1000 + 7))
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err, self.slice_max()), (0, "", str(page * 1000)))
+        self.set_policy(str(page * 1000 + 7))
+        self.assertEqual(self.go("almalinux")[0], 0, "and a second run is quiet, not a failure each time")
+
+    def test_a_cgroup_root_that_is_not_the_unified_hierarchy_is_a_failure_not_zero_slices(self):
+        os.unlink(os.path.join(self.cgroup, "cgroup.controllers"))
+        rc, _, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("is not the unified cgroup hierarchy", err)
+
+    def test_only_account_slices_are_read(self):
+        self.add_slices({"user@1001.service": "max", "user-notanumber.slice": "max", "other.slice": "max"})
+        rc, out, _ = self.go("almalinux")
+        self.assertEqual(rc, 0)
+        self.assertIn("on 2 running user slice(s)", out)
+        self.assertEqual(self.slice_max(), "12884901888")
+        with open(os.path.join(self.cgroup, "user.slice", "other.slice", "memory.max")) as fh:
+            self.assertEqual(fh.read().strip(), "max", "positive control: a slice that is not an account's is left alone")
+
+    def test_on_an_appvm_the_boot_script_makes_the_drop_in_and_reloads_and_the_drop_in_is_made_now(self):
+        rc, out, err = self.go("fedora-qubes")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertTrue(os.path.exists(self.dropin))
+        self.assertEqual(stat.S_IMODE(os.stat(self.rc).st_mode), 0o755)
+        with open(self.rc) as fh:
+            script = fh.read()
+        self.assertIn("MemoryMax=12G", script)
+        self.assertEqual(self.slice_max(), "12884901888")
+        # The script is the boot-time half: run as the boot would, on an empty /etc and slices that are already running, with a
+        # reload that does not reach them, it makes the same drop-in and says the value to each slice.
+        shutil.rmtree(self.systemd_d)
+        self.add_slices({"user-1001.slice": "max", "user-1002.slice": "max"})
+        self.knob("reload-inert")
+        sh = script.replace("/sys/fs/cgroup/user.slice", os.path.join(self.cgroup, "user.slice"))
+        r = subprocess.run(["/bin/sh", "-c", sh], env={"PATH": f"{self.fakebin}:/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual([l for l in self.text(self.dropin).splitlines() if not l.startswith("#")], ["[Slice]", "MemoryMax=12G"])
+        self.assertEqual((self.slice_max("user-1001.slice"), self.slice_max("user-1002.slice")), ("12884901888", "12884901888"))
+        self.assertEqual(self.calls()[-3:], ["daemon-reload", "set-property --runtime user-1001.slice MemoryMax=12G",
+                                             "set-property --runtime user-1002.slice MemoryMax=12G"])
+        self.knob("fail-reload")
+        r = subprocess.run(["/bin/sh", "-c", sh], env={"PATH": f"{self.fakebin}:/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 1, "a failed reload fails the boot script")
+
+    def test_on_a_host_whose_root_persists_the_boot_script_is_not_written_and_one_of_ours_is_left_alone(self):
+        os.makedirs(self.rcd)
+        with open(self.rc, "w") as fh:
+            fh.write("x")
+        self.go("almalinux")
+        self.assertEqual(self.text(self.rc), "x", "the other platform's file is left alone")
+
+    def test_an_appvm_host_without_the_value_removes_the_boot_script_too(self):
+        self.go("fedora-qubes")
+        self.assertTrue(os.path.exists(self.rc))
+        self.set_policy(None)
+        self.go("fedora-qubes")
+        self.assertFalse(os.path.exists(self.rc) or os.path.exists(self.dropin))
+
+    def test_the_other_settings_still_run_when_the_memory_setting_fails(self):
+        self.set_policy("infinity")
+        rc, out, _ = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.get_live(), RANGE, "the reserved ports were made")
+
+    def test_without_an_override_the_policy_is_found_through_roots(self):
+        # ADR-045: no direct path. The file roots names is the one read; the host's own entry is the value.
+        env = self.env("almalinux")
+        del env["AGENT_FABRIC_HOST_LOAD"]
+        asked = []
+
+        def found(name, **kw):
+            asked.append((name, kw))
+            return self.host_load
+        self.set_policy("12G")
+        with unittest.mock.patch.object(phs.roots, "policy", found):
+            self.assertEqual(phs.account_memory_max(env, "/some/root", HOST), "12G")
+        self.assertEqual(asked, [("host-load.json", {"engine": "/some/root"})])
+
+
 class EntryPoint(Case):
     def test_the_real_command_with_a_scratch_environment(self):
         env = {**self.env(), "PATH": "/usr/bin:/bin", "HOME": self.t}
@@ -772,30 +1064,32 @@ class FabricHostPersist(unittest.TestCase):
                 rc = fabric_host.main([host, "persist"])
         return rc, calls
 
-    def test_both_steps_run_as_root_on_the_pinned_interpreter_the_accounts_first(self):
-        rc, calls = self.persist([0, 0])
+    def test_the_three_steps_run_as_root_on_the_pinned_interpreter_the_accounts_first_the_shims_last(self):
+        rc, calls = self.persist([0, 0, 0])
         base = ["h1", "--", "sudo", "-n", fabric_host.FABRIC_PYTHON, "-I"]
         self.assertEqual((rc, calls), (0, [[*base, "@fabric/tools/fabric/provisioning/persist_accounts.py", "la", "lb"],
-                                          [*base, "@fabric/tools/fabric/provisioning/persist_host_settings.py"]]))
+                                          [*base, "@fabric/tools/fabric/provisioning/persist_host_settings.py"],
+                                          [*base, "@fabric/tools/fabric/provisioning/install_cpu_shims.py"]]))
 
-    def test_both_always_run_and_the_exit_is_the_worse_of_the_two(self):
-        for results, want in (([1, 0], 1), ([0, 1], 1), ([1, 1], 1), ([2, 1], 2), ([0, 126], 126)):
+    def test_every_step_always_runs_and_the_exit_is_the_worst_of_them(self):
+        for results, want in (([1, 0, 0], 1), ([0, 1, 0], 1), ([0, 0, 1], 1), ([1, 1, 1], 1), ([2, 1, 0], 2), ([0, 0, 126], 126)):
             rc, calls = self.persist(results)
-            self.assertEqual((rc, len(calls)), (want, 2), results)
+            self.assertEqual((rc, len(calls)), (want, 3), results)
 
-    def test_with_no_placements_only_the_settings_step_runs_and_its_exit_is_the_exit(self):
+    def test_with_no_placements_the_accounts_step_is_skipped_and_the_exit_is_the_worse_of_the_other_two(self):
         base = ["h3", "--", "sudo", "-n", fabric_host.FABRIC_PYTHON, "-I"]
-        for result in (0, 1, 126):
+        for results, want in (([0, 0], 0), ([1, 0], 1), ([0, 1], 1), ([126, 0], 126)):
             with tempfile.TemporaryFile("w+") as err, unittest.mock.patch.object(sys, "stderr", err):
-                rc, calls = self.persist([result], host="h3")
+                rc, calls = self.persist(results, host="h3")
                 err.seek(0)
                 said = err.read()
-            self.assertEqual((rc, calls), (result, [[*base, "@fabric/tools/fabric/provisioning/persist_host_settings.py"]]))
-            self.assertEqual(said, "fabric-host: no placements on h3: persist_accounts.py skipped, persist_host_settings.py runs\n")
+            self.assertEqual((rc, calls), (want, [[*base, "@fabric/tools/fabric/provisioning/persist_host_settings.py"],
+                                                  [*base, "@fabric/tools/fabric/provisioning/install_cpu_shims.py"]]))
+            self.assertEqual(said, "fabric-host: no placements on h3: persist_accounts.py skipped, persist_host_settings.py and install_cpu_shims.py run\n")
 
     def test_with_placements_the_skip_line_is_not_said(self):
         with tempfile.TemporaryFile("w+") as err, unittest.mock.patch.object(sys, "stderr", err):
-            self.persist([0, 0])
+            self.persist([0, 0, 0])
             err.seek(0)
             self.assertEqual(err.read(), "")
 
