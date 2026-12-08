@@ -134,6 +134,29 @@ def main() -> int:
           "not {plugin, marketplace}" in render_refused(json.dumps(bad)))
     check("the placeholder inside a longer string is refused, not half-filled",
           "whole list item" in render_refused(release_text, tpl_text.replace('["@CHANNEL_PLUGIN@"]', '["x@CHANNEL_PLUGIN@"]')))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "carrier_names_for_parity", os.path.join(ROOT, "tools", "fabric", "gzcoord", "carrier", "__init__.py"))
+    carrier_names = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(carrier_names)
+    samples = [{"plugin": "interweave", "marketplace": "interweave"}, {"plugin": "a-1", "marketplace": "b"},
+               {"plugin": "interweave", "marketplace": "interweave", "x": "y"}, {"plugin": "-a", "marketplace": "b"},
+               {"plugin": "\u00e9", "marketplace": "b"}, {"plugin": "A", "marketplace": "b"}, {"plugin": "", "marketplace": "b"},
+               {"plugin": "a"}, {"plugin": 1, "marketplace": "b"}, ["a", "b"], None]
+    parity = []
+    with tempfile.TemporaryDirectory() as pd:
+        for n, cp in enumerate(samples):
+            pin = os.path.join(pd, f"r{n}.json")
+            with open(pin, "w", encoding="utf-8") as fh:
+                json.dump({"channel_plugin": cp}, fh)
+            try:
+                root_says = tuple(ms.channel_plugin(open(pin, encoding="utf-8").read()).values())
+            except ms.Failed:
+                root_says = None
+            parity.append((cp, root_says, carrier_names.channel_plugin(pin)))
+    check("the carrier package's channel_plugin accepts exactly the pins managed_settings does, with the same pair",
+          all(a == b for _cp, a, b in parity) and parity[0][1] == ("interweave", "interweave"),
+          [p for p in parity if p[1] != p[2]])
     check("a template without the placeholder (one older than it) renders with no pin",
           render_refused(None, json.dumps({"hooks": {}})) == "")
     r = cli("render", "--prefix", "/p")

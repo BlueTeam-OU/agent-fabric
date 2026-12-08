@@ -488,6 +488,7 @@ def case_shared_pieces_render_per_language_for_every_role() -> None:
 
 def main() -> int:
     cases = [
+        case_channel_section_is_rendered_after_the_shared_sections,
         case_locale_charter_is_rendered_for_the_holder_locale,
         case_every_piece_comes_from_the_locale_when_it_carries_one,
         case_harness_translation_is_appended_last_and_replaces,

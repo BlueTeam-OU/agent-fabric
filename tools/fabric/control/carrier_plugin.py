@@ -59,9 +59,10 @@ LOCK = f"{PLUGIN_OP}.lock"
 WORK = PLUGIN_OP
 CLAUDE_TIMEOUT_S = 60
 LIST_TIMEOUT_S = 30
-# The longest the action can take: the lock, the lease and download of carrier_install, the extraction, then the four claude calls
-# of the sequence (add, install, update, list) and the read-back list.
-CARRIER_PLUGIN_BUDGET_S = (ci.LEASE_WAIT_S + ci.LEASE_GRACE_S + ci.DOWNLOAD_TIMEOUT_S + ci.EXTRACT_BUDGET_S + 3 * CLAUDE_TIMEOUT_S + 2 * LIST_TIMEOUT_S + 30)
+# The longest the action can take: the lock, the lease and download of carrier_install, the extraction, then the worst case of
+# _install's sequence: four claude calls (marketplace add, install, enable, update) and four lists (the state read first and the
+# read-back after install, enable and update), each at its own bound.
+CARRIER_PLUGIN_BUDGET_S = (ci.LEASE_WAIT_S + ci.LEASE_GRACE_S + ci.DOWNLOAD_TIMEOUT_S + ci.EXTRACT_BUDGET_S + 4 * CLAUDE_TIMEOUT_S + 4 * LIST_TIMEOUT_S + 30)
 MAX_JSON_BYTES = 4 * 1024 * 1024
 
 

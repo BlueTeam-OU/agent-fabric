@@ -361,7 +361,9 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     only human endpoint, no person's client uses the profile, and
     `gzcoord` stays automated-only. Built with ADR-029 rule 18's
     carrier, and not before it: the render configures `fabric-control`
-    beside `gzcoord`, pins the profile's default endpoint to `gzcoord`,
+    beside `gzcoord`, and a third endpoint, `claude`, which admits only
+    the `claude-channel` client kind, for the session's channel
+    (ADR-043 rule 1) (A 2026-12-08), pins the profile's default endpoint to `gzcoord`,
     and leaves the profile's channels empty; this carrier refuses a body
     that begins `fabric-control/1 `, so a control record never reaches a
     GZCoord inbox. Until then no sender writes such a body. Rule 14 says
@@ -553,3 +555,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-11-28 | W15: one transport, the mode picks none | §2 dual run: past; §5 rule 7: the carrier alone reports to the journal row; rule 9: the re-show after a relay copy holds only for a ledger line from before W15; rule 11: the modes name stages, the mode file's readers, no relay-outage drill judged; rule 14 and §6 first bullet: in every mode (#723) |
 | 2026-11-29 | A row without `host` is on the coordinator's host; a second host renders no dial for it | §5 rule 2 |
 | 2026-12-07 | An agent moves to a second host on the owner's word for that move, by the move tool, its keyring carried | §5 rule 1: a word per move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted on the target |
+| 2026-12-08 | The profile gains the claude endpoint for a session's channel | §5 rule 12: the render adds a `claude` endpoint (client kind `claude-channel`) for a session's channel; the default endpoint stays `gzcoord`; nothing delivers to it yet |

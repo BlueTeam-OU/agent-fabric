@@ -791,6 +791,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — `status` gains `space` (home's disk, low under 10% free), the state record `disk_low`; the coordinator's disk alarm sends one INFO per account and episode (§2, §5 rules 16, 21).
 - A 2026-12-04 — the state record's `disk_fs` names the filesystem; the disk alarm sends one INFO per filesystem and episode, naming every low account on it (§5 rules 16, 21).
 - A 2026-12-04 — the deaf alarm also says an account whose control agent has not answered for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (§5 rule 20).
+- A 2026-12-08 — `interweave-plugin-install`: the session-channel plugin
+  from the pinned archive, signed, 2370 s budget; `upgrade fabric` ends
+  with it and fails with it (§2, rule 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1170,7 +1173,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-08 — managed settings allow InterWeave's session channel:
   `channelsEnabled`, `allowedChannelPlugins` naming only
   `interweave@interweave`; `disableSideloadFlags` stays, read back with
-  the allowlist; plugin install and `--channels` are later steps (§5 rule 1).
+  the allowlist; the plugin installed by a signed action, `--channels`
+  at launch where installed (§5 rule 1).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
@@ -1631,6 +1635,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-28 — W15: one transport, the mode picks none: since #723 the carrier alone in every mode, the modes name past stages; the mode file is read by presence, the position report, the Stop hook and the send's token line; no relay-outage drill is judged (§2, §6, rules 7, 9, 11, 14).
 - A 2026-11-29 — a row without `host` is on the coordinator's host (the registry's one with no `ssh`); other hosts' rows name theirs; a second host allowlists the coordinator's peers without a bootstrap dial; rule 2 now names `host` (rule 2).
 - A 2026-12-07 — an agent moves to a second host on the owner's word for that move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted there (rule 1).
+- A 2026-12-08 — the profile gains a `claude` endpoint (client kind
+  `claude-channel`) for a session's channel; the default stays `gzcoord`;
+  nothing delivers to it yet (§5 rule 12).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
