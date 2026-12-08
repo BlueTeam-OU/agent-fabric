@@ -176,10 +176,14 @@ ADDENDUM_MAX_CHARS = 4000
 # locale until a translation of it is asked for. Rendered for every session,
 # channel or not: it is conditional in its own words, and the prompt is
 # rendered before the launcher has checked the plugin.
-CHANNEL_SECTION = """## InterWeave channel
+# The transport's names come from the carrier package (a generic file never spells
+# them) and the source a channel turn carries is the plugin's, from the pin.
+_carrier = _load("fabric_carrier_names", os.path.join(HERE, "gzcoord", "carrier", "__init__.py"))
+_pair = _carrier.channel_plugin()
+CHANNEL_SECTION = f"""## {_carrier.CARRIER_LABEL} channel
 
-When this session was launched with InterWeave's channel, a turn that opens
-`<channel source="interweave">` is a GZCoord delivery, like the inbox
+When this session was launched with {_carrier.CARRIER_LABEL}'s channel, a turn that opens
+`<channel source="{_pair[0] if _pair else _carrier.CARRIER_NAME}">` is a GZCoord delivery, like the inbox
 watch's: read it and verify it the same way. Answer with `gzcoord-send`,
 never the channel's reply tool, so the record stays the carrier's. The inbox
 watch stays armed as it is: it is the fallback when the channel is down.

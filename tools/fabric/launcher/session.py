@@ -368,12 +368,18 @@ def mark_onboarding_done(path: str) -> None:
         say("launch: marked the harness's onboarding done — a template login has no /login to onboard")
 
 
-# InterWeave's channel: the control and data plane delivered into the session
-# itself (the owner, 2026-12-08). The plugin is installed per account (j1355 A);
-# an account without it starts without the channel and the launch line says so,
-# because a launch that fails on a missing plugin would leave a pane at a shell.
-CHANNEL = "plugin:interweave@interweave"
-CHANNEL_PLUGIN = "interweave@interweave"
+# The carrier's session channel: the control and data plane delivered into the
+# session itself (the owner, 2026-12-08). The plugin is installed per account
+# (j1355 A); an account without it starts without the channel and the launch
+# line says so, because a launch that fails on a missing plugin would leave a
+# pane at a shell. Its name is the carrier pin's channel_plugin, read through
+# the carrier package by path (a generic file never spells the transport).
+_carrier = _load("fabric_carrier_names", os.path.join(HERE, "gzcoord", "carrier", "__init__.py"))
+CARRIER_LABEL = _carrier.CARRIER_LABEL
+_pair = _carrier.channel_plugin()
+# "" when the pin names none: channel_installed then reads False, and the session starts on the inbox watch.
+CHANNEL_PLUGIN = f"{_pair[0]}@{_pair[1]}" if _pair else ""
+CHANNEL = f"plugin:{CHANNEL_PLUGIN}" if _pair else ""
 
 
 def channel_installed(config_dir: str, home: str) -> bool:
@@ -381,6 +387,8 @@ def channel_installed(config_dir: str, home: str) -> bool:
     harness's config directory. Unreadable or malformed reads as not installed —
     the session still starts, on the inbox watch alone."""
     root = config_dir or f"{home}/.claude"
+    if not CHANNEL_PLUGIN:
+        return False
     try:
         with open(f"{root}/plugins/installed_plugins.json", encoding="utf-8") as fh:
             data = json.load(fh)
