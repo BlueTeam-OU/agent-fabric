@@ -4,7 +4,8 @@
 # for it are in tools/fabric/managed_settings.py.
 #
 #   git ls-remote origin refs/heads/main            the sha, as the remote has it
-#   sudo fabric-managed install --sha <that sha>    install it (root)
+#   sudo fabric-managed install --sha <that sha>    install it (root); --plugin-archive <file> when it asks for the
+#                                                   pinned InterWeave archive (it prints the download line)
 #   fabric-managed check [--json]                   is it in force here?   fabric-managed probe   the live test
 #
 # The host's own /usr/bin/python3, never the fleet's pinned one, as python_pin.py: install runs as root and must
