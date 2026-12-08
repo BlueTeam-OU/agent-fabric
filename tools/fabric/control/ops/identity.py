@@ -87,8 +87,9 @@ def fabric(root: str | None = None, run: Callable[..., Any] = subprocess.run) ->
 def session(uid: int | None = None, run: Callable[..., Any] = subprocess.run, proc: str = "/proc") -> dict:
     """Whether a harness runs as this account, and whether it is planning."""
     uid = os.getuid() if uid is None else uid
+    cmd = ["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM]
     try:
-        r = run(["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
+        r = run(cmd, capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
                 stdin=subprocess.DEVNULL)
         # pgrep exits 1 when nothing matches
         n = len([x for x in r.stdout.strip().split("\n") if x.isdigit() and session_proc.not_a_helper(int(x), proc)]) if r.returncode == 0 else 0
@@ -128,13 +129,13 @@ def replaced_harness_servers(uid: int | None = None, proc: str = "/proc") -> int
     return n
 
 
-def _pgrep_failure(e: BaseException, uid: int) -> str:
-    """The message the Node op put in its reply, so the reply's text is the same (it names `-x claude`, not the wider
-    pattern that now runs: the reply's text is a frozen contract)."""
+def _pgrep_failure(e: BaseException, cmd: list[str]) -> str:
+    """The first line of the message Node's child_process gave for the same failure; it names the argv that ran,
+    space-joined and unquoted: the pattern's `|` is not shell-safe, so the text is read, not pasted."""
     if isinstance(e, subprocess.TimeoutExpired):
         return "spawnSync pgrep ETIMEDOUT"
     if isinstance(e, subprocess.CalledProcessError):
-        return f"Command failed: pgrep -u {uid} -x claude"
+        return f"Command failed: {' '.join(cmd)}"
     if isinstance(e, FileNotFoundError):
         return "spawnSync pgrep ENOENT"
     return str(e)
@@ -156,17 +157,18 @@ def presence(uid: int | None = None, run: Callable[..., Any] = subprocess.run, p
     uid = os.getuid() if uid is None else uid
     self_pid = os.getpid() if self_pid is None else self_pid
     pids: list[int] = []
+    cmd = ["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM]
     try:
-        r = run(["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM], capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
+        r = run(cmd, capture_output=True, text=True, timeout=PGREP_TIMEOUT_S,
                 check=True, stdin=subprocess.DEVNULL)
         pids = [int(x) for x in str(r.stdout).strip().split("\n") if x]
         # pgrep lists by comm only: a bg-pty-host or an unclaimed spare shares the harness's version comm.
         pids = [p for p in pids if session_proc.not_a_helper(p, proc)]
     except subprocess.CalledProcessError as e:
         if e.returncode != 1:
-            return {"status": "failed", "error": f"pgrep: {_pgrep_failure(e, uid).split(chr(10))[0][:120]}"}
+            return {"status": "failed", "error": f"pgrep: {_pgrep_failure(e, cmd).split(chr(10))[0][:120]}"}
     except (subprocess.SubprocessError, OSError) as e:
-        return {"status": "failed", "error": f"pgrep: {_pgrep_failure(e, uid).split(chr(10))[0][:120]}"}
+        return {"status": "failed", "error": f"pgrep: {_pgrep_failure(e, cmd).split(chr(10))[0][:120]}"}
 
     def stat(p: int) -> list[str] | None:
         try:

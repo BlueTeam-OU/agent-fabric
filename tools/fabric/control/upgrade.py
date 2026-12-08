@@ -351,8 +351,8 @@ def _pgrep(argv: list[str]) -> str:
 
 def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None = None, self_pid: int | None = None,
                  proc: str = "/proc") -> list[int]:
-    """The account's session processes: every `claude` of this uid except the
-    daemon's own children (the account observer's headless /usage runs).
+    """The account's session processes: every pgrep candidate of this uid (comm `claude` or a version) that
+    `session_proc.not_a_helper` keeps, except the daemon's own children (the account observer's headless /usage runs).
 
     `run` takes the argument list and returns pgrep's stdout, raising
     CalledProcessError for a non-zero exit: status 1 is pgrep's "nothing
