@@ -149,14 +149,16 @@ def main() -> int:
                # each bad shape again on the marketplace, behind a valid plugin
                {"plugin": "a", "marketplace": "B"}, {"plugin": "a", "marketplace": "-b"},
                {"plugin": "a", "marketplace": "b_c"}, {"plugin": "a", "marketplace": ""}, {"plugin": "a", "marketplace": 1}]
-    # Generated, not picked: every ASCII code point and one non-ASCII letter, first and after a valid first character,
-    # in each part with the other part valid, so any one-character change to either class, an anchor or match for
-    # fullmatch, shows on one side alone. A trailing newline and a leading digit are named because `$` and a
-    # letters-only first character pass everything else.
+    # Two checks, because no finite sample list covers the non-ASCII space. The patterns themselves are compared, which
+    # catches any change to either character class or flag. The samples, every ASCII code point and one non-ASCII letter
+    # first and after a valid first character in each part, catch what the pattern cannot show: the calling code
+    # (match for fullmatch, an unchecked part, extra keys), on one side alone.
     for ch in [chr(c) for c in range(128)] + ["\u00e9"]:
         for word in (ch, "a" + ch):
             samples += [{"plugin": word, "marketplace": "b"}, {"plugin": "a", "marketplace": word}]
-    samples += [{"plugin": "1a", "marketplace": "b"}, {"plugin": "a\n", "marketplace": "b"}, {"plugin": "a", "marketplace": "b\n"}]
+    check("the two channel_plugin rules are one pattern with one set of flags",
+          (ms.PLUGIN_PART.pattern, ms.PLUGIN_PART.flags) == (carrier_names._PLUGIN_PART.pattern, carrier_names._PLUGIN_PART.flags),
+          (ms.PLUGIN_PART, carrier_names._PLUGIN_PART))
     parity = []
     with tempfile.TemporaryDirectory() as pd:
         for n, cp in enumerate(samples):
