@@ -15,7 +15,8 @@ later (agent-fabric ADR-013).
 Beyond the drain's verdict it advises, never refusing (ADR-050): a description
 shaped like an event (rule 7), a `solution` or `workflow` memory without
 anchors (rule 1), a `merge_target` naming no section of the role's own
-slices when no `shared_with` is given (rule 9).
+slices when no `shared_with` is given (rule 9), and the other project whose
+slices hold it when one here does.
 
 Silent for anything else: another path, MEMORY.md, a memory without a
 `roles_class` (private by choice), and a memory the drain would take that
@@ -53,20 +54,24 @@ def _load(name: str, rel: str):
 EVENT_RE = re.compile(r"(?:(?:FIXED|MERGED|CLOSED|DONE)[: ]|#\d+|PR \d+|\d{4}-\d{2}-\d{2}:)")
 
 
+def candidate_working_copies(hm) -> list[str]:
+    """Every working copy this hook knows of, the session's own first: its checkout, the one its binding names, then
+    the ones the fabric already knows of. Falsy entries and repeats are the caller's to skip."""
+    wcmod = hm.identity._workingcopy()
+    return [wcmod.toplevel(os.getcwd()), hm.identity.binding_record().working_copy,
+            hm.layout.FABRIC_ROOT, *hm.layout.explicit_working_copies().values(),
+            *(hm.layout.working_copy_for(pid) for pid in hm.layout.project_ids()),
+            *wcmod.sibling_working_copies(hm.layout.FABRIC_ROOT).values()]
+
+
 def owning_working_copy(hm, path: str) -> tuple[str, str] | None:
     """(project, working copy) of the working copy whose memory directory holds `path`, as the drain judges it
     (harvest_memory resolves the project from the working copy, never from the session's cwd); None when the
     slug names no known working copy or working copies of different projects. The slug is lossy, so a
-    name that fits nothing, or fits two projects, is not guessed. Candidates: the session's own checkout, the
-    one its binding names, then the ones the fabric already knows of."""
+    name that fits nothing, or fits two projects, is not guessed."""
     slug = os.path.basename(os.path.dirname(os.path.dirname(path)))
-    wcmod = hm.identity._workingcopy()
-    candidates = [wcmod.toplevel(os.getcwd()), hm.identity.binding_record().working_copy,
-                  hm.layout.FABRIC_ROOT, *hm.layout.explicit_working_copies().values(),
-                  *(hm.layout.working_copy_for(pid) for pid in hm.layout.project_ids()),
-                  *wcmod.sibling_working_copies(hm.layout.FABRIC_ROOT).values()]
     owners = {}
-    for candidate in candidates:
+    for candidate in candidate_working_copies(hm):
         if candidate and hm.layout.memory_slug(candidate) == slug:
             project = hm.identity.resolve_context(cwd=candidate).get("project")
             owners.setdefault(project, os.path.abspath(candidate))
@@ -120,11 +125,47 @@ def committed_headings(working_copy: str, directory: str, flat: str, parse) -> s
     return found
 
 
+def _local_slices(hm, klass: str, role: str, project: str) -> tuple[str, str, list[str]]:
+    """(directory, flat file, slice files present) of `role`'s `klass` slices in `project`'s working copy as the layout
+    resolves it; the directories are the layout's, as `resolve_targets` looks."""
+    from assembler.core import CLASS_FILES  # noqa: E402 — FABRIC_ROOT/tools/fabric is on the path (the caller's)
+    base = hm.layout.class_home(klass, role, project)
+    directory = os.path.join(base, CLASS_FILES[klass])
+    files = [os.path.join(directory, n) for n in sorted(os.listdir(directory)) if n.endswith(".md")] \
+        if os.path.isdir(directory) else []
+    flat = os.path.join(base, f"{CLASS_FILES[klass]}.md")
+    return directory, flat, files + ([flat] if os.path.isfile(flat) else [])
+
+
+def projects_holding(hm, klass: str, role: str, target: str, own: str) -> list[str]:
+    """The other projects whose checkout here has `target` as a heading of `role`'s `klass` slices. Their working tree
+    only, not their remote: this names where the section is, it decides nothing. A checkout that cannot be read is
+    skipped."""
+    from assembler.slices import read_existing_slice  # noqa: E402 — the caller put tools/fabric on the path
+    found: list[str] = []
+    for candidate in candidate_working_copies(hm):
+        if not candidate or not os.path.isdir(candidate):
+            continue
+        try:
+            project = hm.identity.resolve_context(cwd=candidate).get("project")
+            if not project or project == own or project in found:
+                continue
+            hm.layout.set_working_copy(project, candidate)
+            if any(target in read_existing_slice(f)[1] for f in _local_slices(hm, klass, role, project)[2]):
+                found.append(project)
+        except (Exception, SystemExit):  # noqa: BLE001 — one unreadable checkout hides nothing else
+            continue
+    return found
+
+
 def unresolved_merge_target(hm, parsed: dict, path: str) -> str | None:
     """ADR-050 rule 9: the warning for a `merge_target` that names no section of the writing role's own slices
-    of the memory's class, in the working copy or on the remote's default branch (the drain's corpus) and has no `shared_with`; None when it holds, or when the slices cannot be read
-    (the role or project unbound, no working copy, no slice of the class): nothing is said then, never a guess.
-    The directories are the layout's and the headings the assembler's own reading, as `resolve_targets` looks."""
+    of the memory's class, in the working copy or on the remote's default branch (the drain's corpus) and has no
+    `shared_with`; None when it holds, or when the slices cannot be read (the role or project unbound, no working
+    copy, no slice of the class): nothing is said then, never a guess.
+    The project is the one the memory's directory drains into (owning_working_copy), never one the memory names:
+    harvest_memory files every memory of a directory under its run's project and reads no per-memory project, so a
+    hook that took one would go silent on a memory the drain files beside its section (j1132)."""
     target = parsed["merge_target"]
     if not target or parsed["shared_with"]:
         return None
@@ -138,15 +179,9 @@ def unresolved_merge_target(hm, parsed: dict, path: str) -> str | None:
         # the environment may name differently from the one that owns this memory directory.
         hm.layout.set_working_copy(project, working_copy)
         sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
-        from assembler.core import CLASS_FILES  # noqa: E402 — needs the path above
-        from assembler.slices import parse_slice, read_existing_slice  # noqa: E402
+        from assembler.slices import parse_slice, read_existing_slice  # noqa: E402 — needs the path above
         klass = parsed["roles_class"]
-        base = hm.layout.class_home(klass, role, project)
-        directory = os.path.join(base, CLASS_FILES[klass])
-        files = [os.path.join(directory, n) for n in sorted(os.listdir(directory)) if n.endswith(".md")] \
-            if os.path.isdir(directory) else []
-        flat = os.path.join(base, f"{CLASS_FILES[klass]}.md")
-        files += [flat] if os.path.isfile(flat) else []
+        directory, flat, files = _local_slices(hm, klass, role, project)
         if any(target in read_existing_slice(f)[1] for f in files):
             return None
         # The checkout may be behind the remote the drain reads (a job worktree cut from an older main).
@@ -155,8 +190,14 @@ def unresolved_merge_target(hm, parsed: dict, path: str) -> str | None:
             return None
         if not files and not remote:
             return None
+        elsewhere = projects_holding(hm, klass, role, target, project)
     except (Exception, SystemExit):  # noqa: BLE001 — unreadable slices say nothing; the other warnings still stand
         return None
+    if elsewhere:
+        return (f"merge_target {target!r} names no section of the {klass} slices of {role} in {project}, the project "
+                f"this memory's directory drains into; it is a heading of {', '.join(elsewhere)}'s: the drain files a "
+                f"memory under its directory's project only, so write it in the memory directory of a session in "
+                f"that project's working copy, or the drain files it beside the section in {project}")
     return (f"merge_target {target!r} names no section of the {klass} slices of {role}, and no shared_with: if the "
             "section is in a shared slice, name the roles that own it in shared_with, or the drain files this "
             "beside it, not in its place")
