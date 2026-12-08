@@ -7,8 +7,9 @@
   fabric-host <host> moveto <login> [<clone>]       an interactive shell as that account, in its workspace
   fabric-host <host> rename <login> <old> <new> [--dry-run]   provisioning/rename_working_copy.py, run there
   fabric-host <host> persist                        every placement survives the host's reboot (linger; the record snapshot on Qubes),
-                                                    and the host settings the fabric needs are made and kept (reserved ports, ADR-064);
-                                                    with no placements the settings step alone runs (one line says the accounts step is skipped)
+                                                    and the host settings the fabric needs are made and kept (reserved ports, ADR-064; the account
+                                                    memory quota, ADR-010 rule 15), and the cpu shims are installed (ADR-010 rule 9);
+                                                    with no placements the accounts step is skipped (one line says so) and the other two run
   fabric-host <host> drain <login> [harvest flags...] > drain.tar   the account's memory as a bundle (stdout) — the sudo
                                                                    fallback; the drain is fabric-ctl <login> memory (docs/adr/ADR-029-the-control-plane-a-control-agent-per-account.md)
   fabric-host ssh-pin <login>                       how to enter that account: `ssh <address> <port>` when its host's registry entry has a pinned
@@ -37,9 +38,9 @@ Contract (ADR-040 Wave 9; ported from the bash fabric-host, which this keeps):
             wrong shape (hosts, placement), a host that does not answer or answers under another name (check runs hostexec as a
             child and reports any failure of it so, also a registry file it could not read: hostexec's words, exit 1); otherwise the
             command's (run, moveto, rename and drain exec hostexec, whose own refusal of a registry file that cannot be read is
-            exit 2; persist runs its two steps as children and
-            exits with the worse status; on a host with no placements it skips the accounts step, says so on stderr, and
-            exits with the settings step's).
+            exit 2; persist runs its steps as children (persist_accounts.py, persist_host_settings.py, install_cpu_shims.py) and
+            exits with the worst status; on a host with no placements it skips the accounts step, says so on stderr, and
+            exits with the worse of the other two).
 """
 from __future__ import annotations
 
@@ -244,14 +245,16 @@ def main(argv: list[str]) -> int:
             if host not in (reg.get("hosts") or {}):
                 raise Refused(f"unknown host {host}: not in the hosts registry")
             logins = [login for login, p in placement.items() if p == host]
-            # Both steps run whenever the accounts step has logins to work on: the accounts failing is no reason to leave the host's
+            # Every step runs whenever the accounts step has logins to work on: the accounts failing is no reason to leave the host's
             # settings unmade, nor the reverse. The settings step takes no login and is the one a host needs before its first
-            # account (its firewall must open first), so a host with no placements still runs it.
-            steps = (("persist_host_settings.py",),)
+            # account (its firewall must open first), so a host with no placements still runs it. The cpu shims (A 2026-10-28) are
+            # copied from this same tree and read the same host-load.json, so one root command places them with the quota that
+            # is read from it; they have no account to wait for either.
+            steps = (("persist_host_settings.py",), ("install_cpu_shims.py",))
             if logins:
                 steps = (("persist_accounts.py", *logins), *steps)
             else:
-                print(f"fabric-host: no placements on {host}: persist_accounts.py skipped, persist_host_settings.py runs", file=sys.stderr)
+                print(f"fabric-host: no placements on {host}: persist_accounts.py skipped, persist_host_settings.py and install_cpu_shims.py run", file=sys.stderr)
             return max([run_hostexec_step([host, "--", "sudo", "-n", FABRIC_PYTHON, "-I", f"@fabric/tools/fabric/provisioning/{script}", *args])
                         for script, *args in steps])
         if sub == "drain":

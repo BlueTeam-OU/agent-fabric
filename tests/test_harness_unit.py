@@ -65,6 +65,10 @@ class HarnessUnit(unittest.TestCase):
         self.assertEqual((s["KillMode"], s["KillSignal"], s["SendSIGHUP"]), ("control-group", "SIGTERM", "no"))
         self.assertGreater(int(s["TimeoutStopSec"]), upgrade.STOP_WAIT_MS / 1000)
 
+    def test_the_kernel_killing_one_process_does_not_end_the_unit(self):
+        # Systemd's default (stop) fails the unit with 'oom-kill' and takes the session with the killed rustc.
+        self.assertEqual(self.cp["Service"]["OOMPolicy"], "continue")
+
     def test_a_failure_that_survives_restarts_ends_in_failed_not_in_a_loop(self):
         # systemd's default limit (5 in 10 s) never trips at RestartSec=5; the burst must fit the interval at that spacing.
         interval, burst, spacing = int(self.cp["Unit"]["StartLimitIntervalSec"]), int(self.cp["Unit"]["StartLimitBurst"]), int(self.cp["Service"]["RestartSec"])

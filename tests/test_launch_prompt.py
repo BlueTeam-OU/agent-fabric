@@ -39,7 +39,8 @@ class Fixture:
         self.root = os.path.join(tmp, "fabric")
         self.state = os.path.join(tmp, "state")
         for rel in ("tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/roots.py",
-                    "tools/fabric/launch_prompt.py", "runtime/identity.py"):
+                    "tools/fabric/launch_prompt.py", "runtime/identity.py",
+                    "tools/fabric/gzcoord/carrier/__init__.py", "runtime/interweave/release.json"):   # the channel section's names
             os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
             shutil.copy2(os.path.join(ROOT, rel), os.path.join(self.root, rel))
         shutil.copytree(os.path.join(ROOT, "identities", "prompt"),
@@ -87,6 +88,14 @@ def case_charter_and_brief_bodies_without_frontmatter() -> None:
         assert "class: charter" not in out and "distilled_at" not in out, "frontmatter leaked into the prompt"
         assert out.index("— charter") < out.index("— brief") < out.index("Working with the team") \
             < out.index("Your long-term memory"), "sections out of order"
+
+
+def case_channel_section_is_rendered_after_the_shared_sections() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Fixture(tmp).run("--print").stdout
+        assert '`<channel source="interweave">`' in out and "`gzcoord-send`" in out and "reply tool" in out
+        assert "fallback when the channel is down" in out
+        assert out.index("Your long-term memory") < out.index("## InterWeave channel")
 
 
 def case_shared_sections_are_rendered_for_the_role() -> None:
@@ -479,6 +488,7 @@ def case_shared_pieces_render_per_language_for_every_role() -> None:
 
 def main() -> int:
     cases = [
+        case_channel_section_is_rendered_after_the_shared_sections,
         case_locale_charter_is_rendered_for_the_holder_locale,
         case_every_piece_comes_from_the_locale_when_it_carries_one,
         case_harness_translation_is_appended_last_and_replaces,

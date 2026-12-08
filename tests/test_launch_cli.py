@@ -208,6 +208,8 @@ def main() -> int:
                 shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{fabric}/tools/fabric/")
             shutil.copytree(f"{ROOT}/tools/fabric/jobsparts", f"{fabric}/tools/fabric/jobsparts", ignore=shutil.ignore_patterns("__pycache__"))   # jobs.py's parts
             shutil.copytree(f"{ROOT}/tools/fabric/work", f"{fabric}/tools/fabric/work", ignore=shutil.ignore_patterns("__pycache__"))   # the owner of the lifecycle
+            os.makedirs(f"{fabric}/tools/fabric/gzcoord/carrier", exist_ok=True)   # launch_prompt.py and launcher/session.py load the carrier's names
+            shutil.copy2(f"{ROOT}/tools/fabric/gzcoord/carrier/__init__.py", f"{fabric}/tools/fabric/gzcoord/carrier/")
             # The role's system prompt: the assembler, the shared sections and
             # a fixture charter for the bound role (no brief: the placeholder).
             shutil.copytree(f"{ROOT}/identities/prompt", f"{fabric}/identities/prompt")

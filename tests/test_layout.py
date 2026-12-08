@@ -29,7 +29,7 @@ def main() -> int:
         fails += not good
 
     tmp = tempfile.mkdtemp(prefix="test_layout.")
-    saved = {k: os.environ.get(k) for k in ("AGENT_FABRIC_STATE_DIR", "AGENT_FABRIC_WORKING_COPY", "AGENT_FABRIC_ROOT")}
+    saved = {k: os.environ.get(k) for k in ("HOME", "AGENT_FABRIC_STATE_DIR", "AGENT_FABRIC_WORKING_COPY", "AGENT_FABRIC_ROOT")}
     try:
         login = pwd.getpwuid(os.geteuid()).pw_name
         host = subprocess.run(["hostname", "-s"], capture_output=True, text=True, check=True, timeout=10).stdout.strip()
@@ -56,6 +56,30 @@ def main() -> int:
         bind("gzapp", os.path.join(tmp, "gzapp"))
         check("another project still follows the binding (positive control)",
               layout.working_copy_for("gzapp") == os.path.join(tmp, "gzapp"), layout.working_copy_for("gzapp"))
+        print("default_memory_dir: a worktree has its main checkout's memory (Claude Code 2.1.322+)")
+        home = os.path.join(tmp, "home")
+        os.environ["HOME"] = home
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        main = os.path.join(tmp, "repos", "main.clone")
+        os.makedirs(main)
+        for argv in (["init", "-q", "."], ["commit", "-q", "--allow-empty", "-m", "x"],
+                     ["worktree", "add", "-q", os.path.join(tmp, "repos", "wt.one"), "-b", "one"]):
+            subprocess.run(git + argv, cwd=main, check=True, capture_output=True, timeout=60)
+        wt = os.path.join(tmp, "repos", "wt.one")
+        subprocess.run(git + ["worktree", "add", "-q", os.path.join(wt, "inner"), "-b", "two"], cwd=wt, check=True,
+                       capture_output=True, timeout=60)
+        want = os.path.join(home, ".claude", "projects", layout.memory_slug(main), "memory")
+        check("plain checkout: its own slug (positive control)", layout.default_memory_dir(main) == want, layout.default_memory_dir(main))
+        check("worktree: the main checkout's slug", layout.default_memory_dir(wt) == want, layout.default_memory_dir(wt))
+        check("worktree inside a worktree: still the main checkout's", layout.default_memory_dir(os.path.join(wt, "inner")) == want)
+        check("the slugs differ, so the test can fail", layout.memory_slug(wt) != layout.memory_slug(main))
+        sub = os.path.join(tmp, "repos", "sub")
+        os.makedirs(os.path.join(tmp, "repos", "sub.git", "modules"))
+        os.makedirs(sub)
+        with open(os.path.join(sub, ".git"), "w") as fh:
+            fh.write("gitdir: ../sub.git/modules\n")
+        check("a link with no commondir (submodule): its own slug", layout.main_checkout(sub) == sub)
+        check("a directory that is not a checkout: itself", layout.main_checkout(os.path.join(tmp, "nowhere")) == os.path.join(tmp, "nowhere"))
     finally:
         for k, v in saved.items():
             if v is None:

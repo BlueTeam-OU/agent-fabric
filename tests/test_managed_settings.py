@@ -94,10 +94,11 @@ def main() -> int:
         fails += not good
 
     tpl_text = open(TEMPLATE, encoding="utf-8").read()
+    release_text = open(os.path.join(ROOT, ms.RELEASE), encoding="utf-8").read()
     tpl = json.loads(tpl_text)
 
     print("managed settings: the render")
-    a, b = ms.render(tpl_text, "/p"), ms.render(tpl_text, "/p")
+    a, b = ms.render(tpl_text, "/p", release_text), ms.render(tpl_text, "/p", release_text)
     doc = json.loads(a)
     check("byte-stable: two renders are equal, sorted, indented by two, one trailing newline",
           a == b and a == json.dumps(doc, sort_keys=True, indent=2) + "\n" and not a.endswith("\n\n"))
@@ -110,6 +111,74 @@ def main() -> int:
     check("rule 1's keys: allowManagedModsOnly under cc-plugin-sec-default@builtin, disableSideloadFlags",
           doc.get("pluginConfigs", {}).get("cc-plugin-sec-default@builtin", {}).get("options") ==
           {"allowManagedModsOnly": True} and doc.get("disableSideloadFlags") is True)
+    # The list replaces Anthropic's for every account on the host: a second pair, or a typo
+    # in this one, silently changes which channel any session may register.
+    pinned = json.loads(release_text)["channel_plugin"]
+    check("rule 1's channel keys: channelsEnabled, and the carrier pin's channel_plugin as the only allowed channel",
+          doc.get("channelsEnabled") is True and doc.get("allowedChannelPlugins") == [pinned]
+          and pinned == {"plugin": "interweave", "marketplace": "interweave"},
+          {k: doc.get(k) for k in ("channelsEnabled", "allowedChannelPlugins")})
+
+    def render_refused(release: str | None, tpl: str = tpl_text) -> str:
+        try:
+            ms.render(tpl, "/p", release)
+        except ms.Failed as e:
+            return str(e)
+        return ""
+    bad = json.loads(release_text)
+    check("no pin, or a pin without channel_plugin: the render refuses, never an empty allowlist",
+          "names no channel_plugin" in render_refused(None)
+          and "names no channel_plugin" in render_refused(json.dumps({k: v for k, v in bad.items() if k != "channel_plugin"})))
+    bad["channel_plugin"] = {"plugin": "Inter weave", "marketplace": "interweave"}
+    check("a channel_plugin part that is no lower-case name is refused: root writes it for every account",
+          "not {plugin, marketplace}" in render_refused(json.dumps(bad)))
+    check("the placeholder inside a longer string is refused, not half-filled",
+          "whole list item" in render_refused(release_text, tpl_text.replace('["@CHANNEL_PLUGIN@"]', '["x@CHANNEL_PLUGIN@"]')))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "carrier_names_for_parity", os.path.join(ROOT, "tools", "fabric", "gzcoord", "carrier", "__init__.py"))
+    carrier_names = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(carrier_names)
+    samples = [{"plugin": "interweave", "marketplace": "interweave"}, {"plugin": "a-1", "marketplace": "b"},
+               {"plugin": "interweave", "marketplace": "interweave", "x": "y"}, {"plugin": "-a", "marketplace": "b"},
+               {"plugin": "\u00e9", "marketplace": "b"}, {"plugin": "A", "marketplace": "b"}, {"plugin": "", "marketplace": "b"},
+               {"plugin": "a"}, {"plugin": 1, "marketplace": "b"}, ["a", "b"], None,
+               # a valid first character then a bad one: a widened class or match-for-fullmatch passes these
+               {"plugin": "a_b", "marketplace": "b"}, {"plugin": "a.b", "marketplace": "b"},
+               {"plugin": "aB", "marketplace": "b"}, {"plugin": "a b", "marketplace": "b"},
+               # each bad shape again on the marketplace, behind a valid plugin
+               {"plugin": "a", "marketplace": "B"}, {"plugin": "a", "marketplace": "-b"},
+               {"plugin": "a", "marketplace": "b_c"}, {"plugin": "a", "marketplace": ""}, {"plugin": "a", "marketplace": 1}]
+    # Two checks, because no finite sample list covers the non-ASCII space. The patterns themselves are compared, which
+    # catches any change to either character class or flag. The samples, every ASCII code point and one non-ASCII letter
+    # first and after a valid first character in each part, and the extra-key samples after them, catch what the
+    # pattern cannot show: the calling code (match for fullmatch, an unchecked part, extra keys), on one side alone.
+    for ch in [chr(c) for c in range(128)] + ["\u00e9"]:
+        for word in (ch, "a" + ch):
+            samples += [{"plugin": word, "marketplace": "b"}, {"plugin": "a", "marketplace": word}]
+    # Extra keys: a third key shaped like each part's name, an arbitrary one and the empty one, each with a value of every
+    # JSON type (string, number, boolean, null, array, object).
+    samples += [{"plugin": "a", "marketplace": "b", k: v}
+                for k in ("plugin2", "marketplace2", "x", "") for v in ("y", 1, True, None, [], {})]
+    check("the two channel_plugin rules are one pattern with one set of flags",
+          (ms.PLUGIN_PART.pattern, ms.PLUGIN_PART.flags) == (carrier_names._PLUGIN_PART.pattern, carrier_names._PLUGIN_PART.flags),
+          (ms.PLUGIN_PART, carrier_names._PLUGIN_PART))
+    parity = []
+    with tempfile.TemporaryDirectory() as pd:
+        for n, cp in enumerate(samples):
+            pin = os.path.join(pd, f"r{n}.json")
+            with open(pin, "w", encoding="utf-8") as fh:
+                json.dump({"channel_plugin": cp}, fh)
+            try:
+                root_says = tuple(ms.channel_plugin(open(pin, encoding="utf-8").read()).values())
+            except ms.Failed:
+                root_says = None
+            parity.append((cp, root_says, carrier_names.channel_plugin(pin)))
+    check("the carrier package's channel_plugin accepts exactly the pins managed_settings does, with the same pair",
+          all(a == b for _cp, a, b in parity) and parity[0][1] == ("interweave", "interweave"),
+          [p for p in parity if p[1] != p[2]])
+    check("a template without the placeholder (one older than it) renders with no pin",
+          render_refused(None, json.dumps({"hooks": {}})) == "")
     r = cli("render", "--prefix", "/p")
     check("the CLI's render is the module's", r.returncode == 0 and r.stdout == a, r.stderr)
 
@@ -243,6 +312,7 @@ def main() -> int:
         write(os.path.join(repo, "runtime", "claude-code", "hooks", "x.sh"), "#!/bin/sh\n", 0o755)
         old = commit(repo, "before the template")
         write(os.path.join(repo, ms.TEMPLATE), tpl_text)
+        write(os.path.join(repo, ms.RELEASE), release_text)
         shutil.copy(os.path.join(ROOT, ms.ENTRY), os.path.join(repo, ms.ENTRY))
         write(os.path.join(repo, "tools", "fabric", "a.py"), "A = 1\n")
         write(os.path.join(repo, "routing", "r.json"), "{}\n")
@@ -294,7 +364,7 @@ def main() -> int:
               modes["runtime/claude-code/hooks/x.sh"] == 0o755 and modes["tools/fabric/a.py"] == 0o644
               and modes[ms.ENTRY] == 0o644 and dmodes == {0o755}, (modes, dmodes))
         check("current -> fabric-<sha>, by a relative link", os.readlink(os.path.join(managed, "current")) == f"fabric-{sha_a}")
-        rendered = ms.render(tpl_text, prefix)
+        rendered = ms.render(tpl_text, prefix, release_text)
         check("the managed file and its kept copy are the template rendered for the prefix, 0644",
               open(os.path.join(etc, "managed-settings.json")).read() == rendered
               and open(os.path.join(managed, "managed-settings.json")).read() == rendered
@@ -528,6 +598,7 @@ def main() -> int:
             os.makedirs(r)
             git(r, "init", "-q", "-b", "main")
             write(os.path.join(r, ms.TEMPLATE), tpl_text)
+            write(os.path.join(r, ms.RELEASE), release_text)
             shutil.copy(os.path.join(ROOT, ms.ENTRY), os.path.join(r, ms.ENTRY))
             return r
 

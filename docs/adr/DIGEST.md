@@ -309,7 +309,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   6–8).
 - Every memory-heavy job takes the host lease `heavy` (`fabric-lease`,
   `--need-mem`); refusals end with a `reason=` line; call sites are the
-  project's (§5 rules 9–11). Quota and fleet lease are not built (§2).
+  project's (§5 rules 9–11). The fleet lease is not built (§2).
 - Deferred by the owner (2026-09-26): a shared Android SDK/Gradle cache,
   until a second Flutter login needs it (§7).
 - A 2026-09-30 — the coordinator keeps its own store and fills each child's, not Doppler (§2, §5 rule 1).
@@ -323,8 +323,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
+- A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
-  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy.
+  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, quota, slice, MemoryMax, oomd, swap.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
@@ -791,6 +792,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — `status` gains `space` (home's disk, low under 10% free), the state record `disk_low`; the coordinator's disk alarm sends one INFO per account and episode (§2, §5 rules 16, 21).
 - A 2026-12-04 — the state record's `disk_fs` names the filesystem; the disk alarm sends one INFO per filesystem and episode, naming every low account on it (§5 rules 16, 21).
 - A 2026-12-04 — the deaf alarm also says an account whose control agent has not answered for 30 minutes, once per episode, agentd read from the process table without `sudo`, starting nothing (§5 rule 20).
+- A 2026-12-08 — `interweave-plugin-install`: the session-channel plugin
+  from the pinned archive, signed, 2370 s budget; `upgrade fabric` ends
+  with it and fails with it (§2, rule 12).
+- A 2026-12-08 — a carrier render may take 120 s: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s (rule 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1167,10 +1172,17 @@ its record disagree, the record wins. Look it up, never read it whole:
   fabric-status names both windows (§5 rule 10).
 - A 2026-12-06 — the pin moves to 2.1.332, `stable` that day, the owner's
   choice with no tag rule; each move names its build; read back first (§8).
+- A 2026-12-08 — managed settings allow InterWeave's session channel:
+  `channelsEnabled`, `allowedChannelPlugins` naming only
+  `interweave@interweave`; `disableSideloadFlags` stays, read back with
+  the allowlist; the plugin installed by a signed action at user scope,
+  an owner-accepted exception to rule 3, rules 5 and 8 still owed;
+  `--channels` at launch where installed (§5 rule 1).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
-  agent file routing, effort denied, snapshot behind main.
+  agent file routing, effort denied, snapshot behind main, channelsEnabled,
+  allowedChannelPlugins, session channel, InterWeave channel.
 
 ### ADR-044 — Identity kinds: an agent and a human (Accepted)
 
@@ -1626,6 +1638,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-28 — W15: one transport, the mode picks none: since #723 the carrier alone in every mode, the modes name past stages; the mode file is read by presence, the position report, the Stop hook and the send's token line; no relay-outage drill is judged (§2, §6, rules 7, 9, 11, 14).
 - A 2026-11-29 — a row without `host` is on the coordinator's host (the registry's one with no `ssh`); other hosts' rows name theirs; a second host allowlists the coordinator's peers without a bootstrap dial; rule 2 now names `host` (rule 2).
 - A 2026-12-07 — an agent moves to a second host on the owner's word for that move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted there (rule 1).
+- A 2026-12-08 — the profile gains a `claude` endpoint (client kind
+  `claude-channel`) for a session's channel; the default stays `gzcoord`;
+  nothing delivers to it yet (§5 rule 12).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)

@@ -5,7 +5,8 @@ their value, and make them come back after a reboot the way this platform needs.
 
     persist_host_settings.py
 
-Three settings: the reserved ports, the firewall's admission of the roster's range, and the journal's per-account storage (below).
+Four settings: the reserved ports, the firewall's admission of the roster's range, the journal's per-account storage, and the account
+memory quota (below).
 
 The reserved ports: net.ipv4.ip_local_reserved_ports must cover the roster's port_range
 (the carrier's roster, carrier_install.ROSTER_REL, the only source: agent-fabric ADR-064 rules 1 and 2). An outgoing connection takes any port of the
@@ -53,16 +54,39 @@ directory back. No group is given to any account.
 Where the root does not persist (a Qubes AppVM, whose /etc is volatile and whose journal works) one line says it is left alone.
 The cause is the likely one, not measured on the host from here: the step reads back that its file and directory are as written.
 
+The account memory quota (agent-fabric ADR-010 §5 rule 15, A 2026-12-08, j1362): MemoryMax=<account_memory_max> on every
+user-<uid>.slice, from `hosts.<this host>.account_memory_max` in host-load.json (found as lease.py finds it: the operator's policies/
+through roots.policy, AGENT_FABRIC_HOST_LOAD first; ADR-045), as the drop-in
+$AGENT_FABRIC_SYSTEMD_D/user-.slice.d/50-agent-fabric-memory.conf: `[Slice]` and MemoryMax only. Never MemoryHigh (with swap full,
+throttling stalls every process of the account, its session with the build) and never systemd-oomd (its swap rule kills a whole
+harness unit): rule 15 says why, and this step neither writes the one nor touches the other. The value is `<n>`, `<n>K|M|G|T`
+(systemd's units, 1024-based); anything else, "infinity" included, is a failure, not a cap.
+  Across a reboot: where the root persists (host_platform) the drop-in is the persistence. Where it does not (a Qubes AppVM, /etc
+  is volatile) the boot script $AGENT_FABRIC_RC_LOCAL_D/agent-fabric-memory.rc, 0755, writes the same drop-in, reloads systemd and
+  runs set-property --runtime on every running account slice at boot (lingering accounts' slices run before it); the drop-in is also written now, which is what makes the setting live. Files are replaced whole and only when they differ.
+  Now: the live memory.max of every running user-<uid>.slice (<AGENT_FABRIC_CGROUP_ROOT>/user.slice/user-<uid>.slice/memory.max) is
+  read; a slice that does not already hold the value gets `systemctl daemon-reload`, and is read again; one that still does not gets
+  `systemctl set-property --runtime user-<uid>.slice MemoryMax=<value>` (--runtime: the drop-in stays the only persistent copy), and is
+  read again. A slice that does not read back as the value, or whose memory.max cannot be read, is a failure. The line says which
+  of the two applied it. MEASURED: nothing on the host from here (no root in a session): whether daemon-reload alone applies a
+  drop-in to a running slice is NOT measured, hence the per-slice fallback, decided by the read-back and never assumed; the owner's
+  first run on develop-qzapp is the measurement, and the live-check records it. NOT measured either: a reboot with the cap persisted.
+  A host without the value (no entry, or no field): one line, nothing written, and a drop-in or boot script of ours from before is
+  removed, then systemd reloaded; a running slice keeps its live value until its next set-property or the reboot (not measured
+  otherwise). A policy that cannot be read is a failure with nothing changed, not "no value".
+
 CONTRACT
   argv    none; any is a usage line on stderr, exit 2
   env     AGENT_FABRIC_PROC_ROOT (/proc), AGENT_FABRIC_RC_LOCAL_D (/rw/config/rc.local.d),
           AGENT_FABRIC_SYSCTL_D (/etc/sysctl.d), AGENT_FABRIC_JOURNALD_D (/etc/systemd/journald.conf.d),
-          AGENT_FABRIC_JOURNAL_DIR (/var/log/journal), AGENT_FABRIC_MACHINE_ID (/etc/machine-id), AGENT_FABRIC_PLATFORM (host_platform), AGENT_FABRIC_HOSTS_REGISTRY, PATH
+          AGENT_FABRIC_JOURNAL_DIR (/var/log/journal), AGENT_FABRIC_MACHINE_ID (/etc/machine-id), AGENT_FABRIC_PLATFORM (host_platform), AGENT_FABRIC_HOSTS_REGISTRY, AGENT_FABRIC_HOST_LOAD (the policy), AGENT_FABRIC_SYSTEMD_D (/etc/systemd/system),
+          AGENT_FABRIC_CGROUP_ROOT (/sys/fs/cgroup), PATH
           (firewall-cmd, systemctl; the only variable a child gets besides LC_ALL=C)
   stdout  one line per setting: what was found and what was done
   stderr  every failure, as `persist-host-settings: <why>`
   exit    0 done (also: already so); 1 the roster or the live value cannot be read, the value is not covered after the write,
-          the firewall cannot be read or set or does not read back as admitted, the journal settings cannot be written or journald not restarted, or the boot file cannot be installed — a failed install IS counted, it is the whole point of the step (unlike
+          the firewall cannot be read or set or does not read back as admitted, the journal settings cannot be written or journald not restarted, the account memory policy cannot be read, the cgroup root is not the unified hierarchy, the value is invalid, the drop-in
+          cannot be written or a running slice does not read back as the value, or the boot file cannot be installed — a failed install IS counted, it is the whole point of the step (unlike
           persist_accounts' boot script); 2 usage
 """
 from __future__ import annotations
@@ -392,15 +416,177 @@ def _journal(env: Mapping[str, str]) -> int:
     return 0
 
 
+MEMORY_POLICY = "host-load.json"
+MEMORY_DROPIN_REL = os.path.join("user-.slice.d", "50-agent-fabric-memory.conf")
+MEMORY_RC_NAME = "agent-fabric-memory.rc"
+MEMORY_MIN_BYTES = 1024 ** 2
+MEMORY_VALUE = re.compile(r"([0-9]+)([KMGT]?)")
+SLICE_DIR = re.compile(r"user-[0-9]+\.slice")
+SYSTEMCTL_TIMEOUT_S = 60
+
+
+class MemoryError_(Exception):
+    pass
+
+
+def account_memory_max(env: Mapping[str, str], root: str, host: str) -> str | None:
+    """This host's account_memory_max, None when the host has no entry or no field (no cap, by the policy's own statement). A policy
+    that cannot be read or is the wrong shape is an error: whether the host is capped is then unknown."""
+    path = env.get("AGENT_FABRIC_HOST_LOAD") or roots.policy(MEMORY_POLICY, engine=root)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            hosts = json.load(fh).get("hosts", {})
+        entry = hosts.get(host, {})
+        value = entry.get("account_memory_max")
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError) as e:
+        raise MemoryError_(f"{path} cannot be read as a policy ({e.__class__.__name__}): whether {host} has an account memory cap is unknown") from None
+    if value is not None and not isinstance(value, str):
+        raise MemoryError_(f"account_memory_max of {host} in {path} is {json.dumps(value)}, not a string like \"12G\"")
+    return value
+
+
+def memory_bytes(value: str) -> int:
+    m = MEMORY_VALUE.fullmatch(value)
+    if m is None:
+        raise MemoryError_(f"account_memory_max {value!r} is not <n> or <n>K|M|G|T (\"infinity\" is no cap, and is not written)")
+    n = int(m.group(1)) * 1024 ** ("KMGT".index(m.group(2)) + 1 if m.group(2) else 0)
+    # Below a page the kernel stores 0 pages, and a cap of 0 kills every process of every account; "12" for "12G" is the typo this
+    # catches, and nothing an account could run in fits under 1 MiB (review of #831, F6).
+    if n < MEMORY_MIN_BYTES:
+        raise MemoryError_(f"account_memory_max {value!r} is {n} bytes, under the {MEMORY_MIN_BYTES} floor: a forgotten unit letter?")
+    return n
+
+
+def memory_dropin(value: str) -> str:
+    return ("# agent-fabric: the account quota (ADR-010 §5 rule 15, A 2026-12-08). Generated by\n"
+            "# tools/fabric/provisioning/persist_host_settings.py from account_memory_max in host-load.json. MemoryMax only: no MemoryHigh.\n"
+            f"[Slice]\nMemoryMax={value}\n")
+
+
+def memory_rc_script(value: str, dropin: str) -> str:
+    # `value` is validated (digits and one unit letter) and `dropin` is a path of ours: neither can carry shell syntax.
+    return f"""#!/bin/sh
+# agent-fabric: the account memory quota ({value} MemoryMax per user slice), after every boot (ADR-010 §5 rule 15).
+#
+# Generated by tools/fabric/provisioning/persist_host_settings.py from account_memory_max in host-load.json. A Qubes AppVM's /etc
+# is volatile, so the drop-in is made here, at boot; /rw/config/rc.local.d is what persists.
+d='{os.path.dirname(dropin)}'
+rc=0
+mkdir -p "$d" || exit 1
+printf '%s\\n' '[Slice]' 'MemoryMax={value}' > "$d/.50-agent-fabric-memory.tmp" || exit 1
+mv "$d/.50-agent-fabric-memory.tmp" "$d/{os.path.basename(dropin)}" || exit 1
+systemctl daemon-reload || exit 1
+# Lingering accounts' slices are already running when this runs (agent-fabric-accounts.rc enables linger first), and whether a reload
+# alone reaches a running slice is not measured: say the value to each, as persist_host_settings.py does where a read-back disagrees.
+for s in /sys/fs/cgroup/user.slice/user-[0-9]*.slice; do
+    [ -d "$s" ] || continue
+    systemctl set-property --runtime "${{s##*/}}" 'MemoryMax={value}' || rc=1
+done
+exit $rc
+"""
+
+
+def _systemctl(env: Mapping[str, str], *args: str) -> None:
+    try:
+        r = subprocess.run(["systemctl", *args], env={"PATH": env.get("PATH") or DEFAULT_PATH, "LC_ALL": "C"}, capture_output=True,
+                           text=True, timeout=SYSTEMCTL_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise MemoryError_(f"systemctl {' '.join(args)} could not be run ({e.__class__.__name__})") from None
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout).strip().splitlines()
+        raise MemoryError_(f"systemctl {' '.join(args)} exited {r.returncode}" + (f": {detail[0]}" if detail else ""))
+
+
+def _unlink(path: str) -> bool:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _slices(env: Mapping[str, str]) -> list[tuple[str, str]]:
+    """(unit, memory.max path) of every running account slice."""
+    root = env.get("AGENT_FABRIC_CGROUP_ROOT") or "/sys/fs/cgroup"
+    # cgroup v1 and hybrid hosts keep user.slice elsewhere: a missing one there would read as "no slices", a silent pass (review of #831, F2).
+    if not os.path.exists(os.path.join(root, "cgroup.controllers")):
+        raise MemoryError_(f"{root} is not the unified cgroup hierarchy (no cgroup.controllers): memory.max cannot be read back")
+    base = os.path.join(root, "user.slice")
+    try:
+        names = sorted(n for n in os.listdir(base) if SLICE_DIR.fullmatch(n))
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        raise MemoryError_(f"{base} cannot be listed ({e.__class__.__name__}): which account slices run is unknown") from None
+    return [(n, os.path.join(base, n, "memory.max")) for n in names]
+
+
+def _wrong(slices: list[tuple[str, str]], want: int) -> list[str]:
+    """The slices whose memory.max is not `want`; one that cannot be read is an error, never a pass. The kernel keeps the limit in
+    pages and shows pages * page size, so a byte count that is not a page multiple reads back rounded down (review of #831, F1)."""
+    want -= want % os.sysconf("SC_PAGE_SIZE")
+    bad = []
+    for unit, path in slices:
+        try:
+            with open(path, encoding="ascii") as fh:
+                have = fh.read().strip()
+        except (OSError, UnicodeDecodeError) as e:
+            raise MemoryError_(f"{path} cannot be read ({e.__class__.__name__}): the cap of {unit} is unknown") from None
+        if have != str(want):
+            bad.append(unit)
+    return bad
+
+
+def _memory(env: Mapping[str, str], root: str) -> int:
+    prof = host_platform.profile(host_platform.detect(env))
+    systemd_d = env.get("AGENT_FABRIC_SYSTEMD_D") or "/etc/systemd/system"
+    rcd = env.get("AGENT_FABRIC_RC_LOCAL_D") or "/rw/config/rc.local.d"
+    dropin, rc_path = os.path.join(systemd_d, MEMORY_DROPIN_REL), os.path.join(rcd, MEMORY_RC_NAME)
+    try:
+        value = account_memory_max(env, root, identity.current_host())
+        if value is None:
+            gone = [p for p in (dropin, *(() if prof.persists_across_reboot else (rc_path,))) if _unlink(p)]
+            if gone:
+                _systemctl(env, "daemon-reload")
+            print("account memory: this host has no account_memory_max: no cap written" +
+                  (f"; removed {', '.join(gone)} and reloaded systemd (a running slice keeps its live value)" if gone else ""))
+            return 0
+        want = memory_bytes(value)
+        wrote = _install(dropin, memory_dropin(value), 0o644)
+        if not prof.persists_across_reboot:
+            wrote = _install(rc_path, memory_rc_script(value, dropin), 0o755) or wrote
+        slices = _slices(env)
+        bad = _wrong(slices, want)
+        how = []
+        if bad:
+            _systemctl(env, "daemon-reload")
+            how.append("daemon-reload")
+            bad = _wrong(slices, want)
+            for unit in bad:
+                _systemctl(env, "set-property", "--runtime", unit, f"MemoryMax={value}")
+            if bad:
+                how.append(f"set-property --runtime on {len(bad)} of {len(slices)}")
+            bad = _wrong(slices, want)
+        if bad:
+            raise MemoryError_(f"{', '.join(bad)} does not read back memory.max {want} after {' and '.join(how)}")
+    except (MemoryError_, OSError) as e:
+        _say(f"account memory: {e}")
+        return 1
+    print(f"account memory: MemoryMax={value} ({want}) on {len(slices)} running user slice(s), read back as memory.max; "
+          f"{'applied by ' + ' then '.join(how) if how else 'already so'}; "
+          f"{dropin}{' and ' + rc_path if not prof.persists_across_reboot else ''} {'written' if wrote else 'already as it should be'}")
+    return 0
+
+
 def run(environ: Mapping[str, str] | None = None, root: str = ROOT) -> int:
-    """All three settings always run: a host whose ports cannot be reserved still gets its firewall admission, and the reverse."""
+    """All four settings always run: a host whose ports cannot be reserved still gets its firewall admission, and the reverse."""
     env = os.environ if environ is None else environ
     try:
         low, high = carrier_install.roster_port_range(root)
     except carrier_install.InstallError as e:
         _say(str(e))
         return 1
-    return max(_reserve(env, low, high), _admit(env, root, low, high), _journal(env))
+    return max(_reserve(env, low, high), _admit(env, root, low, high), _journal(env), _memory(env, root))
 
 
 def main(argv: list[str] | None = None) -> int:

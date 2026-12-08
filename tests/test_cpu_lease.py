@@ -413,6 +413,62 @@ def main() -> int:
         drain([h1])
         write_policy({"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: {"cpu_slots": 2}}})
 
+        # ---- the cargo shim's memory floor (A 2026-12-08): cargo_need_mem_mb, checked under the slot, cargo only
+        def meminfo(avail_mb: int | str) -> str:
+            path = f"{sandbox}/meminfo"
+            with open(path, "w") as fh:
+                fh.write(f"MemTotal:       32000000 kB\nMemAvailable:   {avail_mb * 1024 if isinstance(avail_mb, int) else avail_mb} kB\n")
+            return path
+
+        write_policy({"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: {"cpu_slots": 2, "cargo_need_mem_mb": 6144}}})
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(6143))
+        rc, _o, errs = finish(p)
+        check("cargo build with MemAvailable under cargo_need_mem_mb: exit 75, reason=memory, the tool not run",
+              rc == 75 and reason(errs) == "memory" and not os.path.exists(p.out) and "needs 6144 MB" in errs, f"{rc} {errs}")  # type: ignore[attr-defined]
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(6144))
+        rc, _o, errs = finish(p)
+        check("control: MemAvailable exactly at the floor runs the tool", rc == 0 and os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        rc, lines = who()
+        check("a refused build frees its cpu slot", lines == ["free: cpu.1", "free: cpu.2"], str(lines))
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo("junk"))
+        rc, _o, errs = finish(p)
+        check("MemAvailable that does not read is exit 2, reason=memory-unknown, never a pass",
+              rc == 2 and reason(errs) == "memory-unknown" and not os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=f"{sandbox}/no-meminfo")
+        rc, _o, errs = finish(p)
+        check("no meminfo file: memory-unknown too", rc == 2 and reason(errs) == "memory-unknown", f"{rc} {errs}")
+        p = shim("dotnet", "build", AGENT_FABRIC_MEMINFO=meminfo(1))
+        rc, _o, errs = finish(p)
+        check("dotnet has no memory floor", rc == 0 and os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        p = shim("cargo", "--version", AGENT_FABRIC_MEMINFO=meminfo(1))
+        rc, _o, errs = finish(p)
+        check("a light cargo subcommand has none either (nothing is read)", rc == 0 and os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        held_cpu = shim("cargo", "test", mode="hold", AGENT_FABRIC_MEMINFO=meminfo(8000))
+        started(held_cpu)
+        rc, lines = who()
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(1), FABRIC_CPU_SLOT="1/2")
+        rc2, _o, errs2 = finish(p)
+        check("a nested cargo (FABRIC_CPU_SLOT) takes no slot and no floor: the build that holds the slot is not refused by its own children",
+              rc2 == 0 and os.path.exists(p.out) and lines[0].startswith("held: "), f"{rc2} {errs2} {lines}")  # type: ignore[attr-defined]
+        drain([held_cpu])
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(1), CI="1")
+        rc, _o, errs = finish(p)
+        check("CI: no slot and no floor", rc == 0 and os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(1), AGENT_FABRIC_CPU_LEASE="0")
+        rc, _o, errs = finish(p)
+        check("the cpu opt-out: no slot and no floor", rc == 0 and os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        write_policy({"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: {"cpu_slots": 2}}})
+        p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(1))
+        rc, _o, errs = finish(p)
+        check("a host without cargo_need_mem_mb passes none: the build runs on 1 MB available", rc == 0 and os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        for label, value in (("0", 0), ("'6144'", "6144"), ("true", True), ("-1", -1), ("null-ish string", "")):
+            write_policy({"cores_per_slot": 4, "hosts": {HOST: {"cpu_slots": 2, "cargo_need_mem_mb": value}}})
+            p = shim("cargo", "build", AGENT_FABRIC_MEMINFO=meminfo(8000))
+            rc, _o, errs = finish(p)
+            check(f"cargo_need_mem_mb {label}: exit 2, reason=cpu-policy, the tool not run",
+                  rc == 2 and reason(errs) == "cpu-policy" and not os.path.exists(p.out), f"{rc} {errs}")  # type: ignore[attr-defined]
+        write_policy({"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: {"cpu_slots": 2}}})
+
         # ---- fixture hygiene: no lease directory, an unopenable slot
         p = shim("cargo", "build", AGENT_FABRIC_LEASES=f"{sandbox}/nowhere")
         rc, _o, errs = finish(p)

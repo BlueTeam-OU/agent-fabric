@@ -24,7 +24,7 @@ import re
 import subprocess
 
 from control import units
-from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP
+from control.carrier_install import CARRIER_NAME, CARRIER_START_BUDGET_S, CARRIER_STOP_BUDGET_S, START_OP, STOP_OP
 from provisioning.move import ACCOUNT_JOBS, JOBS_FILE, OPEN_EXIT, Env, Refused, read_json
 
 UNIT_PATTERN = "agent-fabric-*"
@@ -139,7 +139,7 @@ class CutOver:
                      + f"disable --now every enabled {UNIT_PATTERN} user unit and every {CARRIER_PATTERN} unit of {self.login}, and read each back")
             return
         if via_ctl:
-            rc = self.ctl(STOP_OP)
+            rc = self.ctl(STOP_OP, timeout=CARRIER_STOP_BUDGET_S)
             if rc != 0:
                 raise Refused(f"fabric-ctl {self.login} {STOP_OP} --via hostexec on {host} failed (exit {rc}); the target is not started")
             self.say(f"1. {host}: the carrier's units are stopped")
@@ -202,7 +202,8 @@ class CutOver:
         if state != "active":
             raise Refused(f"{units.UNIT} of {self.login} on {host} reads {state} after the start")
         self.say(f"2. {host}: the control agent is active")
-        rc = self.ctl(START_OP)
+        # The action's own budget: a render alone may take RENDER_TIMEOUT_S, and a shorter bound here reports a start that is still going as failed.
+        rc = self.ctl(START_OP, timeout=CARRIER_START_BUDGET_S)
         if rc != 0:
             raise Refused(f"fabric-ctl {self.login} {START_OP} --via hostexec on {host} failed (exit {rc}): the roster row may not be merged yet")
         for _ in range(PING_TRIES):

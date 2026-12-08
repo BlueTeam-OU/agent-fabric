@@ -231,6 +231,21 @@ class UpgradeClaude(unittest.TestCase):
         self.assertEqual(out[0]["status"], "upgraded")
         self.assertFalse(U.upgrade_running())
 
+    def test_session_pids_counts_a_version_comm_harness_and_not_its_pty_host(self):
+        # j238: the same comm-only pgrep blindness as presence; an upgrade or restart would not have seen the session.
+        proc = tempfile.mkdtemp(prefix="upgrade-proc-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(proc, ignore_errors=True))
+        for pid, argv in ((100, "/v/2.1.322\0--x"), (200, "claude bg-pty-host"), (300, "claude\0daemon")):
+            os.mkdir(os.path.join(proc, str(pid)))
+            with open(os.path.join(proc, str(pid), "stat"), "w") as fh:
+                fh.write(f"{pid} (2.1.322) S 60 1 1 0 -1")
+            with open(os.path.join(proc, str(pid), "cmdline"), "w") as fh:
+                fh.write(argv + "\0")
+        seen: list[list[str]] = []
+        self.assertEqual(U.session_pids(self_pid=999, proc=proc, run=lambda a: seen.append(a) or "100\n200\n300\n"), [100])
+        import re
+        self.assertTrue(re.fullmatch(seen[0][seen[0].index("-x") + 1], "2.1.322"), "pgrep is asked for the version comm too")
+
     def test_session_pids_this_uids_claude_except_the_daemons_own_children(self):
         proc = tempfile.mkdtemp(prefix="upgrade-proc-")
         self.addCleanup(lambda: __import__("shutil").rmtree(proc, ignore_errors=True))
@@ -256,7 +271,7 @@ class UpgradeClaude(unittest.TestCase):
             U.session_pids(self_pid=999, proc=proc, run=broken)
         argv_seen: list[list[str]] = []
         U.session_pids(uid=1234, self_pid=999, proc=proc, run=lambda a: argv_seen.append(a) or "")
-        self.assertEqual(argv_seen, [["pgrep", "-u", "1234", "-x", "claude"]])
+        self.assertEqual(argv_seen, [["pgrep", "-u", "1234", "-x", r"claude|[0-9]+\.[0-9]+\.[0-9]+"]])
 
     def test_a_pgrep_that_fails_nothing_installed_nothing_signalled_the_reason_said(self):
         f = Fx(self)
@@ -455,6 +470,12 @@ class FabricFx:
         git(self.seed, "push", "-q", "origin", "main")
         git(self.base, "clone", "-q", origin, self.root)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.base, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        # Every upgrade ends with the plugin step, which would run this host's claude and fetch an archive: a test of another step
+        # sees it current. PluginStep replaces this stand-in with the cases.
+        from control import carrier_plugin
+        stand_in = mock.patch.object(carrier_plugin, "plugin_install", lambda *a, **k: {"status": "current"})
+        stand_in.start()
+        tc.addCleanup(stand_in.stop)
 
     def advance(self, msg: str, files: dict[str, str] | None = None) -> str:
         for rel, text in (files or {f"{msg}.txt": msg}).items():
@@ -838,6 +859,41 @@ class RosterStep(unittest.TestCase):
         self.assertEqual((r["status"], r["roster"]), ("current", "re-rendered"))
 
 
+class PluginStep(unittest.TestCase):
+    """`upgrade fabric` ends with the plugin step (j1355): the carrier's Claude Code plugin follows the pin the commit carries."""
+
+    def go(self, outcome, head=False):
+        from control import carrier_plugin
+        f = FabricFx(self)
+        seen = []
+
+        def step(request, **kw):
+            seen.append((request, kw["root"], kw["home"], kw["state"]))
+            return outcome
+        with mock.patch.object(carrier_plugin, "plugin_install", step):
+            r = U.upgrade_fabric(freq(f.head() if head else f.advance("two")), **f.opts())
+        return r, seen, f
+
+    def test_an_installed_plugin_is_said_in_the_reply_and_is_not_a_failure(self):
+        r, seen, f = self.go({"status": "installed", "version": "0.4.0"})
+        self.assertEqual((r["status"], r["plugin"]), ("upgraded", "installed"))
+        self.assertNotIn("reason", r)
+        (request, root, home, state), = seen
+        self.assertEqual((request, root, home), ({}, f.root, f.base))
+        self.assertEqual(state, U.state_dir(f.base, f.env))
+
+    def test_a_current_plugin_says_nothing_and_a_current_checkout_runs_the_step_too(self):
+        r, seen, _ = self.go({"status": "current"}, head=True)
+        self.assertEqual(r["status"], "current")
+        self.assertNotIn("plugin", r)
+        self.assertEqual(len(seen), 1)
+
+    def test_a_plugin_step_that_failed_or_was_refused_is_the_upgrades_failure_in_its_answer(self):
+        for status in ("failed", "refused"):
+            r, _, _ = self.go({"status": status, "reason": "claude is not installed"})
+            self.assertEqual((r["status"], r["plugin"], r["reason"]), ("failed", f"{status} (claude is not installed)", f"plugin: {status} (claude is not installed)"), status)
+
+
 class PortAdditions(unittest.TestCase):
     """What the Node suite could not say: the port's own seams."""
 
@@ -873,7 +929,7 @@ class PortAdditions(unittest.TestCase):
         def pgrep(argv):
             raise subprocess.CalledProcessError(2, argv)
         r = U.upgrade_once(req(), **f.opts(me="h/db-admin", pgrep=pgrep))
-        self.assertRegex(r["reason"], r"\(pgrep: Command failed: pgrep -u \d+ -x claude\)")
+        self.assertRegex(r["reason"], r"\(pgrep: Command failed: pgrep -u \d+ -x [^)]+\)")
 
         def missing(argv):
             raise FileNotFoundError(2, "No such file", "pgrep")

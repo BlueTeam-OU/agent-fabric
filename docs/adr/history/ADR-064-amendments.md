@@ -819,3 +819,7 @@ The first move is edge-hosting's, from develop-qzapp to fabric-h2
 A rename of the login to `edge-hosting-fabric-h2`, which the owner
 preferred on 2026-11-29, follows as its own step after the move
 (the owner, 2026-12-07: "Move, rename later").
+
+### Amendment 2026-12-08 — The profile gains the claude endpoint for a session's channel
+
+The owner made the session's own channel the top priority on 2026-12-08 (job j1355). §3 keeps the Claude Code channel bridge out of the carrier, and that stands: delivery must not stop when no session runs. The bridge joins the profile instead as a session's own endpoint, `claude`, admitting only the `claude-channel` client kind, beside `gzcoord` and `fabric-control`; the default endpoint stays `gzcoord`, so a message that names no endpoint still reaches the carrier and the inbox. The pinned 0.4.0 daemon takes the entry as written (read back on develop-qzapp, `docs/live-checks/2026-12-08-session-channel-allowlist.md`). Built by python-dev-01 in `roster.py`. What sends to the `claude` endpoint is not decided: until it is, a session's channel registers and carries nothing, and the inbox watch is the delivery (job j1356).

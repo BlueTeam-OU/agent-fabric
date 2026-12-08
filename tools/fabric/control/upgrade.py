@@ -90,6 +90,7 @@ from control import opsutil as util
 from provisioning import bounded
 import roots  # noqa: E402 — control.opsutil puts tools/fabric on sys.path
 import operator_checkout  # noqa: E402
+import session_proc  # noqa: E402
 from gzcoord.carrier import CARRIER_NAME  # noqa: E402
 
 PIECES = ["claude", "fabric"]
@@ -339,7 +340,7 @@ def write_marker(directory: str, marker: dict) -> None:
 
 def _pgrep_said(e: BaseException) -> str:
     """The first line of execFileSync's message for a pgrep that failed:
-    `Command failed: pgrep -u … -x claude`, `spawnSync pgrep ENOENT`."""
+    `Command failed: pgrep -u … -x <comm pattern>`, `spawnSync pgrep ENOENT`."""
     said = util.node_error(e, list(getattr(e, "cmd", None) or ["pgrep"]))
     return "spawnSync " + said[len("spawn "):] if said.startswith("spawn ") else said
 
@@ -361,7 +362,7 @@ def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None 
     uid = os.getuid() if uid is None else uid
     self_pid = os.getpid() if self_pid is None else self_pid
     try:
-        text = (run or _pgrep)(["pgrep", "-u", str(uid), "-x", "claude"])
+        text = (run or _pgrep)(["pgrep", "-u", str(uid), "-x", session_proc.PGREP_COMM])
     except subprocess.CalledProcessError as e:
         if e.returncode == 1:
             return []
@@ -377,6 +378,10 @@ def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None 
                 stat_line = fh.read()
         except OSError:
             continue   # gone already
+        # pgrep lists by comm only, and bg-pty-host and unclaimed spares share the harness's version comm: only that comm
+        # is asked about argv (session_proc.not_a_helper), the same rule presence and the session probe apply.
+        if not session_proc.not_a_helper(pid, proc):
+            continue
         # A stat line that does not parse has no parent to compare: the pid is
         # counted, as the Node counted it (NaN is never the daemon's pid) — a
         # live `claude` is a session until shown to be the daemon's own child.
@@ -718,6 +723,18 @@ def rerender_roster(root: str, home: str, env: dict[str, str], run: Callable[...
     return f"{out['status']}{detail}"
 
 
+def install_plugin(root: str, home: str, env: dict[str, str], run: Callable[..., Any]) -> str | None:
+    """None when the plugin is on the pinned release already, else "installed" or the failure, one line. Runs on every upgrade, moved or
+    not: a pin bump arrives with the commit, a plugin left behind by an earlier failure is repaired by the next, and a plugin already
+    current fetches nothing."""
+    from control import carrier_plugin   # carrier_plugin imports carrier_install, which imports this module
+    out = carrier_plugin.plugin_install({}, root=root, home=home, state=state_dir(home, env), run=run)
+    if out["status"] == "current":
+        return None
+    detail = f" ({out['reason']})" if out.get("reason") else ""
+    return f"{out['status']}{detail}"
+
+
 def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None = None, run: Callable[..., Any] = default_run,
                    pgrep: Callable[[list[str]], str] | None = None, sessions: list[int] | None = None, proc: str = "/proc",
                    env: dict[str, str] | None = None, sleep: Callable[[float], None] = time.sleep, **_unused: Any) -> dict:
@@ -849,9 +866,13 @@ def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None =
     roster_step = rerender_roster(root, home, env, run, sleep)
     if roster_step and roster_step != "re-rendered":
         reason = f"{reason}; roster: {roster_step}" if reason else f"roster: {roster_step}"
+    plugin_step = install_plugin(root, home, env, run)
+    if plugin_step and plugin_step != "installed":
+        reason = f"{reason}; plugin: {plugin_step}" if reason else f"plugin: {plugin_step}"
     return {
         "status": "failed" if reason else "current" if not moved else "upgraded", "piece": "fabric", "from": from_, "to": to,
         **({"roster": roster_step} if roster_step else {}),
+        **({"plugin": plugin_step} if plugin_step else {}),
         **({"provider": provider} if provider else {}), **({"reason": reason} if reason else {}),
         **({"carrier": carrier} if carrier else {}),
         **({"operator": "; ".join(operator_notes)} if operator_notes else {}),

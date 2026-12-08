@@ -562,6 +562,38 @@ class Presence(Base):
             raise OSError("no hold dir")
         self.assertIs(ops.presence(proc=proc, self_pid=999, run=pgrep("100\n"), who=who, binding=binding, hold_status=no_hold)["planning"], False, "an unreadable hold is not planning")
 
+    def test_a_harness_whose_comm_is_its_version_is_a_session(self):
+        # j238: 2.1.322+ runs as comm `2.1.322`; `pgrep -x claude` never listed it and presence said "none" for a working
+        # session. The fake pgrep is the real one's regex over the table, so the pattern asked for is what decides.
+        import re
+        proc = self.scratch("presence-version-proc-")
+        write(os.path.join(proc, "stat"), "cpu  1 2 3\nbtime 1790000000\n")
+        table = {}
+
+        def add(pid, comm, argv0, ticks=1000, ppid=50):
+            write(os.path.join(proc, str(pid), "stat"), f"{pid} ({comm}) S {ppid} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {ticks} 0 0")
+            write(os.path.join(proc, str(pid), "cmdline"), argv0 + "\0", "w")
+            table[pid] = comm
+        add(100, "2.1.322", "/home/x/.local/share/claude/versions/2.1.322", 2000)
+        add(200, "2.1.322", "claude bg-pty-host")
+        add(300, "2.1.322", "claude", 3000, ppid=60)
+        write(os.path.join(proc, "300", "cmdline"), "claude\0daemon\0")
+        add(400, "bash", "bash")
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append(cmd)
+            pat = re.compile(cmd[cmd.index("-x") + 1])
+            hits = "".join(f"{p}\n" for p, c in table.items() if pat.fullmatch(c))
+            if not hits:
+                raise subprocess.CalledProcessError(1, cmd, "", "")
+            return subprocess.CompletedProcess(cmd, 0, hits, "")
+        who = {"agent": "web-dev-01", "host": "h", "role": "web-dev", "binding": "/nonexistent"}
+        r = ops.presence(proc=proc, self_pid=999, run=run, who=who, binding={"project": "p"}, hold_status=lambda: {"held": False})
+        self.assertEqual([r["online"], r["sessions"]], [True, 1], "the version-comm harness is the one session; pty host and daemon are not")
+        # positive control: the old pattern lists nothing here
+        self.assertIsNone(re.compile("claude").fullmatch("2.1.322"))
+
 
 if __name__ == "__main__":
     unittest.main()

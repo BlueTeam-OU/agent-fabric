@@ -14,9 +14,20 @@ CONTRACT
                                     that runs cargo never waits on its own slot
             CI                      set: no slot
             AGENT_FABRIC_LEASES     the lease directory, as fabric-lease reads it
+            AGENT_FABRIC_MEMINFO    where MemAvailable is read for cargo's floor,
+                                    /proc/meminfo when unset or empty
             AGENT_FABRIC_CPU_TOOLS  where the real tools are, /usr/bin when
                                     unset or empty (tests; /usr/bin/cargo named
                                     by path bypasses the shim, accepted in the ADR)
+  memory    cargo's heavy subcommands also pass this host's `cargo_need_mem_mb`
+            (policies/host-load.json, ADR-010 §5 rule 9, A 2026-12-08) as
+            fabric-lease's --need-mem does: with less MemAvailable the build is
+            refused, exit 75, reason=memory, after the cpu slot is taken and
+            before the tool starts; unreadable MemAvailable is exit 2,
+            reason=memory-unknown. A host without the value has no floor; dotnet
+            has none. The shim takes `cpu` and no `heavy`: `heavy` would allow
+            one build host-wide. The floor is checked at the start only; a build
+            that grows afterwards is bounded by the account's MemoryMax (rule 15).
   heavy     cargo build b test t check c clippy run r bench doc install nextest
             llvm-cov; dotnet build test publish run pack. Everything else — fmt,
             metadata, tree, --version, new, add, restore, --info, and any
@@ -25,9 +36,10 @@ CONTRACT
   stdout    the tool's, nothing of ours
   stderr    the tool's; ours are fabric-lease's lines (lease.py acquire_cpu):
             the wait, the grant, the refusal ending reason=held|timeout|nodir|
-            unopenable|cpu-policy|cpu-wait, and the opt-out line
-  exit      the tool's (it is this process, exec'd); 75 no slot came free; 2 a
-            lease directory, lease file, policy or wait that cannot be used;
+            unopenable|cpu-policy|cpu-wait|memory|memory-unknown, and the opt-out line
+  exit      the tool's (it is this process, exec'd); 75 no slot came free, or cargo's
+            MemAvailable floor is not met; 2 a lease directory, lease file, policy,
+            wait or MemAvailable that cannot be used;
             127 / 126 the real tool is absent / not executable
 
 HOW. The process takes the slot and then EXECS the tool with the slot's
@@ -131,7 +143,15 @@ def run(argv: list[str]) -> int:
         return plain(path, args, pipe_ignored)
     policy = lease.cpu_policy()
     leases = os.environ.get("AGENT_FABRIC_LEASES") or lease.DEFAULT_LEASES
-    slot = lease.acquire_cpu(leases, policy, lease.clean_label(f"{tool} {sub}"), lease.cpu_wait(policy))
+    label = lease.clean_label(f"{tool} {sub}")
+    slot = lease.acquire_cpu(leases, policy, label, lease.cpu_wait(policy))
+    if tool == "cargo" and policy.need_mem_mb is not None:
+        # After the slot, while holding it. Two builds on different slots starting together both read the same MemAvailable and
+        # both pass: this is a floor per start, not a serialisation (that would be `heavy`, which rule 9 does not give cargo);
+        # each account's MemoryMax (rule 15) bounds that account's builds; across accounts nothing here bounds the sum. A refusal exits this process, which frees the slot.
+        floor = lease.Args()
+        floor.name, floor.need = label, str(policy.need_mem_mb)
+        lease.check_memory(floor, os.environ.get("AGENT_FABRIC_MEMINFO") or lease.DEFAULT_MEMINFO)
     return lease.hold_and_exec([path, *args], slot, pipe_ignored)
 
 

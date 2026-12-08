@@ -28,7 +28,7 @@ import move_agent  # noqa: E402
 from provisioning import move, move_keys as mk, worker_args  # noqa: E402
 from provisioning.move import Env, Move, Refused  # noqa: E402
 from provisioning.move_cutover import CutOver  # noqa: E402
-from control.carrier_install import CARRIER_NAME, START_OP, STOP_OP  # noqa: E402
+from control.carrier_install import CARRIER_NAME, CARRIER_START_BUDGET_S, CARRIER_STOP_BUDGET_S, START_OP, STOP_OP  # noqa: E402
 from provisioning.move_host import Hx  # noqa: E402
 
 LOGIN, AID = "edge-hosting", "01a00bc1-4805-7e5b-ab38-2fe6e65b2eed"
@@ -854,7 +854,8 @@ def main() -> int:
     hung = subprocess.Popen(["sh", "-c", move.CLONE, "_", "u", "t", "", src_head], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             env={**env, "HOME": dest3}, start_new_session=True)
     for _ in range(100):
-        if any(n.startswith(".move-store") for n in os.listdir(dest3)):
+        # The store inside is made by git init, after the sh has its traps: the directory alone appears before them.
+        if any(os.path.isdir(os.path.join(dest3, n, "store")) for n in os.listdir(dest3) if n.startswith(".move-store")):
             break
         time.sleep(0.05)
     made = [n for n in os.listdir(dest3) if n.startswith(".move-store")]
@@ -863,6 +864,20 @@ def main() -> int:
     check("positive control: the scratch directory exists while the clone waits for its pack", len(made) == 1, os.listdir(dest3))
     check("a hangup mid-carry removes the scratch directory holding the half-built store (on a sh whose EXIT trap does not run for a signal, which this host's sh is not, the named signals do it)",
           [n for n in os.listdir(dest3) if n.startswith(".move-store")] == [], os.listdir(dest3))
+    # The race itself, made deterministic: a mktemp that hangs up its own session at the instant a dropped connection would have to
+    # hit, once after it answered and once between making the directory and answering (where mktemp itself is what the hangup kills).
+    real_mktemp = shutil.which("mktemp")
+    for when, body in (("after mktemp answers", 'echo "$d"\nkill -HUP 0\nsleep 5\n'),
+                       ("while mktemp is between making the directory and naming it", 'kill -HUP 0\necho "$d"\nsleep 5\n')):
+        dest7 = tempfile.mkdtemp(prefix="move-agent-dest-", dir=WORK)
+        fakebin = tempfile.mkdtemp(prefix="move-agent-bin-", dir=WORK)
+        with open(os.path.join(fakebin, "mktemp"), "w") as fh:
+            fh.write(f'#!/bin/sh\nd=$({real_mktemp} "$@") || exit 1\n' + body)
+        os.chmod(os.path.join(fakebin, "mktemp"), 0o755)
+        race = subprocess.run(["sh", "-c", move.CLONE, "_", "u", "t", "", src_head], stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+                              env={**env, "HOME": dest7, "PATH": fakebin + os.pathsep + env.get("PATH", "")}, start_new_session=True)
+        check(f"a hangup {when} still removes the scratch directory", race.returncode != 0
+              and [n for n in os.listdir(dest7) if n.startswith(".move-store")] == [], (race.returncode, race.stderr, os.listdir(dest7)))
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from secretstore import core, mirrors, trust  # noqa: E402
     # store_dir() answers AGENT_FABRIC_SECRET_STORE before HOME: a session that exports it would compare the override, not the default.
@@ -923,6 +938,9 @@ def main() -> int:
     ctl = ctl_ops(lab)
     check("in the order stop(source) by fabric-ctl, then, once placed on the target, start and ping: the stop with --from goes by unit name, "
           "never by fabric-ctl, which would address the target", ctl == [STOP_OP, START_OP, "ping"], ctl)
+    given = {json.loads(ln)["argv"][1]: json.loads(ln)["argv"][json.loads(ln)["argv"].index("--timeout") + 1] for ln in open(os.path.join(lab.state, "ctl.log"))}
+    check("the carrier stop and start are given their own budgets, not the cut-over's 120 s default (a render alone may take longer)",
+          given[STOP_OP] == str(CARRIER_STOP_BUDGET_S) and given[START_OP] == str(CARRIER_START_BUDGET_S) and given["ping"] == "30", given)
     check("the source's units, its carrier units among them, were all stopped when the target started (the ctl log records each call's unit table)",
           all(not u["active"] for u in json.loads(open(os.path.join(lab.state, "ctl.log")).read().splitlines()[1])["units"][SRC].values()))
     lab = fresh(placed=DST)
