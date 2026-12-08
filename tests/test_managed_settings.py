@@ -757,6 +757,15 @@ def main() -> int:
         os.chmod(market, 0o755)
         check("tampered: a directory above it others may write", st["state"] == "tampered"
               and any(w.startswith(os.path.realpath(market) + " is group- or other-writable") for w in st["reasons"]), st)
+        # Two levels above the marketplace directory: a walk that stopped at the first directory, or at the prefix,
+        # would let a writable grandparent swap the whole chain below it (#830 round 1, F3).
+        above = os.path.dirname(os.path.realpath(prefix))
+        mode = stat.S_IMODE(os.lstat(above).st_mode)
+        os.chmod(above, mode | 0o002)
+        st = state(sha_a)
+        os.chmod(above, mode)
+        check("tampered: a directory above the prefix others may write", st["state"] == "tampered"
+              and any(w.startswith(above + " is group- or other-writable") for w in st["reasons"]), st)
         check("in force once all is put back", state(sha_a)["state"] == "in force", state(sha_a))
         env = {ms.OVERRIDES[0]: prefix, ms.OVERRIDES[1]: etc, ms.OVERRIDES[2]: rc}
         r = cli("check", "--repo", repo, "--ref", sha_a, "--json", env_extra=env)

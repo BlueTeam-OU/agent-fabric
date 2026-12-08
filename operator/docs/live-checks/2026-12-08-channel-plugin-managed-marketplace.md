@@ -148,7 +148,10 @@ a session's behalf.**
   - It creates no process: no `std::process::Command` or
     `tokio::process`, since tokio's `process` feature is a
     dev-dependency only.
-  - It loads no library and evaluates no input as code.
+  - It loads no library of its own or from its input, and evaluates no
+    input as code. glibc's NSS modules, which root's `/etc/nsswitch.conf`
+    names, do load during the private-directory checks (see the residual
+    risks below).
   - Every `Command::new` in `profile-config` is under `#[cfg(test)]`.
   - The only spawn is the build script's `git` (`tools/stamp`), which
     runs at build time.
