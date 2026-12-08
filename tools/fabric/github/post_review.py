@@ -51,6 +51,11 @@ review cannot be withdrawn, so one arm leaves unread (no Finding:/Judgement: lin
 no Finding:) would refuse the PR for good. Such a report is refused before anything is read of the PR, naming every
 malformed line and the shapes of review_lines.
 
+A REPORT'S FINDING LABELS ARE NEW ON ITS HEAD (label_refusal, REQUEST 01a25652): a `Finding: F<n>` whose label a
+posted review of the PR already raised on the same head, any engine, as arm_findings reads them, is refused naming the
+label and that review; gate 4c tells such twins apart by order only, and a --defer of one lifts both. Judgement: lines
+on posted labels are not asked about.
+
 REVIEW_MARKER is the contract with every reader (pr-review-status, the
 gate, results.py): the first line of the body, versioned because a later
 field must not silently reclassify older reviews. test_post_review_cli.py
@@ -457,6 +462,53 @@ def base_refusal(root: str, repo: str, pr: str, base_branch: str, marker: review
             + ": a narrower range is not the review of the PR, and would count as one")
 
 
+def trusted_reviews(repo: str, pr: str, why: str) -> tuple[list, set[str], str]:
+    """(the PR's review objects, the logins gate 4c reads them from, "") or ([], set(), the refusal): the accounts
+    arm_findings counts (the PR's author and review_posters), so a check here reads the reviews the gate reads.
+    `why` says what is unknown when they cannot be read."""
+    from github import review_posters
+    from github.review_status.config import read_config
+    try:
+        author = (gh.pr_view(int(pr), ["author"], repo=repo) or {}).get("author")
+        login = (author or {}).get("login") if isinstance(author, dict) else None
+        if not isinstance(login, str) or not login:
+            return [], set(), f"the author of PR #{pr} could not be read, so {why} is unknown"
+        trusted = set(review_posters.for_pr(author, read_config(os.environ).review_posters)) | {login}
+        reviews = gh.api_list(f"repos/{repo}/pulls/{pr}/reviews")
+    except (gh.GhError, ValueError, TypeError) as e:
+        return [], set(), f"the reviews of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so {why} is unknown"
+    return reviews, trusted, ""
+
+
+def label_refusal(repo: str, pr: str, head: str, body: str) -> str:
+    """Why a report may not raise its Finding: labels on `head`, or "": a label a posted review of this PR already
+    raised on the same head, any engine (REQUEST 01a25652). Gate 4c tells two same-label findings of one head
+    apart only by their order, and `arm --defer <head8>:F<n>` lifts every twin at once, so a collision must never
+    reach it. Read through arm_findings.read, the gate's own reading, so "raised on the head" means what it means
+    there. Judgement: lines on earlier labels are not asked about: judging a posted label is what they are for. The
+    brief numbers past every posted label (review_brief); this is the refusal when a report does not. FAILS CLOSED:
+    reviews that cannot be read refuse a report that raises a finding."""
+    import errors  # here for the reason machine_lines_refusal gives: errors imports this module
+    from github import arm_findings
+    lines = errors.parse_machine_lines(body)
+    mine = [label for label, _ in (lines.findings if lines else [])]
+    if not mine:
+        return ""
+    reviews, trusted, refusal = trusted_reviews(repo, pr, f"which labels were already raised on {head[:12]}")
+    if refusal:
+        return refusal
+    posted: dict[str, list[str]] = {}
+    for f in arm_findings.read(reviews, trusted).findings:
+        if f.head == head and f.review_id not in posted.setdefault(f.label, []):
+            posted[f.label].append(f.review_id)
+    taken = [f"{label} (review {', '.join(posted[label])})" for label in mine if posted.get(label)]
+    if not taken:
+        return ""
+    return (f"it raises {', '.join(taken)} on {head[:12]}, already raised there by a posted review of PR #{pr}: two "
+            "findings of one head under one label are told apart by nothing the gate reads, and a --defer of one "
+            "lifts both. Renumber the report's findings past every label posted on the PR (fabric-review brief does)")
+
+
 SAME_HEAD = ("an adjudication's head is the commit it judged the findings at, after the head they were raised on, "
              "never that head itself")
 
@@ -472,23 +524,16 @@ def adjudication_refusal(repo: str, pr: str, marker: review_coverage.Marker, bod
     01a248d1). A report that raises a finding is never one, whatever its base: its findings would join no chain that
     a later review judges. FAILS CLOSED: a lookup that fails refuses."""
     import errors  # here for the reason machine_lines_refusal gives: errors imports this module
-    from github import arm_findings, review_posters
-    from github.review_status.config import read_config
+    from github import arm_findings
     lines = errors.parse_machine_lines(body)
     if lines is None or lines.unparsed or lines.findings or not lines.judgements:
         return (f"an adjudication of an earlier round carries only Judgement: lines and `{review_lines.NO_FINDINGS}`, "
                 "and this one does not")
     if marker.base == marker.head:
         return SAME_HEAD
-    try:
-        author = (gh.pr_view(int(pr), ["author"], repo=repo) or {}).get("author")
-        login = (author or {}).get("login") if isinstance(author, dict) else None
-        if not isinstance(login, str) or not login:
-            return f"the author of PR #{pr} could not be read, so whose reviews an adjudication judges is unknown"
-        trusted = set(review_posters.for_pr(author, read_config(os.environ).review_posters)) | {login}
-        reviews = gh.api_list(f"repos/{repo}/pulls/{pr}/reviews")
-    except (gh.GhError, ValueError, TypeError) as e:
-        return f"the reviews of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so its earlier rounds are unknown"
+    reviews, trusted, refusal = trusted_reviews(repo, pr, "whose reviews an adjudication judges")
+    if refusal:
+        return refusal
     raised = arm_findings.raised_on(reviews, trusted, marker.base)
     if not raised:
         return (f"no review of PR #{pr} that arm reads raised a finding on its base {marker.base[:12]}, and an "
@@ -765,6 +810,9 @@ def run(argv: list[str], stdin) -> int:
             if purpose == ADJUDICATION_PURPOSE:
                 refusal += f"; nor is it an adjudication, though its purpose says {ADJUDICATION_PURPOSE}: {SAME_HEAD}"
             die(f"not posting this report: {refusal}.")
+    refusal = label_refusal(repo, pr, commit, body)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
     # Said on stdout with the URL, not as a warning: which commit the review is recorded on is the result.
     recorded = (f"recorded on {commit}, the head of PR #{pr}." if commit == head else
                 f"recorded on {commit}; the head {head} of PR #{pr} is not covered by it.")

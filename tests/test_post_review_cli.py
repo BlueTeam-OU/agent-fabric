@@ -612,7 +612,9 @@ def main() -> int:
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": f"{me}/feat/thing", "headRefOid": head,
                                        "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", merge_base)
-            drop("reviews.json")
+            # A PR with no reviews yet: a report raising a finding has them read (label_refusal), a case of the
+            # unreadable list drops the file.
+            put("reviews.json", "[]")
             put("commits.json", json.dumps([[{"sha": c} for c in listed]]) + "\n")
             put("calls", "")
             drop("payload.json")
@@ -1158,6 +1160,47 @@ def main() -> int:
                 check(f"headers naming purposes {mixed}{' (--dry-run)' if extra else ''}: refused, nothing sent",
                       rc == 2 and not posted() and "different purposes" in out and said in out
                       and "would post" not in out, f"rc={rc}\n{out}")
+
+        # REQUEST 01a25652: six partial reviews of one head each numbered from F1, and gate 4c told the twins apart
+        # by order only; `--defer head:F<n>` lifted all of them. A label already raised on the head is refused.
+        print("post-review: a Finding: label already raised on the same head by a posted review is refused")
+        twin = "Finding: F1 | P2 | likely | sub/c.py:1 | a second F1\n" + cover("a.py", "sub/c.py")
+        v2_pr()
+        put("reviews.json", json.dumps([r1]))
+        rc, out = v2_post(twin)
+        check("a second report raising F1 on c1, where review r1 raised F1: refused, naming the label and r1",
+              rc == 2 and not posted() and f"F1 (review {r1['id']})" in out and "F2" not in out, f"rc={rc}\n{out}")
+        v2_pr()
+        put("reviews.json", json.dumps([r1]))
+        rc, out = v2_post(twin, "--dry-run")
+        check("…--dry-run refuses it the same", rc == 2 and "would post" not in out and f"review {r1['id']}" in out,
+              f"rc={rc}\n{out}")
+        v2_pr()
+        put("reviews.json", json.dumps([r1]))
+        rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | a new one\nJudgement: F1 | not-real | read again\n"
+                          + cover("a.py", "sub/c.py"))
+        check("the same head, a new label beside a Judgement: on the posted F1: posted",
+              rc == 0 and posted() and "Judgement: F1" in body_of(), f"rc={rc}\n{out}")
+        v2_pr()
+        put("reviews.json", json.dumps([{**r1, "user": {"login": "stranger"}}]))
+        rc, out = v2_post(twin)
+        check("F1 raised on c1 only by an account the gate does not read: posted (no twin the gate sees)",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([r1]))
+        rc, out = v2_post(twin.replace(cover("a.py", "sub/c.py"), cover("sub/c.py")),
+                          header=fence_header(base_sha=c1, head_sha=c2))
+        check("F1 on another head (c2, the re-review from r1's c1): posted", rc == 0 and posted()
+              and payload().get("commit_id") == c2, f"rc={rc}\n{out}")
+        v2_pr()
+        drop("reviews.json")
+        rc, out = v2_post(twin)
+        check("the reviews cannot be read and the report raises a finding: refused, nothing sent (fails closed)",
+              rc == 2 and not posted() and "could not be read" in out, f"rc={rc}\n{out}")
+        v2_pr()
+        drop("reviews.json")
+        rc, out = v2_post(report + cover("a.py", "sub/c.py"))
+        check("…a report raising none is not asked: the reviews are never read", rc == 0 and posted(), f"rc={rc}\n{out}")
 
         print("post-review: the marker matches the READER's, byte for byte")
         # THE CROSS-FILE CONTRACT. Two constants in two modules; a one-sided
