@@ -662,7 +662,8 @@ def knob(n):
     return os.path.exists(os.path.join(d, n))
 def to_bytes(v):
     m = re.fullmatch(r"([0-9]+)([KMGT]?)", v)
-    return int(m.group(1)) * 1024 ** ("KMGT".index(m.group(2)) + 1 if m.group(2) else 0)
+    n = int(m.group(1)) * 1024 ** ("KMGT".index(m.group(2)) + 1 if m.group(2) else 0)
+    return n - n % os.sysconf("SC_PAGE_SIZE")      # the kernel keeps pages
 slices = [os.path.join({cgroup!r}, "user.slice", n) for n in os.listdir(os.path.join({cgroup!r}, "user.slice")) if re.fullmatch(r"user-[0-9]+\\.slice", n)]
 if args == ["daemon-reload"]:
     if knob("fail-reload"):
@@ -692,6 +693,8 @@ class AccountMemory(Case):
             fh.write(FAKE_SYSTEMCTL_MEMORY.format(python=sys.executable, state=self.state, cgroup=self.cgroup, systemd=self.systemd_d))
         os.chmod(path, 0o755)
         self.add_slices({"user-1001.slice": "max", "user-1002.slice": "max"})
+        with open(os.path.join(self.cgroup, "cgroup.controllers"), "w") as fh:
+            fh.write("cpu memory pids\n")
         self.set_policy("12G")
         self.dropin = os.path.join(self.systemd_d, "user-.slice.d", "50-agent-fabric-memory.conf")
         self.rc = os.path.join(self.rcd, "agent-fabric-memory.rc")
@@ -844,6 +847,20 @@ class AccountMemory(Case):
         self.assertIn("on 0 running user slice(s)", out)
         self.assertTrue(os.path.exists(self.dropin))
 
+    def test_a_value_that_is_not_a_page_multiple_reads_back_rounded_down(self):
+        page = os.sysconf("SC_PAGE_SIZE")
+        self.set_policy(str(page * 1000 + 7))
+        rc, out, err = self.go("almalinux")
+        self.assertEqual((rc, err, self.slice_max()), (0, "", str(page * 1000)))
+        self.set_policy(str(page * 1000 + 7))
+        self.assertEqual(self.go("almalinux")[0], 0, "and a second run is quiet, not a failure each time")
+
+    def test_a_cgroup_root_that_is_not_the_unified_hierarchy_is_a_failure_not_zero_slices(self):
+        os.unlink(os.path.join(self.cgroup, "cgroup.controllers"))
+        rc, _, err = self.go("almalinux")
+        self.assertEqual(rc, 1)
+        self.assertIn("is not the unified cgroup hierarchy", err)
+
     def test_only_account_slices_are_read(self):
         self.add_slices({"user@1001.service": "max", "user-notanumber.slice": "max", "other.slice": "max"})
         rc, out, _ = self.go("almalinux")
@@ -861,16 +878,22 @@ class AccountMemory(Case):
         with open(self.rc) as fh:
             script = fh.read()
         self.assertIn("MemoryMax=12G", script)
-        self.assertTrue(script.rstrip().endswith("exec systemctl daemon-reload"))
         self.assertEqual(self.slice_max(), "12884901888")
-        # The script is the boot-time half: run as the boot would, on an empty /etc, it makes the same drop-in.
-        want = self.text(self.dropin)
+        # The script is the boot-time half: run as the boot would, on an empty /etc and slices that are already running, with a
+        # reload that does not reach them, it makes the same drop-in and says the value to each slice.
         shutil.rmtree(self.systemd_d)
-        sh = script.replace(os.path.dirname(self.dropin), os.path.join(self.t, "boot-etc"))
-        self.assertEqual(subprocess.run(["/bin/sh", "-c", sh.replace("exec systemctl daemon-reload", "true")], check=False).returncode, 0)
-        booted = self.text(os.path.join(self.t, "boot-etc", "50-agent-fabric-memory.conf"))
-        self.assertEqual([l for l in booted.splitlines()], ["[Slice]", "MemoryMax=12G"])
-        self.assertEqual([l for l in want.splitlines() if not l.startswith("#")], ["[Slice]", "MemoryMax=12G"])
+        self.add_slices({"user-1001.slice": "max", "user-1002.slice": "max"})
+        self.knob("reload-inert")
+        sh = script.replace("/sys/fs/cgroup/user.slice", os.path.join(self.cgroup, "user.slice"))
+        r = subprocess.run(["/bin/sh", "-c", sh], env={"PATH": f"{self.fakebin}:/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual([l for l in self.text(self.dropin).splitlines() if not l.startswith("#")], ["[Slice]", "MemoryMax=12G"])
+        self.assertEqual((self.slice_max("user-1001.slice"), self.slice_max("user-1002.slice")), ("12884901888", "12884901888"))
+        self.assertEqual(self.calls()[-3:], ["daemon-reload", "set-property --runtime user-1001.slice MemoryMax=12G",
+                                             "set-property --runtime user-1002.slice MemoryMax=12G"])
+        self.knob("fail-reload")
+        r = subprocess.run(["/bin/sh", "-c", sh], env={"PATH": f"{self.fakebin}:/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 1, "a failed reload fails the boot script")
 
     def test_on_a_host_whose_root_persists_the_boot_script_is_not_written_and_one_of_ours_is_left_alone(self):
         os.makedirs(self.rcd)

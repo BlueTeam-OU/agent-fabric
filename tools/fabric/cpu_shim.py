@@ -36,9 +36,10 @@ CONTRACT
   stdout    the tool's, nothing of ours
   stderr    the tool's; ours are fabric-lease's lines (lease.py acquire_cpu):
             the wait, the grant, the refusal ending reason=held|timeout|nodir|
-            unopenable|cpu-policy|cpu-wait, and the opt-out line
-  exit      the tool's (it is this process, exec'd); 75 no slot came free; 2 a
-            lease directory, lease file, policy or wait that cannot be used;
+            unopenable|cpu-policy|cpu-wait|memory|memory-unknown, and the opt-out line
+  exit      the tool's (it is this process, exec'd); 75 no slot came free, or cargo's
+            MemAvailable floor is not met; 2 a lease directory, lease file, policy,
+            wait or MemAvailable that cannot be used;
             127 / 126 the real tool is absent / not executable
 
 HOW. The process takes the slot and then EXECS the tool with the slot's
@@ -145,8 +146,9 @@ def run(argv: list[str]) -> int:
     label = lease.clean_label(f"{tool} {sub}")
     slot = lease.acquire_cpu(leases, policy, label, lease.cpu_wait(policy))
     if tool == "cargo" and policy.need_mem_mb is not None:
-        # After the slot and still holding it, as fabric-lease checks under its lease: two builds starting together do not
-        # both pass. A refusal exits this process, which frees the slot; no `heavy` is taken (rule 9).
+        # After the slot, while holding it. Two builds on different slots starting together both read the same MemAvailable and
+        # both pass: this is a floor per start, not a serialisation (that would be `heavy`, which rule 9 does not give cargo);
+        # the account's MemoryMax (rule 15) is what bounds the sum. A refusal exits this process, which frees the slot.
         floor = lease.Args()
         floor.name, floor.need = label, str(policy.need_mem_mb)
         lease.check_memory(floor, os.environ.get("AGENT_FABRIC_MEMINFO") or lease.DEFAULT_MEMINFO)
