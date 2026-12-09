@@ -1192,6 +1192,10 @@ print("a" * 40, "b" * 40)
                   trusted_dirs() == [os.path.realpath(drain)] and "launch: trusted the drain copy" in out,
                   f"{len(trusted_dirs())} trusted")
             os.unlink(f"{sandbox}/home-link")
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true, "projects": []}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain)
+            check("a trust that cannot be recorded (projects not an object) is said, and the session still starts",
+                  "trust was not recorded" in out and "CLAUDE-EXECCED" in out, out[-400:])
             rm(f"{home}/drain-wc", f"{home}/elsewhere")
             rm(f"{home}/.claude.json")
             put(sec, "")
