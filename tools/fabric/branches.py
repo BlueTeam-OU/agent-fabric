@@ -77,6 +77,11 @@ checkouts piled up, 39 and 530 MB on one login in a day):
     job of this login names (its record's `worktree`) is kept, "named by job jN (state)": the record points at the
     directory. A delivered, done or dropped job names nothing. A job list that cannot be read, or a record whose
     worktree is not a path, keeps every worktree, "job list unreadable" (unknown is not none).
+A branch a queued, active, paused, blocked or handing-over job of this login names (its record's `branch`) is never deleted, by
+any rule: ancestry, patch-id, squash or the merged pull request (the owner, 2026-12-09); the report says "the branch of a live job:
+kept", the sweep `KEPT <b> — the branch of a live job`. A job list that cannot be read keeps every branch that would be deleted only
+because it is landed, `KEPT <b> — the job list cannot be read`, and stderr says so; --json gives `deletable` null for such a branch
+at 0 (and false for one with commits off the base, which --json never counts as landed: it reads no GitHub).
 What a sweep keeps it says with the reason (changes, commits on no remote, ignored files, lock, this one, in use,
 live session, session registry unreadable, named by a job, job list unreadable); what it removes, with its size.
 
@@ -1254,12 +1259,16 @@ def run(argv: list[str], scratch: bool = True) -> int:
     LIVE_CWDS[:] = registry[1] if registry is not None else []
     global REGISTRY_UNREADABLE
     REGISTRY_UNREADABLE = registry is None
-    # A queued job's branch sits at the default branch's tip and is meant to stay: not "safe to delete" while its job is wanted.
-    # A list that cannot be read keeps none (the message below says branches are still deleted); --json says unknown there.
-    job_branches = live_job_branches() or set()
+    # A live job's branch is never deleted, whichever rule says it landed (a queued job's branch sits at the default branch's tip
+    # and is meant to stay; a squash-landed one may still be the job's working branch). A list that cannot be read keeps every
+    # branch that would go only because it is landed: a branch a live job names cannot be told from another.
+    job_branches = live_job_branches()
     if load_jobs() is None:
         say("the job list of this login cannot be read: no worktree is removed, because a worktree a live job names "
-            "cannot be told from another (branches are still deleted)")
+            "cannot be told from another")
+    if job_branches is None:
+        say("the job list of this login cannot be read: no branch is deleted for being landed, because a branch a live job "
+            "names cannot be told from another")
     if registry is None:
         say(f"the sessions of this login cannot be listed ({sessions_dir()}): no worktree is removed, because the "
             "directory a live session stands in cannot be told from another (branches are still deleted)")
@@ -1295,6 +1304,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
     echo(f"branches (commits not on {base}):")
     zero: list[str] = []
     held: list[str] = []
+    unknown: list[str] = []
     landed: dict[str, str] = {}
     kept: list[str] = []
     for b in lines_of(read("for-each-ref", "--format=%(refname:short)", "refs/heads/")):
@@ -1320,20 +1330,25 @@ def run(argv: list[str], scratch: bool = True) -> int:
         if b == current:
             owner += "  (current)"
         echo(f"  {n:<3} {b}  upstream={up}{owner}")
-        if n == "0" and b != current and b in job_branches:
+        rule = None
+        if n == "0" and b != current:
+            rule = f"on {base} (ancestry)"
+        elif n != "0" and n != "?" and b != current and not b.startswith("-"):
+            tip = git.run(".", "rev-parse", "--verify", "-q", f"refs/heads/{b}^{{commit}}", check=False)
+            rule = landing.rule(tip.stdout.strip(), b) if tip.returncode == 0 else None
+        if rule is None:
+            if n != "0":
+                kept.append(b)
+        elif job_branches is None:
+            echo("      (the job list cannot be read: kept)")
+            unknown.append(b)
+        elif b in job_branches:
             echo("      (the branch of a live job: kept)")
             held.append(b)
-        elif n == "0" and b != current:
+        elif n == "0":
             zero.append(b)
-        elif n != "0":
-            rule = None
-            if n != "?" and b != current and not b.startswith("-"):
-                tip = git.run(".", "rev-parse", "--verify", "-q", f"refs/heads/{b}^{{commit}}", check=False)
-                rule = landing.rule(tip.stdout.strip(), b) if tip.returncode == 0 else None
-            if rule:
-                landed[b] = rule
-            else:
-                kept.append(b)
+        else:
+            landed[b] = rule
 
     if landed:
         echo()
@@ -1363,6 +1378,8 @@ def run(argv: list[str], scratch: bool = True) -> int:
     remote_refused = remote_sweep(base, mine, default, False, landing) if branches and not sweep else 0
     if not sweep:
         echo()
+        if unknown:
+            echo(f"kept, the job list cannot be read: {' '.join(unknown)}")
         echo(f"safe to delete (0): {' '.join(zero) or 'none'}; worktrees: {' '.join(wt_remove) or 'none'}. "
              "fabric-branches --sweep deletes exactly those, the landed ones above, and the list of origin above.")
         return 0
@@ -1409,6 +1426,8 @@ def run(argv: list[str], scratch: bool = True) -> int:
     # In the line the control agent parses (control/branches_op.py KEPT_BRANCH), so its row lists what the sweep chose to keep.
     for b in held if branches else []:
         echo(f"KEPT {b} — the branch of a live job")
+    for b in unknown if branches else []:
+        echo(f"KEPT {b} — the job list cannot be read")
     if branches:
         remote_refused = remote_sweep(base, mine, default, True, landing)
     if kept:
