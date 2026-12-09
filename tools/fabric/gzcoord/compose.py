@@ -4,7 +4,7 @@ so no session hand-types a header. The command is bin/gzcoord-compose.
 CONTRACT:
   argv      <TYPE> (--to <host/login> | --to-role <slug> | --broadcast)
             --subject <line> [--in-reply-to <id>] [--reply-expected yes|no]
-            [--repository <org/repo>] [--authorizes <owner>/<repo>#<n>@<sha>]
+            [--repository <org/repo> [--project <id>]] [--authorizes <owner>/<repo>#<n>@<sha>]
             [-o FILE] | -h | --help
   env       what gzcoord-send reads to say who this session is
             (AGENT_FABRIC_ROOT, AGENT_FABRIC_STATE_DIR, XDG_STATE_HOME);
@@ -34,6 +34,15 @@ why -o refuses a file that exists (send keeps an id in its file, and an id
 reused for other text is refused there). REPOSITORY is the working copy's
 origin as <org>/<repo> unless given; when it cannot be read it is left out
 (it is optional, SPEC §7.3) and stderr says why — never guessed.
+
+PROJECT is this login's, except for a --repository given: then it is the
+project projects/registry.json maps that repository to (the reader a
+REQUEST's job intake uses). --project names it where a repository belongs to
+more than one, and is refused (exit 1) when the registry says otherwise or
+cannot say; --project alone is a usage error. A repository the registry does
+not know, or a registry that cannot be read, leaves the login's own PROJECT,
+and stderr says so in one line. A REPOSITORY taken from origin is never
+mapped: it is the working copy's, which the login's project already names.
 
 --authorizes writes the AUTHORIZES: header line `fabric-pr arm
 --authorization` reads; it reads it nowhere else, so the same line in a
@@ -79,7 +88,7 @@ SECTIONS: dict[str, tuple[str, ...]] = {
 HELP = """\
 usage: gzcoord-compose <TYPE> (--to <host/login> | --to-role <slug> | --broadcast)
                        --subject <line> [--in-reply-to <id>] [--reply-expected yes|no]
-                       [--repository <org/repo>] [--authorizes <owner>/<repo>#<n>@<sha>]
+                       [--repository <org/repo> [--project <id>]] [--authorizes <owner>/<repo>#<n>@<sha>]
                        [-o FILE]
 
 Write a GZCoord message with its header filled and its sections empty, to
@@ -87,7 +96,9 @@ edit and then send with gzcoord-send. It never sends.
 
 FROM, ROLE and PROJECT are this login's, as gzcoord-send resolves them;
 MESSAGE-ID is minted; REPOSITORY is origin's <org>/<repo> unless given,
-and left out (said on stderr) when it cannot be read. The message is
+and left out (said on stderr) when it cannot be read. A --repository also
+sets PROJECT to the registry's project for it (--project picks one where
+several own it, and must agree); an unregistered one keeps this login's. The message is
 validated before it is written.
 
 The sections, then REFERENCES: — a convention of this tool, not a
@@ -156,12 +167,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--in-reply-to", action=_Once)
     p.add_argument("--reply-expected", action=_Once)
     p.add_argument("--repository", action=_Once)
+    p.add_argument("--project", action=_Once)
     p.add_argument("--authorizes", action=_Once)
     p.add_argument("-o", dest="output", action=_Once)
     a = p.parse_args(argv)
     # A value is carried exactly or refused: never a forged line, a byte
     # turned into "?" on the way out, or a header the parser reads as empty.
-    for flag in ("type", "to", "to_role", "subject", "in_reply_to", "reply_expected", "repository", "authorizes"):
+    for flag in ("type", "to", "to_role", "subject", "in_reply_to", "reply_expected", "repository", "project", "authorizes"):
         value = getattr(a, flag)
         if value is None:
             continue
@@ -172,9 +184,49 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             raise Usage(f"{name} holds a line break; a header value is one line")
         if not gzmsg.js_trim(value):
             raise Usage(f"{name} is empty")
+    if a.project is not None and a.repository is None:
+        # Without a repository there is nothing to check it against, and a bare override would stamp a project on the
+        # sender's word alone.
+        raise Usage("--project is checked against --repository, and none was given")
     if a.authorizes is not None:
         check_authorizes(a)
     return a
+
+
+def registry_projects(repository: str) -> list[str] | str:
+    """The registered projects whose remote is `repository`, or why the registry cannot say (a string)."""
+    tools = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    # The one reader of the registry that maps a REPOSITORY header to a project, the intake's own, so a message's
+    # PROJECT and the job its REQUEST becomes name the same project. Loaded here, after the arguments passed: it
+    # pulls in the whole job tool.
+    import jobs  # noqa: E402,F401 — registers fabric_jobs
+    from fabric_jobs.records import registered_projects_of
+    try:
+        return registered_projects_of(repository)
+    except (OSError, ValueError, AttributeError) as e:
+        return f"the registry cannot be read ({type(e).__name__}: {e})"
+
+
+def project_for(repository: str, given: str | None, session: str | None) -> tuple[str | None, str | None]:
+    """(the PROJECT header, a warning or None) for a REPOSITORY given on the command line; raises Usage for a refusal.
+    The registry decides: PROJECT names the project the repository belongs to, not the project of the session that
+    sent the message (observation 01a21e25: a REQUEST about another project's repository carried the sender's). A
+    repository the registry does not know, or a registry that cannot be read, leaves the session's project, said."""
+    found = registry_projects(repository)
+    if isinstance(found, str) or not found:
+        why = found if isinstance(found, str) else f"{repository} is not in projects/registry.json"
+        if given is not None:
+            raise Usage(f"--project {given} cannot be checked: {why}")
+        return session, f"PROJECT is this session's: {why}"
+    if given is not None:
+        if given not in found:
+            raise Usage(f"--project {given} contradicts the registry: {repository} belongs to {', '.join(found)}")
+        return given, None
+    if len(found) > 1:
+        raise Usage(f"{repository} belongs to more than one registered project ({', '.join(found)}): name one with --project")
+    return found[0], None
 
 
 def check_authorizes(a: argparse.Namespace) -> None:
@@ -281,13 +333,24 @@ def main(argv: list[str]) -> int:
         if repository is None:
             print(f"gzcoord-compose: REPOSITORY left out: {why}", file=sys.stderr)
 
+    project = me.get("project")
+    if a.repository is not None:
+        # Only a repository given: origin's is the working copy's, which the session's own project already names.
+        try:
+            project, note = project_for(a.repository, a.project, project)
+        except Usage as e:
+            print(f"gzcoord-compose: {e}", file=sys.stderr)
+            return 1
+        if note:
+            print(f"gzcoord-compose: warning: {note}", file=sys.stderr)
+
     header: list[tuple[str, str]] = [("FROM", me["address"])]
     # Unknown stays unknown: a missing ROLE or PROJECT is left out, and the
     # validator below refuses the message for it.
     if me.get("slug"):
         header.append(("ROLE", me["slug"]))
-    if me.get("project"):
-        header.append(("PROJECT", me["project"]))
+    if project:
+        header.append(("PROJECT", project))
     if repository is not None:
         header.append(("REPOSITORY", repository))
     if a.to is not None:
