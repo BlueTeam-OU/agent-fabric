@@ -273,6 +273,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — rule 5 cites the 2.1.311 capture's slip (§5 rule 5).
 - A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
 - A 2026-12-09 — `permissions.additionalDirectories` lists the existing `~/projects`, `~/drain-wc` and scratch root as real paths (§2).
+- A 2026-12-09 — read back on 2.1.332: a listed directory is a working directory, and a running session takes the key without a relaunch (§2).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
   auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
 
@@ -621,11 +622,16 @@ its record disagree, the record wins. Look it up, never read it whole:
   branch whose code main later changed (r11).
 - A 2026-12-09 — a live job's branch is kept by every landing rule,
   local and origin; an unreadable job list keeps every landed branch (r11).
+- A 2026-12-09 — a project's `.claude/settings.json` is the template
+  rendered by `fabric_settings.py --project`, reaching the fabric as
+  `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
+  path a worktree elsewhere lacked (r9).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
-  squash-merged, cherry-pick, git cherry, landed, patch-id.
+  squash-merged, cherry-pick, git cherry, landed, patch-id,
+  project settings, project hooks, fabric_settings.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
