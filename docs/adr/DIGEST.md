@@ -619,6 +619,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — a landed patch is matched whitespace-exact
   (`git patch-id --verbatim`), no merged-tree test: that test kept every
   branch whose code main later changed (r11).
+- A 2026-12-09 — a live job's branch is kept by every landing rule,
+  local and origin; an unreadable job list keeps every landed branch (r11).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
