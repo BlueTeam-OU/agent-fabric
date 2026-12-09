@@ -143,6 +143,32 @@ def main() -> int:
     check("more chunks than the bound is refused at the sender",
           raises(lambda: f.encode("m", noise(f.MAX_TEXT))))
 
+    # -- the doorbell (ADR-064 rule 15) ----------------------------------
+    mid = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+    bell = f.doorbell(mid, "h/alpha", "REQUEST")
+    text = bell.data.decode("utf-8")
+    check("a doorbell has its own media type, beside the message, chunk and receipt",
+          bell.media_type == "application/vnd.agentfabric.gzcoord-doorbell.v1"
+          and len({f.MEDIA_MESSAGE, f.MEDIA_CHUNK, f.MEDIA_RECEIPT, f.MEDIA_DOORBELL}) == 4, bell.media_type)
+    check("its text names the type, the MESSAGE-ID, the sender and the non-consuming read of that MESSAGE-ID",
+          "REQUEST" in text and "from h/alpha" in text and f"`gzcoord-inbox --replay {mid}`" in text
+          and f.DOORBELL_READ == "gzcoord-inbox --replay", text)
+    check("... and is the same for the same three fields (composed from them alone)",
+          f.doorbell(mid, "h/alpha", "REQUEST") == bell and f.doorbell(mid, "h/beta", "REQUEST") != bell)
+    for name, args in [
+        ("a MESSAGE-ID --replay refuses (not a UUID)", ("M-1", "h/alpha", "INFO")),
+        ("a MESSAGE-ID with a newline after it", (mid + "\n", "h/alpha", "INFO")),
+        ("a MESSAGE-ID in upper case", (mid.upper(), "h/alpha", "INFO")),
+        ("a type with a space", (mid, "h/alpha", "INFO now read this")),
+        ("a lower-case type", (mid, "h/alpha", "info")),
+        ("an address without a host", (mid, "alpha", "INFO")),
+        ("an address with text after the login", (mid, "h/alpha extra", "INFO")),
+        ("an address with a second slash", (mid, "h/al/pha", "INFO")),
+    ]:
+        check(f"a doorbell refuses {name}", raises(lambda a=args: f.doorbell(*a)))
+    check("  positive control: an X- type and a hyphenated host are in shape",
+          not raises(lambda: f.doorbell(mid, "fabric-h2/python-dev-01", "X-PING")))
+
     print(f"\ntest_gzcoord_carrier_framing: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0
 

@@ -21,11 +21,15 @@ FAILURE CLASSES it keeps apart:
   journal cannot keep it       no receipt: the sender retries; on this agent's
                                own send (TO = its own address) a refusal that
                                proved nothing was recorded (queued 0)
+  doorbell refused or unanswered  counted and dropped, never retried; the
+                               delivery it follows is already settled
 """
 from __future__ import annotations
 
+import collections
 import hashlib
 import re
+import secrets
 import sys
 import threading
 import time
@@ -42,6 +46,14 @@ OVERLOAD_PAUSE = 0.5
 RECONNECT_FIRST = 1.0
 RECONNECT_CAP = 30.0
 SEND_TIMEOUT = 30.0
+# A doorbell is sent from the loop that also reads events and answers receipts, so a hung one holds every receipt up
+# for this long: short, not SEND_TIMEOUT, because nothing is lost when it goes unanswered (ADR-064 rule 15: best effort).
+# Kept on the loop rather than a thread of its own so the pause after an Overloaded and the session's lifetime stay the
+# one loop's to judge.
+DOORBELL_TIMEOUT = 3.0
+# Doorbells wait in memory only while sends are paused or the session is down; past this many the oldest is dropped
+# and counted. A restart loses those waiting: the journal and the inbox are the delivery of record.
+DOORBELL_QUEUE_MAX = 256
 # The longest one adapter `wait` holds (adapter.WAIT_MAX is the caller's side of the same number) and how often it looks
 # again with no arrival to wake it.
 MAX_WAIT = 55.0
@@ -74,6 +86,14 @@ class Counters:
     receipts_in: int = 0
     receipts_out: int = 0
     reconnects: int = 0
+    # The doorbells to a session's claude endpoint (ADR-064 rule 15). `doorbells` is the daemon's acceptance, not a
+    # session's read: an accepted doorbell before a session's first turn is lost (live check 2026-12-08, item 4).
+    doorbells: int = 0
+    doorbell_unavailable: int = 0       # RemoteEndpointUnavailable: no session holds it, or no such endpoint
+    doorbell_overloaded: int = 0
+    doorbell_unanswered: int = 0        # a timeout or a lost session: whether it went is not known
+    doorbell_refused: int = 0           # any other code
+    doorbell_dropped: int = 0           # past DOORBELL_QUEUE_MAX before it could be sent
 
 
 class StopFlag:
@@ -135,6 +155,8 @@ class Carrier:
         self.session: ipc.Session | None = None
         self._encoded: dict[tuple[str, str], list[framing.Payload]] = {}
         self.pause_until = 0.0
+        # (peer_id, recipient login, MESSAGE-ID, payload), in receipt order.
+        self._doorbells: collections.deque = collections.deque()
         # Set when an arrival is kept for the inbox, so a `wait` call returns at once instead of at its next look.
         self.arrival = threading.Event()
         self._stamp = self.roster_stamp()
@@ -338,6 +360,74 @@ class Carrier:
                 self.outbox.posted(d)
                 self.outbox.retry_after(d, self.clock())
 
+    # -- the doorbell (ADR-064 rule 15) --------------------------------
+    def ring_after_receipt(self, row: dict, mid: str, text: str) -> None:
+        """Queue the doorbell for a delivery whose receipt just settled it, when it was a direct TO to that recipient.
+        Called under the lock. The receipt, not the send: by then the recipient's journal holds the message, so the read
+        the doorbell names finds it. A TO-ROLE or broadcast copy rings nothing, since a receipt also answers a copy the
+        recipient filtered; presence is never journaled; a send to this agent itself has no delivery and so no receipt.
+        Once per delivery: the caller rings only when outbox.receipt settled it, which it does once and on disk, so a
+        receipt answered again, before or after a restart, rings nothing."""
+        if not text:
+            return
+        try:
+            mtype, meta = self.parse(text)
+        except ValueError:
+            return
+        # Direct is what recipients() calls direct: a TO, without BROADCAST: true; and it names this recipient.
+        if (mtype in gzmsg.RETIRED_TYPES or meta.get("BROADCAST") == "true"
+                or meta.get("TO") != f"{self.row_host(row)}/{row['login']}"):
+            return
+        me = self.me_fn()
+        own = next((r for r in self.rows if r["agent_id"] == me.agent_id), None)
+        if own is None:
+            return
+        try:
+            # The sender named is the roster's address for this agent, never the message's FROM, a claim.
+            payload = framing.doorbell(mid, f"{self.row_host(own)}/{own['login']}", mtype)
+        except framing.FramingError as e:
+            log(f"no doorbell for {mid} to {row['login']}: {e}")
+            return
+        self._doorbells.append((row["peer_id"], row["login"], mid, payload))
+        while len(self._doorbells) > DOORBELL_QUEUE_MAX:
+            self._doorbells.popleft()
+            self.counters.doorbell_dropped += 1
+
+    def ring_due(self, session: ipc.Session) -> None:
+        """Send the waiting doorbells, each once. Every refusal is counted and the doorbell dropped: none is retried,
+        RemoteEndpointUnavailable included, which ipc.py calls retryable for a delivery; no session holding the
+        endpoint is the usual case and nothing queues for it. Overloaded pauses every send as it does for a delivery,
+        since both draw on the recipient's per-peer bucket."""
+        while not self.stop.is_set():
+            with self.lock:
+                if self.clock() < self.pause_until or not self._doorbells:
+                    return
+                peer, login, mid, payload = self._doorbells.popleft()
+            try:
+                session.direct_send(peer, roster.CLAUDE_ENDPOINT, secrets.token_hex(16), payload.media_type,
+                                    payload.data, timeout=DOORBELL_TIMEOUT)
+            except ipc.IpcTimeout:
+                self.counters.doorbell_unanswered += 1
+                # Back to the loop: the next doorbell may hang as long, and the events (receipts among them) wait
+                # meanwhile; so one hang per round bounds what a receipt waits for at DOORBELL_TIMEOUT.
+                return
+            except ipc.IpcError as e:
+                if e.session_lost:
+                    self.counters.doorbell_unanswered += 1
+                    raise
+                if e.code == "RemoteEndpointUnavailable":
+                    self.counters.doorbell_unavailable += 1
+                elif e.code == "Overloaded":
+                    self.counters.doorbell_overloaded += 1
+                    with self.lock:
+                        self.pause_until = self.clock() + OVERLOAD_PAUSE
+                    return
+                else:
+                    self.counters.doorbell_refused += 1
+                    log(f"the doorbell for {mid} to {login} was refused: {e.code}")
+                continue
+            self.counters.doorbells += 1
+
     # -- receiving -------------------------------------------------------
     def handle_event(self, session: ipc.Session, event: dict) -> None:
         msg = ipc.inbound(event)
@@ -354,9 +444,18 @@ class Carrier:
                 mid = msg["data"].decode("utf-8")
                 if MID_RE.fullmatch(mid):
                     with self.lock:
+                        d = self.outbox.deliveries.get((mid, row["login"]))
+                        text = d.text if d is not None else ""     # the receipt clears it
                         if self.outbox.receipt(mid, row["login"]):
                             self._encoded.pop((mid, row["login"]), None)
                             self.counters.receipts_in += 1
+                            self.ring_after_receipt(row, mid, text)
+                return
+            if base == framing.MEDIA_DOORBELL:
+                # A doorbell is for a session's claude endpoint; one that reaches gzcoord was misaddressed and carries
+                # no message: never journaled, never receipted.
+                self.counters.unreadable += 1
+                log(f"a doorbell from {row['login']} reached {self.roster.endpoint}: not a message, dropped")
                 return
             if base == framing.MEDIA_MESSAGE:
                 text = framing.decode_message(msg["media_type"], msg["data"])
@@ -462,6 +561,7 @@ class Carrier:
                 self._stamp = stamp
                 self.refresh_roster()
             self.send_due(session)
+            self.ring_due(session)
             try:
                 ev = session.events.get(timeout=0.2)
             except Exception:  # queue.Empty

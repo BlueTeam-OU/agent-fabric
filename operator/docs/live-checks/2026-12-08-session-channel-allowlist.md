@@ -75,3 +75,27 @@ edge-hosting's hand-started session on fabric-h2 was also "Not logged
 in". That is not the template's: only the launcher puts the account's
 `CLAUDE_CODE_OAUTH_TOKEN` into a session's environment, so a plain
 `claude` has no credential.
+
+## Read-back on the installed template, 2026-12-08 16:07Z (job j1356)
+
+After #823 merged and the operator installed its template on develop-qzapp,
+`/etc/claude-code/` holds only `managed-settings.json` (no `managed-settings.d/`),
+with `channelsEnabled: true`, the one `allowedChannelPlugins` pair
+`interweave/interweave` and `disableSideloadFlags: true`. Claude Code 2.1.332.
+
+1. **A launched session holds the lease.** This login's session, started by the
+   launcher with `--channels plugin:interweave@interweave` and no `--debug-file`,
+   answered the plugin's `status` tool with `endpoint_lease_state: held`,
+   `local_endpoint: claude` and `transport_health: healthy`. The lease is the
+   evidence a session can receive; the debug line alone is not (item 2).
+2. **The debug line does not prove a lease.** A throwaway `claude -p --channels
+   plugin:interweave@interweave --debug-file` on the same login logged `Channel
+   notifications re-registered after reconnect` and, in the same run, the bridge's
+   stderr `a session did not open: EndpointInUse`: the endpoint was the launched
+   session's. Registration says the harness listens; only `status` says the
+   bridge holds the endpoint.
+
+What this settles: the template's keys in the main file are enough; the first
+item of "Not verified" above is closed. A second session of the same login (a
+`claude -p` helper, an overlapping `fabric-fresh`) registers the channel but
+receives nothing: the first session keeps the endpoint.
