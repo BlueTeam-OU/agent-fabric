@@ -95,12 +95,14 @@ def main() -> int:
         with open(cfg, "w") as f:
             f.write("{}")
         run(*copies)
+        # A failure prints a count, never the set: CodeQL taints any value read from a .claude.json, which holds the
+        # account's OAuth record in a real home, and fails the PR on printing it (#835).
         trusted = {d for d, v in json.load(open(cfg))["projects"].items() if v.get("hasTrustDialogAccepted") is True}
         check("a copy under the drain root is trusted after the trust step",
-              os.path.realpath(inside) in trusted, trusted)
+              os.path.realpath(inside) in trusted, f"{len(trusted)} trusted")
         check("…the root, the date, a sub-directory, a sibling path and a symlink target are not",
               not trusted & {os.path.realpath(p) for p in (drain, os.path.dirname(inside), os.path.join(inside, "sub"),
-                                                            sibling, os.path.dirname(sibling), loose)}, trusted)
+                                                            sibling, os.path.dirname(sibling), loose)}, f"{len(trusted)} trusted")
         check("usage: exit 2", run().returncode == 2)
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0
