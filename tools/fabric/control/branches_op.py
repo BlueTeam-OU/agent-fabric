@@ -3,7 +3,7 @@
 only trigger).
 
   `branches`        a read op: per working copy of this account, the last sweep, how many local branches and
-                    linked worktrees there are, and how many are wholly on the default branch. No fetch and
+                    linked worktrees there are, and how many the plain report would delete (wholly on the default branch, not the current one, not in a worktree that stays, not a live job's). No fetch and
                     no change: the counts are as fresh as the last fetch (`fetched_age_s` says how old).
   `branches-sweep`  an ACTION (sign ACTION_OPS): in each working copy with no uncommitted change and no build
                     or suite running in it, the sweep fabric-branches runs (tools/fabric/branches.py --sweep),
@@ -168,8 +168,9 @@ def _report_one(name: str, copy: str, procs: list[dict] | None, root: str, run: 
         branches, wts = d["branches"], d["worktrees"]
         if not (isinstance(branches, list) and isinstance(wts, list)):
             raise ValueError("lists")
-        merged = sum(1 for b in branches if b["ahead"] == 0)
-        unknown = sum(1 for b in branches if b["ahead"] is None) + sum(1 for w in wts if w["ahead"] is None)
+        # What the plain report would delete, not every branch at 0: a queued job's branch at the tip stays (j1349).
+        merged = sum(1 for b in branches if b["ahead"] == 0 and b.get("deletable") is True)
+        unknown = sum(1 for b in branches if b["ahead"] is None or b.get("deletable") is None) + sum(1 for w in wts if w["ahead"] is None)
         used = set(in_use(procs, [os.path.realpath(w["path"]) for w in wts])) if procs is not None else set()
         # Counted from --json, which does not ask the remote, so the count is not the sweep's: it over-counts where a commit
         # held only by the ref of a branch the host deleted is counted as on the remote here and kept by the sweep, which does
