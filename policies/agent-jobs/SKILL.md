@@ -33,7 +33,13 @@ fabric-jobs add "<artifact>" --priority high                      # blocking | h
   label exactly for the same subject.
 - **Requests:** a `REQUEST` addressed to your login is queued as a job
   when your inbox delivers it (`tools/fabric/gzcoord/intake.py`); answer
-  it as always, with a REPLY saying what you undertake. A message of
+  it as always, with a REPLY saying what you undertake. When your answer
+  is a plain yes or no to the whole request, give it with
+  `fabric-jobs accept <MESSAGE-ID>` (the job stays or is made, and the
+  sender is told `ACCEPTED jN`) or `fabric-jobs decline <MESSAGE-ID>
+  --reason "<why>"` (`DECLINED`, and a job not yet worked is dropped): a
+  sender who handed the job over waits on that word, and prose is no
+  verdict (ADR-037 rule 11). A message of
   another type that asks you to act (an `INFO` "merged, distribute it",
   a `REPLY` "the text is yours") is not queued: add it yourself with
   `add --request <MESSAGE-ID>`, which fills the title, the sender and the
@@ -53,6 +59,7 @@ fabric-jobs add "<artifact>" --priority high                      # blocking | h
 | You set it aside by choice | push its branch, then `fabric-jobs pause <id> "<why>"` |
 | It waits for a time (a drill, a window) | `fabric-jobs block <id> --on clock:<YYYY-MM-DDTHH:MM[:SS]Z>`, UTC with the Z; it clears itself at that time |
 | It waits on another agent's request being done | `fabric-jobs block <id> --on-request <MESSAGE-ID>` |
+| Another agent is to take it over | send the REQUEST, then `fabric-jobs hand <id> --to <host>/<login> --request <MESSAGE-ID>`; it stays `handing-over` until the taker's `ACCEPTED` drops it, or `DECLINED` or 48 h (`--expires`) queue it again |
 | Its artifact exists | `fabric-jobs deliver <id> <pr-or-commit>...` |
 | The artifact landed and nothing is owed | `fabric-jobs done <id>` |
 | It landed before `deliver` ran (a pull request already merged) | `fabric-jobs done <id> <owner/repo#N or commit>`: the artifacts named are recorded and are the evidence |

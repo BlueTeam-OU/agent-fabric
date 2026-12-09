@@ -28,7 +28,7 @@ def seal(job: dict) -> tuple:
     """What a proof of a job's needs was made of: the fields the needs read. A job edited between the proof and the change (another
     session's deliver, a retract) no longer matches it."""
     return (job["state"], tuple(job.get("artifacts") or ()), tuple(job.get("blockers") or ()), job.get("blocked_on"),
-            job.get("branch"), job.get("worktree"), job.get("working_copy"))
+            job.get("branch"), job.get("worktree"), job.get("working_copy"), job.get("handover"))
 
 
 @dataclass
@@ -89,6 +89,8 @@ def transition(doc: dict, job: dict, to: str, who: str, proof: Proof | None, *, 
     if to != "blocked" or who == "block":
         job.pop("waits_on", None)
         job.pop("blockers", None)
+    if job["state"] == "handing-over" and to != "handing-over":
+        job.pop("handover", None)       # the verdict is in the log and, on a close, in the reason: a queued job holds no stale handover
     if to == "active":
         job.pop("reason", None)         # a paused job's why belongs to the pause; an active job has none
         job.pop("unpushed", None)       # a pause's record of commits the push fence kept back: `start` and `switch` say it, the job now works on them
