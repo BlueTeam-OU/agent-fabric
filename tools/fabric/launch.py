@@ -325,6 +325,7 @@ from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, p
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import (mark_onboarding_done, session_command, opening_prompt,  # noqa: E402, F401
                                      channel_installed, channel_source, channel_requested, CHANNEL, CHANNEL_PLUGIN, CARRIER_LABEL)
+from fabric_launcher.session import trust_drain_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
@@ -908,6 +909,8 @@ def launch(argv: list[str]) -> int:
     # nothing of the account's (#91's review).
     if provider == "anthropic" and not asks_help(args):
         mark_onboarding_done(f"{env.get('CLAUDE_CONFIG_DIR') or home}/.claude.json")
+    if not asks_help(args):
+        trust_drain_copy(wc, home, env)
 
     # Plain claude: no broker, no shim; the exports above are the column's
     # and the profile's native pins, the review pin is served by its agent
