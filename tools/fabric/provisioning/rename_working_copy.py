@@ -26,8 +26,9 @@ path, as the account:
   the agent's binding (working_copy, workspace)
   the agent's jobs.json: working_copy and worktree of every unfinished job
   every linked worktree's link to the clone (git worktree repair)
-Nothing else holds the path: hooks resolve the fabric from $CLAUDE_PROJECT_DIR,
-core.hooksPath is absolute to the fabric checkout, secrets come from the
+Nothing else holds the path: a managed project's hooks resolve the fabric from
+AGENT_FABRIC_ROOT or $HOME/projects/agent-fabric (ADR-022 rule 9), agent-fabric's
+own from $CLAUDE_PROJECT_DIR, core.hooksPath is absolute to the fabric checkout, secrets come from the
 environment, and a GZCoord address is the login.
 
 Refused when the account has a live `claude` process: a session mid-flight
