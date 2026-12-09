@@ -250,11 +250,12 @@ the same command asks on one account and not on another.
   in an interactive session, a session started inside a clone, and the
   cut of a long-poll slice in flight. `SessionEnd` was measured as a
   reliable release.
-- Rule 9 is each project's to meet. Of the checkouts on this host at the
-  last count, gzapp, gzapi.ge and gzapi.brand wire the hold and the
-  start drain in their `.claude/settings.json`; interweave and
-  gzapp.decks do not, so a session started inside those is neither held
-  nor drained at start.
+- Rule 9 is each project's to meet. gzapp, gzapi.ge, gzapi.brand,
+  blueteam.ee, blueteam.brand and InterWeave wire the hold and the start
+  drain in their `.claude/settings.json` through the sibling path rule 9
+  now replaces, until each is re-rendered; gzapp.decks wires no
+  hooks, so a session started inside it is neither held nor drained at
+  start.
 - Two risks stay open: a pid reused by this login's process with the same
   start tick reads as the harness, and a mode changed by keyboard while
   idle moves the hold only at the next event.

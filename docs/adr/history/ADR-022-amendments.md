@@ -366,8 +366,11 @@ The sibling path holds only in a clone that stands beside agent-fabric.
 In a drain worktree (`~/drain-wc/<date>/<project>-j<N>-…`), the clone
 guard's fallback asked on every Bash call (j132, 2026-12-09). On a host
 without managed settings, every guard fell away silently or asked. The
-copies had also drifted from the template: no managed short-circuit,
-three guards missing, and the self-kill guard run on the bare `python3`.
+copies had also drifted from the template, read on all six: none had
+the managed short-circuit, gzapp, gzapi.brand and InterWeave each lacked
+one of the template's ten hook groups, and the other three ran the
+self-kill guard on the bare `python3`. None had a hook or status line of
+its own, so the render loses nothing.
 
 `fabric_settings.py`, which already renders agent-fabric's own copy,
 takes `--project <working copy>`. It renders the template with
