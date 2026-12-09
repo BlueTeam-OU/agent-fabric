@@ -1390,16 +1390,24 @@ esac
 
         fake_ruff = b'#!/bin/sh\necho "ruff ' + ruff_pin["version"].encode() + b'"\n'
         ruff_body = tgz({ruff_member: fake_ruff})
+        blocker = os.path.join(tmp, "no-ruff")
+        os.makedirs(blocker)
+        with open(os.path.join(blocker, "ruff"), "w") as fh:
+            fh.write("#!/bin/sh\nexit 127\n")
+        os.chmod(os.path.join(blocker, "ruff"), 0o755)
+
         def without_ruff(home: str) -> None:
             """PATH for an install that must not find a ruff already there: CI's jobs pip-install ruff==0.16.7 into
-            /usr/local/bin, and a proof that finds it answers "current" before any fetch (review of #836, F1)."""
-            keep = [d for d in scrubbed_path.split(":") if d and not os.access(os.path.join(d, "ruff"), os.X_OK)]
-            os.environ["PATH"] = ":".join([os.path.join(home, ".local", "bin"), *keep])
+            /usr/local/bin, and a proof that finds it answers "current" before any fetch (review of #836, F1). A
+            failing ruff ahead of the rest, not a PATH with the directories that hold one removed: a distribution's
+            ruff sits in the directory that holds git (F3). The home's own bin stays first, so an install still wins."""
+            os.environ["PATH"] = ":".join([os.path.join(home, ".local", "bin"), blocker, scrubbed_path])
 
         ruff_home = account("agent-fabric")
         without_ruff(ruff_home)
-        check("precondition: no ruff on the install's PATH but the home's own",
-              shutil.which("ruff", path=os.environ["PATH"]) is None, os.environ["PATH"])
+        check("precondition: the first ruff on the install's PATH is the failing one, and git is still found",
+              shutil.which("ruff", path=os.environ["PATH"]) == os.path.join(blocker, "ruff")
+              and shutil.which("git", path=os.environ["PATH"]) is not None, os.environ["PATH"])
         # The registry's own entry, with the digest of the fake tarball: the member, the proof and the layout are the real row's.
         fake_pin = {"projects": {"agent-fabric": {"tools": [{**ruff_entry, "install": {**ruff_pin, "sha256": sha(ruff_body)}}]}}}
         r = tools_install.install("ruff", reg=fake_pin, home=ruff_home, fetch=serving(ruff_body))
