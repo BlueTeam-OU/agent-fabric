@@ -924,10 +924,13 @@ class Findings(Case):
         self._git("commit", "-q", "--allow-empty", "-m", "work")
         return self._git("rev-parse", "HEAD")
 
-    def test_j1343_deliver_takes_a_sha_on_origin_and_on_the_default_branch(self):
-        j1 = self.working("sha")
-        self.ok("deliver", j1, self._git("rev-parse", "HEAD"))
-        self.assertEqual(self.state(j1), "delivered")
+    def test_j1343_deliver_refuses_a_sha_only_main_holds_as_done_not_delivered(self):
+        j1 = self.working("sha on main")
+        main_sha = self._git("rev-parse", "HEAD")
+        self.refused("deliver", j1, main_sha, said=f"the job is done, not delivered (fabric-jobs done {j1} {main_sha[:12]})")
+        self.assertEqual(self.state(j1), "active")
+
+    def test_j1343_deliver_takes_a_sha_a_live_origin_branch_holds(self):
         j2 = self.working("pushed")
         sha = self.commit_here("for/x")
         self.refused("deliver", j2, sha, said="only in this clone")      # the negative control: not pushed yet

@@ -414,9 +414,10 @@ def _held_by_live_branch(wc: str, commit: str, live: dict[str, str]) -> bool:
     return any(live.get(ref) == tip for tip, _, ref in (ln.partition(" ") for ln in held.splitlines()))
 
 
-def _shas_on_origin(job: dict, found: dict, problems: list[str]) -> list[str]:
+def _shas_on_origin(job: dict, found: dict, problems: list[str], on_default: list[str]) -> list[str]:
     """A commit counts as delivered when a branch of origin holds it, a pushed for/ branch included: the work is then somewhere
-    another agent can fetch it. A commit only in this clone is refused, because the delivery would not survive the checkout."""
+    another agent can fetch it. A commit only in this clone is refused, because the delivery would not survive the checkout. One the
+    default branch already holds is done, not delivered (ADR-037 rule 10), as a branch on it is: it goes to `on_default`, no evidence."""
     if not found["shas"]:
         return []
     wc = checkout_of(job)
@@ -427,11 +428,15 @@ def _shas_on_origin(job: dict, found: dict, problems: list[str]) -> list[str]:
     try:
         vcs.fetch(wc)
         live = _live_tracking_tips(wc)
+        default = vcs.default_branch(wc)
         for sha in found["shas"]:
             if not vcs.question(wc, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"):
                 problems.append(f"commit {sha[:12]} is no commit in {wc}: name one this clone has")
                 continue
-            if _held_by_live_branch(wc, vcs.text(wc, "rev-parse", f"{sha}^{{commit}}"), live):
+            commit = vcs.text(wc, "rev-parse", f"{sha}^{{commit}}")
+            if vcs.question(wc, "merge-base", "--is-ancestor", commit, f"refs/remotes/origin/{default}"):
+                on_default.append(f"commit {sha[:12]} is on origin/{default}")
+            elif _held_by_live_branch(wc, commit, live):
                 out.append(f"commit {sha[:12]} on origin")
             else:
                 problems.append(f"commit {sha[:12]} is only in this clone, on no branch of origin: push the branch that holds it, so the delivery survives this checkout")
@@ -451,7 +456,8 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
         (opened if state == "OPEN" else merged if state == "MERGED" else []).append(f"{repo}#{number}")
     replies = _replies(found, problems)
     sha_problems: list[str] = []
-    shas = _shas_on_origin(job, found, sha_problems)
+    on_default: list[str] = []
+    shas = _shas_on_origin(job, found, sha_problems, on_default)
     default, tips = _branch_tips(job, problems)
     for name, tip in tips:
         try:
@@ -463,6 +469,9 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
             problems.append(f"branch {name} is on origin/{default}: the job is done, not delivered (fabric-jobs done <id> {name})")
         else:
             replies.append(f"branch {name} on origin")
+    for line in on_default:
+        if not opened:
+            problems.append(f"{line}: the job is done, not delivered (fabric-jobs done {job['id']} {line.split()[1]})")
     if merged and not opened:
         problems.append(f"{', '.join(merged)} is merged: the job is done, not delivered (fabric-jobs done <id> {merged[0]})")
     evidence = [f"{p} open" for p in opened] + replies + shas
