@@ -308,7 +308,9 @@ def doorbell() -> None:
                   " the --replay read; no SUBJECT, no body",
                   text == framing.doorbell(m1, "h/alpha", "REQUEST").data.decode()
                   and "mallory" not in text and "SECRET-BODY" not in text and "SUBJECT" not in text, text)
-            check("doorbell: an accepted one is counted", a.carrier.counters.doorbells == 1, str(a.carrier.counters))
+            # The fake records the send before direct_send returns and the engine counts it: wait, don't read once.
+            check("doorbell: an accepted one is counted", until(lambda: a.carrier.counters.doorbells == 1),
+                  str(a.carrier.counters))
             check("doorbell: beta's gzcoord carrier never saw it: nothing unreadable, nothing journaled twice",
                   b.carrier.counters.unreadable == 0 and len([r for r in b.journal_rows if r[0] == m1]) == 1)
             # a second receipt for the settled delivery (the recipient answers every repeat copy)
