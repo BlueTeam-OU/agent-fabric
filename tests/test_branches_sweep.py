@@ -297,6 +297,31 @@ class Sweep(unittest.TestCase):
         rc, out, err = self.sweep()
         self.assertEqual(self.git(self.wc, "branch", "--list", "at-tip").strip(), "", "the plain sweep still does")
 
+    def test_a_wanted_jobs_branch_at_the_tip_is_kept_by_the_plain_sweep_and_not_listed_safe(self):
+        self.git(self.wc, "branch", "at-tip", "main")
+        self.jobs({**self.job("queued", None), "branch": "at-tip"})
+        rc, out, err = self.sweep()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("at-tip", self.git(self.wc, "branch", "--list", "at-tip"))
+        self.assertIn("the branch of a live job: kept", out)
+        self.assertIn("KEPT at-tip — the branch of a live job", out)
+        report = subprocess.run([CMD], cwd=self.wc, env=self.env(), capture_output=True, text=True, timeout=300).stdout
+        self.assertRegex(report, r"safe to delete \(0\): ")
+        self.assertNotRegex(report, r"safe to delete \(0\):[^\n]*at-tip")
+        self.jobs({**self.job("done", None), "branch": "at-tip"})   # the positive control
+        rc, out, err = self.sweep()
+        self.assertEqual(self.git(self.wc, "branch", "--list", "at-tip").strip(), "")
+
+    def test_only_a_sweep_that_judged_branches_is_recorded_as_a_sweep(self):
+        import pwd
+        record = os.path.join(self.t, "state", "agents", pwd.getpwuid(os.geteuid()).pw_name, "branch-sweep.json")
+        rc, out, err = self.sweep("--worktrees")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(os.path.exists(record), "--worktrees deletes no branch: it is not a branch sweep")
+        rc, out, err = self.sweep()
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(os.path.exists(record), "the positive control: the plain sweep records itself")
+
     def test_all_sweeps_every_copy_and_names_a_refusal(self):
         other_origin = os.path.join(self.t, "other-origin.git")
         other = self.repo("other", other_origin)
