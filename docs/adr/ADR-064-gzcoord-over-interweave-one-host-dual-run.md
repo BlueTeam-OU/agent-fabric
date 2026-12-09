@@ -466,7 +466,13 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     session saw it: one sent before a session's first turn is lost. `TO-ROLE` and broadcast copies, a
     message to the sender itself and presence ring nothing: only the
     receiving carrier knows whether a copy is kept, and it cannot reach
-    its own `claude` endpoint. The inbox watch stays the delivery of
+    its own `claude` endpoint. Every `claude` process of a login starts
+    the plugin's bridge, `--channels` or not, and one that wins the lease
+    outside a session's channel holds it uselessly: a doorbell is accepted
+    and shown to no one, and the session waits until that process ends.
+    So a `claude` process the fabric starts for anything but a session
+    passes `--strict-mcp-config`, under which no plugin's MCP server
+    starts. The inbox watch stays the delivery of
     record; a session acts on a MESSAGE-ID once, whichever told it first.
 
 ## 6. Consequences
@@ -476,6 +482,11 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
   messages per roster member. Since W15 a message is posted once, by
   the carrier, in every mode, and the relay is no point of failure for
   it (A 2026-11-28).
+- A direct `TO` to a session running its channel costs that session a
+  second turn, the doorbell's beside the inbox watch's (rule 15);
+  whichever comes second reads the MESSAGE-ID, finds it handled and
+  stops. It costs the delivery a third direct message, beside the
+  message and its receipt, on the same per-peer bucket as the message.
 - The fleet gets its first authenticated sender (rule 9), which the
   relay cannot give (ADR-033 §6, §7).
 - The roster becomes provisioning's input: a new login on the host needs
@@ -578,4 +589,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-11-29 | A row without `host` is on the coordinator's host; a second host renders no dial for it | §5 rule 2 |
 | 2026-12-07 | An agent moves to a second host on the owner's word for that move, by the move tool, its keyring carried | §5 rule 1: a word per move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted on the target |
 | 2026-12-08 | The profile gains the claude endpoint for a session's channel | §5 rule 12: the render adds a `claude` endpoint (client kind `claude-channel`) for a session's channel; the default endpoint stays `gzcoord`; nothing delivers to it yet |
-| 2026-12-08 | The sending carrier rings a session's claude endpoint after its receipt | §5 rule 15: a doorbell per direct `TO` delivery, best effort, after the receipt; `TO-ROLE`, broadcast, self and presence ring nothing; the inbox stays the delivery of record |
+| 2026-12-08 | The sending carrier rings a session's claude endpoint after its receipt | §5 rule 15: a doorbell per direct `TO` delivery, best effort, after the receipt; `TO-ROLE`, broadcast, self and presence ring nothing; a `claude` process that is no session passes `--strict-mcp-config`; the inbox stays the delivery of record. §6: a channel session's second turn and a third direct message per delivery |
