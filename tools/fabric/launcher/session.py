@@ -483,7 +483,7 @@ def own_sends(episodes: list[dict], replay: str) -> str:
     if len(sent) > OWN_SENDS_CAP:
         lines.append(f"  ({len(sent) - OWN_SENDS_CAP} earlier not shown here: `{replay}`)")
     elif len(episodes) >= THREAD_WINDOW:
-        lines.append(f"  (the thread is longer than the {THREAD_WINDOW} newest messages read: older sends may not be shown: `{replay}`)")
+        lines.append(f"  (the thread may be longer than the {THREAD_WINDOW} newest messages read: older sends may not be shown: `{replay}`)")
     for e in sent[-OWN_SENDS_CAP:]:
         subject = next((l[len("SUBJECT:"):].strip() for l in str(e.get("content") or "").splitlines() if l.startswith("SUBJECT:")), "")
         # The state says what the carrier did with it: a pending or refused send is not an answer given.
