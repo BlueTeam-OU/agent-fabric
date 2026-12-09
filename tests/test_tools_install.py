@@ -16,6 +16,7 @@ import re
 import signal
 import socket
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -264,7 +265,6 @@ def main() -> int:
         srv.close()
         check("...and through the real fetch (a host that does not speak TLS)", r["status"] == "failed" and listing(home) == [], (r, listing(home)))
         home = account("pa")
-        import shutil
         shutil.rmtree(os.path.join(home, ".local"))
         with open(os.path.join(home, ".local"), "w") as fh:
             fh.write("a file")
@@ -1365,7 +1365,7 @@ esac
         check("the pin is the release's static musl tarball, its member the binary, the version the entry's",
               ruff_pin.get("version") == ruff_entry.get("version") and ruff_pin.get("member") == ruff_member
               and ruff_pin.get("url") == f"https://github.com/astral-sh/ruff/releases/download/{ruff_pin.get('version')}/ruff-x86_64-unknown-linux-musl.tar.gz"
-              and len(ruff_pin.get("sha256", "")) == 64, ruff_pin)
+              and tools_install.check_pin(ruff_pin) is None, ruff_pin)
 
         def workflow_ruff_pins(root: str) -> dict[str, list[str]]:
             """Every `ruff==X` in the workflows, by file: the pip pins CI installs."""
@@ -1390,16 +1390,27 @@ esac
 
         fake_ruff = b'#!/bin/sh\necho "ruff ' + ruff_pin["version"].encode() + b'"\n'
         ruff_body = tgz({ruff_member: fake_ruff})
+        def without_ruff(home: str) -> None:
+            """PATH for an install that must not find a ruff already there: CI's jobs pip-install ruff==0.16.7 into
+            /usr/local/bin, and a proof that finds it answers "current" before any fetch (review of #836, F1)."""
+            keep = [d for d in scrubbed_path.split(":") if d and not os.access(os.path.join(d, "ruff"), os.X_OK)]
+            os.environ["PATH"] = ":".join([os.path.join(home, ".local", "bin"), *keep])
+
         ruff_home = account("agent-fabric")
+        without_ruff(ruff_home)
+        check("precondition: no ruff on the install's PATH but the home's own",
+              shutil.which("ruff", path=os.environ["PATH"]) is None, os.environ["PATH"])
         # The registry's own entry, with the digest of the fake tarball: the member, the proof and the layout are the real row's.
         fake_pin = {"projects": {"agent-fabric": {"tools": [{**ruff_entry, "install": {**ruff_pin, "sha256": sha(ruff_body)}}]}}}
         r = tools_install.install("ruff", reg=fake_pin, home=ruff_home, fetch=serving(ruff_body))
         check("the registry's row installs ruff as ~/.local/bin/ruff",
               r.get("status") == "installed" and listing(ruff_home) == ["ruff"], r)
         other_home = account("agent-fabric")
+        without_ruff(other_home)
         r = tools_install.install("ruff", reg=ruff_reg, home=other_home, fetch=serving(ruff_body))
         check("the real digest refuses a tarball that is not the release's, and places nothing",
-              r.get("status") in ("refused", "failed") and listing(other_home) == [], (r, listing(other_home)))
+              r.get("status") == "failed" and "not the pinned one" in r.get("reason", "") and listing(other_home) == [],
+              (r, listing(other_home)))
 
         # An account without ruff: what the control agent's `tools` report is made of says it is missing.
         bare = os.path.join(tmp, "ruff-bare")
