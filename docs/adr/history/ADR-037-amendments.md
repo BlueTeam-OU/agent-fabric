@@ -268,3 +268,15 @@ What the rule asks is the reflection, not a file: the memory check was its only 
 Rejected: dropping the flag. The gate would keep producing writes made to pass it, which are worse for the corpus than a reason in a log. Also rejected: a waiver with no reason, which would leave nothing to audit.
 
 Written by fabric-coordinator as job j1333.
+
+### Amendment 2026-12-09 — A commit on origin is a delivery
+
+`fabric-jobs deliver` refused with a list of the evidence it takes that named "a commit sha", but `_delivered` ignored a sha, so a job whose work was a pushed commit, with no pull request and no branch of its own, could not be delivered (bitten in j1213 and j1332, filed as j1343). Rule 10 step 1 and row R7 named only a pull request, a branch on origin and a sent REPLY, so the refusal and the rule both had to move. python-dev-02 built the code in #833 (its j223, REQUEST 01a257ac) and asked for this wording (QUESTION 01a2587f).
+
+A commit is delivery evidence when a live branch of origin holds it, a pushed `for/` branch included, read through `ls-remote` so that the lingering tracking ref of a branch deleted on origin does not count. Origin is where another agent can fetch the work, so the delivery outlives the checkout. A commit only in the clone is refused, and the refusal says to push the branch that holds it.
+
+A commit the default branch already holds is `done`, not delivered, as a merged pull request and a branch on the default branch already are: `delivered` means waiting on something still open, and rule 10's `done` test already takes "its commit is on the default branch". `deliver` refuses it with the `fabric-jobs done` line to run instead.
+
+Rejected: accepting any sha the clone has. A delivery that exists only in one checkout is lost with it, and nobody else can verify it.
+
+Written by fabric-coordinator as job j1343.
