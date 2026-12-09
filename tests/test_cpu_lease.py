@@ -292,6 +292,13 @@ def main() -> int:
         rc, _o, errs = finish(p)
         check("the real tool absent: 127 and a line naming it, the slot not kept", rc == 127 and "absent/cargo: No such file" in errs and who()[0] == 0, f"{rc} {errs}")
 
+        # Production interface (the rustup accounts' ~/.local/bin/cargo wrapper sets it): the tool run is the
+        # one in that directory, not /usr/bin's. Only the fake records a run (exit 3, a pid).
+        p = shim("cargo", "test", mode="exit3")
+        rc, _o, errs = finish(p)
+        check("AGENT_FABRIC_CPU_TOOLS is honoured: the tool run is the one in that directory",
+              rc == 3 and started(p).get("pid") not in (None, ""), f"{rc} {errs}")
+
         # ---- a tool's leftover child keeps the slot, a KILL of the tool does not free it
         p = shim("cargo", "build", mode="leftover")
         rc, _o, errs = finish(p)
