@@ -11,11 +11,15 @@ CONTRACT:
             nothing else
   stdout    the message, or nothing with -o; --help's text
   stderr    a warning the validator raised, REPOSITORY left out and why,
-            the file written, a refusal
+            the PROJECT fallback (a --repository the registry does not
+            know), the file written, a refusal
   exit      0 composed; 1 usage (an option given twice included), a
             value with a line break, bytes that are not UTF-8 or nothing
             but blanks, an --authorizes that fabric-pr arm would not read
-            (see below), or -o FILE that exists or cannot be written; 2 the
+            (see below), --project without --repository or one the
+            registry contradicts or cannot check, a --repository that
+            several registered projects own with no --project naming one,
+            or -o FILE that exists or cannot be written; 2 the
             message would be invalid (an unknown or retired type, an
             assignment toward a role, an address of the wrong shape, ROLE
             or PROJECT unknown), a --to naming a role slug that no host
@@ -38,7 +42,7 @@ origin as <org>/<repo> unless given; when it cannot be read it is left out
 PROJECT is this login's, except for a --repository given: then it is the
 project projects/registry.json maps that repository to (the reader a
 REQUEST's job intake uses). --project names it where a repository belongs to
-more than one, and is refused (exit 1) when the registry says otherwise or
+more than one (refused, exit 1, when none is named), and is refused (exit 1) when the registry says otherwise or
 cannot say; --project alone is a usage error. A repository the registry does
 not know, or a registry that cannot be read, leaves the login's own PROJECT,
 and stderr says so in one line. A REPOSITORY taken from origin is never
@@ -123,7 +127,9 @@ an assignment, which goes to one login. A REQUEST toward a role is refused.
             new message is a new file: send keeps the id in it)
 
 exit: 0 composed; 1 usage (a value with a line break, bytes that are not
-UTF-8, an option given twice, an --authorizes arm would not read), -o FILE exists or cannot be written; 2 the
+UTF-8, an option given twice, an --authorizes arm would not read, a
+--project without --repository or contradicted or unverifiable by the registry,
+a --repository several projects own with no --project), -o FILE exists or cannot be written; 2 the
 message would be invalid, or refused by gzcoord-send (the reason)
 """
 

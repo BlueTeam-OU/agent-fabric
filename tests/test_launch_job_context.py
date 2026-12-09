@@ -145,6 +145,12 @@ def main() -> int:
           "3 earlier not shown here" in out and many[-1]["message_id"] in out and many[0]["message_id"] not in out
           and f"fabric-history --thread {MID} --full" in out.split("earlier not shown")[1].split("\n")[0], out)
 
+    filler = [{**other, "message_id": f"01a13ab9-0000-7000-8000-9{i:011d}"} for i in range(session.THREAD_WINDOW - 1)]
+    out, _ = run(job(source=src), [early, *filler])
+    check("a full history window with few sends: the possible cut is said", "older sends may not be shown" in out, out)
+    out, _ = run(job(source=src), [early, *filler[:5]])
+    check("…and a short thread, which the window did not cut, says nothing of it", "may not be shown" not in out, out)
+
     print("a job of one's own, and the job's last note")
     out, calls = run(job(), [])
     check("no request: nothing about one, and no history asked", out == "" and len(calls) == 1, (out, calls))
