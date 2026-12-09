@@ -350,3 +350,34 @@ default branch's history either way. So is a patch the default branch
 took and later reverted: it counts as landed, as a merged branch
 whose merge was reverted already counts by ancestry, and the merged
 tree no longer keeps it.
+
+### Amendment 2026-12-09 — A project's hooks reach the fabric from any worktree
+
+Six managed projects committed a `.claude/settings.json` whose hooks
+reach the fabric as `$CLAUDE_PROJECT_DIR/../agent-fabric`: gzapp,
+gzapi.ge, gzapi.brand, blueteam.ee, blueteam.brand and InterWeave.
+`projects/gzapp/integration/gzcoord/INSTALL.md` prescribed that form.
+Its reason was that a hook runs before the fabric's hook exports
+`AGENT_FABRIC_ROOT` into the session shell. The reason stopped holding
+with the 2026-10-30 amendment: every launch puts the variable in the
+claude process's environment, which each hook inherits.
+
+The sibling path holds only in a clone that stands beside agent-fabric.
+In a drain worktree (`~/drain-wc/<date>/<project>-j<N>-…`), the clone
+guard's fallback asked on every Bash call (j132, 2026-12-09). On a host
+without managed settings, every guard fell away silently or asked. The
+copies had also drifted from the template: no managed short-circuit,
+three guards missing, and the self-kill guard run on the bare `python3`.
+
+`fabric_settings.py`, which already renders agent-fabric's own copy,
+takes `--project <working copy>`. It renders the template with
+`${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, the control plane's
+fixed home and the systemd units' default, for a claude started without
+the launcher. It replaces the file's hooks and statusLine, overlays the
+template's env keys, and keeps every other key the project has.
+
+The read-back (`docs/live-checks/2026-12-09-project-hooks-any-worktree.md`)
+rendered blueteam.brand's copy in a clone outside the sibling layout.
+The clone guard ran both with the variable set and with it unset; the
+committed old form, in the same clone, answered `ask`. Each project's
+copy is resynced by the role that holds its checkout wiring.

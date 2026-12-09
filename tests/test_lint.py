@@ -3160,6 +3160,38 @@ def case_the_fabrics_own_claude_settings_are_the_workspace_template() -> None:
         assert lint.fabric_settings_findings(root), "a hand edit is a finding"
 
 
+def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None:
+    """fabric_settings.py --project: a managed project's copy reaches the
+    fabric through ${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}, never
+    $CLAUDE_PROJECT_DIR/../agent-fabric (a worktree not beside the fabric
+    asked on every Bash call, j162); the project's own keys survive, the
+    template's hooks replace its stale ones."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fs_project_under_test", os.path.join(os.path.dirname(LINT), "fabric_settings.py"))
+    fs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fs)
+    with tempfile.TemporaryDirectory() as root:
+        write(os.path.join(root, "runtime", "claude-code", "workspace", "settings.json"),
+              json.dumps({"_comment": "c", "env": {"A": "1"},
+                          "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "bash \"$AGENT_FABRIC_ROOT/g.sh\""}]}]}}))
+        stale = json.dumps({"enabledPlugins": {"p": True}, "env": {"B": "2", "A": "0"},
+                            "hooks": {"PreToolUse": [{"hooks": [{"type": "command",
+                                                                 "command": "bash \"$CLAUDE_PROJECT_DIR/../agent-fabric/g.sh\""}]}]}})
+        got = json.loads(fs.render_project(stale, root))
+        cmd = got["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        assert cmd == 'bash "${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/g.sh"', cmd
+        assert got["enabledPlugins"] == {"p": True} and got["env"] == {"B": "2", "A": "1"}, got
+        assert "_comment" not in got
+        assert json.loads(fs.render_project(None, root))["hooks"] == got["hooks"], "no file renders the hooks alone"
+        assert fs.render_project(fs.render_project(stale, root), root) == fs.render_project(stale, root), "idempotent"
+        try:
+            fs.render_project("[]", root)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a non-object settings file is refused, not replaced")
+
+
 def case_project_tools_are_declared_and_never_retired() -> None:
     """projects/registry.json `tools` (bin/fabric-tools): each entry well formed,
     and a fabric cleanup (runtime/claude-code/retire-*.py RETIRED) never names a
@@ -3353,6 +3385,7 @@ def main() -> int:
         case_the_fallback_validator_agrees_with_jsonschema,
         case_the_python_pin_is_checkable_and_what_ci_runs,
         case_the_fabrics_own_claude_settings_are_the_workspace_template,
+        case_a_projects_claude_settings_reach_the_fabric_from_any_worktree,
     ]
     failures = 0
     for case in cases:

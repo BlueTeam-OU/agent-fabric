@@ -13,28 +13,28 @@ Do not create a nested Git repository, and do not vendor the subsystem.
 1. Add the contents of [`CLAUDE.snippet.md`](CLAUDE.snippet.md) to gzapp's
    root `CLAUDE.md` (or reference it from the project rules if that
    repository already has a modular rules structure).
-2. Wire the `SessionStart` hook in gzapp's `.claude/settings.json` at
-   `f="$CLAUDE_PROJECT_DIR/../agent-fabric/bin/gzcoord-inbox"; [ -x "$f" ] && "$f"; true`
-   — the inbox drain, as the workspace copy runs it
-   (`agent-fabric/runtime/claude-code/bootstrap.sh` writes that one with
+2. Render gzapp's `.claude/settings.json` from the workspace template:
+   `python3 tools/fabric/fabric_settings.py --project <gzapp working copy> --write`
+   from agent-fabric, and commit the result in gzapp; `--check` says
+   whether it has drifted (agent-fabric ADR-022 rule 9, A 2026-12-09).
+   It carries the `SessionStart` inbox drain, as the workspace copy runs
+   it (`agent-fabric/runtime/claude-code/bootstrap.sh` writes that one with
    the path substituted). A project keeps its own for sessions launched
-   inside the working copy, resolved from `$CLAUDE_PROJECT_DIR`: hook
-   commands run before the fabric hook has exported `AGENT_FABRIC_ROOT`
-   into the session shell, so a hook line never relies on the variable.
-   In a session's own shell the same drain is `gzcoord-inbox`.
+   inside the working copy. Each hook reaches the fabric as
+   `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`: every launch puts
+   the variable in the claude process's environment, which each hook
+   inherits. The `$CLAUDE_PROJECT_DIR/../agent-fabric` this step once
+   prescribed holds only in a clone beside agent-fabric, and a worktree
+   elsewhere asked on every Bash call. In a session's own shell the same
+   drain is `gzcoord-inbox`.
    The same file wires the **inbox hold** (2026-09-16,
    `agent-fabric/docs/adr/ADR-022-the-session-lifecycle.md`): three hook groups
    running `agent-fabric/runtime/claude-code/hooks/plan-hold.sh` — on
    `PreToolUse` with no matcher, on `UserPromptSubmit` and on
    `SessionEnd` — so a session that plans inside the working copy holds
    its account's inbox until the plan is approved. The shape is the
-   workspace template's (`runtime/claude-code/workspace/settings.json`)
-   with the `$CLAUDE_PROJECT_DIR/../agent-fabric` prefix:
-
-   ```json
-   {"hooks": [{"type": "command", "timeout": 5,
-     "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"}]}
-   ```
+   workspace template's (`runtime/claude-code/workspace/settings.json`),
+   and the render above writes it.
 
    A session launched inside a clone takes its hooks from the clone's
    own settings, never from the workspace's, so until this is wired

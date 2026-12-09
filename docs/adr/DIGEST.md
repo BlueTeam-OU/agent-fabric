@@ -620,11 +620,16 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — a landed patch is matched whitespace-exact
   (`git patch-id --verbatim`), no merged-tree test: that test kept every
   branch whose code main later changed (r11).
+- A 2026-12-09 — a project's `.claude/settings.json` is the template
+  rendered by `fabric_settings.py --project`, reaching the fabric as
+  `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
+  path a worktree elsewhere lacked (r9).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
-  squash-merged, cherry-pick, git cherry, landed, patch-id.
+  squash-merged, cherry-pick, git cherry, landed, patch-id,
+  project settings, project hooks, fabric_settings.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
