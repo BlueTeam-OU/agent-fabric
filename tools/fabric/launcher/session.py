@@ -378,7 +378,9 @@ def trust_drain_copy(wc: str, home: str, env: dict) -> None:
     if not wc or not os.path.isabs(home):
         return
     wt = _load("fabric_workspace_trust", os.path.join(HERE, "workspace_trust.py"))
-    if os.path.normpath(wc) not in {os.path.normpath(c) for c in wt.drain_copies(home)}:
+    # Real paths on both sides: a HOME reached through a link still matches its copies, and a link inside the
+    # root never gets here because drain_copies leaves it out.
+    if os.path.realpath(wc) not in {os.path.realpath(c) for c in wt.drain_copies(home)}:
         return
     try:
         rows = wt.trust([wc], wt.config_path(env))

@@ -63,8 +63,11 @@ def config_path(environ: dict[str, str] | None = None) -> str:
 def drain_copies(home: str | None = None) -> list[str]:
     """Each <date>/<copy> directory under the drain's root, sorted; none when the root is absent.
 
-    A symlink is not a copy: it could point the trust at a folder the drain never made."""
+    A symlink is not a copy, and neither is anything under a symlinked root: trust() resolves a path, so
+    it would record folders the drain never made."""
     root = os.path.join(home, DRAIN_WC_ROOT[2:]) if home else os.path.expanduser(DRAIN_WC_ROOT)
+    if os.path.islink(root):
+        return []
     found: list[str] = []
     try:
         for date in sorted(os.listdir(root)):

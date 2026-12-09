@@ -103,6 +103,11 @@ def main() -> int:
         check("…the root, the date, a sub-directory, a sibling path and a symlink target are not",
               not trusted & {os.path.realpath(p) for p in (drain, os.path.dirname(inside), os.path.join(inside, "sub"),
                                                             sibling, os.path.dirname(sibling), loose)}, f"{len(trusted)} trusted")
+        linkhome = os.path.join(tmp, "linkhome")
+        os.makedirs(os.path.join(linkhome, "real-root", "2026-12-08", "copy-z"))
+        os.symlink(os.path.join(linkhome, "real-root"), os.path.join(linkhome, "drain-wc"))
+        check("a drain root that is itself a symlink holds no copies: its folders are outside ~/drain-wc once resolved",
+              wt.drain_copies(linkhome) == [], f"{len(wt.drain_copies(linkhome))} copies")
         check("usage: exit 2", run().returncode == 2)
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0

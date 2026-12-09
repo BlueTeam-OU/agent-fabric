@@ -1184,6 +1184,14 @@ print("a" * 40, "b" * 40)
                 out = out_of("--provider", "anthropic", flag, cwd=drain)
                 check(f"a {flag} read trusts nothing: no session follows", trusted_dirs() == []
                       and "trusted the drain copy" not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            # A HOME reached through a link is the same home: its copies still match the folder git reports.
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            os.symlink(home, f"{sandbox}/home-link")
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain, HOME=f"{sandbox}/home-link")
+            check("a HOME reached through a symlink still trusts the drain copy",
+                  trusted_dirs() == [os.path.realpath(drain)] and "launch: trusted the drain copy" in out,
+                  f"{len(trusted_dirs())} trusted")
+            os.unlink(f"{sandbox}/home-link")
             rm(f"{home}/drain-wc", f"{home}/elsewhere")
             rm(f"{home}/.claude.json")
             put(sec, "")
