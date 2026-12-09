@@ -290,7 +290,7 @@ def request_project(meta: dict, project: str | None) -> tuple[str | None, str | 
     """(the project a REQUEST's job belongs to, where that came from). --project wins; then the message's REPOSITORY, only when
     the registry is readable and maps it to exactly one project (it names the repository the work is in). Otherwise PROJECT,
     with the reason REPOSITORY did not decide (unregistered, ambiguous, registry unreadable): gzcoord-compose stamps PROJECT
-    from the sender's directory, which says nothing of the work, but nothing a REQUEST carries may be the reason it is not
+    from the sender's directory (the registry's project when it was given --repository), which may say nothing of the work, but nothing a REQUEST carries may be the reason it is not
     queued: a lost assignment is worse than a job in the wrong project, which `project` re-points."""
     if project:
         return project, "--project"

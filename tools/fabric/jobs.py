@@ -52,7 +52,7 @@ title. `add --request` for such a message is refused by name; `add -- <title>`
 with such a title prints "already listed jN ..." and adds nothing.
 
 A REQUEST's project is, in order: --project; the project the registry maps the message's REPOSITORY to (the repository the
-work is in: gzcoord-compose stamps PROJECT from the sender's directory, which says nothing of it); PROJECT, only when
+work is in: gzcoord-compose stamps PROJECT from the sender's directory unless it was given --repository, when it is the registry's project for it); PROJECT, only when
 REPOSITORY is absent, unregistered, registered by two projects, or the registry cannot be read; `show` then prints why. Nothing a
 REQUEST carries is a reason not to queue it.
 The working copy is this login's of that project; when there is none the job is still listed, with none, and `start` refuses
