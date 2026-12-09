@@ -938,7 +938,7 @@ class Findings(Case):
     def test_j1343_deliver_refuses_a_sha_only_in_this_clone_and_says_why(self):
         j1 = self.working("local")
         sha = self.commit_here("local-only")
-        self.refused("deliver", j1, sha, said="is only in this clone, on no ref of origin")
+        self.refused("deliver", j1, sha, said="is only in this clone, on no branch of origin")
         self.assertEqual(self.state(j1), "active")
 
     def test_j1343_a_sha_held_only_by_the_tracking_ref_of_a_deleted_branch_is_refused(self):
@@ -949,6 +949,12 @@ class Findings(Case):
         subprocess.run(["git", "-C", origin, "branch", "-q", "-D", "for/gone"], check=True, env=git_env())
         self.assertTrue(self._git("show-ref", "refs/remotes/origin/for/gone"))       # the stale ref is there: the trap
         self.refused("deliver", j1, sha, said="only in this clone")
+
+    def test_j1343_an_origin_that_cannot_be_asked_is_named_not_read_as_absence(self):
+        j1 = self.working("unreachable")
+        sha = self._git("rev-parse", "HEAD")
+        self._git("remote", "set-url", "origin", os.path.join(self.w.tmp, "no-such-origin"))
+        self.refused("deliver", j1, sha, said="could not tell whether a commit is on origin")
 
     def test_j1343_a_local_only_sha_beside_a_merged_pr_is_named_in_the_refusal(self):
         j1 = self.working("both")
