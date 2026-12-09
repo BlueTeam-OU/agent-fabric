@@ -46,6 +46,12 @@ since that base may also be the merge-base or the last checkpoint's head; every 
 adjudication included, is checked by base_refusal alone, with no fallback. Headers naming different purposes refuse. The
 assembled body is read back with the readers' own parser before it is sent, and must give the coverage just validated.
 
+A REPORT'S HEADERS MUST BE THE BRIEFS THAT WERE RENDERED (rendered_refusal, REQUEST 01a259ef): a header's dispatch_id
+must name a dispatch row of the subagent ledger (the record the SubagentStop hook, or the codex run, wrote from the
+brief as the reviewer received it) and its purpose must be that row's, so a header edited after the reviewer wrote
+it cannot turn a judgements-only report into a counted round or the reverse. No row, an unreadable ledger, a header
+with no dispatch_id and a differing purpose each refuse, saying which.
+
 A REPORT'S MACHINE LINES MUST PARSE, read with errors.parse_machine_lines, the reader `fabric-pr arm` uses: a posted
 review cannot be withdrawn, so one arm leaves unread (no Finding:/Judgement: line, a malformed one, a Judgement: with
 no Finding:) would refuse the PR for good. Such a report is refused before anything is read of the PR, naming every
@@ -349,6 +355,47 @@ def report_purpose(body: str) -> tuple[str | None, str]:
         named = ", ".join(f"{p or 'none'} at line {n}" for p, n in seen.items())
         return None, f"its {review_brief.DISPATCH_VERSION} headers name different purposes ({named})"
     return next(iter(seen), None), ""
+
+
+def rendered_refusal(body: str) -> str:
+    """Why a report's dispatch headers are not the briefs that were rendered, or "". Only after report_purpose passed.
+    A header is text the report carries: edited after the subagent wrote it, it would post a judgements-only report
+    as a counted round, or the reverse, because the purpose decides which (REQUEST 01a259ef, #795's review). The
+    record the report cannot change is the subagent ledger's dispatch row, which the SubagentStop hook (and the
+    codex run) writes from the brief as the reviewer received it, and which names the dispatch_id and purpose
+    fabric-review brief put in that header. A header's dispatch_id must name such a row and its purpose must be
+    the row's. The ledger is a measurement elsewhere; here an absent row, an unreadable ledger and a purpose that
+    differs are each a refusal, never a pass: unknown stays unknown."""
+    import ledger  # lazy: only a report that carries a header reads it
+    lines = body.splitlines()
+    line_no = _newline_numbers(body)
+    headers = [(line_no[i], json.loads("\n".join(lines[i + 1:close]))) for i, close in _dispatch_headers(lines)]
+    if not headers:
+        return ""
+    file = ledger.path()
+    try:
+        rows, _ = ledger.rows(file)
+    except OSError as e:
+        return (f"the subagent ledger {file} cannot be read ({e.strerror or e}), so the briefs its dispatch headers "
+                "name cannot be found")
+    rendered: dict[str, set] = {}
+    for row in rows:
+        if row.get("attribution") == "dispatch" and isinstance(row.get("dispatch_id"), str):
+            rendered.setdefault(row["dispatch_id"], set()).add(row.get("purpose"))
+    for line, header in headers:
+        dispatch_id, purpose = header.get("dispatch_id"), header.get("purpose")
+        if not isinstance(dispatch_id, str):
+            return (f"the {review_brief.DISPATCH_VERSION} header at line {line} names no dispatch_id, so the brief "
+                    "it answers is unknown")
+        if dispatch_id not in rendered:
+            return (f"the dispatch_id {dispatch_id} of the header at line {line} names no rendered brief: the "
+                    f"subagent ledger {file} has no dispatch row of it (an edited id, another login's dispatch, or a "
+                    "SubagentStop hook that wrote none)")
+        if purpose not in rendered[dispatch_id]:
+            was = ", ".join(sorted(str(p) for p in rendered[dispatch_id]))
+            return (f"the header at line {line} says purpose {purpose!r}, and the brief rendered as dispatch "
+                    f"{dispatch_id} said {was!r}: the header was edited after the brief, or is another brief's")
+    return ""
 
 
 def report_range(body: str) -> tuple[review_coverage.Marker | None, str]:
@@ -658,6 +705,9 @@ def run(argv: list[str], stdin) -> int:
             "header names.")
     reviewed = reviewed or given_head
     purpose, refusal = report_purpose(body)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
+    refusal = rendered_refusal(body)
     if refusal:
         die(f"not posting this report: {refusal}.")
     marker, refusal = report_range(body)

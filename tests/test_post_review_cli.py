@@ -251,7 +251,43 @@ def main() -> int:
         # block the block of its range; v2=False posts what it is given.
         # A report with no Finding:/Judgement: line is refused (the cases of that refusal pass machine=False), so every
         # other case's body gets the line a report without findings carries.
-        def invoke(body: str, *args: str, head: str | None = HEAD, v2: bool = True, machine: bool = True) -> tuple[int, str]:
+        STATE_DIR = f"{sandbox}/agent-state"
+        LEDGER = f"{STATE_DIR}/agents/{pwd.getpwuid(os.geteuid()).pw_name}/ledger.jsonl"
+        FENCED = re.compile(r"(^```agent-fabric-dispatch v1\n)(.*?)(\n```$)", re.M | re.S)
+
+        def render_briefs(body: str, purpose: str | None = None) -> str:
+            """What fabric-review brief and the SubagentStop hook leave before a report exists: each header that is a
+            JSON object gets a dispatch_id when the case wrote none, and the subagent ledger a dispatch row of its
+            dispatch_id and purpose. `purpose`, when given, is the one the row records instead of the header's own:
+            the header edited after the brief."""
+            def one(m: re.Match) -> str:
+                try:
+                    h = json.loads(m.group(2))
+                except ValueError:
+                    return m.group(0)
+                if not isinstance(h, dict):
+                    return m.group(0)
+                if "dispatch_id" not in h:
+                    h["dispatch_id"] = f"d-{len(ledger_rows) + 1}"
+                    text = m.group(1) + json.dumps(h, indent=2) + m.group(3)
+                else:
+                    text = m.group(0)
+                if isinstance(h["dispatch_id"], str):
+                    ledger_rows.append({"schema_version": 1, "engine": "claude", "attribution": "dispatch",
+                                        "dispatch_id": h["dispatch_id"], "purpose": purpose or h.get("purpose"),
+                                        "session_id": "s", "agent_id": f"a{len(ledger_rows)}"})
+                return text
+            ledger_rows.clear()
+            body = FENCED.sub(one, body)
+            os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
+            with open(LEDGER, "w", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r) + "\n" for r in ledger_rows)
+            return body
+
+        ledger_rows: list[dict] = []
+
+        def invoke(body: str, *args: str, head: str | None = HEAD, v2: bool = True, machine: bool = True,
+                   rendered: bool = True, recorded_purpose: str | None = None) -> tuple[int, str]:
             if machine and not re.search(r"^(?:Finding|Judgement):", body, re.M):
                 body += "\nFinding: none\n"
             if v2 and head and "agent-fabric-dispatch" not in body:
@@ -260,7 +296,9 @@ def main() -> int:
                 body += covering(body)
             if head and "agent-fabric-dispatch" not in body:
                 args = (*args, "--head", head)
-            env = {**base, "AGENT_FABRIC_ROOT": case.get("fabric", f"{sandbox}/no-fabric")}
+            body = render_briefs(body, recorded_purpose) if rendered else body
+            env = {**base, "AGENT_FABRIC_ROOT": case.get("fabric", f"{sandbox}/no-fabric"),
+                   "AGENT_FABRIC_STATE_DIR": STATE_DIR}
             if case.get("launch_role"):
                 env["AGENT_FABRIC_LAUNCH_ROLE"] = case["launch_role"]
             if case.get("fake_role"):
@@ -465,6 +503,42 @@ def main() -> int:
         rc, out = invoke(dispatch("pinned") + "F1 (P2) …", "552", "--dry-run")
         check("--dry-run shows the body without it too", rc == 0 and "F1 (P2) …" in out
               and "s-0123-session" not in out, out)
+        print("post-review: a header's dispatch_id and purpose are the rendered brief's, from the subagent ledger (REQUEST 01a259ef)")
+        def briefed(purpose: str | None, dispatch_id: str | None = "d-rendered") -> str:
+            h = {"evidence_mode": "pinned", "engine": "claude", "base_sha": ROOT_C, "head_sha": HEAD, "card_base": CARD,
+                 "config": CONFIG, "purpose": purpose}
+            if dispatch_id:
+                h["dispatch_id"] = dispatch_id
+            if purpose is None:
+                del h["purpose"]
+            return "```agent-fabric-dispatch v1\n" + json.dumps(h, indent=2) + "\n```\nF1 (P2) …\n\nFinding: none\n"
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(briefed("review"), "552")
+        check("positive control: a header as rendered posts", rc == 0 and posted(), f"rc={rc}\n{out}{calls()}")
+        for edited, was in (("finding-adjudication", "review"), ("review", "finding-adjudication")):
+            set_pr(f"{me}/feat/thing")
+            rc, out = invoke(briefed(edited), "552", recorded_purpose=was)
+            check(f"a header edited from {was} to {edited} is refused, naming both, nothing sent",
+                  rc == 2 and not posted() and f"'{edited}'" in out and f"'{was}'" in out and "edited after the brief" in out,
+                  f"rc={rc}\n{out}{calls()}")
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(briefed(None), "552", recorded_purpose="review")
+        check("a header whose purpose was taken out is refused as well", rc == 2 and not posted() and "None" in out, f"rc={rc}\n{out}")
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(briefed("review", "d-made-up"), "552", rendered=False)
+        check("a dispatch_id no ledger row names is refused, naming the id and the ledger",
+              rc == 2 and not posted() and "d-made-up" in out and "names no rendered brief" in out and LEDGER in out,
+              f"rc={rc}\n{out}")
+        rc, out = invoke(briefed("review", None), "552", rendered=False)
+        check("a header with no dispatch_id is refused", rc == 2 and not posted() and "names no dispatch_id" in out, f"rc={rc}\n{out}")
+        rc, out = invoke(briefed("review", "d-made-up"), "552", "--dry-run", rendered=False)
+        check("--dry-run refuses an unrendered header too", rc == 2 and "would post" not in out, f"rc={rc}\n{out}")
+        os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
+        os.makedirs(LEDGER, exist_ok=True) if not os.path.exists(LEDGER) else (os.remove(LEDGER), os.makedirs(LEDGER))
+        rc, out = invoke(briefed("review"), "552", rendered=False)
+        check("an unreadable ledger refuses, saying so, never as absent", rc == 2 and not posted() and "cannot be read" in out, f"rc={rc}\n{out}")
+        os.rmdir(LEDGER)
+
         set_pr(f"{me}/feat/thing")
         rc, out = invoke(dispatch("working-tree", "``` agent-fabric-dispatch v1") + "F1 (P2) …", "552")
         check("a spaced-fence working-tree header is refused, nothing sent (#259, F5)",
