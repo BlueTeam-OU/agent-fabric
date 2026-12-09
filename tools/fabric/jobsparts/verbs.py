@@ -19,6 +19,7 @@ from fabric_jobs.records import active, current_project, fetch_message, find, li
 from fabric_jobs.queue import stream_waits
 from fabric_jobs.pool import Unanswered, ask_pool, claim_generation, claimed_job, pool_job, pool_line, pool_offer, printable
 from fabric_jobs import needs
+from fabric_jobs.handover_verbs import settle_all
 from fabric_jobs.render import blockers_note, line, show, summary
 
 
@@ -149,6 +150,8 @@ def pool_claim(args) -> int:
 
 def list_jobs(args) -> int:
     """list: the open jobs (--all: closed ones too)."""
+    if not (args.stored or args.cached):
+        settle_all()     # where the blockers are refreshed: a handover the taker answered, or that ran out, is settled first
     doc = identity.read_jobs()
     jobs = [j for j in doc["jobs"] if args.all or j["state"] in OPEN]
     waits, stale = stream_waits(doc, stored=args.stored)
@@ -226,6 +229,7 @@ def switch_job(args) -> int:
     """switch (and its alias next): settle the job being left with its evidence, start the next, choose its branch."""
     # Read before the lock: the stream is a relay call, and the list's
     # lock is every writer's.
+    settle_all()
     listed = identity.read_jobs()
     no_memory = " ".join((args.no_memory or "").split())
     if args.no_memory is not None and not no_memory:

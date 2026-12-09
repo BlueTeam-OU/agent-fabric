@@ -191,9 +191,9 @@ def main() -> int:
                     return self.doc
 
             jobs = [{"id": "j1", "state": "queued"}, {"id": "j2", "state": "active", "title": "x" * 80, "working_copy": "/w"},
-                    {"id": "j3", "state": "blocked"}, {"id": "j8", "state": "paused"}, {"id": "j4", "state": "delivered"}, {"id": "j5", "state": "done"}, "junk"]
+                    {"id": "j3", "state": "blocked"}, {"id": "j8", "state": "paused"}, {"id": "j4", "state": "delivered"}, {"id": "j5", "state": "done"}, {"id": "j6", "state": "handing-over"}, "junk"]
             s = status.jobs_summary(Fake({"jobs": jobs}), "a")
-            check("counts by state, done and junk left out", (s["queued"], s["blocked"], s["delivered"], s["paused"]) == (1, 1, 1, 1))
+            check("counts by state, done and junk left out, a handed-over job counted apart", (s["queued"], s["blocked"], s["delivered"], s["paused"], s["handing-over"]) == (1, 1, 1, 1, 1))
             check("the active job, its working copy, its title whole", s["active"] == {"id": "j2", "title": "x" * 80, "working_copy": "/w"})
             check("none active", status.jobs_summary(Fake({"jobs": []}), "a")["active"] is None)
             check("a refusal (SystemExit) is said, not raised", status.jobs_summary(Fake(exc=SystemExit("identity: bad")), "a") == {"error": "identity: bad"})
@@ -277,6 +277,9 @@ def main() -> int:
             check("an unreadable job list is said", "jobs         unreadable: boom" in "\n".join(status.render(report, "")))
             report["jobs"] = {"active": {"id": "j9", "title": "t" * 70, "working_copy": None}, "queued": 1, "paused": 4, "blocked": 2, "delivered": 3}
             check("the active title is cut at 60", f"active j9 ({'t' * 60}); 1 queued, 4 paused, 2 blocked, 3 delivered" in "\n".join(status.render(report, "")))
+            report["jobs"]["handing-over"] = 2
+            check("a handed-over job is counted after the others, and only when there is one",
+                  "1 queued, 4 paused, 2 blocked, 3 delivered, 2 handing-over  (fabric-jobs list)" in "\n".join(status.render(report, "")))
         finally:
             os.environ.clear()
             os.environ.update(saved)

@@ -21,12 +21,22 @@ def blockers_note(job: dict, cache: dict | None) -> str:
                              for s in states)
 
 
+def handed(job: dict) -> str:
+    """Where a handing-over job is: the taker, the REQUEST and when the wait ends. Said as stored, a record that is damaged says so."""
+    h = job.get("handover")
+    if not isinstance(h, dict):
+        return "handing over: no handover record"
+    return f"handing over to {h.get('to')}, REQUEST {h.get('request')}, until {h.get('expires')}"
+
+
 def line(job: dict, waits: dict[str, list[str]] | None = None, stale: Stale | None = None, cache: dict | None = None) -> str:
     where = job.get("project") or os.path.basename(job.get("working_copy") or "") or "(no project)"
     topic = f" [{job['topic']}]" if job.get("topic") else ""
     extra = ""
     if job["state"] == "blocked" and job.get("blocked_on"):
         extra = f" — on {job['blocked_on']}" + blockers_note(job, cache)
+    elif job["state"] == "handing-over":
+        extra = f" — {handed(job)}"
     elif job.get("artifacts"):
         extra = f" — {', '.join(job['artifacts'])}"
     elif job.get("no_artifact"):
@@ -50,6 +60,7 @@ def show(job: dict, cache: dict | None = None) -> str:
         ("project", job.get("project") or "-"), ("project from", job.get("project_from")), ("working copy", job.get("working_copy") or "-"),
         ("topic", job.get("topic") or "-"), ("source", origin),
         ("blocked on", job.get("blocked_on")),
+        ("handing over", handed(job) if job["state"] == "handing-over" else None),
         ("blockers", "; ".join(f"{b['spec']} {b['state']}" + (f" ({b['detail']})" if b["state"] != "unknown" and b.get("detail") else "")
                                + (f", checked {b['checked_at']}" if b.get("checked_at") else ", not checked")
                                for b in bl.states_of(job, cache)) if cache is not None and bl.specs_of(job) else None),

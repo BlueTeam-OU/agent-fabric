@@ -884,10 +884,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-15 — an ask another agent must act on goes as a REQUEST; a receiver queues an ask of another type itself.
 - A 2026-12-04 — a host-addressed scope (TO-HOST) declined: it widens
   §7.1 or splits readers; the disk-alert flood was the sender's keying.
+- A 2026-12-09 — a REPLY section starting ACCEPTED or DECLINED is a
+  verdict on a request, read only from the verified addressee; a
+  convention, not a field (SEMANTICS).
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
   extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
-  addressing.
+  addressing, ACCEPTED, DECLINED, verdict.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
@@ -1018,7 +1021,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-04 — an owner-decision block is started by id, never picked; no branch, no pause; deliver on a delivered job adds artifacts; done refuses an artifact naming no repository; add needs a project only where one resolves (r14).
 - A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
-- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory.
+- A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
+- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
 

@@ -15,13 +15,15 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from fabric_jobs import blockers as bl
+from fabric_jobs import handover
 from fabric_jobs import settle as st
 from fabric_jobs.base import Refused, hold_view, identity, mutate, request_id_of, work
 from fabric_jobs.records import find, push_fenced, transition
 
 Proof = work.Proof
 
-WORLD = frozenset({"blockers_cleared", "branch_pushed", "artifact_open", "done_test", "done_test_or_no_artifact_reason", "request_answered"})
+WORLD = frozenset({"blockers_cleared", "branch_pushed", "artifact_open", "done_test", "done_test_or_no_artifact_reason", "request_answered",
+                   "request_sent_to_taker", "taker_accepted", "taker_declined_or_expired"})
 LOCAL = frozenset({"no_hold", "working_copy", "reason", "blocker_checkable_or_owner_decision", "pull_request_added_to_blockers"})
 
 
@@ -205,6 +207,7 @@ NEEDS: dict[str, Callable[[dict, dict, str], list[str]]] = {
     "done_test": _done_test,
     "done_test_or_no_artifact_reason": _done_test_or_reason,
     "request_answered": _request_answered,
+    **handover.NEEDS,
 }
 
 

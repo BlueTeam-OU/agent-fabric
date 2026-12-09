@@ -75,14 +75,14 @@ class Table(unittest.TestCase):
         adr = self.adr_rows()
         self.assertEqual(len(adr), len(table.ROWS), "a row of rule 14 that the table lacks, or the reverse")
         for (frm, to, who, _needs), row in zip(adr, table.ROWS, strict=True):
-            states = frozenset(re.findall(r"`(\w+)`", frm))
+            states = frozenset(re.findall(r"`([\w-]+)`", frm))
             self.assertEqual(frozenset(row.frm) if row.frm else frozenset(), frozenset() if frm.startswith("—") else states, row.label)
-            to_state = None if "any state" in to else re.findall(r"`(\w+)`", to)[0]
+            to_state = None if "any state" in to else re.findall(r"`([\w-]+)`", to)[0]
             self.assertEqual(row.to, to_state, row.label)
             self.assertEqual(row.pool, "pool" in frm or ("pool" in to and "queued" not in to) or "pool holder" in who and row.pool, row.label)
             for token in row.who:
                 word = {"pool-claim-landed": "pool-claim", "pool-close": "control agent", "pool-reopen": "control agent",
-                        "switch-blocked": "switch", "intake": "intake"}.get(token, token)
+                        "switch-blocked": "switch", "settle-handover": "handover", "intake": "intake"}.get(token, token)
                 self.assertIn(word, who, (row.label, token))
 
     def test_a_verb_is_taken_from_its_states_only(self):
