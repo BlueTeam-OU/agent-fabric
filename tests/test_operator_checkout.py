@@ -292,8 +292,7 @@ class Pin(unittest.TestCase):
     def test_a_symlink_is_not_a_pin(self):
         f = Fx(self)
         f.operator_commit("target", f.first + "\n")
-        os.makedirs(os.path.join(f.op_seed, ".agent-fabric"), exist_ok=True)
-        os.symlink("../target", os.path.join(f.op_seed, oc.PIN_PATH))
+        os.symlink("target", os.path.join(f.op_seed, oc.PIN_PATH))
         git(f.op_seed, "add", "-A")
         git(f.op_seed, "commit", "-q", "-m", "link")
         git(f.op_seed, "push", "-q", "origin", "main")
