@@ -74,7 +74,9 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             --help too),
             ${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json (onboarding, plain
             claude and the gateway path, which also approves the local key
-            there; none for --help), the agent files (install-agent-files.sh; none
+            there; none for --help), `projects.<copy>` trust there when the
+            start folder's git top is a drain copy (workspace_trust.drain_copies),
+            on every provider, never on a help or version read, the agent files (install-agent-files.sh; none
             for --help), $STATE_DIR/launch-provider.json after they are
             installed (the provider, for a later install with none, and the
             `transport` when it is the gateway), on the gateway path
