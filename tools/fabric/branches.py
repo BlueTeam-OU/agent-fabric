@@ -391,6 +391,24 @@ def live_job_worktrees() -> dict[str, str] | None:
         return None
 
 
+def live_job_branches() -> set[str] | None:
+    """The branches of this login's jobs that are still wanted (a queued job's branch may sit at the default branch's tip
+    and is meant to stay); None when the job list cannot be read, which is not "no job"."""
+    try:
+        found: set[str] = set()
+        for job in load_identity().read_jobs()["jobs"]:
+            if job["state"] not in KNOWN_STATES:
+                return None
+            branch = job.get("branch")
+            if job["state"] in WANTED_STATES and branch is not None:
+                if not isinstance(branch, str) or not branch:
+                    return None
+                found.add(branch)
+        return found
+    except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+
+
 def load_jobs() -> dict[str, str] | None:
     """Fill JOB_WORKTREES (and JOBS_UNREADABLE) for this run."""
     global JOBS_UNREADABLE
@@ -843,8 +861,19 @@ def report_json(top: str, current: str, dirty: int) -> int:
             continue
         n, why = worktree_state(wt, base, top)
         wts.append({"path": wt["path"], "branch": wt["branch"] or None, "ahead": count(n), "kept_because": why or None})
-    branches = [{"name": b, "ahead": count(ahead(b, base)), "current": b == current}
-                for b in lines_of(read("for-each-ref", "--format=%(refname:short)", "refs/heads/")) if b != default]
+    # What the plain report would delete of the branches counted 0: not the current one, not one checked out in a worktree
+    # that stays, not a wanted job's. A job list that cannot be read keeps every branch (null), never "none kept".
+    staying = {wt["branch"] for wt, w in zip((x for x in listing if x["path"] != main_wt), wts) if w["kept_because"] and wt["branch"]}
+    staying |= {x["branch"] for x in listing if x["path"] == main_wt and x["branch"]}
+    job_branches = live_job_branches()
+    branches = []
+    for b in lines_of(read("for-each-ref", "--format=%(refname:short)", "refs/heads/")):
+        if b == default:
+            continue
+        n = count(ahead(b, base))
+        deletable = (None if n is None or job_branches is None else
+                     n == 0 and b != current and b not in staying and b not in job_branches)
+        branches.append({"name": b, "ahead": n, "current": b == current, "deletable": deletable})
     print(json.dumps({"working_copy": top, "current": current, "dirty": dirty, "default": default, "base": base,
                       "fetched_at": fetched_at(top), "last_sweep": last_sweep(top), "branches": branches,
                       "worktrees": wts}, sort_keys=True), flush=True)
@@ -1379,7 +1408,10 @@ def run(argv: list[str], scratch: bool = True) -> int:
 
     rc = 1 if remote_refused else 0
     try:
-        record_sweep(top)
+        # Only a sweep that judged branches is "last swept": `--sweep --worktrees` (what fabric-jobs switch runs) deletes
+        # none, and stamping it made every copy read as swept while its merged branches piled up (j1349).
+        if branches:
+            record_sweep(top)
     except Exception as e:  # noqa: BLE001
         say(f"the sweep could not be recorded ({type(e).__name__}: {e}); the session-start hook will ask for another")
         rc = 1
