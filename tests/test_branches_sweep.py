@@ -826,7 +826,8 @@ class Sweep(unittest.TestCase):
         self.assertRegex(out, rf"(?m)^  \d+\s+{re.escape(wt)}  w  job list unreadable$")
         self.git(self.wc, "branch", "at-tip", "main")
         rc, out, err = self.sweep()
-        self.assertEqual(self.git(self.wc, "branch", "--list", "at-tip"), "", "a branch with no worktree is still deleted")
+        self.assertIn("at-tip", self.git(self.wc, "branch", "--list", "at-tip"), "a branch only landed is kept: a live job's cannot be told")
+        self.assertIn("no branch is deleted for being landed", err)
 
     def test_a_record_whose_worktree_cannot_be_understood_is_unknown_not_none(self):
         wt = self.worktree("w", pushed=True)

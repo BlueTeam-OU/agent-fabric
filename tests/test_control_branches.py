@@ -372,8 +372,11 @@ class Sweep(Scratch):
 
     def test_a_sweep_that_cannot_record_itself_is_failed_with_what_it_deleted_still_said(self):
         alpha = self.clone("alpha")
-        with open(self.state, "w") as fh:         # a file where the state directory must be: the record cannot be written
-            fh.write("x")
+        import pwd
+        agent = os.path.join(self.state, "agents", pwd.getpwuid(os.geteuid()).pw_name)
+        os.makedirs(os.path.join(agent, "branch-sweep.json"))   # a directory where the record must be: it cannot be written
+        with open(os.path.join(agent, "jobs.json"), "w", encoding="utf-8") as fh:
+            json.dump({"seq": 1, "jobs": []}, fh)               # a readable job list: an unreadable one keeps `merged`
         doc = self.sweep()
         row = self.row(doc, "alpha")
         self.assertEqual((doc["status"], row["status"], row["deleted"]), ("failed", "failed", ["merged"]))

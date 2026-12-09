@@ -118,3 +118,14 @@ agent-fabric ADR-064 rule 15 and §6 (A 2026-12-08, amended on the same branch b
 - So a `claude` process the fabric starts for anything but a session passes `--strict-mcp-config`.
   `memory_hint.py` already does. The inbox watch stays the delivery of record, so a doorbell lost this way
   costs latency, not a message.
+
+## Follow-up, later on 2026-12-09 (j1383)
+
+- **The probe, run.** On develop-qzapp, with the managed settings in force, `claude --plugin-dir /nonexistent
+  -p x` and the same argv with `--strict-mcp-config` both exited 1 with the `disableSideloadFlags` refusal.
+  A sampler polling every 0.2 s saw no `claude-channel` child under either. The refusal comes before any MCP
+  server starts, so on a host where the probe passes it holds no lease.
+- **What follows.** The probe exists for the host where the managed settings are *not* in force. There,
+  `-p x` runs a whole session and item 3 applies. So the probe passes `--strict-mcp-config` as well
+  (`managed_settings.py`, with a test that pins the argv). The other spawns (`control/accounts.py`, the
+  `/usage` read and the shim check) took the flag in BlueTeam-OU/agent-fabric#839.

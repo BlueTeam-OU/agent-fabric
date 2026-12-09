@@ -350,3 +350,22 @@ default branch's history either way. So is a patch the default branch
 took and later reverted: it counts as landed, as a merged branch
 whose merge was reverted already counts by ancestry, and the merged
 tree no longer keeps it.
+
+### Amendment 2026-12-09 — A live job's branch is never swept
+
+The sweep kept a queued job's branch only while it stood at the default
+branch's tip (j1349), and only locally. A branch that landed by squash,
+by patch or as a merged pull request's head was deleted though a live
+job still named it as its working branch, and an unreadable job list
+counted as none, so every landed branch went. On 2026-12-09 the owner
+asked that a live job's branch be kept by every rule (python-dev's j227,
+folded into #842).
+
+Now a branch a queued, active, paused, blocked or handing-over job of
+the login names is kept by ancestry, patch-id and the merged-pull-request
+rule alike, locally and on origin, named "the branch of a live job". A
+job list that cannot be read keeps every branch that would be deleted
+only for having landed, named "the job list cannot be read", and the
+sweep says so: a live job's branch cannot be told from another, as rule
+11 already holds for worktrees. A branch with commits off the default
+branch is kept as before.
