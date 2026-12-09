@@ -153,6 +153,42 @@ class Module(unittest.TestCase):
         self.assertEqual(s.state, "empty")
         self.assertIn("no main branch yet", s.line)
 
+    def test_an_empty_clone_is_filled_once_the_remote_has_a_commit(self):
+        f = Fx(self, operator=False, operator_commits=False)
+        with env():
+            self.assertEqual(oc.clone(f.projects, f.op_origin).state, "cloned")
+            tip = f.operator_commit("readme", "x")
+            s = oc.sync(f.op)
+            self.assertEqual(s.state, "updated")
+            self.assertIn("filled from origin/main", s.line)
+            self.assertEqual(git(f.op, "rev-parse", "HEAD"), tip)
+            self.assertEqual(git(f.op, "rev-parse", "origin/main"), tip)
+            self.assertTrue(os.path.isfile(os.path.join(f.op, "readme")))
+            self.assertEqual(oc.sync(f.op).state, "current", "a second sync has nothing to do")
+
+    def test_an_empty_clone_on_another_branch_is_left(self):
+        f = Fx(self, operator=False, operator_commits=False)
+        with env():
+            oc.clone(f.projects, f.op_origin)
+            git(f.op, "symbolic-ref", "HEAD", "refs/heads/work")
+            f.operator_commit("readme", "x")
+            s = oc.sync(f.op)
+        self.assertEqual(s.state, "left")
+        self.assertIn("work", s.line)
+        self.assertEqual(git(f.op, "rev-parse", "-q", "--verify", "HEAD", check=False), "")
+
+    def test_filling_an_empty_clone_never_overwrites_a_file_of_the_person(self):
+        f = Fx(self, operator=False, operator_commits=False)
+        with env():
+            oc.clone(f.projects, f.op_origin)
+            f.operator_commit("readme", "from the remote")
+            with open(os.path.join(f.op, "readme"), "w") as fh:
+                fh.write("mine")
+            s = oc.sync(f.op)
+        self.assertEqual(s.state, "left")
+        with open(os.path.join(f.op, "readme")) as fh:
+            self.assertEqual(fh.read(), "mine")
+
     def test_sync_with_the_remote_gone_says_offline_and_leaves_the_checkout(self):
         f = Fx(self)
         before = git(f.op, "rev-parse", "HEAD")
@@ -227,6 +263,18 @@ class Pin(unittest.TestCase):
         h = Fx(self)
         self.assertIn(f"no {oc.PIN_PATH}", oc.read_pin(h.op).why)               # no file
 
+    def test_adr_011s_fabric_ref_is_not_the_engine_pin(self):
+        f = Fx(self, operator=False)
+        f.operator_commit(".agent-fabric/fabric-ref", f.first + "\n")
+        git(f.projects, "clone", "-q", f.op_origin, f.op)
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "absent")
+        self.assertIn("no engine-ref", p.why)
+        self.assertEqual(oc.engine_plan(f.engine, p).target, "origin/main")
+        f.operator_commit(".agent-fabric/fabric-ref", "garbage\n")
+        f.pull_operator()
+        self.assertEqual(oc.read_pin(f.op).kind, "absent", "a malformed fabric-ref is no pin either")
+
     def test_a_full_lowercase_sha_is_the_pin_with_or_without_the_newline(self):
         f = Fx(self)
         self.assertEqual(self.pin(f, f.first + "\n"), oc.Pin("pinned", f.first))
@@ -244,8 +292,7 @@ class Pin(unittest.TestCase):
     def test_a_symlink_is_not_a_pin(self):
         f = Fx(self)
         f.operator_commit("target", f.first + "\n")
-        os.makedirs(os.path.join(f.op_seed, ".agent-fabric"), exist_ok=True)
-        os.symlink("../target", os.path.join(f.op_seed, oc.PIN_PATH))
+        os.symlink("target", os.path.join(f.op_seed, oc.PIN_PATH))
         git(f.op_seed, "add", "-A")
         git(f.op_seed, "commit", "-q", "-m", "link")
         git(f.op_seed, "push", "-q", "origin", "main")

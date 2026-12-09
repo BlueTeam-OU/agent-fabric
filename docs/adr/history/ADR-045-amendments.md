@@ -149,3 +149,49 @@ from; the run extends the same history, and its new tip is added to the
 entry before step D's merge is pushed. The step C pull request on
 blueteam-fabric waits for this record's pull request on agent-fabric,
 which carries the policy, the checker and the hook together.
+
+
+### Amendment 2026-12-09 — The operator pins the engine in `engine-ref`, never in ADR-011's `fabric-ref`
+
+§6 said the operator pins the engine's version and no rule said where.
+fabric-coordinator decided it on 2026-11-12, in a REPLY to python-dev-01's
+proposal (job j229), and the decision was never recorded, although
+`tools/fabric/operator_checkout.py` cites it as an amendment: the pin was
+`.agent-fabric/fabric-ref` in the operator repository, ADR-011's shape, one
+full 40-hex engine commit; one reader for the upgrade and the launcher's
+pull; the engine fast-forwards to the pin and never past it; no pin tracks
+`origin/main`, a malformed one is refused.
+
+The file was the wrong one. The operator repository is a managed project,
+so ADR-011 gives it a `fabric-ref` too: the commit at which its CI runs the
+fabric's guards, which the drain writes as it lands (ADR-011 §5 rule 2).
+The drain of 2026-12-07 (blueteam-fabric 72fb753, job j131) wrote agent-fabric
+265b0dcd2, as it should. The upgrade of 2026-12-09 then read that commit as
+the engine pin, and held the three accounts whose operator checkout had
+synced (edge-hosting, legal-expert-ch and legal-expert-ge at a6a90c47c,
+already past it): "the engine is ahead of the operator's pin". The drain was
+right and the reader was wrong. One file with two writers and two meanings
+pins whichever wrote last.
+
+The other accounts were not held because their operator checkout is empty.
+It was cloned while the remote had no commit, so its `main` is unborn. The
+sync cannot count how far behind an unborn HEAD is and leaves it as it is,
+and the pin reads as absent. Read on this account's own clone on 2026-12-09;
+the rest of the fleet is inferred from the same clone date. Filling those
+checkouts without moving the pin would have held every account at the
+drain's commit.
+
+So: the engine pin is `engine-ref` at the operator repository's root, a
+fact about the operator, not about a managed project's `.agent-fabric/`.
+Its shape, its one reader and its states are the 2026-11-12 decision's. An
+empty operator checkout is filled from `origin/main`. Nothing commits
+`engine-ref` until a rule says how the pin moves on each distribution: who
+commits it, and whether `fabric-ctl all upgrade fabric` moves it. That
+rule is still open, and step D needs it. Until then the fleet tracks
+`origin/main`, which it did in fact before this record.
+
+As a stopgap on 2026-12-09, the owner approved moving blueteam-fabric's
+`fabric-ref` to agent-fabric 4b097457 by hand, which releases the three
+accounts. Because the old reader still honours that file, the engine code
+that reads `engine-ref` reaches those accounts only once `fabric-ref` is at
+or past its merge. That makes a second hand move, the last one.
