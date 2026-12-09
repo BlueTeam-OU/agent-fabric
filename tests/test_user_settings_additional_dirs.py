@@ -84,9 +84,22 @@ def main() -> int:
         run()
         check("an entry already there keeps its place", dirs() == [projects, "/mine", drain, scratch], dirs())
 
-        put({"permissions": {"additionalDirectories": "nope"}})
+        for bad in ("/srv/mine", ["/srv/mine", 7]):
+            put({"permissions": {"additionalDirectories": bad}})
+            r = run()
+            check(f"a value that is not a list of paths is refused, the file untouched: {bad!r}",
+                  r.returncode == 1 and r.stderr.startswith("  !  ") and "additionalDirectories" in r.stderr
+                  and dirs() == bad, (r.returncode, r.stderr, dirs()))
+
+        os.rmdir(drain)
+        os.symlink(projects, drain)
+        put({})
         run()
-        check("a non-list value is replaced", dirs() == [projects, drain, scratch], dirs())
+        r = run()
+        check("two names for one directory are listed once, and the file settles",
+              dirs() == [projects, scratch] and r.stdout.startswith("  =  "), (dirs(), r.stdout))
+        os.remove(drain)
+        os.makedirs(drain)
 
         real = os.path.join(tmp, "real-projects")
         os.rename(projects, real)

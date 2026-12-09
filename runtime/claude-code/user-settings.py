@@ -119,8 +119,11 @@ directory that exists at write time is written, because whether the harness
 tolerates a missing entry is not read back; one created later is added by the
 next run. Add-only: an entry the account already has, the fabric's or its
 own, stays in its order and is never duplicated, and an entry the fabric
-later stops wanting stays in the file too. A value that is not a list is
-replaced by the fabric's entries.
+later stops wanting stays in the file too. A value that is not a list of
+strings is refused (`!`, the file left untouched), like a malformed
+`hooks` value: replacing it would drop the account's own directory without
+a word. `~/drain-wc` is the owner's place for drain checkouts (the
+2026-12-07 drain), named here, not made by any tool.
 
 `autoMode` (the owner, 2026-10-01): what the auto-mode classifier is told
 about the fleet, from policies/auto-mode.json. A login's own wizard
@@ -619,6 +622,16 @@ def wanted_dirs() -> list[str]:
     return list(dict.fromkeys(real))
 
 
+def dirs_problem(doc: dict) -> str | None:
+    perms = doc.get("permissions") if isinstance(doc.get("permissions"), dict) else {}
+    if "additionalDirectories" not in perms:
+        return None
+    value = perms["additionalDirectories"]
+    if not isinstance(value, list) or not all(isinstance(d, str) for d in value):
+        return "permissions.additionalDirectories is not a list of paths"
+    return None
+
+
 def settled(doc: dict, auto: dict | None) -> bool:
     current = doc.get("attribution") if isinstance(doc.get("attribution"), dict) else {}
     overrides = doc.get("skillOverrides") if isinstance(doc.get("skillOverrides"), dict) else {}
@@ -667,7 +680,7 @@ def main(argv: list[str]) -> int:
     # Checked here, once, before settled() and the dry run: a malformed
     # hooks value must refuse the same way whatever else is unsettled,
     # and a dry run must report what the real run would do.
-    problem = hooks_problem(doc.get("hooks"))
+    problem = hooks_problem(doc.get("hooks")) or dirs_problem(doc)
     if problem:
         print(f"  !  {path}: {problem} — fabric user settings NOT written", file=sys.stderr)
         return 1

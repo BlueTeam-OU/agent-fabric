@@ -79,12 +79,15 @@ The owner (2026-12-08, j154): a session that moves to a job worktree
 outside the directory it was launched in is asked for folder access.
 A session's working directories are its launch directory, `--add-dir`
 and `permissions.additionalDirectories`. The fabric moves sessions into
-`~/projects/<repo>-j<n>-…` worktrees (`fabric-jobs switch`), drain
-checkouts under `~/drain-wc`, and scratch under `~/agent-fabric-tmp`.
+`~/projects/<repo>-j<n>-…` worktrees (`fabric-jobs switch`) and scratch
+under `~/agent-fabric-tmp`; `~/drain-wc` is where the owner had the
+2026-12-07 drain's checkouts made, a convention no tool creates.
 The settings writer now lists each of those that exists, as its real
-path: Claude Code 2.1.332 follows no link at a listed directory, and
-what it does with a missing one was not read back
+path: Claude Code 2.1.332 follows no link at a listed directory. Neither
+that a listed directory lifts the prompt nor what the harness does with
+a missing one was read back
 (`docs/live-checks/2026-12-09-additional-directories.md`). The writer
 only adds: the account's own entries are kept, and an entry the fabric
-stops wanting stays until removed by hand. An account takes the key at
+stops wanting stays until removed by hand; a value that is not a list
+of paths is refused, never replaced. An account takes the key at
 its next `upgrade fabric`, and a session at its next launch.

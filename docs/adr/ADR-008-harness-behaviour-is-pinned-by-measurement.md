@@ -7,7 +7,7 @@
 **Scope:** runtime/claude-code/user-settings.py and the keys it writes into every login's `~/.claude/settings.json`; runtime/claude-code/harness.json (the pinned version); runtime/claude-code/harness/ (the captured harness prompt); how a harness behaviour becomes a fabric rule
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-17-claude-code-harness-prompt.md, docs/live-checks/2026-09-18-attribution-reminder-off.md, docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md
+**Evidence:** docs/live-checks/2026-09-17-claude-code-harness-prompt.md, docs/live-checks/2026-09-18-attribution-reminder-off.md, docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md, docs/live-checks/2026-12-09-additional-directories.md
 
 ## 1. Context and Problem
 
@@ -73,9 +73,10 @@ directory it starts in. The keys, and why:
   published, so it waits for the person at the keyboard (A 2026-12-07).
 - `permissions.additionalDirectories`, the real path of each of
   `~/projects`, `~/drain-wc` and the launcher's scratch root that exists
-  when the writer runs, added beside the account's own: a session that
-  moves to a job worktree, a drain checkout or its scratch works there
-  without being asked for folder access (A 2026-12-09).
+  when the writer runs, added beside the account's own, so that a
+  session that moves to a job worktree, a drain checkout or its scratch
+  is not asked for folder access; that it lifts the prompt is read back
+  at the first launch after distribution, not yet (A 2026-12-09).
 
 The harness's system prompt is kept verbatim as
 `runtime/claude-code/harness/en.md`, the source a locale translates.
