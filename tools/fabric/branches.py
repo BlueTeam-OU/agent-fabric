@@ -1294,6 +1294,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
     echo()
     echo(f"branches (commits not on {base}):")
     zero: list[str] = []
+    held: list[str] = []
     landed: dict[str, str] = {}
     kept: list[str] = []
     for b in lines_of(read("for-each-ref", "--format=%(refname:short)", "refs/heads/")):
@@ -1321,6 +1322,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
         echo(f"  {n:<3} {b}  upstream={up}{owner}")
         if n == "0" and b != current and b in job_branches:
             echo("      (the branch of a live job: kept)")
+            held.append(b)
         elif n == "0" and b != current:
             zero.append(b)
         elif n != "0":
@@ -1404,6 +1406,9 @@ def run(argv: list[str], scratch: bool = True) -> int:
         return 2
     for b in [*zero, *landed] if branches else []:
         echo(sweep_one(b, checked_out, base, landing))
+    # In the line the control agent parses (control/branches_op.py KEPT_BRANCH), so its row lists what the sweep chose to keep.
+    for b in held if branches else []:
+        echo(f"KEPT {b} — the branch of a live job")
     if branches:
         remote_refused = remote_sweep(base, mine, default, True, landing)
     if kept:

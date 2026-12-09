@@ -304,7 +304,10 @@ class Sweep(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertIn("at-tip", self.git(self.wc, "branch", "--list", "at-tip"))
         self.assertIn("the branch of a live job: kept", out)
-        self.assertNotRegex(out, r"safe to delete \(0\):.*at-tip")
+        self.assertIn("KEPT at-tip — the branch of a live job", out)
+        report = subprocess.run([CMD], cwd=self.wc, env=self.env(), capture_output=True, text=True, timeout=300).stdout
+        self.assertRegex(report, r"safe to delete \(0\): ")
+        self.assertNotRegex(report, r"safe to delete \(0\):[^\n]*at-tip")
         self.jobs({**self.job("done", None), "branch": "at-tip"})   # the positive control
         rc, out, err = self.sweep()
         self.assertEqual(self.git(self.wc, "branch", "--list", "at-tip").strip(), "")

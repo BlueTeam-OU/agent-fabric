@@ -149,7 +149,8 @@ class Read(Scratch):
     def test_the_sweep_keeps_what_the_read_leaves_out_of_merged_a_wanted_jobs_branch(self):
         alpha = self.clone("alpha")
         self.jobs(self.job("queued", "merged"))
-        self.assertEqual(self.row(self.sweep(), "alpha")["deleted"], [])
+        row = self.row(self.sweep(), "alpha")
+        self.assertEqual((row["deleted"], "merged" in row["kept"]), ([], True))
         self.assertIn("merged", self.branches(alpha))
         self.jobs(self.job("done", "merged"))               # the positive control: finished, it is deleted
         self.assertEqual(self.row(self.sweep(), "alpha")["deleted"], ["merged"])
