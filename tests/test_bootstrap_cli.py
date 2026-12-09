@@ -543,6 +543,10 @@ def fabric_worktree() -> None:
 def first_run() -> None:
     print("bootstrap: a fresh account, no user manager")
     a = Account("fresh")
+    # The drain's working copy (workspace_trust.DRAIN_WC_ROOT) and a sibling beside the root.
+    a.drain_copy = f"{a.home}/drain-wc/2026-12-08/copy"
+    os.makedirs(a.drain_copy)
+    os.makedirs(f"{a.home}/drain-wc-other/2026-12-08/copy")
     P, FR, CH, LB, H = a.ws, a.fr, a.ch, a.lb, a.home
     HOOKS = f"{FR}/{HOOK_REL}"
     VENV = f"{H}/.cache/agent-fabric/langid/venv"
@@ -652,10 +656,10 @@ def first_run() -> None:
     check("step 5: a plain directory stays plain", os.listdir(w["notes"]) == [])
 
     # Step 5b.
-    trusted = [P, FR, w["alpha-wt"], w["alpha"], w["beta"], w["gamma"]]
+    trusted = [P, FR, w["alpha-wt"], w["alpha"], w["beta"], w["gamma"], a.drain_copy]
     want = [f"  +  {d}: trusted in Claude Code, its external imports approved" for d in trusted]
-    check("step 5b: the workspace, the checkout, each registered working copy trusted, said in that order",
-          L[j + 5:j + 11] == want, "\n".join(L[j + 5:j + 11]))
+    check("step 5b: the workspace, the checkout, each registered working copy, the drain's copy trusted, said in that order",
+          L[j + 5:j + 12] == want, "\n".join(L[j + 5:j + 12]))
     cj = json.load(open(f"{a.cfg}/.claude.json"))
     check("step 5b: …in CLAUDE_CONFIG_DIR/.claude.json, those and nothing else",
           {k for k, v in cj["projects"].items() if v.get("hasTrustDialogAccepted") is True} == set(trusted), cj.get("projects"))
@@ -663,7 +667,7 @@ def first_run() -> None:
 
     # Step 6.
     unit = f"{a.units}/{UNIT}.service"
-    k = j + 11
+    k = j + 12
     check("step 6: the unit installed, and why it is not started",
           L[k:k + 2] == [f"  +  {unit}",
                          f"  !  {UNIT}: installed, not started — no user manager at {a.run}/bus "
