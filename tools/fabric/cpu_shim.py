@@ -17,8 +17,17 @@ CONTRACT
             AGENT_FABRIC_MEMINFO    where MemAvailable is read for cargo's floor,
                                     /proc/meminfo when unset or empty
             AGENT_FABRIC_CPU_TOOLS  where the real tools are, /usr/bin when
-                                    unset or empty (tests; /usr/bin/cargo named
-                                    by path bypasses the shim, accepted in the ADR)
+                                    unset or empty. Production, not only tests:
+                                    the ~/.local/bin/cargo wrapper on a rustup
+                                    account sets it to ~/.cargo/bin, because
+                                    without it the shim runs its default,
+                                    /usr/bin/cargo (the host's, with none of the
+                                    account's toolchains or targets); the shim
+                                    execs <this>/<tool> and never searches PATH
+                                    (tools_install.py, j1362). Reading it as
+                                    test-only sends those accounts to
+                                    /usr/bin/cargo. (/usr/bin/cargo named by
+                                    path bypasses the shim, accepted in the ADR)
   memory    cargo's heavy subcommands also pass this host's `cargo_need_mem_mb`
             (policies/host-load.json, ADR-010 §5 rule 9, A 2026-12-08) as
             fabric-lease's --need-mem does: with less MemAvailable the build is
