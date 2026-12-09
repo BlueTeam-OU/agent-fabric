@@ -146,6 +146,14 @@ class Read(Scratch):
             self.jobs(self.job(state, "merged"))
             self.assertEqual(self.row(self.read(), "alpha")["merged"], 1, state)
 
+    def test_the_sweep_keeps_what_the_read_leaves_out_of_merged_a_wanted_jobs_branch(self):
+        alpha = self.clone("alpha")
+        self.jobs(self.job("queued", "merged"))
+        self.assertEqual(self.row(self.sweep(), "alpha")["deleted"], [])
+        self.assertIn("merged", self.branches(alpha))
+        self.jobs(self.job("done", "merged"))               # the positive control: finished, it is deleted
+        self.assertEqual(self.row(self.sweep(), "alpha")["deleted"], ["merged"])
+
     def test_a_branch_checked_out_in_a_worktree_that_stays_is_not_merged(self):
         alpha = self.clone("alpha")
         self.git(alpha, "worktree", "add", "-q", os.path.join(self.dir, "wt-merged"), "merged")
@@ -161,7 +169,7 @@ class Read(Scratch):
         with open(path, "w") as fh:
             fh.write("{")
         r = self.row(self.read(), "alpha")
-        self.assertEqual((r["merged"], r["unknown"]), (0, 2))
+        self.assertEqual((r["merged"], r["unknown"]), (0, 1))   # `owed` has commits off main: known not deletable
 
     def test_a_clean_merged_linked_worktree_is_counted_and_removable_and_a_dirty_one_is_not(self):
         alpha = self.clone("alpha")

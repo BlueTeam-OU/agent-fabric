@@ -3,7 +3,7 @@
 only trigger).
 
   `branches`        a read op: per working copy of this account, the last sweep, how many local branches and
-                    linked worktrees there are, and how many are wholly on the default branch. No fetch and
+                    linked worktrees there are, and how many the plain report would delete (wholly on the default branch, not the current one, not in a worktree that stays, not a live job's). No fetch and
                     no change: the counts are as fresh as the last fetch (`fetched_age_s` says how old).
   `branches-sweep`  an ACTION (sign ACTION_OPS): in each working copy with no uncommitted change and no build
                     or suite running in it, the sweep fabric-branches runs (tools/fabric/branches.py --sweep),

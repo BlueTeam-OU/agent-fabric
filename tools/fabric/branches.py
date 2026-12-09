@@ -7,7 +7,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             is read (and `--all` or `--worktrees` as the second of `--sweep`), an empty one
             is none, and what else follows is ignored. `--sweep --worktrees` deletes no
             branch: the worktrees and the session scratch only (what `fabric-jobs switch`
-            runs, since a queued job's branch may sit at the default branch's tip). --json is
+            runs, since a queued job's branch may sit at the default branch's tip). The plain report and sweep also keep the branch of a
+            queued, active, paused or blocked job of this login, which is "safe to delete" only once its job is finished (j1349). --json is
             the control agent's read (`fabric-ctl <login> branches`): one JSON
             object on stdout, no fetch, nothing changed
   env       AGENT_FABRIC_BRANCHES_KEEP (absolute worktree paths, one per line,
@@ -159,8 +160,8 @@ agent's remote branch is only a local copy, deleted like any other when it shows
 
 Refused (exit 2) outside a git working copy, when the default branch is
 unknown (never guessed), when the fetch fails, and for --sweep on a
-working copy with uncommitted changes. A sweep that
-completes is recorded, per working copy, in the agent's state; the
+working copy with uncommitted changes. A sweep of
+branches (not --worktrees) that completes is recorded, per working copy, in the agent's state; the
 session-start hook says when this working copy's last one is old."""
 
 # A fetch is the one call that scales with the remote, not the clone.
@@ -871,8 +872,9 @@ def report_json(top: str, current: str, dirty: int) -> int:
         if b == default:
             continue
         n = count(ahead(b, base))
-        deletable = (None if n is None or job_branches is None else
-                     n == 0 and b != current and b not in staying and b not in job_branches)
+        # Only a branch at 0 depends on the job list: one with commits off the base is known not deletable.
+        deletable = (None if n is None else False if n != 0 else None if job_branches is None else
+                     b != current and b not in staying and b not in job_branches)
         branches.append({"name": b, "ahead": n, "current": b == current, "deletable": deletable})
     print(json.dumps({"working_copy": top, "current": current, "dirty": dirty, "default": default, "base": base,
                       "fetched_at": fetched_at(top), "last_sweep": last_sweep(top), "branches": branches,
@@ -1252,6 +1254,9 @@ def run(argv: list[str], scratch: bool = True) -> int:
     LIVE_CWDS[:] = registry[1] if registry is not None else []
     global REGISTRY_UNREADABLE
     REGISTRY_UNREADABLE = registry is None
+    # A queued job's branch sits at the default branch's tip and is meant to stay: not "safe to delete" while its job is wanted.
+    # A list that cannot be read keeps none (the message below says branches are still deleted); --json says unknown there.
+    job_branches = live_job_branches() or set()
     if load_jobs() is None:
         say("the job list of this login cannot be read: no worktree is removed, because a worktree a live job names "
             "cannot be told from another (branches are still deleted)")
@@ -1314,7 +1319,9 @@ def run(argv: list[str], scratch: bool = True) -> int:
         if b == current:
             owner += "  (current)"
         echo(f"  {n:<3} {b}  upstream={up}{owner}")
-        if n == "0" and b != current:
+        if n == "0" and b != current and b in job_branches:
+            echo("      (the branch of a live job: kept)")
+        elif n == "0" and b != current:
             zero.append(b)
         elif n != "0":
             rule = None
