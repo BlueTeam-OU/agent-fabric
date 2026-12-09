@@ -121,13 +121,13 @@ def states(w: world, reader: Any) -> dict[str, tuple[str, str | None]]:
 
 # ── rule 3: a step's state ──────────────────────────────────────────
 
-@case("a linked step is its job's state, whichever of the seven it is")
+@case("a linked step is its job's state, whichever of the eight it is")
 def _():
     for state in plan.JOB_STATES:
         with world() as w:
             make(w, ("one", "dev-01", "", "dev-01:j4"))
             rows = {"dev-01": [job(4, state)]}
-            got = states(w, Reader(open_=rows if state in ("queued", "active", "paused", "blocked", "delivered") else {},
+            got = states(w, Reader(open_=rows if state in ("queued", "active", "paused", "blocked", "handing-over", "delivered") else {},
                                    closed=rows if state in ("done", "dropped") else {}))
             check(got == {"s1": (state, None)}, (state, got))
 

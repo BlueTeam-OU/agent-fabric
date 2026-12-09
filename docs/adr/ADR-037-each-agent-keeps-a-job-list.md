@@ -87,13 +87,16 @@ Why these choices:
    `runtime/identity.py` (`read_jobs`, `update_jobs`, under `agent_lock`).
    A list naming another agent, or written on another host, is refused.
 2. A job's state is one of `queued`, `active`, `paused`, `blocked`,
-   `delivered`, `done` and `dropped`, and at most one job per login is
-   `active`. `blocked` is a wait the agent does not control: another
+   `handing-over`, `delivered`, `done` and `dropped`, and at most one job
+   per login is `active`. `blocked` is a wait the agent does not control: another
    agent's request, a pull request, a peer's job or a named owner's
    decision. `paused` is the agent's own choice to set the job aside for
    other work; a paused job is taken back by name, and the transition
    (rule 10) offers it before queued jobs of the same priority
-   (A 2026-10-14).
+   (A 2026-10-14). `handing-over` is a job this agent has asked another
+   to take by a `REQUEST`, kept on its list until the taker's verdict
+   or the expiry settles it (rule 14); no session takes it
+   (A 2026-12-09).
 3. A job carries its project, its working copy and, when the agent sets
    one, a topic. `fabric-jobs next` asks whether this session has already worked a job
    (a job entered or left `active` in it, by the harness session id the
@@ -299,6 +302,11 @@ Why these choices:
     watch has lapsed meets it at its next start. A failure to queue
     never fails the delivery or the post, and says so. A job the login
     will not do is dropped with its reason and answered (A 2026-10-09).
+    The receiver gives its verdict with `fabric-jobs accept <request>`,
+    which keeps or makes the request's job and answers `ACCEPTED <job>`,
+    or `fabric-jobs decline <request> --reason "<why>"`, which answers
+    `DECLINED <job>` with the reason and drops a job not yet worked; a
+    free-text answer stays valid and is no verdict (A 2026-12-09).
     A job may be a step of a coordinator's plan (ADR-047); the link is
     held in the plan, and the job gains no field (A 2026-10-09).
 12. A delivered job whose evidence has landed is done, by the test rule
@@ -318,9 +326,10 @@ Why these choices:
     `runtime/identity.py`, recording the reason, the decision, the
     operator's address and the time. While the hold is set:
     - the active job goes on to its artifact; `block`, `pause`,
-      `deliver`, `done` and `drop` work as before; `add`, the intake of
-      a delivered `REQUEST` (rule 11) and a pool claim still queue, so
-      nothing asked of the agent is lost;
+      `deliver`, `done` and `drop` work as before, and so do `hand`,
+      `accept`, `decline` and a handover's settling (A 2026-12-09);
+      `add`, the intake of a delivered `REQUEST` (rule 11) and a pool
+      claim still queue, so nothing asked of the agent is lost;
     - `switch` and `next` settle the job being left by rule 10 step 1,
       then stop and name the hold: they start no job and print no
       `fabric-fresh`. `start` of any job, a delivered one included,
@@ -365,6 +374,9 @@ Why these choices:
     | `delivered` | `done` | `fabric-jobs sweep`, run by the agent or hourly by its control agent (rule 12) | rule 10's `done` test |
     | `active`, `delivered` | `done` | `fabric-jobs done` | rule 10's `done` test, which also refuses an artifact that names no repository (A 2026-12-04): the artifact merged or on the default branch; or a recorded `--no-artifact` reason where the job names no artifact; artifacts named on the verb each landed, and are recorded (A 2026-11-10) |
     | `queued`, `active`, `paused`, `blocked`, `delivered` | `dropped` | `fabric-jobs drop` | a reason; a REQUEST it came from answered |
+    | `queued`, `blocked` | `handing-over` | `fabric-jobs hand` (A 2026-12-09) | the REQUEST is in this login's journal, sent by it to the taker named |
+    | `handing-over` | `dropped` | the handover's settling, run wherever blockers are refreshed (A 2026-12-09) | the taker's `ACCEPTED`: a REPLY answering the REQUEST, its sender the taker as the carrier verified it |
+    | `handing-over` | `queued` | the handover's settling (A 2026-12-09) | the taker's `DECLINED` reply, or the stored expiry passed; what cannot be read settles nothing |
 
     Both pool rows read a field the state record does not carry yet:
     the claims an account holds, by the pool's generation and id, with
@@ -397,6 +409,27 @@ Why these choices:
     its project is made without one, as it always was: refusing it
     would lose the job, and `fabric-jobs project` names one when its
     work needs a checkout.
+
+    A handover is transactional (A 2026-12-09): the job leaves the
+    giver's list only on the taker's word, never on the delivery.
+    `fabric-jobs hand <id> --to <host>/<login> --request <MESSAGE-ID>
+    [--expires <UTC>]` stores the REQUEST, the taker, the time and the
+    expiry, 48 hours from `hand` unless named; a blocked job's blockers
+    end with the `blocked` state, as on any leaving of it. The verdict is
+    read from this login's own journal: a `REPLY` whose `IN-REPLY-TO` is
+    the REQUEST, whose sender is the taker as a carrier verified it, and
+    whose `REPLY` section starts with the word `ACCEPTED` or `DECLINED`
+    (GZCoord SEMANTICS.md, "A verdict on a request"). The first verdict
+    in the journal's order is final. A REPLY from anyone else, a sender
+    only the content claims, a bare delivery and the taker's job record
+    settle nothing; the last is not read at all, since the intake makes
+    one on delivery, before anyone accepted. A taker's REPLY with neither
+    word is said once and leaves the job handing-over: a verdict guessed
+    from free text is the silent default this rule refuses. A journal,
+    a record or a clock that cannot be read is unknown and settles in
+    neither direction. The settling runs where blockers are refreshed
+    (`list`, `switch`), with no timer of its own, and a hold does not
+    stop it. `switch` and `next` never take a handing-over job.
 
     `done` and `dropped` are terminal: nothing reopens them, and new
     work is a new job. `switch` and `next` make no transition beyond
@@ -476,3 +509,4 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-12-04 | Where rule 14 is silent | §5 rule 14: an owner's-decision block is taken by `start` or `switch <id>`, never picked; no branch, no pause; `deliver` on a delivered job adds artifacts, no transition; the done test refuses an artifact naming no repository; `add` needs a project only where one resolves |
 | 2026-12-07 | A reflection that finds nothing to write says why | §5 rule 10 step 1: `switch --no-memory "<why>"` stands for the memory change when the memory directory was read and is unchanged, the reason recorded in the left job's log; a missing or unreadable directory still refuses; built in #809 (python-dev-04's j194) |
 | 2026-12-09 | A commit on origin is a delivery | §5 rule 10 step 1 and rule 14 row R7: a commit that a live branch of origin holds and the default branch does not is `delivered` evidence; one only in the clone is refused with the reason; one on the default branch is `done`, not delivered; built in #833 (python-dev-02's j223) |
+| 2026-12-09 | A handover is transactional | §5 rule 2 adds `handing-over`; rule 14 rows for `hand` and the handover's settling: the job leaves the giver's list only on the carrier-verified taker's `ACCEPTED`, returns to `queued` on `DECLINED` or a 48 h expiry, unknown settles nothing; rule 11: `accept` and `decline` give the taker's verdict; rule 13: they work under a hold; built in #845 (python-dev-04's j206) |
