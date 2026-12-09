@@ -118,7 +118,9 @@ def test_verdict_from_a_recorded_transcript(tmp: str) -> None:
     shim.shutil_which = lambda name: "/bin/true"
     class P:
         returncode = 0; stderr = ""
+    seen_cmds = []
     def fake_run(cmd, **kw):
+        seen_cmds.append(cmd)
         for e in events:
             kw["stdout"].write(json.dumps(e) + "\n")
         return P()
@@ -128,6 +130,7 @@ def test_verdict_from_a_recorded_transcript(tmp: str) -> None:
     rc = shim.cmd_check("acme/m", "acme2claude-shim", True, out)
     verdict = json.load(open(os.path.join(out, "verdict.json"), encoding="utf-8"))
     assert rc == 0 and verdict["pass"], verdict
+    assert "--strict-mcp-config" in seen_cmds[0], f"ADR-064 rule 15: the check is no session: {seen_cmds[0]}"
     assert verdict["reads"] == 2 and verdict["tool_calls"] == 2 and verdict["answered"], verdict
     assert [g["id"] for g in verdict["generations"]] == ["gen-1", "gen-2", "gen-3"], "a repeated requestId counted twice"
     assert verdict["bill_usd"] == 0.003 and verdict["providers"] == ["Prov"], verdict

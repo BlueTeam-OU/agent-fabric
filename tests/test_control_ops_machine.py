@@ -344,7 +344,7 @@ class Accounts(Base):
         self.assertEqual(r["email"], "claude-example-org@example.org")
         self.assertEqual(r["organization_uuid"], "org-1234")
         self.assertEqual(r["read_at"], "2026-09-24T20:00:00.000Z")
-        self.assertEqual(seen[0][0], ["/fake/claude", "-p", "/usage", "--output-format", "json", "--verbose", "--no-session-persistence"])
+        self.assertEqual(seen[0][0], ["/fake/claude", "-p", "/usage", "--output-format", "json", "--verbose", "--no-session-persistence", "--strict-mcp-config"])
         self.assertNotIn("input", seen[0][1], "no stdin is fed: run_bounded closes it on /dev/null")
         env = seen[0][1]["env"]
         self.assertEqual(env["CLAUDE_CONFIG_DIR"], acct)
