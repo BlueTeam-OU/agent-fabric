@@ -915,6 +915,60 @@ class Findings(Case):
         self.assertIn("no artifact names a pull request, a commit or a branch it can resolve", self.ok("sweep").stdout)
         self.assertEqual(self.state(j1), "delivered")
 
+    # j1343 ── the deliver form the refusal text names, `a commit sha`: on origin it counts, only in this clone it does not.
+    def _git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", self.w.alpha, *args], check=True, capture_output=True, text=True, env=git_env()).stdout.strip()
+
+    def commit_here(self, branch: str) -> str:
+        self._git("checkout", "-q", "-b", branch)
+        self._git("commit", "-q", "--allow-empty", "-m", "work")
+        return self._git("rev-parse", "HEAD")
+
+    def test_j1343_deliver_refuses_a_sha_only_main_holds_as_done_not_delivered(self):
+        j1 = self.working("sha on main")
+        main_sha = self._git("rev-parse", "HEAD")
+        self.refused("deliver", j1, main_sha, said=f"the job is done, not delivered (fabric-jobs done {j1} {main_sha[:12]})")
+        self.assertEqual(self.state(j1), "active")
+
+    def test_j1343_an_open_pull_request_beside_a_sha_on_main_is_still_a_delivery(self):
+        j1 = self.working("pr and main sha")
+        self.ok("deliver", j1, OPEN_PR, self._git("rev-parse", "HEAD"))      # the control for the refusal above: the same sha alone is done
+        self.assertEqual(self.state(j1), "delivered")
+
+    def test_j1343_deliver_takes_a_sha_a_live_origin_branch_holds(self):
+        j2 = self.working("pushed")
+        sha = self.commit_here("for/x")
+        self.refused("deliver", j2, sha, said="only in this clone")      # the negative control: not pushed yet
+        self._git("push", "-q", "origin", "for/x")
+        self.ok("deliver", j2, sha)
+        self.assertEqual(self.state(j2), "delivered")
+
+    def test_j1343_deliver_refuses_a_sha_only_in_this_clone_and_says_why(self):
+        j1 = self.working("local")
+        sha = self.commit_here("local-only")
+        self.refused("deliver", j1, sha, said="is only in this clone, on no branch of origin")
+        self.assertEqual(self.state(j1), "active")
+
+    def test_j1343_a_sha_held_only_by_the_tracking_ref_of_a_deleted_branch_is_refused(self):
+        j1 = self.working("gone")
+        sha = self.commit_here("for/gone")
+        self._git("push", "-q", "origin", "for/gone")
+        origin = self._git("remote", "get-url", "origin")
+        subprocess.run(["git", "-C", origin, "branch", "-q", "-D", "for/gone"], check=True, env=git_env())
+        self.assertTrue(self._git("show-ref", "refs/remotes/origin/for/gone"))       # the stale ref is there: the trap
+        self.refused("deliver", j1, sha, said="only in this clone")
+
+    def test_j1343_an_origin_that_cannot_be_asked_is_named_not_read_as_absence(self):
+        j1 = self.working("unreachable")
+        sha = self._git("rev-parse", "HEAD")
+        self._git("remote", "set-url", "origin", os.path.join(self.w.tmp, "no-such-origin"))
+        self.refused("deliver", j1, sha, said="could not tell whether a commit is on origin")
+
+    def test_j1343_a_local_only_sha_beside_a_merged_pr_is_named_in_the_refusal(self):
+        j1 = self.working("both")
+        sha = self.commit_here("local-two")
+        self.refused("deliver", j1, LANDED, sha, said="only in this clone")
+
     # F8 ── "<project> #N": sweep resolved it through the registry to that project's repository; settle read the #N in the job's own
     # repository. A job sweep closed on landed evidence then could not be left by switch.
     def project_pr_world(self) -> str:

@@ -1017,6 +1017,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — which left-job target switch keeps as in use is ADR-010 rule 13's, no longer restated (r10).
 - A 2026-12-04 — an owner-decision block is started by id, never picked; no branch, no pause; deliver on a delivered job adds artifacts; done refuses an artifact naming no repository; add needs a project only where one resolves (r14).
 - A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
+- A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
 - Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)

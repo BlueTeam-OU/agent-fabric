@@ -157,7 +157,8 @@ row's needs at the moment it makes the change (tools/fabric/jobsparts/needs.py),
             cannot be paused, since nothing would hold its work
   block     queued, active, paused or blocked, on a checkable blocker or on "owner: <the decision awaited>"; free text is refused
   deliver   the active or blocked job, with an artifact that is open (a pull request, a branch on origin not on the default branch, a
-            sent reply); a pull request already merged is done, not delivered. On a job already delivered, `deliver` adds artifacts
+            commit a live branch of origin holds and the default branch does not, a sent reply); a pull request, a branch or a
+            commit already on the default branch is done, not delivered. On a job already delivered, `deliver` adds artifacts
             held to the same need; on a done one it adds evidence (no transition)
   done      the active or delivered job, on rule 10's `done` test, or a recorded --no-artifact reason where it names no artifact
   drop      any open job, with a reason, and the REQUEST it came from answered
@@ -175,7 +176,7 @@ taken back by `switch <id>` or when it is first in the order.
 check that failed and changing nothing:
   1. The job this session worked last is settled with its evidence, by the state it is left in. done: a pull request merged or
      a commit or a branch (a contributor branch: name or origin/<name>) whose head is on origin's default branch; delivered: a pull
-     request open or a branch on origin; blocked: a checkable blocker not yet cleared, or
+     request open, or a branch or commit of its work on a live branch of origin and not on the default branch; blocked: a checkable blocker not yet cleared, or
      "owner: <the decision awaited>" as text; paused: its branch pushed, or its head (or its pull request's merge) on origin's default branch; dropped: a reason. Evidence is read from the job's
      artifacts (owner/repo#N, #N, a pull request URL, a commit sha, or reply:<MESSAGE-ID>, the reply's own id or the id it
      answers, which counts for a job whose artifact is an answer, a message of this login with an IN-REPLY-TO, a REPLY or a DECISION alike, when the journal holds it as sent: accepted by the carrier); a job with topic reflection is also landed by this login's
