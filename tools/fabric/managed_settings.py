@@ -1312,7 +1312,10 @@ def probe(prefix: str = PREFIX, claude: str = "claude") -> list[tuple[bool, str]
     except (OSError, subprocess.TimeoutExpired) as e:
         out.append((False, f"hook_entry.py could not run: {e}"))
     try:
-        r = subprocess.run([claude, "--plugin-dir", "/nonexistent", "-p", "x"], stdin=subprocess.DEVNULL,
+        # --strict-mcp-config (ADR-064 rule 15): where the managed settings are not in force, -p x runs a whole
+        # session, and without the flag its channel bridge could win the login's endpoint lease for that time.
+        r = subprocess.run([claude, "--strict-mcp-config", "--plugin-dir", "/nonexistent", "-p", "x"],
+                           stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=120)
         text = (r.stdout + r.stderr).decode("utf-8", "replace")
         out.append((r.returncode == 1 and "disableSideloadFlags" in text,
