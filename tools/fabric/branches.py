@@ -8,7 +8,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             is none, and what else follows is ignored. `--sweep --worktrees` deletes no
             branch: the worktrees and the session scratch only (what `fabric-jobs switch`
             runs, since a queued job's branch may sit at the default branch's tip). The plain report and sweep also keep the branch of a
-            queued, active, paused or blocked job of this login, which is "safe to delete" only once its job is finished (j1349). --json is
+            queued, active, paused, blocked or handing-over job of this login, which is "safe to delete" only once its job is finished (j1349). --json is
             the control agent's read (`fabric-ctl <login> branches`): one JSON
             object on stdout, no fetch, nothing changed
   env       AGENT_FABRIC_BRANCHES_KEEP (absolute worktree paths, one per line,
@@ -79,8 +79,10 @@ checkouts piled up, 39 and 530 MB on one login in a day):
     worktree is not a path, keeps every worktree, "job list unreadable" (unknown is not none).
 A branch a queued, active, paused, blocked or handing-over job of this login names (its record's `branch`) is never deleted, by
 any rule: ancestry, patch-id, squash or the merged pull request (the owner, 2026-12-09); the report says "the branch of a live job:
-kept", the sweep `KEPT <b> — the branch of a live job`. A job list that cannot be read keeps every branch that would be deleted only
-because it is landed, `KEPT <b> — the job list cannot be read`, and stderr says so; --json gives `deletable` null for such a branch
+kept", the sweep `KEPT <b> — the branch of a live job`; the same on origin, for this login's branch a live job names
+(`  KEPT origin/<b> — the branch of a live job`, indented: the control agent's KEPT parser reads only local rows). A job list that
+cannot be read keeps every branch, local or on origin, that would be deleted only because it is landed, `KEPT <b> — the job list
+cannot be read` (origin: `  KEPT origin/<b> — the job list cannot be read`), and stderr says so; --json gives `deletable` null for such a branch
 at 0 (and false for one with commits off the base, which --json never counts as landed: it reads no GitHub).
 What a sweep keeps it says with the reason (changes, commits on no remote, ignored files, lock, this one, in use,
 live session, session registry unreadable, named by a job, job list unreadable); what it removes, with its size.
@@ -161,7 +163,9 @@ never touched.
 
 On origin, --sweep deletes only this login's own branches that are on the default branch (or landed there, below) and head no open
 pull request (the report lists them first); no other login's branch, no push of work. A branch tracking another
-agent's remote branch is only a local copy, deleted like any other when it shows 0.
+agent's remote branch is only a local copy, deleted like any other when it shows 0, unless a live job of this login names it
+(queued, active, paused, blocked, handing-over): that branch is kept by every rule, on origin too, and an unreadable job list keeps
+every branch that would go only for being landed.
 
 Refused (exit 2) outside a git working copy, when the default branch is
 unknown (never guessed), when the fetch fails, and for --sweep on a
@@ -1089,10 +1093,12 @@ class Landing:
         return self.cherry(sha, name) or self.merged_pull_request(sha, name)
 
 
-def remote_sweep(base: str, mine: str, default: str, delete: bool, landing: Landing) -> int:
+def remote_sweep(base: str, mine: str, default: str, delete: bool, landing: Landing, job_branches: set[str] | None) -> int:
     """The section "on origin, on main": this login's branches of origin that are on `base` or have landed there (Landing) and head no open
     pull request, listed, and with `delete` removed. Returns how many deletions were refused. Nothing is printed
-    when there is none; gh failing ends the step, said, with nothing deleted past that point."""
+    when there is none; gh failing ends the step, said, with nothing deleted past that point. A branch a live job names is kept,
+    and every candidate is when the job list is unreadable (`job_branches` None), as for the local branches: origin's copy of a
+    job's branch is the job's work, and a squash-landed one may still be its working branch."""
     candidates = remote_merged(base, mine, default, landing)
     if not candidates:
         return 0
@@ -1100,6 +1106,13 @@ def remote_sweep(base: str, mine: str, default: str, delete: bool, landing: Land
     echo(f"on origin, on {default}, would delete:" if not delete else f"on origin, on {default}, deleting:")
     refused = 0
     for name, sha, rule in candidates:
+        # Indented, so control/branches_op.py KEPT_BRANCH (anchored at the line start) does not read it as a local branch.
+        if job_branches is None:
+            echo(f"  KEPT origin/{name} — the job list cannot be read")
+            continue
+        if name in job_branches:
+            echo(f"  KEPT origin/{name} — the branch of a live job")
+            continue
         try:
             if open_pull_request(name):
                 echo(f"  KEPT origin/{name} — heads an open pull request")
@@ -1375,7 +1388,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
         except git.GitError as e:
             say(f"could not list the commits of {b}: {e.reason}")
 
-    remote_refused = remote_sweep(base, mine, default, False, landing) if branches and not sweep else 0
+    remote_refused = remote_sweep(base, mine, default, False, landing, job_branches) if branches and not sweep else 0
     if not sweep:
         echo()
         if unknown:
@@ -1429,7 +1442,7 @@ def run(argv: list[str], scratch: bool = True) -> int:
     for b in unknown if branches else []:
         echo(f"KEPT {b} — the job list cannot be read")
     if branches:
-        remote_refused = remote_sweep(base, mine, default, True, landing)
+        remote_refused = remote_sweep(base, mine, default, True, landing, job_branches)
     if kept:
         echo(f"kept, with commits off {default}: {' '.join(kept)} — work still owed, or the person's decision")
     if scratch:

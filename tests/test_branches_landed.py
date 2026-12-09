@@ -164,7 +164,6 @@ class Landed(unittest.TestCase):
                     self.assertEqual(rc, 0, err)
                     self.assertIn("the branch of a live job: kept", out)
                     self.assertNotIn("would delete:\n  job", out)
-                    self.assertNotRegex(out, r"safe to delete \(0\):[^\n]*\bjob\b")
                     rc, out, err = self.run_cmd("--sweep")
                     self.assertEqual(rc, 0, err)
                     self.assertIn("job", self.branches(), out)
@@ -176,6 +175,62 @@ class Landed(unittest.TestCase):
                 rc, out, err = self.run_cmd("--sweep")
                 self.assertEqual(rc, 0, err)
                 self.assertNotIn("job", self.branches(), out)
+
+    def test_a_live_job_at_0_ahead_is_not_safe_to_delete(self):
+        # Landed branches are ahead, so only a branch at the default branch's tip (a queued job's) reaches the `zero` list.
+        self.commit("job", [])
+        self.jobs(self.job("queued", "job"))
+        rc, out, err = self.run_cmd()
+        self.assertEqual(rc, 0, err)
+        self.assertNotRegex(out, r"safe to delete \(0\):[^\n]*\bjob\b")
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("job", self.branches(), out)
+
+    def test_a_live_jobs_landed_branch_on_origin_is_kept_by_the_report_and_the_sweep(self):
+        name = f"{MINE}feat/j7"
+        for how in ("squash", "patch-id"):
+            for state in ("queued", "active", "paused", "blocked", "handing-over"):
+                with self.subTest(how=how, state=state):
+                    self.landed_branch(how)
+                    self.git("branch", "-q", "-m", "job", name)
+                    self.git("push", "-q", "origin", f"{name}:refs/heads/{name}")
+                    self.jobs(self.job(state, name))
+                    rc, out, err = self.run_cmd()
+                    self.assertEqual(rc, 0, err)
+                    self.assertIn(f"  KEPT origin/{name} — the branch of a live job", out.splitlines())
+                    self.assertNotIn(f"  {name}", out.splitlines())
+                    rc, out, err = self.run_cmd("--sweep")
+                    self.assertEqual(rc, 0, err)
+                    self.assertIn(name, self.on_origin(), out)
+                    self.assertIn(f"  KEPT origin/{name} — the branch of a live job", out.splitlines())
+                    self.assertNotIn(f"deleted origin/{name}", out)
+                    self.git("branch", "-q", "-D", name)
+                    self.git("push", "-q", "origin", "--delete", name)
+            with self.subTest(how=how, state="done"):          # the positive control: the same branch, its job finished
+                self.landed_branch(how)
+                self.git("branch", "-q", "-m", "job", name)
+                self.git("push", "-q", "origin", f"{name}:refs/heads/{name}")
+                self.jobs(self.job("done", name))
+                rc, out, err = self.run_cmd("--sweep")
+                self.assertEqual(rc, 0, err)
+                self.assertNotIn(name, self.on_origin(), out)
+
+    def test_an_unreadable_job_list_keeps_every_landed_branch_on_origin_and_says_so(self):
+        name = f"{MINE}anc"
+        self.commit(name, [])
+        self.git("push", "-q", "origin", f"{name}:refs/heads/{name}")
+        for raw in ("{not json", "[" * 100000):
+            with self.subTest(raw[:6]):
+                self.jobs(raw=raw)
+                rc, out, err = self.run_cmd("--sweep")
+                self.assertEqual(rc, 0, err)
+                self.assertIn(name, self.on_origin(), out)
+                self.assertIn(f"  KEPT origin/{name} — the job list cannot be read", out.splitlines())
+                self.assertIn("no branch is deleted for being landed", err)
+        self.jobs()                                            # the positive control: a readable, empty list deletes it
+        rc, out, err = self.run_cmd("--sweep")
+        self.assertNotIn(name, self.on_origin(), out)
 
     def test_an_unreadable_job_list_keeps_every_landed_branch_and_says_so(self):
         self.landed_branch("squash")
