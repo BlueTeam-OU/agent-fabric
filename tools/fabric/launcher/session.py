@@ -468,7 +468,7 @@ REQUEST_CLOSE = re.compile(r"<(?=\s*/\s*request\b)", re.IGNORECASE)
 OWN_SENDS_CAP = 20
 
 
-def own_sends(episodes: list[dict]) -> str:
+def own_sends(episodes: list[dict], replay: str) -> str:
     """One line per message this login sent in the request's thread (a REPLY, a REQUEST of its own on the same chain),
     oldest first: a session that took the job over after a restart saw only what was received, and answered or asked a
     second time what the last one had already sent (j1324). Only the carrier-visible facts, never the body: the
@@ -477,6 +477,9 @@ def own_sends(episodes: list[dict]) -> str:
     if not sent:
         return ""
     lines = []
+    # The history query is itself cut (its --limit), so "earlier" may be more than this list ever held.
+    if len(sent) > OWN_SENDS_CAP:
+        lines.append(f"  ({len(sent) - OWN_SENDS_CAP} earlier not shown here: `{replay}`)")
     for e in sent[-OWN_SENDS_CAP:]:
         subject = next((l[len("SUBJECT:"):].strip() for l in str(e.get("content") or "").splitlines() if l.startswith("SUBJECT:")), "")
         # The state says what the carrier did with it: a pending or refused send is not an answer given.
@@ -513,7 +516,7 @@ def job_context(fabric_root: str, job: str) -> str:
     body = content.split("\n\n", 1)[1] if "\n\n" in content else ""
     body = body.split("\nREFERENCES:", 1)[0].strip()
     replay = f"fabric-history --thread {mid} --full"
-    sends = own_sends(episodes)
+    sends = own_sends(episodes, replay)
     if not body:
         return out + f" It came from request {mid}, which your journal does not hold; read it with `{replay}`." + (("\n" + sends) if sends else "")
     cut = len(body) > REQUEST_CAP

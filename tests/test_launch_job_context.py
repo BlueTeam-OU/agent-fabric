@@ -138,6 +138,13 @@ def main() -> int:
     check("a send the carrier did not accept says so, and with no request in the journal the sends still show",
           "[pending]" in out and "which your journal does not hold" in out and R1 in out, out)
 
+    many = [{**early, "message_id": f"01a13ab9-0000-7000-8000-{i:012d}", "happened_at": f"2026-10-15T08:{i:02d}:00Z"}
+            for i in range(session.OWN_SENDS_CAP + 3)]
+    out, _ = run(job(source=src), [asked, *many])
+    check("more sends than the cap: the newest are listed and the cut is said, with the command",
+          "3 earlier not shown here" in out and many[-1]["message_id"] in out and many[0]["message_id"] not in out
+          and f"fabric-history --thread {MID} --full" in out.split("earlier not shown")[1].split("\n")[0], out)
+
     print("a job of one's own, and the job's last note")
     out, calls = run(job(), [])
     check("no request: nothing about one, and no history asked", out == "" and len(calls) == 1, (out, calls))

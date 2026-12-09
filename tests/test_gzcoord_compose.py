@@ -288,9 +288,10 @@ def main() -> int:
         check("…--project picks one of them", header(out).get("PROJECT") == "shared-b", out)
         rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--project", "widgets")
         check("--project without --repository: a usage error", rc == 1 and "--project is checked against --repository" in err, f"rc={rc}\n{err}")
-        _, out, _ = compose("INFO", "--broadcast", "--subject", "s")
-        check("a REPOSITORY from origin is never mapped: the session's PROJECT stays",
-              header(out).get("PROJECT") == "agent-fabric" and header(out).get("REPOSITORY") == "acme-org/elsewhere", out)
+        _, out, err = compose("INFO", "--broadcast", "--subject", "s")
+        check("a REPOSITORY from origin is never mapped: the session's PROJECT stays, no registry warning",
+              header(out).get("PROJECT") == "agent-fabric" and header(out).get("REPOSITORY") == "acme-org/elsewhere"
+              and err == "", out + err)
 
         git("remote", "set-url", "origin", "https://x-access-token:s3cr3t-t0ken@gitlab.example/group/sub/widgets.git")
         rc, out, err = compose("INFO", "--broadcast", "--subject", "s")
