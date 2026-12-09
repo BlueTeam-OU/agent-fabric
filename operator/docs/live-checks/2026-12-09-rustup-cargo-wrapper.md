@@ -11,11 +11,14 @@ rather than `/usr/bin/cargo`? Read only; nothing was installed or changed.
 - Each account through `fabric-host develop-qzapp run --as <login> -- bash -lc`, a login shell: `command -v
   cargo`; the second line of `~/.local/bin/cargo` (the wrapper's mark) or the link's target; the positions of
   `~/.local/bin`, `~/.cargo/bin`, `/usr/local/bin` and `/usr/bin` in `PATH`.
-- The 7 accounts with the rustup pin: devex-tooling, p2p-network-dev-01, p2p-network-dev-02, rust-services-dev-01,
-  rust-services-dev-02, rust-ui-dev-01, rust-ui-dev-02; and `user`, in its own shell.
+- The 8 accounts with a rustup pin: the 7 contributors devex-tooling, p2p-network-dev-01, p2p-network-dev-02,
+  rust-services-dev-01, rust-services-dev-02, rust-ui-dev-01, rust-ui-dev-02; and `user` (fabric-coordinator,
+  the gateway's pin), in its own shell.
 - Control: python-dev-01, which has no rustup pin.
-- On rust-ui-dev-01, the running harness's `PATH` from `/proc/<claude pid>/environ`, and `cargo --version` through
-  PATH against `/usr/bin/cargo --version`.
+- On rust-ui-dev-01 only, the running harness's `PATH` from `/proc/<claude pid>/environ`, and `cargo --version`
+  through PATH against `/usr/bin/cargo --version`. The directory it ran in was not recorded (a `bash -lc`
+  through `fabric-host run` starts in the login's home unless told otherwise); rustup is installed with
+  `--default-toolchain none`, so 1.98.1 is the toolchain that applied there, not necessarily a project's pin.
 
 ## What was measured
 
@@ -38,7 +41,8 @@ rather than `/usr/bin/cargo`? Read only; nothing was installed or changed.
 - A per-login `~/.local/bin/cargo` is what puts a rustup account's cargo behind the cpu shim. Before #834 it was a
   link, and it sent those accounts past the shim, because `~/.local/bin` precedes `/usr/local/bin`.
 - The October rejection's reason, rustup's `~/.cargo/bin` preceding the shim, is not present here.
-  tools_install's rustup does not put `~/.cargo/bin` on PATH, in a login shell or in a harness.
+  tools_install's rustup does not put `~/.cargo/bin` on a login shell's PATH on any of the 8 accounts, nor on
+  the one harness read (rust-ui-dev-01).
 
 ## Not re-measured here
 

@@ -404,14 +404,15 @@ them. Written by fabric-coordinator as job j1362.
 account that rustup's `~/.cargo/bin` can precede". It did not weigh one fact: the accounts with a rustup pin
 already had a per-login `~/.local/bin/cargo`. tools_install put it there as a link to the rustup proxy, and
 `~/.local/bin` precedes `/usr/local/bin` on every login's PATH. When the shims were installed on develop-qzapp
-(j1362, after #831), `command -v cargo` found the link on all 7 of those accounts, so the root shim never ran
-for them. Changing the PATH order would have run `/usr/bin/cargo`, Fedora's 1.100, which has none of the
+(j1362, after #831), `command -v cargo` found the link on the 7 contributor accounts with the pin, so the root
+shim never ran for them; `user` (fabric-coordinator) carries the gateway's pin too, 8 accounts in all, and was
+not among that reading. Changing the PATH order would have run `/usr/bin/cargo`, Fedora's 1.100, which has none of the
 accounts' rustup toolchains or targets.
 
 BlueTeam-OU/agent-fabric#834 (j1362, built by python-dev-04) made that `~/.local/bin/cargo` a small sh wrapper.
 It sets `AGENT_FABRIC_CPU_TOOLS` to the account's `~/.cargo/bin` and execs `/usr/local/bin/cargo`, so the
-rustup cargo runs with the slot and the need-mem floor. When the shim is missing it runs the proxy directly:
-the lease is a load measure, never a reason for a build to fail. rustup and rustc stay links.
+rustup cargo runs with the slot and the need-mem floor. When `/usr/local/bin/cargo` is missing it runs the proxy
+directly: the lease is a load measure, never a reason for a build to fail. rustup and rustc stay links.
 BlueTeam-OU/agent-fabric#843 (j1381, python-dev-01) names `AGENT_FABRIC_CPU_TOOLS` as a production interface in
 `cpu_shim.py`'s CONTRACT.
 
@@ -420,14 +421,18 @@ This narrows the rejection and does not reverse it:
 - The lease is still taken only by the root shim.
 - The wrapper takes no slot of its own. It forwards, and it exists only where tools_install already owns a
   per-login cargo.
-- The rejection's own reason was not seen. `docs/live-checks/2026-12-09-rustup-cargo-wrapper.md` reads the 7
-  accounts and `user`, with python-dev-01 as the control: none has `~/.cargo/bin` on PATH, in a login shell or in
-  a harness, and `cargo` through PATH is the rustup 1.98.1.
+- The rejection's own reason was not seen. `docs/live-checks/2026-12-09-rustup-cargo-wrapper.md` reads the 8
+  pinned accounts, with python-dev-01 as the control: none has `~/.cargo/bin` on a login shell's PATH. On
+  rust-ui-dev-01 alone it also read the running harness's PATH (no `~/.cargo/bin`) and `cargo --version` through
+  PATH (the rustup 1.98.1, not Fedora's 1.100).
 
 What still bypasses the shim, accepted as `/usr/bin/cargo` named by path is (2026-10-28 item 5):
 
 - `~/.cargo/bin/cargo`, or the toolchain's cargo, named by path;
 - a profile that puts `~/.cargo/bin` first (rustup's own installer writes `~/.cargo/env`; tools_install's does not);
-- a rustup installed by hand, outside the pin.
+- a rustup installed by hand, outside the pin;
+- the forwarder present but its payload not (`/usr/local/bin/fabric-python` or the hashed `cpu_shim.py` copy
+  missing): the forwarder's own fallback execs `/usr/bin/cargo` and ignores `AGENT_FABRIC_CPU_TOOLS`, so the
+  build runs unleased on Fedora's cargo, not the rustup one (`install_cpu_shims.py`).
 
 Written by fabric-coordinator as job j1397.

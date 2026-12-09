@@ -134,8 +134,8 @@ that killed the host without privilege and without anything going stale.
    On an account with a rustup pin, tools_install's `~/.local/bin/cargo`
    wrapper, which comes before `/usr/local/bin` on PATH, hands cargo to
    that shim with `AGENT_FABRIC_CPU_TOOLS` set to the account's
-   `~/.cargo/bin`. The shim runs the rustup cargo and not `/usr/bin/cargo`
-   (A 2026-12-09).
+   `~/.cargo/bin`. With its payload in place the shim runs the rustup cargo
+   and not `/usr/bin/cargo` (A 2026-12-09).
 10. `fabric-lease` fails fast by default (exit 75); every refusal ends with
     `fabric-lease: reason=<r>` on stderr, a contract pinned by
     `tests/test_fabric_lease_cli.py`. It needs no privilege; the directory is
