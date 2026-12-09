@@ -410,6 +410,32 @@ def doorbell() -> None:
                                       "doorbell_refused", "doorbell_dropped")}
                   == {"doorbells": 2, "doorbell_unavailable": 1, "doorbell_overloaded": 1, "doorbell_unanswered": 1,
                       "doorbell_refused": 1, "doorbell_dropped": 0}, str(st))
+
+            # -- several hung doorbells in a row: one hang per loop round, so a receipt still waits one bound ------
+            # A single hang cannot tell `return` from `continue` in ring_due: with three, `continue` would hold the
+            # receipt for three bounds.
+            bound, engine.DOORBELL_TIMEOUT = engine.DOORBELL_TIMEOUT, 2.0
+            try:
+                hung = [uid(14), uid(15), uid(16)]
+                m_in2 = uid(17)
+                a.daemon.other_answers = ["hang"] * len(hung)
+                for m_h in hung:
+                    send(m_h, msg(m_h, "h/alpha", to="h/beta"))
+                # All three queued (a doorbell is queued by its receipt) while the first still hangs, else `continue`
+                # would find one doorbell and look the same as `return`.
+                until(lambda: bells(hung[0]) and all(gone(a, m_h, "beta") for m_h in hung))
+                t0 = time.monotonic()
+                b.carrier.handle_request({"op": "send", "message_id": m_in2, "text": msg(m_in2, "h/beta", to="h/alpha")})
+                settled = until(lambda: gone(b, m_in2, "alpha"), 8.0)
+                waited = time.monotonic() - t0
+                check("  ... three hung doorbells queued: a message arriving meanwhile is still receipted within one bound",
+                      settled and waited < engine.DOORBELL_TIMEOUT + 1.0, f"{settled} {waited:.2f}s")
+                check("  ... and each hung one is counted unanswered, sent once",
+                      until(lambda: a.carrier.counters.doorbell_unanswered == 1 + len(hung))
+                      and all(len(bells(m_h)) == 1 and gone(a, m_h, "beta") for m_h in hung),
+                      f"{a.carrier.counters.doorbell_unanswered} {[len(bells(m_h)) for m_h in hung]}")
+            finally:
+                engine.DOORBELL_TIMEOUT = bound
         finally:
             for n in nodes:
                 n.stop()
