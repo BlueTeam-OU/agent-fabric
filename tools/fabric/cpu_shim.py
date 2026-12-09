@@ -20,10 +20,12 @@ CONTRACT
                                     unset or empty. Production, not only tests:
                                     the ~/.local/bin/cargo wrapper on a rustup
                                     account sets it to ~/.cargo/bin, because
-                                    rustup's PATH order would otherwise reach
-                                    /usr/bin/cargo, not the account's toolchain
-                                    (tools_install.py, j1362); a change reading
-                                    it as test-only sends those accounts to
+                                    without it the shim runs its default,
+                                    /usr/bin/cargo (the host's, with none of the
+                                    account's toolchains or targets); the shim
+                                    execs <this>/<tool> and never searches PATH
+                                    (tools_install.py, j1362). Reading it as
+                                    test-only sends those accounts to
                                     /usr/bin/cargo. (/usr/bin/cargo named by
                                     path bypasses the shim, accepted in the ADR)
   memory    cargo's heavy subcommands also pass this host's `cargo_need_mem_mb`
