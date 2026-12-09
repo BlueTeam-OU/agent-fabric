@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
@@ -411,6 +412,71 @@ def doorbell() -> None:
                       "doorbell_refused": 1, "doorbell_dropped": 0}, str(st))
         finally:
             for n in nodes:
+                n.stop()
+
+
+def doorbell_queue_and_restart() -> None:
+    """The doorbell queue's bound keeps the newest, and a restart on the same state directory never rings a delivery
+    twice: the receipt is on disk before the ring is queued, so only the doorbells still waiting are lost."""
+    with tempfile.TemporaryDirectory(prefix="gz-eng-bellq-") as d:
+        clock = Clock()
+        rows = mkrows(["alpha", "beta"])
+        a = Node(d, "alpha", 0, "dev", rows, clock)
+        b = Node(d, "beta", 1, "dev", rows, clock)
+        full = {pid(0): a.daemon, pid(1): b.daemon}
+        for n in (a, b):
+            n.daemon.routes = dict(full)
+        b.daemon.held.add(roster.CLAUDE_ENDPOINT)
+        rang = lambda mid_: [x for x in b.daemon.endpoint_inbox.get(roster.CLAUDE_ENDPOINT, [])  # noqa: E731
+                             if mid_ in x["data"].decode()]
+        receipt = lambda node, mid_: node.carrier.handle_event(node.carrier.session, {  # noqa: E731
+            "event_type": "message.direct", "data": {
+                "message_id": uuid.uuid4().hex, "mode": "direct", "source_peer": pid(1), "source_endpoint": "gzcoord",
+                "destination_endpoint": "gzcoord", "received_at": 0,
+                "payload": {"media_type": framing.MEDIA_RECEIPT, "bytes": ipc.b64u(mid_.encode())}}})
+        bound, engine.DOORBELL_QUEUE_MAX = engine.DOORBELL_QUEUE_MAX, 2
+        try:
+            for n in (a, b):
+                n.start()
+            until(lambda: all(n.carrier.session is not None for n in (a, b)))
+            ids = [uid(20), uid(21), uid(22)]
+            a.daemon.routes = {}                       # accepted, never delivered: the receipts below are the test's
+            for m in ids:
+                a.carrier.handle_request({"op": "send", "message_id": m, "text": msg(m, "h/alpha", to="h/beta")})
+            until(lambda: all(a.box.deliveries[(m, "beta")].posted for m in ids))
+            a.carrier.pause_until = clock.t + 1000.0   # the doorbells wait in the queue
+            for m in ids:
+                receipt(a, m)
+            queued = [x[2] for x in a.carrier._doorbells]
+            check("doorbell queue: past its bound the oldest is dropped, counted, and the two newest wait",
+                  a.carrier.counters.doorbell_dropped == 1 and queued == ids[1:], f"{queued} {a.carrier.counters}")
+            a.daemon.routes = dict(full)
+            a.carrier.pause_until = 0.0
+            check("  ... and only those two ring, oldest first",
+                  until(lambda: len(rang(ids[1])) == 1 and len(rang(ids[2])) == 1) and not rang(ids[0]))
+
+            # -- a restart on the same state directory ------------------------------------------
+            a.carrier.stop.set()
+            a.thread.join(timeout=10)
+            a.box.close()
+            a.box = record.Outbox(os.path.join(d, "alpha", "iw"), iso_now=lambda: "2026-10-24T12:00:00Z")
+            a.carrier = engine.Carrier(
+                me_fn=lambda: a.me, roster_fn=a._roster, outbox=a.box, spool=a.spool, arrival_log=a.log,
+                connect=lambda: ipc.Session.open(a.daemon.path, endpoint="gzcoord", kind="automated-client"),
+                journal=a._journal, parse=parse, for_me=for_me, host="h", clock=clock, iso_now=lambda: "2026-10-24T12:00:00Z")
+            a.thread = threading.Thread(target=a.carrier.run, daemon=True)
+            a.thread.start()
+            until(lambda: a.carrier.session is not None)
+            sent_before = len(a.daemon.other_sends)
+            for m in ids:
+                receipt(a, m)
+            time.sleep(0.5)
+            check("doorbell: after a restart a receipt again for a settled delivery rings nothing",
+                  len(a.daemon.other_sends) == sent_before and not a.carrier._doorbells
+                  and a.carrier.counters.doorbells == 0, f"{sent_before} {len(a.daemon.other_sends)}")
+        finally:
+            engine.DOORBELL_QUEUE_MAX = bound
+            for n in (a, b):
                 n.stop()
 
 
@@ -834,6 +900,7 @@ def main() -> int:
     cross_host()
     coordinator_host()
     doorbell()
+    doorbell_queue_and_restart()
     journal_roundtrip()
     print(f"\ntest_gzcoord_carrier_engine: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0
