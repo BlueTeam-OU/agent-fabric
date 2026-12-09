@@ -396,6 +396,18 @@ def _replies(found: dict, problems: list[str]) -> list[str]:
     return out
 
 
+def _held_by_live_branch(wc: str, sha: str) -> bool:
+    """Whether a branch origin has now holds `sha`. The tracking refs alone are not asked: the fetch does not prune, so the ref of a
+    branch deleted on origin lingers here and would pass a commit that origin no longer has. Origin is asked (ls-remote) and the
+    tracking ref must sit at the tip it gave; a tip that moved in the seconds since the fetch reads as not held, which the refusal's push advice survives."""
+    live = {}
+    for line in vcs.text(wc, "ls-remote", "--heads", "origin", timeout=vcs.FETCH_TIMEOUT_S).splitlines():
+        tip, _, ref = line.partition("\t")
+        live[f"refs/remotes/origin/{ref[len('refs/heads/'):]}"] = tip
+    held = vcs.text(wc, "for-each-ref", "--contains", sha, "--format=%(objectname) %(refname)", "refs/remotes/origin")
+    return any(live.get(ref) == tip for tip, _, ref in (ln.partition(" ") for ln in held.splitlines()))
+
+
 def _shas_on_origin(job: dict, found: dict, problems: list[str]) -> list[str]:
     """A commit counts as delivered when some ref of origin holds it, a pushed for/ branch included: the work is then somewhere
     another agent can fetch it. A commit only in this clone is refused, because the delivery would not survive the checkout."""
@@ -411,7 +423,7 @@ def _shas_on_origin(job: dict, found: dict, problems: list[str]) -> list[str]:
         for sha in found["shas"]:
             if not vcs.question(wc, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"):
                 problems.append(f"commit {sha[:12]} is no commit in {wc}: name one this clone has")
-            elif vcs.text(wc, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin"):
+            elif _held_by_live_branch(wc, sha):
                 out.append(f"commit {sha[:12]} on origin")
             else:
                 problems.append(f"commit {sha[:12]} is only in this clone, on no ref of origin: push the branch that holds it, so the delivery survives this checkout")
@@ -447,8 +459,8 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
         problems.append(f"{', '.join(merged)} is merged: the job is done, not delivered (fabric-jobs done <id> {merged[0]})")
     evidence = [f"{p} open" for p in opened] + replies + shas
     # A sha that is not on origin is no evidence, and sits beside an open PR or a pushed branch without refusing it (as before):
-    # it refuses the delivery only when it was the sole artifact, and then says why.
-    if not evidence and not problems:
+    # it refuses the delivery only when it was the sole evidence, and then says why beside any other problem.
+    if not evidence:
         problems += sha_problems
     return evidence
 
