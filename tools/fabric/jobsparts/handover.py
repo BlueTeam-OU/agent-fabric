@@ -9,8 +9,8 @@ THE VERDICT, read of this login's own journal (the one reader's door, episodic.o
   accepted  a REPLY that answers the REQUEST, from the taker, whose REPLY section starts with the word ACCEPTED
   declined  the same with DECLINED
   expired   no verdict, and the stored `expires` is not after now()
-  unclear   the taker answered, with neither word: said once, the job stays handing-over (a guessed verdict from free text is
-            the silent default this must not have)
+  unclear   the taker answered, with neither word, and the time is not up: said once, the job stays handing-over (a guessed
+            verdict from free text is the silent default this must not have); past the expiry it is expired
   waiting   none of those
   unknown   the journal, the stored record or the clock could not be read: never settles, in either direction
 The first verdict in the journal's order is final: a later opposite REPLY is ignored.
@@ -74,15 +74,13 @@ def verdict(job: dict) -> Verdict:
     try:
         episodic = _episodic()
         path = episodic.db_path()
-        if not os.path.exists(path):
-            rows = []
-        else:
-            conn = episodic.open_readonly(path)
-            try:
-                rows = conn.execute("SELECT message_id, content, type, sender, sender_verified FROM episodes WHERE direction='inbound' "
-                                    "AND lower(in_reply_to)=? ORDER BY happened_at, recorded_at, id", (h["request"],)).fetchall()
-            finally:
-                conn.close()
+        # `hand` needed the REQUEST in this journal, so a journal that is gone now is unreadable, not a taker that said nothing.
+        conn = episodic.open_readonly(path)
+        try:
+            rows = conn.execute("SELECT message_id, content, type, sender, sender_verified FROM episodes WHERE direction='inbound' "
+                                "AND lower(in_reply_to)=? ORDER BY happened_at, recorded_at, id", (h["request"],)).fetchall()
+        finally:
+            conn.close()
     except Exception as e:  # noqa: BLE001 — an unreadable journal is unknown, never a traceback in a listing
         return Verdict("unknown", f"journal: {e}"[:160])
     unclear = None
@@ -93,11 +91,13 @@ def verdict(job: dict) -> Verdict:
         if word:
             return Verdict("accepted" if word == "ACCEPTED" else "declined", f"{word} in {mid}", str(mid))
         unclear = unclear or str(mid)
-    if unclear:
-        return Verdict("unclear", f"{h['to']} answered without a verdict ({unclear})", unclear)
+    # The expiry is read before the unclear answer is let to hold the job: an answer that is no verdict must not switch the clock
+    # off, or the job stays handing-over for good with no verb that takes it out.
     left = bl.clock_epoch(f"clock:{h['expires']}") - bl.now()
     if left <= 0:
-        return Verdict("expired", f"no answer by {h['expires']}")
+        return Verdict("expired", f"no verdict by {h['expires']}" + (f" ({h['to']} answered without one in {unclear})" if unclear else ""))
+    if unclear:
+        return Verdict("unclear", f"{h['to']} answered without a verdict ({unclear})", unclear)
     return Verdict("waiting", f"no answer yet, until {h['expires']}")
 
 

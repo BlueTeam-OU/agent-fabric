@@ -297,6 +297,14 @@ def main() -> int:
         with mock.patch.object(blockers, "now", lambda: late + 10 * 86400):
             run("list")
         check("an answer that is there wins over an expiry that has passed", job(j)["state"] == "dropped", job(j))
+        j, request = handed("free text, then the time runs out")
+        answered(request, TAKER, "Undertaken as j9")
+        run("list")
+        check("the control: a free-text answer inside the time keeps it handing-over", job(j)["state"] == "handing-over", job(j))
+        with mock.patch.object(blockers, "now", lambda: late + 10 * 86400):
+            r = run("list")
+        check("a free-text answer does not switch the expiry off: past it the job is queued, the note names the answer",
+              job(j)["state"] == "queued" and "expired" in job(j)["log"][-1]["note"] and "without one" in job(j)["log"][-1]["note"], (job(j), r.stderr))
         j, request = handed("journal unreadable")
         found = [os.path.join(d, "episodic.db") for d, _, fs in os.walk(state) if "episodic.db" in fs]
         check("the control: the journal is where the test expects it", len(found) == 1, found)
@@ -306,6 +314,13 @@ def main() -> int:
             r = run("list")
         check("a journal that cannot be read settles nothing, however old, and says so", job(j)["state"] == "handing-over" and "not settled" in r.stderr, (r.stderr, job(j)))
         open(found[0], "wb").write(saved)
+        open(found[0], "wb").write(saved)
+        gone = found[0] + ".gone"
+        os.rename(found[0], gone)
+        with mock.patch.object(blockers, "now", lambda: late + 10 * 86400):
+            r = run("list")
+        check("a journal that is gone is unreadable, not a taker that said nothing: nothing settles", job(j)["state"] == "handing-over" and "not settled" in r.stderr, (r.stderr, job(j)))
+        os.rename(gone, found[0])
         with mock.patch.object(blockers, "now", lambda: late + 10 * 86400):
             run("list")
         check("…the same job is settled once the journal reads again (the positive control)", job(j)["state"] == "queued", job(j))
