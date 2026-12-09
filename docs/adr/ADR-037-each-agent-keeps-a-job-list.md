@@ -242,7 +242,10 @@ Why these choices:
        when the merged pull request at its tip is named beside it, and a
        name the verb would drop, on a job already done, is refused
        (A 2026-11-10).
-       `delivered`: its pull request is open. `blocked`: a request, a
+       `delivered`: its pull request is open, or a branch or commit of
+       its work is on a live branch of origin and not on the default
+       branch, where a commit already on the default branch is `done`
+       (A 2026-12-09). `blocked`: a request, a
        pull request, a peer's job or an owner's decision named as the
        blocker. `paused`: its branch is pushed, or, where the push
        fence refuses this session's pushes, its unpushed branch and
@@ -358,7 +361,7 @@ Why these choices:
     | `active` | `paused` | `fabric-jobs pause` | a reason; a branch recorded or checked out, never the default branch (A 2026-12-04); that branch pushed, or, when the push fence (rule 3) refuses this session's pushes because it worked another job, the unpushed branch and its local head recorded on the job and in its log (A 2026-11-11) |
     | `queued`, `active`, `paused`, `blocked` | `blocked` | `fabric-jobs block` | a blocker: checkable (rule 8) or a named owner's decision; on a blocked job, it replaces the wait |
     | `queued`, `paused`, `blocked` | `blocked` | `fabric-jobs switch` (rule 10 step 3) | the job needs a pull request not yet merged: `pr:` added to its blockers, never substituted |
-    | `active`, `blocked` | `delivered` | `fabric-jobs deliver` | an artifact that is open: a pull request, a branch on origin not on the default branch, a sent REPLY |
+    | `active`, `blocked` | `delivered` | `fabric-jobs deliver` | an artifact that is open: a pull request, a branch on origin not on the default branch, a commit a live branch of origin holds and the default branch does not (A 2026-12-09), a sent REPLY; a merged pull request, a branch or a commit already on the default branch is refused as done, not delivered |
     | `delivered` | `done` | `fabric-jobs sweep`, run by the agent or hourly by its control agent (rule 12) | rule 10's `done` test |
     | `active`, `delivered` | `done` | `fabric-jobs done` | rule 10's `done` test, which also refuses an artifact that names no repository (A 2026-12-04): the artifact merged or on the default branch; or a recorded `--no-artifact` reason where the job names no artifact; artifacts named on the verb each landed, and are recorded (A 2026-11-10) |
     | `queued`, `active`, `paused`, `blocked`, `delivered` | `dropped` | `fabric-jobs drop` | a reason; a REQUEST it came from answered |
@@ -472,3 +475,4 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-12-03 | Switch keeps a target in use, by ADR-010 | §5 rule 10 step 1: which target is in use is ADR-010 rule 13's, no longer restated here; no decision changed |
 | 2026-12-04 | Where rule 14 is silent | §5 rule 14: an owner's-decision block is taken by `start` or `switch <id>`, never picked; no branch, no pause; `deliver` on a delivered job adds artifacts, no transition; the done test refuses an artifact naming no repository; `add` needs a project only where one resolves |
 | 2026-12-07 | A reflection that finds nothing to write says why | §5 rule 10 step 1: `switch --no-memory "<why>"` stands for the memory change when the memory directory was read and is unchanged, the reason recorded in the left job's log; a missing or unreadable directory still refuses; built in #809 (python-dev-04's j194) |
+| 2026-12-09 | A commit on origin is a delivery | §5 rule 10 step 1 and rule 14 row R7: a commit that a live branch of origin holds and the default branch does not is `delivered` evidence; one only in the clone is refused with the reason; one on the default branch is `done`, not delivered; built in #833 (python-dev-02's j223) |
