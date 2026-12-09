@@ -7,7 +7,7 @@
 **Scope:** runtime/claude-code/user-settings.py and the keys it writes into every login's `~/.claude/settings.json`; runtime/claude-code/harness.json (the pinned version); runtime/claude-code/harness/ (the captured harness prompt); how a harness behaviour becomes a fabric rule
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-17-claude-code-harness-prompt.md, docs/live-checks/2026-09-18-attribution-reminder-off.md, docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md
+**Evidence:** docs/live-checks/2026-09-17-claude-code-harness-prompt.md, docs/live-checks/2026-09-18-attribution-reminder-off.md, docs/live-checks/2026-12-07-claude-code-2-1-332-tool-descriptions.md, docs/live-checks/2026-12-09-additional-directories.md
 
 ## 1. Context and Problem
 
@@ -71,6 +71,12 @@ directory it starts in. The keys, and why:
   — the two tools that reach outside the host on their own: a cloud
   agent runs as no Linux login, and a page published to claude.ai is
   published, so it waits for the person at the keyboard (A 2026-12-07).
+- `permissions.additionalDirectories`, the real path of each of
+  `~/projects`, `~/drain-wc` and the launcher's scratch root that exists
+  when the writer runs, added beside the account's own, so that a
+  session that moves to a job worktree, a drain checkout or its scratch
+  is not asked for folder access; that it lifts the prompt is read back
+  at the first launch after distribution, not yet (A 2026-12-09).
 
 The harness's system prompt is kept verbatim as
 `runtime/claude-code/harness/en.md`, the source a locale translates.
@@ -173,3 +179,4 @@ The body above reads current; each change's full note is in [history/ADR-008-ame
 | 2026-10-01 | The fleet's auto-mode picture is written centrally | §2 the keys and §5 rule 7: `autoMode` from policies/auto-mode.json, the setup wizard off |
 | 2026-11-07 | Rule 5's example slip follows the 2.1.311 capture | §5 rule 5 |
 | 2026-12-07 | The fabric's text wins over a tool description; two outward tools fenced | §2: `RemoteTrigger` denied, `Artifact` asked; §5 rule 8 |
+| 2026-12-09 | A session's job directories are working directories | §2: `permissions.additionalDirectories` |
