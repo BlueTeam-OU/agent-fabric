@@ -879,6 +879,7 @@ cargo)
   elif [ "$2" = ndk ]; then
     [ "$RUSTUP_AUTO_INSTALL" = 0 ] || echo "$RUSTUP_AUTO_INSTALL" > "$HOME/proof-would-download-toolchain"
     [ -x "$CARGO_HOME/bin/cargo-ndk" ] && echo "cargo-ndk %(nver)s" || { echo "no such command: ndk" >&2; exit 101; }
+  else echo "cargo-proxy $*"
   fi ;;
 esac
 """
@@ -971,9 +972,9 @@ ln -sf rustup "$CARGO_HOME/bin/cargo"; ln -sf rustup "$CARGO_HOME/bin/rustc"
             check("the program's CARGO_HOME and RUSTUP_HOME are the account's, not the session's",
                   f"CARGO_HOME={home}/.cargo" in rec and f"RUSTUP_HOME={home}/.rustup" in rec and f"HOME={home}" in rec, rec)
             check("...and the session's token and key did not reach it", not any("hostile" in x for x in rec), rec)
-            check("rustup, cargo and rustc are links into ~/.cargo/bin in ~/.local/bin, and nothing else is left there",
-                  listing(home) == ["cargo", "rustc", "rustup"]
-                  and all(os.readlink(os.path.join(home, ".local", "bin", n)) == os.path.join(home, ".cargo", "bin", n) for n in tools_install.RUSTUP_LINKS),
+            check("rustup and rustc are links into ~/.cargo/bin in ~/.local/bin, cargo the lease wrapper (a file, not a link: j1362), and nothing else is left there",
+                  listing(home) == ["cargo", "rustc", "rustup"] and not os.path.islink(os.path.join(home, ".local", "bin", "cargo"))
+                  and all(os.readlink(os.path.join(home, ".local", "bin", n)) == os.path.join(home, ".cargo", "bin", n) for n in ("rustup", "rustc")),
                   listing(home))
             check("the proof reaches rustup through those links", subprocess.run(
                 [os.path.join(home, ".local", "bin", "rustup"), "--version"], capture_output=True, text=True, timeout=30).stdout.startswith("rustup 1.29.1"))
@@ -1012,6 +1013,42 @@ ln -sf rustup "$CARGO_HOME/bin/cargo"; ln -sf rustup "$CARGO_HOME/bin/rustc"
             os.unlink(foreign)
             r = run_tool("rustup", home, rustup_entry(body), serving(body))
             check("...and with it gone the same install goes through (positive control)", r["status"] == "installed" and tools_install.links_in_place(home), r)
+
+            print("~/.local/bin/cargo takes the cpu lease and runs the account's rustup cargo (j1362)")
+            home = account("pa")
+            r = run_tool("rustup", home, rustup_entry(body), serving(body))
+            wrapper = os.path.join(home, ".local", "bin", "cargo")
+            seen = os.path.join(home, "seen")
+            fake_shim = os.path.join(home, "shim-cargo")
+            with open(fake_shim, "w") as fh:
+                fh.write(f'#!/bin/sh\necho "tools=$AGENT_FABRIC_CPU_TOOLS args=$*" > {seen}\n')
+            os.chmod(fake_shim, 0o755)
+            real_shim = tools_install.CPU_SHIM
+            tools_install.CPU_SHIM = fake_shim
+            try:
+                tools_install.link_proxies(home, ("cargo",))
+            finally:
+                tools_install.CPU_SHIM = real_shim
+            subprocess.run([wrapper, "build", "--release"], env={"PATH": "/usr/bin:/bin", "AGENT_FABRIC_CPU_TOOLS": "/usr/bin"}, timeout=30)
+            check("the wrapper hands the build to the lease forwarder, real-tool directory ~/.cargo/bin (an inherited one overridden)",
+                  open(seen).read().strip() == f"tools={home}/.cargo/bin args=build --release", open(seen).read())
+            tools_install.CPU_SHIM = os.path.join(home, "no-such-shim")
+            try:
+                tools_install.link_proxies(home, ("cargo",))
+            finally:
+                tools_install.CPU_SHIM = real_shim
+            os.unlink(seen)
+            out = subprocess.run([wrapper, "--version"], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, timeout=30)
+            check("with no forwarder installed the account's own proxy runs (never /usr/bin/cargo), taking no slot",
+                  out.returncode == 0 and out.stdout.strip() == "cargo-proxy --version" and not os.path.exists(seen), out)
+            os.unlink(wrapper)
+            os.symlink(os.path.join(home, ".cargo", "bin", "cargo"), wrapper)
+            check("a link, today's shape, is not in place: the install runs and replaces it with the wrapper",
+                  not tools_install.links_in_place(home)
+                  and run_tool("rustup", home, rustup_entry(body), serving(body))["status"] == "installed"
+                  and not os.path.islink(wrapper) and tools_install.links_in_place(home), listing(home))
+            again = run_tool("rustup", home, rustup_entry(body), serving(body))
+            check("...and a rerun is current (idempotent)", again["status"] == "current", again)
 
             home = account("pa")
             tools_install.RUN_TIMEOUT_S["installer"] = 1
