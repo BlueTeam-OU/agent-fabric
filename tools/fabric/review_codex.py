@@ -961,6 +961,7 @@ class Observed:
         self.seconds = 0.0
         self.status: tuple[str, str] | None = None   # (status, status_source) of the run's end
         self.facts: dict = {}                          # ledger_row's keyword arguments that the review knows
+        self.ledgered = False                          # write_ledger has run: review()'s way out does not write a second row
 
 
     def add(self, run: CodexRun, started_at: str, seconds: float) -> None:
@@ -1411,6 +1412,7 @@ def ledger_row(observed: Observed, *, brief: str, pr: str, head: str,
 
 def write_ledger(observed: Observed) -> None:
     """Never raises: a measurement does not stand in a review's way, and says when it could not be made."""
+    observed.ledgered = True
     try:
         ledger.append(ledger.path(), ledger_row(observed, now=_utc_now(), **observed.facts))
     except (OSError, ValueError, TypeError, KeyError) as err:
@@ -1431,7 +1433,7 @@ def review(pr: str, request: str, **kw) -> int:
     finally:
         # No run, no row: a refusal before Codex started cost nothing and is no dispatch (the hook writes
         # none for a subagent that made no API call either).
-        if observed.runs:
+        if observed.runs and not observed.ledgered:
             write_ledger(observed)
 
 
@@ -1547,6 +1549,9 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
     if no_post:
         sys.stdout.write(body)
         return 0
+    # Before the post, not after: post-review checks the header's dispatch_id and purpose against this row, so a row
+    # written on the way out would arrive after the report it has to vouch for.
+    write_ledger(observed)
     return 0 if post(repo, pr, head, body) == 0 else 1
 
 
