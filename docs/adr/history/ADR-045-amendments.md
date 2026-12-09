@@ -184,7 +184,9 @@ drain's commit.
 So: the engine pin is `engine-ref` at the operator repository's root, a
 fact about the operator, not about a managed project's `.agent-fabric/`.
 Its shape, its one reader and its states are the 2026-11-12 decision's. An
-empty operator checkout is filled from `origin/main`. Nothing commits
+empty operator checkout on `main` is filled from `origin/main`; one on
+another branch, or one a file of its own keeps from filling, is left, and
+the tool says so. Nothing commits
 `engine-ref` until a rule says how the pin moves on each distribution: who
 commits it, and whether `fabric-ctl all upgrade fabric` moves it. That
 rule is still open, and step D needs it. Until then the fleet tracks

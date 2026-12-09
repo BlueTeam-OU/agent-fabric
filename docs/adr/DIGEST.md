@@ -620,6 +620,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — a landed patch is matched whitespace-exact
   (`git patch-id --verbatim`), no merged-tree test: that test kept every
   branch whose code main later changed (r11).
+- A 2026-12-09 — a live job's branch is kept by every landing rule,
+  local and origin; an unreadable job list keeps every landed branch (r11).
 - A 2026-12-09 — a project's `.claude/settings.json` is the template
   rendered by `fabric_settings.py --project`, reaching the fabric as
   `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
@@ -1243,7 +1245,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-22 — from step B the operator root falls back to operator/ in the engine tree, until step D (§5 rule 1); the forge keys signing.json lists move with it (rule 2, the owner's choice).
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
-- A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone is filled; not committed until the distribution rule.
+- A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
