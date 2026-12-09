@@ -930,6 +930,11 @@ class Findings(Case):
         self.refused("deliver", j1, main_sha, said=f"the job is done, not delivered (fabric-jobs done {j1} {main_sha[:12]})")
         self.assertEqual(self.state(j1), "active")
 
+    def test_j1343_an_open_pull_request_beside_a_sha_on_main_is_still_a_delivery(self):
+        j1 = self.working("pr and main sha")
+        self.ok("deliver", j1, OPEN_PR, self._git("rev-parse", "HEAD"))      # the control for the refusal above: the same sha alone is done
+        self.assertEqual(self.state(j1), "delivered")
+
     def test_j1343_deliver_takes_a_sha_a_live_origin_branch_holds(self):
         j2 = self.working("pushed")
         sha = self.commit_here("for/x")
