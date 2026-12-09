@@ -1157,28 +1157,33 @@ print("a" * 40, "b" * 40)
             os.makedirs(elsewhere)
             git("init", "-q", cwd=elsewhere)
             put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
-            out = out_of("--provider", "anthropic", "--version", cwd=elsewhere)
+            out = out_of("--provider", "anthropic", "do-it", cwd=elsewhere)
             check("a launch outside the drain's root writes no trust",
                   trusted_dirs() == [] and "trusted the drain copy" not in out, read(f"{home}/.claude.json"))
-            out = out_of("--provider", "anthropic", "--version", cwd=drain)
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain)
             check("a launch in a fresh drain copy trusts it before claude starts, and says so",
                   trusted_dirs() == [os.path.realpath(drain)] and "launch: trusted the drain copy" in out
                   and "CLAUDE-EXECCED" in out, out[-400:])
-            out = out_of("--provider", "anthropic", "--version", cwd=drain)
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain)
             check("…once: a trusted copy is not rewritten", "trusted the drain copy" not in out, out[-300:])
             sub = f"{drain}/sub"
             os.makedirs(sub)
             put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
-            out_of("--provider", "anthropic", "--version", cwd=sub)
+            out_of("--provider", "anthropic", "do-it", cwd=sub)
             check("a subdirectory of the copy trusts the copy's top, never the subdirectory",
                   trusted_dirs() == [os.path.realpath(drain)], read(f"{home}/.claude.json"))
             os.symlink(elsewhere, f"{home}/drain-wc/2026-12-09/link")
             put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
-            out_of("--provider", "anthropic", "--version", cwd=f"{home}/drain-wc/2026-12-09/link")
+            out_of("--provider", "anthropic", "do-it", cwd=f"{home}/drain-wc/2026-12-09/link")
             check("a link under the root that leads elsewhere trusts nothing", trusted_dirs() == [], read(f"{home}/.claude.json"))
             put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
             out = out_of("--provider", "anthropic", "--help", cwd=drain)
             check("a help read trusts nothing", trusted_dirs() == [], read(f"{home}/.claude.json"))
+            for flag in ("--version", "-v"):
+                put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+                out = out_of("--provider", "anthropic", flag, cwd=drain)
+                check(f"a {flag} read trusts nothing: no session follows", trusted_dirs() == []
+                      and "trusted the drain copy" not in out and "CLAUDE-EXECCED" in out, out[-300:])
             rm(f"{home}/drain-wc", f"{home}/elsewhere")
             rm(f"{home}/.claude.json")
             put(sec, "")

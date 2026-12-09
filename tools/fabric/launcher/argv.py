@@ -69,6 +69,17 @@ def asks_help(args: list[str]) -> bool:
     return False
 
 
+def no_session_follows(args: list[str]) -> bool:
+    """A help or version read, asked before any `--`: claude prints and exits, so a
+    write meant for the session that follows (the drain copy's trust) has no reader."""
+    for a in args:
+        if a == "--":
+            return False
+        if a in ("-h", "--help", "-v", "--version"):
+            return True
+    return False
+
+
 def wants_opening(args: list[str]) -> bool:
     opening, expect_value = True, False
     for a in args:

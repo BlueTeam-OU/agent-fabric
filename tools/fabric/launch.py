@@ -307,7 +307,7 @@ from fabric_launcher.base import INSTALL_TIMEOUT_S, HELPER_TIMEOUT_S, RESTART_WA
 from fabric_launcher.base import OPENING, WAIT_TAIL, BROKER_ENV, SETUP_TOKEN, PROMPT_FLAGS  # noqa: E402, F401
 from fabric_launcher.base import VALUE_OPTIONS, PATH_OPTIONS, Refused, die, say  # noqa: E402, F401
 from fabric_launcher.base import logical_cwd, helper, stripped, env_with  # noqa: E402, F401
-from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, wants_opening  # noqa: E402, F401
+from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, no_session_follows, wants_opening  # noqa: E402, F401
 from fabric_launcher.argv import without_resume, resumes, absolute_path_options  # noqa: E402, F401
 from fabric_launcher.argv import without_options, PROVIDER_BOUND  # noqa: E402, F401
 from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict  # noqa: E402, F401
@@ -909,7 +909,7 @@ def launch(argv: list[str]) -> int:
     # nothing of the account's (#91's review).
     if provider == "anthropic" and not asks_help(args):
         mark_onboarding_done(f"{env.get('CLAUDE_CONFIG_DIR') or home}/.claude.json")
-    if not asks_help(args):
+    if not no_session_follows(args):
         trust_drain_copy(wc, home, env)
 
     # Plain claude: no broker, no shim; the exports above are the column's
