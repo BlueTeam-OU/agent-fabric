@@ -115,7 +115,7 @@ operator tree. Each one needs a design before it moves:
 3. **The second checkout is provisioned** (ADR-045 §6). Bootstrap, the upgrade, the
    launcher's pull, the control agent's unit, moveto and new-agent learn
    `<home>/projects/blueteam-fabric` beside the engine, and the operator pins the engine's
-   version. Needed before step D, not step B.
+   version in `engine-ref` (ADR-045 §5 rule 8). Needed before step D, not step B.
 4. **The operator repository is a managed project.** It needs an entry in
    `projects/registry.json` (client `blueteam`), a `.agent-fabric/taxonomy.json`, a
    `policies/signing.json` row and an arming policy in `BlueTeam-OU/agent-fabric-settings`.
