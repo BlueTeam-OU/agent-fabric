@@ -4,10 +4,10 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-09-27, by arming agent-fabric #51 (ratification by merge, the owner's rule of 2026-09-27)
 **Decision Makers:** fabric-coordinator (host execution, 2026-09-16; the host lease, 2026-09-19); the owner (the shared Android toolchain deferred, 2026-09-26)
-**Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric, the harness unit's OOM policy (runtime/control/agent-fabric-harness.service)
+**Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric, the harness unit's OOM policy (runtime/control/agent-fabric-harness.service), the rustup cargo wrapper (tools/fabric/tools_install.py)
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md, docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md, docs/live-checks/2026-12-08-harness-oom-policy.md
+**Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md, docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md, docs/live-checks/2026-12-08-harness-oom-policy.md, docs/live-checks/2026-12-09-rustup-cargo-wrapper.md
 
 ## 1. Context and Problem
 
@@ -131,6 +131,11 @@ that killed the host without privilege and without anything going stale.
    (`policies/host-load.json`) as `--need-mem`, so a build does not
    start into a host already short of memory; it keeps `cpu` and takes
    no `heavy` (A 2026-12-08).
+   On an account with a rustup pin, tools_install's `~/.local/bin/cargo`
+   wrapper, which comes before `/usr/local/bin` on PATH, hands cargo to
+   that shim with `AGENT_FABRIC_CPU_TOOLS` set to the account's
+   `~/.cargo/bin`. The shim runs the rustup cargo and not `/usr/bin/cargo`
+   (A 2026-12-09).
 10. `fabric-lease` fails fast by default (exit 75); every refusal ends with
     `fabric-lease: reason=<r>` on stderr, a contract pinned by
     `tests/test_fabric_lease_cli.py`. It needs no privilege; the directory is
@@ -287,3 +292,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-05 | The backend follows the host it runs on; ssh null elsewhere is refused | §2 (#780, j183/j186) |
 | 2026-12-08 | A harness unit outlives an OOM-killed process and carries no memory cap of its own | §5 rule 16 (#826, j1360/j1361) |
 | 2026-12-08 | The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim | §2, §5 rules 9 and 15, §7 (j1362) |
+| 2026-12-09 | A rustup account's cargo reaches the cpu shim through a per-login wrapper | §5 rule 9: the October rejection of a per-login shim is narrowed (#834, j1362, j1397) |

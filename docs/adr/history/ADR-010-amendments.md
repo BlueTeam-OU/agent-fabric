@@ -397,3 +397,37 @@ takes it in a quiet window), so 12G may kill a legitimate build; and a
 reboot with the cap persisted (read back at the next boot). The values
 are in `policies/host-load.json`; the persist step and the shim read
 them. Written by fabric-coordinator as job j1362.
+
+### Amendment 2026-12-09 — A rustup account's cargo reaches the cpu shim through a per-login wrapper
+
+§5 rule 9. The cpu amendment (2026-10-28, item 4) rejected "a per-login `~/.local/bin` shim, an install per
+account that rustup's `~/.cargo/bin` can precede". It did not weigh one fact: the accounts with a rustup pin
+already had a per-login `~/.local/bin/cargo`. tools_install put it there as a link to the rustup proxy, and
+`~/.local/bin` precedes `/usr/local/bin` on every login's PATH. When the shims were installed on develop-qzapp
+(j1362, after #831), `command -v cargo` found the link on all 7 of those accounts, so the root shim never ran
+for them. Changing the PATH order would have run `/usr/bin/cargo`, Fedora's 1.100, which has none of the
+accounts' rustup toolchains or targets.
+
+BlueTeam-OU/agent-fabric#834 (j1362, built by python-dev-04) made that `~/.local/bin/cargo` a small sh wrapper.
+It sets `AGENT_FABRIC_CPU_TOOLS` to the account's `~/.cargo/bin` and execs `/usr/local/bin/cargo`, so the
+rustup cargo runs with the slot and the need-mem floor. When the shim is missing it runs the proxy directly:
+the lease is a load measure, never a reason for a build to fail. rustup and rustc stay links.
+BlueTeam-OU/agent-fabric#843 (j1381, python-dev-01) names `AGENT_FABRIC_CPU_TOOLS` as a production interface in
+`cpu_shim.py`'s CONTRACT.
+
+This narrows the rejection and does not reverse it:
+
+- The lease is still taken only by the root shim.
+- The wrapper takes no slot of its own. It forwards, and it exists only where tools_install already owns a
+  per-login cargo.
+- The rejection's own reason was not seen. `docs/live-checks/2026-12-09-rustup-cargo-wrapper.md` reads the 7
+  accounts and `user`, with python-dev-01 as the control: none has `~/.cargo/bin` on PATH, in a login shell or in
+  a harness, and `cargo` through PATH is the rustup 1.98.1.
+
+What still bypasses the shim, accepted as `/usr/bin/cargo` named by path is (2026-10-28 item 5):
+
+- `~/.cargo/bin/cargo`, or the toolchain's cargo, named by path;
+- a profile that puts `~/.cargo/bin` first (rustup's own installer writes `~/.cargo/env`; tools_install's does not);
+- a rustup installed by hand, outside the pin.
+
+Written by fabric-coordinator as job j1397.

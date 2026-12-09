@@ -326,10 +326,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
 - A 2026-12-08 — the harness unit carries `OOMPolicy=continue`, so an OOM-killed build leaves the session; no `MemoryHigh`/`MemoryMax` on the unit and no oomd on user slices; the bound is the account quota (§5 rule 16).
 - A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
+- A 2026-12-09 — on a rustup account, tools_install's `~/.local/bin/cargo` is a wrapper that hands cargo to the cpu shim with `AGENT_FABRIC_CPU_TOOLS=~/.cargo/bin`, so the rustup cargo runs leased. This narrows the October rejection of a per-login shim: the wrapper forwards and takes no slot itself (§5 rule 9).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
-  harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap.
+  harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
+  wrapper.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
