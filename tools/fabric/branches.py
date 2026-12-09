@@ -363,7 +363,7 @@ REGISTRY_UNREADABLE = False
 # still wanted. Unknown is not "none" either: a list that cannot be read keeps every worktree.
 JOB_WORKTREES: dict[str, str] = {}
 JOBS_UNREADABLE = False
-WANTED_STATES = ("queued", "active", "paused", "blocked")
+WANTED_STATES = ("queued", "active", "paused", "blocked", "handing-over")
 # Every state fabric-jobs writes (jobsparts/base.py STATES; tests/test_branches_sweep.py holds the two equal). One outside it is a
 # record this sweep does not understand, so it is unknown, never "finished".
 KNOWN_STATES = WANTED_STATES + ("delivered", "done", "dropped")

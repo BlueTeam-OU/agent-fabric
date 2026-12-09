@@ -377,7 +377,7 @@ def waits_on(file: str | None) -> list | None:
 POOL_ID = re.compile(r"p[1-9][0-9]{0,8}")                 # matched whole
 GENERATION = re.compile(r"[0-9a-f]{32}")                  # matched whole
 CLAIMS_MAX = 64
-JOB_STATES = ("queued", "active", "paused", "blocked", "delivered", "done", "dropped")
+JOB_STATES = ("queued", "active", "paused", "blocked", "handing-over", "delivered", "done", "dropped")
 ENDED_STATES = ("done", "dropped")
 
 

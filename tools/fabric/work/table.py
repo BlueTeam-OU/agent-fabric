@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-JOB_STATES = ("queued", "active", "paused", "blocked", "delivered", "done", "dropped")
+JOB_STATES = ("queued", "active", "paused", "blocked", "handing-over", "delivered", "done", "dropped")
 TERMINAL = ("done", "dropped")
 OPEN = tuple(s for s in JOB_STATES if s not in TERMINAL)
 POOL_STATES = ("open", "claimed", "closed")
@@ -50,6 +50,9 @@ ROWS: tuple[Row, ...] = (
     _row("R8", ("delivered",), "done", "sweep", "done_test"),
     _row("R9", ("active", "delivered"), "done", "done", "done_test_or_no_artifact_reason"),
     _row("R10", ("queued", "active", "paused", "blocked", "delivered"), "dropped", "drop", "reason request_answered"),
+    _row("R11", ("queued", "blocked"), "handing-over", "hand", "request_sent_to_taker"),
+    _row("R12", ("handing-over",), "dropped", "settle-handover", "taker_accepted"),
+    _row("R13", ("handing-over",), "queued", "settle-handover", "taker_declined_or_expired"),
 )
 
 # The verbs `fabric-jobs` has, by the name its `who` column gives them: `switch` makes two rows (R4 and R6b), told apart by
