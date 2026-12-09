@@ -255,7 +255,7 @@ def main() -> int:
         LEDGER = f"{STATE_DIR}/agents/{pwd.getpwuid(os.geteuid()).pw_name}/ledger.jsonl"
         FENCED = re.compile(r"(^```agent-fabric-dispatch v1\n)(.*?)(\n```$)", re.M | re.S)
 
-        def render_briefs(body: str, purpose: str | None = None) -> str:
+        def render_briefs(body: str, purpose: str | None = None, purposeless: bool = False) -> str:
             """What fabric-review brief and the SubagentStop hook leave before a report exists: each header that is a
             JSON object gets a dispatch_id when the case wrote none, and the subagent ledger a dispatch row of its
             dispatch_id and purpose. `purpose`, when given, is the one the row records instead of the header's own:
@@ -267,17 +267,24 @@ def main() -> int:
                     return m.group(0)
                 if not isinstance(h, dict):
                     return m.group(0)
-                if "dispatch_id" not in h:
-                    h["dispatch_id"] = f"d-{len(ledger_rows) + 1}"
+                # fabric-review brief always names both (review_brief.dispatch_header); a case that wrote neither gets them.
+                added = [k for k, v in (("dispatch_id", f"d-{len(ledger_rows) + 1}"),
+                                        ("purpose", None if purposeless or named else "primary-review")) if v and k not in h]
+                for k in added:
+                    h[k] = f"d-{len(ledger_rows) + 1}" if k == "dispatch_id" else "primary-review"
+                if added:
                     text = m.group(1) + json.dumps(h, indent=2) + m.group(3)
                 else:
                     text = m.group(0)
                 if isinstance(h["dispatch_id"], str):
                     ledger_rows.append({"schema_version": 1, "engine": "claude", "attribution": "dispatch",
-                                        "dispatch_id": h["dispatch_id"], "purpose": purpose or h.get("purpose"),
+                                        "dispatch_id": h["dispatch_id"], "purpose": purpose or h.get("purpose") or "other-subagent",
+                                        "base_sha": h.get("base_sha"), "head_sha": h.get("head_sha"),
                                         "session_id": "s", "agent_id": f"a{len(ledger_rows)}"})
                 return text
             ledger_rows.clear()
+            # A case that names a purpose in any header means the rest to stay as written (a mixed pair is its subject).
+            named = '"purpose"' in body
             body = FENCED.sub(one, body)
             os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
             with open(LEDGER, "w", encoding="utf-8") as fh:
@@ -287,7 +294,7 @@ def main() -> int:
         ledger_rows: list[dict] = []
 
         def invoke(body: str, *args: str, head: str | None = HEAD, v2: bool = True, machine: bool = True,
-                   rendered: bool = True, recorded_purpose: str | None = None) -> tuple[int, str]:
+                   rendered: bool = True, recorded_purpose: str | None = None, purposeless: bool = False) -> tuple[int, str]:
             if machine and not re.search(r"^(?:Finding|Judgement):", body, re.M):
                 body += "\nFinding: none\n"
             if v2 and head and "agent-fabric-dispatch" not in body:
@@ -296,7 +303,7 @@ def main() -> int:
                 body += covering(body)
             if head and "agent-fabric-dispatch" not in body:
                 args = (*args, "--head", head)
-            body = render_briefs(body, recorded_purpose) if rendered else body
+            body = render_briefs(body, recorded_purpose, purposeless) if rendered else body
             env = {**base, "AGENT_FABRIC_ROOT": case.get("fabric", f"{sandbox}/no-fabric"),
                    "AGENT_FABRIC_STATE_DIR": STATE_DIR}
             if case.get("launch_role"):
@@ -522,8 +529,14 @@ def main() -> int:
                   rc == 2 and not posted() and f"'{edited}'" in out and f"'{was}'" in out and "edited after the brief" in out,
                   f"rc={rc}\n{out}{calls()}")
         set_pr(f"{me}/feat/thing")
-        rc, out = invoke(briefed(None), "552", recorded_purpose="review")
+        rc, out = invoke(briefed(None), "552", recorded_purpose="review", purposeless=True)
         check("a header whose purpose was taken out is refused as well", rc == 2 and not posted() and "None" in out, f"rc={rc}\n{out}")
+        # F1 of #846 round 1: another dispatch's id and purpose together, on this report's range, is no rendered brief.
+        set_pr(f"{me}/feat/thing")
+        elsewhere = briefed("review", "d-rendered").replace(json.dumps(HEAD), json.dumps(OLD))
+        rc, out = invoke(elsewhere, "552", rendered=False)
+        check("a header carrying another dispatch's id and purpose but this report's range is refused",
+              rc == 2 and not posted() and "edited after the brief" in out, f"rc={rc}\n{out}")
         set_pr(f"{me}/feat/thing")
         rc, out = invoke(briefed("review", "d-made-up"), "552", rendered=False)
         check("a dispatch_id no ledger row names is refused, naming the id and the ledger",

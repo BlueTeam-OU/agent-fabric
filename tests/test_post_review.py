@@ -257,7 +257,7 @@ def main() -> int:
     os.makedirs(os.path.dirname(ledger.path()))
     with open(ledger.path(), "w", encoding="utf-8") as fh:  # the dispatch row the brief's header is checked against
         fh.write(json.dumps({"schema_version": 1, "engine": "claude", "attribution": "dispatch", "dispatch_id": "d-1",
-                             "purpose": "review", "session_id": "s", "agent_id": "a"}) + "\n")
+                             "purpose": "review", "base_sha": "b" * 40, "head_sha": "a" * 40, "session_id": "s", "agent_id": "a"}) + "\n")
     gh.pr_view = lambda n, fields, **kw: {"number": n, "state": "OPEN", "headRefOid": "abc"}
     gh.run = lambda args, **kw: "o/r\n"
     # The repository is named, never read from the checkout's origin (a copy without a remote has none).
