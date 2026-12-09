@@ -890,10 +890,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-15 — an ask another agent must act on goes as a REQUEST; a receiver queues an ask of another type itself.
 - A 2026-12-04 — a host-addressed scope (TO-HOST) declined: it widens
   §7.1 or splits readers; the disk-alert flood was the sender's keying.
+- A 2026-12-09 — a REPLY section starting ACCEPTED or DECLINED is a
+  verdict on a request, read only from the verified addressee; a
+  convention, not a field (SEMANTICS).
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
   extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
-  addressing.
+  addressing, ACCEPTED, DECLINED, verdict.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
@@ -1024,7 +1027,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-04 — an owner-decision block is started by id, never picked; no branch, no pause; deliver on a delivered job adds artifacts; done refuses an artifact naming no repository; add needs a project only where one resolves (r14).
 - A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
-- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory.
+- A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
+- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
 
@@ -1239,11 +1243,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-22 — from step B the operator root falls back to operator/ in the engine tree, until step D (§5 rule 1); the forge keys signing.json lists move with it (rule 2, the owner's choice).
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
+- A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone is filled; not committed until the distribution rule.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
   step B, operator/, forge keys, fallback, deploy key,
-  authority guard, narrow, step D.
+  authority guard, narrow, step D, engine pin, engine-ref,
+  fabric-ref.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand, read-only (Accepted)
 

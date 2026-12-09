@@ -125,6 +125,53 @@ class Read(Scratch):
         self.assertEqual((r["status"], r["default"], r["branches"], r["merged"], r["worktrees"], r["dirty"], r["last_sweep"]),
                          ("ok", "main", 2, 1, 0, False, None))
 
+    def jobs(self, *jobs: dict) -> None:
+        import pwd
+        directory = os.path.join(self.state, "agents", pwd.getpwuid(os.geteuid()).pw_name)
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "jobs.json"), "w", encoding="utf-8") as fh:
+            json.dump({"seq": 1, "jobs": list(jobs)}, fh)
+
+    @staticmethod
+    def job(state: str, branch: str | None) -> dict:
+        return {"id": "j7", "title": "t", "state": state, "worktree": None, "branch": branch, "project": None,
+                "working_copy": None, "topic": None, "source": {}, "artifacts": [], "created": "x", "updated": "x", "log": []}
+
+    def test_merged_is_what_the_plain_report_would_delete_not_a_wanted_jobs_branch_at_the_tip(self):
+        self.clone("alpha")
+        self.jobs(self.job("queued", "merged"))
+        r = self.row(self.read(), "alpha")
+        self.assertEqual((r["branches"], r["merged"], r["unknown"]), (2, 0, 0))
+        for state in ("done", "dropped"):                  # the positive control: a finished job's branch is deletable
+            self.jobs(self.job(state, "merged"))
+            self.assertEqual(self.row(self.read(), "alpha")["merged"], 1, state)
+
+    def test_the_sweep_keeps_what_the_read_leaves_out_of_merged_a_wanted_jobs_branch(self):
+        alpha = self.clone("alpha")
+        self.jobs(self.job("queued", "merged"))
+        row = self.row(self.sweep(), "alpha")
+        self.assertEqual((row["deleted"], "merged" in row["kept"]), ([], True))
+        self.assertIn("merged", self.branches(alpha))
+        self.jobs(self.job("done", "merged"))               # the positive control: finished, it is deleted
+        self.assertEqual(self.row(self.sweep(), "alpha")["deleted"], ["merged"])
+
+    def test_a_branch_checked_out_in_a_worktree_that_stays_is_not_merged(self):
+        alpha = self.clone("alpha")
+        self.git(alpha, "worktree", "add", "-q", os.path.join(self.dir, "wt-merged"), "merged")
+        with open(os.path.join(self.dir, "wt-merged", "scratch.txt"), "w") as fh:
+            fh.write("x")                                  # untracked: the worktree is kept, so is its branch
+        self.assertEqual(self.row(self.read(), "alpha")["merged"], 0)
+
+    def test_an_unreadable_job_list_leaves_the_merged_count_unknown_not_zero_or_all(self):
+        import pwd
+        self.clone("alpha")
+        self.jobs()
+        path = os.path.join(self.state, "agents", pwd.getpwuid(os.geteuid()).pw_name, "jobs.json")
+        with open(path, "w") as fh:
+            fh.write("{")
+        r = self.row(self.read(), "alpha")
+        self.assertEqual((r["merged"], r["unknown"]), (0, 1))   # `owed` has commits off main: known not deletable
+
     def test_a_clean_merged_linked_worktree_is_counted_and_removable_and_a_dirty_one_is_not(self):
         alpha = self.clone("alpha")
         merged = os.path.join(self.dir, "wt-merged")

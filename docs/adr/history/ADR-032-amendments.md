@@ -185,3 +185,37 @@ cannot serve — and then the shape that survives rules 4 and 5 is the
 one to weigh, `GZCOORD/2` included. No field, grammar rule or meaning
 of a message changes; a reader accepts and rejects exactly what it did
 before.
+
+### Amendment 2026-12-09 — A verdict on a request
+
+SEMANTICS gains a section, "A verdict on a request": a recipient that
+means a plain yes or no to a whole `REQUEST` may say so by starting the
+`REPLY` section with `ACCEPTED` or `DECLINED`, then the job the request
+became, and after `DECLINED` the reason. A reader that acts on the word
+takes it only from a `REPLY` answering the request whose sender is the
+addressee as its transport verified it (SPEC §14), and reads the first
+verdict only.
+
+The reason is the transactional job handover the owner asked for on
+2026-12-09 (agent-fabric ADR-037, A 2026-12-09): a handed-over job
+leaves the giver's list only when the taker accepts, and the giver's
+`fabric-jobs` has to tell acceptance from receipt without guessing at
+prose. Evidence (rule 6), from the journal of fabric-coordinator's
+login: acceptances from three independent python-dev logins in five
+shapes — "j165 taken", "undertaken as job j166", "undertaken as j168,
+in a fresh session", "disk fence: undertaken as j206", "j206 taken:
+project id rename" — none of which a reader can tell from a partial
+acceptance or a "not mine" without reading it as a person would; the
+giver's only tool, `block --on-request`, clears on any answer at all.
+The smallest change is a word at a fixed place, not a field: a new
+`VERDICT:` metadata key would be an optional field rule 3 permits, but
+the verdict belongs to the body a `REPLY` already has, and the reader
+that needs it is one tool.
+
+It is a convention (rule 3): no field, grammar rule or meaning of a
+message changes, a `REPLY` without either word is as valid as before,
+and a reader accepts and rejects exactly what it did before; rule 4's
+narrowing is not engaged. No example file or validator change follows
+(rule 8): the validator does not read the `REPLY` section's words.
+`fabric-jobs accept` and `decline` (#845, python-dev-04's j206) write
+the words, so a taker need not remember the shape.

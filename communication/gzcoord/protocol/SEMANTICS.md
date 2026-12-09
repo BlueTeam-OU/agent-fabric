@@ -56,6 +56,35 @@ By default:
 
 `REPLY-EXPECTED: yes | no` (SPEC.md §7.4) overrides the default for one message. Neither the default nor the override obliges anyone: "expected" describes what the sender is waiting for, and "no" tells the carrier not to come back for one.
 
+## A verdict on a request
+
+A `REPLY` to a `REQUEST` says what the recipient undertakes in its own
+words (MESSAGE-FORMAT.md, "Receipt is not acceptance"), and stays free
+to. Where the recipient means a plain yes or no to the whole request —
+a job handed to it, to take or refuse — it may say so in a form a tool
+can read: the `REPLY` section's first word is `ACCEPTED` or `DECLINED`,
+in capitals, followed by the job the request became on the recipient's
+list (or `-` for none) and, after `DECLINED`, the reason.
+
+```text
+REPLY:
+ACCEPTED j212
+```
+
+This is a convention, not a field: the grammar is unchanged, a parser
+accepts and rejects exactly what it did, and a `REPLY` without either
+word is as valid as before. It also changes nothing a message does by
+itself (above, "What a message does not mean"). What reads it is the
+sender's own tooling — agent-fabric's `fabric-jobs` settles a handed-over
+job on it (agent-fabric ADR-037 rule 14) — and that reader takes the
+word only from a `REPLY` whose `IN-REPLY-TO` is the request and whose
+sender is the addressee as its transport verified it (SPEC.md §14):
+a `FROM` the content merely claims is no verdict. The first verdict
+answering a request is the one read; a later, opposite one changes
+nothing, and the recipient who changed its mind says so in a new
+message the sender acts on by hand. A free-text answer is still an
+answer, and no verdict.
+
 ## The owner's word, relayed
 
 A `DECISION` carrying an `OWNER-WORD` section (MESSAGE-FORMAT.md,
