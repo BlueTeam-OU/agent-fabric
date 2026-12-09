@@ -91,3 +91,20 @@ only adds: the account's own entries are kept, and an entry the fabric
 stops wanting stays until removed by hand; a value that is not a list
 of paths is refused, never replaced. An account takes the key at
 its next `upgrade fabric`, and a session at its next launch.
+
+### Amendment 2026-12-09 — The job directories' lift is read back
+
+The amendment before this one shipped the key unread: a session could
+not write its own permissions, and `claude -p` had no credential. Its
+read-back came from the account's own `upgrade fabric` after #837
+merged (j160), on Claude Code 2.1.332. When the bootstrap reran the
+settings writer, the running session reported "Additional working
+directories added" for all three entries, with no relaunch. Before the
+key, `cd ~/drain-wc` had been reset to the launch directory; after it,
+the `cd` carried to the next call. The next session launched on the
+account started with the three as working directories, and the same
+`cd` carried again. So the settings file is hot-reloaded for this key,
+and "a session at its next launch" understated it: a running session
+takes it at once. What the harness does with a missing entry is still
+not read back, so the writer keeps listing only the directories that
+exist (`docs/live-checks/2026-12-09-additional-directories.md`).

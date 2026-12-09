@@ -273,6 +273,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — rule 5 cites the 2.1.311 capture's slip (§5 rule 5).
 - A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
 - A 2026-12-09 — `permissions.additionalDirectories` lists the existing `~/projects`, `~/drain-wc` and scratch root as real paths (§2).
+- A 2026-12-09 — read back on 2.1.332: a listed directory is a working directory, and a running session takes the key without a relaunch (§2).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
   auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
 
