@@ -1082,10 +1082,11 @@ class Bootstrap:
     def trust(self, trusted: list[str]) -> None:
         # 5b. Those same folders trusted in Claude Code — the workspace, this
         #     checkout and each registered working copy, which the fabric cloned
-        #     from the registry's remotes — so a new account's first session asks
+        #     from the registry's remotes, and the drain's ~/drain-wc/<date>/<copy> — so a new account's first session asks
         #     no trust question (tools/fabric/workspace_trust.py says why).
         try:
-            rc = workspace_trust.main((["--dry-run"] if self.dry_run else []) + trusted)
+            rc = workspace_trust.main((["--dry-run"] if self.dry_run else []) + trusted
+                                      + workspace_trust.drain_copies(self.home))
         except Exception as e:  # noqa: BLE001 — the trust is best effort, as it was
             warn(f"workspace_trust: {type(e).__name__}: {e}; nothing written")
             rc = 1

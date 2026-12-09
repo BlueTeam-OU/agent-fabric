@@ -70,9 +70,11 @@ through a shell, with a fixed environment (HOME, PATH, CARGO_HOME and RUSTUP_HOM
 ~/.cargo and ~/.rustup; nothing of the caller's, proxy and CA variables included), a 300 s bound and
 its own process group, and removed afterwards. The toolchain is not installed: it stays each project's
 rust-toolchain.toml's, fetched by rustup on first use. The account's PATH reaches a tool through
-~/.local/bin, so the run ends by linking rustup, cargo and rustc there to the proxies under ~/.cargo/bin (a
-link is replaced; a file that is not a link is never), and the tool's proof runs with ~/.local/bin first.
-The pin is current only when the proof prints the version AND all three links are in place.
+~/.local/bin, so the run ends by linking rustup and rustc there to the proxies under ~/.cargo/bin and placing
+a cargo wrapper that runs /usr/local/bin/cargo (the host's cpu lease: a slot, the need-mem floor) with the
+real-tool directory ~/.cargo/bin, so the account's rustup cargo is what runs (a link or the wrapper is
+replaced; any other file never), and the tool's proof runs with ~/.local/bin first.
+The pin is current only when the proof prints the version AND all three are in place.
 
     "install": {"kind": "cargo", "version": "4.1.2", "locked": true, "toolchain": "1.98.1"}
 
@@ -694,9 +696,9 @@ def prove_file(proof: str, tool: str, path: str) -> tuple[str, str]:
 # What the two program-running kinds execute. The argv is this module's, never the registry's: a pin
 # names which release, and cannot add an argument to a program that runs on the account.
 RUSTUP_INIT_ARGV = ("-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "none")
-# rustup's own proxies; `cargo` and `rustc` are linked as well because `cargo +<toolchain> …` is how the
-# toolchain is reached when no default is set, and a link to the proxy runs whatever toolchain a
-# project's rust-toolchain.toml names.
+# rustup's own proxies, placed in ~/.local/bin: rustup and rustc as links, cargo as the lease wrapper (j1362).
+# cargo is placed as well because `cargo +<toolchain> …` is how the toolchain is reached when no default is
+# set, and the proxy it runs takes whatever toolchain a project's rust-toolchain.toml names.
 RUSTUP_LINKS = ("rustup", "cargo", "rustc")
 RUN_TIMEOUT_S = {"installer": 300, "cargo": 780, "rustup-target": 780}
 def cargo_home(home: str) -> str:
@@ -756,25 +758,74 @@ def prove_with_links(entry: dict, home: str) -> tuple[str, str]:
     return tools_check.prove(entry["proof"], env=env)
 
 
+CARGO_WRAPPER_MARK = "# agent-fabric: cargo through the host's cpu lease, running this account's rustup cargo"
+CPU_SHIM = "/usr/local/bin/cargo"
+
+
+def cargo_wrapper(home: str) -> bytes:
+    """~/.local/bin/cargo: the host's cpu-lease forwarder (a slot and the need-mem floor for a heavy
+    subcommand) told to run the rustup proxy, not /usr/bin/cargo. A plain link to the proxy sits first on
+    PATH and bypassed the forwarder altogether (j1362); a PATH order change would have run Fedora's cargo,
+    which has none of the account's toolchains or targets. Without the forwarder the proxy runs directly:
+    the lease is a load measure, never a reason for a build to fail."""
+    bindir = shlex.quote(os.path.join(cargo_home(home), "bin"))
+    shim = shlex.quote(CPU_SHIM)
+    text = (f"#!/bin/sh\n{CARGO_WRAPPER_MARK}\n"
+            f"[ -x {shim} ] || exec {bindir}/cargo \"$@\"\n"
+            f"AGENT_FABRIC_CPU_TOOLS={bindir}\n"
+            f"export AGENT_FABRIC_CPU_TOOLS\n"
+            f"exec {shim} \"$@\"\n")
+    # Bytes, not text: a HOME that is not UTF-8 reaches here as surrogate escapes, which a text write refuses.
+    return os.fsencode(text)
+
+
+def proxy_in_place(home: str, name: str) -> bool:
+    target = os.path.join(home, ".local", "bin", name)
+    if name == "cargo":
+        try:
+            with open(target, "rb") as fh:
+                return not os.path.islink(target) and fh.read() == cargo_wrapper(home)
+        except OSError:
+            return False
+    return os.path.islink(target) and os.readlink(target) == os.path.join(cargo_home(home), "bin", name)
+
+
 def links_in_place(home: str) -> bool:
-    """Every proxy is linked in ~/.local/bin to its own name under ~/.cargo/bin. The proof alone cannot
-    tell: a run that failed after the first link leaves rustup answering and cargo not reachable."""
-    bindir = os.path.join(home, ".local", "bin")
-    return all(os.path.islink(os.path.join(bindir, n)) and os.readlink(os.path.join(bindir, n)) == os.path.join(cargo_home(home), "bin", n)
-               for n in RUSTUP_LINKS)
+    """rustup and rustc are linked in ~/.local/bin to their own names under ~/.cargo/bin, and cargo is
+    the wrapper. The proof alone cannot tell: a run that failed after the first link leaves rustup
+    answering and cargo not reachable."""
+    return all(proxy_in_place(home, n) for n in RUSTUP_LINKS)
+
+
+def _ours(target: str) -> bool:
+    """A link, or a file carrying this installer's mark: the only things it replaces."""
+    if os.path.islink(target):
+        return True
+    try:
+        with open(target, "rb") as fh:
+            return CARGO_WRAPPER_MARK.encode() in fh.read(512)
+    except OSError:
+        return False
 
 
 def link_proxies(home: str, names: tuple[str, ...]) -> str | None:
-    """~/.local/bin/<name> -> ~/.cargo/bin/<name>, each replaced atomically; the reason one cannot be, or None.
-    A link is replaced, a file that is not a link never: it is not this installer's."""
+    """~/.local/bin/<name> -> ~/.cargo/bin/<name> (cargo: the wrapper), each replaced atomically; the
+    reason one cannot be, or None. A link or this installer's wrapper is replaced, any other file never:
+    it is not this installer's."""
     bindir = os.path.join(home, ".local", "bin")
     for name in names:
         target = os.path.join(bindir, name)
-        if os.path.lexists(target) and not os.path.islink(target):
-            return f"{target} is a file, not a link; it is not replaced"
+        if os.path.lexists(target) and not _ours(target):
+            return f"{target} is neither a link nor this installer's cargo wrapper; it is not replaced"
         tmp = os.path.join(bindir, f".{name}.{os.getpid()}.link.tmp")
         try:
-            os.symlink(os.path.join(cargo_home(home), "bin", name), tmp)
+            if name == "cargo":
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755)
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(cargo_wrapper(home))
+                os.chmod(tmp, 0o755)
+            else:
+                os.symlink(os.path.join(cargo_home(home), "bin", name), tmp)
             os.replace(tmp, target)
         except OSError as e:
             return f"{target}: {e.strerror or e}"
