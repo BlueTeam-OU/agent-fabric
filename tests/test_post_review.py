@@ -7,8 +7,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
@@ -248,14 +250,22 @@ def main() -> int:
 
     print("a PR payload with a head but no branch refuses before the lane guard")
     real_view, real_run, real_repo = gh.pr_view, gh.run, os.environ.get("GH_REPO")
+    real_state = os.environ.get("AGENT_FABRIC_STATE_DIR")
+    state_dir = tempfile.mkdtemp(prefix="post-review-state-")
+    os.environ["AGENT_FABRIC_STATE_DIR"] = state_dir
+    import ledger
+    os.makedirs(os.path.dirname(ledger.path()))
+    with open(ledger.path(), "w", encoding="utf-8") as fh:  # the dispatch row the brief's header is checked against
+        fh.write(json.dumps({"schema_version": 1, "engine": "claude", "attribution": "dispatch", "dispatch_id": "d-1",
+                             "purpose": "review", "session_id": "s", "agent_id": "a"}) + "\n")
     gh.pr_view = lambda n, fields, **kw: {"number": n, "state": "OPEN", "headRefOid": "abc"}
     gh.run = lambda args, **kw: "o/r\n"
     # The repository is named, never read from the checkout's origin (a copy without a remote has none).
     os.environ["GH_REPO"] = "o/r"
     try:
         # A v2 report, since a report without a range is refused before the PR is read; its range is checked later.
-        header = json.dumps({"evidence_mode": "pinned", "base_sha": "b" * 40, "head_sha": "a" * 40, "card_base": "c" * 40,
-                             "config": "d" * 64})
+        header = json.dumps({"dispatch_id": "d-1", "purpose": "review", "evidence_mode": "pinned", "base_sha": "b" * 40,
+                             "head_sha": "a" * 40, "card_base": "c" * 40, "config": "d" * 64})
         post_review.run(["552"], f"```{review_brief.DISPATCH_VERSION}\n{header}\n```\nfindings\n\nFinding: none\n\n"
                                  f"```{review_coverage.BLOCK_INFO}\n{{\"paths\": {{}}, \"lenses\": {{}}}}\n```\n")
         check("refused", False)
@@ -267,6 +277,11 @@ def main() -> int:
             os.environ.pop("GH_REPO", None)
         else:
             os.environ["GH_REPO"] = real_repo
+        if real_state is None:
+            os.environ.pop("AGENT_FABRIC_STATE_DIR", None)
+        else:
+            os.environ["AGENT_FABRIC_STATE_DIR"] = real_state
+        shutil.rmtree(state_dir, ignore_errors=True)
 
     print("the read-back compares what the shared parser finds with what was validated")
     mk = review_coverage.Marker("b" * 40, "a" * 40, "c" * 40, "d" * 64)
