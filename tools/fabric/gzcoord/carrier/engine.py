@@ -87,7 +87,8 @@ class Counters:
     receipts_out: int = 0
     reconnects: int = 0
     # The doorbells to a session's claude endpoint (ADR-064 rule 15). `doorbells` is the daemon's acceptance, not a
-    # session's read: an accepted doorbell before a session's first turn is lost (live check 2026-12-08, item 4).
+    # session's read: one accepted before a `claude -p` session's first turn was lost, interactive unmeasured
+    # (live check 2026-12-08, item 4).
     doorbells: int = 0
     doorbell_unavailable: int = 0       # RemoteEndpointUnavailable: no session holds it, or no such endpoint
     doorbell_overloaded: int = 0

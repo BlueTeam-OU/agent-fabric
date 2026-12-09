@@ -463,7 +463,8 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     retryable), an overload or a timeout is counted and dropped, an
     overload pausing sends as any other does, since both share the
     recipient's per-peer bucket. An accepted doorbell is no proof a
-    session saw it: one sent before a session's first turn is lost. `TO-ROLE` and broadcast copies, a
+    session saw it: one sent before a `claude -p` session's first turn
+    was lost (an interactive session unmeasured). `TO-ROLE` and broadcast copies, a
     message to the sender itself and presence ring nothing: only the
     receiving carrier knows whether a copy is kept, and it cannot reach
     its own `claude` endpoint. Every `claude` process of a login starts

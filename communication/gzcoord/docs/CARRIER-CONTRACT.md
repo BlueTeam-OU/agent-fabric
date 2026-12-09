@@ -130,8 +130,8 @@ PeerId (`InvalidArgument`). So the sender rings it.
   a timeout. An overload pauses sends as a delivery's does, since both draw
   on the recipient's per-peer bucket. A restart loses the doorbells still
   waiting; it never repeats one: the receipt is on disk before the ring is queued.
-- An accepted doorbell is not a shown message: one sent before a session's
-  first turn is lost (`docs/live-checks/2026-12-08-claude-endpoint-doorbell.md`).
+- An accepted doorbell is not a shown message: one sent before a `claude -p`
+  session's first turn was lost, an interactive session unmeasured (`docs/live-checks/2026-12-08-claude-endpoint-doorbell.md`).
   The journal and the inbox stay the delivery of record, and a session
   acts on a MESSAGE-ID once, whichever told it first.
 - A doorbell that reaches a carrier's `gzcoord` endpoint is unreadable: no
