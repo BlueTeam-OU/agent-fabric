@@ -109,6 +109,19 @@ session starts in auto mode. Eight accounts provisioned by hand had no
 mode and started in the default one, asking for what the classifier
 would allow; the allow rules above assume auto.
 
+`permissions.additionalDirectories` (the owner, 2026-12-08): `~/projects`,
+`~/drain-wc` and the launcher's scratch root (`~/agent-fabric-tmp`). Only the
+launch directory is a working directory, so a session that moved into a job
+worktree under ~/projects, a drain checkout under ~/drain-wc, or its scratch
+was asked for folder access. Each is written as its real path: Claude Code
+takes a working directory as written and follows no link at it. Only a
+directory that exists at write time is written, because whether the harness
+tolerates a missing entry is not read back; one created later is added by the
+next run. Add-only: an entry the account already has, the fabric's or its
+own, stays in its order and is never duplicated, and an entry the fabric
+later stops wanting stays in the file too. A value that is not a list is
+replaced by the fabric's entries.
+
 `autoMode` (the owner, 2026-10-01): what the auto-mode classifier is told
 about the fleet, from policies/auto-mode.json. A login's own wizard
 (/auto-mode-setup) saw one project's transcripts and proposed a picture
@@ -143,6 +156,10 @@ ENV = {"DISABLE_AUTOUPDATER": "1"}
 COMMANDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "commands.json")
 SKILL_OVERRIDES = {"auto-mode-setup": "off"}
 DEFAULTS_TIMEOUT_S = 60
+# The launcher's scratch root, repeated from default_tmpdir (tools/fabric/launcher/session.py): importing that module
+# loads the whole launcher package, too much for a settings writer. tests/test_user_settings_additional_dirs.py pins
+# the two equal.
+FABRIC_DIRS = ("projects", "drain-wc", "agent-fabric-tmp")
 SLOT = re.compile(r"^\*\*(.+?)\*\*:")
 
 
@@ -591,12 +608,24 @@ def allowed(doc: dict) -> list:
     return perms.get("allow") if isinstance(perms.get("allow"), list) else []
 
 
+def extra_dirs(doc: dict) -> list:
+    perms = doc.get("permissions") if isinstance(doc.get("permissions"), dict) else {}
+    return perms.get("additionalDirectories") if isinstance(perms.get("additionalDirectories"), list) else []
+
+
+def wanted_dirs() -> list[str]:
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    real = (os.path.realpath(os.path.join(home, d)) for d in FABRIC_DIRS if os.path.isdir(os.path.join(home, d)))
+    return list(dict.fromkeys(real))
+
+
 def settled(doc: dict, auto: dict | None) -> bool:
     current = doc.get("attribution") if isinstance(doc.get("attribution"), dict) else {}
     overrides = doc.get("skillOverrides") if isinstance(doc.get("skillOverrides"), dict) else {}
     perms = doc.get("permissions") if isinstance(doc.get("permissions"), dict) else {}
     return (all(current.get(k) == v for k, v in ATTRIBUTION.items())
             and perms.get("defaultMode") == "auto"
+            and all(d in extra_dirs(doc) for d in wanted_dirs())
             and all(r in allowed(doc) for r in allow_rules())
             and all(r in asked(doc) for r in ask_rules() + tool_rules("ask"))
             and all(r in denied(doc) for r in tool_rules("deny"))
@@ -679,6 +708,7 @@ def main(argv: list[str]) -> int:
     perms["ask"] = ([r for r in asked(doc) if not (fabric_owned(r) and r not in ours_ask)]
                     + [r for r in ours_ask + tool_rules("ask") if r not in asked(doc)])
     perms["deny"] = denied(doc) + [r for r in tool_rules("deny") if r not in denied(doc)]
+    perms["additionalDirectories"] = extra_dirs(doc) + [d for d in wanted_dirs() if d not in extra_dirs(doc)]
     perms["defaultMode"] = "auto"
     doc["permissions"] = perms
     doc["hooks"] = with_fabric_hooks(doc.get("hooks"))
