@@ -41,6 +41,7 @@ class Job(_JobKeys, total=False):
     worktree: str
     deliver_to: str
     project_from: str
+    handover: dict[str, str]
 
 
 def _load(name: str, path: str):

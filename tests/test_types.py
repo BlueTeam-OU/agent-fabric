@@ -231,10 +231,12 @@ def _():
     run("add", "fourth", "--priority", "high")
     run("start", "j4")
     run("done", "j4", "--no-artifact", "a cleanup")
+    run("add", "fifth")
+    run("hand", "j5", "--to", "h/peer", "--request", asked)
     with open(os.path.join(state, "agents", jobs_login(), "jobs.json"), encoding="utf-8") as fh:
         doc = json.load(fh)
     states = sorted(j["state"] for j in doc["jobs"])
-    if states != ["blocked", "delivered", "done", "dropped"]:
+    if states != ["blocked", "delivered", "done", "dropped", "handing-over"]:
         raise Failed(f"the states were not all reached: {states}")
     # A job taken from a request (`add --request`): request_job() builds it
     # from the replayed message, as the command does, with no relay here.
