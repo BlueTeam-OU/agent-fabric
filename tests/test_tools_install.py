@@ -14,6 +14,7 @@ import os
 import pwd
 import signal
 import socket
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -1009,7 +1010,7 @@ ln -sf rustup "$CARGO_HOME/bin/cargo"; ln -sf rustup "$CARGO_HOME/bin/rustc"
                 fh.write("#!/bin/sh\necho mine\n")
             r = run_tool("rustup", home, rustup_entry(body), serving(body))
             check("a file at ~/.local/bin/cargo that is not a link is refused, and left as it was",
-                  r["status"] == "failed" and "not a link" in r["reason"] and open(foreign).read().endswith("mine\n"), r)
+                  r["status"] == "failed" and "neither a link" in r["reason"] and open(foreign).read().endswith("mine\n"), r)
             os.unlink(foreign)
             r = run_tool("rustup", home, rustup_entry(body), serving(body))
             check("...and with it gone the same install goes through (positive control)", r["status"] == "installed" and tools_install.links_in_place(home), r)
@@ -1049,6 +1050,20 @@ ln -sf rustup "$CARGO_HOME/bin/cargo"; ln -sf rustup "$CARGO_HOME/bin/rustc"
                   and not os.path.islink(wrapper) and tools_install.links_in_place(home), listing(home))
             again = run_tool("rustup", home, rustup_entry(body), serving(body))
             check("...and a rerun is current (idempotent)", again["status"] == "current", again)
+
+            odd = os.path.join(home, "h" + os.fsdecode(b"\xff") + " $(touch pwned)")
+            os.makedirs(os.path.join(odd, ".local", "bin"))
+            tools_install.CPU_SHIM = "/opt/x y/$(touch pwned)/cargo"
+            try:
+                text = tools_install.cargo_wrapper(odd).decode("utf-8", "surrogateescape")
+                bad = tools_install.link_proxies(odd, ("cargo",))
+            finally:
+                tools_install.CPU_SHIM = real_shim
+            words = [shlex.split(ln) for ln in text.splitlines()[2:]]
+            check("a HOME that is not UTF-8 gets its wrapper (no traceback), and its path and the forwarder's are one shell word each",
+                  bad is None and os.path.isfile(os.path.join(odd, ".local", "bin", "cargo"))
+                  and words[0][:3] == ["[", "-x", "/opt/x y/$(touch pwned)/cargo"]
+                  and words[1] == [f"AGENT_FABRIC_CPU_TOOLS={odd}/.cargo/bin"] and words[3][1] == "/opt/x y/$(touch pwned)/cargo", (bad, words))
 
             home = account("pa")
             tools_install.RUN_TIMEOUT_S["installer"] = 1

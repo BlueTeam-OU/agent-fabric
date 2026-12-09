@@ -696,9 +696,9 @@ def prove_file(proof: str, tool: str, path: str) -> tuple[str, str]:
 # What the two program-running kinds execute. The argv is this module's, never the registry's: a pin
 # names which release, and cannot add an argument to a program that runs on the account.
 RUSTUP_INIT_ARGV = ("-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "none")
-# rustup's own proxies; `cargo` and `rustc` are linked as well because `cargo +<toolchain> …` is how the
-# toolchain is reached when no default is set, and a link to the proxy runs whatever toolchain a
-# project's rust-toolchain.toml names.
+# rustup's own proxies, placed in ~/.local/bin: rustup and rustc as links, cargo as the lease wrapper (j1362).
+# cargo is placed as well because `cargo +<toolchain> …` is how the toolchain is reached when no default is
+# set, and the proxy it runs takes whatever toolchain a project's rust-toolchain.toml names.
 RUSTUP_LINKS = ("rustup", "cargo", "rustc")
 RUN_TIMEOUT_S = {"installer": 300, "cargo": 780, "rustup-target": 780}
 def cargo_home(home: str) -> str:
@@ -762,18 +762,21 @@ CARGO_WRAPPER_MARK = "# agent-fabric: cargo through the host's cpu lease, runnin
 CPU_SHIM = "/usr/local/bin/cargo"
 
 
-def cargo_wrapper(home: str) -> str:
+def cargo_wrapper(home: str) -> bytes:
     """~/.local/bin/cargo: the host's cpu-lease forwarder (a slot and the need-mem floor for a heavy
     subcommand) told to run the rustup proxy, not /usr/bin/cargo. A plain link to the proxy sits first on
     PATH and bypassed the forwarder altogether (j1362); a PATH order change would have run Fedora's cargo,
     which has none of the account's toolchains or targets. Without the forwarder the proxy runs directly:
     the lease is a load measure, never a reason for a build to fail."""
     bindir = shlex.quote(os.path.join(cargo_home(home), "bin"))
-    return (f"#!/bin/sh\n{CARGO_WRAPPER_MARK}\n"
-            f"[ -x {CPU_SHIM} ] || exec {bindir}/cargo \"$@\"\n"
+    shim = shlex.quote(CPU_SHIM)
+    text = (f"#!/bin/sh\n{CARGO_WRAPPER_MARK}\n"
+            f"[ -x {shim} ] || exec {bindir}/cargo \"$@\"\n"
             f"AGENT_FABRIC_CPU_TOOLS={bindir}\n"
             f"export AGENT_FABRIC_CPU_TOOLS\n"
-            f"exec {CPU_SHIM} \"$@\"\n")
+            f"exec {shim} \"$@\"\n")
+    # Bytes, not text: a HOME that is not UTF-8 reaches here as surrogate escapes, which a text write refuses.
+    return os.fsencode(text)
 
 
 def proxy_in_place(home: str, name: str) -> bool:
@@ -781,7 +784,7 @@ def proxy_in_place(home: str, name: str) -> bool:
     if name == "cargo":
         try:
             with open(target, "rb") as fh:
-                return not os.path.islink(target) and fh.read() == cargo_wrapper(home).encode()
+                return not os.path.islink(target) and fh.read() == cargo_wrapper(home)
         except OSError:
             return False
     return os.path.islink(target) and os.readlink(target) == os.path.join(cargo_home(home), "bin", name)
@@ -813,12 +816,12 @@ def link_proxies(home: str, names: tuple[str, ...]) -> str | None:
     for name in names:
         target = os.path.join(bindir, name)
         if os.path.lexists(target) and not _ours(target):
-            return f"{target} is a file, not a link; it is not replaced"
+            return f"{target} is neither a link nor this installer's cargo wrapper; it is not replaced"
         tmp = os.path.join(bindir, f".{name}.{os.getpid()}.link.tmp")
         try:
             if name == "cargo":
                 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755)
-                with os.fdopen(fd, "w") as fh:
+                with os.fdopen(fd, "wb") as fh:
                     fh.write(cargo_wrapper(home))
                 os.chmod(tmp, 0o755)
             else:
