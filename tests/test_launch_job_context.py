@@ -116,6 +116,41 @@ def main() -> int:
     check("a request the journal does not hold: said, with the command to read it",
           "which your journal does not hold" in out and f"fabric-history --thread {MID} --full" in out, out)
 
+    print("what this login already sent in the thread")
+    R1, R2 = "01a13ab9-0000-7000-8000-000000000001", "01a13ab9-0000-7000-8000-000000000002"
+    asked = {"message_id": MID, "content": REQUEST, "direction": "inbound", "state": "received", "type": "REQUEST",
+             "happened_at": "2026-10-15T05:00:00Z"}
+    late = {"message_id": R2, "in_reply_to": R1, "direction": "outbound", "state": "accepted", "type": "REPLY",
+            "happened_at": "2026-10-15T07:00:00Z", "content": "[GZCOORD/1] REPLY\nSUBJECT: the second\n\nREPLY:\nx\n"}
+    early = {"message_id": R1, "in_reply_to": MID, "direction": "outbound", "state": "accepted", "type": "REPLY",
+             "happened_at": "2026-10-15T06:00:00Z", "content": "[GZCOORD/1] REPLY\nSUBJECT: the first\n\nREPLY:\nx\n"}
+    other = {"message_id": "01a13ab9-0000-7000-8000-000000000003", "direction": "inbound", "state": "received", "type": "INFO",
+             "happened_at": "2026-10-15T05:30:00Z", "content": "[GZCOORD/1] INFO\nSUBJECT: theirs\n"}
+    out, _ = run(job(source=src), [asked, late, other, early])
+    mine = out.split("What you already sent in this thread, oldest first:\n", 1)[1] if "What you already sent" in out else ""
+    check("own sends are listed with their reply chain, ordered by time, whatever order the journal gave",
+          mine.index(R1) < mine.index(R2) and f"{R1} in reply to {MID}: the first" in mine and f"{R2} in reply to {R1}: the second" in mine, out)
+    check("…a received message is not listed as a send", "theirs" not in mine and "INFO" not in mine, mine)
+    check("…and they follow the request's block", out.index(f"</request-") < out.index("What you already sent"), out)
+    out, _ = run(job(source=src), [asked, other])
+    check("nothing sent: no section", "already sent" not in out, out)
+    out, _ = run(job(source=src), [{**early, "state": "pending"}])
+    check("a send the carrier did not accept says so, and with no request in the journal the sends still show",
+          "[pending]" in out and "which your journal does not hold" in out and R1 in out, out)
+
+    many = [{**early, "message_id": f"01a13ab9-0000-7000-8000-{i:012d}", "happened_at": f"2026-10-15T08:{i:02d}:00Z"}
+            for i in range(session.OWN_SENDS_CAP + 3)]
+    out, _ = run(job(source=src), [asked, *many])
+    check("more sends than the cap: the newest are listed and the cut is said, with the command",
+          "3 earlier not shown here" in out and many[-1]["message_id"] in out and many[0]["message_id"] not in out
+          and f"fabric-history --thread {MID} --full" in out.split("earlier not shown")[1].split("\n")[0], out)
+
+    filler = [{**other, "message_id": f"01a13ab9-0000-7000-8000-9{i:011d}"} for i in range(session.THREAD_WINDOW - 1)]
+    out, _ = run(job(source=src), [early, *filler])
+    check("a full history window with few sends: the possible cut is said", "older sends may not be shown" in out, out)
+    out, _ = run(job(source=src), [early, *filler[:5]])
+    check("…and a short thread, which the window did not cut, says nothing of it", "may not be shown" not in out, out)
+
     print("a job of one's own, and the job's last note")
     out, calls = run(job(), [])
     check("no request: nothing about one, and no history asked", out == "" and len(calls) == 1, (out, calls))

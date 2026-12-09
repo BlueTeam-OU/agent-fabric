@@ -356,8 +356,9 @@ def main(argv: Sequence[str] | None = None, *, home: str | None = None, env: dic
         # make the harness think it is already signed in, as someone else.
         clean = {k: v for k, v in env.items() if k not in _SCRUBBED}
         try:
+            # --strict-mcp-config: a claude the fabric starts for anything but a session starts no MCP server (the channel plugin's bridge could win the endpoint lease).
             # No timeout: a person is typing in this harness, and /exit ends it.
-            r = spawn([claude_bin(home)], cwd=target, env={**clean, "CLAUDE_CONFIG_DIR": target}, check=False)
+            r = spawn([claude_bin(home), "--strict-mcp-config"], cwd=target, env={**clean, "CLAUDE_CONFIG_DIR": target}, check=False)
         finally:
             release()
         d = describe(target)

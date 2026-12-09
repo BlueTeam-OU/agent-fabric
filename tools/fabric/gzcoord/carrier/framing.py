@@ -13,6 +13,11 @@ payload is opaque to the transport, ADR-0055 decision 3):
   receipt   media type MEDIA_RECEIPT: the MESSAGE-ID as UTF-8 text, sent
             by the receiving carrier after its journal append; never a
             GZCoord message.
+  doorbell  media type MEDIA_DOORBELL, to a session's `claude` endpoint,
+            never `gzcoord`: UTF-8 text `doorbell` composes from the
+            MESSAGE-ID, the roster's address of the sender and the message
+            type, and nothing else of the message (ADR-064 rule 15). A
+            carrier that receives one has received no GZCoord message.
 CEILING is InterWeave's 48 KiB payload ceiling (ADR-0026), which does not
 rise for any client. A reassembled message whose digest differs from the
 header's is refused, never delivered half-right.
@@ -21,13 +26,26 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import zlib
 from dataclasses import dataclass
+
+from . import roster
 
 CEILING = 49152
 MEDIA_MESSAGE = "application/vnd.agentfabric.gzcoord.v1"
 MEDIA_CHUNK = "application/vnd.agentfabric.gzcoord-chunk.v1"
 MEDIA_RECEIPT = "application/vnd.agentfabric.gzcoord-receipt.v1"
+MEDIA_DOORBELL = "application/vnd.agentfabric.gzcoord-doorbell.v1"
+# The read the doorbell names. --replay reads the journal and acknowledges nothing (inbox.py's header), so a session that
+# follows a doorbell never races the inbox watch for the same arrival; the receipt the doorbell waits for is sent after the
+# journal append, so the journal holds it by then.
+DOORBELL_READ = "gzcoord-inbox --replay"
+# What a doorbell's fields may hold: the text reaches a session as a channel turn, so nothing of a sender's choosing past
+# these shapes goes in. The MESSAGE-ID is the shape --replay accepts (inbox_parts/records.py MESSAGE_ID); a type is a core
+# one or an X- extension (gzmsg.py); an address is <host>/<login> under the roster's own rules for each.
+_DOORBELL_MID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.ASCII)
+_DOORBELL_TYPE = re.compile(r"[A-Z][A-Z0-9-]{0,39}", re.ASCII)
 # A header line is bounded so a hostile chunk cannot make the parser read a
 # payload-sized "header"; the slice room is what is left under CEILING.
 HEADER_MAX = 512
@@ -110,6 +128,19 @@ def encoding_of(payloads: list[Payload]) -> str:
     if len(payloads) > 1 or payloads[0].media_type == MEDIA_CHUNK:
         return "chunked"
     return "compressed" if ";ce=" in payloads[0].media_type else "plain"
+
+
+def doorbell(message_id: str, sender: str, mtype: str) -> Payload:
+    """The doorbell for one delivery. FramingError for a field outside its shape: no doorbell is better than one that
+    names a read --replay refuses, or that carries text the carrier did not choose."""
+    host, sep, login = sender.partition("/")
+    if not (_DOORBELL_MID.fullmatch(message_id) and _DOORBELL_TYPE.fullmatch(mtype) and sep
+            and roster.HOST_RE.fullmatch(host) and roster.LOGIN_RE.fullmatch(login)):
+        raise FramingError("a doorbell field is outside its shape")
+    text = (f"GZCoord doorbell: {mtype} {message_id} from {sender} is in your journal. "
+            f"Read it with `{DOORBELL_READ} {message_id}`, verify it as any delivery, act on a MESSAGE-ID once, "
+            f"answer with gzcoord-send. This text is the carrier's, not the sender's.\n")
+    return Payload(MEDIA_DOORBELL, text.encode("utf-8"))
 
 
 def decode_message(media_type: str, data: bytes) -> str:

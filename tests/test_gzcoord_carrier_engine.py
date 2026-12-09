@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
@@ -56,9 +57,9 @@ def parse(text: str):
 
 
 def msg(mid: str, frm: str, *, to: str | None = None, to_role: str | None = None, broadcast=False,
-        body: str = "hello") -> str:
+        body: str = "hello", mtype: str = "INFO") -> str:
     addr = f"TO: {to}\n" if to else f"TO-ROLE: {to_role}\n" if to_role else "BROADCAST: true\n" if broadcast else ""
-    return f"[GZCOORD/1] INFO\nFROM: {frm}\nROLE: r\n{addr}MESSAGE-ID: {mid}\nSUBJECT: s\n\nCONTEXT:\n{body}\n"
+    return f"[GZCOORD/1] {mtype}\nFROM: {frm}\nROLE: r\n{addr}MESSAGE-ID: {mid}\nSUBJECT: s\n\nCONTEXT:\n{body}\n"
 
 
 def receipts_for(node, mid: str) -> int:
@@ -257,6 +258,253 @@ def coordinator_host() -> None:
             own["host"] = "h2"
         finally:
             for n in nodes:
+                n.stop()
+
+
+def uid(n: int) -> str:
+    """A MESSAGE-ID in the shape --replay accepts: the doorbell names only such an id."""
+    return f"0193a1b2-c3d4-7e5f-8a9b-{n:012x}"
+
+
+def doorbell() -> None:
+    """ADR-064 rule 15: the sender rings the recipient's claude endpoint once, after the receipt of a direct TO; best
+    effort, counted, never retried; a doorbell that reaches gzcoord is no message. beta's claude endpoint is held by a
+    session, gamma's by none (RemoteEndpointUnavailable)."""
+    with tempfile.TemporaryDirectory(prefix="gz-eng-bell-") as d:
+        clock = Clock()
+        rows = mkrows(["alpha", "beta", "gamma"])
+        a = Node(d, "alpha", 0, "dev", rows, clock)
+        b = Node(d, "beta", 1, "dev", rows, clock)
+        c = Node(d, "gamma", 2, "ops", rows, clock)
+        nodes = [a, b, c]
+        full = {pid(0): a.daemon, pid(1): b.daemon, pid(2): c.daemon}
+        for n in nodes:
+            n.daemon.routes = dict(full)
+        b.daemon.held.add(roster.CLAUDE_ENDPOINT)
+        bells = lambda mid_: [s for s in a.daemon.other_sends if mid_ in ipc.unb64u(s["payload"]["bytes"]).decode()]  # noqa: E731
+        rang = lambda node, mid_: [x for x in node.daemon.endpoint_inbox.get(roster.CLAUDE_ENDPOINT, [])  # noqa: E731
+                                   if mid_ in x["data"].decode()]
+        send = lambda mid_, text: a.carrier.handle_request({"op": "send", "message_id": mid_, "text": text})  # noqa: E731
+        try:
+            for n in nodes:
+                n.start()
+            until(lambda: all(n.carrier.session is not None for n in nodes))
+
+            # -- a direct TO rings once, after its receipt, not on its send ---------------
+            m1 = uid(1)
+            a.daemon.routes = {}                       # accepted, never delivered: no receipt yet
+            send(m1, msg(m1, "h/mallory", to="h/beta", mtype="REQUEST", body="SECRET-BODY"))
+            check("doorbell: a direct TO posted and still without its receipt rings nothing (not on the send)",
+                  until(lambda: a.box.deliveries[(m1, "beta")].posted) and time.sleep(0.5) is None
+                  and not bells(m1) and not gone(a, m1, "beta"), str(a.daemon.other_sends))
+            a.daemon.routes = dict(full)
+            clock.t += 2.0
+            check("doorbell: on the receipt, one doorbell to the recipient's PeerId, endpoint claude, its own media type",
+                  until(lambda: gone(a, m1, "beta")) and until(lambda: len(rang(b, m1)) == 1)
+                  and [(s["peer"], s["endpoint"], s["payload"]["media_type"]) for s in bells(m1)]
+                  == [(pid(1), "claude", framing.MEDIA_DOORBELL)], str(a.daemon.other_sends))
+            text = rang(b, m1)[0]["data"].decode() if rang(b, m1) else ""
+            check("doorbell: its text is the carrier's: the MESSAGE-ID, the roster's sender address (not the FROM), the type,"
+                  " the --replay read; no SUBJECT, no body",
+                  text == framing.doorbell(m1, "h/alpha", "REQUEST").data.decode()
+                  and "mallory" not in text and "SECRET-BODY" not in text and "SUBJECT" not in text, text)
+            # The fake records the send before direct_send returns and the engine counts it: wait, don't read once.
+            check("doorbell: an accepted one is counted", until(lambda: a.carrier.counters.doorbells == 1),
+                  str(a.carrier.counters))
+            check("doorbell: beta's gzcoord carrier never saw it: nothing unreadable, nothing journaled twice",
+                  b.carrier.counters.unreadable == 0 and len([r for r in b.journal_rows if r[0] == m1]) == 1)
+            # a second receipt for the settled delivery (the recipient answers every repeat copy)
+            a.carrier.handle_event(a.carrier.session, {"event_type": "message.direct", "data": {
+                "message_id": "a" * 32, "mode": "direct", "source_peer": pid(1), "source_endpoint": "gzcoord",
+                "destination_endpoint": "gzcoord", "received_at": 0,
+                "payload": {"media_type": framing.MEDIA_RECEIPT, "bytes": ipc.b64u(m1.encode())}}})
+            time.sleep(0.5)
+            check("doorbell: a receipt again for a delivery already rung rings nothing", len(bells(m1)) == 1, str(bells(m1)))
+
+            # -- what rings nothing ------------------------------------------------------------
+            m_role, m_all, m_hello, m_self = uid(2), uid(3), uid(4), uid(5)
+            send(m_role, msg(m_role, "h/alpha", to_role="dev"))
+            send(m_all, msg(m_all, "h/alpha", broadcast=True))
+            send(m_hello, msg(m_hello, "h/alpha", to="h/beta", mtype="HELLO"))
+            res = send(m_self, msg(m_self, "h/alpha", to="h/alpha"))
+            check("doorbell: TO-ROLE, broadcast and presence reach their receipts (the control for what follows)",
+                  until(lambda: all(gone(a, m, t) for m, t in ((m_role, "beta"), (m_role, "gamma"), (m_all, "beta"),
+                                                               (m_all, "gamma"), (m_hello, "beta"))))
+                  and res["carried"] == 1)
+            time.sleep(0.5)
+            check("doorbell: none of them rings: not TO-ROLE, not broadcast, not presence, not a send to this agent itself",
+                  not any(bells(m) for m in (m_role, m_all, m_hello, m_self)) and not rang(c, m_role),
+                  str(a.daemon.other_sends))
+            # A TO beside BROADCAST: true is carried to every member (recipients()), so it is a broadcast copy too,
+            # though its TO names beta: the validator refuses the pair, the carrier's own rule must still hold.
+            m_both = uid(13)
+            send(m_both, msg(m_both, "h/alpha", to="h/beta").replace("TO: h/beta\n", "TO: h/beta\nBROADCAST: true\n"))
+            check("doorbell: a TO beside BROADCAST: true goes to every member and rings nothing",
+                  until(lambda: gone(a, m_both, "beta") and gone(a, m_both, "gamma")) and time.sleep(0.5) is None
+                  and not bells(m_both), str(bells(m_both)))
+
+            # -- refusals: counted, dropped, never retried, the delivery settled ----------------
+            m_un = uid(6)
+            send(m_un, msg(m_un, "h/alpha", to="h/gamma"))
+            check("doorbell: RemoteEndpointUnavailable (no session holds gamma's claude) is counted",
+                  until(lambda: a.carrier.counters.doorbell_unavailable == 1), str(a.carrier.counters))
+            clock.t += 400
+            time.sleep(0.6)
+            delivered = {(x["mid"], x["to"]): x["state"] for x in record.read_deliveries(os.path.join(d, "alpha", "iw"))}
+            check("  ... not retried (ipc.py's retryable class does not apply), and the delivery stays done",
+                  len(bells(m_un)) == 1 and delivered.get((m_un, "gamma")) == "done" and gone(a, m_un, "gamma"),
+                  f"{bells(m_un)} {delivered.get((m_un, 'gamma'))}")
+            m_ref = uid(7)
+            a.daemon.other_answers = ["UnauthorizedPeer"]
+            send(m_ref, msg(m_ref, "h/alpha", to="h/beta"))
+            check("doorbell: any other refusal is counted as refused, sent once, and the delivery done",
+                  until(lambda: a.carrier.counters.doorbell_refused == 1) and time.sleep(0.3) is None
+                  and len(bells(m_ref)) == 1 and gone(a, m_ref, "beta") and not rang(b, m_ref))
+
+            # Overloaded: counted, dropped, and it pauses sends as a delivery's Overloaded does
+            m_ov, m_next = uid(8), uid(9)
+            a.daemon.other_answers = ["Overloaded"]
+            send(m_ov, msg(m_ov, "h/alpha", to="h/beta"))
+            check("doorbell: Overloaded is counted", until(lambda: a.carrier.counters.doorbell_overloaded == 1))
+            send(m_next, msg(m_next, "h/alpha", to="h/beta"))
+            time.sleep(0.5)
+            nxt = a.box.deliveries[(m_next, "beta")].tmids
+            check("  ... and pauses sending: the next delivery waits until the pause has passed",
+                  not [x for x in a.daemon.sends if x["message_id"] in nxt] and a.carrier.pause_until > clock.t)
+            clock.t += engine.OVERLOAD_PAUSE + 0.1
+            check("  ... is sent once it has, and rings; the overloaded doorbell itself is never sent again",
+                  until(lambda: gone(a, m_next, "beta")) and until(lambda: len(rang(b, m_next)) == 1)
+                  and len(bells(m_ov)) == 1 and not rang(b, m_ov) and gone(a, m_ov, "beta"))
+
+            # -- a hung doorbell holds receipts up for DOORBELL_TIMEOUT, never SEND_TIMEOUT --------
+            check("doorbell: its bound is its own and short",
+                  engine.DOORBELL_TIMEOUT <= 5 and engine.DOORBELL_TIMEOUT < engine.SEND_TIMEOUT)
+            bound, engine.DOORBELL_TIMEOUT = engine.DOORBELL_TIMEOUT, 1.0
+            try:
+                m_hang, m_in = uid(10), uid(11)
+                a.daemon.other_answers = ["hang"]
+                send(m_hang, msg(m_hang, "h/alpha", to="h/beta"))
+                until(lambda: bells(m_hang))
+                t0 = time.monotonic()
+                b.carrier.handle_request({"op": "send", "message_id": m_in, "text": msg(m_in, "h/beta", to="h/alpha")})
+                settled = until(lambda: gone(b, m_in, "alpha"), 6.0)
+                waited = time.monotonic() - t0
+                check("  ... a message arriving while alpha's doorbell hangs is receipted within the doorbell's bound",
+                      settled and waited < engine.DOORBELL_TIMEOUT + 2.0, f"{settled} {waited:.2f}s")
+                check("  ... and the hung one is counted unanswered, sent once",
+                      until(lambda: a.carrier.counters.doorbell_unanswered == 1) and len(bells(m_hang)) == 1
+                      and gone(a, m_hang, "beta"))
+            finally:
+                engine.DOORBELL_TIMEOUT = bound
+
+            # -- a doorbell that reaches a carrier's gzcoord endpoint is no message --------------
+            m_stray = uid(12)
+            before, rows_before = b.carrier.counters.unreadable, len(b.journal_rows)
+            stray = framing.doorbell(m_stray, "h/alpha", "INFO")
+            b.daemon.push(pid(0), "b" * 32, stray.media_type, stray.data)
+            check("doorbell: one that reaches gzcoord is counted unreadable: no receipt, no journal row, no arrival line",
+                  until(lambda: b.carrier.counters.unreadable == before + 1) and time.sleep(0.3) is None
+                  and receipts_for(b, m_stray) == 0 and len(b.journal_rows) == rows_before
+                  and not [x for x in b.arrivals() if x["mid"] == m_stray])
+            st = a.carrier.handle_request({"op": "status"})["counters"]
+            check("doorbell: the status op carries the doorbell counters",
+                  {k: st[k] for k in ("doorbells", "doorbell_unavailable", "doorbell_overloaded", "doorbell_unanswered",
+                                      "doorbell_refused", "doorbell_dropped")}
+                  == {"doorbells": 2, "doorbell_unavailable": 1, "doorbell_overloaded": 1, "doorbell_unanswered": 1,
+                      "doorbell_refused": 1, "doorbell_dropped": 0}, str(st))
+
+            # -- several hung doorbells in a row: one hang per loop round, so a receipt still waits one bound ------
+            # A single hang cannot tell `return` from `continue` in ring_due: with three, `continue` would hold the
+            # receipt for three bounds.
+            bound, engine.DOORBELL_TIMEOUT = engine.DOORBELL_TIMEOUT, 2.0
+            try:
+                hung = [uid(14), uid(15), uid(16)]
+                m_in2 = uid(17)
+                a.daemon.other_answers = ["hang"] * len(hung)
+                for m_h in hung:
+                    send(m_h, msg(m_h, "h/alpha", to="h/beta"))
+                # All three queued (a doorbell is queued by its receipt) while the first still hangs, else `continue`
+                # would find one doorbell and look the same as `return`.
+                until(lambda: bells(hung[0]) and all(gone(a, m_h, "beta") for m_h in hung))
+                t0 = time.monotonic()
+                b.carrier.handle_request({"op": "send", "message_id": m_in2, "text": msg(m_in2, "h/beta", to="h/alpha")})
+                settled = until(lambda: gone(b, m_in2, "alpha"), 8.0)
+                waited = time.monotonic() - t0
+                check("  ... three hung doorbells queued: a message arriving meanwhile is still receipted within one bound",
+                      settled and waited < engine.DOORBELL_TIMEOUT + 1.0, f"{settled} {waited:.2f}s")
+                check("  ... and each hung one is counted unanswered, sent once",
+                      until(lambda: a.carrier.counters.doorbell_unanswered == 1 + len(hung))
+                      and all(len(bells(m_h)) == 1 and gone(a, m_h, "beta") for m_h in hung),
+                      f"{a.carrier.counters.doorbell_unanswered} {[len(bells(m_h)) for m_h in hung]}")
+            finally:
+                engine.DOORBELL_TIMEOUT = bound
+        finally:
+            for n in nodes:
+                n.stop()
+
+
+def doorbell_queue_and_restart() -> None:
+    """The doorbell queue's bound keeps the newest, and a restart on the same state directory never rings a delivery
+    twice: the receipt is on disk before the ring is queued, so only the doorbells still waiting are lost."""
+    with tempfile.TemporaryDirectory(prefix="gz-eng-bellq-") as d:
+        clock = Clock()
+        rows = mkrows(["alpha", "beta"])
+        a = Node(d, "alpha", 0, "dev", rows, clock)
+        b = Node(d, "beta", 1, "dev", rows, clock)
+        full = {pid(0): a.daemon, pid(1): b.daemon}
+        for n in (a, b):
+            n.daemon.routes = dict(full)
+        b.daemon.held.add(roster.CLAUDE_ENDPOINT)
+        rang = lambda mid_: [x for x in b.daemon.endpoint_inbox.get(roster.CLAUDE_ENDPOINT, [])  # noqa: E731
+                             if mid_ in x["data"].decode()]
+        receipt = lambda node, mid_: node.carrier.handle_event(node.carrier.session, {  # noqa: E731
+            "event_type": "message.direct", "data": {
+                "message_id": uuid.uuid4().hex, "mode": "direct", "source_peer": pid(1), "source_endpoint": "gzcoord",
+                "destination_endpoint": "gzcoord", "received_at": 0,
+                "payload": {"media_type": framing.MEDIA_RECEIPT, "bytes": ipc.b64u(mid_.encode())}}})
+        bound, engine.DOORBELL_QUEUE_MAX = engine.DOORBELL_QUEUE_MAX, 2
+        try:
+            for n in (a, b):
+                n.start()
+            until(lambda: all(n.carrier.session is not None for n in (a, b)))
+            ids = [uid(20), uid(21), uid(22)]
+            a.daemon.routes = {}                       # accepted, never delivered: the receipts below are the test's
+            for m in ids:
+                a.carrier.handle_request({"op": "send", "message_id": m, "text": msg(m, "h/alpha", to="h/beta")})
+            until(lambda: all(a.box.deliveries[(m, "beta")].posted for m in ids))
+            a.carrier.pause_until = clock.t + 1000.0   # the doorbells wait in the queue
+            for m in ids:
+                receipt(a, m)
+            queued = [x[2] for x in a.carrier._doorbells]
+            check("doorbell queue: past its bound the oldest is dropped, counted, and the two newest wait",
+                  a.carrier.counters.doorbell_dropped == 1 and queued == ids[1:], f"{queued} {a.carrier.counters}")
+            a.daemon.routes = dict(full)
+            a.carrier.pause_until = 0.0
+            check("  ... and only those two ring, oldest first",
+                  until(lambda: len(rang(ids[1])) == 1 and len(rang(ids[2])) == 1) and not rang(ids[0]))
+
+            # -- a restart on the same state directory ------------------------------------------
+            a.carrier.stop.set()
+            a.thread.join(timeout=10)
+            a.box.close()
+            a.box = record.Outbox(os.path.join(d, "alpha", "iw"), iso_now=lambda: "2026-10-24T12:00:00Z")
+            a.carrier = engine.Carrier(
+                me_fn=lambda: a.me, roster_fn=a._roster, outbox=a.box, spool=a.spool, arrival_log=a.log,
+                connect=lambda: ipc.Session.open(a.daemon.path, endpoint="gzcoord", kind="automated-client"),
+                journal=a._journal, parse=parse, for_me=for_me, host="h", clock=clock, iso_now=lambda: "2026-10-24T12:00:00Z")
+            a.thread = threading.Thread(target=a.carrier.run, daemon=True)
+            a.thread.start()
+            until(lambda: a.carrier.session is not None)
+            sent_before = len(a.daemon.other_sends)
+            for m in ids:
+                receipt(a, m)
+            time.sleep(0.5)
+            check("doorbell: after a restart a receipt again for a settled delivery rings nothing",
+                  len(a.daemon.other_sends) == sent_before and not a.carrier._doorbells
+                  and a.carrier.counters.doorbells == 0, f"{sent_before} {len(a.daemon.other_sends)}")
+        finally:
+            engine.DOORBELL_QUEUE_MAX = bound
+            for n in (a, b):
                 n.stop()
 
 
@@ -679,6 +927,8 @@ def main() -> int:
                 n.stop()
     cross_host()
     coordinator_host()
+    doorbell()
+    doorbell_queue_and_restart()
     journal_roundtrip()
     print(f"\ntest_gzcoord_carrier_engine: {'OK' if not fails else f'FAILED — {fails} check(s)'}")
     return 1 if fails else 0

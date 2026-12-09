@@ -1663,7 +1663,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-08 — the profile gains a `claude` endpoint (client kind
   `claude-channel`) for a session's channel; the default stays `gzcoord`;
   nothing delivers to it yet (§5 rule 12).
-- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
+- A 2026-12-08 — the sending carrier rings the recipient's `claude`
+  endpoint after the receipt of a direct `TO`: a doorbell, best effort,
+  never the message; no local delivery in InterWeave (§5 rule 15).
+- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
 

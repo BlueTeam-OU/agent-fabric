@@ -74,6 +74,40 @@ def main() -> int:
         r = run(ws, e={**env, "CLAUDE_CONFIG_DIR": other})
         check("CLAUDE_CONFIG_DIR is where the file lives when set, as Claude Code reads it",
               r.returncode == 0 and json.load(open(os.path.join(other, ".claude.json")))["projects"][ws]["hasTrustDialogAccepted"] is True)
+        sys.path.insert(0, os.path.dirname(TOOL))
+        import workspace_trust as wt
+        drain = os.path.join(home, "drain-wc")
+        inside = os.path.join(drain, "2026-12-08", "copy-a")
+        os.makedirs(inside)
+        os.makedirs(os.path.join(drain, "2026-12-09", "copy-b"))
+        sibling = os.path.join(home, "drain-wc-other", "2026-12-08", "copy-c")
+        loose = os.path.join(home, "elsewhere")
+        os.makedirs(sibling)
+        os.makedirs(os.path.join(loose, "inner"))
+        os.symlink(loose, os.path.join(drain, "2026-12-08", "link"))
+        os.symlink(loose, os.path.join(drain, "2026-12-10"))
+        open(os.path.join(drain, "stray-file"), "w").close()
+        os.makedirs(os.path.join(drain, "2026-12-08", "copy-a", "sub"))
+        copies = wt.drain_copies(home)
+        check("the drain's copies are <date>/<copy>, two levels down, directories only, no symlink",
+              copies == [inside, os.path.join(drain, "2026-12-09", "copy-b")], copies)
+        check("no drain root: no copies", wt.drain_copies(os.path.join(tmp, "nohome")) == [])
+        with open(cfg, "w") as f:
+            f.write("{}")
+        run(*copies)
+        # A failure prints a count, never the set: CodeQL taints any value read from a .claude.json, which holds the
+        # account's OAuth record in a real home, and fails the PR on printing it (#835).
+        trusted = {d for d, v in json.load(open(cfg))["projects"].items() if v.get("hasTrustDialogAccepted") is True}
+        check("a copy under the drain root is trusted after the trust step",
+              os.path.realpath(inside) in trusted, f"{len(trusted)} trusted")
+        check("…the root, the date, a sub-directory, a sibling path and a symlink target are not",
+              not trusted & {os.path.realpath(p) for p in (drain, os.path.dirname(inside), os.path.join(inside, "sub"),
+                                                            sibling, os.path.dirname(sibling), loose)}, f"{len(trusted)} trusted")
+        linkhome = os.path.join(tmp, "linkhome")
+        os.makedirs(os.path.join(linkhome, "real-root", "2026-12-08", "copy-z"))
+        os.symlink(os.path.join(linkhome, "real-root"), os.path.join(linkhome, "drain-wc"))
+        check("a drain root that is itself a symlink holds no copies: its folders are outside ~/drain-wc once resolved",
+              wt.drain_copies(linkhome) == [], f"{len(wt.drain_copies(linkhome))} copies")
         check("usage: exit 2", run().returncode == 2)
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0

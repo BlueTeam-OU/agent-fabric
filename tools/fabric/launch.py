@@ -74,7 +74,9 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             --help too),
             ${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json (onboarding, plain
             claude and the gateway path, which also approves the local key
-            there; none for --help), the agent files (install-agent-files.sh; none
+            there; none for --help), `projects.<copy>` trust there when the
+            start folder's git top is a drain copy (workspace_trust.drain_copies),
+            on every provider, never on a help or version read, the agent files (install-agent-files.sh; none
             for --help), $STATE_DIR/launch-provider.json after they are
             installed (the provider, for a later install with none, and the
             `transport` when it is the gateway), on the gateway path
@@ -307,7 +309,7 @@ from fabric_launcher.base import INSTALL_TIMEOUT_S, HELPER_TIMEOUT_S, RESTART_WA
 from fabric_launcher.base import OPENING, WAIT_TAIL, BROKER_ENV, SETUP_TOKEN, PROMPT_FLAGS  # noqa: E402, F401
 from fabric_launcher.base import VALUE_OPTIONS, PATH_OPTIONS, Refused, die, say  # noqa: E402, F401
 from fabric_launcher.base import logical_cwd, helper, stripped, env_with  # noqa: E402, F401
-from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, wants_opening  # noqa: E402, F401
+from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, no_session_follows, wants_opening  # noqa: E402, F401
 from fabric_launcher.argv import without_resume, resumes, absolute_path_options  # noqa: E402, F401
 from fabric_launcher.argv import without_options, PROVIDER_BOUND  # noqa: E402, F401
 from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict  # noqa: E402, F401
@@ -325,6 +327,7 @@ from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, p
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import (mark_onboarding_done, session_command, opening_prompt,  # noqa: E402, F401
                                      channel_installed, channel_source, channel_requested, CHANNEL, CHANNEL_PLUGIN, CARRIER_LABEL)
+from fabric_launcher.session import trust_drain_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
@@ -908,6 +911,8 @@ def launch(argv: list[str]) -> int:
     # nothing of the account's (#91's review).
     if provider == "anthropic" and not asks_help(args):
         mark_onboarding_done(f"{env.get('CLAUDE_CONFIG_DIR') or home}/.claude.json")
+    if not no_session_follows(args):
+        trust_drain_copy(wc, home, env)
 
     # Plain claude: no broker, no shim; the exports above are the column's
     # and the profile's native pins, the review pin is served by its agent
