@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-09-27, by arming agent-fabric #51 (ratification by merge, the owner's rule of 2026-09-27)
 **Decision Makers:** fabric-coordinator (host execution, 2026-09-16; the host lease, 2026-09-19); the owner (the shared Android toolchain deferred, 2026-09-26)
-**Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric
+**Scope:** runtime/hosts/registry.json, runtime/hostexec/, bin/fabric-host, runtime/provisioning/ (new-agent.sh and its worker, platform/, persist-accounts.sh, moveto/, github-host-keys), bin/fabric-lease and /run/lock/agent-fabric, the harness unit's OOM policy (runtime/control/agent-fabric-harness.service)
 **Pillar:** P1
 **Class:** engine
 **Evidence:** docs/live-checks/2026-09-16-github-host-keys.md, docs/live-checks/2026-09-16-hostexec-local-backend.md, docs/live-checks/2026-09-19-develop-qzapp-crash.md, docs/live-checks/2026-09-25-develop-qzapp-crash.md, docs/live-checks/2026-11-11-fabric-h2-registered.md, docs/live-checks/2026-11-17-build-output-tidy-readback.md, docs/live-checks/2026-12-01-tidy-main-clone-and-scanned-list.md, docs/live-checks/2026-12-03-disk-fence-space-and-disk-low.md, docs/live-checks/2026-12-08-harness-oom-policy.md
@@ -208,6 +208,17 @@ that killed the host without privilege and without anything going stale.
     (`persist_host_settings.py`), and read back as `memory.max` on the
     slices already running, not as the drop-in's presence.
 
+16. **A harness unit outlives a process the OOM killer takes from it**
+    (A 2026-12-08): `runtime/control/agent-fabric-harness.service`
+    carries `OOMPolicy=continue`, so a killed build fails as a tool
+    call and the session stays. The unit carries no `MemoryHigh` or
+    `MemoryMax` of its own: reclaim with swap full stalls the session
+    with the build, and a per-unit bound does not bound the sum across
+    accounts. `systemd-oomd` kills a whole descendant cgroup, which is
+    the harness unit, so it is never pointed at the user slices while
+    a session runs in one. Where the bound on memory goes instead is
+    the account quota of §2.
+
 ## 6. Consequences
 
 - A killed holder releases its lease; a harness ending a timed-out call
@@ -274,4 +285,5 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-03 | Switch keeps a target in use; the session running it does not count | §5 rule 13: switch applies tidy's in-use check, exempting its own session's tree as built by #770 and #774 |
 | 2026-12-04 | One low-disk message per filesystem and episode | §5 rule 13 (#773, j204) |
 | 2026-12-05 | The backend follows the host it runs on; ssh null elsewhere is refused | §2 (#780, j183/j186) |
+| 2026-12-08 | A harness unit outlives an OOM-killed process and carries no memory cap of its own | §5 rule 16 (#826, j1360/j1361) |
 | 2026-12-08 | The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim | §2, §5 rules 9 and 15, §7 (j1362) |

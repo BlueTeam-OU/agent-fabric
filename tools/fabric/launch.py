@@ -324,7 +324,7 @@ from fabric_launcher.secrets import settle_secrets  # noqa: E402, F401
 from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, print_report  # noqa: E402, F401
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import (mark_onboarding_done, session_command, opening_prompt,  # noqa: E402, F401
-                                     channel_installed, channel_requested, CHANNEL, CHANNEL_PLUGIN, CARRIER_LABEL)
+                                     channel_installed, channel_source, channel_requested, CHANNEL, CHANNEL_PLUGIN, CARRIER_LABEL)
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
@@ -917,11 +917,14 @@ def launch(argv: list[str]) -> int:
     # than placed first: "last wins" would be an assumption about claude's
     # argv handling, and the stamp above must not be able to disagree with
     # what the child actually applies.
-    with_channel = channel_installed(env.get("CLAUDE_CONFIG_DIR", ""), home)
+    source, why = channel_source(env.get("CLAUDE_CONFIG_DIR", ""), home)
+    with_channel = source != "none"
     if not asks_help(args) and not channel_requested(args):
-        say(f"launch: {CARRIER_LABEL} channel {CHANNEL or '(the pin names no channel_plugin)'}: " + ("on" if with_channel else
-            f"off — {CHANNEL_PLUGIN} is not installed for this account; the inbox watch is the only inbox"))
+        say(f"launch: {CARRIER_LABEL} channel {CHANNEL or '(the pin names no channel_plugin)'}: " + (f"on (source: {source})" if with_channel else
+            f"off — {CHANNEL_PLUGIN} is neither enabled by the host's managed settings nor installed for this account "
+            f"(source: none; managed: {why}); the inbox watch is the only inbox"))
     env["AGENT_FABRIC_LAUNCH_CHANNEL"] = ("caller" if channel_requested(args) else CHANNEL if with_channel else "off")
+    env["AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE"] = "caller" if channel_requested(args) else source
     cmd = session_command(routing_provider, session, caller_model, session_effort, caller_effort, prompt_flag,
                           prompt_file, args, channel=with_channel)
     # A language-culture login whose locale the fabric authored a search for

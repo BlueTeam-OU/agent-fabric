@@ -323,9 +323,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
+- A 2026-12-08 — the harness unit carries `OOMPolicy=continue`, so an OOM-killed build leaves the session; no `MemoryHigh`/`MemoryMax` on the unit and no oomd on user slices; the bound is the account quota (§5 rule 16).
 - A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
-  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, quota, slice, MemoryMax, oomd, swap.
+  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
+  OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
+  harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
@@ -796,6 +799,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   from the pinned archive, signed, 2370 s budget; `upgrade fabric` ends
   with it and fails with it (§2, rule 12).
 - A 2026-12-08 — a carrier render may take 120 s: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s (rule 12).
+- A 2026-12-08 — `interweave-plugin-install` retires the account's own
+  copy once the host's managed settings carry the plugin, `refused` and
+  unchanged until the reinstall, which upgrade says and does not fail on;
+  240 s budget (§2, rule 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1178,11 +1185,18 @@ its record disagree, the record wins. Look it up, never read it whole:
   the allowlist; the plugin installed by a signed action at user scope,
   an owner-accepted exception to rule 3, rules 5 and 8 still owed;
   `--channels` at launch where installed (§5 rule 1).
+- A 2026-12-08 — the channel plugin moves into the root-owned marketplace:
+  managed `extraKnownMarketplaces`, `enabledPlugins`, `pluginConfigs`, no
+  `prependPlugins`; `fabric-managed` places it from the pinned archive,
+  checking archive and bridge digests; the user-scope exception ends at
+  each host's reinstall; rules 5 and 8 met for 0.4.0 (§5 rules 1, 3).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
   agent file routing, effort denied, snapshot behind main, channelsEnabled,
-  allowedChannelPlugins, session channel, InterWeave channel.
+  allowedChannelPlugins, session channel, InterWeave channel,
+  extraKnownMarketplaces, enabledPlugins, pluginConfigs, channel_bridge_sha256,
+  plugin marketplace.
 
 ### ADR-044 — Identity kinds: an agent and a human (Accepted)
 
