@@ -12,6 +12,7 @@ import io
 import json
 import os
 import pwd
+import re
 import signal
 import socket
 import shlex
@@ -1349,6 +1350,77 @@ esac
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+        print("ruff — the pin the registry carries (j309), and CI's")
+        with open(os.path.join(ROOT, "projects", "registry.json")) as fh:
+            ruff_reg = json.load(fh)
+        ruff_decl = tools_install.declarations(ruff_reg, "ruff")
+        check("agent-fabric declares ruff as an account tool", [pid for pid, _ in ruff_decl] == ["agent-fabric"], ruff_decl)
+        if not ruff_decl:
+            print(f"{fails} FAILED")
+            return 1
+        ruff_entry = ruff_decl[0][1]
+        ruff_pin = ruff_entry.get("install") or {}
+        ruff_member = "ruff-x86_64-unknown-linux-musl/ruff"
+        check("the pin is the release's static musl tarball, its member the binary, the version the entry's",
+              ruff_pin.get("version") == ruff_entry.get("version") and ruff_pin.get("member") == ruff_member
+              and ruff_pin.get("url") == f"https://github.com/astral-sh/ruff/releases/download/{ruff_pin.get('version')}/ruff-x86_64-unknown-linux-musl.tar.gz"
+              and len(ruff_pin.get("sha256", "")) == 64, ruff_pin)
+
+        def workflow_ruff_pins(root: str) -> dict[str, list[str]]:
+            """Every `ruff==X` in the workflows, by file: the pip pins CI installs."""
+            found: dict[str, list[str]] = {}
+            wf = os.path.join(root, ".github", "workflows")
+            for name in sorted(os.listdir(wf)):
+                if name.endswith((".yml", ".yaml")):
+                    with open(os.path.join(wf, name), encoding="utf-8") as fh:
+                        text = fh.read()
+                    found[name] = re.findall(r"\bruff==([0-9][\w.]*)", text)
+            return found
+
+        def drifted(pins: dict[str, list[str]], version: str) -> list[str]:
+            return sorted({f"{n}: {v}" for n, vs in pins.items() for v in vs if v != version})
+
+        wf_pins = workflow_ruff_pins(ROOT)
+        check("positive control: the workflows pin ruff where the search looks", sum(len(v) for v in wf_pins.values()) >= 3, wf_pins)
+        check("no workflow pins a ruff other than the registry's (the two cannot drift)",
+              drifted(wf_pins, ruff_entry.get("version")) == [], drifted(wf_pins, ruff_entry.get("version")))
+        check("negative control: a workflow one patch apart is reported",
+              drifted({"ci.yml": ["0.16.8"], "x.yml": ["0.16.7"]}, "0.16.7") == ["ci.yml: 0.16.8"])
+
+        fake_ruff = b'#!/bin/sh\necho "ruff ' + ruff_pin["version"].encode() + b'"\n'
+        ruff_body = tgz({ruff_member: fake_ruff})
+        ruff_home = account("agent-fabric")
+        # The registry's own entry, with the digest of the fake tarball: the member, the proof and the layout are the real row's.
+        fake_pin = {"projects": {"agent-fabric": {"tools": [{**ruff_entry, "install": {**ruff_pin, "sha256": sha(ruff_body)}}]}}}
+        r = tools_install.install("ruff", reg=fake_pin, home=ruff_home, fetch=serving(ruff_body))
+        check("the registry's row installs ruff as ~/.local/bin/ruff",
+              r.get("status") == "installed" and listing(ruff_home) == ["ruff"], r)
+        other_home = account("agent-fabric")
+        r = tools_install.install("ruff", reg=ruff_reg, home=other_home, fetch=serving(ruff_body))
+        check("the real digest refuses a tarball that is not the release's, and places nothing",
+              r.get("status") in ("refused", "failed") and listing(other_home) == [], (r, listing(other_home)))
+
+        # An account without ruff: what the control agent's `tools` report is made of says it is missing.
+        bare = os.path.join(tmp, "ruff-bare")
+        os.makedirs(os.path.join(bare, "home"))
+        os.makedirs(os.path.join(bare, "bin"))
+        ruff_env = {"PATH": os.path.join(bare, "bin"), "HOME": os.path.join(bare, "home"), "AGENT_FABRIC_ROOT": ROOT,
+                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        ruff_cli = [sys.executable, os.path.join(ROOT, "tools", "fabric", "tools_check.py"), "--project", "agent-fabric", "--json"]
+
+        def ruff_row() -> dict:
+            out = subprocess.run(ruff_cli, capture_output=True, text=True, env=ruff_env, timeout=120, stdin=subprocess.DEVNULL)
+            rows = [t for t in json.loads(out.stdout)["tools"] if t["name"] == "ruff"]
+            return rows[0] if rows else {}
+
+        row = ruff_row()
+        check("an account without ruff is reported ruff: missing, optional", (row.get("status"), row.get("optional")) == ("missing", True), row)
+        with open(os.path.join(bare, "bin", "ruff"), "wb") as fh:
+            fh.write(fake_ruff)
+        os.chmod(os.path.join(bare, "bin", "ruff"), 0o755)
+        row = ruff_row()
+        check("...and ok once it is there (positive control)", row.get("status") == "ok", row)
 
         print("fabric-tools --install — the command")
         os.environ["PATH"] = saved_path
