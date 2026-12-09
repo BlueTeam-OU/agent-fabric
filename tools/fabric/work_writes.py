@@ -35,7 +35,7 @@ OWNER_DIR = "tools/fabric/work/"
 KEYS = frozenset({"state", "claimed"})
 # What a literal must be to be a job's or a pool job's state; the table's own lists (work/table.py), repeated so that this file
 # reads nothing it judges. tests/test_work_writes.py holds the two together.
-STATES = frozenset({"queued", "active", "paused", "blocked", "delivered", "done", "dropped", "open", "claimed", "closed"})
+STATES = frozenset({"queued", "active", "paused", "blocked", "handing-over", "delivered", "done", "dropped", "open", "claimed", "closed"})
 
 
 def _syntax_tree():
