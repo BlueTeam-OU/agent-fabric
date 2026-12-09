@@ -368,6 +368,29 @@ def mark_onboarding_done(path: str) -> None:
         say("launch: marked the harness's onboarding done — a template login has no /login to onboard")
 
 
+def trust_drain_copy(wc: str, home: str, env: dict) -> None:
+    """Trust the folder this launch starts in when it is one of the drain's working copies.
+
+    A drain makes its copy just before it launches into it, so bootstrap's trust (which runs
+    earlier) never sees it and Claude Code stops on a dialog nobody answers (j1368). Only
+    workspace_trust.drain_copies() qualifies; any other folder is left to the trust it has.
+    Best effort, as bootstrap's step: a failure is said and the session still starts."""
+    if not wc or not os.path.isabs(home):
+        return
+    wt = _load("fabric_workspace_trust", os.path.join(HERE, "workspace_trust.py"))
+    # Real paths on both sides: a HOME reached through a link still matches its copies, and a link inside the
+    # root never gets here because drain_copies leaves it out.
+    if os.path.realpath(wc) not in {os.path.realpath(c) for c in wt.drain_copies(home)}:
+        return
+    try:
+        rows = wt.trust([wc], wt.config_path(env))
+    except (OSError, ValueError) as exc:
+        say(f"launch: {wc} is a drain copy but its trust was not recorded ({exc}); Claude Code may ask")
+        return
+    if any(mark == "+" for _, mark in rows):
+        say(f"launch: trusted the drain copy {wc} in Claude Code before it starts")
+
+
 # The carrier's session channel: the control and data plane delivered into the
 # session itself (the owner, 2026-12-08). The plugin is installed per account
 # (j1355 A) or by the host's managed settings (j1359); an account with neither starts without the channel and the launch
