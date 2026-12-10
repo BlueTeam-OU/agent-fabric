@@ -169,8 +169,16 @@ def main() -> int:
         rr = git(after, "rev-parse", f"{after_tip}:operator", env=env, check_rc=False)
         check("after the removal: the plan's check cannot pass (the source has no operator/)",
               rr.returncode != 0 and tree2 != rr.stdout.strip(), f"rc={rr.returncode} out={rr.stdout.strip()}")
-        check("after the removal: the filtered history still holds the earlier commits",
-              len(git(filtered2, "rev-list", "HEAD", env=env).stdout.split()) > len(git(filtered, "rev-list", "HEAD", env=env).stdout.split()) - 1)
+        # The removal is one commit more, kept though its tree is empty: every earlier
+        # commit survives the second import, none folded into another.
+        count1 = len(git(filtered, "rev-list", "HEAD", env=env).stdout.split())
+        count2 = len(git(filtered2, "rev-list", "HEAD", env=env).stdout.split())
+        check("after the removal: the filtered history is the earlier one plus the removal",
+              count2 == count1 + 1, f"{count2} commits, {count1} before the removal")
+        subjects1 = git(filtered, "log", "--format=%s", "HEAD", env=env).stdout.splitlines()
+        subjects2 = git(filtered2, "log", "--format=%s", "HEAD", env=env).stdout.splitlines()
+        missing = [s for s in subjects1 if s not in subjects2]
+        check("after the removal: every commit of the first import is in the second", not missing, str(missing))
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("FAIL" if FAILED else "ok   all step-C callback cases")
