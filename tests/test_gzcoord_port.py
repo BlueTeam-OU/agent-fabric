@@ -712,7 +712,8 @@ def _():
                      ["--until-delivery", "--deadline", "Infinity"], ["--follow", "--deadline", "5"], ["--deadline", "5"]):
             r = subprocess.run([P.INBOX_CMD, *argv], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, f"{argv}: {r.stdout}{r.stderr}")
-            ok("--deadline takes a number of seconds" in r.stderr and r.stdout == "", f"{argv}: {r.stdout}{r.stderr}")
+            out, other = (r.stdout, r.stderr) if "--until-delivery" in argv else (r.stderr, r.stdout)
+            ok("--deadline takes a number of seconds" in out and other == "", f"{argv}: {r.stdout}{r.stderr}")
     finally:
         carrier.close()
 
@@ -822,7 +823,7 @@ def _():
             before = open(_mark_path(env)).read()
             r = subprocess.run([P.INBOX_CMD, "--until-delivery", "--deadline", "0"], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, r.stdout + r.stderr)
-            ok("--deadline takes a number of seconds" in r.stderr and r.stdout == "", r.stdout + r.stderr)
+            ok("--deadline takes a number of seconds" in r.stdout and r.stderr == "", r.stdout + r.stderr)
             eq(open(_mark_path(env)).read(), before)
         finally:
             first.kill()
@@ -1636,8 +1637,9 @@ def _():
                      ["--replace", "--held", "--until-delivery"], ["--replace", "--replay", "1", "--follow"]):
             r = subprocess.run([P.INBOX_CMD, *argv], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, f"{argv}: {r.stdout}{r.stderr}")
-            eq(r.stderr.strip(), "gzcoord inbox: --replace goes with --until-delivery or --follow, and with no --replay, --history or --held")
-            eq(r.stdout, "")
+            out, other = (r.stdout, r.stderr) if "--until-delivery" in argv else (r.stderr, r.stdout)
+            eq(out.strip(), "gzcoord inbox: --replace goes with --until-delivery or --follow, and with no --replay, --history or --held")
+            eq(other, "")
         ok(not glob.glob(os.path.join(env["XDG_RUNTIME_DIR"], "agent-fabric", "gzcoord-inbox-*.lock")), "no lock was taken")
     finally:
         carrier.close()
