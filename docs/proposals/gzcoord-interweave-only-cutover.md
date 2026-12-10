@@ -67,8 +67,9 @@ is in `carrier-only` (§4, gate 2).
   the relay a message the carrier alone delivered, once the relay answers. `gzcoord-inbox
   --replay <message-id>` and `--history` read the account's own journal first
   (`inbox_parts/records.py` `journal_record`, `replay_journal_row`, `history_journal`;
-  `inbox.py` `main`), with the relay down or none configured. Since #859 (j315) they read
-  nothing else: a relay seq is refused, and `history_journal_only` is gone. `--json` carries `carrier` and `sender_verified`.
+  `inbox.py` `main`), with the relay down or none configured. They read nothing else: a relay
+  seq is refused since W15 (j274), and #859 (j315) deleted the uncalled relay half with
+  `history_journal_only`. `--json` carries `carrier` and `sender_verified`.
 - **The control plane rides both carriers.** `runtime/control/config.json` has
   `"control_carrier": "dual"` for the fleet since 2026-11-13. The second carrier of agent-fabric
   ADR-029 rule 18 (`tools/fabric/gzcoord/carrier/control_link.py`, `tools/fabric/control/agentd.py`
@@ -137,7 +138,7 @@ carrier's `interweave/inbox.jsonl` (`carrier/arrivals.py` `Spool`), "outbox" is 
 
 | where | uses the relay for | replacement | exists? |
 |---|---|---|---|
-| `inbox.py` `main` `--replay`; `inbox_parts/records.py` `replay` | a relay seq, or a MESSAGE-ID the journal does not hold: `primary.newest(500)`, with the relay's `sender` | the journal row by MESSAGE-ID: text, `sender`, `sender_verified`, `carrier` | yes for a MESSAGE-ID (#581, W3): `inbox.py` `main` asks `records.journal_record` first, in every configuration, and `replay_journal_row` prints it (`--json` adds `carrier`, `sender_verified`, `state`); a relay seq is refused since #859 (j315), which deleted the relay half |
+| `inbox.py` `main` `--replay`; `inbox_parts/records.py` `replay` | a relay seq, or a MESSAGE-ID the journal does not hold: `primary.newest(500)`, with the relay's `sender` | the journal row by MESSAGE-ID: text, `sender`, `sender_verified`, `carrier` | yes for a MESSAGE-ID (#581, W3): `inbox.py` `main` asks `records.journal_record` first, in every configuration, and `replay_journal_row` prints it (`--json` adds `carrier`, `sender_verified`, `state`); a relay seq is refused since W15 (j274); #859 (j315) deleted the uncalled relay half |
 | `inbox.py` `main` `--history`; `records.history` | the relay's newest 500, one line per message addressed here, by seq | the journal's list | yes (#581, W3): `history_journal` where no relay answers or none is configured, `history_journal_only` after the relay's list for what a carrier alone brought; `fabric-history` lists the journal too; the relay half deleted in #859 (j315) |
 | `tools/fabric/github/arm.py` `verify_grant` (`--authorization`, `--waiver`) | runs `gzcoord-inbox --replay <ref> --json`. A row a carrier other than the relay brought counts only with `sender_verified` true and that sender equal to `FROM`; a relay-brought row, or one naming no carrier, is refused (W15-B, #719) | the journal row, whose sender the carrier verified by PeerId (agent-fabric ADR-064 rule 9) | yes, on this pull request (W4, #604); ADR-041 rule 7 was amended for it on 2026-11-14 (§4). The relay-brought branch went with W15-B (#719) |
 | `tools/fabric/jobsparts/records.py` `fetch_message` (`fabric-jobs add --request`) | the same `--replay --json` | the same journal read | yes: it runs `gzcoord-inbox --replay`, so it takes the journal-first answer (#581) |
