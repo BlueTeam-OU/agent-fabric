@@ -258,7 +258,8 @@ def main() -> int:
         def render_briefs(body: str, purpose: str | None = None, purposeless: bool = False) -> str:
             """What fabric-review brief and the SubagentStop hook leave before a report exists: each header that is a
             JSON object gets a dispatch_id when the case wrote none, and the subagent ledger a dispatch row of its
-            dispatch_id and purpose. `purpose`, when given, is the one the row records instead of the header's own:
+            dispatch_id, purpose, base_sha and head_sha; a header that names no purpose gets "primary-review" unless the case
+            says `purposeless` (or another header names one). `purpose`, when given, is the one the row records instead of the header's own:
             the header edited after the brief."""
             def one(m: re.Match) -> str:
                 try:
@@ -706,10 +707,11 @@ def main() -> int:
             for n in range(1, 4):
                 drop(f"payload.{n}.json")
 
-        def v2_post(report: str, *args: str, header: str | None = None, raw: bool = False, machine: bool = True) -> tuple[int, str]:
+        def v2_post(report: str, *args: str, header: str | None = None, raw: bool = False, machine: bool = True,
+                    purposeless: bool = False) -> tuple[int, str]:
             """raw: the report as given, with no coverage block added to a header that has none."""
             return invoke((fence_header() if header is None else header) + report, "552", *args, head=None, v2=not raw,
-                          machine=machine)
+                          machine=machine, purposeless=purposeless)
 
         report = "Found a P2 in sub/c.py.\n\n"
         v2_pr()
@@ -1222,14 +1224,22 @@ def main() -> int:
                           header=adjudicate)
         check("adjudication purpose raising a finding on a base base_refusal accepts (the merge-base): refused, "
               "not posted as a round", rc == 2 and not posted() and "carries only Judgement" in out, f"rc={rc}\n{out}")
-        for purpose in ("primary-review", "re-review", "-"):
+        for purpose in ("primary-review", "re-review"):
             v2_pr(c3, listed=(c0, c1, c2, c3))
             put("reviews.json", rounds)
             rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose=purpose))
-            check(f"purpose {purpose if purpose != '-' else 'unnamed'}, judgements only, on an earlier round's head (c1): "
+            check(f"purpose {purpose}, judgements only, on an earlier round's head (c1): "
                   "refused by base_refusal, no fallback to an adjudication",
                   rc == 2 and not posted() and "neither the merge-base" in out and "adjudication" not in out,
                   f"rc={rc}\n{out}")
+        # A header that names no purpose is no rendered brief (the hook records other-subagent for it), so it is refused by
+        # rendered_refusal before base_refusal sees the range (#846 round 2, F4).
+        v2_pr(c3, listed=(c0, c1, c2, c3))
+        put("reviews.json", rounds)
+        rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose="-"), purposeless=True)
+        check("purpose unnamed, judgements only, on an earlier round's head (c1): refused as an edited header, "
+              "not by base_refusal", rc == 2 and not posted() and "edited after the brief" in out and "neither the merge-base" not in out,
+              f"rc={rc}\n{out}")
         v2_pr(c3, listed=(c0, c1, c2, c3))
         put("reviews.json", rounds)
         rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover(),

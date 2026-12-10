@@ -50,7 +50,7 @@ A REPORT'S HEADERS MUST BE THE BRIEFS THAT WERE RENDERED (rendered_refusal, REQU
 must name a dispatch row of the subagent ledger (the record the SubagentStop hook, or the codex run, wrote from the
 brief as the reviewer received it) and its purpose, base_sha and head_sha must be that row's, so a header edited after the reviewer wrote
 it cannot turn a judgements-only report into a counted round or the reverse. No row, an unreadable ledger, a header
-with no dispatch_id and a differing purpose each refuse, saying which.
+with no dispatch_id and a differing purpose or range each refuse, saying which.
 
 A REPORT'S MACHINE LINES MUST PARSE, read with errors.parse_machine_lines, the reader `fabric-pr arm` uses: a posted
 review cannot be withdrawn, so one arm leaves unread (no Finding:/Judgement: line, a malformed one, a Judgement: with
@@ -364,7 +364,7 @@ def rendered_refusal(body: str) -> str:
     record the report cannot change is the subagent ledger's dispatch row, which the SubagentStop hook (and the
     codex run) writes from the brief as the reviewer received it, and which names the dispatch_id and purpose
     fabric-review brief put in that header. A header's dispatch_id must name such a row, and its purpose, base_sha
-    and head_sha must be that row's. The ledger is a measurement elsewhere; here an absent row, an unreadable ledger and a purpose that
+    and head_sha must be that row's. The ledger is a measurement elsewhere; here an absent row, an unreadable ledger and a purpose or range that
     differs are each a refusal, never a pass: unknown stays unknown."""
     import ledger  # lazy: only a report that carries a header reads it
     lines = body.splitlines()
