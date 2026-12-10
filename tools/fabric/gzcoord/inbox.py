@@ -126,7 +126,7 @@ CONTRACT, frozen from the Node:
             REQUEST to this login it put on the job list, and a line for each
             job an answering REPLY or DECISION concerns, intake.py), the
             drain's listing, replay/history output, the
-            the watch's carrier-down/back lines, the
+            watch's carrier-down/back lines, the
             journal's held-messages line (--follow) and, under GZCOORD_JOURNAL=off,
             one bypass warning per page. --follow runs under a Monitor,
             which turns each line into a notification as it is printed, so
@@ -658,7 +658,9 @@ def run(argv: list[str]) -> int:
         # --keyword is refused rather than ignored: a caller that still passes it would wait believing it is armed
         # (docs/proposals/gzcoord-interweave-only-cutover.md, "alerts on others' traffic": given up).
         if "--keyword" in argv:
-            print(KEYWORD_RETIRED, file=sys.stderr)
+            # stdout under --until-delivery: a background command's stderr may not reach the session, and the contract says
+            # whatever ends that watch has its reason on stdout.
+            print(KEYWORD_RETIRED, file=sys.stdout if "--until-delivery" in argv else sys.stderr)
             return 1
         try:
             deadline_arg(argv)

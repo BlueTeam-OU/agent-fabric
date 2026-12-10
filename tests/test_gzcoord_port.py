@@ -654,7 +654,8 @@ def _():
         for argv in (["--wait", "1", "--keyword", "geocode"], ["--until-delivery", "--keyword", "geocode"], ["--keyword"]):
             r = subprocess.run([P.INBOX_CMD, *argv], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, f"{argv}: {r.stdout}{r.stderr}")
-            ok(r.stderr.startswith("gzcoord inbox: --keyword is retired") and r.stdout == "", f"{argv}: {r.stdout}{r.stderr}")
+            said, other = (r.stdout, r.stderr) if "--until-delivery" in argv else (r.stderr, r.stdout)
+            ok(said.startswith("gzcoord inbox: --keyword is retired") and other == "", f"{argv}: {r.stdout}{r.stderr}")
         eq(carrier.requests + _calls, [], "the carrier was not asked")
         control = subprocess.run([P.INBOX_CMD, "--wait", "1"], env=env, capture_output=True, text=True, timeout=30)
         eq(control.returncode, 0, control.stdout + control.stderr)
