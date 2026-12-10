@@ -159,8 +159,8 @@ def main() -> int:
         check("a subagent's call (agent_id): silent", go(table(), 1000.0, {"agent_id": "a1"}) is None)
         check("a subagent's call (agent_type): silent", go(table(), 1000.0, {"agent_type": "Explore"}) is None)
         check("…and no record written", not os.path.exists(path))
-        check("no binding or no GZCoord: silent", go(table(), 1000.0, integ=no) is None)
-        check("…and not remembered as reminded: reminds once the project is integrated",
+        check("no binding holding a role: silent", go(table(), 1000.0, integ=no) is None)
+        check("…and not remembered as reminded: reminds once the binding holds a role",
               go(table(), 1100.0) is not None)
         fresh()
         check("no session_id: silent", nudge.decide({}, 1000.0, path, table(), yes, own_pid=ME, run_dir=run_dir) is None)

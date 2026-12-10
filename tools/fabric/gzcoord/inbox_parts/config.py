@@ -59,15 +59,6 @@ def integration_config(project: str | None, env: dict | None = None, t: i18n.Pri
 CARRIER_ONLY_CHANNEL = CARRIER_NAME
 
 
-def carrier_only_config() -> dict:
-    """The integration of a GZCoord send or inbox: configured, with no relay URL, no channel of the relay's and no token file.
-    It reads neither the project's config.json nor CLAUDE_BRIDGE_URL, GZCOORD_CHANNEL: a project with no relay section works,
-    and a relay setting that is present is not this path's to honour (integration_config stays for the control plane, which
-    still has a relay until W16). Nothing in the send or inbox reaches for `relay_url`, so None there is a fault a test finds,
-    not a default."""
-    return {"configured": True, "source": None, "relay_url": None, "channel": CARRIER_ONLY_CHANNEL, "relay_runtime_dir": ".gzcoord"}
-
-
 def default_relay() -> str:
     """Where a caller that names no relay posts (the Node read it once at
     import; a process reads it once either way)."""
@@ -111,3 +102,13 @@ def inbox_root(who: dict) -> str:
     if who.get("bound_working_copy") and os.path.exists(who["bound_working_copy"]):
         return who["bound_working_copy"]
     return os.getcwd()
+
+
+def watch_can_run(role: str | None) -> bool:
+    """The hooks' policy, not the inbox's: whether they remind a session to arm its watch. Only a fabric-launched login (a
+    binding with a role) is reminded. The inbox never calls this and a roleless watch does run; the inbox also reads no relay
+    section and no CLAUDE_BRIDGE_URL, GZCOORD_CHANNEL (integration_config stays for the control plane, which still has a relay
+    until W16), so a project with no relay integration file is reminded like one with it. Three hooks ask it: session-start,
+    watch-on-stop (which also needs the context's agent and project) and watch-nudge (through watch-on-stop.integrated). A
+    second "configured" rule of their own is how they came to say "not configured" beside an inbox that worked (j927)."""
+    return bool(role)

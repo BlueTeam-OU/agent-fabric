@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """runtime/claude-code/hooks/watch-on-stop.py: a Stop with no live inbox
 watch under the session's harness is blocked once with the command; a watch
-present, a repeat inside the window, stop_hook_active, a project with no
-GZCoord, and any internal error all pass silently."""
+present, a repeat inside the window, stop_hook_active, a session with no
+fabric binding holding a role, and any internal error all pass silently."""
 from __future__ import annotations
 
 import importlib.util
@@ -297,8 +297,8 @@ def main() -> int:
         check("a real run outside a fabric binding: exit 0, silent", r.returncode == 0 and not r.stdout,
               (r.stdout, r.stderr))
 
-        # integrated(): a binding with a role is required besides the project's
-        # GZCoord integration; the fabric root is a stub tree so only that is tested.
+        # integrated(): a binding with a role is required (config.watch_can_run);
+        # the fabric root is a stub tree so only that is tested.
         stub = os.path.join(tmp, "stubroot")
         cfg = os.path.join(stub, "tools", "fabric", "gzcoord", "inbox_parts")
         os.makedirs(cfg)
@@ -306,7 +306,8 @@ def main() -> int:
         for d in (os.path.dirname(cfg), cfg):
             open(os.path.join(d, "__init__.py"), "w").close()
         with open(os.path.join(cfg, "config.py"), "w") as fh:
-            fh.write("def integration_config(project):\n    return {'configured': True}\n")
+            fh.write("def integration_config(project):\n    return {'configured': False}\n"
+                     "def watch_can_run(role):\n    return bool(role)\n")
 
         def stub_identity(role: str) -> None:
             # read_binding raises: the verdict must come from the context's own record, never a second raw read of the file
@@ -322,8 +323,48 @@ def main() -> int:
         stub_identity("''")
         check("integrated: a binding without a role passes silently", mod.integrated(tmp, "s") is False)
         stub_identity("'fabric-coordinator'")
-        check("integrated: a binding with a role and a configured project", mod.integrated(tmp, "s") is True)
+        check("integrated: a binding with a role is enough, the relay's integration_config unasked",
+              mod.integrated(tmp, "s") is True)
         mod.FABRIC_ROOT = real_root
+
+        # The real identity and the real inbox rule, no stub: a fabric-launched login (a binding with a role) bound to a
+        # project that has no relay integration file. The inbox runs for it, so a Stop with no watch is blocked (j927); a
+        # binding with no role is not fabric-launched and passes.
+        def bind(state: str, role: str | None) -> None:
+            os.makedirs(os.path.join(state, "agents", me_login), exist_ok=True)
+            with open(os.path.join(state, "agents", me_login, "binding.json"), "w", encoding="utf-8") as fh:
+                json.dump({"agent": me_login, "host": socket.gethostname().split(".")[0], "role": role,
+                           "project": "no-relay-fixture-project", "updated_at": "x"}, fh)
+        # The stub block above left its gzcoord package in sys.modules; the real one must be imported afresh.
+        for name in [n for n in sys.modules if n == "gzcoord" or n.startswith("gzcoord.")]:
+            del sys.modules[name]
+        me_login = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+        saved_env = {k: os.environ.get(k) for k in ("AGENT_FABRIC_STATE_DIR", "CLAUDE_BRIDGE_URL", "GZCOORD_CHANNEL")}
+        try:
+            os.environ.pop("CLAUDE_BRIDGE_URL", None)
+            os.environ.pop("GZCOORD_CHANNEL", None)
+            os.environ["AGENT_FABRIC_STATE_DIR"] = os.path.join(tmp, "real-state")
+            bind(os.environ["AGENT_FABRIC_STATE_DIR"], "python-dev")
+            unwatched = table((300, (999, "python3", "gzcoord-inbox --until-delivery")), (999, (1, "claude", "claude")))
+            fresh()
+            out = mod.decide({"session_id": "s1", "cwd": tmp}, unwatched, 1000.0, path, own_pid=ME, run_dir=run_dir,
+                             carrier_primary=False)
+            check("no relay integration file, a fabric-launched session, no watch: the stop is blocked",
+                  out and out["decision"] == "block", out)
+            used = os.path.realpath(sys.modules["gzcoord.inbox_parts.config"].__file__)
+            check("…by the real watch_can_run, not the stub's", used.startswith(os.path.realpath(real_root) + os.sep), used)
+            fresh()
+            bind(os.environ["AGENT_FABRIC_STATE_DIR"], None)
+            out = mod.decide({"session_id": "s1", "cwd": tmp}, unwatched, 1000.0, path, own_pid=ME, run_dir=run_dir,
+                             carrier_primary=False)
+            check("…and the same session with no role bound passes", out is None, out)
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            fresh()
 
         # gzcoord-inbox's one-watch lock names the holder: a live watch there is this login's
         # watch even outside this session's tree; a stale pid, or a pid that is no watch, is not.

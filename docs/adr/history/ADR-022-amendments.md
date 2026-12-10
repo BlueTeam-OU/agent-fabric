@@ -403,3 +403,7 @@ rendered blueteam.brand's copy in a clone outside the sibling layout.
 The clone guard ran both with the variable set and with it unset; the
 committed old form, in the same clone, answered `ask`. Each project's
 copy is resynced by the role that holds its checkout wiring.
+
+### Amendment 2026-12-10 — The watch has no exit 5 since W15-A
+
+Rule 2 no longer names exit 5. The 2026-11-27 amendment had a watch that gave up on an unreachable relay run again at once. W15-A (#723) deleted the inbox's relay half: under the carrier, `gzcoord-inbox --until-delivery` retries an unreachable carrier to its `--deadline` and ends quiet (exit 0), and no path returns 5 (`tools/fabric/gzcoord/inbox.py`, the gave-up text marked unreachable since j266). The session-start line, the Stop hook and the gzcoord-receive skill drop exit 5 with it (j1421, found in the review of #850).

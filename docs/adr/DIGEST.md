@@ -629,6 +629,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   rendered by `fabric_settings.py --project`, reaching the fabric as
   `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
   path a worktree elsewhere lacked (r9).
+- A 2026-12-10 — no exit 5 since W15-A: the carrier is retried to the deadline (r2).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,

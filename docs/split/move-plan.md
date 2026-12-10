@@ -138,20 +138,20 @@ operator tree. Each one needs a design before it moves:
 6. **The authority guards read the operator's `main`, or refuse.** After step D, agent-fabric
    has no `policies/authority.json`. `is_fabric_itself` would then answer False, and the
    authority check would narrow to `.agent-fabric/**` without a word, letting every other
-   commit pass unchecked. The guards and both CI steps must read the operator's `main`
+   commit pass unchecked. The guards and the signing check, in one CI step, must read the operator's `main`
    through the deploy key (§5, Q2), and a guard that cannot read it must refuse, not
    narrow. Needed before step D. Done for the guards (ADR-045 rule 7, A 2026-11-27):
    both guards read `contributors.fabric_authority`. It knows the engine by
    `tools/fabric/roots.py` at the base. Past step D it reads
    `AGENT_FABRIC_OPERATOR_GIT` at `AGENT_FABRIC_OPERATOR_REF`, or else the account's clone,
    and refuses with exit 4 when it cannot; every other refusal is exit 2. CI's authority
-   step checks out the operator's `main` alone at depth 1, names it to the two guards only,
+   step checks out the operator's `main` alone at depth 1, names it to the two guards and the signing check only,
    archives only the paths main has, and deletes the checkout before any of the branch's
    code runs. The suites' own run of the guards has no operator; CI marks it with
    `AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1`, so there a guard's exit 4 is NOT ENFORCED
-   and any other status still fails; anywhere else exit 4 fails too. The signing step's
-   archive from the operator stays with the key-trust hazard (§4), job j1119; it will fetch
-   its own copy the same way, before any of the branch's code runs. The owner adds the key
+   and any other status still fails; anywhere else exit 4 fails too. The signing check
+   (the key-trust hazard, §4) runs in that same step and, past step D, reads the same
+   checkout at its own root (j1119). The owner adds the key
    as `OPERATOR_DEPLOY_KEY`, an Actions secret and a Dependabot secret both.
 
 7. **The shell readers prefer the engine's `operator/` while it exists.** Step A's three
