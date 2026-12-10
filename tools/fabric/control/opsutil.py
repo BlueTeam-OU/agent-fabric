@@ -15,7 +15,6 @@ that is not there — and each extractor says which it means.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import math
 import os
@@ -40,26 +39,23 @@ def put_tools_on_path() -> None:
 put_tools_on_path()
 
 
+def _identity_module():
+    from gzcoord import paths   # after put_tools_on_path() above
+    return paths.load_by_path("fabric_runtime_identity", os.path.join(os.path.dirname(os.path.dirname(FABRIC_TOOLS)), "runtime", "identity.py"))
+
+
 def state_dir() -> str:
     """This login's fabric state directory, as runtime/identity.py resolves
     it (upgrade.mjs's stateDir mirrors it). control/upgrade.py's state_dir
     is the form that takes the home, environment and login explicitly."""
-    spec = importlib.util.spec_from_file_location(
-        "fabric_runtime_identity", os.path.join(os.path.dirname(os.path.dirname(FABRIC_TOOLS)), "runtime", "identity.py"))
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _identity_module()
     return module.agent_state_dir()
 
 
 def binding_session() -> str | None:
     """The session id this login's binding records, or None when there is no binding. identity.py's refusals (another host's
     binding, a copied file, bad JSON) raise ValueError: a caller that cannot tell which session runs says unknown."""
-    spec = importlib.util.spec_from_file_location(
-        "fabric_runtime_identity", os.path.join(os.path.dirname(os.path.dirname(FABRIC_TOOLS)), "runtime", "identity.py"))
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _identity_module()
     try:
         session = module.read_binding().get("session")
     except SystemExit as e:   # identity.py exits for a refused binding; in the control agent that would end the daemon, not one section

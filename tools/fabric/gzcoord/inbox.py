@@ -268,9 +268,10 @@ def pin_version() -> None:
 
 
 def pin_workingcopy() -> None:
-    """runtime/identity.py execs tools/fabric/workingcopy.py from disk on
-    every resolve_context, a loader and not an import, so a REQUEST would
-    run the replaced file against the roots module loaded at start. The
+    """runtime/identity.py execs tools/fabric/workingcopy.py from disk
+    whenever its version changes, a loader and not an import, so a REQUEST
+    after a pull would run the replaced file against the roots module
+    loaded at start. The
     jobs module's identity is the one a delivery resolves through: its
     loader is made to return the file read now."""
     ident = intake._jobs().identity   # also loads jobs.py, the module a REQUEST queues through

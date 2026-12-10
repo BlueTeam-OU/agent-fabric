@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import datetime
 import glob
-import importlib.util
 import json
 import os
 import re
@@ -110,11 +109,10 @@ def live_watch(uid: int, is_watch: Callable[[list[str]], bool], proc: str = "/pr
 
 
 def load_is_watch(root: str) -> Callable[[list[str]], bool]:
-    spec = importlib.util.spec_from_file_location("fabric_inbox_watch", os.path.join(root, "runtime", "claude-code", "hooks", "inbox-watch.py"))
-    if spec is None or spec.loader is None:
-        raise ImportError("no inbox-watch.py under " + root)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    from control import opsutil  # noqa: F401 — puts tools/fabric on sys.path, which `gzcoord` is imported through
+    from gzcoord import paths
+    # Loaded once per version of the file, not per call: see paths.load_by_path.
+    mod = paths.load_by_path("fabric_inbox_watch", os.path.join(root, "runtime", "claude-code", "hooks", "inbox-watch.py"))
     return mod.is_watch
 
 
