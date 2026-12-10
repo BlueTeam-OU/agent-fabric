@@ -11,7 +11,9 @@ while the order holds, and nothing else in the tree notices when it stops:
       contributor's entry admits tools/ and tests/, so a python3 on them, a
       pip install (which puts the checkout first on sys.path) or `sudo
       python_pin.py` before it would run branch code beside the operator's
-      checkout;
+      checkout. A run: there calls only commands of an allow-list, since the
+      ways to reach the branch's code (an interpreter, a build tool, a cd into
+      the tree, a test runner) cannot all be listed;
   (b) no step at all lies between that checkout and the judging step;
   (c) a step before the checkout refuses a `.operator-main` that already
       exists (file or symlink), before the probe's early `exit 0`: the
@@ -266,8 +268,39 @@ REPO_DIRS = sorted(d for d in os.listdir(ROOT)
                    if os.path.isdir(os.path.join(ROOT, d)) and d not in (".git", CHECKOUT_PATH))
 # `origin/main:tools/x` is a git object of main, not the working tree.
 _PATH = re.compile(r"(?<![\w/.:@-])(?:\./)?(?:%s)/" % "|".join(re.escape(d) for d in REPO_DIRS))
-_PIP = re.compile(r"\bpip3?\b|-m\s+pip\b")
-_SCRIPT = re.compile(r"(?:^|[;&|(]|\n)\s*(?:\./|bash\s|sh\s|source\s|\.\s)\S")
+
+# What the steps before the judging step run today (the timestamp proofs' fetch
+# and the operator probe), and no more: a command added there is judged by
+# widening this list, not by a detector that guesses what runs branch code.
+# `git` is no way in: it runs no hook or filter of the branch's.
+ALLOWED_COMMANDS = frozenset({"git", "echo", "[", "exit"})
+SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "fi", "!", "{", "}"})
+# A command inside a word is a command too, and blanking quotes below would hide it.
+_SUBSTITUTION = re.compile(r"\$\(|`|<<|[<>]\(")
+_QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+_COMMENT = re.compile(r"(?:^|(?<=\s))#[^\n]*")
+_SEPARATOR = re.compile(r"\n|;|&&|\|\||\||&|\(|\)")
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=\S*\Z")
+_REDIRECT = re.compile(r"\d*(?:>>|>&|<&|>|<)(\S*)\Z")
+
+
+def commands(run: str) -> list[str]:
+    """The command word of each simple command in a run: script, quoted text
+    blanked so a `;` inside an echo is not a separator."""
+    text = _COMMENT.sub("", _QUOTED.sub("_quoted_", run.replace("\\\n", " ")))
+    found = []
+    for segment in _SEPARATOR.split(text):
+        words = segment.split()
+        while words:
+            redirect = _REDIRECT.match(words[0])
+            if redirect:
+                del words[:1 if redirect.group(1) else 2]
+            elif words[0] in SHELL_KEYWORDS or _ASSIGNMENT.match(words[0]):
+                del words[0]
+            else:
+                found.append(words[0])
+                break
+    return found
 
 
 def is_checkout(step: dict) -> bool:
@@ -286,10 +319,17 @@ def branch_code(step: dict) -> str | None:
     run = step.get("run")
     if not isinstance(run, str):
         return None
-    for label, rx in (("a repository path", _PATH), ("pip", _PIP), ("a script", _SCRIPT)):
-        found = rx.search(run)
-        if found:
-            return f"{label}: {found.group(0).strip()!r}"
+    if step.get("shell") not in (None, "bash", "sh"):
+        return f"a run: in shell {step['shell']!r}, not read as a shell script"
+    found = _SUBSTITUTION.search(run)
+    if found:
+        return f"a command substitution or here-document: {found.group(0)!r}"
+    for word in commands(run):
+        if word not in ALLOWED_COMMANDS:
+            return f"a command not on the allow-list: {word!r}"
+    found = _PATH.search(run)
+    if found:
+        return f"a repository path: {found.group(0).strip()!r}"
     return None
 
 
@@ -473,13 +513,27 @@ def main() -> int:
             ("pip install", {"run": "pip install foo"}),
             ("sudo python_pin.py", {"run": "sudo /usr/bin/python3 tools/fabric/python_pin.py install"}),
             ("a sourced script", {"run": "source ./env.sh"}),
-            ("a local action", {"uses": "./.github/actions/x"})):
+            ("a local action", {"uses": "./.github/actions/x"}),
+            ("python3 -m on a package of the tree", {"run": "python3 -m tests.run"}),
+            ("a cd into the tree, then a script", {"run": "cd tools && python3 x.py"}),
+            ("make", {"run": "make test"}),
+            ("npm ci", {"run": "npm ci"}),
+            ("pytest", {"run": "pytest"}),
+            ("python3 setup.py", {"run": "python3 setup.py"}),
+            ("a command after a keyword", {"run": "if [ -e x ]; then ./x; fi"}),
+            ("a command after an assignment", {"run": "FOO=1 node -e 1"}),
+            ("a command substitution in an echo", {"run": 'echo "$(python3 x.py)"'}),
+            ("a variable as the command", {"run": '$tool --version'}),
+            ("a python shell", {"run": "print(1)", "shell": "python"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
             ("git cat-file on a main object", {"run": "git cat-file -e origin/main:policies/authority.json"}),
             ("git archive of main's tools", {"run": "git cat-file -e origin/main:tools/fabric"}),
-            ("a third-party action", {"uses": "actions/setup-node@abc"})):
+            ("a third-party action", {"uses": "actions/setup-node@abc"}),
+            ("a separator inside quoted text", {"run": 'if [ -e x ]; then echo "a; python3 x.py | sh"; exit 1; fi'}),
+            ("a redirect to $GITHUB_OUTPUT", {"run": 'echo "needed=true" >> "$GITHUB_OUTPUT"'}),
+            ("an || after a git fetch", {"run": "git fetch origin x 2>/dev/null || echo none"})):
         check(f"branch_code passes {label}", branch_code(step) is None)
 
     path = sys.argv[1] if len(sys.argv) > 1 else CI
