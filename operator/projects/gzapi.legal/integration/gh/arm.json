@@ -126,7 +126,9 @@
       "kubeconfig",
       ".kube/config",
       "secring.gpg",
-      "service-account-key.json"
+      "service-account-key.json",
+      "pubring.kbx",
+      "backup/x.asc"
     ],
     "not_cases": [
       "README.md",
