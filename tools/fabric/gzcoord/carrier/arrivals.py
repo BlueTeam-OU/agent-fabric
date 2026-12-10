@@ -89,7 +89,7 @@ class WatchLog(ArrivalLog):
     Ctrl-C), writes no end line; a start with no end of its pid is one of those, or a watch still running,
     and the report says so rather than naming a reason it does not have."""
 
-    END_REASONS = ("delivery", "quiet", "session-ended", "gave-up", "token-refused", "journal-held")
+    END_REASONS = ("delivery", "quiet", "session-ended", "gave-up", "token-refused")
 
     def append_start(self, pid: int) -> None:
         self._append({"t": self._iso(), "event": "start", "pid": pid})

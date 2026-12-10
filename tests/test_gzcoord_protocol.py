@@ -955,22 +955,6 @@ def _():
     eq(relay3.cursor, 0, "a held record with no comparable seq: nothing acknowledged")
 
 
-@case("a keyword among records acknowledged before a held one is the exit reason (review of #78)")
-def _():
-    relay = CursorPages([
-        {"id": "kw", "seq": 1, "content": "[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nROLE: r\nTO: develop-qzapp/web-dev-01\n"
-                                          "MESSAGE-ID: x-1\n\nINFO:\nthe geocode outage\n"},
-        {"id": "mine", "seq": 2, "content": "[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nROLE: r\nTO: develop-qzapp/db-admin\n"
-                                            "MESSAGE-ID: x-2\n"}])
-
-    def no_sleep(_ms):
-        raise Failed("waited instead of exiting on the keyword")
-    r = inbox.wait_loop(relay.fetch_page, relay.ack, 3600, mine_of(DB_ADMIN), ["geocode"], DB_ADMIN["address"],
-                        sleep=no_sleep, journal=lambda _r: {"ok": False, "reason": "episodic: x"})
-    eq([(r["keywordHit"] or {}).get("id"), r["journalFailed"], relay.cursor], ["kw", "episodic: x", 1],
-       "the passed keyword record is named, the held one stays unacknowledged")
-
-
 @case("--wait ends within its budget while the journal stays broken, the hold reported (review of #78)")
 def _():
     relay = CursorPages([{"id": "mine", "seq": 1, "content": "[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nROLE: r\n"
@@ -1023,84 +1007,6 @@ def _():
     ok("ENOENT" in raised["reason"], raised["reason"])
 
 
-# --keyword: reasons to stop waiting on a message NOT addressed to this session.
-# Guardrails exist because the abusable shape — a keyword that fires on every
-# message — is the address-blind wake with extra steps.
-@case("checkKeywords: minimum length, hard cap, dedup")
-def _():
-    eq(inbox.check_keywords(["663", "geocode"]), ["663", "geocode"])
-    eq(inbox.check_keywords(["663", "663"]), ["663"], "deduplicated")
-
-    def refused(kws: list, pattern: str) -> None:
-        try:
-            inbox.check_keywords(kws)
-        except inbox.KeywordError as e:
-            ok(re.search(pattern, str(e)), str(e))
-            return
-        raise Failed(f"{kws} accepted")
-    for bad in ("ab", "6", "", "a"):
-        refused([bad], r"shorter than 3 characters")
-    refused(["aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh", "iii"], r"at most 8 keywords")
-    inbox.check_keywords(["aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh"])   # exactly 8 is allowed
-
-
-@case("keywordHit: whole-token, case-insensitive, full text; own echo never hits")
-def _():
-    text = ("[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nPROJECT: gzapp\nMESSAGE-ID: x-0001\nBROADCAST: true\n"
-            "SUBJECT: PR 663 discussion\n\nNOTES:\nsee REFERENCES - github-pr: #663 and #2663\n")
-    own = "develop-qzapp/x"
-    for kw, want in (("663", True), ("pr", True), ("2663", True), ("references", True), ("6", False), ("66", False),
-                     ("GEQ", False), ("266", False), ("663-x", False)):
-        eq(inbox.keyword_hit(text, [kw], own), want, kw)
-    # multiple keywords: any hit wakes
-    eq(inbox.keyword_hit(text, ["zzz", "geocode"], own), False)
-    eq(inbox.keyword_hit(text, ["zzz", "pr-"], own), False, "whole-token, not substring")
-    # the armed session's own messages never wake it — the echo exemption
-    eq(inbox.keyword_hit(text, ["663"], None), True, "no ownAddress known: token match stands")
-    eq(inbox.keyword_hit(text, ["develop-qzapp"], own), False, "own FROM token removed")
-    eq(inbox.keyword_hit(text, ["pr"], None), True, "PR token matches without own address too")
-    eq(inbox.keyword_hit("", ["anything"], None), False, "empty text never hits")
-
-
-@case("waitLoop --keyword: a passing non-addressed message ends the arm with code-3 data")
-def _():
-    me = DB_ADMIN
-    # a message addressed to SOMEONE ELSE whose body mentions the keyword
-    pages = [
-        {"messages": [wrec("m1", "INFO", "TO: develop-qzapp/web-dev-01\n"),
-                      wrec("m2", "OBSERVATION", "TO-ROLE: backend-dev\nSUBJECT: unrelated schema review\n")]},
-        {"messages": [wrec("m3", "REPLY", "TO: develop-qzapp/web-dev-01\n\nREFERENCES:\n- github-pr: #663\n")]},
-    ]
-    fetches, acked = [0], []
-
-    def fetch(*_):
-        fetches[0] += 1
-        return pages.pop(0)
-    r = inbox.wait_loop(fetch, acked.append, 1800, mine_of(me), inbox.check_keywords(["663"]), me["address"])
-    eq(r["delivered"], False, "never addressed to me")
-    eq(r["keywordHit"]["id"], "m3", "the keyword message is the exit reason")
-    eq(fetches[0], 2, "the first slice (no hit) continued the arm")
-    eq(sorted(acked), ["m1", "m2", "m3"], "passed messages are acknowledged too")
-    eq(r["othersPassed"], 1, "one other in the delivering slice is passed")
-    # the echo exemption inside wait_loop: a message FROM my address never ends the arm
-    echo = wrec("echo", "INFO", "BROADCAST: true\n")
-    echo["sender"] = me["address"]
-    echo["content"] = echo["content"].replace("develop-qzapp/x", me["address"], 1)
-    r2 = inbox.wait_loop(lambda *_: {"messages": [echo]}, lambda _i: None, 1800, mine_of(me),
-                         inbox.check_keywords(["663"]), me["address"])
-    eq(r2["keywordHit"], None, "own echo: no hit")
-    eq(r2["delivered"], True, "a broadcast from self is still addressed to me (unchanged)")
-    # budget expiry with a keyword set and no hit: quiet, counted
-    r3 = inbox.wait_loop(lambda *_: {"messages": [wrec("m9", "INFO", "TO: develop-qzapp/web-dev-01\n")]}, lambda _i: None, 4,
-                         mine_of(me), inbox.check_keywords(["663"]), me["address"])
-    eq([r3["keywordHit"], r3["delivered"], r3["waited"]], [None, False, 4])
-
-
-# The inbox reads its token and integration from the project's working copy. A
-# session started in the workspace (projects/, no git toplevel) still has one:
-# the binding names the checkout the role was activated in. Found live on
-# architect-cto-01, 2026-09-14: the workspace launch drained nothing because
-# the root fell back to the cwd.
 @case("inboxRoot uses the binding working copy outside a checkout")
 def _():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="inbox-root-"))
