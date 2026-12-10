@@ -18,6 +18,10 @@ while the order holds, and nothing else in the tree notices when it stops:
       checkout writes into the workspace, and what the branch left there
       would be read as the operator's.
 
+The workflow is parsed by a small block-YAML loader in this file, because the
+suites are stdlib-only and hosts are not provisioned with PyYAML; a self-check
+holds the loader to PyYAML's reading wherever PyYAML happens to be installed.
+
 The rules are checked as functions of a parsed workflow, so each one is shown
 to fail on a workflow that breaks it (a good shape, then one mutation per
 rule) before the real file is held to them. Plain script: prints ok/FAIL,
@@ -30,7 +34,224 @@ import os
 import re
 import sys
 
-import yaml
+
+# --- a block-YAML loader for the subset the workflow files use -----------------
+# Mappings, block sequences, plain and quoted scalars, `|`/`>` block scalars,
+# and flow collections on one line. Not YAML: no anchors, tags, multi-line
+# plain or quoted scalars, or documents. A flow collection it cannot read stays
+# a string; the rules read none of those.
+
+_KEY = re.compile(r"""^("[^"]*"|'[^']*'|[^\s:#'"\[{][^:]*?)\s*:(?:\s+(.*))?$""")
+_BLOCK_HEAD = re.compile(r"^([|>])([+-]?)(\d?)$")
+_INT = re.compile(r"^[-+]?\d+$")
+_FLOAT = re.compile(r"^[-+]?(?:\d+\.\d*|\.\d+)(?:[eE][-+]?\d+)?$")
+
+
+def _strip_comment(text: str) -> str:
+    """Cut a ` #` comment that is outside quotes. A quote opens only where a scalar
+    can start, so the apostrophe of `the operator's main` is not one."""
+    quote = ""
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote and not (quote == '"' and text[i - 1] == "\\"):
+                quote = ""
+        elif ch in "'\"" and (i == 0 or text[i - 1] in " :-,[{"):
+            quote = ch
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t"):
+            return text[:i].rstrip()
+    return text.rstrip()
+
+
+def _scalar(text: str):
+    if len(text) >= 2 and text[0] == text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), text[1:-1])
+    if text in ("true", "True", "TRUE"):
+        return True
+    if text in ("false", "False", "FALSE"):
+        return False
+    if text in ("", "~", "null", "Null", "NULL"):
+        return None
+    if _INT.match(text):
+        return int(text)
+    if _FLOAT.match(text):
+        return float(text)
+    return text
+
+
+def _flow(text: str):
+    """One-line `{a: b, c: d}` / `[a, b]`; text that is not one stays a string."""
+    pos = 0
+
+    def skip():
+        nonlocal pos
+        while pos < len(text) and text[pos] == " ":
+            pos += 1
+
+    def token(stops: str) -> str:
+        nonlocal pos
+        skip()
+        start = pos
+        if pos < len(text) and text[pos] in "'\"":
+            q = text[pos]
+            pos += 1
+            while pos < len(text) and not (text[pos] == q and text[pos - 1] != "\\"):
+                pos += 1
+            pos += 1
+        else:
+            while pos < len(text) and text[pos] not in stops:
+                pos += 1
+        return text[start:pos].strip()
+
+    def value():
+        nonlocal pos
+        skip()
+        if text[pos] == "{":
+            pos += 1
+            out = {}
+            skip()
+            while text[pos] != "}":
+                key = _scalar(token(":,}"))
+                if text[pos] != ":":
+                    raise ValueError("flow mapping key without a colon")
+                pos += 1
+                out[key] = value()
+                skip()
+                if text[pos] == ",":
+                    pos += 1
+                    skip()
+            pos += 1
+            return out
+        if text[pos] == "[":
+            pos += 1
+            out = []
+            skip()
+            while text[pos] != "]":
+                out.append(value())
+                skip()
+                if text[pos] == ",":
+                    pos += 1
+                    skip()
+            pos += 1
+            return out
+        return _scalar(token(",]}"))
+
+    try:
+        result = value()
+        skip()
+        if pos == len(text):
+            return result
+    except (IndexError, ValueError):
+        pass
+    return text
+
+
+def _is_item(body: str) -> bool:
+    return body == "-" or body.startswith("- ")
+
+
+def load_yaml(text: str):
+    raw = text.split("\n")
+
+    def indent_of(line: str) -> int:
+        return len(line) - len(line.lstrip(" "))
+
+    def peek(i: int):
+        """The next line with content: (index, indent, comment-free text)."""
+        while i < len(raw):
+            body = _strip_comment(raw[i]).strip()
+            if body and not raw[i].lstrip().startswith("#"):
+                return i, indent_of(raw[i]), body
+            i += 1
+        return len(raw), -1, ""
+
+    def block_scalar(i: int, parent: int, style: str, chomp: str):
+        body: list[str] = []
+        width = None
+        while i < len(raw):
+            line = raw[i]
+            if line.strip() and indent_of(line) <= parent:
+                break
+            if width is None and line.strip():
+                width = indent_of(line)
+            body.append(line[width:] if width is not None and line.strip() else "")
+            i += 1
+        while body and body[-1] == "":
+            body.pop()
+        if style == "|":
+            joined = "\n".join(body)
+        else:
+            joined = ""
+            for n, line in enumerate(body):
+                if n:
+                    joined += "\n" if (line == "" or body[n - 1] == "") else " "
+                joined += line
+        if chomp == "-" or not body:
+            return joined, i
+        return joined + "\n", i
+
+    def node(i: int, indent: int):
+        i, found, body = peek(i)
+        if found != indent:
+            raise ValueError(f"line {i + 1}: expected indent {indent}, found {found}")
+        if _is_item(body):
+            return sequence(i, indent)
+        if _KEY.match(body):
+            return mapping(i, indent)
+        return (_flow(body) if body[0] in "{[" else _scalar(body)), i + 1
+
+    def sequence(i: int, indent: int):
+        out = []
+        while True:
+            i, found, body = peek(i)
+            if found != indent or not _is_item(body):
+                return out, i
+            after = raw[i].lstrip(" ")[1:]
+            rest = after.lstrip(" ")
+            if not _strip_comment(rest).strip():
+                j, deeper, _ = peek(i + 1)
+                if deeper <= indent:
+                    out.append(None)
+                    i += 1
+                    continue
+                item, i = node(j, deeper)
+            else:
+                # The item's own text is a line at the column after the dash, so an
+                # item that starts a mapping continues at that column.
+                column = indent + 1 + len(after) - len(rest)
+                raw[i] = " " * column + rest
+                item, i = node(i, column)
+            out.append(item)
+
+    def mapping(i: int, indent: int):
+        out = {}
+        while True:
+            i, found, body = peek(i)
+            if found != indent or _is_item(body):
+                return out, i
+            m = _KEY.match(body)
+            if not m:
+                raise ValueError(f"line {i + 1}: not a mapping entry: {body!r}")
+            key = _scalar(m.group(1))
+            rest = (m.group(2) or "").strip()
+            head = _BLOCK_HEAD.match(rest)
+            if head:
+                out[key], i = block_scalar(i + 1, indent, head.group(1), head.group(2))
+            elif rest:
+                out[key] = _flow(rest) if rest[0] in "{[" else _scalar(rest)
+                i += 1
+            else:
+                j, deeper, nxt = peek(i + 1)
+                if deeper > indent or (deeper == indent and _is_item(nxt)):
+                    out[key], i = node(j, deeper)
+                else:
+                    out[key] = None
+                    i += 1
+
+    i, indent, _ = peek(0)
+    return node(i, indent)[0] if i < len(raw) else None
+
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
@@ -113,7 +334,7 @@ def violations(doc: dict) -> list[str]:
     return found
 
 
-GOOD = yaml.safe_load(r"""
+GOOD_TEXT = r"""
 jobs:
   guards-and-suites:
     steps:
@@ -141,7 +362,8 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/operator-main"
       - name: pin
         run: sudo /usr/bin/python3 tools/fabric/python_pin.py install
-""")
+"""
+GOOD = load_yaml(GOOD_TEXT)
 
 
 def mutate(fn):
@@ -213,6 +435,22 @@ def main() -> int:
         steps[2]["run"] = steps[2]["run"].replace(" || [ -L .operator-main ]", "")
     fails_with("mutation: the refusal tests -e alone, not a dangling symlink -> (c)", mutate(only_e), "(c)")
 
+    # The loader against PyYAML, where PyYAML is installed: only the keys the rules
+    # read, since PyYAML also reads `on:` as True and the rest is not ours to judge.
+    try:
+        import yaml
+    except ImportError:
+        print("skip loader agrees with PyYAML (skipped: PyYAML absent)")
+    else:
+        def read(doc: dict) -> list:
+            steps = doc["jobs"][JOB]["steps"]
+            return [{k: s[k] for k in ("name", "uses", "run", "if", "with") if k in s} for s in steps]
+        with open(CI, encoding="utf-8") as f:
+            ci_text = f.read()
+        for label, text in (("the good document", GOOD_TEXT), ("ci.yml", ci_text)):
+            check(f"loader agrees with PyYAML on {label}",
+                  read(load_yaml(text)) == read(yaml.safe_load(text)))
+
     # The detector's own cases: each class of branch code, and what is not.
     for label, step in (
             ("python3 on tools/", {"run": "python3 tools/x.py"}),
@@ -231,7 +469,7 @@ def main() -> int:
 
     path = sys.argv[1] if len(sys.argv) > 1 else CI
     with open(path, encoding="utf-8") as f:
-        real = yaml.safe_load(f)
+        real = load_yaml(f.read())
     got = violations(real)
     check(f"{os.path.relpath(path, ROOT) if path.startswith(ROOT) else path}: the operator steps are in order",
           got == [], "\n     ".join(got))
