@@ -109,9 +109,10 @@ jobs:
       # its checkout is main alone at depth 1, exported to no later step,
       # and removed by the one step that reads it, however that step ends,
       # before any of the branch's code runs in this job (review of #717,
-      # F1). The later suites run the branch's own copy of the guards with
-      # no operator: there AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE says the
-      # authority step is the gate (tests/run.py).
+      # F1). The later suites run the branch's own copy of the guards and
+      # the signing check with no operator: there
+      # AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE says the authority step is
+      # the gate (tests/run.py).
       - name: the operator's main, once main keeps no operator tree (move-plan step D)
         id: operator
         env:
@@ -251,8 +252,8 @@ jobs:
       # fleet's value at the PR's base, since this token reads no settings repository.
       - name: the branch's size (Owner-Word past commits.refuse_over)
         run: python3 tools/fabric/guards/branch_size.py ci
-      # The branch's own authority guards run here with no operator: past step D they refuse with exit 4, and the
-      # authority step above is this job's gate (tests/run.py, AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE).
+      # The branch's own authority guards and signing check run here with no operator: past step D they refuse with
+      # exit 4, and the authority step above is this job's gate (tests/run.py, AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE).
       - name: the bash suites
         env:
           AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE: "1"

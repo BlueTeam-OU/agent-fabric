@@ -566,6 +566,27 @@ def main() -> int:
         check("gated elsewhere: a guard's verdict (exit 1) and another entry's exit 4 still count",
               r.returncode == 1 and "tests/run.py: 2 suite(s) FAILED" in r.stdout and "NOT ENFORCED" not in r.stdout,
               (r.returncode, r.stdout, r.stderr))
+        # j1432: the signing checker reads the same operator and is judged in the same CI step. Its exit 4 is "no
+        # operator named and none in the engine" (tests/test_signing_rule5.py pins which refusal gets 4); its exit 1,
+        # a named operator without signing.json included, is CI's gate refusing and always counts.
+        r = subprocess.run([sys.executable, "-I", "-c", "import sys\nsys.path[:0] = sys.argv[1:]\nimport run\n"
+                            "print([c[-1] for l, _, c in run.BASH_SUITES if l == run.SIGNING_CHECK])", TESTS],
+                           capture_output=True, text=True, timeout=60)
+        check("the label run.py spares is the table's ban_unsigned_commits.py entry",
+              r.stdout.strip() == "['tools/fabric/guards/ban_unsigned_commits.py']", (r.stdout, r.stderr))
+        signing = "[(run.SIGNING_CHECK, {}, ['sh', '-c', 'exit 4'])]"
+        r = authority_run(signing, **gated)
+        check("gated elsewhere, the signing checker's exit 4 is one NOT ENFORCED line, and the run passes",
+              r.returncode == 0 and r.stdout.count("NOT ENFORCED") == 1 and "the operator is unreadable (exit 4" in r.stdout
+              and "tests/run.py: all suites passed" in r.stdout, (r.returncode, r.stdout, r.stderr))
+        r = authority_run(signing)
+        check("without the variable the signing checker's exit 4 fails the run",
+              r.returncode == 1 and "tests/run.py: 1 suite(s) FAILED" in r.stdout and "NOT ENFORCED" not in r.stdout,
+              (r.returncode, r.stdout, r.stderr))
+        r = authority_run("[(run.SIGNING_CHECK, {}, ['sh', '-c', 'exit 1']), (run.SIGNING_CHECK, {}, ['sh', '-c', 'exit 2'])]", **gated)
+        check("gated elsewhere, the signing checker's exit 1 (a refusal, a named operator without its policy) and 2 count",
+              r.returncode == 1 and "tests/run.py: 2 suite(s) FAILED" in r.stdout and "NOT ENFORCED" not in r.stdout,
+              (r.returncode, r.stdout, r.stderr))
 
         print("a case whose run never reaches the state it signals in reports that, once, and ends the run")
         # wait_until reports through check(), which would fail this file: its calls are captured here, and judged below.
