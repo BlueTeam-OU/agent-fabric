@@ -500,6 +500,49 @@ def adjudication_refusal(repo: str, pr: str, marker: review_coverage.Marker, bod
     return ""
 
 
+def label_collision_refusal(repo: str, pr: str, body: str) -> str:
+    """Why a report may not raise the findings it does, or "" when every label it raises is new to the PR.
+
+    Arm's gate tells findings with one label apart only by order, and `--defer <head>:F<n>` lifts every twin at once
+    (InterWeave#752: six partial reviews of one head, all numbered from F1), so the labels of one PR never collide.
+    Only `Finding:` lines are checked: a `Judgement:` line names a label an earlier review raised, which is what it
+    is for, so a re-review that judges F1 still open posts, and one that raises F1 again as a new finding does not
+    (it numbers past the highest, as the brief says). Every review of the PR that carries one of our markers counts,
+    whoever posted it: a label is taken the moment it is on the PR. FAILS CLOSED: reviews not read refuse, because
+    a posted review cannot be withdrawn."""
+    import errors  # here for the reason machine_lines_refusal gives: errors imports this module
+    from github.review_status.base import review_order
+    mine = errors.parse_machine_lines(body)
+    raised = [label for label, _ in mine.findings] if mine is not None and not mine.unparsed else []
+    if not raised:
+        return ""
+    try:
+        reviews = gh.api_list(f"repos/{repo}/pulls/{pr}/reviews")
+    except (gh.GhError, ValueError, TypeError) as e:
+        return f"the reviews of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so its taken finding labels are unknown"
+    first: dict[str, dict] = {}
+    for review in sorted((r for r in reviews if isinstance(r, dict)), key=review_order):
+        text = review.get("body") or ""
+        if not (text.startswith(REVIEW_MARKER) or text.startswith(review_coverage.V2_PREFIX)):
+            continue
+        posted = errors.parse_machine_lines(text)
+        if posted is None or posted.unparsed:
+            continue
+        for label, _ in posted.findings:
+            first.setdefault(label, review)
+    taken = [label for label in raised if label in first]
+    if not taken:
+        return ""
+    def where(review: dict) -> str:
+        marker = review_coverage.parse_marker(review.get("body") or "")
+        head = f", on {marker.head[:12]}" if marker else ""
+        return f"{review.get('html_url') or 'review ' + str(review.get('id'))}{head}"
+    named = "; ".join(f"{label} first posted in {where(first[label])}" for label in taken)
+    return (f"it raises {', '.join(taken)}, already used by a review of PR #{pr} ({named}). Labels of one PR never "
+            "collide: number the new findings past the highest posted, and judge an earlier finding with a "
+            "`Judgement:` line, never by raising its label again")
+
+
 def pr_commit_refusal(repo: str, pr: str, sha: str, head: str, base_branch: str) -> str:
     """Why sha is not known to be a commit of the PR, or "" when it is. FAILS CLOSED, as locale_only: a list not
     read does not say the sha is in it, and one GitHub cut is decided by ancestry (evidence.beyond_cut_refusal)."""
@@ -747,6 +790,9 @@ def run(argv: list[str], stdin) -> int:
         if refusal:
             die(f"not posting this report: {refusal}.")
     refusal = range_refusal(root, marker, coverage)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
+    refusal = label_collision_refusal(repo, pr, body)
     if refusal:
         die(f"not posting this report: {refusal}.")
     # The brief's purpose decides, never the order of two checks (REQUEST 01a248d1): a base base_refusal accepts may
