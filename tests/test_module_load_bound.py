@@ -45,6 +45,25 @@ class LoadByPath(unittest.TestCase):
         b = paths.load_by_path("j244_probe", self.file)
         self.assertEqual((a.VALUE, b.VALUE), (1, 2))
 
+    def test_a_replacement_with_the_same_size_and_mtime_is_read(self):
+        # with bytecode written (the default): importlib alone would run the old .pyc
+        a = paths.load_by_path("j244_probe", self.file)
+        st = os.stat(self.file)
+        other = self.file + ".new"
+        with open(other, "w") as fh:
+            fh.write("VALUE = 2\n")   # the size of "VALUE = 1\n"
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(other, self.file)
+        self.assertEqual((a.VALUE, paths.load_by_path("j244_probe", self.file).VALUE), (1, 2))
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_a_file_made_unreadable_raises_not_the_cached_module(self):
+        paths.load_by_path("j244_probe", self.file)
+        os.chmod(self.file, 0)
+        self.addCleanup(os.chmod, self.file, 0o644)
+        with self.assertRaises(PermissionError):
+            paths.load_by_path("j244_probe", self.file)
+
     def test_a_missing_file_raises_not_a_stale_module(self):
         paths.load_by_path("j244_probe", self.file)
         os.unlink(self.file)
