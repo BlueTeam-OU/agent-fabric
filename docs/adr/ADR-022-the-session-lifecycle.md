@@ -103,10 +103,10 @@ the same command asks on one account and not on another.
    workspace settings also drain the inbox once at session
    start, which a hold does not stop. The line, the opening prompt and
    the gzcoord-receive skill say when the watch is run again: after a
-   delivery, a quiet end at its deadline, its Bash timeout, and a give-up
-   on an unreachable relay (exit 5), whose 15 minutes are the pause; on
-   any other exit the session reads the reason and does not
-   (A 2026-11-27).
+   delivery, a quiet end at its deadline and its Bash timeout; on any
+   other exit the session reads the reason and does not
+   (A 2026-11-27). An unreachable carrier is retried to the deadline
+   and ends quiet, so the watch has no give-up exit (A 2026-12-10).
 3. One watch per session: the cursor is per address, and a second
    consumer steals deliveries from the first. The watch is run by the bare
    command name, never through an expansion (ADR-009 §5 rule 8).
@@ -311,3 +311,4 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-12-05 | A landed patch is matched whitespace-exact, not by a merge | §5 rule 11: `git patch-id --verbatim` of every commit among the default branch's since the merge base replaces cherry plus an unchanged merged tree, which kept 8 of 9 landed branches whose code main changed later |
 | 2026-12-09 | A live job's branch is never swept | §5 rule 11: a branch a queued, active, paused, blocked or handing-over job names is kept by every landing rule, locally and on origin; an unreadable job list keeps every landed branch, said (j227, #842) |
 | 2026-12-09 | A project's hooks reach the fabric from any worktree | §5 rule 9: a managed project's `.claude/settings.json` is the template rendered by `fabric_settings.py --project`, with `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}` in place of the sibling path (j162) |
+| 2026-12-10 | The watch has no exit 5 since W15-A | §5 rule 2: run again after a delivery, a quiet end and a timeout; the relay give-up (exit 5) is gone with the inbox's relay half |
