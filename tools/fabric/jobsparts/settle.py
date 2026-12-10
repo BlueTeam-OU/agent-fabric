@@ -237,8 +237,37 @@ def memory_dirs(job: dict, candidates: list[str], notes: list[str] | None = None
 UNCHANGED = "your memory directory has not changed during"
 
 
+def stranded_memory(job: dict, candidates: list[str]) -> str | None:
+    """The refusal when a file written since the job started sits under a linked worktree's own slug, where neither this
+    check nor the drain reads: the harness names the main checkout's memory directory to a session in a worktree, yet
+    sessions have built the path from their cwd slug instead (j136, j138). None when nothing is stranded, or when the job
+    has no readable start time (memory_changed says so). Not UNCHANGED, so `--no-memory` never lifts it: the lesson exists,
+    it is only in the wrong place."""
+    since = started_at(job)
+    if since is None:
+        return None
+    layout = _load("fabric_layout", os.path.join(FABRIC_ROOT, "tools", "fabric", "layout.py"))
+    for wc in dict.fromkeys(os.path.abspath(c) for c in candidates if c):
+        main = layout.main_checkout(wc)
+        if main == wc:
+            continue
+        stray = os.path.expanduser(f"~/.claude/projects/{layout.memory_slug(wc)}/memory")
+        try:
+            names = sorted(n for n in os.listdir(stray) if os.stat(os.path.join(stray, n)).st_mtime >= since)
+        except OSError:
+            continue        # no such directory, or one that vanished or a dangling link: nothing written there is known
+        if names:
+            return (f"memory written since {job['id']} started is under the worktree's own slug, which nothing reads: "
+                    f"{', '.join(names)} in {stray}; move them to {layout.default_memory_dir(wc)} "
+                    "(with their MEMORY.md lines); --no-memory does not lift this")
+    return None
+
+
 def memory_changed(job: dict, candidates: list[str]) -> str | None:
     """None when a memory file changed since the job started; otherwise the problem."""
+    stranded = stranded_memory(job, candidates)
+    if stranded:
+        return stranded
     notes: list[str] = []
     dirs, tried = memory_dirs(job, candidates, notes)
     if not dirs:

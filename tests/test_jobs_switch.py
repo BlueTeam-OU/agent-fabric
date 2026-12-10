@@ -944,6 +944,35 @@ def main() -> int:
         w.memory_of = w.repo
         rc, out, err = w.switch(cwd=wt)
         check("a session launched in the main checkout settles a job in its linked worktree", rc == 0, err)
+
+        # j317: the harness names the MAIN checkout's memory directory to a session in a worktree, yet sessions built the path
+        # from their cwd slug; a file there is read by neither the check nor the drain.
+        def worktree_world(label: str):
+            ww = World()
+            wwt = ww.repo + "-wt"
+            subprocess.run(["git", "-C", ww.repo, "worktree", "add", "-q", "-b", f"wt-{label}", wwt], check=True, env=jobs_world.git_env())
+            jj = ww.add(f"job in a linked worktree ({label})", "--working-copy", wwt)
+            ww.sw("start", jj)
+            ww.sw("drop", jj, "done with it")
+            ww.add("next")
+            os.utime(os.path.join(key(ww.repo), "fact.md"), (1, 1))
+            return ww, wwt
+        w, wt = worktree_world("stranded")
+        w.memory_of = wt
+        rc, out, err = w.switch(cwd=wt)
+        stray = key(wt)
+        check("(a) memory written only under the worktree's own slug is refused, naming the file, that directory and the main checkout's",
+              rc == 1 and "under the worktree's own slug" in err and "fact.md" in err and stray in err and key(w.repo) in err, err)
+        rc, out, err = w.sw("switch", "--no-memory", "the reflection found nothing to write", cwd=wt)
+        check("(a) …and --no-memory does not lift it", rc == 1 and "under the worktree's own slug" in err, err)
+        os.utime(os.path.join(stray, "fact.md"), (1, 1))
+        w.memory_of = w.repo
+        rc, out, err = w.switch(cwd=wt)
+        check("(c) old files under the worktree's slug and a new one under the main checkout's pass", rc == 0, err)
+        w, wt = worktree_world("main")
+        w.memory_of = w.repo
+        rc, out, err = w.switch(cwd=wt)
+        check("(b) memory written under the main checkout's slug passes", rc == 0 and not os.path.exists(key(wt)), err)
         settle_mod = sys.modules["fabric_jobs.settle"]
         real_text = settle_mod.vcs.text
         def failing(repo, *a, **k):
