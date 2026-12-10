@@ -1256,7 +1256,7 @@ def main() -> int:
                       rc == 2 and not posted() and "different purposes" in out and said in out
                       and "would post" not in out, f"rc={rc}\n{out}")
 
-        # REQUEST 01a25f46 (InterWeave#752): six partial reviews of one head all numbered from F1, and arm's gate told
+        # REQUEST 01a25f46 (one PR, six reviews): six partial reviews of one head all numbered from F1, and arm's gate told
         # the twins apart only by order. A label the PR already has is refused, whoever its review was posted by.
         print("post-review: a finding label already posted on the PR is refused")
         taken = with_lines(checkpoint_review(), "Finding: F1 | P3 | likely | a.py:1 | the first F1\n"
