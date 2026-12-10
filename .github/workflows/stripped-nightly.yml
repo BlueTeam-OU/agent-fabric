@@ -106,7 +106,7 @@ jobs:
           echo "installing: $pkgs"
           $INSTALL $pkgs ShellCheck python3-pip hostname minisign   # bubblewrap comes from packages.sh (bwrap, host contract)
           pipi="python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore"
-          $pipi --break-system-packages ruff==0.16.7 jsonschema || $pipi ruff==0.16.7 jsonschema
+          $pipi --break-system-packages ruff==0.16.7 jsonschema git-filter-repo==2.47.0 || $pipi ruff==0.16.7 jsonschema git-filter-repo==2.47.0
       - name: the fleet's pinned Python, as a host installs it (as root, before the unprivileged login)
         run: /usr/bin/python3 tools/fabric/python_pin.py install && /usr/bin/python3 tools/fabric/python_pin.py check
       - name: every tool of the contract answers
@@ -132,5 +132,7 @@ jobs:
           ln -sf /usr/local/bin/fabric-python /usr/local/lib/ci-pin-bin/python3
           on_pin="export PATH=/usr/local/lib/ci-pin-bin:\$PATH && python3 -V && "
           first=""; last=""
-          if [ "${{ matrix.shard }}" = 1 ]; then first="bash tests/run.sh static && "; last=" && bash tests/run.sh bash"; fi
+          # The nightly judges main, which CI's authority-and-signing step gated at merge; past step D main holds no
+          # operator, and the guards and the signing check answer exit 4 here, as in CI's own suites run.
+          if [ "${{ matrix.shard }}" = 1 ]; then first="bash tests/run.sh static && "; last=" && AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1 bash tests/run.sh bash"; fi
           su ci -c "${on_pin}cd '$GITHUB_WORKSPACE' && ${first}AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"
