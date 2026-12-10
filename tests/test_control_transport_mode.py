@@ -79,7 +79,7 @@ class State(Scratch):
         self.assertEqual(mode.read(self.dir)["mode"], "relay-record")
 
     def test_a_state_directory_that_is_not_a_directory_holds_no_mode_file(self):
-        # The journal says that failure in its own words (exit 6 in the watch); the mode must not pre-empt it with another.
+        # The journal says that failure in its own words (the watch's own line); the mode must not pre-empt it with another.
         open(self.file, "w").close()
         self.assertEqual(mode.read(self.file)["mode"], "carrier-only")
 

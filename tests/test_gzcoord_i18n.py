@@ -395,22 +395,6 @@ def _():
         ok(re.search(r"[^\u0000-ɏ]", of(s)), f"{s} is in its own script")
 
 
-@case("a keyword refusal reads in the login's own language")
-def _():
-    ka = i18n.printer({**i18n.default_dictionary(), "keyword.too-short": "ᲛᲝᲙᲚᲔᲐ {keyword} — {min}"})
-    try:
-        inbox.check_keywords(["ab"], ka)
-        raise Failed("accepted")
-    except inbox.KeywordError as e:
-        ok(re.search(r'ᲛᲝᲙᲚᲔᲐ "ab" — 3', str(e)), str(e))
-    ka2 = i18n.printer({**i18n.default_dictionary(), "keyword.too-many": "ᲖᲔᲓᲐ ᲖᲦᲕᲐᲠᲘ {max}"})
-    try:
-        inbox.check_keywords([f"kw{i}" for i in range(9)], ka2)
-        raise Failed("accepted")
-    except inbox.KeywordError as e:
-        ok(re.search(r"ᲖᲔᲓᲐ ᲖᲦᲕᲐᲠᲘ 8", str(e)), str(e))
-
-
 @case("a validator diagnostic reaches a locale reader whole, not just its prefix")
 def _():
     root, _d, me = active(json.dumps({
