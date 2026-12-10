@@ -1176,6 +1176,13 @@ def main() -> int:
         check("a Finding: whose label an earlier review of the PR used: exit 2, nothing sent, naming label, review and head",
               rc == 2 and not posted() and "already used" in out and "F1 first posted in " in out
               and "pullrequestreview-4242" in out and f"on {c1[:12]}" in out, f"rc={rc}\n{out}")
+        # Six twins of F1 (the incident): the review named is the FIRST one posted, whatever order the list came in.
+        twin = {**taken, "id": 4243, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4243"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([twin, taken]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | again\n" + cover("sub/c.py"), header=rerun)
+        check("a label held by two reviews: the first posted (lowest id) is named, not the listed first or the last",
+              rc == 2 and "pullrequestreview-4242" in out and "pullrequestreview-4243" not in out, f"rc={rc}\n{out}")
         rc, out = relabel("Finding: F3 | P2 | likely | sub/c.py:1 | new", "Finding: F2 | P3 | likely | sub/c.py:2 | twin")
         check("…one collision among fresh labels refuses the whole report, naming only the one",
               rc == 2 and not posted() and "F2 first posted" in out and "F3 first" not in out, f"rc={rc}\n{out}")
@@ -1198,7 +1205,7 @@ def main() -> int:
         check("…a label taken in a review another account posted still collides",
               rc == 2 and not posted() and "already used" in out, f"rc={rc}\n{out}")
         v2_pr(c2, listed=(c0, c1, c2))
-        put("reviews.json", json.dumps([{**taken, "body": "someone's note: Finding: F1 | P2 | likely | a.py:1 | not ours"}]))
+        put("reviews.json", json.dumps([{**taken, "body": "a person's review\nFinding: F1 | P2 | likely | a.py:1 | not ours"}]))
         rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("a.py", "sub/c.py"), header=full)
         check("…and a review that carries none of our markers takes no label",
               rc == 0 and posted(), f"rc={rc}\n{out}")
