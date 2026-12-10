@@ -132,7 +132,8 @@ jobs:
           ln -sf /usr/local/bin/fabric-python /usr/local/lib/ci-pin-bin/python3
           on_pin="export PATH=/usr/local/lib/ci-pin-bin:\$PATH && python3 -V && "
           first=""; last=""
-          # The nightly judges main, which CI's authority-and-signing step gated at merge; past step D main holds no
-          # operator, and the guards and the signing check answer exit 4 here, as in CI's own suites run.
+          # This run is handed no operator; past step D the guards and the signing check answer exit 4 here, as in CI's
+          # own suites run, and the gate is elsewhere: for main, CI's authority-and-signing step at merge; for a pull
+          # request, that step in the same PR's ci.yml run; a dispatched branch merges nothing from this run.
           if [ "${{ matrix.shard }}" = 1 ]; then first="bash tests/run.sh static && "; last=" && AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1 bash tests/run.sh bash"; fi
           su ci -c "${on_pin}cd '$GITHUB_WORKSPACE' && ${first}AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"
