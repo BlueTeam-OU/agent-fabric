@@ -1809,8 +1809,11 @@ def main() -> int:
         fresh_ledger(); set_pr(); mode("ok")
         os.makedirs(ledger_file)   # a ledger that cannot be written: the path is a directory
         r = run("7", req)
-        check("a ledger that cannot be written warns and changes neither the review nor its exit",
-              r.returncode == 0 and posted() and "ledger row could not be written" in r.stderr, (r.returncode, r.stderr))
+        # post-review ties the header's dispatch_id and purpose to this row (REQUEST 01a259ef): without it the
+        # report is not posted, and the run says why, twice (the warning, then the refusal).
+        check("a ledger that cannot be written warns, and post-review refuses the report it cannot vouch for",
+              r.returncode == 1 and not posted() and "ledger row could not be written" in r.stderr
+              and "cannot be read" in r.stderr, (r.returncode, r.stderr))
         os.rmdir(ledger_file)
         fresh_ledger()
 
