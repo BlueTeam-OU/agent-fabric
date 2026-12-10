@@ -59,9 +59,9 @@ notice it in, so waiting for it is deaf until someone restarts the
 session (ADR-022 rule 2). A
 carrier primary never ends on 5 (it retries to the deadline). On any
 other exit the output is the reason, and you do not run
-it again until it is fixed: 1 a usage line, an unreadable journal or
-the retired `--keyword`, 7 an internal error (the watch's last
-resort). Exit 2 belongs to `--replay` alone: the message named is not
+it again until it is fixed: 1 a usage line or the retired
+`--keyword`, 7 an internal error or `GZCOORD_JOURNAL=off` (the
+watch's last resort). Exit 2 belongs to `--replay` alone: the message named is not
 addressed to you. A session left without a watch that way is reported
 to fabric-coordinator from outside it (`fabric-ctl <login> deaf`), but
 only after 10 minutes and only while work waits for it (a queued
