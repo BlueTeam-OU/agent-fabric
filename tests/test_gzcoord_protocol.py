@@ -1302,7 +1302,7 @@ def _():
     fifty = render({"classified": [mine(700 + i, meta(str(i).zfill(2)) + "\n\n" + long_body) for i in range(50)]},
                    me, "c", None, cap=cap)
     ok(length(fifty) <= cap)
-    ok(re.search(r"\n  … and \d+ more for you, each read by its MESSAGE-ID with gzcoord-inbox --replay <message-id>$", fifty),
+    ok(re.search(r"\n  … and \d+ more for you, not listed here: gzcoord-inbox --history lists them with their MESSAGE-IDs$", fifty),
        f"a listing that dropped lines says so: {fifty[-200:]}")
 
 

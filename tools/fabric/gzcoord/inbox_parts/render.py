@@ -11,6 +11,9 @@ from ..carrier import CARRIER_LABEL
 from ..gzmsg import en
 from .records import one_line, REPLAY_CMD
 
+# The listing's dropped messages carry no id here; the journal lists every one addressed to this account by MESSAGE-ID.
+HISTORY_CMD = "gzcoord-inbox --history"
+
 
 # ── one delivery, as the session reads it ────────────────────────────
 # THE NOTIFICATION CAP. What a --follow watch prints reaches the session as a
@@ -137,7 +140,7 @@ def render(res: dict, me: dict, channel: str, taxonomy: gzmsg.Taxonomy | None, c
                 for p in parts]
 
         def tail_for(n: int) -> str:
-            return t("cap.more-for-you-id", {"n": len(parts) - n, "replay_cmd": REPLAY_CMD}) if n < len(parts) else ""
+            return t("cap.more-for-you-history", {"n": len(parts) - n, "history_cmd": HISTORY_CMD}) if n < len(parts) else ""
 
         others_line = t("cap.and-others", {"count": len(others)}) if others else ""
         n = 0
