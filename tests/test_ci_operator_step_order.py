@@ -41,10 +41,10 @@ import sys
 # plain or quoted scalars, or documents. A flow collection it cannot read stays
 # a string; the rules read none of those.
 
-_KEY = re.compile(r"""^("[^"]*"|'[^']*'|[^\s:#'"\[{][^:]*?)\s*:(?:\s+(.*))?$""")
-_BLOCK_HEAD = re.compile(r"^([|>])([+-]?)(\d?)$")
-_INT = re.compile(r"^[-+]?\d+$")
-_FLOAT = re.compile(r"^[-+]?(?:\d+\.\d*|\.\d+)(?:[eE][-+]?\d+)?$")
+_KEY = re.compile(r"""^("[^"]*"|'[^']*'|[^\s:#'"\[{][^:]*?)\s*:(?:\s+(.*))?\Z""")
+_BLOCK_HEAD = re.compile(r"^([|>])([+-]?)(\d?)\Z")
+_INT = re.compile(r"^[-+]?\d+\Z")
+_FLOAT = re.compile(r"^[-+]?(?:\d+\.\d*|\.\d+)(?:[eE][-+]?\d+)?\Z")
 
 
 def _strip_comment(text: str) -> str:
