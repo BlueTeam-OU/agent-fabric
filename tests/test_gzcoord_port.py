@@ -310,7 +310,7 @@ def _():
     r = run("gzcoord-send")
     eq((r.returncode, r.stderr), (1, "usage: gzcoord-send <file>|- [--dry-run] [--force]\n"))
     r = run("gzcoord-inbox", "--replay")
-    eq((r.returncode, r.stderr), (1, "usage: gzcoord-inbox --replay <seq|message-id>\n"))
+    eq((r.returncode, r.stderr), (1, "usage: gzcoord-inbox --replay <message-id>\n"))
 
 
 @case("with the interpreter or the module unavailable each entry says one line and exits with its tool's status, never a trace")

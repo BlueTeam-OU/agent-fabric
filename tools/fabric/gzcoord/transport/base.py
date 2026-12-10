@@ -5,9 +5,8 @@ A transport carries GZCOORD/1 text from one login to another. Four verbs: `send`
 for this login, `ack` a record received, `health` of the carrier. The grammar and the wire are not here; each transport
 speaks its own (relay.py, carrier.py) and this module only names the shapes both answer with.
 
-`Primary` is the transport of record (ADR-064 rule 11): the one whose answer is the exit status, whose record `--history`
-and `--replay` read, and which starts, refuses a token and explains its failures in its own terms. A mirror carries a copy
-and is never asked for those, so it need not implement them; moving the record to another transport is the day it must."""
+`Primary` is the transport of record (ADR-064 rule 11): the one whose answer is the exit status, and which starts, refuses a token and explains its failures in its own terms. A mirror carries a copy
+and is never asked for those, so it need not implement them; moving the record to another transport is the day it must. `--history` and `--replay` read the account's journal, not a Primary."""
 from __future__ import annotations
 
 import threading
@@ -52,9 +51,6 @@ class Transport(Protocol):
 
 
 class Primary(Transport, Protocol):
-    def newest(self, limit: int, timeout: float | None = None) -> Any:
-        """The newest `limit` records of the channel's record, whole, as the transport answered; no cursor moves."""
-
     def refresh(self, error: BaseException) -> bool:
         """True when `error` was a refused credential and a fresh one has been taken, so the call may be made once more.
         False for every other error: it stands."""

@@ -60,11 +60,10 @@ class CarrierPrimary(CarrierTransport):
     listed, so an idle arm costs one adapter call per slice."""
 
     def __init__(self, ask: adapter.Adapter | None = None, *, address: str = "",
-                 journal_newest: Callable[[int], list[dict]] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(ask)
         self._address = address
-        self._journal_newest, self._clock = journal_newest, clock
+        self._clock = clock
         self._last_ids: tuple[str, ...] = ()
         self._last_at = 0.0
 
@@ -86,12 +85,6 @@ class CarrierPrimary(CarrierTransport):
             abort.wait(max(0.0, min(seconds, SAME_PAGE_PAUSE_S - (now - self._last_at))))
         self._last_ids, self._last_at = ids, self._clock()
         return records
-
-    def newest(self, limit: int, timeout: float | None = None) -> Any:
-        """The journal's newest rows (inbox_parts/records.py `journal_newest`): the carrier keeps no past of its own."""
-        if self._journal_newest is None:
-            raise adapter.CarrierError("this transport was opened without a journal to read")
-        return {"messages": self._journal_newest(limit)}
 
     def refresh(self, error: BaseException) -> bool:
         return False      # the carrier has no token: the PeerId is the credential (ADR-064 rule 9)

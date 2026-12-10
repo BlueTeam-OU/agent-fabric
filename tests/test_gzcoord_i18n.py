@@ -305,7 +305,7 @@ def _():
     d, en = i18n.dictionary(me, root=root, env={}), i18n.default_dictionary()
     eq(d["inbox.others-header"], "ᲗᲐᲠᲒᲛᲐᲜᲘ (SPEC §17):")
     eq(d["inbox.head"], en["inbox.head"], "an empty value is not a translation")
-    eq(d["delivery.title"], en["delivery.title"], "a key it lacks falls back, never invented")
+    eq(d["delivery.carrier-title"], en["delivery.carrier-title"], "a key it lacks falls back, never invented")
     ok("nothing.like-this" not in d, "a key the default does not have is not added")
 
 
@@ -335,7 +335,8 @@ def fixture() -> dict:
         return {"seq": seq, "id": f"r{seq}", "sender": "h/sender", "timestamp": "2026-09-21T08:00:00Z", "content": content}
     return {"delivered": True, "classified": [
         {"rec": rec(1, body("01a0-1", "TO: h/me")),
-         "msg": {"type": "OBSERVATION", "metadata": {"MESSAGE-ID": "01a0-1", "TO": "h/me", "SUBJECT": "a subject"}}, "isMine": True},
+         "msg": {"type": "OBSERVATION", "metadata": {"MESSAGE-ID": "01a0-1", "TO": "h/me", "SUBJECT": "a subject"}}, "isMine": True,
+         "iw": {"mid": "01a0-1"}},
         {"rec": rec(2, body("01a0-2", "TO: h/other")),
          "msg": {"type": "OBSERVATION", "metadata": {"MESSAGE-ID": "01a0-2", "TO": "h/other", "SUBJECT": "other"}}, "isMine": False},
     ]}
@@ -472,7 +473,7 @@ def _():
     ok(re.search(r"^gzcoord inbox for h/me \(language-culture\): 1 for you, 1 not addressed to you, on gzapp:gzcoord$", out, re.M),
        out)
     ok(re.search(r"^Not addressed to you — listed, bodies not read \(SPEC §17\):$", out, re.M), out)
-    ok(re.search(r"^--- relay seq 1, from h/sender, 2026-09-21T08:00:00Z$", out, re.M), out)
+    ok(re.search(r"^--- \S+, from h/sender, 2026-09-21T08:00:00Z$", out, re.M) and "relay" not in out, out)
 
 
 # ── cases that run a command beside a function: ported whole ─────────
@@ -500,7 +501,7 @@ def _():
     eq(last_line(r.stderr), i18n.default_dictionary()["replay.usage"])
 
 
-USAGE_KA = "ᲒᲐᲛᲝᲧᲔᲜᲔᲑᲐ: gzcoord-inbox --replay <seq|message-id>"
+USAGE_KA = "ᲒᲐᲛᲝᲧᲔᲜᲔᲑᲐ: gzcoord-inbox --replay <message-id>"
 
 
 def live_env(values: dict) -> tuple[str, dict, dict]:

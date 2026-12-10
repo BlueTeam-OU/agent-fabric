@@ -116,9 +116,11 @@ CONTRACT, frozen from the Node:
                                 (addressed, seq, sender, when, type,
                                 metadata, text, carrier, sender_verified,
                                 and for a journal row state)
-            --history [<seq>]   one line per message addressed here, from
+            --history           one line per message addressed here, from
                                 the journal; bodies stay with --replay;
-                                the cursor does not move
+                                the cursor does not move. A number after it
+                                keeps the rows with a carrier seq at or
+                                above it, which only a retired carrier set
             --held              is this account's inbox held (planning)?
   env       no relay setting, token or transport mode is read (W15 of the
             transport cutover plan). AGENT_FABRIC_ROOT, AGENT_FABRIC_STATE_DIR,
@@ -183,8 +185,6 @@ as a journal that cannot keep it does. --replay and --history leave no
 bypass line, journal on or off: they show what the journal
 already holds and acknowledge nothing, and the journal is only read by them
 (episodic.open_readonly), in either mode.
-A replay ahead of the drain shows a record no line or row records yet: it
-is logged when the drain or the watch delivers it.
 """
 from __future__ import annotations
 
@@ -215,9 +215,8 @@ from .inbox_parts.config import CARRIER_ONLY_CHANNEL  # noqa: F401
 from .inbox_parts.config import git_toplevel  # noqa: F401
 from .inbox_parts.config import inbox_root  # noqa: F401
 from .inbox_parts.tokens import identity, for_me  # noqa: F401
-from .inbox_parts.records import _records, _when, one_line, _parse_quiet, replay, HISTORY_WINDOW  # noqa: F401
-from .inbox_parts.records import history, RETRANSMISSION_LOOKUP_MS, mark_retransmissions  # noqa: F401
-from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, history_journal_only, journal_newest, journal_record, replay_journal_row  # noqa: F401
+from .inbox_parts.records import _when, one_line, _parse_quiet, HISTORY_WINDOW  # noqa: F401
+from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, journal_record, replay_journal_row  # noqa: F401
 from .inbox_parts.records import REPLAY_CMD  # noqa: F401
 from .inbox_parts.hold import hold_dir, pid_start, pid_alive, hold_status, HOLD_POLL_MS  # noqa: F401
 from .inbox_parts.render import NOTIFICATION_CAP, MAX_FLAG_LINES, _SECTION, cut_at_line  # noqa: F401
@@ -480,8 +479,7 @@ def main(argv: list[str]) -> int:
     journal = bypass_inbound if off else (lambda recs: journal_inbound(recs, who))
     ep = _episodic()
     try:
-        tp = transport.open_transport(me=me, journal_off=off, state_dir=ep.state_dir(), iso_now=ep.now,
-                                      journal_newest=lambda n: journal_newest(ep, n))
+        tp = transport.open_transport(me=me, journal_off=off, state_dir=ep.state_dir(), iso_now=ep.now)
     except transport.ModeError as e:      # receiving with GZCOORD_JOURNAL=off
         print(f"gzcoord-inbox: {e}", file=refusal_out)
         return 7
@@ -512,9 +510,6 @@ def main(argv: list[str]) -> int:
             return
         cause["reason"] = reason
         print(held_line(reason, n), flush=True)
-
-    def fetch_recent(_done: threading.Event) -> Any:
-        return primary.newest(HISTORY_WINDOW, RETRANSMISSION_LOOKUP_MS / 1000)
 
     def mine_fn(msg: dict) -> bool:
         return for_me(msg, me)
@@ -627,7 +622,6 @@ def main(argv: list[str]) -> int:
                 down = False
             if r["delivered"]:
                 cause["reason"] = None
-                mark_retransmissions(r["classified"], fetch_recent)
                 show_page(r, lambda: print(with_queued(render(r, me, channel, taxonomy, cap=NOTIFICATION_CAP, t=t,
                                                                 reminder=reminder), r["classified"], me), flush=True))
                 if until_delivery:
@@ -644,7 +638,6 @@ def main(argv: list[str]) -> int:
         print(t("wait.nothing", {"channel": channel, "waited": res["waited"], "others_passed": res["othersPassed"]}))
     if not res["delivered"]:
         return 0
-    mark_retransmissions(res["classified"], fetch_recent)
     show_page(res, lambda: print(with_queued(render(res, me, channel, taxonomy, t=t, reminder=reminder),
                                              res["classified"], me)))
     return 0

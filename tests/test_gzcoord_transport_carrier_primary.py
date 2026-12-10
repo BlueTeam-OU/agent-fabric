@@ -320,29 +320,6 @@ class Units(unittest.TestCase):
         finally:
             carrier_transport.SAME_PAGE_PAUSE_S = saved
 
-    def test_newest_is_the_journals_rows_and_without_a_journal_it_raises(self):
-        rows = [{"id": "m", "content": "c"}]
-        p = self.primary(lambda req, t: {}, journal_newest=lambda n: rows[:n])
-        self.assertEqual(p.newest(5), {"messages": rows})
-        with self.assertRaises(adapter.CarrierError):
-            self.primary(lambda req, t: {}).newest(5)
-
-    def test_replay_labels_a_row_by_the_journal_only_when_the_caller_says_the_page_is_the_journals(self):
-        import io
-        from contextlib import redirect_stdout
-        from gzcoord.inbox_parts import records
-        rec = {"id": "m", "seq": None, "sender": "x/y", "timestamp": "T", "content": C.msg(1), "carrier": "interweave",
-               "sender_verified": True}
-        out = {}
-        for journal in (False, True):
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                code = records.replay({"messages": [rec]}, "c", C.mid(1), {"address": C.ME, "slug": "x"}, None, True, journal)
-            out[journal] = (code, json.loads(buf.getvalue()))
-        self.assertEqual((out[False][1]["carrier"], out[False][1]["sender_verified"]), (records.RELAY_CARRIER, False),
-                         "a relay page claiming to be verified is never believed")
-        self.assertEqual((out[True][1]["carrier"], out[True][1]["sender_verified"]), ("interweave", True))
-
 
 if __name__ == "__main__":
     unittest.main()

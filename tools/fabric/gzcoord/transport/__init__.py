@@ -27,15 +27,14 @@ ModeError = mode.ModeError
 
 def open_transport(*, me: dict, journal_off: bool = False, state_dir: str | None = None,
                    iso_now: Callable[[], str] | None = None,
-                   journal_newest: Callable[[int], list[dict]] | None = None, record_only: bool = False,
+                   record_only: bool = False,
                    for_send: bool = False) -> TransportMux:
     """`me` is the login's identity (its `address` is the consumer and the sender). `state_dir` and `iso_now` give the receiving
-    side its shown ledger; without them the mux only sends. `journal_newest` is what the carrier's `newest` reads
-    (inbox_parts.records.journal_newest over the account's journal); without it the carrier cannot answer `newest`.
+    side its shown ledger; without them the mux only sends.
     `record_only` is the read of the record (--replay, --history): no logs. `journal_off` with `for_send` is a send's route;
     `journal_off` alone is a receive's, refused with ModeError, which a caller says in one line."""
     if journal_off and not for_send and not record_only:
         raise ModeError("receiving with GZCOORD_JOURNAL=off is refused: the carrier starts only with a journal "
                         "(ADR-064 rule 8); the human relay is the break-glass")
-    return TransportMux(CarrierPrimary(address=me["address"], journal_newest=journal_newest), me=me,
+    return TransportMux(CarrierPrimary(address=me["address"]), me=me,
                         state_dir=None if record_only else state_dir, iso_now=iso_now)
