@@ -113,7 +113,20 @@
       ".netrc",
       ".pgpass",
       "auth.json",
-      "Secrets/x.md"
+      "Secrets/x.md",
+      "certs/server.key",
+      "AuthKey_X.p8",
+      "android/release.keystore",
+      "x.jks",
+      "x.ppk",
+      ".husky/pre-commit",
+      "sa-key.json",
+      "deploy_key",
+      ".docker/config.json",
+      "kubeconfig",
+      ".kube/config",
+      "secring.gpg",
+      "service-account-key.json"
     ],
     "not_cases": [
       "README.md",
