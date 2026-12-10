@@ -272,30 +272,90 @@ _PATH = re.compile(r"(?<![\w/.:@-])(?:\./)?(?:%s)/" % "|".join(re.escape(d) for 
 # What the steps before the judging step run today (the timestamp proofs' fetch
 # and the operator probe), and no more: a command added there is judged by
 # widening this list, not by a detector that guesses what runs branch code.
-# `git` is no way in: it runs no hook or filter of the branch's.
+# `git` is listed because those steps run it; which git runs and what it reads
+# are held by refusing any assignment before a command and by _PATH below.
 ALLOWED_COMMANDS = frozenset({"git", "echo", "[", "exit"})
 SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "fi", "!", "{", "}"})
-# A command inside a word is a command too, and blanking quotes below would hide it.
+# A command inside a word is a command too, and the scan below reads no quoted text.
 _SUBSTITUTION = re.compile(r"\$\(|`|<<|[<>]\(")
-_QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
-_COMMENT = re.compile(r"(?:^|(?<=\s))#[^\n]*")
-_SEPARATOR = re.compile(r"\n|;|&&|\|\||\||&|\(|\)")
-_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=\S*\Z")
 _REDIRECT = re.compile(r"\d*(?:>>|>&|<&|>|<)(\S*)\Z")
 
 
-def commands(run: str) -> list[str]:
-    """The command word of each simple command in a run: script, quoted text
-    blanked so a `;` inside an echo is not a separator."""
-    text = _COMMENT.sub("", _QUOTED.sub("_quoted_", run.replace("\\\n", " ")))
+def _segments(run: str) -> list[list[str]] | None:
+    """The words of each simple command, in one left-to-right pass as the shell
+    reads them, so a quote inside a comment or an escaped one cannot pair with a
+    later quote and hide the commands between. Quoted text is one opaque word
+    piece. None for what this pass does not read: an unterminated quote, or a
+    backslash outside quotes other than a line continuation."""
+    segments: list[list[str]] = [[]]
+    word = ""
+
+    def flush() -> None:
+        nonlocal word
+        if word:
+            segments[-1].append(word)
+        word = ""
+
+    i = 0
+    while i < len(run):
+        ch = run[i]
+        if ch == "\\":
+            if run[i + 1:i + 2] != "\n":
+                return None
+            flush()
+            i += 2
+        elif ch == "'":
+            end = run.find("'", i + 1)
+            if end < 0:
+                return None
+            word += "_quoted_"
+            i = end + 1
+        elif ch == '"':
+            end = i + 1
+            while end < len(run) and run[end] != '"':
+                end += 2 if run[end] == "\\" else 1
+            if end >= len(run):
+                return None
+            word += "_quoted_"
+            i = end + 1
+        elif ch == "#" and not word:
+            end = run.find("\n", i)
+            i = len(run) if end < 0 else end
+        elif ch in " \t":
+            flush()
+            i += 1
+        elif ch == "&" and word.endswith((">", "<")):
+            word += ch
+            i += 1
+        elif run[i:i + 2] in ("&&", "||"):
+            flush()
+            segments.append([])
+            i += 2
+        elif ch in "\n;|&()":
+            flush()
+            segments.append([])
+            i += 1
+        else:
+            word += ch
+            i += 1
+    flush()
+    return segments
+
+
+def commands(run: str) -> list[str] | None:
+    """The command word of each simple command in a run: script, None where the
+    script cannot be read (_segments). An assignment before a command is
+    returned as the command: it can change which program the next word runs."""
+    segments = _segments(run)
+    if segments is None:
+        return None
     found = []
-    for segment in _SEPARATOR.split(text):
-        words = segment.split()
+    for words in segments:
         while words:
             redirect = _REDIRECT.match(words[0])
             if redirect:
                 del words[:1 if redirect.group(1) else 2]
-            elif words[0] in SHELL_KEYWORDS or _ASSIGNMENT.match(words[0]):
+            elif words[0] in SHELL_KEYWORDS:
                 del words[0]
             else:
                 found.append(words[0])
@@ -324,7 +384,10 @@ def branch_code(step: dict) -> str | None:
     found = _SUBSTITUTION.search(run)
     if found:
         return f"a command substitution or here-document: {found.group(0)!r}"
-    for word in commands(run):
+    words = commands(run)
+    if words is None:
+        return "a script this check cannot read: an unterminated quote or a backslash escape"
+    for word in words:
         if word not in ALLOWED_COMMANDS:
             return f"a command not on the allow-list: {word!r}"
     found = _PATH.search(run)
@@ -524,7 +587,10 @@ def main() -> int:
             ("a command after an assignment", {"run": "FOO=1 node -e 1"}),
             ("a command substitution in an echo", {"run": 'echo "$(python3 x.py)"'}),
             ("a variable as the command", {"run": '$tool --version'}),
-            ("a python shell", {"run": "print(1)", "shell": "python"})):
+            ("a python shell", {"run": "print(1)", "shell": "python"}),
+            ("a command after a comment's apostrophe", {"run": "# it's fine\nmake test\necho 'done'"}),
+            ("a command between escaped quotes", {"run": "echo it\\'s; make test; echo \\'x"}),
+            ("a PATH assignment before git", {"run": "PATH=tools:$PATH git fetch"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
@@ -533,7 +599,8 @@ def main() -> int:
             ("a third-party action", {"uses": "actions/setup-node@abc"}),
             ("a separator inside quoted text", {"run": 'if [ -e x ]; then echo "a; python3 x.py | sh"; exit 1; fi'}),
             ("a redirect to $GITHUB_OUTPUT", {"run": 'echo "needed=true" >> "$GITHUB_OUTPUT"'}),
-            ("an || after a git fetch", {"run": "git fetch origin x 2>/dev/null || echo none"})):
+            ("an || after a git fetch", {"run": "git fetch origin x 2>/dev/null || echo none"}),
+            ("an apostrophe in a comment", {"run": "# the operator's main\ngit fetch origin x"})):
         check(f"branch_code passes {label}", branch_code(step) is None)
 
     path = sys.argv[1] if len(sys.argv) > 1 else CI
