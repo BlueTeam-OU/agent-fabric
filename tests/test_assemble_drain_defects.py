@@ -408,7 +408,7 @@ def test_a_resolving_corpus_anchor_is_kept_over_any_replacement_that_is_gone(tmp
     anchor that resolves wins; a corpus anchor that was gone already changes nothing; a project whose checkout cannot be
     looked at (the replacement unknown) keeps both and is named in anchors_lost."""
     cases = (
-        ("re-pointed path", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, False, "gone"),
+        ("re-pointed path", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, None, "gone"),
         ("lengthened marker", "gzapp:src/b.py::a marker", "gzapp:src/b.py::a marker 2026-12-07", True, False, "gone"),
         ("quoted marker", "gzapp:src/b.py::marker", "gzapp:src/b.py::'marker'", True, False, "gone"),
         ("marker absent from the named file", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, False, "gone"),
@@ -421,7 +421,8 @@ def test_a_resolving_corpus_anchor_is_kept_over_any_replacement_that_is_gone(tmp
             drain, claims_dir, out = ta.build(sub, {"alpha": ta.claims("alpha", [anchored([corpus_anchor])])})
             ta.with_agents(drain, {"h1": "dev-01"})
             seed_file(out, "gzapp/src/b.py", "a marker\n")
-            seed_file(out, "gzapp/src/c.py", "a marker\n" if new_there else "nothing\n")
+            if new_there is not None:       # None: the file the replacement names does not exist
+                seed_file(out, "gzapp/src/c.py", "a marker\n" if new_there else "nothing\n")
             ta.write_registry(out)
             with open(os.path.join(out, "projects", "registry.json"), "w", encoding="utf-8") as fh:
                 json.dump({"version": 1, "projects": {"gzapp": {}, "gamma": {}}}, fh)     # gamma: no checkout here
@@ -591,6 +592,51 @@ def test_a_slash_form_of_a_project_path_never_replaces_the_curated_named_anchor(
             else:
                 assert "*Anchors: `gzapp/src/b.py::marker`*" in text, (name, text)
                 assert report(out)["anchors_kept"] == [], (name, report(out))
+
+
+def test_a_claim_keeps_the_sections_anchor_order_and_a_removal_alone_is_the_authors(tmp: str) -> None:
+    """Review of #851 (F1, F3): the corpus holds `A, C`, both resolving. A harvest of `B, C`, B gone, leaves the section as
+    it was, in its order, with B named in anchors_kept: no rewrite, no collision for the order alone. A harvest of `C` alone
+    removes A without adding anything: the author's removal stands and nothing is reported."""
+    a, b, c = "gzapp:src/b.py::marker", "gzapp:src/b.py::'marker'", "gzapp:src/c.py::marker"
+    for name, incoming, want, kept in (("a gone replacement before a shared anchor", [b, c], f"`{a}`, `{c}`", [b]),
+                                       ("control: a removal adds nothing", [c], f"`{c}`", [])):
+        with tempfile.TemporaryDirectory() as sub:
+            drain, claims_dir, out = ta.build(sub, {"alpha": ta.claims("alpha", [anchored([a, c])])})
+            ta.with_agents(drain, {"h1": "dev-01"})
+            seed_file(out, "gzapp/src/b.py", "a marker\n")
+            seed_file(out, "gzapp/src/c.py", "a marker\n")
+            ta.write_registry(out)
+            assert ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene").returncode == 0, name
+            with open(os.path.join(claims_dir, "alpha.json"), "w", encoding="utf-8") as fh:
+                json.dump(ta.claims("alpha", [anchored(incoming)]), fh)
+            proc = ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene")
+            assert proc.returncode == 0, (name, proc.stderr)
+            assert f"*Anchors: {want}*" in ta.read(ta.proj(out, "alpha", "solution.md")), (name, ta.read(ta.proj(out, "alpha", "solution.md")))
+            assert [r["dropped"] for r in report(out)["anchors_kept"]] == kept and report(out)["anchors_lost"] == [], (name, report(out))
+            # The author's own removal is a newer text that replaces the older: said; a kept anchor is no change at all.
+            assert ("SUPERSEDED" in proc.stderr) == (not kept), (name, proc.stderr)
+
+
+def test_a_bare_project_path_with_no_standing_section_is_written_named_when_it_resolves(tmp: str) -> None:
+    """Review of #851 (F2): the rewrite alone, for a project that is not the control plane: nothing stands to pair with, so
+    only prefix_named_anchors can write `gzapp:src/b.py::marker`. Controls: the named form's file is not there, and the
+    bare form resolves in the project's own tree: both stand as written."""
+    for name, checkout, bare_there, want in (("resolves named", True, False, "gzapp:src/b.py::marker"),
+                                             ("control: the named form is gone", False, False, "gzapp/src/b.py::marker"),
+                                             ("control: the bare form resolves", True, True, "gzapp/src/b.py::marker")):
+        with tempfile.TemporaryDirectory() as sub:
+            drain, claims_dir, out = ta.build(sub, {"alpha": ta.claims("alpha", [anchored(["gzapp/src/b.py::marker"])])})
+            ta.with_agents(drain, {"h1": "dev-01"})
+            ta.write_registry(out)
+            seed_file(out, "gzapp/src/b.py" if checkout else "gzapp/other.txt", "a marker\n")
+            if bare_there:
+                seed_file(ta.working_copy(out), "gzapp/src/b.py", "a marker\n")
+            proc = ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene")
+            assert proc.returncode == 0, (name, proc.stderr)
+            assert f"*Anchors: `{want}`*" in ta.read(ta.proj(out, "alpha", "solution.md")), (name, ta.read(ta.proj(out, "alpha", "solution.md")))
+            rows = report(out)["anchors_kept"]
+            assert [r.get("rewritten") for r in rows] == ([True] if want.startswith("gzapp:") else []), (name, rows)
 
 
 def test_a_re_homed_roles_earlier_project_copy_is_retired_and_nothing_else_is(tmp: str) -> None:
@@ -1248,6 +1294,8 @@ def main() -> int:
         test_a_stale_bare_agent_fabric_anchor_never_replaces_the_resolving_prefixed_one,
         test_a_bare_agent_fabric_anchor_that_resolves_in_the_control_plane_is_written_prefixed,
         test_a_slash_form_of_a_project_path_never_replaces_the_curated_named_anchor,
+        test_a_claim_keeps_the_sections_anchor_order_and_a_removal_alone_is_the_authors,
+        test_a_bare_project_path_with_no_standing_section_is_written_named_when_it_resolves,
         test_a_re_homed_roles_earlier_project_copy_is_retired_and_nothing_else_is,
         test_the_control_planes_own_bundle_never_rewrites_a_bare_agent_fabric_anchor_and_an_escape_is_no_link,
         test_a_re_homed_role_with_a_domain_claim_still_has_its_stale_project_slices_retired,

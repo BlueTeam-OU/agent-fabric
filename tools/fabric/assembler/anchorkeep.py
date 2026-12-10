@@ -12,11 +12,13 @@ one dropped (anchors_kept; the owner's decision of 2026-12-10, which amends the 
 Where a new anchor resolves, the author's anchors stand. Where one cannot be looked at, both are written and the report
 names the pair (anchors_lost).
 
-A bare `agent-fabric/<path>` that names nothing in the project and resolves in the control plane's tree is written
-`agent-fabric:<path>` first (prefix_named_anchors), so it pairs with the corpus's prefixed anchor and a stale one never replaces it.
+A bare `<project>/<path>` that names nothing in the corpus's tree and resolves as `<project>:<path>` is written so first
+(prefix_named_anchors; the control plane's own bare `agent-fabric/` anchors are its own), so it pairs with the corpus's named
+anchor and a stale one never replaces it.
 
 Judged the way memory_check judges (judge_anchor, in the checkouts the slice's origin names): only an incoming anchor that
-is gone (stale-hard) is replaced, and only by a corpus anchor that is there. An anchor that cannot be looked at (no checkout
+is gone (stale-hard) is replaced, and only by a corpus anchor that is there; the one exception is a slash form's standing named
+anchor, kept unless it is itself gone, as its project's checkout may be one the drain cannot look at. An anchor that cannot be looked at (no checkout
 beside the tree, none given by --working-copy PROJECT=DIR) is unknown, never gone, and stands as the claim wrote it. An anchor of another file or string is another
 anchor: the author's new anchor is not replaced by the old one for being older.
 """
@@ -156,7 +158,8 @@ def settle_topic(run: Run, role: str | None, label: str, klass: str, topic: str,
         new = {a: verdict(run, a, path, meta, history) for a in settled if a not in was}
         gone = [a for a, v in new.items() if v == GONE]
         if lost and new and not any(v in RESOLVES for v in new.values()):
-            settled = [a for a in settled if a not in gone] + lost
+            # In the section's order, so a kept claim reads as the section does and neither rewrites it nor collides with it.
+            settled = [a for a in was if a in settled or a in lost] + [a for a in settled if a not in was and a not in gone]
             for anchor in gone:
                 run.anchors_kept.append({
                     "slice": f"{label}/{klass}:{topic}", "heading": heading, "dropped": anchor, "kept": ", ".join(lost), **who,
@@ -184,8 +187,8 @@ def keep_resolving_anchors(run: Run) -> None:
                   file=sys.stderr)
     rewritten = [r for r in run.anchors_kept if r.get("rewritten")]
     if rewritten:
-        print("ANCHORS REWRITTEN (the memory's bare agent-fabric/<path> names nothing in this project and resolves in the control "
-              "plane's tree; written agent-fabric:<path> — fix the memory so the next harvest needs none):", file=sys.stderr)
+        print("ANCHORS REWRITTEN (the memory's bare <project>/<path> names nothing in this tree and resolves as <project>:<path>; "
+              "written <project>:<path> — fix the memory so the next harvest needs none):", file=sys.stderr)
         for row in rewritten:
             print(f"  {row['slice']}#{row['heading']} ({row['agent']}, memory {row['memory']}): "
                   f"{row['dropped']} -> {row['kept']}", file=sys.stderr)
