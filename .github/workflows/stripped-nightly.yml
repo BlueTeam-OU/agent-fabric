@@ -60,9 +60,9 @@ jobs:
         with:
           python-version: '3.13'
       # paperkey as ci.yml installs it: retried fetches, one index refresh (j772).
-      - name: the schema validator and paperkey, as the suites' environment has them
+      - name: the schema validator, git filter-repo and paperkey, as the suites' environment has them
         run: |
-          python3 -m pip install --quiet --disable-pip-version-check jsonschema
+          python3 -m pip install --quiet --disable-pip-version-check jsonschema git-filter-repo==2.47.0
           apt_get() { sudo apt-get -o Acquire::Retries=5 "$@"; }
           apt_get install -y --no-install-recommends paperkey || { apt_get update && apt_get install -y --no-install-recommends paperkey; }
       # A short TMPDIR: the copy and each file's TMPDIR live under it, and a

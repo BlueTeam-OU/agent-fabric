@@ -243,10 +243,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: the schema validator lint prefers (its structural fallback covers a clean machine)
         run: python3 -m pip install --quiet --disable-pip-version-check jsonschema
-      # tests/test_step_c_callback.py runs the move plan's own step-C import, which needs git filter-repo;
-      # without it the test skips and proves nothing (python-dev-03, j1318). Pinned, as ruff is.
-      - name: git filter-repo, for the step-C import test
-        run: python3 -m pip install --quiet --disable-pip-version-check git-filter-repo==2.47.0
       # A host tool the fabric requires (platform/detect.sh FABRIC_HOST_TOOLS):
       # the store's suite makes a real recovery copy with it, and fails
       # where it is missing rather than skip the case. The image's package
@@ -329,6 +325,8 @@ jobs:
           # Root in a throwaway container is the point of this step, so pip's
           # root-user warning is answered, not fixed (fabric-ci-warnings, j542).
           pipi="python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore"
+          # tests/test_step_c_callback.py runs the move plan's own step-C import, which needs git filter-repo; in CI a
+          # missing one fails that test (python-dev-03, j1318). Pinned, as ruff is.
           $pipi --break-system-packages ruff==0.16.7 jsonschema git-filter-repo==2.47.0 || $pipi ruff==0.16.7 jsonschema git-filter-repo==2.47.0
       - name: the fleet's pinned Python, as a host installs it (as root, before the unprivileged login)
         run: /usr/bin/python3 tools/fabric/python_pin.py install && /usr/bin/python3 tools/fabric/python_pin.py check

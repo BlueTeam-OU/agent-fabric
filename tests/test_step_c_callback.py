@@ -18,8 +18,9 @@ so only the second lets the delete win over the add), and a last commit
   3. no shim reaches any filtered commit, and the same-commit delete-and-add keeps
      the file in every commit that has it.
 
-Needs `git filter-repo`, which CI does not install: without it the suite says so
-and exits 0 (a skip, never a pass of anything).
+Needs `git filter-repo`, which CI pins (ci.yml platform-smoke, stripped-nightly.yml).
+Missing under GITHUB_ACTIONS it is a FAIL, since a skip there would hide that the pin
+went; elsewhere the suite says so and exits 0 (a skip, never a pass of anything).
 
 Plain script: prints ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
@@ -124,7 +125,10 @@ def import_tip(base: str, name: str, src: str, env: dict[str, str], plan: tuple[
 
 def main() -> int:
     if not shutil.which("git-filter-repo"):
-        print("SKIP git filter-repo is not installed (CI installs only what its workflow lists); nothing was run")
+        if os.environ.get("GITHUB_ACTIONS"):
+            print("FAIL git filter-repo is not installed, and CI's workflow pins it: nothing was run")
+            return 1
+        print("SKIP git filter-repo is not installed (outside CI nothing installs it); nothing was run")
         return 0
     plan = extract_plan()
     base = tempfile.mkdtemp(prefix="step-c-")
