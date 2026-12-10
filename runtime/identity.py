@@ -630,11 +630,13 @@ def _workingcopy():
     with _WORKINGCOPY_LOCK:
         if _WORKINGCOPY[0] != version:
             loader = importlib.machinery.SourceFileLoader("fabric_workingcopy", file)
-            # Compiled from the source, never from a __pycache__ entry: importlib
-            # trusts a .pyc whose mtime (whole seconds) and size match, which a
-            # cp -p or rsync -a replacement keeps, and the version key is the one
-            # judge of what a version is (#852 F2).
-            loader.get_code = lambda fullname: compile(loader.get_data(file), file, "exec", dont_inherit=True)
+            if _WORKINGCOPY[0] is not None:
+                # A reload, so a long-lived process: compiled from the source, never
+                # from a __pycache__ entry (importlib trusts a .pyc whose mtime in
+                # whole seconds and size match, which cp -p and rsync -a keep). The
+                # first load of a process keeps the .pyc: compiling costs a
+                # short-lived tool tens of ms (#852, j244).
+                loader.get_code = lambda fullname: compile(loader.get_data(file), file, "exec", dont_inherit=True)
             spec = importlib.util.spec_from_file_location("fabric_workingcopy", file, loader=loader)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
