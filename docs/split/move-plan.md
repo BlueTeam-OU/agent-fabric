@@ -162,6 +162,20 @@ operator tree. Each one needs a design before it moves:
    the live one. They must ask for `<engine>/operator/runtime/hosts/registry.json` first
    when it exists, then the clone, as `roots` will after step D. Found by the step C dry
    run (2026-12-05). Needed before step C lands.
+8. **A project INDEX's control-plane links follow the operator.** `layout.link_rel` writes
+   a file of the operator's tree at its old place in the engine, behind the sibling prefix
+   (`../agent-fabric/identities/roles/<role>/charter.md`), so every project's `INDEX.md`
+   reaches it through step B's shims. On disk the link resolves. A reader of git objects
+   (GitHub, `review_show`, `git cat-file`) sees the shim as a symlink blob and the link as
+   dead: gzapi.ge#39's review read it so at 265b0dc (R3, j171). Spelling the link
+   `../agent-fabric/operator/...` now would only move the break to step D, which removes
+   `operator/` and the shims both. At step D, `link_rel` links a file of the operator's tree
+   through the operator clone beside it (`../blueteam-fabric/identities/...`), the engine's
+   own files keep `FABRIC_LINK_PREFIX`, every reader of an index link follows it
+   (`fabric_path`, the lint's two callers of `link_rel`, `memory_index.py`'s slice ids),
+   and the first drain after step E
+   re-renders every project's index (drains are held from step C until then, §4). Needed
+   before step D.
 
 ## 3. The steps
 
