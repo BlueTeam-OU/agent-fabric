@@ -622,7 +622,7 @@ def _workingcopy():
     any cwd and any sys.path."""
     file = os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py")
     st = os.stat(file)
-    version = (file, st.st_mtime_ns, st.st_size)
+    version = (file, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
     # Cached: a daemon asks on every request and executing the file each
     # time is a load saved per request. The version keys it, so a
     # rewritten file is read on the next call.
