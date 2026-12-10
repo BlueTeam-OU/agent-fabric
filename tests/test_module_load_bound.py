@@ -135,6 +135,15 @@ class IdentityWorkingcopyCache(unittest.TestCase):
         self.assertIsNot(a, b)
         self.assertEqual(b.V, 22)
 
+    def test_the_first_load_keeps_the_bytecode_cache_and_a_reload_does_not(self):
+        # The first load of a process trusts a .pyc (a stale one beside a same-size, same-mtime replacement made while
+        # no process ran runs the old code: the accepted cost of the compile, tens of ms in every short-lived tool).
+        first = self.identity._workingcopy()
+        self.assertNotIn("get_code", vars(first.__loader__))
+        self._write("V = 22\n")
+        reloaded = self.identity._workingcopy()
+        self.assertIn("get_code", vars(reloaded.__loader__))
+
     def test_a_replacement_with_the_same_size_and_mtime_is_read(self):
         a = self.identity._workingcopy()
         st = os.stat(self.file)

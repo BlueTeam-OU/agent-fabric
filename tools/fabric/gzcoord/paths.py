@@ -42,7 +42,10 @@ def load_by_path(name: str, file: str) -> ModuleType:
     that holds the execution's globals for the life of the process, so loading it afresh per call kept every
     copy: about 180 KB a call, 300 MB after a day's polling (j244). The version keys the cache, so a pull that
     rewrites the file is still read on the next call, as the per-call load did; ctime and inode are in it
-    because a replacement that keeps size and mtime (cp -p, rsync -a) or a chmod must not be served stale.
+    because a replacement that keeps size and mtime (cp -p, rsync -a) or a chmod must not be served stale. That
+    holds for a reload; a process's first load trusts importlib's .pyc, so a same-size same-mtime replacement made
+    while no process ran, with a stale __pycache__ entry beside it, runs the old code at the next start: the
+    accepted cost of not compiling identity.py in every short-lived tool (tens of ms).
     The module is not put in sys.modules: nothing imports it by name."""
     st = os.stat(file)
     version = (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
