@@ -4,8 +4,11 @@ can both read it without importing each other (the validator's
 diagnostics are dictionary lines)."""
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
+import threading
+from types import ModuleType
 
 # tools/fabric/gzcoord/ -> the checkout. Real paths: the commands are links
 # in ~/.local/bin, and a link's directory is not the checkout's.
@@ -17,6 +20,31 @@ GZCOORD_DIR = os.path.join(CHECKOUT, "communication", "gzcoord")
 
 sys.path.insert(0, os.path.dirname(_HERE))
 import roots  # noqa: E402
+
+
+_LOADED: dict[tuple[str, str], tuple[tuple[int, int], ModuleType]] = {}
+_LOADED_LOCK = threading.Lock()
+
+
+def load_by_path(name: str, file: str) -> ModuleType:
+    """`file` executed as module `name`, once per version of the file. A long-lived process (agentd) asks for
+    runtime/identity.py on every request; executing it afresh each time built its classes anew and the
+    process kept every copy (about 180 KB a call, 300 MB after a day's polling, j244). The file's size and
+    mtime key the cache, so a pull that rewrites it is still read on the next call, as the per-call load did.
+    The module is not put in sys.modules: nothing imports it by name."""
+    st = os.stat(file)
+    version = (st.st_mtime_ns, st.st_size)
+    with _LOADED_LOCK:
+        hit = _LOADED.get((name, file))
+        if hit is not None and hit[0] == version:
+            return hit[1]
+        spec = importlib.util.spec_from_file_location(name, file)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {file}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOADED[(name, file)] = (version, module)
+        return module
 
 
 def fabric_root() -> str:

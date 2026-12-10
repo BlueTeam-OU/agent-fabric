@@ -35,7 +35,6 @@ every whitespace test here uses.
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import pwd
@@ -332,10 +331,7 @@ def parse(text: str, t: i18n.Printer | None = None) -> ParsedMessage:
 # the binding is unknown (None), never a guess at where it lives. It never
 # looks at the working directory's name.
 def _identity_module(root: str):
-    spec = importlib.util.spec_from_file_location("fabric_runtime_identity", os.path.join(root, "runtime", "identity.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return paths.load_by_path("fabric_runtime_identity", os.path.join(root, "runtime", "identity.py"))
 
 
 def _current_project(ident: Any, project: Any) -> Any:
