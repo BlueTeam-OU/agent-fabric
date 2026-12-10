@@ -75,8 +75,11 @@ directory it starts in. The keys, and why:
   `~/projects`, `~/drain-wc` and the launcher's scratch root that exists
   when the writer runs, added beside the account's own, so that a
   session that moves to a job worktree, a drain checkout or its scratch
-  is not asked for folder access; that it lifts the prompt is read back
-  at the first launch after distribution, not yet (A 2026-12-09).
+  is not asked for folder access (A 2026-12-09). On 2.1.332 a listed
+  directory is a working directory, and a running session takes the key
+  when the writer rewrites the file, without a relaunch; what a missing
+  entry does is not read back, so the writer lists only what exists
+  (A 2026-12-09).
 
 The harness's system prompt is kept verbatim as
 `runtime/claude-code/harness/en.md`, the source a locale translates.
@@ -180,3 +183,4 @@ The body above reads current; each change's full note is in [history/ADR-008-ame
 | 2026-11-07 | Rule 5's example slip follows the 2.1.311 capture | §5 rule 5 |
 | 2026-12-07 | The fabric's text wins over a tool description; two outward tools fenced | §2: `RemoteTrigger` denied, `Artifact` asked; §5 rule 8 |
 | 2026-12-09 | A session's job directories are working directories | §2: `permissions.additionalDirectories` |
+| 2026-12-09 | The job directories' lift is read back | §2: `permissions.additionalDirectories` read back, hot-reloaded |

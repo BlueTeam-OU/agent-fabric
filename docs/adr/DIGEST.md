@@ -273,6 +273,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — rule 5 cites the 2.1.311 capture's slip (§5 rule 5).
 - A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
 - A 2026-12-09 — `permissions.additionalDirectories` lists the existing `~/projects`, `~/drain-wc` and scratch root as real paths (§2).
+- A 2026-12-09 — read back on 2.1.332: a listed directory is a working directory, and a running session takes the key without a relaunch (§2).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
   auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
 
@@ -326,10 +327,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
 - A 2026-12-08 — the harness unit carries `OOMPolicy=continue`, so an OOM-killed build leaves the session; no `MemoryHigh`/`MemoryMax` on the unit and no oomd on user slices; the bound is the account quota (§5 rule 16).
 - A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
+- A 2026-12-09 — on a rustup account, tools_install's `~/.local/bin/cargo` is a wrapper that hands cargo to the cpu shim with `AGENT_FABRIC_CPU_TOOLS=~/.cargo/bin`, so the rustup cargo runs leased. This narrows the October rejection of a per-login shim: the wrapper forwards and takes no slot itself (§5 rule 9).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
-  harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap.
+  harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
+  wrapper.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
@@ -536,6 +539,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-24 — a branch counts from its first commit, folds included: warned at `advice_over`, past `refuse_over` a commit needs an `Owner-Word:` trailer (hook, CI, gate) (rule 4).
 - A 2026-11-25 — git rules are `git.md` by hook: repository, operator, engine layers; placeholders from the repository's policy; `fabric-git-rules` (rule 9).
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
+- A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -619,11 +623,18 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — a landed patch is matched whitespace-exact
   (`git patch-id --verbatim`), no merged-tree test: that test kept every
   branch whose code main later changed (r11).
+- A 2026-12-09 — a live job's branch is kept by every landing rule,
+  local and origin; an unreadable job list keeps every landed branch (r11).
+- A 2026-12-09 — a project's `.claude/settings.json` is the template
+  rendered by `fabric_settings.py --project`, reaching the fabric as
+  `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
+  path a worktree elsewhere lacked (r9).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
-  squash-merged, cherry-pick, git cherry, landed, patch-id.
+  squash-merged, cherry-pick, git cherry, landed, patch-id,
+  project settings, project hooks, fabric_settings.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
@@ -1237,7 +1248,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-22 — from step B the operator root falls back to operator/ in the engine tree, until step D (§5 rule 1); the forge keys signing.json lists move with it (rule 2, the owner's choice).
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
-- A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone is filled; not committed until the distribution rule.
+- A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,

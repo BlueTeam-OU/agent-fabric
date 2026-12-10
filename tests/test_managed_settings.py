@@ -974,6 +974,18 @@ def main() -> int:
               {"policies/signing.json", "identities/roles/r.md", "projects/registry.json"} <= set(got)
               and not any(p.startswith("operator/") for p in got), got)
 
+    print("managed settings: the probe's claude is no session")
+    with tempfile.TemporaryDirectory() as tmp:
+        argv_file, fake = os.path.join(tmp, "argv"), os.path.join(tmp, "claude")
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{argv_file}"\n'
+                    'echo "--plugin-dir is disabled (disableSideloadFlags)" >&2\nexit 1\n')
+        os.chmod(fake, 0o755)
+        got = ms.probe(prefix=tmp, claude=fake)[-1]
+        argv = open(argv_file, encoding="utf-8").read().split("\n") if os.path.exists(argv_file) else []
+        check("the probe passes --strict-mcp-config (ADR-064 rule 15) and still reads the sideload refusal",
+              "--strict-mcp-config" in argv and got[0], (argv, got))
+
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0
 

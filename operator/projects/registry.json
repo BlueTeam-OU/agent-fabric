@@ -481,6 +481,62 @@
          "install": {"version": "1.1.23", "url": "https://github.com/lexmount/moli/releases/download/v1.1.23/moli-x86_64-unknown-linux-gnu.tar.gz",
                      "sha256": "df360c04e567ce2e56a8391a03dc677d794465848b5821f944d2de10f3f1f430", "member": "moli-v1.1.23-x86_64-unknown-linux-gnu/moli"}}
       ]
+    },
+    "gzapi.legal": {
+      "client": "gzapi",
+      "title": "gzapi.legal: Gzapi LLC's legal opinions, drafts for signature and the advice they rest on, kept by its legal-expert holder",
+      "remotes": [
+        "git@github.com:gzapi-org/gzapi.legal.git",
+        "https://github.com/gzapi-org/gzapi.legal"
+      ],
+      "default_branch": "main",
+      "taxonomy": ".agent-fabric/taxonomy.json",
+      "memory": ".agent-fabric/memory",
+      "integration": "projects/gzapi.legal/integration",
+      "license": "LicenseRef-gzapi-legal-Proprietary",
+      "note": "imported 2026-12-09",
+      "tools": [
+        {"name": "git", "proof": "git --version", "version": "2.x", "why": "every repository operation", "where": "host"},
+        {"name": "gh", "proof": "gh --version", "version": "2.x", "why": "the pull-request flow (fabric-pr)", "where": "host"},
+        {"name": "moli", "proof": "moli --version", "version": "1.1.23", "why": "the fleet's web reader: moli fetch --dump markdown <url> (ADR-051); moli serve asks every time, behind @playwright/mcp", "where": "account",
+         "install": {"version": "1.1.23", "url": "https://github.com/lexmount/moli/releases/download/v1.1.23/moli-x86_64-unknown-linux-gnu.tar.gz",
+                     "sha256": "df360c04e567ce2e56a8391a03dc677d794465848b5821f944d2de10f3f1f430", "member": "moli-v1.1.23-x86_64-unknown-linux-gnu/moli"}},
+        {"name": "python3", "proof": "python3 --version", "version": "3.x", "why": "runs scripts/doc.py, the Markdown-to-PDF renderer copied from gzapi-org/gzapp.decks at df021a8", "where": "host", "roles": ["legal-expert"]},
+        {"name": "markdown-it-py", "proof": "python3 -c 'import markdown_it; print(markdown_it.__version__)'", "version": "3.x", "why": "doc.py's one Python dependency, Markdown to HTML (python3-markdown-it-py)", "where": "host", "roles": ["legal-expert"]},
+        {"name": "node", "proof": "node --version", "version": "20 or newer", "why": "npm install of pagedjs 0.4.3, pinned by the repository's package-lock.json; no script runs in Node", "where": "host", "roles": ["legal-expert"]},
+        {"name": "npm", "proof": "npm --version", "why": "installs pagedjs locally from package-lock.json", "where": "host", "roles": ["legal-expert"]},
+        {"name": "google-chrome", "proof": "/usr/bin/google-chrome-stable --version", "why": "headless Chrome that doc.py drives to print the paged HTML to PDF (CHROME_PATH overrides the path)", "where": "host", "roles": ["legal-expert"]},
+        {"name": "pdffonts", "proof": "pdffonts -v", "why": "checks every font in a built PDF is embedded and the house one (poppler-utils)", "where": "host", "roles": ["legal-expert"]},
+        {"name": "pdftoppm", "proof": "pdftoppm -v", "why": "rasters a built PDF's pages to look at them (poppler-utils)", "where": "host", "roles": ["legal-expert"]}
+      ]
+    },
+    "blueteam.legal": {
+      "client": "blueteam",
+      "title": "blueteam.legal: BlueTeam OÜ's legal opinions, drafts for signature, provider terms and the advice they rest on, kept by its legal-expert holder",
+      "remotes": [
+        "git@github.com:BlueTeam-OU/blueteam.legal.git",
+        "https://github.com/BlueTeam-OU/blueteam.legal"
+      ],
+      "default_branch": "main",
+      "taxonomy": ".agent-fabric/taxonomy.json",
+      "memory": ".agent-fabric/memory",
+      "integration": "projects/blueteam.legal/integration",
+      "license": "LicenseRef-blueteam-legal-Proprietary",
+      "note": "BlueTeam OÜ's private legal record, on gzapi.legal's pattern (operator ADR-073): opinions, drafts for signature, the providers' terms the company accepted and the advice they rest on, moved out of blueteam-fabric's legal/; legal-expert-ee-eu holds it. Readers are limited by remit and by which accounts hold a clone, never by a credential: every account's GitHub token reaches the organisation (the owner's word, 2026-12-09). Created by the owner 2026-12-09; registered by fabric-coordinator 2026-12-10 (j1408, REQUEST 01a25c97).",
+      "tools": [
+        {"name": "git", "proof": "git --version", "version": "2.x", "why": "every repository operation", "where": "host"},
+        {"name": "gh", "proof": "gh --version", "version": "2.x", "why": "the pull-request flow (fabric-pr)", "where": "host"},
+        {"name": "moli", "proof": "moli --version", "version": "1.1.23", "why": "the fleet's web reader: moli fetch --dump markdown <url> (ADR-051); moli serve asks every time, behind @playwright/mcp", "where": "account",
+         "install": {"version": "1.1.23", "url": "https://github.com/lexmount/moli/releases/download/v1.1.23/moli-x86_64-unknown-linux-gnu.tar.gz",
+                     "sha256": "df360c04e567ce2e56a8391a03dc677d794465848b5821f944d2de10f3f1f430", "member": "moli-v1.1.23-x86_64-unknown-linux-gnu/moli"}},
+        {"name": "python3", "proof": "python3 --version", "version": "3.x", "why": "runs scripts/doc.py, the Markdown-to-PDF renderer copied from gzapi-org/gzapp.decks at df021a8", "where": "host", "roles": ["legal-expert"]},
+        {"name": "markdown-it-py", "proof": "python3 -c 'import markdown_it; print(markdown_it.__version__)'", "version": "3.x", "why": "doc.py's one Python dependency, Markdown to HTML (python3-markdown-it-py)", "where": "host", "roles": ["legal-expert"]},
+        {"name": "node", "proof": "node --version", "version": "20 or newer", "why": "npm install of pagedjs 0.4.3, pinned by the repository's package-lock.json; no script runs in Node", "where": "host", "roles": ["legal-expert"]},
+        {"name": "npm", "proof": "npm --version", "why": "installs pagedjs locally from package-lock.json", "where": "host", "roles": ["legal-expert"]},
+        {"name": "google-chrome", "proof": "/usr/bin/google-chrome-stable --version", "why": "headless Chrome that doc.py drives to print the paged HTML to PDF (CHROME_PATH overrides the path)", "where": "host", "roles": ["legal-expert"]},
+        {"name": "pdffonts", "proof": "pdffonts -v", "why": "checks every font in a built PDF is embedded and the house one (poppler-utils)", "where": "host", "roles": ["legal-expert"]},
+        {"name": "pdftoppm", "proof": "pdftoppm -v", "why": "rasters a built PDF's pages to look at them (poppler-utils)", "where": "host", "roles": ["legal-expert"]}
+      ]
     }
   }
 }

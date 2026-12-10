@@ -15,8 +15,16 @@ The owner (2026-12-08): a session that moves to a job worktree outside the direc
 
 ## Not measured, and why
 
-- **That a listed directory lifts the prompt.** Not measured. A `claude -p` probe from this session could not sign in: the Bash environment carries no credential, and `fabric-secret-run` refuses every `CLAUDE_` name by design. Adding the key to this account's own user settings from inside the session was refused by the auto-mode classifier, which is right: a session does not widen its own permissions. The read-back is the next launch of an account after its bootstrap writes the key. A `cd ~/drain-wc` that then carries to the next call is the evidence.
 - **A missing directory in the list.** Not measured. The writer therefore lists only the directories that exist when it runs.
+
+## Read back after distribution (j160, same build, same day)
+
+The j154 session could not measure the lift itself. A `claude -p` probe could not sign in, because the Bash environment carries no credential and `fabric-secret-run` refuses every `CLAUDE_` name by design. Adding the key to the account's own user settings from inside the session was refused by the auto-mode classifier, which is right: a session does not widen its own permissions. The read-back came from the account's own `upgrade fabric` after #837 merged:
+
+- **A running session takes the key.** When the bootstrap reran `user-settings.py` and it wrote the key, the still-running j154 session reported "Additional working directories added" for `~/projects`, `~/drain-wc` and `~/agent-fabric-tmp`. There was no relaunch. The same `cd ~/drain-wc && pwd` that the control above had seen reset now carried to the next Bash call.
+- **A new launch starts with them.** The next session on the account (j160, launched in `~/projects/agent-fabric-j160-…`) listed the three as additional working directories from its first turn. Its `cd ~/drain-wc && pwd` printed `~/drain-wc` and the harness moved the working directory there ("Primary working directory: …/drain-wc"), with no reset.
+
+What follows: for this key the user settings file is hot-reloaded. An account's `upgrade fabric` lifts the prompt for the sessions already running, not only for the next launch. Measured on fabric-h2's coordinator account only; the other accounts take it at their own `upgrade fabric`.
 
 ## What the fabric does with it
 

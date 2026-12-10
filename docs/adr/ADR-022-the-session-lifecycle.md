@@ -141,7 +141,12 @@ the same command asks on one account and not on another.
    is planning. A role is planning only when every running holder is.
 9. A session started inside a managed project's working copy is held, and
    gets the start drain, only if that project's `.claude/settings.json`
-   wires the same hooks as the workspace template.
+   wires the same hooks as the workspace template. That file is the
+   template rendered by `tools/fabric/fabric_settings.py --project
+   <working copy> --write`, reaching the fabric as
+   `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, never as
+   `$CLAUDE_PROJECT_DIR/../agent-fabric`; `--check` says whether a copy
+   has drifted (A 2026-12-09).
 10. An agent ends its own finished job with `fabric-fresh`: it writes a
     restart marker with `fresh` true and a one-line note, and stops its
     own session gracefully; the launcher relaunches with no `--resume`,
@@ -174,6 +179,10 @@ the same command asks on one account and not on another.
     as its worktree; a job list that cannot be read, or a record in it
     the sweep does not understand, keeps every worktree (A 2026-10-24);
     a branch with commits off it is kept and brought to the person.
+    A branch a queued, active, paused, blocked or handing-over job of
+    the login names is kept by every rule above, locally and on origin,
+    and a job list that cannot be read keeps every branch that would go
+    only for having landed, each named with its reason (A 2026-12-09).
     `--sweep --all` does it in every working copy of the login, each
     after its own fetch, naming and skipping one that refuses; the same
     sweep removes the scratch of the login's ended Claude Code sessions:
@@ -245,11 +254,12 @@ the same command asks on one account and not on another.
   in an interactive session, a session started inside a clone, and the
   cut of a long-poll slice in flight. `SessionEnd` was measured as a
   reliable release.
-- Rule 9 is each project's to meet. Of the checkouts on this host at the
-  last count, gzapp, gzapi.ge and gzapi.brand wire the hold and the
-  start drain in their `.claude/settings.json`; interweave and
-  gzapp.decks do not, so a session started inside those is neither held
-  nor drained at start.
+- Rule 9 is each project's to meet. gzapp, gzapi.ge, gzapi.brand,
+  blueteam.ee, blueteam.brand and InterWeave wire the hold and the start
+  drain in their `.claude/settings.json` through the sibling path rule 9
+  now replaces, until each is re-rendered; gzapp.decks wires no
+  hooks, so a session started inside it is neither held nor drained at
+  start.
 - Two risks stay open: a pid reused by this login's process with the same
   start tick reads as the harness, and a mode changed by keyboard while
   idle moves the hold only at the next event.
@@ -299,3 +309,5 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-11-27 | The harness's pressure reap is switched off at launch | §5 rule 13: `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` on every launch path (#693); a deaf idle session restarted from outside is ADR-029 rule 20, rule 12's one exception |
 | 2026-12-03 | A branch landed by squash or cherry-pick is swept | §5 rule 11: every commit patch-equivalent on the default branch with no merge and an unchanged merged tree, or the tip a merged PR's head; locally, in a clean worktree and on origin; unknown keeps it (#776) |
 | 2026-12-05 | A landed patch is matched whitespace-exact, not by a merge | §5 rule 11: `git patch-id --verbatim` of every commit among the default branch's since the merge base replaces cherry plus an unchanged merged tree, which kept 8 of 9 landed branches whose code main changed later |
+| 2026-12-09 | A live job's branch is never swept | §5 rule 11: a branch a queued, active, paused, blocked or handing-over job names is kept by every landing rule, locally and on origin; an unreadable job list keeps every landed branch, said (j227, #842) |
+| 2026-12-09 | A project's hooks reach the fabric from any worktree | §5 rule 9: a managed project's `.claude/settings.json` is the template rendered by `fabric_settings.py --project`, with `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}` in place of the sibling path (j162) |

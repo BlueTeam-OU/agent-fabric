@@ -248,7 +248,8 @@ Why these choices:
        `delivered`: its pull request is open, or a branch or commit of
        its work is on a live branch of origin and not on the default
        branch, where a commit already on the default branch is `done`
-       (A 2026-12-09). `blocked`: a request, a
+       (A 2026-12-09), or its work is a REPLY it sent, as rule 14's
+       `deliver` row takes. `blocked`: a request, a
        pull request, a peer's job or an owner's decision named as the
        blocker. `paused`: its branch is pushed, or, where the push
        fence refuses this session's pushes, its unpushed branch and
