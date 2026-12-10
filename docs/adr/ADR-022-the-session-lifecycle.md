@@ -50,7 +50,7 @@ is approved delivers the whole planning span at once.
 **The hold is visible to senders**: presence
 reports `planning`, `fabric-ctl presence` shows it in place of
 `running`, and `gzcoord-send` tells the sender — without refusing — that
-the message waits in the relay and no answer comes before the plan is
+the message waits in the carrier's spool and no answer comes before the plan is
 approved.
 
 ## 3. Alternatives Considered
