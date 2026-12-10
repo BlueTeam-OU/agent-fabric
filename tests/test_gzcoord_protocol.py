@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # running account's live agentd socket when it runs alone, outside tests/run.py's pin (j235 review F1); test_run_control_carrier checks.
 os.environ["FABRIC_CONTROL_CARRIER"] = "relay"
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
-from gzcoord import gzmsg, inbox, send  # noqa: E402
+from gzcoord import gzmsg, i18n, inbox, send  # noqa: E402
 from gzcoord import jsvalues  # noqa: E402
 from gzcoord.carrier import CARRIER_NAME, control_link, server as carrier_server  # noqa: E402
 
@@ -1298,12 +1298,15 @@ def _():
     ok("\n  "+M+"00  OBSERVATION  TO develop-qzapp/user  subject 00\n" in many)
     ok("\n  "+M+"19  " in many, "twenty one-liners fit")
     ok("… and" not in many, "nothing was dropped from the listing")
-    # F4: when even the one-liners do not fit, the tail says how many and which seqs
+    # F4: when even the one-liners do not fit, the tail says how many and where the dropped ones are listed
     fifty = render({"classified": [mine(700 + i, meta(str(i).zfill(2)) + "\n\n" + long_body) for i in range(50)]},
                    me, "c", None, cap=cap)
     ok(length(fifty) <= cap)
-    ok(re.search(r"\n  … and \d+ more for you, not listed here: gzcoord-inbox --history lists them with their MESSAGE-IDs$", fifty),
+    # The dictionary's own text, so a rewording of it is not a red suite; what is pinned is the count and the command.
+    tail = i18n.default_dictionary()["cap.more-for-you-history"].replace("{history_cmd}", "gzcoord-inbox --history")
+    ok(re.search(r"\n" + re.escape(tail).replace(re.escape("{n}"), r"\d+") + "$", fifty),
        f"a listing that dropped lines says so: {fifty[-200:]}")
+    ok("gzcoord-inbox --history" in fifty.splitlines()[-1], "the tail names the command that lists the dropped messages")
 
 
 # The notification cap: what one --follow event carries.
