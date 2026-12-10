@@ -610,14 +610,26 @@ def launch_role_drift(binding: dict, environ: dict | None = None) -> str | None:
             f"still holds {launched}; relaunch to hold {current or 'no role'}")
 
 
+_WORKINGCOPY_LOCK = threading.Lock()
+_WORKINGCOPY: list = [None, None]
+
+
 def _workingcopy():
     """tools/fabric/workingcopy.py, loaded by path so this file works from
     any cwd and any sys.path."""
-    spec = importlib.util.spec_from_file_location(
-        "fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    file = os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py")
+    st = os.stat(file)
+    version = (file, st.st_mtime_ns, st.st_size)
+    # Cached: a daemon asks on every request, and a module executed
+    # afresh each time is kept whole by the process (j244). The version
+    # keys it, so a rewritten file is read on the next call.
+    with _WORKINGCOPY_LOCK:
+        if _WORKINGCOPY[0] != version:
+            spec = importlib.util.spec_from_file_location("fabric_workingcopy", file)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            _WORKINGCOPY[:] = [version, module]
+        return _WORKINGCOPY[1]
 
 
 def _frozen(cls):
