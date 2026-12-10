@@ -1,24 +1,16 @@
-"""tools/fabric/gzcoord/inbox_parts/records.py — the records read: replay, history.
+"""tools/fabric/gzcoord/inbox_parts/records.py — the journal's records read: replay, history.
 A part of tools/fabric/gzcoord/inbox.py, whose docstring is the contract."""
 from __future__ import annotations
 
 import os
 import re
 import sqlite3
-import sys
 from typing import Any
 from .. import gzmsg
 from .. import i18n
 from .. import jsvalues as js
 from ..gzmsg import en
 from .tokens import for_me
-
-
-def _records(page: Any) -> Any:
-    """page.messages ?? page — the relay's page, or a bare list."""
-    if isinstance(page, dict) and not js.nullish(page.get("messages", js.UNDEFINED)):
-        return page["messages"]
-    return page
 
 
 def _when(rec: dict) -> Any:
@@ -43,61 +35,7 @@ def _parse_quiet(text: Any) -> dict | None:
         return None
 
 
-def replay(page: Any, channel: str, which: str, me: dict, t: i18n.Printer | None = None,
-           as_json: bool = False, from_journal: bool = False) -> int:
-    """Re-read one message already past this session's cursor — the case a
-    read was piped through something that dropped the body. The recent
-    history, no consumer id, so no cursor moves; the body only when it is
-    addressed here: SPEC §17 does not stop applying because it is a replay.
-    By relay seq, or by the MESSAGE-ID inside the body (the relay's own id
-    is a transport detail nobody quotes). `page` is that history, read by the caller."""
-    t = t or en()
-    lst = _records(page)
-
-    def mid_of(r: dict) -> Any:
-        m = _parse_quiet(r.get("content"))
-        return m["metadata"].get("MESSAGE-ID") if m else None
-
-    rec = next((r for r in lst if js.string(js.get(r, "seq")) == js.string(which) or r.get("id") == which
-                or mid_of(r) == which), None)
-    if rec is None:
-        print(t("replay.no-message", {"which": which, "n": len(lst), "channel": channel}), file=sys.stderr)
-        return 1
-    text = gzmsg.normalize(rec["content"])
-    when = _when(rec)
-    try:
-        msg = gzmsg.parse(text)
-    except gzmsg.NotGzcoord:
-        msg = None
-    if as_json:
-        addressed = bool(msg and for_me(msg, me))
-        # The relay's record is a claim (ADR-064 rule 9): never verified, whatever fields the record carries. Only a page the
-        # caller says is the journal's (`from_journal`, the carrier's `newest`) carries what the carrier verified.
-        print(js.stringify({"addressed": addressed, "seq": rec.get("seq"), "sender": rec.get("sender"), "when": when,
-                            "type": msg["type"], "metadata": msg["metadata"], "text": text,
-                            "carrier": rec.get("carrier") if from_journal else RELAY_CARRIER,
-                            "sender_verified": rec.get("sender_verified") is True if from_journal else False}
-                           if addressed else {"addressed": addressed, "seq": rec.get("seq")}))
-        return 0 if addressed else 2
-    if not msg or not for_me(msg, me):
-        print(t("replay.not-addressed", {"seq": js.get(rec, "seq"), "sender": js.get(rec, "sender"), "when": when,
-                                         "address": me["address"]}))
-        if msg:
-            print(f"  {one_line(msg, t)}")
-        return 2
-    print(t("replay.title", {"seq": js.get(rec, "seq"), "sender": js.get(rec, "sender"), "when": when}))
-    print("```text")
-    print(text[:-1] if text.endswith("\n") else text)
-    print("```")
-    return 0
-
-
-# What replay says of a record the relay (not a journal row) supplied. episodic.DEFAULT_CARRIER is the journal's
-# name for it; kept in step by tests/test_gzcoord_journal_replay.py.
-RELAY_CARRIER = "claude-bridge"
-
-# gzcoord-send's MESSAGE-ID: a UUIDv7. Anything else given to --replay is a relay seq (or a relay's own id), which only the
-# relay can answer.
+# gzcoord-send's MESSAGE-ID: a UUIDv7. Anything else given to --replay is refused: only the journal answers, by MESSAGE-ID.
 MESSAGE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.ASCII)
 
 

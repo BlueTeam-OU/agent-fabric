@@ -215,7 +215,7 @@ from .inbox_parts.config import CARRIER_ONLY_CHANNEL  # noqa: F401
 from .inbox_parts.config import git_toplevel  # noqa: F401
 from .inbox_parts.config import inbox_root  # noqa: F401
 from .inbox_parts.tokens import identity, for_me  # noqa: F401
-from .inbox_parts.records import _records, _when, one_line, _parse_quiet, replay, HISTORY_WINDOW  # noqa: F401
+from .inbox_parts.records import _when, one_line, _parse_quiet, HISTORY_WINDOW  # noqa: F401
 from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, journal_newest, journal_record, replay_journal_row  # noqa: F401
 from .inbox_parts.records import REPLAY_CMD  # noqa: F401
 from .inbox_parts.hold import hold_dir, pid_start, pid_alive, hold_status, HOLD_POLL_MS  # noqa: F401

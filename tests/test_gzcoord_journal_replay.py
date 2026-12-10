@@ -127,6 +127,10 @@ def main() -> int:
           r.returncode == 1 and r.stdout == "" and "--replay takes a MESSAGE-ID, and 5 is not one" in r.stderr
           and len(r.stderr.strip().splitlines()) == 1, f"{r.returncode}\n{r.stdout}{r.stderr}")
 
+    r = run(w, "--replay")
+    check("--replay with no value: the usage line asks for a MESSAGE-ID, not a seq (a seq is refused above)",
+          r.returncode == 1 and r.stderr.strip().endswith("--replay <message-id>") and "seq" not in r.stderr, f"{r.returncode}\n{r.stderr}")
+
     # --history with nothing to ask
     r = run(w, "--history")
     check("--history: the journal's list, empty of what is not addressed here", r.returncode == 0
