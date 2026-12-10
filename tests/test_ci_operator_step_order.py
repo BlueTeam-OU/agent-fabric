@@ -295,7 +295,7 @@ def branch_code(step: dict) -> str | None:
 
 def refuses_existing_checkout(step: dict) -> bool:
     """An unconditional run: that tests both -e and -L on the checkout path and fails
-    before any early `exit 0` of the same script."""
+    in that test's own `then … fi`, before any early `exit 0` of the same script."""
     run = step.get("run")
     if not isinstance(run, str) or "if" in step:
         return False
@@ -303,7 +303,11 @@ def refuses_existing_checkout(step: dict) -> bool:
     test_l = re.search(r"\[\s+-L\s+['\"]?%s['\"]?\s+\]" % re.escape(CHECKOUT_PATH), run)
     if not (test_e and test_l):
         return False
-    refusal = re.search(r"\bexit\s+[1-9]", run[max(test_e.start(), test_l.start()):])
+    # Up to the first `fi` only: the probe fails later for other reasons (its empty
+    # deploy key), and an exit there must not stand in for this refusal's.
+    after = run[max(test_e.end(), test_l.end()):]
+    block_end = re.search(r"(?:^|[;&|\n])\s*fi\b", after)
+    refusal = re.search(r"\bexit\s+[1-9]", after[:block_end.start()] if block_end else "")
     early_ok = re.search(r"\bexit\s+0\b", run)
     return bool(refusal) and not (early_ok and early_ok.start() < min(test_e.start(), test_l.start()))
 
@@ -352,6 +356,10 @@ jobs:
           if git cat-file -e origin/main:operator 2>/dev/null; then
             exit 0
           fi
+          if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
+            echo "::error::no deploy key"
+            exit 1
+          fi
           echo needed=true >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@abc
         with: {repository: x/y, path: .operator-main}
@@ -386,6 +394,11 @@ def step_between(steps):
 
 def no_refusal(steps):
     steps[2]["run"] = steps[2]["run"].replace("[ -e .operator-main ] || [ -L .operator-main ]", "false")
+
+
+def refusal_without_exit(steps):
+    # Only the refusal's own exit: the deploy-key exit 1 later in the probe stays.
+    steps[2]["run"] = steps[2]["run"].replace("exit 1", "true", 1)
 
 
 def pip_before(steps):
@@ -423,6 +436,8 @@ def main() -> int:
                mutate(step_between), "(b)")
     fails_with("mutation: the .operator-main refusal removed -> (c)",
                mutate(no_refusal), "(c)")
+    fails_with("mutation: the refusal's own exit 1 removed, a later exit 1 kept -> (c)",
+               mutate(refusal_without_exit), "(c)")
     fails_with("mutation: a pip install before the judging step -> (a)", mutate(pip_before), "(a)")
     fails_with("mutation: the refusal placed after the probe's early exit 0 -> (c)",
                mutate(refusal_after_early_exit), "(c)")
