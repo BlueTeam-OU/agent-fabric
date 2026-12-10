@@ -12,8 +12,8 @@
   "delivery.flags-more": "… და ვალიდატორის კიდევ {n} სტრიქონი",
   "cap.carrier-notice": "[gzcoord: ტექსტი აქ შეიკვეცა, რომ ერთ შეტყობინებაში დაეტიოს — მთლიანი წერილი: fabric-history --thread {id} --full]",
   "cap.others-count": "სხვებისთვის: {count}; აქ არ ჩამოითვლება — შეტყობინების ზღვარს სცდება.",
-  "cap.by-id": "(შეტყობინების ზღვარს სცდება: თითოეული წერილი თავისი MESSAGE-ID-ით წაიკითხე: {replay_cmd} <message-id>)",
-  "cap.more-for-you-history": "  … და შენთვის კიდევ {n}; აქ არ ჩანს: {history_cmd} მათ MESSAGE-ID-ებით აჩვენებს",
+  "cap.by-id": "(შეტყობინების ზღვარს სცდება; თითოეული წერილი თავისი MESSAGE-ID-ით წაიკითხე: {replay_cmd} <message-id>)",
+  "cap.more-for-you-history": "  … და შენთვის კიდევ {n}; აქ არ ჩანს: {history_cmd} მათ ჩამოთვლის, თითოეულს თავისი MESSAGE-ID-ით",
   "cap.and-others": "  და სხვებისთვის {count}",
   "replay.usage": "გამოყენება: gzcoord-inbox --replay <message-id>",
   "held.held": "შეჩერებულია: აგენტის {agent} შემოსულებს იკავებს {sessions}",
@@ -119,5 +119,5 @@
   "validate.empty-value": "{key}-ს ცარიელი მნიშვნელობა აქვს — სექციის მარკერი, რომელსაც ბოლოში ჰარი აქვს, მეტამონაცემად იკითხება",
   "validate.wide-line": "სტრიქონი {n}: სიგანე {width} სვეტი; {max}-ზე განიერს ტერმინალი ასლისას თავისებურად გადაიტანს",
   "wait.nothing": "gzcoord inbox: არხზე {channel} {waited} წამში შენთვის არაფერი მოსულა (სხვებისთვის მოვიდა {others_passed})",
-  "history.usage": "გამოყენება: gzcoord-inbox --history [<seq>]"
+  "history.usage": "გამოყენება: gzcoord-inbox --history"
 }

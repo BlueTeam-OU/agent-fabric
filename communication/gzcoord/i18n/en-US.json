@@ -114,7 +114,7 @@
   "validate.empty-value": "{key} has an empty value — a section marker with trailing whitespace reads as metadata",
   "validate.wide-line": "line {n} is {width} columns wide; over {max} a terminal copy re-breaks it",
   "wait.nothing": "gzcoord inbox: nothing for you on {channel} in {waited}s ({others_passed} passed for others)",
-  "history.usage": "usage: gzcoord-inbox --history [<seq>]",
+  "history.usage": "usage: gzcoord-inbox --history",
   "delivery.may-repeat": "may repeat: an earlier showing of this message was interrupted",
   "delivery.carrier-title": "--- {carrier}, from {sender}, {when}",
   "delivery.carrier-mismatch": "FROM mismatch: this copy says FROM {from}, but the roster's address for the PeerId that sent it is {sender}; shown as from {sender} (ADR-064 rule 9)",
