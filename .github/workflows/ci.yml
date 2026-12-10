@@ -118,12 +118,12 @@ jobs:
           OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
         run: |
           if git cat-file -e origin/main:operator 2>/dev/null || git cat-file -e origin/main:policies/authority.json 2>/dev/null; then
-            echo "origin/main keeps the operator tree: the guards read it there"
+            echo "origin/main keeps the operator tree: the authority guards and the signing check read it there"
             echo "needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
-            echo "::error::origin/main keeps no operator tree, so the authority guards read BlueTeam-OU/blueteam-fabric's main, and the secret OPERATOR_DEPLOY_KEY (its read-only deploy key) is empty here; a Dependabot run needs it as a Dependabot secret"
+            echo "::error::origin/main keeps no operator tree, so the authority guards and the signing check read BlueTeam-OU/blueteam-fabric's main, and the secret OPERATOR_DEPLOY_KEY (its read-only deploy key) is empty here; a Dependabot run needs it as a Dependabot secret"
             exit 1
           fi
           echo "needed=true" >> "$GITHUB_OUTPUT"
