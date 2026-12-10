@@ -546,6 +546,40 @@ def test_a_bare_agent_fabric_anchor_that_resolves_in_the_control_plane_is_writte
         and "ANCHORS KEPT" not in proc.stderr, proc.stderr
 
 
+def test_a_slash_form_of_a_project_path_never_replaces_the_curated_named_anchor(tmp: str) -> None:
+    """Drain of 2026-12-07: a review curated `gzapp:Makefile::X` and the next harvest wrote the memory's `gzapp/Makefile::X`
+    back (it names nothing). Cases: the project's checkout resolves the named form (rewritten, anchors_kept); the checkout
+    cannot be looked at, so the named form is unknown, and the standing anchor is still kept over the gone slash form;
+    controls: a slash form that resolves in the tree stands, and a standing anchor that is itself gone is not kept."""
+    for name, checkout, bare_there, standing, kept in (
+            ("resolves", True, False, "gzapp:src/b.py::marker", "gzapp:src/b.py::marker"),
+            ("named form unknown", False, False, "gzapp:src/b.py::marker", "gzapp:src/b.py::marker"),
+            ("control: the slash form resolves", True, True, "gzapp:src/b.py::marker", None),
+            ("control: the standing anchor is gone", "empty", False, "gzapp:src/b.py::marker", None)):
+        with tempfile.TemporaryDirectory() as sub:
+            drain, claims_dir, out = ta.build(sub, {"alpha": ta.claims("alpha", [anchored([standing])])})
+            ta.with_agents(drain, {"h1": "dev-01"})
+            ta.write_registry(out)
+            if checkout == "empty":
+                seed_file(out, "gzapp/other.txt", "x\n")      # a readable checkout that lacks the file: gone, not unknown
+            elif checkout:
+                seed_file(out, "gzapp/src/b.py", "a marker\n")
+            assert ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene").returncode == 0, name
+            if bare_there:
+                seed_file(ta.working_copy(out), "gzapp/src/b.py", "a marker\n")
+            with open(os.path.join(claims_dir, "alpha.json"), "w", encoding="utf-8") as fh:
+                json.dump(ta.claims("alpha", [anchored(["gzapp/src/b.py::marker"])]), fh)
+            proc = ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene")
+            assert proc.returncode == 0, (name, proc.stderr)
+            text = ta.read(ta.proj(out, "alpha", "solution.md"))
+            if kept:
+                assert f"*Anchors: `{kept}`*" in text and "`gzapp/src" not in text, (name, text)
+                assert [r["dropped"] for r in report(out)["anchors_kept"]] == ["gzapp/src/b.py::marker"], (name, report(out))
+            else:
+                assert "*Anchors: `gzapp/src/b.py::marker`*" in text, (name, text)
+                assert report(out)["anchors_kept"] == [], (name, report(out))
+
+
 def test_a_re_homed_roles_earlier_project_copy_is_retired_and_nothing_else_is(tmp: str) -> None:
     """Drain of 2026-11-21: slices fabric-coordinator's earlier drains left in a project that does not bind it were re-indexed.
     The directory goes, with its index, and the report names it. Controls: another unbound role's directory, the shared
@@ -570,14 +604,14 @@ def test_a_re_homed_roles_earlier_project_copy_is_retired_and_nothing_else_is(tm
 
 
 def test_the_control_planes_own_bundle_never_rewrites_a_bare_agent_fabric_anchor_and_an_escape_is_no_link(tmp: str) -> None:
-    """The guards of the two defects above that no drain case reaches: prefix_fabric_anchors leaves the control plane's own
+    """The guards of the two defects above that no drain case reaches: prefix_named_anchors leaves the control plane's own
     claim alone (positive control: a project's claim is rewritten, in the case above), and the assembler's link reader skips
     a `^[[` terminal escape (control: a real link of the same body is read)."""
     import types
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools", "fabric"))
     from assembler import anchorkeep, links
     claim = {"anchors": ["agent-fabric/src/b.py::marker"], "topic": "t"}
-    anchorkeep.prefix_fabric_anchors(types.SimpleNamespace(project="agent-fabric"), claim, None, "x/solution:t")
+    anchorkeep.prefix_named_anchors(types.SimpleNamespace(project="agent-fabric"), claim, None, "x/solution:t")
     assert claim["anchors"] == ["agent-fabric/src/b.py::marker"], claim
     text = "---\ntopic: t\n---\n\n## T\nSee ^[[1;31m red]] and [[real-link]].\n"
     assert [t for _h, t, _w in links.links_of(text)] == ["real-link"], links.links_of(text)
@@ -1200,6 +1234,7 @@ def main() -> int:
         test_the_own_project_form_and_the_malformed_working_copy_arguments,
         test_a_stale_bare_agent_fabric_anchor_never_replaces_the_resolving_prefixed_one,
         test_a_bare_agent_fabric_anchor_that_resolves_in_the_control_plane_is_written_prefixed,
+        test_a_slash_form_of_a_project_path_never_replaces_the_curated_named_anchor,
         test_a_re_homed_roles_earlier_project_copy_is_retired_and_nothing_else_is,
         test_the_control_planes_own_bundle_never_rewrites_a_bare_agent_fabric_anchor_and_an_escape_is_no_link,
         test_a_re_homed_role_with_a_domain_claim_still_has_its_stale_project_slices_retired,
