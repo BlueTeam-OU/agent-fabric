@@ -34,6 +34,10 @@ pinned Python: `python3 tools/fabric/control/accounts.py`.
                                     the weekly reset, and from an observer sign-in the plan and the per-model
                                     meter — set as ONE key, "observed", in its settings/accounts/<slug>.json of
                                     the coordinator's store (control/account_observe.py); dry without --write
+  fabric-accounts usage [--json]    one row per Claude account observe knows: its logins (joined by setup-token
+                                    fingerprint with fabric-ctl all status), weekly used and left %, the weekly
+                                    reset in UTC and the time left; logins on no known account listed apart
+                                    (control/account_usage.py); reads what observe and status read, writes nothing
   fabric-accounts switch [--tick | --log [N]]
                                     the switch controller (ADR-052; control/account_switch.py): what it
                                     would do now (nothing logged or moved); one run (--tick, what the
@@ -66,7 +70,7 @@ from control import opsutil as util  # noqa: E402
 from control.ops.usage import ACCOUNT_SLUG, account_slugs, accounts, accounts_dir, claude_bin, take_read_lock  # noqa: E402
 import roots  # noqa: E402
 
-USAGE = """usage: fabric-accounts login <account> | list | read | observe [--write] | templates | assign <login…|all> <account> [--no-restart] [--no-sync] [--force]
+USAGE = """usage: fabric-accounts login <account> | list | read | observe [--write] | usage [--json] | templates | assign <login…|all> <account> [--no-restart] [--no-sync] [--force]
        fabric-accounts codex-token <login…|all> [--no-sync] [--force] [--refresh] [--home DIR]
        fabric-accounts switch [--tick | --log [N]]
   <account>: lowercase letters, digits and hyphens — the account's email with @ and . as -,
@@ -241,6 +245,9 @@ def main(argv: Sequence[str] | None = None, *, home: str | None = None, env: dic
     if cmd == "observe":
         from control import account_observe
         return account_observe.main(argv[1:], home=home, env=env, say=_say)
+    if cmd == "usage":
+        from control import account_usage
+        return account_usage.main(argv[1:], root=root, run=run, say=_say)
     if cmd == "switch":
         from control import account_switch
         return account_switch.main(argv[1:])
