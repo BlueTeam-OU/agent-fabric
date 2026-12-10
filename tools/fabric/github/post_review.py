@@ -557,7 +557,7 @@ def label_collision_refusal(repo: str, pr: str, body: str) -> str:
     """Why a report may not raise the findings it does, or "" when every label it raises is new to the PR.
 
     Arm's gate tells findings with one label apart only by order, and `--defer <head>:F<n>` lifts every twin at once
-    (InterWeave#752: six partial reviews of one head, all numbered from F1), so the labels of one PR never collide.
+    (REQUEST 01a25f46: six partial reviews of one head, all numbered from F1), so the labels of one PR never collide.
     Only `Finding:` lines are checked: a `Judgement:` line names a label an earlier review raised, which is what it
     is for, so a re-review that judges F1 still open posts, and one that raises F1 again as a new finding does not
     (it numbers past the highest, as the brief says). Every review of the PR that carries one of our markers counts,
