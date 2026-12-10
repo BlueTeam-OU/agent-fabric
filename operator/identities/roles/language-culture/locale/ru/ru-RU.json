@@ -8,7 +8,7 @@
   "delivery.flags-more": "… и ещё {n} от проверки",
   "cap.others-count": "{count} не вам — здесь не перечислены: не вместились в уведомление",
   "cap.by-id": "(в уведомление вошло не всё; каждое сообщение читается по своему MESSAGE-ID: {replay_cmd} <message-id>)",
-  "cap.more-for-you-id": "  … и ещё {n} вам, каждое читается по MESSAGE-ID: {replay_cmd} <message-id>",
+  "cap.more-for-you-history": "  … и ещё {n} вам, здесь не перечислены: {history_cmd} показывает их вместе с MESSAGE-ID",
   "cap.and-others": "  и {count} не вам",
   "replay.usage": "вызов: gzcoord-inbox --replay <message-id>",
   "held.held": "удерживается: inbox {agent}; держатели: {sessions}",
