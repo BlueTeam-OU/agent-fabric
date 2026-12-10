@@ -197,3 +197,7 @@ As a stopgap on 2026-12-09, the owner approved moving blueteam-fabric's
 accounts. Because the old reader still honours that file, the engine code
 that reads `engine-ref` reaches those accounts only once `fabric-ref` is at
 or past its merge. That makes a second hand move, the last one.
+
+### Amendment 2026-12-10 — CI's signing check reads the operator checkout too
+
+Rule 7 named the operator checkout's consumers as the two authority guards alone. #856 (j1119) moved CI's signing check into the same step: past step D it reads the agent keys, lineage, role holders, `policies/signing.json`, the forge keys and the project registry from that checkout (`AGENT_FABRIC_OPERATOR`), and before step D from main's archive, as before. The bound stays what the rule meant: main's code only, one step, before any of the branch's code, the copy deleted on every exit. The #856 round-2 review (F6) raised the stale count.

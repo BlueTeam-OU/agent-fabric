@@ -1250,6 +1250,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
 - A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
+- A 2026-12-10 — CI's signing check reads the operator checkout too, same step (r7).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
