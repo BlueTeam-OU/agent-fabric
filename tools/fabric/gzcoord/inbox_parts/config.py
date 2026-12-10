@@ -105,9 +105,10 @@ def inbox_root(who: dict) -> str:
 
 
 def watch_can_run(role: str | None) -> bool:
-    """Whether a GZCoord watch can run for a session bound to `role`: any fabric-launched login (a binding with a role) can. The
-    inbox reads no relay section and no CLAUDE_BRIDGE_URL, GZCOORD_CHANNEL (integration_config stays for the control plane, which
-    still has a relay until W16), so a project with no relay integration file is as watchable as one with it. The hooks that
-    ask a session to arm a watch (session-start, watch-on-stop) ask this and nothing else: a second "configured" rule of their
-    own is how they came to say "not configured" beside an inbox that worked (j927)."""
+    """The hooks' policy, not the inbox's: whether they remind a session to arm its watch. Only a fabric-launched login (a
+    binding with a role) is reminded. The inbox never calls this and a roleless watch does run; the inbox also reads no relay
+    section and no CLAUDE_BRIDGE_URL, GZCOORD_CHANNEL (integration_config stays for the control plane, which still has a relay
+    until W16), so a project with no relay integration file is reminded like one with it. Three hooks ask it: session-start,
+    watch-on-stop (which also needs the context's agent and project) and watch-nudge (through watch-on-stop.integrated). A
+    second "configured" rule of their own is how they came to say "not configured" beside an inbox that worked (j927)."""
     return bool(role)

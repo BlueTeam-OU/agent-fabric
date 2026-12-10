@@ -435,9 +435,10 @@ WATCH_MISSING = ("agent-fabric: NO INBOX WATCH is running for this session ({sou
 
 
 def gzcoord_watchable(role: str | None) -> bool:
-    """Whether a watch can run for this session, by the inbox's own rule (config.watch_can_run): where it cannot, "arm it
-    now" would send the session round a loop. Asked only when a watch is missing, so a session start that has one pays
-    nothing. An import that fails answers True: the line stays rather than the hook failing."""
+    """The hooks' policy (config.watch_can_run): whether to remind this session to arm its watch, which only a
+    fabric-launched login (a role in the binding) is. The same question is asked by watch-on-stop (which also needs the
+    context's agent and project) and watch-nudge (through watch-on-stop.integrated). Asked only when a watch is missing, so
+    a session start that has one pays nothing. An import that fails answers True: the line stays rather than the hook failing."""
     try:
         sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
         from gzcoord.inbox_parts.config import watch_can_run

@@ -242,14 +242,14 @@ seq filter is the carrier's seq, so a row without one is listed only
 when you give none. Replay the ones
 you need, by MESSAGE-ID.
 
-**A delivery whose body ends in the watch's own cut notice — naming the
-replay command and the relay seq, in your locale — is not the whole
+**A delivery whose body ends in the watch's own cut notice — naming
+the command that prints the whole message, in your locale — is not the whole
 message.** The harness shows about 3,000 characters of one
 notification and cuts the rest with "...(truncated)" — and the cut has
 landed inside REQUEST or VERIFIED, the sections that matter most. So the
 watch cuts first, at a place of its own: every
 metadata line stays, the body stops at a line boundary, and the last
-line names the replay command with the relay seq. Run it before acting
+line names `fabric-history --thread <MESSAGE-ID> --full` for that message. Run it before acting
 on such a message; the body you did not see is the part that matters
 most. Anything that carries `ACCEPTANCE`, `BY`, `FOLD-BY`, `DELIVER-TO`
 or a sha range is answered only after the replay: those sections are

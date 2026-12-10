@@ -26,7 +26,9 @@ lock directory is passed in as `run_dir`, so a test supplies its own.
 
 A watch that gave up on an unreachable relay (the relay-era exit 5, after 15 minutes;
 a carrier primary retries to its deadline and never gives up, j266)
-leaves the time beside its lock (gzcoord-inbox-*.relay-down, watchlock.py).
+left the time beside its lock (gzcoord-inbox-*.relay-down, watchlock.py). That
+marker was written by the relay-era watch and is no longer written; one an older
+watch left is still read, as follows.
 While that is younger than RELAY_DOWN_S the hook probes the relay once
 (relay_answers, j638): a relay that answers at all, an error status included,
 no longer justifies the silence and the hook goes on to ask; one that does not
@@ -45,8 +47,8 @@ that is not there is none. A mode that cannot be read is the relay's probe, as b
 less than WINDOW_S ago passes before any probe is made.
 
 It passes, printing nothing, when: stop_hook_active; no harness ancestor; the
-session has no fabric binding or its project has no GZCoord integration
-(the watch would exit 3 at once, and "start it" would loop); or it blocked
+session has no fabric binding holding a role (config.watch_can_run: only a
+fabric-launched login is reminded), or the context has no agent or project; or it blocked
 this session less than WINDOW_S ago. The last guard is the loop breaker: a
 session that just started the watch, or could not, is not asked again. Any
 internal error passes: a guard never stands in a session's way.

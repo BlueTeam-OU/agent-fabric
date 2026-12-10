@@ -2210,14 +2210,18 @@ def case_every_registered_project_declares_a_gzcoord_config() -> None:
         g("add", "-A")
         got = lint.gzcoord_declared_findings(root)
         assert len(got) == 1 and "'lacks'" in got[0] and "'has'" not in got[0], ("one project lacks one", got)
+        assert "control under dual" in got[0], ("the finding says what the missing file costs", got)
         write(cfg("lacks"), good)
         assert any("'lacks'" in f for f in lint.gzcoord_declared_findings(root)), \
             "an untracked config is not declared: lint reads what is tracked"
         g("add", "-A")
         assert lint.gzcoord_declared_findings(root) == [], "every project has one: no finding"
         write(cfg("lacks"), json.dumps({"relay_url": "http://127.0.0.1:8765"}))
-        assert any("needs a relay_url and a channel" in f for f in lint.gzcoord_declared_findings(root)), \
+        got = lint.gzcoord_declared_findings(root)
+        assert any("needs a relay_url and a channel" in f for f in got), \
             "a config without a channel is what the inbox reads as not configured"
+        assert any("integration_config reads it as not configured" in f for f in got), got
+        assert not any("exits 3" in f for f in got), ("the inbox has no exit 3", got)
         write(cfg("lacks"), json.dumps({"relay_url": "http://127.0.0.1:8765", "channel": ""}))
         assert any("needs a relay_url and a channel" in f for f in lint.gzcoord_declared_findings(root)), \
             "an empty channel is not configured either"
