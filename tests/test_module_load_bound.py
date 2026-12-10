@@ -64,6 +64,13 @@ class LoadByPath(unittest.TestCase):
         with self.assertRaises(PermissionError):
             paths.load_by_path("j244_probe", self.file)
 
+    def test_the_first_load_in_a_process_keeps_the_bytecode_cache_and_a_reload_does_not(self):
+        a = paths.load_by_path("j244_probe", self.file)
+        self.assertNotIsInstance(a.__loader__, paths._FromSource)
+        self._write("VALUE = 22\n", mtime_ns=os.stat(self.file).st_mtime_ns + 10**9)
+        b = paths.load_by_path("j244_probe", self.file)
+        self.assertIsInstance(b.__loader__, paths._FromSource)
+
     def test_a_missing_file_raises_not_a_stale_module(self):
         paths.load_by_path("j244_probe", self.file)
         os.unlink(self.file)
