@@ -116,9 +116,11 @@ CONTRACT, frozen from the Node:
                                 (addressed, seq, sender, when, type,
                                 metadata, text, carrier, sender_verified,
                                 and for a journal row state)
-            --history [<seq>]   one line per message addressed here, from
+            --history           one line per message addressed here, from
                                 the journal; bodies stay with --replay;
-                                the cursor does not move
+                                the cursor does not move. A number after it
+                                keeps the rows with a carrier seq at or
+                                above it, which only a retired carrier set
             --held              is this account's inbox held (planning)?
   env       no relay setting, token or transport mode is read (W15 of the
             transport cutover plan). AGENT_FABRIC_ROOT, AGENT_FABRIC_STATE_DIR,
