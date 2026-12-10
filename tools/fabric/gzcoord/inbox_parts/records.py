@@ -332,51 +332,6 @@ def mark_retransmissions(classified: list[dict], fetch_recent: Callable[[threadi
             c["retransmitOf"] = seq
 
 
-# Alert keywords: reasons to stop waiting on a message NOT addressed to this
-# session. Whole-token, case-insensitive, over the full text (metadata and
-# body — PR numbers live in REFERENCES). 3+ characters (shorter fires on
-# nearly everything), at most 8 per arm, and a message from this session's
-# own address never counts: a session must not wake on its own echo.
-KEYWORD_MIN = 3
-
-
-KEYWORD_MAX = 8
-
-
-class KeywordError(ValueError):
-    pass
-
-
-def check_keywords(keywords: list | None = None, t: i18n.Printer | None = None) -> list[str]:
-    t = t or en()
-    seen: list[str] = []
-    for k in keywords or []:
-        if not isinstance(k, str) or len(k) < KEYWORD_MIN:
-            raise KeywordError(t("keyword.too-short", {"keyword": js.stringify(k), "min": KEYWORD_MIN}))
-        if k in seen:
-            continue
-        if len(seen) >= KEYWORD_MAX:
-            raise KeywordError(t("keyword.too-many", {"max": KEYWORD_MAX}))
-        seen.append(k)
-    return seen
-
-
-_TOKEN_SPLIT = re.compile(r"[^a-z0-9_-]+")
-
-
-def keyword_hit(text: str, keywords: list[str], own_address: str | None) -> bool:
-    if not keywords or not text:
-        return False
-    tokens = {x for x in _TOKEN_SPLIT.split(text.lower()) if x}
-    if own_address:
-        # Each TOKEN of the own address goes: the address is never one
-        # token, and a keyword naming another session's instance half must
-        # still fire on that session's message.
-        for x in _TOKEN_SPLIT.split(own_address.lower()):
-            tokens.discard(x)
-    return any(k.lower() in tokens for k in keywords)
-
-
 # The name on PATH, never a path through an expansion: a session told to
 # run it is not asked for approval (runtime/claude-code/commands.json).
 REPLAY_CMD = "gzcoord-inbox --replay"
