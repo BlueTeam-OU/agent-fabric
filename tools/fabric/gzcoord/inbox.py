@@ -656,7 +656,7 @@ def run(argv: list[str]) -> int:
         # Before the lock: a refused flag starts no watch, so it neither
         # rewrites the mark nor is answered by another watch's refusal line.
         # --keyword is refused rather than ignored: a caller that still passes it would wait believing it is armed
-        # (docs/proposals/gzcoord-interweave-only-cutover.md, "alerts on others' traffic": given up).
+        # (the transport cutover plan under docs/proposals/, "alerts on others' traffic": given up).
         if "--keyword" in argv:
             # stdout under --until-delivery: a background command's stderr may not reach the session, and the contract says
             # whatever ends that watch has its reason on stdout.
