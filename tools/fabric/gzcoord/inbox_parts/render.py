@@ -71,8 +71,7 @@ def render(res: dict, me: dict, channel: str, taxonomy: gzmsg.Taxonomy | None, c
             continue
         (mine if c["isMine"] else others).append({"rec": rec, "msg": msg, "iw": c.get("iw"),
                                                    "flagged": c.get("flagged", False),
-                                                   "may_repeat": c.get("may_repeat", False),
-                                                   "retransmitOf": c.get("retransmitOf", js.UNDEFINED)})
+                                                   "may_repeat": c.get("may_repeat", False)})
     # The reminder rides the head line and nothing else: the one line read
     # on every drain and every delivery; the cap measures the head as it
     # prints.
@@ -90,21 +89,20 @@ def render(res: dict, me: dict, channel: str, taxonomy: gzmsg.Taxonomy | None, c
             flags = [*flags[:MAX_FLAG_LINES], t("delivery.flags-more", {"n": len(flags) - MAX_FLAG_LINES})]
         if p["may_repeat"]:
             flags.insert(0, t("delivery.may-repeat"))
-        if p["retransmitOf"] is not js.UNDEFINED:
-            flags = [t("delivery.retransmission", {"seq": p["retransmitOf"]}), *flags]
-        if p["iw"]:
-            # An arrival over the second carrier (ADR-064 rule 9): shown as from the address the
-            # roster maps its authenticated PeerId to, never as from its FROM.
-            title = t("delivery.carrier-title", {"carrier": CARRIER_LABEL, "sender": js.get(rec, "sender"),
-                                                  "when": js.get(rec, "timestamp")})
-            if p["iw"].get("verdict") == "mismatch":
-                flags.insert(0, t("delivery.carrier-mismatch", {"from": p["msg"]["metadata"].get("FROM"),
-                                                                    "sender": js.get(rec, "sender")}))
-            if p["flagged"]:
-                flags.insert(0, t("delivery.carrier-reshow", {"carrier": CARRIER_LABEL, "id": p["iw"]["mid"]}))
-        else:
-            title = t("delivery.title", {"seq": js.get(rec, "seq"), "sender": js.get(rec, "sender"),
-                                         "when": js.get(rec, "timestamp")})
+        # Every message addressed here is a carrier arrival (watch.py: the relay page is empty, the carrier is the only
+        # transport): a record with no `iw` is a caller's bug, and says so here, not as a title naming a relay seq no
+        # code reads.
+        if not p["iw"]:
+            raise ValueError("render: a message addressed here that no carrier brought")
+        # An arrival over the second carrier (ADR-064 rule 9): shown as from the address the roster maps its
+        # authenticated PeerId to, never as from its FROM.
+        title = t("delivery.carrier-title", {"carrier": CARRIER_LABEL, "sender": js.get(rec, "sender"),
+                                              "when": js.get(rec, "timestamp")})
+        if p["iw"].get("verdict") == "mismatch":
+            flags.insert(0, t("delivery.carrier-mismatch", {"from": p["msg"]["metadata"].get("FROM"),
+                                                                "sender": js.get(rec, "sender")}))
+        if p["flagged"]:
+            flags.insert(0, t("delivery.carrier-reshow", {"carrier": CARRIER_LABEL, "id": p["iw"]["mid"]}))
         if flags:
             title += "\n    " + "\n    ".join(flags)
         text = _drop_final_newline(rec["content"])
@@ -117,17 +115,11 @@ def render(res: dict, me: dict, channel: str, taxonomy: gzmsg.Taxonomy | None, c
 
     # Over the cap. Metadata whole and others listed if that fits; the
     # bodies share what is left, each cut at a line and ending with the
-    # replay command for its seq. Nothing is claimed to be elsewhere.
-    def seqs(lst: list) -> str:
-        return t("cap.seq-range", {"first": js.get(lst[0]["rec"], "seq"), "last": js.get(lst[-1]["rec"], "seq")}) \
-            if lst else ""
-
+    # command that reads it whole by its MESSAGE-ID. Nothing is claimed to be elsewhere.
     def notice(p: dict) -> str:
-        if p["iw"]:   # no relay record to replay: the journal holds the whole message
-            return t("cap.carrier-notice", {"id": p["iw"]["mid"]})
-        return t("cap.notice", {"replay_cmd": REPLAY_CMD, "seq": js.get(p["rec"], "seq")})
+        return t("cap.carrier-notice", {"id": p["iw"]["mid"]})
 
-    others_count = ["", t("cap.others-count", {"count": len(others), "range": seqs(others)})] if others else []
+    others_count = ["", t("cap.others-count", {"count": len(others)})] if others else []
 
     def layout(tail: list[str]) -> int:
         return js.length("\n".join([head, *[x for p in parts for x in ("", p["title"], "```text", p["meta"], "",
@@ -139,15 +131,15 @@ def render(res: dict, me: dict, channel: str, taxonomy: gzmsg.Taxonomy | None, c
     fixed = layout(others_tail)
     if fixed > cap:
         # Too many messages for one notification: one line each, read by
-        # seq, and the tail says how many lines this listing dropped.
-        lines = [head, t("cap.by-seq", {"replay_cmd": REPLAY_CMD})]
-        rows = [t("cap.row", {"seq": p["iw"]["mid"] if p["iw"] else js.get(p["rec"], "seq"), "line": one_line(gzmsg.parse(p["rec"]["content"]), t)})
+        # MESSAGE-ID, and the tail says how many lines this listing dropped.
+        lines = [head, t("cap.by-id", {"replay_cmd": REPLAY_CMD})]
+        rows = ["  " + one_line(gzmsg.parse(p["rec"]["content"]), t)   # begins with the MESSAGE-ID
                 for p in parts]
 
         def tail_for(n: int) -> str:
-            return t("cap.more-for-you", {"n": len(parts) - n, "range": seqs(parts[n:])}) if n < len(parts) else ""
+            return t("cap.more-for-you-id", {"n": len(parts) - n, "replay_cmd": REPLAY_CMD}) if n < len(parts) else ""
 
-        others_line = t("cap.and-others", {"count": len(others), "range": seqs(others)}) if others else ""
+        others_line = t("cap.and-others", {"count": len(others)}) if others else ""
         n = 0
         while n < len(rows) and js.length("\n".join(x for x in [*lines, *rows[:n + 1], tail_for(n + 1), others_line]
                                                     if x)) <= cap:

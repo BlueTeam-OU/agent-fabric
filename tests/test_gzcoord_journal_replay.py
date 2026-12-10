@@ -131,6 +131,8 @@ def main() -> int:
     r = run(w, "--history")
     check("--history: the journal's list, empty of what is not addressed here", r.returncode == 0
           and "0 addressed to you in your journal" in r.stdout, f"{r.returncode}\n{r.stdout}{r.stderr}")
+    check("--history's head says what answered: the journal, the cursor not moving, no relay asked or named",
+          r.stdout.splitlines()[0].endswith("received (the cursor does not move)") and "relay" not in r.stdout, r.stdout)
     db = sqlite3.connect(path)
     db.execute("UPDATE episodes SET content=replace(content, 'TO: other/login', ?), message_id=? WHERE message_id=?",
                (f"TO: {ME}", mid(1), mid(2)))

@@ -216,8 +216,7 @@ from .inbox_parts.config import git_toplevel  # noqa: F401
 from .inbox_parts.config import inbox_root  # noqa: F401
 from .inbox_parts.tokens import identity, for_me  # noqa: F401
 from .inbox_parts.records import _records, _when, one_line, _parse_quiet, replay, HISTORY_WINDOW  # noqa: F401
-from .inbox_parts.records import history, RETRANSMISSION_LOOKUP_MS, mark_retransmissions  # noqa: F401
-from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, history_journal_only, journal_newest, journal_record, replay_journal_row  # noqa: F401
+from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, journal_newest, journal_record, replay_journal_row  # noqa: F401
 from .inbox_parts.records import REPLAY_CMD  # noqa: F401
 from .inbox_parts.hold import hold_dir, pid_start, pid_alive, hold_status, HOLD_POLL_MS  # noqa: F401
 from .inbox_parts.render import NOTIFICATION_CAP, MAX_FLAG_LINES, _SECTION, cut_at_line  # noqa: F401
@@ -512,9 +511,6 @@ def main(argv: list[str]) -> int:
         cause["reason"] = reason
         print(held_line(reason, n), flush=True)
 
-    def fetch_recent(_done: threading.Event) -> Any:
-        return primary.newest(HISTORY_WINDOW, RETRANSMISSION_LOOKUP_MS / 1000)
-
     def mine_fn(msg: dict) -> bool:
         return for_me(msg, me)
 
@@ -626,7 +622,6 @@ def main(argv: list[str]) -> int:
                 down = False
             if r["delivered"]:
                 cause["reason"] = None
-                mark_retransmissions(r["classified"], fetch_recent)
                 show_page(r, lambda: print(with_queued(render(r, me, channel, taxonomy, cap=NOTIFICATION_CAP, t=t,
                                                                 reminder=reminder), r["classified"], me), flush=True))
                 if until_delivery:
@@ -643,7 +638,6 @@ def main(argv: list[str]) -> int:
         print(t("wait.nothing", {"channel": channel, "waited": res["waited"], "others_passed": res["othersPassed"]}))
     if not res["delivered"]:
         return 0
-    mark_retransmissions(res["classified"], fetch_recent)
     show_page(res, lambda: print(with_queued(render(res, me, channel, taxonomy, t=t, reminder=reminder),
                                              res["classified"], me)))
     return 0

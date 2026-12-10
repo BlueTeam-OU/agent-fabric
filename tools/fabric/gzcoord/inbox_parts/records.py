@@ -1,4 +1,4 @@
-"""tools/fabric/gzcoord/inbox_parts/records.py — the relay's records read: replay, history, retransmissions, keywords.
+"""tools/fabric/gzcoord/inbox_parts/records.py — the records read: replay, history.
 A part of tools/fabric/gzcoord/inbox.py, whose docstring is the contract."""
 from __future__ import annotations
 
@@ -6,8 +6,7 @@ import os
 import re
 import sqlite3
 import sys
-import threading
-from typing import Any, Callable
+from typing import Any
 from .. import gzmsg
 from .. import i18n
 from .. import jsvalues as js
@@ -202,134 +201,38 @@ def replay_journal_row(rec: dict, me: dict, t: i18n.Printer | None = None, as_js
     return 0
 
 
-def _journal_lines(rows: list, from_seq: float | None, me: dict, t: i18n.Printer | None, skip: set | None = None,
-                   not_carrier: str | None = None) -> list[str]:
+def _journal_lines(rows: list, from_seq: float | None, me: dict, t: i18n.Printer | None) -> list[str]:
     lines = []
     for row in reversed(rows):
         seq, when, sender = _typed(row)["carrier_seq"], row["happened_at"], row["sender"]
-        if not_carrier is not None and row["carrier"] == not_carrier:
-            continue
         if from_seq is not None and (seq is None or seq < from_seq):
             continue
         msg = _parse_quiet(row["content"])
-        if msg is None or not for_me(msg, me) or msg["metadata"].get("MESSAGE-ID") in (skip or ()):
+        if msg is None or not for_me(msg, me):
             continue
         lines.append(f"  {'-' if seq is None else seq}  {when}  {sender}  {one_line(msg, t)}")
     return lines
 
+
+# The newest rows --history reads: the journal holds more, and this is what one listing shows.
+HISTORY_WINDOW = 500
 
 _HISTORY_SQL = ("SELECT carrier_seq, happened_at, sender, content, message_id, carrier FROM episodes WHERE direction='inbound' "
                 "ORDER BY happened_at DESC, recorded_at DESC LIMIT ?")
 
 
 def history_journal(ep: Any, from_seq: float | None, me: dict, t: i18n.Printer | None = None) -> int:
-    """history() over the journal: what this account kept as received, newest HISTORY_WINDOW, the ones addressed here. Used
-    where there is no relay to ask (none configured, no token, one that does not answer); `from_seq` filters on the carrier's
-    seq, so a row a carrier alone journaled (no seq) is listed only without it."""
+    """--history: what this account's journal kept as received, newest HISTORY_WINDOW, the ones addressed here. `from_seq`
+    filters on the carrier's seq, so a row that has none is listed only without it."""
     rows = _journal_select(ep, _HISTORY_SQL, (HISTORY_WINDOW,))
     lines = _journal_lines(rows, from_seq, me, t)
     print(f"gzcoord history for {me['address']}: {len(lines)} addressed to you in your journal's last {len(rows)} received"
-          " (no relay answered; the cursor does not move)")
+          " (the cursor does not move)")
     for line in lines:
         print(line)
     if lines:
         print("the whole message: gzcoord-inbox --replay <message-id>")
     return 0
-
-
-def history_journal_only(ep: Any, page: Any, from_seq: float | None, me: dict, t: i18n.Printer | None = None) -> None:
-    """After the relay's list: the messages addressed here that the journal holds, that the relay did not carry and that the
-    relay's page does not list (one a carrier alone brought), by MESSAGE-ID. A row the relay itself carried is left out
-    even when it has aged out of the page: the journal's window reaches further back than the relay's newest page, and
-    calling those "carried another way" would be false. Nothing is printed when there are none, so a relay-only account's
-    output is what it always was."""
-    seen = {m["metadata"].get("MESSAGE-ID") for r in _records(page) if (m := _parse_quiet(r.get("content")))}
-    lines = _journal_lines(_journal_select(ep, _HISTORY_SQL, (HISTORY_WINDOW,)), from_seq, me, t, skip=seen, not_carrier=RELAY_CARRIER)
-    if lines:
-        print("in your journal, not in the relay's page (carried another way):")
-        for line in lines:
-            print(line)
-
-
-# The relay pages forward from a message it holds (since_id) and never
-# backward, so what can be listed is its newest page — the same window
-# --replay reads.
-HISTORY_WINDOW = 500
-
-
-def history(page: Any, channel: str, from_seq: float | None, me: dict, t: i18n.Printer | None = None) -> int:
-    t = t or en()
-    lst = _records(page)
-    lines = []
-    for rec in lst:
-        if from_seq is not None and js.number(js.get(rec, "seq")) < from_seq:
-            continue
-        msg = _parse_quiet(rec.get("content"))
-        if msg is None or not for_me(msg, me):
-            continue
-        lines.append(f"  {js.string(js.get(rec, 'seq'))}  {js.string(_when(rec))}  {js.string(js.get(rec, 'sender'))}"
-                     f"  {one_line(msg, t)}")
-    first = js.coalesce(js.get(lst[0], "seq") if lst else js.UNDEFINED, "-")
-    print(t("history.head", {"n": len(lines), "window": len(lst), "first": first, "channel": channel,
-                             "address": me["address"]}))
-    for line in lines:
-        print(line)
-    if lines:
-        print(t("history.replay-hint", {"cmd": REPLAY_CMD}))
-    return 0
-
-
-# SPEC §7.2: a retransmission keeps its MESSAGE-ID, and a recipient holding
-# both copies discards one. Since the shown ledger (carrier/ledger.py) the watch
-# DOES know what this session was shown: a retransmission of a message the ledger
-# holds is acknowledged and not shown again. What this marking still catches is a
-# retransmission whose first copy was shown before the ledger existed. Before the
-# ledger the watch could not know what this session read,
-# so it showed the copy — the first may have been cut or scrolled past —
-# marked with the seq of the earlier one (same FROM, same MESSAGE-ID, a
-# lower seq in the recent history). Best effort and bounded: the records
-# are already acknowledged, and a relay that hangs must not hold back — or,
-# if the session ends meanwhile, lose — a delivery the cursor has passed
-# (#57 blind review F2).
-RETRANSMISSION_LOOKUP_MS = 2000
-
-
-def mark_retransmissions(classified: list[dict], fetch_recent: Callable[[threading.Event], Any],
-                         timeout_ms: int = RETRANSMISSION_LOOKUP_MS) -> None:
-    mine = [c for c in classified if c["isMine"] and c.get("msg") and c["msg"]["metadata"].get("MESSAGE-ID")]
-    if not mine:
-        return
-    done = threading.Event()
-    box: dict = {}
-
-    def lookup() -> None:
-        try:
-            box["page"] = fetch_recent(done)
-        except BaseException as e:  # noqa: BLE001 — a lookup that fails marks nothing
-            box["error"] = e
-
-    worker = threading.Thread(target=lookup, daemon=True)
-    worker.start()
-    worker.join(timeout_ms / 1000)
-    done.set()
-    if worker.is_alive() or "page" not in box:
-        return
-    page = box["page"]
-    lst = page["messages"] if isinstance(page, dict) and isinstance(page.get("messages"), list) else \
-        page if isinstance(page, list) else []
-    first: dict[str, Any] = {}
-    for rec in lst:
-        m = _parse_quiet(rec.get("content") if isinstance(rec, dict) else None)
-        if m is None:
-            continue
-        key = f"{js.string(js.get(m['metadata'], 'FROM'))}|{js.string(js.get(m['metadata'], 'MESSAGE-ID'))}"
-        if key not in first or js.number(js.get(rec, "seq")) < js.number(first[key]):
-            first[key] = js.get(rec, "seq")
-    for c in mine:
-        meta = c["msg"]["metadata"]
-        seq = first.get(f"{js.string(js.get(meta, 'FROM'))}|{js.string(js.get(meta, 'MESSAGE-ID'))}", js.UNDEFINED)
-        if seq is not js.UNDEFINED and js.number(seq) < js.number(js.get(c["rec"], "seq")):
-            c["retransmitOf"] = seq
 
 
 # The name on PATH, never a path through an expansion: a session told to
