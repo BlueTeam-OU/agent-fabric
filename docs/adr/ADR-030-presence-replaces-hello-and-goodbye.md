@@ -117,7 +117,7 @@ something asked once, when it matters.
 ## 6. Consequences
 
 - A message to a login with no session waits until one starts, in its
-  carrier's spool under `carrier-only` and in the relay otherwise
+  carrier's spool, the only transport in every mode since W15-A
   (A 2026-11-28); the sender now knows that before posting, and `--force` is the
   deliberate choice to let it wait.
 - A send costs a presence round-trip, up to about six seconds when an

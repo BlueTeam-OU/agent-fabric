@@ -188,7 +188,7 @@ A `TO-ROLE` passes when any holder of the role is running; a broadcast is
 not checked. An addressee that is planning is sent to, and you are told:
 its inbox is held until its plan is approved, so no answer comes before
 then — do not chase it or take its work. Then you decide: a message to a login with no session waits
-in the relay until one starts, which may be what you want — `--force`
+in its carrier's journal until one starts, which may be what you want — `--force`
 sends it anyway, and says so. A request that must be acted on now
 belongs to a running session, or to a later send.
 

@@ -136,6 +136,12 @@ def run_hook(payload: dict, env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(["bash", HOOK], input=json.dumps(payload), capture_output=True, text=True, env=env)
 
 
+def bind_role(state: str, role: str) -> None:
+    os.makedirs(os.path.join(state, "agents", id_un()))
+    with open(os.path.join(state, "agents", id_un(), "binding.json"), "w", encoding="utf-8") as fh:
+        json.dump({"agent": id_un(), "host": HOST, "role": role, "updated_at": "x"}, fh)
+
+
 def context_of(proc: subprocess.CompletedProcess) -> str:
     """The hook's stdout is one JSON object whose additionalContext is
     what the session is given; the human line is its first line."""
@@ -670,24 +676,29 @@ def test_inbox_watch_reads_both_spellings(tmp: str) -> None:
         sys.modules.update(saved)
 
 
-def test_receive_skill_reruns_the_watch_after_a_relay_give_up(tmp: str) -> None:
-    """The skill says what the NO INBOX WATCH line says about exit 5 (ADR-022 rule 2): run it again at once. "Run it again
-    when it is back" left idle sessions deaf for days (j1044). The projects' snippets, instance data, are checked by
-    tests/test_session_commands.py, which reads the operator's session texts on purpose."""
+def test_receive_skill_names_no_exit_5_for_the_watch(tmp: str) -> None:
+    """The watch no longer exits 5 (W15-A: the relay half is gone; an unreachable carrier is retried to the deadline and
+    ends quiet, exit 0). The skill says a quiet end is run again at once, every other exit is read, and names no
+    exit 5 or relay token for the watch. The projects' snippets, instance data, are checked by tests/test_session_commands.py."""
     with open(os.path.join(ROOT, "communication", "gzcoord", "skills", "gzcoord-receive", "SKILL.md"), encoding="utf-8") as fh:
         skill = " ".join(fh.read().split())
-    assert "Exit 5 is run again too, at once" in skill, "gzcoord-receive §1 lost the exit-5 re-run"
-    assert "when it is back" not in skill, "gzcoord-receive §1 still waits for the relay"
+    assert "xit 5" not in skill, "gzcoord-receive still names exit 5"
+    assert "After a token rotation" not in skill, "gzcoord-receive still has the relay-token section"
+    assert "it ends quiet (exit 0) like any quiet end, and is run again at once" in skill, "§1 lost the quiet-end re-run"
+    assert "On any other exit the output is the reason, and you do not run it again until it is fixed" in skill, skill
+    assert "when it is back" not in skill, "gzcoord-receive §1 still waits for the carrier"
 
 
 def test_hook_says_when_the_session_has_no_inbox_watch(tmp: str) -> None:
     """Under a process named claude with no `gzcoord-inbox --until-delivery` (or `--follow`) beneath it,
     the context says to arm the watch; with one beneath it, it does not."""
     state = os.path.join(tmp, "state")
-    # Configured by the environment, as the inbox itself reads it: a working
-    # copy where GZCoord is not configured gets no line (below).
-    env = {**os.environ, "AGENT_FABRIC_ROOT": ROOT, "AGENT_FABRIC_STATE_DIR": state,
-           "CLAUDE_BRIDGE_URL": "http://127.0.0.1:1", "GZCOORD_CHANNEL": "fixture:chan"}
+    # A fabric-launched login (a binding with a role) in a project with no relay integration file and no relay in the
+    # environment: the inbox runs for it, so the hook says to arm the watch (j927). A login with no role gets no line (below).
+    bind_role(state, "db-admin")
+    env = {**os.environ, "AGENT_FABRIC_ROOT": ROOT, "AGENT_FABRIC_STATE_DIR": state}
+    for k in ("CLAUDE_BRIDGE_URL", "GZCOORD_CHANNEL"):
+        env.pop(k, None)
     fake = os.path.join(tmp, "bin", "claude")
     os.makedirs(os.path.dirname(fake))
     # A watch that ends with the kill that follows the hook: killing the bash alone leaves its `sleep` holding the
@@ -721,11 +732,16 @@ def test_hook_says_when_the_session_has_no_inbox_watch(tmp: str) -> None:
     said = context_of(bare)
     assert "run_in_background: true" in said and "--until-delivery" in said and "Never a Monitor" in said, said
     assert "do not run it again until it is fixed" in said, said
-    # A relay give-up is run again: waiting for the relay to come back left idle sessions deaf for days (j1044).
-    assert "after it gave up on an unreachable relay (exit 5" in said, said
-    bare_env = {k: v for k, v in env.items() if k not in ("CLAUDE_BRIDGE_URL", "GZCOORD_CHANNEL")}
-    unconfigured = subprocess.run([fake], capture_output=True, text=True, env=bare_env)
-    assert "NO INBOX WATCH" not in context_of(unconfigured), "GZCoord is not configured here: " + unconfigured.stdout
+    # An unreachable carrier ends the watch quiet (exit 0), so the line names no exit 5 any more.
+    assert "exit 5" not in said and "unreachable relay" not in said, said
+    assert "after its timeout stopped it" in said, said
+    # The old rule (integration_config) said "configured" for a relay in the environment; the inbox ignores it, so must the hook.
+    relayed = subprocess.run([fake], capture_output=True, text=True,
+                             env={**env, "CLAUDE_BRIDGE_URL": "http://127.0.0.1:1", "GZCOORD_CHANNEL": "fixture:chan"})
+    assert "NO INBOX WATCH" in context_of(relayed), relayed.stdout
+    roleless_state = os.path.join(tmp, "state-roleless")
+    unlaunched = subprocess.run([fake], capture_output=True, text=True, env={**env, "AGENT_FABRIC_STATE_DIR": roleless_state})
+    assert "NO INBOX WATCH" not in context_of(unlaunched), "no role bound, not fabric-launched: " + unlaunched.stdout
     named = subprocess.run([fake, "named"], capture_output=True, text=True, env=env)
     assert "NO INBOX WATCH" not in context_of(named), "the watch armed by its name on PATH was not seen:\n" + named.stdout
 
@@ -1227,7 +1243,7 @@ def main() -> int:
              test_hook_seals_the_session_shell,
              test_hook_starts_without_the_seal_file,
              test_hook_says_when_the_session_has_no_inbox_watch,
-             test_receive_skill_reruns_the_watch_after_a_relay_give_up,
+             test_receive_skill_names_no_exit_5_for_the_watch,
              test_inbox_watch_reads_both_spellings,
              test_hook_says_when_the_branch_sweep_is_due,
              test_hook_says_the_job_list,

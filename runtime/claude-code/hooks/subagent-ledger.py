@@ -103,10 +103,14 @@ refused, a limit hit — still writes its row, turns 0 and its status
 that fail fastest are the ones a reader must see. A transcript with no
 user or assistant record writes nothing.
 
-Nothing reads the ledger for authorization; the gate never reads it.
-Registered at user scope on SubagentStop (runtime/claude-code/
-user-settings.py). Any error writes nothing and exits 0: a measurement
-never stands in a session's way.
+The ledger is a measurement for its readers, with one exception:
+post-review (github/post_review.py rendered_refusal) reads the dispatch
+row this hook writes to tie a report's header to the brief that was
+rendered, and refuses a report whose row is missing or differs. The
+arm gate never reads it. Registered at user scope on SubagentStop
+(runtime/claude-code/user-settings.py). Any error writes nothing and
+exits 0: the hook itself never stands in a session's way, though a row
+it failed to write keeps that report from posting.
 """
 from __future__ import annotations
 

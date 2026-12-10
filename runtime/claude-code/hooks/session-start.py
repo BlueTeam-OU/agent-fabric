@@ -202,7 +202,7 @@ def main() -> int:
             missing = watch_running() is False
         except Exception:  # noqa: BLE001 — a /proc oddity must not cost the session its project layer
             missing = False
-        if missing and gzcoord_configured(ctx["project"]):
+        if missing and gzcoord_watchable(role):
             lines.append(WATCH_MISSING.format(source=payload.get("source") or "start"))
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                                  "additionalContext": "\n".join(lines)}}))
@@ -428,22 +428,21 @@ WATCH_MISSING = ("agent-fabric: NO INBOX WATCH is running for this session ({sou
                  "as your first action: Bash(command: 'gzcoord-inbox --until-delivery', "
                  "run_in_background: true, timeout: 7200000, description: 'gzcoord inbox wait'); "
                  "when it completes, read its output, act on the delivery, and run it again after "
-                 "a delivery (exit 0), after its deadline ended it quiet (exit 0), after its timeout stopped it, or after it gave up on an "
-                 "unreachable relay (exit 5: its 15 minutes were the pause, and nothing else will run it); on any other exit, read the reason "
+                 "a delivery (exit 0), after its deadline ended it quiet (exit 0), after its timeout stopped it; "
+                 "on any other exit, read the reason "
                  "and do not run it again until it is fixed (gzcoord-receive §1). Never a Monitor: its 30-minute cap rings every quiet half hour. "
                  "One at a time: never a second.")
 
 
-def gzcoord_configured(project: str | None) -> bool:
-    """Whether GZCoord is configured for this working copy, by the inbox's own
-    rule (integration_config): where it is not, the watch exits 3 at once and
-    "arm it now" sends the session round a loop. Asked only when a watch is
-    missing, so a session start that has one pays nothing. An import that
-    fails answers True: the line stays rather than the hook failing."""
+def gzcoord_watchable(role: str | None) -> bool:
+    """The hooks' policy (config.watch_can_run): whether to remind this session to arm its watch, which only a
+    fabric-launched login (a role in the binding) is. The same question is asked by watch-on-stop (which also needs the
+    context's agent and project) and watch-nudge (through watch-on-stop.integrated). Asked only when a watch is missing, so
+    a session start that has one pays nothing. An import that fails answers True: the line stays rather than the hook failing."""
     try:
         sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
-        from gzcoord.inbox_parts.config import integration_config
-        return bool(integration_config(project)["configured"])
+        from gzcoord.inbox_parts.config import watch_can_run
+        return watch_can_run(role)
     except Exception:  # noqa: BLE001 — a hook must never block a session start
         return True
     finally:
