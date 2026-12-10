@@ -22,18 +22,20 @@ sys.path.insert(0, os.path.dirname(_HERE))
 import roots  # noqa: E402
 
 
-_LOADED: dict[tuple[str, str], tuple[tuple[int, int], ModuleType]] = {}
+_LOADED: dict[tuple[str, str], tuple[tuple[int, int, int, int], ModuleType]] = {}
 _LOADED_LOCK = threading.Lock()
 
 
 def load_by_path(name: str, file: str) -> ModuleType:
     """`file` executed as module `name`, once per version of the file. A long-lived process (agentd) asks for
-    runtime/identity.py on every request; executing it afresh each time built its classes anew and the
-    process kept every copy (about 180 KB a call, 300 MB after a day's polling, j244). The file's size and
-    mtime key the cache, so a pull that rewrites it is still read on the next call, as the per-call load did.
+    runtime/identity.py on every request. Every execution of that file registers an os.register_at_fork hook
+    that holds the execution's globals for the life of the process, so loading it afresh per call kept every
+    copy: about 180 KB a call, 300 MB after a day's polling (j244). The version keys the cache, so a pull that
+    rewrites the file is still read on the next call, as the per-call load did; ctime and inode are in it
+    because a replacement that keeps size and mtime (cp -p, rsync -a) or a chmod must not be served stale.
     The module is not put in sys.modules: nothing imports it by name."""
     st = os.stat(file)
-    version = (st.st_mtime_ns, st.st_size)
+    version = (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
     with _LOADED_LOCK:
         hit = _LOADED.get((name, file))
         if hit is not None and hit[0] == version:

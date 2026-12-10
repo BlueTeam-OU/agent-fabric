@@ -11,6 +11,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+from control import opsutil  # noqa: E402
 from gzcoord import gzmsg, paths  # noqa: E402
 
 
@@ -57,6 +58,53 @@ class WhoamiDoesNotAccumulate(unittest.TestCase):
             gzmsg.whoami()
         gc.collect()
         self.assertEqual(_classes_named("AgentIdentity"), before)
+
+    def test_no_new_identity_classes_through_opsutil(self):
+        opsutil.state_dir()   # state_dir and binding_session are what agentd's deaf section asks on every status
+        try:
+            opsutil.binding_session()
+        except ValueError:
+            pass
+        gc.collect()
+        before = _classes_named("AgentIdentity")
+        for _ in range(20):
+            opsutil.state_dir()
+            try:
+                opsutil.binding_session()
+            except ValueError:
+                pass
+        gc.collect()
+        self.assertEqual(_classes_named("AgentIdentity"), before)
+
+
+class IdentityWorkingcopyCache(unittest.TestCase):
+    """runtime/identity.py's own cache of tools/fabric/workingcopy.py, under a root of its own."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        tools = os.path.join(self.root.name, "tools", "fabric")
+        os.makedirs(tools)
+        self.file = os.path.join(tools, "workingcopy.py")
+        self._write("V = 1\n")
+        saved = os.environ.get("AGENT_FABRIC_ROOT")
+        os.environ["AGENT_FABRIC_ROOT"] = self.root.name
+        self.addCleanup(lambda: os.environ.pop("AGENT_FABRIC_ROOT") if saved is None else os.environ.__setitem__("AGENT_FABRIC_ROOT", saved))
+        # a private copy of identity.py, read with FABRIC_ROOT set to the fixture root
+        self.identity = paths.load_by_path("j244_identity_fixture", os.path.join(HERE, "runtime", "identity.py"))
+
+    def _write(self, text: str) -> None:
+        with open(self.file, "w") as fh:
+            fh.write(text)
+
+    def test_one_load_until_the_file_changes(self):
+        a = self.identity._workingcopy()
+        self.assertIs(a, self.identity._workingcopy())
+        self.assertEqual(a.V, 1)
+        self._write("V = 22\n")   # another size: the version moves
+        b = self.identity._workingcopy()
+        self.assertIsNot(a, b)
+        self.assertEqual(b.V, 22)
 
 
 if __name__ == "__main__":
