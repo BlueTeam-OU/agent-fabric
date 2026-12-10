@@ -10,6 +10,9 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+own_instance_tree()
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from control import opsutil  # noqa: E402
 from gzcoord import gzmsg, paths  # noqa: E402
@@ -90,8 +93,8 @@ class IdentityWorkingcopyCache(unittest.TestCase):
         saved = os.environ.get("AGENT_FABRIC_ROOT")
         os.environ["AGENT_FABRIC_ROOT"] = self.root.name
         self.addCleanup(lambda: os.environ.pop("AGENT_FABRIC_ROOT") if saved is None else os.environ.__setitem__("AGENT_FABRIC_ROOT", saved))
-        # a private copy of identity.py, read with FABRIC_ROOT set to the fixture root
-        self.identity = paths.load_by_path("j244_identity_fixture", os.path.join(HERE, "runtime", "identity.py"))
+        # a copy of identity.py of this test's own (its FABRIC_ROOT is read when it loads): a name per test, or the cache returns the first test's
+        self.identity = paths.load_by_path("j244_identity_" + os.path.basename(self.root.name), os.path.join(HERE, "runtime", "identity.py"))
 
     def _write(self, text: str) -> None:
         with open(self.file, "w") as fh:
@@ -105,6 +108,25 @@ class IdentityWorkingcopyCache(unittest.TestCase):
         b = self.identity._workingcopy()
         self.assertIsNot(a, b)
         self.assertEqual(b.V, 22)
+
+    def test_a_replacement_with_the_same_size_and_mtime_is_read(self):
+        a = self.identity._workingcopy()
+        st = os.stat(self.file)
+        other = self.file + ".new"
+        with open(other, "w") as fh:
+            fh.write("V = 3\n")   # the size of "V = 1\n"
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(other, self.file)   # cp -p, rsync -a: same size and mtime, another inode
+        self.assertEqual(self.identity._workingcopy().V, 3)
+        self.assertIsNot(a, self.identity._workingcopy())
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_a_file_made_unreadable_raises_not_the_cached_module(self):
+        self.identity._workingcopy()
+        os.chmod(self.file, 0)
+        self.addCleanup(os.chmod, self.file, 0o644)
+        with self.assertRaises(PermissionError):
+            self.identity._workingcopy()
 
 
 if __name__ == "__main__":
