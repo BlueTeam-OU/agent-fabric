@@ -117,7 +117,15 @@ jobs:
         id: operator
         env:
           OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+        # First, before the early exit, so it holds whether or not the operator is needed: the checkout below
+        # writes at .operator-main and the authority step moves that path. One the branch committed (a file, a
+        # directory, a link into its own tree) would stand in for the operator's main, or carry it off as a
+        # bare link, and the checks would judge by the branch's data (j1433).
         run: |
+          if [ -e .operator-main ] || [ -L .operator-main ]; then
+            echo "::error::the branch commits .operator-main, the path the operator's checkout is written to and read from; remove it"
+            exit 1
+          fi
           if git cat-file -e origin/main:operator 2>/dev/null || git cat-file -e origin/main:policies/authority.json 2>/dev/null; then
             echo "origin/main keeps the operator tree: the authority guards and the signing check read it there"
             echo "needed=false" >> "$GITHUB_OUTPUT"
