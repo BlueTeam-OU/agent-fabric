@@ -136,6 +136,12 @@ def run_hook(payload: dict, env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(["bash", HOOK], input=json.dumps(payload), capture_output=True, text=True, env=env)
 
 
+def bind_role(state: str, role: str) -> None:
+    os.makedirs(os.path.join(state, "agents", id_un()))
+    with open(os.path.join(state, "agents", id_un(), "binding.json"), "w", encoding="utf-8") as fh:
+        json.dump({"agent": id_un(), "host": HOST, "role": role, "updated_at": "x"}, fh)
+
+
 def context_of(proc: subprocess.CompletedProcess) -> str:
     """The hook's stdout is one JSON object whose additionalContext is
     what the session is given; the human line is its first line."""
@@ -684,10 +690,12 @@ def test_hook_says_when_the_session_has_no_inbox_watch(tmp: str) -> None:
     """Under a process named claude with no `gzcoord-inbox --until-delivery` (or `--follow`) beneath it,
     the context says to arm the watch; with one beneath it, it does not."""
     state = os.path.join(tmp, "state")
-    # Configured by the environment, as the inbox itself reads it: a working
-    # copy where GZCoord is not configured gets no line (below).
-    env = {**os.environ, "AGENT_FABRIC_ROOT": ROOT, "AGENT_FABRIC_STATE_DIR": state,
-           "CLAUDE_BRIDGE_URL": "http://127.0.0.1:1", "GZCOORD_CHANNEL": "fixture:chan"}
+    # A fabric-launched login (a binding with a role) in a project with no relay integration file and no relay in the
+    # environment: the inbox runs for it, so the hook says to arm the watch (j927). A login with no role gets no line (below).
+    bind_role(state, "db-admin")
+    env = {**os.environ, "AGENT_FABRIC_ROOT": ROOT, "AGENT_FABRIC_STATE_DIR": state}
+    for k in ("CLAUDE_BRIDGE_URL", "GZCOORD_CHANNEL"):
+        env.pop(k, None)
     fake = os.path.join(tmp, "bin", "claude")
     os.makedirs(os.path.dirname(fake))
     # A watch that ends with the kill that follows the hook: killing the bash alone leaves its `sleep` holding the
@@ -723,9 +731,13 @@ def test_hook_says_when_the_session_has_no_inbox_watch(tmp: str) -> None:
     assert "do not run it again until it is fixed" in said, said
     # A relay give-up is run again: waiting for the relay to come back left idle sessions deaf for days (j1044).
     assert "after it gave up on an unreachable relay (exit 5" in said, said
-    bare_env = {k: v for k, v in env.items() if k not in ("CLAUDE_BRIDGE_URL", "GZCOORD_CHANNEL")}
-    unconfigured = subprocess.run([fake], capture_output=True, text=True, env=bare_env)
-    assert "NO INBOX WATCH" not in context_of(unconfigured), "GZCoord is not configured here: " + unconfigured.stdout
+    # The old rule (integration_config) said "configured" for a relay in the environment; the inbox ignores it, so must the hook.
+    relayed = subprocess.run([fake], capture_output=True, text=True,
+                             env={**env, "CLAUDE_BRIDGE_URL": "http://127.0.0.1:1", "GZCOORD_CHANNEL": "fixture:chan"})
+    assert "NO INBOX WATCH" in context_of(relayed), relayed.stdout
+    roleless_state = os.path.join(tmp, "state-roleless")
+    unlaunched = subprocess.run([fake], capture_output=True, text=True, env={**env, "AGENT_FABRIC_STATE_DIR": roleless_state})
+    assert "NO INBOX WATCH" not in context_of(unlaunched), "no role bound, not fabric-launched: " + unlaunched.stdout
     named = subprocess.run([fake, "named"], capture_output=True, text=True, env=env)
     assert "NO INBOX WATCH" not in context_of(named), "the watch armed by its name on PATH was not seen:\n" + named.stdout
 

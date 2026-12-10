@@ -301,10 +301,9 @@ def remember(path: str, session: str, now: float) -> None:
     identity().atomic_write(path, json.dumps(seen), 0o600)
 
 
-def project_config(cwd: str | None, session: str | None) -> dict | None:
-    """The project's GZCoord integration_config when this session is fabric-launched (a binding with a role)
-    and the project has GZCoord configured, by the inbox's own rule; None otherwise. Unlike session-start.py,
-    an import that fails answers None: there the line may stay, here a block must be certain."""
+def launched_project(cwd: str | None, session: str | None) -> str | None:
+    """The project of this session when it is fabric-launched (a binding with a role), else None. An import that fails
+    answers None: unlike session-start.py, where the line may stay, a block here must be certain."""
     sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
     try:
         ident = load_identity()
@@ -314,22 +313,29 @@ def project_config(cwd: str | None, session: str | None) -> dict | None:
         # A login with no fabric binding (or one without a role) was not
         # launched by the fabric: resolve_context fills agent and project
         # for any registered working copy, so the binding is the evidence.
-        if not ctx.binding.role:
-            return None
-        from gzcoord.inbox_parts.config import integration_config
-        cfg = integration_config(ctx["project"])
-        return cfg if cfg["configured"] else None
+        from gzcoord.inbox_parts.config import watch_can_run
+        return ctx["project"] if watch_can_run(ctx.binding.role) else None
     except (Exception, SystemExit):  # noqa: BLE001 - identity refuses with SystemExit
         return None
 
 
 def integrated(cwd: str | None, session: str | None) -> bool:
-    return project_config(cwd, session) is not None
+    return launched_project(cwd, session) is not None
 
 
 def configured_relay_url(cwd: str | None, session: str | None) -> str | None:
-    cfg = project_config(cwd, session)
-    url = cfg.get("relay_url") if cfg else None
+    """The project's relay, for the probe outside the carrier-primary modes; None where it names none (the probe then
+    says "did not answer", which passes the stop: a relay nobody names is not one to block on)."""
+    project = launched_project(cwd, session)
+    if project is None:
+        return None
+    sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
+    try:
+        from gzcoord.inbox_parts.config import integration_config
+        cfg = integration_config(project)
+    except (Exception, SystemExit):  # noqa: BLE001
+        return None
+    url = cfg.get("relay_url") if cfg["configured"] else None
     return url if isinstance(url, str) else None
 
 
