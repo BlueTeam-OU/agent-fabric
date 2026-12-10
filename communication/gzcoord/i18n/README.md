@@ -15,7 +15,7 @@ fixes, and this directory keeps:
   locale's BCP-47 tag (`en-US`, `ka-GE`, `ru-RU`). A locale is *active*
   when its file exists.
 - **Keys are flat dotted slugs**, `<area>.<thing>` — `inbox.head`,
-  `replay.no-message`, `watch.carrier-back`. Case-sensitive, kebab inside
+  `replay.usage`, `watch.carrier-back`. Case-sensitive, kebab inside
   a segment.
 - **Values are non-empty strings** with `{name}` interpolation.
 - **Key completeness across active locales**: a key in one dictionary

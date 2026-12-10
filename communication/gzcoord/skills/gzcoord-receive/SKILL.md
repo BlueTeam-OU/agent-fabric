@@ -233,11 +233,10 @@ a message whose seq you do not have — list it in one call rather than
 replaying seq by seq:
 
 ```sh
-gzcoord-inbox --history [<seq>]
+gzcoord-inbox --history
 ```
 
-One line per message addressed to you, from your journal (from that
-seq on): seq, time, sender, type, addressee and subject, no body. The
+One line per message addressed to you, from your journal: seq, time, sender, type, addressee and subject, no body. The
 seq filter is the carrier's seq, so a row without one is listed only
 when you give none. Replay the ones
 you need, by MESSAGE-ID.
