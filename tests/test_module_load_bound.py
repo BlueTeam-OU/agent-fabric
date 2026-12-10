@@ -4,7 +4,6 @@ returns the module already loaded, a rewritten file is read, and a request-sized
 from __future__ import annotations
 
 import gc
-import importlib.util
 import os
 import subprocess
 import sys
@@ -22,6 +21,12 @@ from gzcoord import gzmsg, paths  # noqa: E402
 
 def _classes_named(name: str) -> int:
     return sum(1 for o in gc.get_objects() if isinstance(o, type) and o.__name__ == name)
+
+
+def _child(code: str, *args: str) -> str:
+    """`code` run by an interpreter of its own, with bytecode writing on and nothing of this process's environment."""
+    return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, check=True,
+                          env={"PATH": os.environ.get("PATH", "")}).stdout.strip()
 
 
 class LoadByPath(unittest.TestCase):
@@ -75,22 +80,18 @@ class LoadByPath(unittest.TestCase):
 
     def test_a_reload_leaves_no_stale_bytecode_for_the_next_process(self):
         # agentd reloads a file replaced with the same size and mtime; a process that starts afterwards must not run the
-        # old code from the __pycache__ entry the first load wrote (#852 F3).
-        paths.load_by_path("j244_probe", self.file)
-        cached = importlib.util.cache_from_source(self.file)
-        self.assertTrue(os.path.exists(cached), "the first load writes bytecode: the precondition of this test")
-        st = os.stat(self.file)
-        other = self.file + ".new"
-        with open(other, "w") as fh:
-            fh.write("VALUE = 2\n")
-        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
-        os.replace(other, self.file)
-        self.assertEqual(paths.load_by_path("j244_probe", self.file).VALUE, 2)   # the reload
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); from gzcoord import paths; "
-                "print(paths.load_by_path('j244_probe', sys.argv[2]).VALUE)")
-        out = subprocess.run([sys.executable, "-c", code, os.path.join(HERE, "tools", "fabric"), self.file],
-                             capture_output=True, text=True, check=True, env={"PATH": os.environ.get("PATH", "")}).stdout
-        self.assertEqual(out.strip(), "2")
+        # old code from the __pycache__ entry the first load wrote (#852 F3). Children write bytecode whatever this
+        # process's flags are: under -B nothing here would.
+        reload_in_a_process = (
+            "import importlib.util, os, sys; sys.path.insert(0, sys.argv[1]); from gzcoord import paths\n"
+            "f = sys.argv[2]; paths.load_by_path('j244_probe', f)\n"
+            "assert os.path.exists(importlib.util.cache_from_source(f)), 'the first load writes bytecode'\n"
+            "st = os.stat(f); open(f + '.new', 'w').write('VALUE = 2\\n'); os.utime(f + '.new', ns=(st.st_atime_ns, st.st_mtime_ns))\n"
+            "os.replace(f + '.new', f)\n"
+            "print(paths.load_by_path('j244_probe', f).VALUE)\n")
+        self.assertEqual(_child(reload_in_a_process, os.path.join(HERE, "tools", "fabric"), self.file), "2")
+        next_process = "import sys; sys.path.insert(0, sys.argv[1]); from gzcoord import paths; print(paths.load_by_path('j244_probe', sys.argv[2]).VALUE)"
+        self.assertEqual(_child(next_process, os.path.join(HERE, "tools", "fabric"), self.file), "2")
 
     def test_a_missing_file_raises_not_a_stale_module(self):
         paths.load_by_path("j244_probe", self.file)
@@ -164,6 +165,24 @@ class IdentityWorkingcopyCache(unittest.TestCase):
         self._write("V = 22\n")
         reloaded = self.identity._workingcopy()
         self.assertIn("get_code", vars(reloaded.__loader__))
+
+    def test_a_reload_leaves_no_stale_bytecode_of_workingcopy_for_the_next_process(self):
+        # as LoadByPath's, for identity's own loader: a restarted agentd must not take the old workingcopy.py from its .pyc
+        ident = os.path.join(HERE, "runtime", "identity.py")
+        prelude = ("import importlib.util, os, sys; sys.path.insert(0, sys.argv[1]); from gzcoord import paths\n"
+                   "m = paths.load_by_path('j244_identity_child', sys.argv[2]); f = sys.argv[3]\n")
+        reload_in_a_process = prelude + (
+            "m._workingcopy(); assert os.path.exists(importlib.util.cache_from_source(f)), 'the first load writes bytecode'\n"
+            "st = os.stat(f); open(f + '.new', 'w').write('V = 3\\n'); os.utime(f + '.new', ns=(st.st_atime_ns, st.st_mtime_ns))\n"
+            "os.replace(f + '.new', f)\n"
+            "print(m._workingcopy().V)\n")
+        next_process = prelude + "print(m._workingcopy().V)\n"
+        env_root = self.root.name   # identity.FABRIC_ROOT is read from AGENT_FABRIC_ROOT, set by setUp for this process
+        tools = os.path.join(HERE, "tools", "fabric")
+        run = lambda code: subprocess.run([sys.executable, "-c", code, tools, ident, self.file], capture_output=True, text=True, check=True,  # noqa: E731
+                                          env={"PATH": os.environ.get("PATH", ""), "AGENT_FABRIC_ROOT": env_root}).stdout.strip()
+        self.assertEqual(run(reload_in_a_process), "3")
+        self.assertEqual(run(next_process), "3")
 
     def test_a_replacement_with_the_same_size_and_mtime_is_read(self):
         a = self.identity._workingcopy()
