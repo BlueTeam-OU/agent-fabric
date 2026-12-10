@@ -151,7 +151,9 @@ operator tree. Each one needs a design before it moves:
    `AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1`, so there a guard's exit 4 is NOT ENFORCED
    and any other status still fails; anywhere else exit 4 fails too. The signing check
    (the key-trust hazard, §4) runs in that same step and, past step D, reads the same
-   checkout at its own root (j1119). The owner adds the key
+   checkout at its own root (j1119). With no operator named and none on disk it answers
+   exit 4 as the guards do, set aside alike where the gate is elsewhere (j1432); with an
+   operator named, a missing `policies/signing.json` refuses, exit 1 (j1431). The owner adds the key
    as `OPERATOR_DEPLOY_KEY`, an Actions secret and a Dependabot secret both.
 
 7. **The shell readers prefer the engine's `operator/` while it exists.** Step A's three
