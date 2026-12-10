@@ -378,7 +378,6 @@ def test_an_incoming_anchor_that_resolves_stands_and_so_does_one_that_cannot_be_
     for corpus_anchor, incoming, has_file, other_checkout in (
             ("gzapp:src/b.py::marker", "src/b.py::marker", True, True),        # both resolve: the claim is the newer text
             ("gzapp:src/b.py::marker", "src/b.py::marker", False, False),      # the corpus's cannot be looked at: unknown, not there
-            ("gzapp:src/b.py::marker", "gzapp:src/b.py::other", False, True),  # another string is another anchor
             ("gzapp:src/b.py::marker", "src/b.py::marker", False, "lacks"),    # the corpus's is gone too: nothing to keep
     ):
         with tempfile.TemporaryDirectory() as sub:
@@ -402,37 +401,51 @@ def test_an_incoming_anchor_that_resolves_stands_and_so_does_one_that_cannot_be_
             assert report(out).get("anchors_kept", []) == [], report(out)
 
 
-def test_a_resolving_corpus_anchor_replaced_by_one_that_is_gone_is_reported_not_changed(tmp: str) -> None:
-    """Drain of 2026-11-08 replay (b): the memory's newer anchor names another file, or another string of the same file,
-    and names nothing, over the corpus's anchor that resolves. Nothing pairs the two safely, so the claim is written as it
-    stands and the report names both with the author. The controls: a new anchor that resolves, and a corpus anchor that
-    was gone already, tell nothing."""
+def test_a_resolving_corpus_anchor_is_kept_over_any_replacement_that_is_gone(tmp: str) -> None:
+    """Drain of 2026-12-07 (owner's decision of 2026-12-10, amending j120): the memory's newer anchor is another file, another
+    string, a quoted or a lengthened one, or the file lacks the marker, and it names nothing, over the corpus's anchor that
+    resolves. The corpus's anchor is kept and the one dropped is named in anchors_kept with its author. Controls: a new
+    anchor that resolves wins; a corpus anchor that was gone already changes nothing; a project whose checkout cannot be
+    looked at (the replacement unknown) keeps both and is named in anchors_lost."""
     cases = (
-        ("path", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, True),
-        ("literal", "gzapp:src/b.py::a marker", "gzapp:src/b.py::a marker's", True, True),
-        ("control: the new anchor resolves", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, False),
-        ("control: the old one is gone too", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", False, True),
+        ("re-pointed path", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, False, "gone"),
+        ("lengthened marker", "gzapp:src/b.py::a marker", "gzapp:src/b.py::a marker 2026-12-07", True, False, "gone"),
+        ("quoted marker", "gzapp:src/b.py::marker", "gzapp:src/b.py::'marker'", True, False, "gone"),
+        ("marker absent from the named file", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, False, "gone"),
+        ("control: the new anchor resolves", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", True, True, "wins"),
+        ("control: the old one is gone too", "gzapp:src/b.py::marker", "gzapp:src/c.py::marker", False, False, "wins"),
+        ("control: the project cannot be looked at", "gzapp:src/b.py::marker", "gamma:src/c.py::marker", True, False, "unknown"),
     )
-    for name, corpus_anchor, incoming, old_there, new_is_gone in cases:
+    for name, corpus_anchor, incoming, old_there, new_there, outcome in cases:
         with tempfile.TemporaryDirectory() as sub:
             drain, claims_dir, out = ta.build(sub, {"alpha": ta.claims("alpha", [anchored([corpus_anchor])])})
             ta.with_agents(drain, {"h1": "dev-01"})
             seed_file(out, "gzapp/src/b.py", "a marker\n")
+            seed_file(out, "gzapp/src/c.py", "a marker\n" if new_there else "nothing\n")
             ta.write_registry(out)
+            with open(os.path.join(out, "projects", "registry.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "projects": {"gzapp": {}, "gamma": {}}}, fh)     # gamma: no checkout here
             assert ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene").returncode == 0
             seed_file(out, "gzapp/src/b.py", "a marker\n" if old_there else "nothing\n")
-            if not new_is_gone:
-                seed_file(out, "gzapp/src/c.py", "a marker\n")
             with open(os.path.join(claims_dir, "alpha.json"), "w", encoding="utf-8") as fh:
                 json.dump(ta.claims("alpha", [anchored([incoming])]), fh)
             proc = ta.run_assemble(drain, claims_dir, out, "--allow-missing-hygiene")
             assert proc.returncode == 0, (name, proc.stderr)
-            assert f"*Anchors: `{incoming}`*" in ta.read(ta.proj(out, "alpha", "solution.md")), name
-            assert report(out)["anchors_kept"] == [], name
-            want = [{"slice": "alpha/solution:one", "heading": "T", "lost": corpus_anchor, "gained": incoming, "agent": "dev-01",
-                     "host": "hostA", "memory": "one"}] if name in ("path", "literal") else []
-            assert report(out)["anchors_lost"] == want, (name, report(out)["anchors_lost"])
-            assert (f"{corpus_anchor} -> {incoming}" in proc.stderr) == bool(want), (name, proc.stderr)
+            text = ta.read(ta.proj(out, "alpha", "solution.md"))
+            who = {"agent": "dev-01", "host": "hostA"}
+            if outcome == "gone":
+                assert f"*Anchors: `{corpus_anchor}`*" in text and incoming not in text, (name, text)
+                assert report(out)["anchors_kept"] == [{"slice": "alpha/solution:one", "heading": "T", "dropped": incoming,
+                                                         "kept": corpus_anchor, **who, "memory": "one"}], (name, report(out))
+                assert report(out)["anchors_lost"] == [], name
+                assert f"{incoming} -> {corpus_anchor}" in proc.stderr, (name, proc.stderr)
+            elif outcome == "wins":
+                assert f"*Anchors: `{incoming}`*" in text, (name, text)
+                assert report(out)["anchors_kept"] == [] and report(out)["anchors_lost"] == [], (name, report(out))
+            else:
+                assert f"`{corpus_anchor}`" in text and f"`{incoming}`" in text, (name, text)
+                assert report(out)["anchors_kept"] == [], name
+                assert [r["lost"] for r in report(out)["anchors_lost"]] == [corpus_anchor], (name, report(out))
 
 
 def test_a_checkout_given_by_working_copy_project_dir_is_where_the_guard_judges(tmp: str) -> None:
@@ -1228,7 +1241,7 @@ def main() -> int:
         test_an_unbound_owner_keeps_its_index_entry_for_a_shared_domain_slice,
         test_an_anchor_that_resolves_is_not_replaced_by_one_that_does_not,
         test_an_incoming_anchor_that_resolves_stands_and_so_does_one_that_cannot_be_judged,
-        test_a_resolving_corpus_anchor_replaced_by_one_that_is_gone_is_reported_not_changed,
+        test_a_resolving_corpus_anchor_is_kept_over_any_replacement_that_is_gone,
         test_a_checkout_given_by_working_copy_project_dir_is_where_the_guard_judges,
         test_a_working_copy_project_dir_that_is_no_directory_is_refused_with_its_name,
         test_the_own_project_form_and_the_malformed_working_copy_arguments,

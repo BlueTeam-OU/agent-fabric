@@ -6,8 +6,11 @@ A section is a claim rendered with its anchors (ADR-050 rule 1). A repair of an 
 still writes the old anchor: the claim then differs from the section only by that line, and the same-agent rule or the
 owner's supersede replaced the repaired anchor with the one that names nothing. Before the pre-pass judges the claims,
 each incoming anchor that does not resolve is replaced by the corpus's anchor of the same file and string that does, and
-the report names the one dropped, with its author. An incoming anchor of another file or string is left as the claim has it,
-and the report names the corpus anchor that resolves and the one that is gone (anchors_lost).
+the report names the one dropped, with its author. An incoming anchor of another file or string that is gone is dropped too, whatever it differs by, when every new anchor of
+the claim is gone or unknown and a corpus anchor of the section resolves: the corpus anchor is kept and the report names the
+one dropped (anchors_kept; the owner's decision of 2026-12-10, which amends the drain of 2026-11-08's "written as it stands").
+Where a new anchor resolves, the author's anchors stand. Where one cannot be looked at, both are written and the report
+names the pair (anchors_lost).
 
 A bare `agent-fabric/<path>` that names nothing in the project and resolves in the control plane's tree is written
 `agent-fabric:<path>` first (prefix_named_anchors), so it pairs with the corpus's prefixed anchor and a stale one never replaces it.
@@ -46,7 +49,7 @@ def named_form(anchor: str) -> str | None:
 def prefix_named_anchors(run: Run, claim: dict[str, Any], history: Any, slice_name: str) -> None:
     """Normalise to `<project>:<path>` each bare `<project>/<path>` of a claim that names nothing in the corpus's own tree and
     resolves as the named form (drain of 2026-11-21: a stale `agent-fabric/<path>` replaced the resolving prefixed one in four
-    slices; drain of 2026-12-07: the same for `gzapp/Makefile` over `gzapp:Makefile`, and for `agent-fabric/<path>` in a
+    slices; drain of 2026-12-07: the same for `<project>/Makefile` over `<project>:Makefile`, and for `agent-fabric/<path>` in a
     slice whose corpus is the control plane's own, which the first version left out). The judging is the whole guard: a bare
     anchor that resolves stays as written, one whose named form cannot be looked at is unknown, never rewritten, and one that
     resolves nowhere is left to the pairing and the report. The rewrite is the author's text changed, so it is named like any
@@ -124,7 +127,7 @@ def settle_topic(run: Run, role: str | None, label: str, klass: str, topic: str,
             same = standing.get((anchors.split(anchor)[1], anchors.split(anchor)[2]))
             # The slash form of a project's path pairs with the standing anchor that names the project, and that one is kept
             # unless it is itself gone: the slash form names nothing in this tree, and a project whose checkout cannot be
-            # looked at (unknown) was curated by someone who could (drain of 2026-12-07: the review's `gzapp:Makefile::…` and
+            # looked at (unknown) was curated by someone who could (drain of 2026-12-07: the review's `<project>:Makefile::…` and
             # `agent-fabric:tools/…` went back to the slash form).
             slash = named_form(anchor)
             via_slash = False
@@ -142,19 +145,28 @@ def settle_topic(run: Run, role: str | None, label: str, klass: str, topic: str,
                 anchor = same
             if anchor not in settled:
                 settled.append(anchor)
-        claim["anchors"] = settled
-        # Another file or string is another anchor, so nothing pairs the two safely and the claim stays as written; but an author
-        # whose newer anchor names nothing, over a corpus anchor that resolves, has to be told, as anchors_kept tells (drain of
-        # 2026-11-08: six memories had a repaired anchor replaced by one that is gone).
-        lost = [a for a in anchors_of(text) if a not in settled and verdict(run, a, path, meta, history) in RESOLVES]
-        gained = [a for a in settled if a not in anchors_of(text) and verdict(run, a, path, meta, history) == GONE]
-        if lost and gained:
-            origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
-            for anchor in lost:
-                run.anchors_lost.append({
-                    "slice": f"{label}/{klass}:{topic}", "heading": heading, "lost": anchor, "gained": ", ".join(gained),
-                    "agent": origin.get("agent") or "unresolved", **({"host": origin["host"]} if origin.get("host") else {}),
+        # A standing anchor that resolves is kept over a replacement that names nothing, whatever the replacement differs by
+        # (another file, a quoted or lengthened string: drain of 2026-12-07, seven rows in one project), and the dropped one is
+        # named like any other (anchors_kept). When the author's anchors resolve they win, as they do when no anchor stood; one
+        # that cannot be looked at (no checkout) is unknown, so both are written and the report names the pair (anchors_lost).
+        origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
+        who = {"agent": origin.get("agent") or "unresolved", **({"host": origin["host"]} if origin.get("host") else {})}
+        was = anchors_of(text)
+        lost = [a for a in was if a not in settled and verdict(run, a, path, meta, history) in RESOLVES]
+        new = {a: verdict(run, a, path, meta, history) for a in settled if a not in was}
+        gone = [a for a, v in new.items() if v == GONE]
+        if lost and new and not any(v in RESOLVES for v in new.values()):
+            settled = [a for a in settled if a not in gone] + lost
+            for anchor in gone:
+                run.anchors_kept.append({
+                    "slice": f"{label}/{klass}:{topic}", "heading": heading, "dropped": anchor, "kept": ", ".join(lost), **who,
                     "memory": claim["topic"]})
+            if len(gone) < len(new):          # an anchor nothing could look at: its author may be right, so both stand
+                for anchor in lost:
+                    run.anchors_lost.append({
+                        "slice": f"{label}/{klass}:{topic}", "heading": heading, "lost": anchor,
+                        "gained": ", ".join(a for a in new if a not in gone), **who, "memory": claim["topic"]})
+        claim["anchors"] = settled
 
 
 def keep_resolving_anchors(run: Run) -> None:
@@ -165,7 +177,7 @@ def keep_resolving_anchors(run: Run) -> None:
     for (klass, topic), group in run.shared.items():
         settle_topic(run, None, "shared", klass, topic, group, history)
     if run.anchors_lost:
-        print("ANCHORS LOST (the corpus's anchor resolves, the memory's new one names nothing; both written as the memory has it — "
+        print("ANCHORS LOST (the corpus's anchor resolves, the memory's new one cannot be looked at; both written — "
               "fix the memory):", file=sys.stderr)
         for row in run.anchors_lost:
             print(f"  {row['slice']}#{row['heading']} ({row['agent']}, memory {row['memory']}): {row['lost']} -> {row['gained']}",
