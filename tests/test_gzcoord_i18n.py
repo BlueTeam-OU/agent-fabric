@@ -501,7 +501,7 @@ def _():
     eq(last_line(r.stderr), i18n.default_dictionary()["replay.usage"])
 
 
-USAGE_KA = "ᲒᲐᲛᲝᲧᲔᲜᲔᲑᲐ: gzcoord-inbox --replay <seq|message-id>"
+USAGE_KA = "ᲒᲐᲛᲝᲧᲔᲜᲔᲑᲐ: gzcoord-inbox --replay <message-id>"
 
 
 def live_env(values: dict) -> tuple[str, dict, dict]:

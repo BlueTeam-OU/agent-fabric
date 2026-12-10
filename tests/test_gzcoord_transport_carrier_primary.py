@@ -320,13 +320,6 @@ class Units(unittest.TestCase):
         finally:
             carrier_transport.SAME_PAGE_PAUSE_S = saved
 
-    def test_newest_is_the_journals_rows_and_without_a_journal_it_raises(self):
-        rows = [{"id": "m", "content": "c"}]
-        p = self.primary(lambda req, t: {}, journal_newest=lambda n: rows[:n])
-        self.assertEqual(p.newest(5), {"messages": rows})
-        with self.assertRaises(adapter.CarrierError):
-            self.primary(lambda req, t: {}).newest(5)
-
 
 if __name__ == "__main__":
     unittest.main()

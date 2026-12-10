@@ -101,14 +101,6 @@ def main() -> int:
         check("never_delivered holds only for a carrier error that proves nothing was recorded",
               [tp.never_delivered(e) for e in (adapter.CarrierError("x", never_reached_it=True), adapter.CarrierError("x"),
                                                OSError("x"))] == [True, False, False])
-        try:
-            tp.newest(5)
-            raised = False
-        except adapter.CarrierError:
-            raised = True
-        check("newest without a journal to read is refused, not an empty list", raised)
-        check("newest is the journal's rows, in the page shape",
-              transport.CarrierPrimary(FakeAdapter(), journal_newest=lambda n: [{"n": n}]).newest(7) == {"messages": [{"n": 7}]})
 
         # ── the factory and the mux ──────────────────────────────────────────────────────────────────────────────
         state_dir = os.path.join(scratch, "state")

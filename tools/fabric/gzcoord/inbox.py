@@ -216,7 +216,7 @@ from .inbox_parts.config import git_toplevel  # noqa: F401
 from .inbox_parts.config import inbox_root  # noqa: F401
 from .inbox_parts.tokens import identity, for_me  # noqa: F401
 from .inbox_parts.records import _when, one_line, _parse_quiet, HISTORY_WINDOW  # noqa: F401
-from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, journal_newest, journal_record, replay_journal_row  # noqa: F401
+from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, journal_record, replay_journal_row  # noqa: F401
 from .inbox_parts.records import REPLAY_CMD  # noqa: F401
 from .inbox_parts.hold import hold_dir, pid_start, pid_alive, hold_status, HOLD_POLL_MS  # noqa: F401
 from .inbox_parts.render import NOTIFICATION_CAP, MAX_FLAG_LINES, _SECTION, cut_at_line  # noqa: F401
@@ -478,8 +478,7 @@ def main(argv: list[str]) -> int:
     journal = bypass_inbound if off else (lambda recs: journal_inbound(recs, who))
     ep = _episodic()
     try:
-        tp = transport.open_transport(me=me, journal_off=off, state_dir=ep.state_dir(), iso_now=ep.now,
-                                      journal_newest=lambda n: journal_newest(ep, n))
+        tp = transport.open_transport(me=me, journal_off=off, state_dir=ep.state_dir(), iso_now=ep.now)
     except transport.ModeError as e:      # receiving with GZCOORD_JOURNAL=off
         print(f"gzcoord-inbox: {e}", file=refusal_out)
         return 7
