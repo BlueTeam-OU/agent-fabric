@@ -154,6 +154,11 @@ def main() -> int:
             ensure = sys.modules["fabric_jobs"].branching.ensure_hooks
             register(fab.fabric)
             git(fab.fabric, "worktree", "add", "-q", "-b", "side", os.path.join(tmp, "engine-wt"))
+            # Unset, so only the engine rule can keep it out: a value already set would be left by the next rule anyway.
+            git(fab.fabric, "config", "--unset", "core.hooksPath")
+            said = [ensure(fab.fabric), ensure(os.path.join(tmp, "engine-wt"))]
+            check("unset in the engine's own repository, not wired (bootstrap step 4 owns its relative value)",
+                  said == ["", ""] and git(fab.fabric, "config", "--get", "core.hooksPath", ok=False).returncode == 1, said)
             git(fab.fabric, "config", "core.hooksPath", "policies/githooks")
             said = [ensure(fab.fabric), ensure(os.path.join(tmp, "engine-wt"))]
             check("registered, and left as bootstrap step 4 wrote it, from the checkout and from a job worktree of it",
