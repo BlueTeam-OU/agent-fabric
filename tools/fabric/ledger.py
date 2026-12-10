@@ -10,7 +10,9 @@ is, how a line is appended, and how rows are read back for a reader
 The path is runtime/identity.py's agent_state_dir(), the one resolution the
 hook shares, so a writer and the hook land in one file.
 
-Nothing reads the ledger for authorization; it is a measurement.
+The ledger is a measurement for its readers, with one exception: post-review (github/post_review.py
+rendered_refusal) reads a dispatch row to tie a report's header to the brief that was rendered, so a missing
+or unreadable ledger keeps a report from posting.
 """
 from __future__ import annotations
 
@@ -53,7 +55,7 @@ def append(file: str, row: Mapping[str, Any]) -> None:
     the same file from other processes, and a row longer than a pipe buffer
     is not atomic without it. Raises OSError; the caller decides whether a
     measurement that could not be written may stand in a review's way (it
-    may not). The lock is waited for LOCK_WAIT_S, not as long as its holder
+    may not, except that post-review then has no row to vouch for the report). The lock is waited for LOCK_WAIT_S, not as long as its holder
     holds it: a stalled holder (the hook) must not hang a review that has
     already posted."""
     identity.append_line(file, json.dumps(row, separators=(",", ":"), ensure_ascii=True), wait=LOCK_WAIT_S)
