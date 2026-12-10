@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10
 **Status:** Accepted
-**Ratified:** owner, 2026-12-09, in the coordinator's session, "as proposed" to the three points of j1408 (the owner creates the repository; access by remit and clone; blueteam-fabric's history kept); and owner, 2026-12-10, in the coordinator's session, answering j1408's two questions (blueteam.legal takes gzapi.legal's direct route; the holder copies the documents, the coordinator deletes them)
+**Ratified:** owner, 2026-12-09, in the coordinator's session, "as proposed" to the three points of j1408 (the owner creates the repository; access by remit and clone; blueteam-fabric's history kept); and owner, 2026-12-10, in the coordinator's session, answering j1408's two questions (blueteam.legal takes gzapi.legal's direct route; the holder copies the documents, the coordinator deletes them); and owner, 2026-12-10, in the coordinator's session, keeping the history with the one accepted provider agreement it holds (§5 rule 6)
 **Decision Makers:** the owner; drafted by fabric-coordinator
 **Scope:** where a company's legal documents are kept (gzapi-org/gzapi.legal for Gzapi LLC, BlueTeam-OU/blueteam.legal for BlueTeam OÜ), who reads and writes them, what limits that, how BlueTeam's documents leave blueteam-fabric, and the tools a legal repository declares to build its PDFs. Not the legal-expert charter, and not how a direct push is wired (the project's `arm.json` and ADR-019)
 **Pillar:** P3
@@ -64,9 +64,9 @@ registry entry.
   on cost, as §1 says, and not reopened for this; §7 says what would.
 - **Rewrite blueteam-fabric's history to remove `legal/`.** Takes the
   documents out of every clone, but forces every account to re-clone
-  the operator repository and breaks every open branch on it. Rejected
-  while history holds no signed copy carrying personal codes; §5 rule 6
-  says what changes that.
+  the operator repository and breaks every open branch on it. Rejected:
+  the history holds no personal code, and its one accepted agreement
+  names no one (§5 rule 6).
 - **The coordinator moves the files itself.** Faster, but the documents
   are the holder's: the holder knows which unmerged work belongs with
   them, and which file must not move.
@@ -106,7 +106,11 @@ fleet is an admitted attorney.
    on the legal repository's `main` matches the source.
 6. blueteam-fabric's history is not rewritten. If a signed copy or a
    personal code is found in it, the owner is told at once and decides
-   a rewrite; that is not this record's default.
+   a rewrite; that is not this record's default. The holder's search of
+   every version of `legal/` and `docs/legal/` found no personal code
+   and one signed copy: the accepted click-through provider partner
+   agreement under `legal/providers/`, which names no one and is
+   confidential to its issuer. It stays in the history.
 7. A legal repository's registry entry declares the document
    toolchain's tools, each limited to legal-expert, and
    `fabric-tools` reports them on every legal-expert account.
