@@ -40,6 +40,16 @@
       "pillar": "P2",
       "class": "organisational",
       "amendments": 0
+    },
+    {
+      "number": "073",
+      "file": "ADR-073-this-organisations-legal-records-one-private-repository-per-company.md",
+      "title": "This organisation's legal records: one private repository per company, readers by remit and clone",
+      "status": "Accepted",
+      "date": "2026-12-10",
+      "pillar": "P3",
+      "class": "organisational",
+      "amendments": 0
     }
   ]
 }
