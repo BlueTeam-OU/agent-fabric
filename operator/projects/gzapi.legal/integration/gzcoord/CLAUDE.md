@@ -14,9 +14,9 @@ coordination channel: the same relay and channel as the fabric itself
 
 Three claims move together and this file is the authority for the
 first: this status, the section in gzapi.legal's root `CLAUDE.md`
-(`CLAUDE.snippet.md`, to be included there, with its inbox and skill
+(`CLAUDE.snippet.md`, included there, with its inbox and skill
 lines), and the session-start drain in gzapi.legal's
-`.claude/settings.json`. The two in gzapi.legal are pending, the
-repository being empty: fabric-coordinator lands both there with its
-`.agent-fabric/` files. The token arrives with `fabric-secrets sync`
+`.claude/settings.json`. Both landed in gzapi.legal with its
+`.agent-fabric/` files, by gzapi-org/gzapi.legal#1 (merged 272fd18,
+2026-12-10). The token arrives with `fabric-secrets sync`
 from the account's own store; the repository carries no env file for it.
