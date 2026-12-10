@@ -37,7 +37,8 @@ CONTRACT
             one gets the default and bootstrap leaves its working copies'
             settings alone.
   errors    PolicyError, the message the whole answer: a policy that cannot
-            be read is never read as "no policy".
+            be read is never read as "no policy"; an absent one is "no
+            policy" only where the caller does not require it (load).
 
 Standard library and workingcopy.parse_remote only (both fenced from
 contributors, tools/fabric/lint.py CONTRIBUTOR_NEVER): what decides whether a
@@ -73,10 +74,18 @@ class PolicyError(Exception):
     """The message is the whole answer."""
 
 
-def load(path: str) -> dict[str, Any]:
+def load(path: str, *, required: bool = False) -> dict[str, Any]:
     """The policy at `path`; an absent file is the fleet default with no
-    repository covered (nothing configured, nothing refused)."""
+    repository covered (nothing configured, nothing refused), unless
+    `required`: then it is a PolicyError naming the file. Only the checker's
+    CI entry point requires it (ban_unsigned_commits.main, when an operator is
+    named): there an absent file would admit every commit without a word.
+    Bootstrap, the pre-push hook and review coverage keep the default, since a
+    tree with no signing policy is unconfigured, not damaged."""
     if not os.path.exists(path):
+        if required:
+            raise PolicyError(f"{path} does not exist: the operator named to judge by keeps no signing policy, "
+                              "and its absence would admit every commit")
         return {"default": dict(FLEET_DEFAULT), "repositories": {}}
     try:
         with open(path, encoding="utf-8") as f:
