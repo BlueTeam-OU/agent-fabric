@@ -636,7 +636,16 @@ def _workingcopy():
                 # whole seconds and size match, which cp -p and rsync -a keep). The
                 # first load of a process keeps the .pyc: compiling costs a
                 # short-lived tool tens of ms (#852, j244).
-                loader.get_code = lambda fullname: compile(loader.get_data(file), file, "exec", dont_inherit=True)
+                def from_source(fullname):
+                    code = compile(loader.get_data(file), file, "exec", dont_inherit=True)
+                    # The entry left beside the source would be trusted by the next process's
+                    # first load, a restarted agentd's for its whole life (#852 F3).
+                    try:
+                        os.unlink(importlib.util.cache_from_source(file))
+                    except OSError:
+                        pass
+                    return code
+                loader.get_code = from_source
             spec = importlib.util.spec_from_file_location("fabric_workingcopy", file, loader=loader)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
