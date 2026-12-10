@@ -185,8 +185,6 @@ as a journal that cannot keep it does. --replay and --history leave no
 bypass line, journal on or off: they show what the journal
 already holds and acknowledge nothing, and the journal is only read by them
 (episodic.open_readonly), in either mode.
-A replay ahead of the drain shows a record no line or row records yet: it
-is logged when the drain or the watch delivers it.
 """
 from __future__ import annotations
 
