@@ -24,7 +24,8 @@ refuses a second, so asking this session for one would only loop. A lock
 naming a pid that is gone, or that is no watch, counts for nothing. The
 lock directory is passed in as `run_dir`, so a test supplies its own.
 
-A watch that gave up on an unreachable relay (exit 5, after 15 minutes)
+A watch that gave up on an unreachable relay (the relay-era exit 5, after 15 minutes;
+a carrier primary retries to its deadline and never gives up, j266)
 leaves the time beside its lock (gzcoord-inbox-*.relay-down, watchlock.py).
 While that is younger than RELAY_DOWN_S the hook probes the relay once
 (relay_answers, j638): a relay that answers at all, an error status included,

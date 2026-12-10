@@ -676,14 +676,17 @@ def test_inbox_watch_reads_both_spellings(tmp: str) -> None:
         sys.modules.update(saved)
 
 
-def test_receive_skill_reruns_the_watch_after_a_relay_give_up(tmp: str) -> None:
-    """The skill says what the NO INBOX WATCH line says about exit 5 (ADR-022 rule 2): run it again at once. "Run it again
-    when it is back" left idle sessions deaf for days (j1044). The projects' snippets, instance data, are checked by
-    tests/test_session_commands.py, which reads the operator's session texts on purpose."""
+def test_receive_skill_names_no_exit_5_for_the_watch(tmp: str) -> None:
+    """The watch no longer exits 5 (W15-A: the relay half is gone; an unreachable carrier is retried to the deadline and
+    ends quiet, exit 0). The skill says a quiet end is run again at once, every other exit is read, and names no
+    exit 5 or relay token for the watch. The projects' snippets, instance data, are checked by tests/test_session_commands.py."""
     with open(os.path.join(ROOT, "communication", "gzcoord", "skills", "gzcoord-receive", "SKILL.md"), encoding="utf-8") as fh:
         skill = " ".join(fh.read().split())
-    assert "Exit 5 is run again too, at once" in skill, "gzcoord-receive §1 lost the exit-5 re-run"
-    assert "when it is back" not in skill, "gzcoord-receive §1 still waits for the relay"
+    assert "xit 5" not in skill, "gzcoord-receive still names exit 5"
+    assert "After a token rotation" not in skill, "gzcoord-receive still has the relay-token section"
+    assert "it ends quiet (exit 0) like any quiet end, and is run again at once" in skill, "§1 lost the quiet-end re-run"
+    assert "On any other exit the output is the reason, and you do not run it again until it is fixed" in skill, skill
+    assert "when it is back" not in skill, "gzcoord-receive §1 still waits for the carrier"
 
 
 def test_hook_says_when_the_session_has_no_inbox_watch(tmp: str) -> None:
@@ -729,8 +732,9 @@ def test_hook_says_when_the_session_has_no_inbox_watch(tmp: str) -> None:
     said = context_of(bare)
     assert "run_in_background: true" in said and "--until-delivery" in said and "Never a Monitor" in said, said
     assert "do not run it again until it is fixed" in said, said
-    # A relay give-up is run again: waiting for the relay to come back left idle sessions deaf for days (j1044).
-    assert "after it gave up on an unreachable relay (exit 5" in said, said
+    # An unreachable carrier ends the watch quiet (exit 0), so the line names no exit 5 any more.
+    assert "exit 5" not in said and "unreachable relay" not in said, said
+    assert "after its timeout stopped it" in said, said
     # The old rule (integration_config) said "configured" for a relay in the environment; the inbox ignores it, so must the hook.
     relayed = subprocess.run([fake], capture_output=True, text=True,
                              env={**env, "CLAUDE_BRIDGE_URL": "http://127.0.0.1:1", "GZCOORD_CHANNEL": "fixture:chan"})
@@ -1239,7 +1243,7 @@ def main() -> int:
              test_hook_seals_the_session_shell,
              test_hook_starts_without_the_seal_file,
              test_hook_says_when_the_session_has_no_inbox_watch,
-             test_receive_skill_reruns_the_watch_after_a_relay_give_up,
+             test_receive_skill_names_no_exit_5_for_the_watch,
              test_inbox_watch_reads_both_spellings,
              test_hook_says_when_the_branch_sweep_is_due,
              test_hook_says_the_job_list,
