@@ -85,7 +85,8 @@ CONTRACT, frozen from the Node:
                                 it, exit 0, nothing signalled; --replace
                                 without a watch flag, or with --replay,
                                 --history or --held, is a usage line,
-                                exit 1.
+                                exit 1 (on STDOUT when --until-delivery
+                                is given, else STDERR).
                                 --deadline S (default 6900, under the
                                 harness's 2 h cap, which kills the watch
                                 and can leave an orphan that blocks the
@@ -96,7 +97,9 @@ CONTRACT, frozen from the Node:
                                 on STDOUT (after the carrier's own line
                                 naming the failure, when a carrier primary
                                 is still not answering), releases its lock and exits 0.
-                                Only with --until-delivery.
+                                Only with --until-delivery; a bad value
+                                is a usage line, exit 1 (STDOUT with
+                                --until-delivery, else STDERR).
             --wait [S]          block up to S seconds (Number(S), else
                                 1800) and return the moment a message
                                 addressed here lands. (--keyword is
@@ -666,7 +669,8 @@ def run(argv: list[str]) -> int:
             deadline_arg(argv)
             replace = replace_arg(argv)
         except ValueError as e:
-            print(e, file=sys.stderr)
+            # Same rule as --keyword above: a usage error that ends an --until-delivery watch is read on stdout.
+            print(e, file=sys.stdout if "--until-delivery" in argv else sys.stderr)
             return 1
         # One watch per login (inbox_parts/watchlock.py): the drain, replay,
         # history, wait and held modes take none. A second watch says so and
