@@ -81,9 +81,9 @@ Art 32 ask of personal data, and one repository per company keeps one
 company's documents out of the other's store, as ADR-035 does between
 organisations. A rule plus placement is weaker than a credential, and
 the record says so rather than calling the repository confidential:
-what it changes is that no agent but the holder has a new document, or
-the current tree, on disk or in its context, which is where disclosure
-by an agent happens; blueteam-fabric's kept history still holds the
+what it changes is that no agent but the holder, and those rule 3
+admits, has a new document, or the current tree, on disk or in its
+context, which is where disclosure by an agent happens; blueteam-fabric's kept history still holds the
 documents as they were before the move (§5 rule 6).
 The separate repository creates no legal privilege: no role in the
 fleet is an admitted attorney.
