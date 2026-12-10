@@ -1306,6 +1306,12 @@ def main() -> int:
         rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("a.py", "sub/c.py"), header=full)
         check("…and a review that carries none of our markers takes no label",
               rc == 0 and posted(), f"rc={rc}\n{out}")
+        for what, row in (("with no body", {k: v for k, v in taken.items() if k != "body"}), ("with a null body", {**taken, "body": None})):
+            v2_pr(c2, listed=(c0, c1, c2))
+            put("reviews.json", json.dumps([row]))
+            rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+            check(f"a listed review {what}: refused, nothing sent (its labels are unknown, not none)",
+                  rc == 2 and not posted() and "without a readable body" in out and "4242" in out, f"rc={rc}\n{out}")
         v2_pr(c2, listed=(c0, c1, c2))
         drop("reviews.json")
         rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("sub/c.py"), header=rerun)

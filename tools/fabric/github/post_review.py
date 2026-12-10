@@ -52,6 +52,12 @@ brief as the reviewer received it) and its purpose, base_sha and head_sha must b
 it cannot turn a judgements-only report into a counted round or the reverse. No row, an unreadable ledger, a header
 with no dispatch_id and a differing purpose or range each refuse, saying which.
 
+THE FINDING LABELS OF ONE PR NEVER COLLIDE (REQUEST 01a25f46): arm's gate tells findings with one label apart only by order,
+and `--defer <head>:F<n>` lifts every twin at once, so a report whose `Finding:` lines raise a label that a review already
+posted on the PR carries (v1 or v2 marker, whoever posted it) is refused, naming each label and the review it was first
+posted in. A `Judgement:` line may name any earlier label: that is how a re-review answers one. Reviews that cannot be read
+refuse the report too, since their labels are unknown; a report that raises no finding asks nothing of the PR's reviews.
+
 A REPORT'S MACHINE LINES MUST PARSE, read with errors.parse_machine_lines, the reader `fabric-pr arm` uses: a posted
 review cannot be withdrawn, so one arm leaves unread (no Finding:/Judgement: line, a malformed one, a Judgement: with
 no Finding:) would refuse the PR for good. Such a report is refused before anything is read of the PR, naming every
@@ -129,6 +135,9 @@ Options:
                    head_sha the report's dispatch header names
   --dry-run        show what would be posted, send nothing
   -h, --help
+
+A report that raises a `Finding:` label the PR already has is refused (number past the highest posted; answer an earlier
+finding with a `Judgement:` line, never by raising its label again).
 
 The body arrives on STDIN and is never interpolated into a command
 line — the same rule, and the same reason, as fabric-pr reply: a body
@@ -574,8 +583,15 @@ def label_collision_refusal(repo: str, pr: str, body: str) -> str:
     except (gh.GhError, ValueError, TypeError) as e:
         return f"the reviews of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so its taken finding labels are unknown"
     first: dict[str, dict] = {}
-    for review in sorted((r for r in reviews if isinstance(r, dict)), key=review_order):
-        text = review.get("body") or ""
+    # A row whose body GitHub did not return holds labels nobody can read: unknown, never "takes none" (arm_findings
+    # reads it the same way).
+    unread = [str(r.get("id")) if isinstance(r, dict) else "?" for r in reviews
+              if not isinstance(r, dict) or not isinstance(r.get("body"), str)]
+    if unread:
+        return (f"{len(unread)} review(s) of PR #{pr} came back without a readable body (id {', '.join(unread[:3])}), "
+                "so the finding labels they took are unknown")
+    for review in sorted(reviews, key=review_order):
+        text = review["body"]
         if not (text.startswith(REVIEW_MARKER) or text.startswith(review_coverage.V2_PREFIX)):
             continue
         posted = errors.parse_machine_lines(text)
