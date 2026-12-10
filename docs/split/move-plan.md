@@ -149,9 +149,9 @@ operator tree. Each one needs a design before it moves:
    archives only the paths main has, and deletes the checkout before any of the branch's
    code runs. The suites' own run of the guards has no operator; CI marks it with
    `AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1`, so there a guard's exit 4 is NOT ENFORCED
-   and any other status still fails; anywhere else exit 4 fails too. The signing step's
-   archive from the operator stays with the key-trust hazard (§4), job j1119; it will fetch
-   its own copy the same way, before any of the branch's code runs. The owner adds the key
+   and any other status still fails; anywhere else exit 4 fails too. The signing check
+   (the key-trust hazard, §4) runs in that same step and, past step D, reads the same
+   checkout at its own root (j1119). The owner adds the key
    as `OPERATOR_DEPLOY_KEY`, an Actions secret and a Dependabot secret both.
 
 7. **The shell readers prefer the engine's `operator/` while it exists.** Step A's three
