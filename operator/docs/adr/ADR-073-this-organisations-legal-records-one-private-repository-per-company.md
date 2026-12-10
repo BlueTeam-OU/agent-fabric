@@ -81,21 +81,25 @@ Art 32 ask of personal data, and one repository per company keeps one
 company's documents out of the other's store, as ADR-035 does between
 organisations. A rule plus placement is weaker than a credential, and
 the record says so rather than calling the repository confidential:
-what it changes is that no agent but the holder has the documents on
-disk or in its context, which is where disclosure by an agent happens.
+what it changes is that no agent but the holder has a new document, or
+the current tree, on disk or in its context, which is where disclosure
+by an agent happens; blueteam-fabric's kept history still holds the
+documents as they were before the move (§5 rule 6).
 The separate repository creates no legal privilege: no role in the
 fleet is an admitted attorney.
 
 ## 5. Binding Rules
 
 1. A company's legal documents live only in its legal repository, never
-   in its operator repository or another project.
+   in the tip of its operator repository or of another project; what
+   history kept by rule 6 holds is the one exception.
 2. Only an account holding legal-expert for that company's jurisdiction
    has a clone of its legal repository; fabric-coordinator clones it
    only to write its `.agent-fabric/` files or to verify a move, and
    removes the clone after. `fabric-ctl <login> clone <id>` is run for
    no other account.
-3. No other role reads it. A document another role needs is sent to it
+3. No other role reads it, but the review class reading a pull request
+   there and fabric-coordinator as rule 2 allows. A document another role needs is sent to it
    by message by the holder; the message carries no personal data the
    receiving role does not need.
 4. Nothing written about a legal repository calls it technically
@@ -117,7 +121,8 @@ fleet is an admitted attorney.
 
 ## 6. Consequences
 
-The operator repository stops carrying company-confidential documents.
+The operator repository's tree stops carrying company-confidential
+documents; its kept history still holds those it had (rule 6).
 Each legal holder works in two repositories, its legal one and
 agent-fabric. A role that needs a legal document waits on a message
 instead of reading it. The coordinator keeps no clone of either legal
@@ -129,7 +134,8 @@ builds no PDF in the gzapi theme.
 
 Reopened by per-agent GitHub identities, which would let rule 2 become
 a credential; by a third company, which takes the same shape; or by a
-signed copy or personal code found in blueteam-fabric's history (rule 6).
+personal code, or a signed copy other than the one rule 6 names, found
+in blueteam-fabric's history.
 
 ## 8. Decision Status
 

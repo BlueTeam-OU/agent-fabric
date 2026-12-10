@@ -522,7 +522,7 @@
       "memory": ".agent-fabric/memory",
       "integration": "projects/blueteam.legal/integration",
       "license": "LicenseRef-blueteam-legal-Proprietary",
-      "note": "BlueTeam OÜ's private legal record, on gzapi.legal's pattern (operator ADR-072): opinions, drafts for signature, the providers' terms the company accepted and the advice they rest on, moved out of blueteam-fabric's legal/; legal-expert-ee-eu holds it. Readers are limited by remit and by which accounts hold a clone, never by a credential: every account's GitHub token reaches the organisation (the owner's word, 2026-12-09). Created by the owner 2026-12-09; registered by fabric-coordinator 2026-12-10 (j1408, REQUEST 01a25c97).",
+      "note": "BlueTeam OÜ's private legal record, on gzapi.legal's pattern (operator ADR-073): opinions, drafts for signature, the providers' terms the company accepted and the advice they rest on, moved out of blueteam-fabric's legal/; legal-expert-ee-eu holds it. Readers are limited by remit and by which accounts hold a clone, never by a credential: every account's GitHub token reaches the organisation (the owner's word, 2026-12-09). Created by the owner 2026-12-09; registered by fabric-coordinator 2026-12-10 (j1408, REQUEST 01a25c97).",
       "tools": [
         {"name": "git", "proof": "git --version", "version": "2.x", "why": "every repository operation", "where": "host"},
         {"name": "gh", "proof": "gh --version", "version": "2.x", "why": "the pull-request flow (fabric-pr)", "where": "host"},
