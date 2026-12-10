@@ -4,7 +4,9 @@ returns the module already loaded, a rewritten file is read, and a request-sized
 from __future__ import annotations
 
 import gc
+import importlib.util
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -71,6 +73,25 @@ class LoadByPath(unittest.TestCase):
         b = paths.load_by_path("j244_probe", self.file)
         self.assertIsInstance(b.__loader__, paths._FromSource)
 
+    def test_a_reload_leaves_no_stale_bytecode_for_the_next_process(self):
+        # agentd reloads a file replaced with the same size and mtime; a process that starts afterwards must not run the
+        # old code from the __pycache__ entry the first load wrote (#852 F3).
+        paths.load_by_path("j244_probe", self.file)
+        cached = importlib.util.cache_from_source(self.file)
+        self.assertTrue(os.path.exists(cached), "the first load writes bytecode: the precondition of this test")
+        st = os.stat(self.file)
+        other = self.file + ".new"
+        with open(other, "w") as fh:
+            fh.write("VALUE = 2\n")
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(other, self.file)
+        self.assertEqual(paths.load_by_path("j244_probe", self.file).VALUE, 2)   # the reload
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from gzcoord import paths; "
+                "print(paths.load_by_path('j244_probe', sys.argv[2]).VALUE)")
+        out = subprocess.run([sys.executable, "-c", code, os.path.join(HERE, "tools", "fabric"), self.file],
+                             capture_output=True, text=True, check=True, env={"PATH": os.environ.get("PATH", "")}).stdout
+        self.assertEqual(out.strip(), "2")
+
     def test_a_missing_file_raises_not_a_stale_module(self):
         paths.load_by_path("j244_probe", self.file)
         os.unlink(self.file)
@@ -136,8 +157,8 @@ class IdentityWorkingcopyCache(unittest.TestCase):
         self.assertEqual(b.V, 22)
 
     def test_the_first_load_keeps_the_bytecode_cache_and_a_reload_does_not(self):
-        # The first load of a process trusts a .pyc (a stale one beside a same-size, same-mtime replacement made while
-        # no process ran runs the old code: the accepted cost of the compile, tens of ms in every short-lived tool).
+        # The first load of a process trusts a .pyc, as any import does (a replacement no reload saw, with the same size
+        # and mtime, runs the old code: the accepted cost of the compile, tens of ms in every short-lived tool).
         first = self.identity._workingcopy()
         self.assertNotIn("get_code", vars(first.__loader__))
         self._write("V = 22\n")

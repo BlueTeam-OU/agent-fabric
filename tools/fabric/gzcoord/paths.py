@@ -4,6 +4,7 @@ can both read it without importing each other (the validator's
 diagnostics are dictionary lines)."""
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
 import os
@@ -29,7 +30,13 @@ class _FromSource(importlib.machinery.SourceFileLoader):
     and a chmod 000 would not raise: the cache key below must be the only judge of what a version is."""
 
     def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+        code = compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+        # The entry beside the source is what this loader exists to distrust: left there, the next process to start
+        # takes importlib's own loader, trusts it, and (a restarted agentd) keeps the old code for its whole life
+        # (#852 F3). Removed, that process compiles the source and writes a fresh one.
+        with contextlib.suppress(OSError):
+            os.unlink(importlib.util.cache_from_source(self.path))
+        return code
 
 
 _LOADED: dict[tuple[str, str], tuple[tuple[int, int, int, int], ModuleType]] = {}
@@ -42,10 +49,11 @@ def load_by_path(name: str, file: str) -> ModuleType:
     that holds the execution's globals for the life of the process, so loading it afresh per call kept every
     copy: about 180 KB a call, 300 MB after a day's polling (j244). The version keys the cache, so a pull that
     rewrites the file is still read on the next call, as the per-call load did; ctime and inode are in it
-    because a replacement that keeps size and mtime (cp -p, rsync -a) or a chmod must not be served stale. That
-    holds for a reload; a process's first load trusts importlib's .pyc, so a same-size same-mtime replacement made
-    while no process ran, with a stale __pycache__ entry beside it, runs the old code at the next start: the
-    accepted cost of not compiling identity.py in every short-lived tool (tens of ms).
+    because a replacement that keeps size and mtime (cp -p, rsync -a) or a chmod must not be served stale. A reload compiles from the source and removes the stale
+    __pycache__ entry, so the next process compiles too. What a first load still trusts is a .pyc left by a
+    replacement that no reload saw (made while no process ran, or by a process that never reloads): the same as any
+    Python import, and the accepted cost of not compiling identity.py in every short-lived tool (tens of ms). An
+    unreadable file with a valid .pyc beside it loads on a first load without raising, as it did before this.
     The module is not put in sys.modules: nothing imports it by name."""
     st = os.stat(file)
     version = (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
