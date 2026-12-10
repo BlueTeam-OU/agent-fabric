@@ -539,6 +539,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-24 — a branch counts from its first commit, folds included: warned at `advice_over`, past `refuse_over` a commit needs an `Owner-Word:` trailer (hook, CI, gate) (rule 4).
 - A 2026-11-25 — git rules are `git.md` by hook: repository, operator, engine layers; placeholders from the repository's policy; `fabric-git-rules` (rule 9).
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
+- A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)

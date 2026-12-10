@@ -110,8 +110,10 @@ not on a pipe's exit status.
    that adds an unsigned commit, as in every project (but an
    imported history, ADR-057 §5 rule 10). Declared for the projects
    whose `arm.json` declares `direct`, where one agent
-   writes copy a commit at a time and the band, the gate and the
-   branch cost more than they catch. A PR whose every file matches the
+   writes copy, or keeps a record of documents with no build, a commit
+   at a time and the band, the gate and the branch cost more than they
+   catch (A 2026-12-10); such a record's `pr_paths` also hold the
+   instruction files that steer its sessions and `.agent-fabric/`. A PR whose every file matches the
    `direct.record_paths` of such a project (a decision record put to
    the owner for a ruling), none `pr_paths` or the boundary, and every
    file it leaves at the head a regular file (mode 100644 in the head's
@@ -372,3 +374,4 @@ The body above reads current; each change's full note is in [history/ADR-019-ame
 | 2026-11-24 | a branch is refused past `commits.refuse_over` | §5 rule 4: counted from the branch's first commit, folds included; warned at `advice_over`; past `refuse_over` a commit needs an `Owner-Word:` trailer, checked by the hook, CI and the gate; sixteen stops being advice only |
 | 2026-11-25 | the git rules are `git.md`, by hook | §5 rule 9: repository, operator and engine layers, first found whole; placeholders from the repository's merged policy; delivered by session start and on a working-copy change, `fabric-git-rules` for any harness; AGENTS.md and `team.md` give their git prose to it |
 | 2026-12-05 | a fold or a sync is judged at its merge | §5 rule 4: only the branch's first-parent line is judged; a commit off it is admitted by the word on the merge that brings it, so an upstream sync longer than `refuse_over` takes one word; a fast-forwarded sync is judged commit by commit |
+| 2026-12-10 | A record of documents commits straight to main too | §5 rule 1: direct mode is not only for brand copy; a repository one role keeps as a record of documents, with no build, declares it as well, its `pr_paths` adding the instruction files and `.agent-fabric/` (the owner, 2026-12-10) |
