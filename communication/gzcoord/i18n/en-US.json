@@ -8,7 +8,7 @@
   "delivery.flags-more": "… and {n} more validator lines",
   "cap.others-count": "{count} not addressed to you, not listed here: over the notification cap.",
   "cap.by-id": "(over the notification cap: each message by its MESSAGE-ID, read it with: {replay_cmd} <message-id>)",
-  "cap.more-for-you-history": "  … and {n} more for you, not listed here: {history_cmd} lists them with their MESSAGE-IDs",
+  "cap.more-for-you-history": "  … and {n} more for you, not listed here: {history_cmd} lists each with its MESSAGE-ID",
   "cap.and-others": "  and {count} not addressed to you",
   "replay.usage": "usage: gzcoord-inbox --replay <message-id>",
   "held.held": "held: {agent}'s inbox is held by {sessions}",

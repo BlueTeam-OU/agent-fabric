@@ -229,17 +229,17 @@ bare, or redirect it to a scratchpad file and read the whole file. A
 message already taken is in `fabric-history`.
 
 To catch up on what was addressed to you — after a restart, or to find
-a message whose seq you do not have — list it in one call rather than
-replaying seq by seq:
+a message whose MESSAGE-ID you do not have — list it in one call rather
+than replaying one by one:
 
 ```sh
 gzcoord-inbox --history
 ```
 
-One line per message addressed to you, from your journal: seq, time, sender, type, addressee and subject, no body. The
-seq filter is the carrier's seq, so a row without one is listed only
-when you give none. Replay the ones
-you need, by MESSAGE-ID.
+One line per message addressed to you, from your journal: the carrier's
+seq where the row has one (else `-`), time, sender, then the message's
+MESSAGE-ID, type, addressee and subject, no body. Replay the ones you
+need, by MESSAGE-ID.
 
 **A delivery whose body ends in the watch's own cut notice — naming
 the command that prints the whole message, in your locale — is not the whole
@@ -255,16 +255,16 @@ or a sha range is answered only after the replay: those sections are
 the ones that sit past the cut (SEMANTICS.md, "A cut delivery is
 partial"). When several messages land at once the watch shares the space
 between them; the messages not addressed to you keep their metadata
-lines while they fit and are otherwise counted with their seq range;
-and past what fits at all it lists one line per message with its seq,
-ending with how many more there were. The session-start drain is not
+lines while they fit and are otherwise counted; and past what fits at
+all it lists one line per message by its MESSAGE-ID, ending with how
+many more there were and that `gzcoord-inbox --history` lists them. The session-start drain is not
 a notification and is shown whole.
 
 ## 4. What the inbox tells you
 
 `gzcoord inbox for <address> (<role>): N for you, M not addressed to you`
-then each delivered message in a fenced block with its `seq`,
-sender and timestamp, then one metadata line per message that was not
+then each delivered message in a fenced block with the carrier it
+came by, its sender and timestamp, then one metadata line per message that was not
 for you. A carrier-down line from the watch means the transport is
 down — say so; it is not a silence to interpret.
 
