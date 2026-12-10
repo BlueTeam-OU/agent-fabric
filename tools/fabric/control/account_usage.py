@@ -12,7 +12,7 @@ Contract
           saying so (status "no-token", "unreadable" or "no-weekly"), never omitted, and never a 0%: unknown stays null.
           A login whose fingerprint matches no template, or that gave none (no answer, a sign-in of its own), is
           listed apart with the reason, never dropped. When fabric-ctl answered nothing at all the logins are unknown
-          and the output says so, instead of showing accounts without logins.
+          (null, in the accounts and in unmatched_logins) and both outputs say so, instead of showing accounts without logins.
   output  a table, or with --json one document. A fingerprint is shown by its first PREFIX characters only; no token.
   exit    0 every account read and the logins known; 1 an account unreadable or the logins unknown; 2 usage.
           Logins on no known account are information, not failure.
@@ -82,7 +82,7 @@ def read_account(slug: str, token: str | None, probe: Callable[..., dict], now_m
     return {**row, "status": "ok", "error": None, "weekly": w}
 
 
-def classify_logins(rows: Sequence[Mapping[str, Any]], by_fp: Mapping[str, str]) -> tuple[dict[str, list[str]], list[dict]]:
+def classify_logins(rows: Sequence[Mapping[str, Any]], by_fp: Mapping[str, Sequence[str]]) -> tuple[dict[str, list[str]], list[dict]]:
     """(logins per account slug, logins on no account with the reason) from `fabric-ctl all status --json` rows."""
     on: dict[str, list[str]] = {}
     apart: list[dict] = []
@@ -97,14 +97,19 @@ def classify_logins(rows: Sequence[Mapping[str, Any]], by_fp: Mapping[str, str])
         if not m:
             apart.append({"login": login, "fingerprint_prefix": None, "reason": "not on a template's setup-token"})
         elif m.group(1) in by_fp:
-            on.setdefault(by_fp[m.group(1)], []).append(login)
+            for slug in by_fp[m.group(1)]:
+                on.setdefault(slug, []).append(login)
         else:
             apart.append({"login": login, "fingerprint_prefix": m.group(1)[:PREFIX], "reason": "its fingerprint matches no template"})
     return {k: sorted(v) for k, v in on.items()}, sorted(apart, key=lambda a: a["login"])
 
 
 def build(held: Mapping[str, str | None], status_rows: Sequence[Mapping[str, Any]], *, probe: Callable[..., dict], now_ms: float) -> dict:
-    by_fp = {util.sha12(t): s for s, t in held.items() if t}
+    # Two templates holding one token share a fingerprint: the login is on both rows, not on whichever sorted last.
+    by_fp: dict[str, list[str]] = {}
+    for s, t in held.items():
+        if t:
+            by_fp.setdefault(util.sha12(t), []).append(s)
     on, apart = classify_logins(status_rows, by_fp)
     logins_known = bool(status_rows)
     accounts = []
@@ -113,7 +118,7 @@ def build(held: Mapping[str, str | None], status_rows: Sequence[Mapping[str, Any
         t = held[slug]
         accounts.append({**row, "fingerprint_prefix": util.sha12(t)[:PREFIX] if t else None,
                          "logins": on.get(slug, []) if logins_known else None})
-    return {"generated_at": util.iso_ms(now_ms), "logins_known": logins_known, "accounts": accounts, "unmatched_logins": apart}
+    return {"generated_at": util.iso_ms(now_ms), "logins_known": logins_known, "accounts": accounts, "unmatched_logins": apart if logins_known else None}
 
 
 def _pct(v: float | None) -> str:
@@ -133,7 +138,7 @@ def table(doc: Mapping[str, Any]) -> list[str]:
     widths = [max(len(c), *(len(r[i]) for r in body)) for i, c in enumerate(cols[:-1])]
     lines = ["  ".join(c.ljust(w) for c, w in zip(cols[:-1], widths)) + "  " + cols[-1]]
     lines += ["  ".join(c.ljust(w) for c, w in zip(r[:-1], widths)) + "  " + r[-1] for r in body]
-    if doc["unmatched_logins"]:
+    if doc["unmatched_logins"]:   # None (unknown) prints nothing here; main says so on stderr
         lines += ["", "logins on no known account:"]
         lines += [f"  {a['login']:<22} {(a['fingerprint_prefix'] or '-'):<8} {a['reason']}" for a in doc["unmatched_logins"]]
     return lines
@@ -164,8 +169,8 @@ def main(argv: Sequence[str] | None = None, *, root: str | None = None, run: Cal
         print(json.dumps(doc, indent=2, ensure_ascii=False))
     else:
         print("\n".join(table(doc)))
-        if not doc["logins_known"]:
-            say("fabric-accounts: fabric-ctl all status answered nothing: the logins are unknown, not none")
+    if not doc["logins_known"]:
+        say("fabric-accounts: fabric-ctl all status answered nothing: the logins are unknown, not none")
     return 0 if doc["logins_known"] and all(a["status"] == "ok" for a in doc["accounts"]) else 1
 
 

@@ -111,6 +111,13 @@ class Usage(unittest.TestCase):
         self.assertIn("answered nothing", err)
         _, d, _ = self.doc(rows=[])
         self.assertTrue(all(a["logins"] is None for a in d["accounts"]) and not d["logins_known"])
+        self.assertIsNone(d["unmatched_logins"])
+        self.assertIn("answered nothing", run(["--json"], rows=[])[2])
+
+    def test_two_templates_on_one_token_both_list_the_login(self):
+        same = {"claude-a": TOK["claude-a"], "claude-b": TOK["claude-a"]}
+        _, d, _ = self.doc(held=same, rows=[status("x", TOK["claude-a"])])
+        self.assertEqual([a["logins"] for a in d["accounts"]], [["x"], ["x"]])
 
     def test_exit_status_reads_only_readable_accounts_and_known_logins(self):
         only_a = {"claude-a": TOK["claude-a"]}
@@ -169,7 +176,8 @@ class Usage(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = A.main(["usage", "--bogus"], home="/nonexistent", env={})
-        self.assertEqual((code, "usage [--json]" in err.getvalue()), (2, True))
+        # account_usage's own text: the top-level USAGE (the fall-through of a deleted branch) is longer and never equals it
+        self.assertEqual((code, err.getvalue().strip()), (2, U.USAGE))
 
 
 if __name__ == "__main__":
