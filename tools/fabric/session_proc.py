@@ -25,8 +25,8 @@ the wrong cwd for a review brief's clone check, the wrong environment for status
 that would end every session of the host's daemon, not the one that asked.
 
 A version comm whose argv is empty or unreadable is NOT a session (j249, fail closed). WHY: a zombie (state Z) keeps its comm
-and has no cmdline, so a dead bg-spare read as a running session; the live check of 2026-12-10 found no launcher the fleet
-runs that starts a session with an empty argv.
+and has no cmdline, so a dead bg-spare read as a running session. Unknown stays no session; every live harness process read
+in the j888 and j234 checks showed an argv, and no launcher the fleet runs was found to start a session without one.
 
 What is NOT known and so not decided here: a harness version whose comm is neither `claude` nor a dotted version
 (it is not found: None, never a plausible neighbour). A comm `claude` whose cmdline cannot be read counts as a
@@ -56,7 +56,7 @@ PGREP_COMM = r"claude|[0-9]+\.[0-9]+\.[0-9]+"
 
 def not_a_helper(pid: int, proc: str = PROC) -> bool:
     """False only for a pgrep candidate that is a helper sharing the harness's version comm (bg-pty-host, an unclaimed
-    spare). Argv is asked of that comm alone: a comm `claude` (the 2026-11-13 tree's `claude daemon` included) and a stat line
+    spare) or a version comm whose argv is empty or unreadable (a zombie, j249). Argv is asked of that comm alone: a comm `claude` (the 2026-11-13 tree's `claude daemon` included) and a stat line
     that cannot be read are kept, as the callers counted them before the version comm was listed."""
     parsed = read_stat(pid, proc)
     return parsed is None or not VERSION_COMM.match(parsed[0]) or is_session(pid, parsed[0], proc)
