@@ -531,12 +531,14 @@ def range_head(req: dict) -> str:
 
 
 def label_start(req: dict, head: str, pr: str) -> int:
-    """The label number a full review of PR `pr` starts at: past every label its reviews used, read by the reader and
+    """The label number a full review or a re-review of PR `pr` starts at: past every label its reviews used, read by the reader and
     the accounts the Claude brief uses (review_brief.carried_findings). `pr` is the one the review is posted to, not
     the request's own (load_request lets a request name another): the labels that matter are the posted-to PR's. 1 for
-    a request that is no full review. A PR whose reviews cannot be listed or read is refused: its labels are unknown,
+    a request that raises no finding. A PR whose reviews cannot be listed or read is refused: its labels are unknown,
     and a guess would collide."""
-    if req.get("mode") != "review":
+    # A re-review raises findings too, and post-review refuses a label the PR already has: only an adjudication, which
+    # raises none, starts nowhere.
+    if req.get("mode") not in ("review", "re-review"):
         return 1
     handed, refusals = review_brief.carried_findings(int(pr), head, req["repository"])
     if refusals:

@@ -211,7 +211,7 @@ def main() -> int:
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": branch,
                                        "headRefOid": HEAD, "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", ROOT_C)
-            drop("reviews.json")
+            put("reviews.json", "[]\n")  # a PR with no review: GitHub answers an empty list, never a 404
             drop("files.json")
             drop("commits.json")
             for name in ("cmp_up", "cmp_down", "cmp_sha"):
@@ -700,7 +700,7 @@ def main() -> int:
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": f"{me}/feat/thing", "headRefOid": head,
                                        "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", merge_base)
-            drop("reviews.json")
+            put("reviews.json", "[]\n")  # a PR with no review: GitHub answers an empty list, never a 404
             put("commits.json", json.dumps([[{"sha": c} for c in listed]]) + "\n")
             put("calls", "")
             drop("payload.json")
@@ -1255,6 +1255,73 @@ def main() -> int:
                 check(f"headers naming purposes {mixed}{' (--dry-run)' if extra else ''}: refused, nothing sent",
                       rc == 2 and not posted() and "different purposes" in out and said in out
                       and "would post" not in out, f"rc={rc}\n{out}")
+
+        # REQUEST 01a25f46 (one PR, six reviews): six partial reviews of one head all numbered from F1, and arm's gate told
+        # the twins apart only by order. A label the PR already has is refused, whoever its review was posted by.
+        print("post-review: a finding label already posted on the PR is refused")
+        taken = with_lines(checkpoint_review(), "Finding: F1 | P3 | likely | a.py:1 | the first F1\n"
+                                                "Finding: F2 | P3 | likely | sub/c.py:1 | the first F2")
+        taken = {**taken, "id": 4242, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4242"}
+        rerun = fence_header(base_sha=c1, head_sha=c2)
+        full = fence_header(base_sha=c0, head_sha=c2)  # from the merge-base: a first review needs no checkpoint
+
+        def relabel(*lines: str) -> tuple[int, str]:
+            v2_pr(c2, listed=(c0, c1, c2))
+            put("reviews.json", json.dumps([taken]))
+            return v2_post("\n".join(lines) + "\n" + cover("sub/c.py"), header=rerun)
+        rc, out = relabel("Finding: F1 | P2 | likely | sub/c.py:1 | raised again")
+        check("a Finding: whose label an earlier review of the PR used: exit 2, nothing sent, naming label, review and head",
+              rc == 2 and not posted() and "already used" in out and "F1 first posted in " in out
+              and "pullrequestreview-4242" in out and f"on {c1[:12]}" in out, f"rc={rc}\n{out}")
+        # Six twins of F1 (the incident): the review named is the FIRST one posted, whatever order the list came in.
+        twin = {**taken, "id": 4243, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4243"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([twin, taken]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | again\n" + cover("sub/c.py"), header=rerun)
+        check("a label held by two reviews: the first posted (lowest id) is named, not the listed first or the last",
+              rc == 2 and "pullrequestreview-4242" in out and "pullrequestreview-4243" not in out, f"rc={rc}\n{out}")
+        rc, out = relabel("Finding: F3 | P2 | likely | sub/c.py:1 | new", "Finding: F2 | P3 | likely | sub/c.py:2 | twin")
+        check("…one collision among fresh labels refuses the whole report, naming only the one",
+              rc == 2 and not posted() and "F2 first posted" in out and "F3 first" not in out, f"rc={rc}\n{out}")
+        rc, out = relabel("Finding: F3 | P2 | likely | sub/c.py:1 | new", "Finding: F4 | P3 | likely | sub/c.py:2 | new")
+        check("fresh labels past the highest posted: posts as before", rc == 0 and posted(), f"rc={rc}\n{out}")
+        # A re-review judges an earlier finding with a Judgement: line; that is the label's purpose, not a reuse.
+        rc, out = relabel("Judgement: F1 | fixed | gone at the head", "Judgement: F2 | not-fixed | still there",
+                          "Finding: F3 | P3 | likely | sub/c.py:2 | new")
+        check("a re-review that JUDGES F1 and F2 and raises F3: posts (only Finding: labels are taken)",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        rc, out = relabel("Judgement: F1 | fixed | gone", "Finding: none")
+        check("a re-review with no finding, judging F1: posts", rc == 0 and posted(), f"rc={rc}\n{out}")
+        # The positive control of the next case: the same report posts when the review that holds F1 is not there.
+        v2_pr(c2, listed=(c0, c1, c2))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("a.py", "sub/c.py"), header=full)
+        check("the control: F1 on a PR with no review posts", rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "user": {"login": "stranger"}}]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | again\n" + cover("sub/c.py"), header=rerun)
+        check("…a label taken in a review another account posted still collides",
+              rc == 2 and not posted() and "already used" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "body": "a person's review\nFinding: F1 | P2 | likely | a.py:1 | not ours"}]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("a.py", "sub/c.py"), header=full)
+        check("…and a review that carries none of our markers takes no label",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        for what, row in (("with no body", {k: v for k, v in taken.items() if k != "body"}), ("with a null body", {**taken, "body": None})):
+            v2_pr(c2, listed=(c0, c1, c2))
+            put("reviews.json", json.dumps([row]))
+            rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+            check(f"a listed review {what}: refused, nothing sent (its labels are unknown, not none)",
+                  rc == 2 and not posted() and "without a readable body" in out and "4242" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        drop("reviews.json")
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("sub/c.py"), header=rerun)
+        check("the PR's reviews unreadable: refused, nothing sent (taken labels unknown, never none)",
+              rc == 2 and not posted() and "taken finding labels are unknown" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        drop("reviews.json")
+        rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover("sub/c.py"), header=rerun)
+        check("…a report that raises nothing asks no question of the list, and is not held by it",
+              rc != 2 or "taken finding labels" not in out, f"rc={rc}\n{out}")
 
         print("post-review: the marker matches the READER's, byte for byte")
         # THE CROSS-FILE CONTRACT. Two constants in two modules; a one-sided

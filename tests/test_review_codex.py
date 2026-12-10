@@ -1069,8 +1069,11 @@ def main() -> int:
         try:
             check("the labels are read from the PR the review is posted to, not the one the request names",
                   review_codex.label_start({"mode": "review", "pr": 12, "repository": "r"}, "h", "7") == 4 and asked == [7], asked)
-            check("a request that is no full review is not asked", review_codex.label_start({"mode": "re-review", "repository": "r"}, "h", "7") == 1
-                  and asked == [7], asked)
+            check("a re-review is numbered past the PR's labels too: post-review refuses a taken one",
+                  review_codex.label_start({"mode": "re-review", "repository": "r"}, "h", "7") == 4 and asked == [7, 7], asked)
+            check("an adjudication, which raises no finding, is not asked",
+                  review_codex.label_start({"mode": "finding-adjudication", "repository": "r"}, "h", "7") == 1
+                  and asked == [7, 7], asked)
         finally:
             review_codex.review_brief.carried_findings = saved_cf
         set_pr(); mode("ok")
