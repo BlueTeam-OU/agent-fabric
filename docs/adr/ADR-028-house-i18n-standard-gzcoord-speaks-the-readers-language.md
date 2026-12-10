@@ -36,7 +36,7 @@ be one more thing every holder has to learn.
 **Any dictionary the fabric keeps follows the house i18n standard**: one
 flat key → string JSON file per locale, named for the locale's BCP-47 tag
 (`en-US.json`, `ru-RU.json`); keys are flat dotted slugs
-(`inbox.head`, `watch.relay-back`); values are non-empty strings with
+(`inbox.head`, `watch.carrier-back`); values are non-empty strings with
 `{name}` interpolation; `en-US` is mandatory; every active locale is
 complete against it. `communication/gzcoord/i18n/README.md` is the manual
 and cites where the house keeps the standard.
