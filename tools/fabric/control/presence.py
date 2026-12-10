@@ -4,7 +4,7 @@ ported from runtime/control/presence.mjs (ADR-040 Wave 8; deleted in
 step s8). gzcoord-send runs it for an addressed message.
 
 The sender's check before a message leaves is the caller: a message to a
-login with no session waits in the relay until one starts, and the
+login with no session waits in the carrier's outbox until one starts, and the
 sender decides whether that is what it wants (the owner, 2026-09-25).
 The answer is the process table, not a claim a session made about
 itself: a crash, or a launch that never reached the harness, is never
@@ -233,7 +233,7 @@ def check_addressees(metadata, *, from_: str, token: str | None, placed: list, o
             err = prop(p, "error")
             return {"checked": True, "problems": [{"kind": "unavailable",
                                                    "detail": f"{a}: {js.string(prop(p, 'status') if err in (None, js.UNDEFINED) else err)}"}]}
-        # Planning is said, never a refusal: the message waits in the relay
+        # Planning is said, never a refusal: the message waits in the carrier's journal
         # for the approved plan, which is what it would do anyway.
         online = js.truthy(prop(p, "online"))
         return {"checked": True, "problems": [] if online else [{"kind": "offline", "address": a, "presence": p}],
