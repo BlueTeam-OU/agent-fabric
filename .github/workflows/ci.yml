@@ -328,6 +328,8 @@ jobs:
           # tests/test_step_c_callback.py runs the move plan's own step-C import, which needs git filter-repo; in CI a
           # missing one fails that test (python-dev-03, j1318). Pinned, as ruff is.
           $pipi --break-system-packages ruff==0.16.7 jsonschema git-filter-repo==2.47.0 || $pipi ruff==0.16.7 jsonschema git-filter-repo==2.47.0
+          # Held here too, so a lost pin fails this step by name, not only the test that needs it.
+          git filter-repo --version >/dev/null || { echo "::error::git filter-repo does not run after its pinned install"; exit 1; }
       - name: the fleet's pinned Python, as a host installs it (as root, before the unprivileged login)
         run: /usr/bin/python3 tools/fabric/python_pin.py install && /usr/bin/python3 tools/fabric/python_pin.py check
       - name: every tool of the contract answers

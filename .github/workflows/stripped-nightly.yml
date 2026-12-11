@@ -63,6 +63,9 @@ jobs:
       - name: the schema validator, git filter-repo and paperkey, as the suites' environment has them
         run: |
           python3 -m pip install --quiet --disable-pip-version-check jsonschema git-filter-repo==2.47.0
+          # stripped_run.py hides GITHUB_* from each test, so test_step_c_callback skips, never fails, without
+          # git filter-repo: this step holds the pin itself.
+          git filter-repo --version >/dev/null || { echo "::error::git filter-repo does not run after its pinned install"; exit 1; }
           apt_get() { sudo apt-get -o Acquire::Retries=5 "$@"; }
           apt_get install -y --no-install-recommends paperkey || { apt_get update && apt_get install -y --no-install-recommends paperkey; }
       # A short TMPDIR: the copy and each file's TMPDIR live under it, and a
@@ -107,6 +110,8 @@ jobs:
           $INSTALL $pkgs ShellCheck python3-pip hostname minisign   # bubblewrap comes from packages.sh (bwrap, host contract)
           pipi="python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore"
           $pipi --break-system-packages ruff==0.16.7 jsonschema git-filter-repo==2.47.0 || $pipi ruff==0.16.7 jsonschema git-filter-repo==2.47.0
+          # As in ci.yml: the pin is held here, not only by the test that needs it.
+          git filter-repo --version >/dev/null || { echo "::error::git filter-repo does not run after its pinned install"; exit 1; }
       - name: the fleet's pinned Python, as a host installs it (as root, before the unprivileged login)
         run: /usr/bin/python3 tools/fabric/python_pin.py install && /usr/bin/python3 tools/fabric/python_pin.py check
       - name: every tool of the contract answers

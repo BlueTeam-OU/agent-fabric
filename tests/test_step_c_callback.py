@@ -21,6 +21,8 @@ so only the second lets the delete win over the add), and a last commit
 Needs `git filter-repo`, which CI pins (ci.yml platform-smoke, stripped-nightly.yml).
 Missing under GITHUB_ACTIONS it is a FAIL, since a skip there would hide that the pin
 went; elsewhere the suite says so and exits 0 (a skip, never a pass of anything).
+stripped_run.py hides GITHUB_* from the test, so the stripped job's workflow step
+checks the pin itself.
 
 Plain script: prints ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
@@ -128,7 +130,7 @@ def main() -> int:
         if os.environ.get("GITHUB_ACTIONS"):
             print("FAIL git filter-repo is not installed, and CI's workflow pins it: nothing was run")
             return 1
-        print("SKIP git filter-repo is not installed (outside CI nothing installs it); nothing was run")
+        print("SKIP git filter-repo is not installed here; nothing was run")
         return 0
     plan = extract_plan()
     base = tempfile.mkdtemp(prefix="step-c-")
