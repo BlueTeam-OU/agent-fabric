@@ -969,6 +969,15 @@ def main() -> int:
         w.memory_of = w.repo
         rc, out, err = w.switch(cwd=wt)
         check("(c) old files under the worktree's slug and a new one under the main checkout's pass", rc == 0, err)
+        # A dangling link beside a fresh file must not hide it (the review's F1): one unstattable entry read as an empty directory.
+        w, wt = worktree_world("dangling")
+        os.makedirs(key(wt), exist_ok=True)
+        os.symlink(os.path.join(tmp, "no-such-file"), os.path.join(key(wt), "zz-dangling.md"))
+        w.memory_of = wt
+        w.switch(cwd=wt)
+        rc, out, err = w.sw("switch", "--no-memory", "nothing to write", cwd=wt)
+        check("a dangling link beside a fresh file in the worktree's slug does not hide it, and --no-memory does not lift it",
+              rc == 1 and "under the worktree's own slug" in err and "fact.md" in err, err)
         w, wt = worktree_world("main")
         w.memory_of = w.repo
         rc, out, err = w.switch(cwd=wt)
