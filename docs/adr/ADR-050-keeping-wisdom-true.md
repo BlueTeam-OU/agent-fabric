@@ -227,6 +227,20 @@ tree; the words after it say what happens until it is.
     longer one memory's claim; and a drain that brings the topic more
     than one claim. ADR-014 rule 5 (never an older claim) still holds,
     and an owner's decision still wins.
+    The same memory can also come back under another topic: the topic
+    is the memory's name as the drain's hygiene substitution leaves it,
+    and the evidence id (`harvest_memory.content_hash`, over the name
+    and body before substitution) does not move when that substitution
+    changes. A claim whose evidence ids are the whole `derived_from` of
+    a section of its role and class, in another topic, whose origin is
+    that claim's agent alone, is that section rewritten: it replaces
+    the section as the same-agent rewrite, wherever the section lives —
+    a topic file, the flat class file, or the file the layout migration
+    moves the flat file to this run — and a file it empties goes, with
+    its INDEX row (A 2026-12-11). Rule 5, the corrected-file exception
+    and an owner's decision hold as above. Two slices of one role and
+    class with one `derived_from` set are a lint finding
+    (`tools/fabric/lint_rules/slices.py`).
     The assembler builds the cue test (`slices.shares_cue`, `collisions.py`). The
     drain report lists every same-agent retitle it applies, in its
     `retitles` list (`assembler/report.py`), beside the line printed as
@@ -307,3 +321,4 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | 2026-10-20 | An anchor may name its project | §5 rules 1-2: `<project>:<path>::<symbol>`, judged in that project's checkout; absent checkout is unchecked |
 | 2026-12-04 | A memory rewritten under a new heading replaces its own claim | §5 rule 11: a same-agent claim of a single-claim topic replaces it with no shared cue (not yet built) |
 | 2026-12-05 | The single-claim rewrite is built, with its two exceptions | §5 rule 11: built (#780, j184); a corrected file and a drain bringing more than one claim keep the cue test |
+| 2026-12-11 | The same evidence under a new topic replaces its own section | §5 rule 11: a single-agent section whose `derived_from` is a claim's whole evidence is replaced across topics and the flat migration; lint refuses one `derived_from` set twice; built (assembler #866, j214; lint #863, j197) |

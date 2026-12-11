@@ -107,6 +107,13 @@ distilled_at: "2026-09-06"
 
 NO_FRONTMATTER = "# Just a heading\n\nNo frontmatter at all.\n"
 
+
+def own_evidence(text: str, key: str) -> str:
+    """SLICE with evidence of its own: two slices of one class sharing one derived_from set are refused as one memory
+    landed twice (ADR-050 rule 11, A 2026-12-11), so a case writing several slices gives each its own."""
+    import hashlib
+    return text.replace("7b465cbdb303fddf", hashlib.sha256(key.encode()).hexdigest()[:16])
+
 DIRTY_SKILL = """---
 name: leaky
 description: Payload carrying what must never be committed.
@@ -348,7 +355,7 @@ def case_secrets_are_refused_by_shape() -> None:
         for f in os.listdir(dom(fabric, "domain")):
             os.remove(dom(fabric, "domain", f))
         for i, text in enumerate(fine):
-            write(dom(fabric, "domain", f"fine{i}.md"), SLICE.replace("A claim with provenance.", text))
+            write(dom(fabric, "domain", f"fine{i}.md"), own_evidence(SLICE.replace("A claim with provenance.", text), f"fine{i}"))
         code, out = run_lint(fabric)
         assert code == 0, f"a harmless line was refused: {fine!r}\n{out}"
 
@@ -387,6 +394,28 @@ def case_slices_are_still_linted() -> None:
         assert "good.md" not in out, f"the well-formed slice was flagged:\n{out}"
 
 
+def case_one_derived_from_set_twice_is_refused() -> None:
+    """Two slices of one role and class with one derived_from set are one memory landed twice (ADR-050 rule 11,
+    A 2026-12-11); a partial overlap is a budget part or a multi-claim topic and passes, as does the same set in
+    another class. Kills: dropping the check, keying it on any shared id, or leaving the class out of the key."""
+    with tempfile.TemporaryDirectory() as root:
+        fabric = make_base(root)
+        partial = SLICE.replace("  - 7b465cbdb303fddf\n", "  - 0000000000000001\n")
+        other_class = SLICE.replace("class: domain", "class: workflow")
+        write(dom(fabric, "domain", "good.md"), SLICE)
+        write(dom(fabric, "domain", "part.md"), partial)
+        write(dom(fabric, "workflow", "same.md"), other_class)
+        entries = [f"- [`{F}memory/domains/web-dev/{p}`]({F}memory/domains/web-dev/{p}) — A well-formed slice, shaped like the real ones\n"
+                   for p in ("domain/good.md", "domain/part.md", "workflow/same.md")]
+        write(proj(fabric, "INDEX.md"), index_for(*entries))
+        code, out = run_lint(fabric)
+        assert "the same derived_from" not in out, f"a partial overlap or another class was refused:\n{out}"
+        write(dom(fabric, "domain", "twin.md"), SLICE)
+        write(proj(fabric, "INDEX.md"), index_for(*entries, entries[0].replace("good.md", "twin.md")))
+        code, out = run_lint(fabric)
+        assert code == 1 and "domain/twin.md: the same derived_from as" in out and "domain/good.md" in out, out
+
+
 def case_a_stale_section_is_a_warning_never_a_finding() -> None:
     """ADR-050 rule 2: a section memory_check sorts stale-hard is named as a warning; it never fails the lint, and a
     section whose anchors hold is silent."""
@@ -417,7 +446,7 @@ def case_a_dead_link_is_a_warning_never_a_finding() -> None:
     warning promoted to a finding."""
     def with_body(body: str, topic: str) -> str:
         # A link is read inside a slice's sections (assembler/slices.parse_slice), as the drain writes every slice.
-        return SLICE.replace("tier: 2\n", f'tier: 2\ntopic: "{topic}"\n').replace("A claim with provenance.", f"## A section\n\n{body}")
+        return own_evidence(SLICE.replace("tier: 2\n", f'tier: 2\ntopic: "{topic}"\n').replace("A claim with provenance.", f"## A section\n\n{body}"), topic)
 
     with tempfile.TemporaryDirectory() as root:
         fabric = make_base(root)
@@ -449,7 +478,7 @@ def case_a_section_a_slice_names_and_its_target_lacks_is_a_warning_never_a_findi
     is the link warning alone. Kills: not calling unresolved_sections from link_warnings, a warning promoted to a finding,
     a dead target reported per section as well."""
     def slice_of(topic: str, body: str) -> str:
-        return SLICE.replace("tier: 2\n", f'tier: 2\ntopic: "{topic}"\n').replace("A claim with provenance.", f"## A section\n\n{body}")
+        return own_evidence(SLICE.replace("tier: 2\n", f'tier: 2\ntopic: "{topic}"\n').replace("A claim with provenance.", f"## A section\n\n{body}"), topic)
 
     with tempfile.TemporaryDirectory() as root:
         fabric = make_base(root)
@@ -479,13 +508,13 @@ def case_a_cue_in_another_script_is_refused() -> None:
         ru_desc = SLICE.replace('description: "A well-formed slice, shaped like the real ones"',
                                 'description: "По-русски merge ветки — вливать"')
         ka_head = SLICE.replace("A claim with provenance.", "## შერწყმულია ამ დღეს\n\nA claim with provenance.")
-        write(dom(fabric, "domain", "ru.md"), ru_desc)
-        write(dom(fabric, "domain", "ka.md"), ka_head)
+        write(dom(fabric, "domain", "ru.md"), own_evidence(ru_desc, "ru"))
+        write(dom(fabric, "domain", "ka.md"), own_evidence(ka_head, "ka"))
         write(dom(fabric, "domain", "good.md"), SLICE)
-        write(dom(fabric, "domain", "it.md"), SLICE.replace('description: "A well-formed slice, shaped like the real ones"',
-                                                            'description: "Questo valore della chiave vale anche senza sessione"'))
-        write(dom(fabric, "domain", "h3.md"), SLICE.replace("A claim with provenance.", "### Русский подзаголовок\n\nA claim with provenance."))
-        write(dom(fabric, "domain", "fenced.md"), SLICE.replace("A claim with provenance.", "```\n# Русский комментарий в коде\n```\n\nA claim with provenance."))
+        write(dom(fabric, "domain", "it.md"), own_evidence(SLICE.replace('description: "A well-formed slice, shaped like the real ones"',
+                                                            'description: "Questo valore della chiave vale anche senza sessione"'), "it"))
+        write(dom(fabric, "domain", "h3.md"), own_evidence(SLICE.replace("A claim with provenance.", "### Русский подзаголовок\n\nA claim with provenance."), "h3"))
+        write(dom(fabric, "domain", "fenced.md"), own_evidence(SLICE.replace("A claim with provenance.", "```\n# Русский комментарий в коде\n```\n\nA claim with provenance."), "fenced"))
         code, out = run_lint(fabric)
         assert code == 1, out
         assert "h3.md: heading is not English" in out, "a ### heading escaped the check:\n" + out
