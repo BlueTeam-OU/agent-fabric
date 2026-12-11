@@ -694,6 +694,33 @@ class Anchors(Tree):
             memory_check.History(run=lambda argv, **kw: Done("", 128)).changed_after("/t", "a", "2026-03-10")
 
 
+class StoredPath(unittest.TestCase):
+    """History.stored_path in each layout of docs/split/move-plan.md, through roots.operator_git: the engine's
+    operator/ behind a shim (steps B to D) names the stored path; the engine with no operator/ (after step D)
+    and the operator repository itself name the path as written, their own history. Fixtures only."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(HERE, "tests"))
+        from instance_fixtures import nested_fabric, split_fabric
+        self.tmp = tempfile.mkdtemp(prefix="stored-path-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.nested = nested_fabric(self.tmp, {"policies/authority.json": "{}\n"})
+        os.makedirs(os.path.join(self.nested, "policies"), exist_ok=True)
+        os.symlink("../operator/policies/authority.json", os.path.join(self.nested, "policies", "authority.json"))
+        self.engine, _, self.clone = split_fabric(os.path.join(self.tmp, "split"), {"policies/authority.json": "{}\n"})
+
+    def test_nested_names_the_stored_path_behind_the_shim(self):
+        h = memory_check.History()
+        self.assertEqual(h.stored_path(self.nested, "policies/authority.json"), "operator/policies/authority.json")
+        self.assertEqual(h.stored_path(self.nested, "tools/fabric/roots.py"), "tools/fabric/roots.py")
+
+    def test_split_engine_and_operator_name_the_path_as_written(self):
+        h = memory_check.History()
+        self.assertEqual(h.stored_path(self.engine, "policies/authority.json"), "policies/authority.json")
+        self.assertEqual(h.stored_path(self.clone, "policies/authority.json"), "policies/authority.json")
+        self.assertEqual(h.stored_path(self.engine, "tools/fabric/roots.py"), "tools/fabric/roots.py")
+
+
 class Output(Tree):
     def setUp(self):
         super().setUp()
