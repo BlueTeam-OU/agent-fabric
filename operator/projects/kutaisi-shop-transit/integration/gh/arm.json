@@ -4,7 +4,7 @@
     "paths": "^\\.claude/|^\\.mcp\\.json$|^\\.github/|^\\.gitignore$|\\.py$|(^|/)requirements[^/]*\\.txt$|^output/.*\\.html?$|secret|credential|token|key|auth|(?:^|/)\\.env|\\.(?:pem|key|p12|pfx|asc|gpg|kdbx|ovpn|keystore|jks|ppk)$|(?:^|/)\\.ssh/|(?:^|/)id_(?:rsa|ecdsa|ed25519)|(?:^|/)\\.(?:netrc|pgpass)$",
     "exempt": "^(?!(?i:\\.claude/))(?!.*(?i:(?:^|/)\\.env|\\.(?:pem|key|p12|pfx|asc|gpg|kdbx|ovpn|keystore|jks|ppk)$|(?:^|/)\\.ssh/|(?:^|/)id_(?:rsa|ecdsa|ed25519)|(?:^|/)\\.(?:netrc|pgpass)$|(?:^|/)[^/]*(?:secret|credential|token|key)[^/]*/|(?:secret|credential|token|key)[^/]*(?<!\\.md)(?<!\\.mdx)$))(.*\\.md$|\\.agent-fabric/)",
     "changes": {
-      "2026-12-11 sensitive files never exempt": "Key and credential files never exempt (2026-12-11, j69, from REQUEST 01a24d81-da4a-7ca6-a368-bcdfc348d0ff, as PR #643 did for blueteam-accounting, its review F1/F2; PR #869 review 9a4f9079 F1-F4): paths gains the key-file alternatives it lacked (.env at any depth, .pem/.key/.p12/.pfx/.asc/.gpg/.kdbx/.ovpn/.keystore/.jks/.ppk, .ssh/, id_rsa/ecdsa/ed25519, .netrc/.pgpass). The exempt never lets out a key file, anywhere, nor a non-prose file or a directory named for secret, credential, token, key, applied everywhere the exempt reaches (Markdown, .agent-fabric/); the words follow paths, so bare key is one; its directory anchors read case-insensitively. A Markdown file merely named for the word (memory/.../token-expiry.md) stays exempt. Each alternative is pinned by a case under an exempt prefix. Measured on the default branch's tracked files: none leaves the boundary; a widening, which needs no owner's word."
+      "2026-12-11 sensitive files never exempt": "Key and credential files never exempt (2026-12-11, j69, from REQUEST 01a24d81-da4a-7ca6-a368-bcdfc348d0ff, as PR #643 did for blueteam-accounting, its review F1/F2; PR #869 review 9a4f9079 F1-F4): paths gains the key-file alternatives it lacked (.env at any depth, .pem/.key/.p12/.pfx/.asc/.gpg/.kdbx/.ovpn/.keystore/.jks/.ppk, .ssh/, id_rsa/ecdsa/ed25519, .netrc/.pgpass). The exempt never lets out a key file, anywhere, nor a non-prose file or a directory named for secret, credential, token, key, applied everywhere the exempt reaches (Markdown, .agent-fabric/); the words follow paths, so bare key is one; its directory anchors read case-insensitively. A Markdown file merely named for the word (memory/.../token-expiry.md) stays exempt. Each alternative of the guard, every word in both its file and its directory branch, is pinned by a case under an exempt prefix, and the root form of .ssh/, id_*, .netrc and .pgpass by a case at the root. Measured on the default branch's tracked files: none leaves the boundary; a widening, which needs no owner's word."
     },
     "cases": [
       "kutaisi_shop_transit.py",
@@ -37,7 +37,15 @@
       ".agent-fabric/API_KEY",
       ".agent-fabric/private_key",
       ".Claude/x.md",
-      ".agent-fabric/sa-key.json"
+      ".agent-fabric/sa-key.json",
+      ".ssh/config",
+      ".netrc",
+      ".pgpass",
+      "id_rsa",
+      ".agent-fabric/credentials.json",
+      ".agent-fabric/secrets/x.md",
+      ".agent-fabric/tokens/x.md",
+      ".agent-fabric/keys/x.md"
     ]
   },
   "waiver_role": null
