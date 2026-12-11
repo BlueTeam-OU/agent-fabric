@@ -370,6 +370,8 @@ def switch_job(args) -> int:
         mutate(commit)
     except Refused:
         discard(choice)
+        if choice.hooks:
+            print(f"  +  {choice.hooks}", file=sys.stderr)
         raise
     verdict, job = verdict_for["verdict"], verdict_for["job"]
     # Only now: the job has really been left (a refusal above leaves it, and its targets, as they were). The sweep above has had its
@@ -383,6 +385,8 @@ def switch_job(args) -> int:
     if args.json:
         for said in swept:
             print(said, file=sys.stderr)      # stdout is the one JSON object
+        if choice.hooks:
+            print(f"  +  {choice.hooks}", file=sys.stderr)
         held = verdict_for["unpushed"]
         if isinstance(held, dict) and held.get("branch") and held.get("head"):
             print(f"push branch {held['branch']} (head {held['head']}) first: it was paused with commits the push fence refused", file=sys.stderr)
@@ -391,6 +395,8 @@ def switch_job(args) -> int:
                          ensure_ascii=False, indent=2))
         return 0
     print(line(job) + verdict_for["was_cleared"])
+    if choice.hooks:
+        print(f"  +  {choice.hooks}")
     if choice.kind == "blocked":
         print(f"  blocked, not started: {choice.note}. It waits on pr:{choice.repo}#{choice.pr}; run fabric-jobs switch again for another job.")
         for said in swept:

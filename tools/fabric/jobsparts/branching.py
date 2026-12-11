@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from typing import NamedTuple
 from fabric_jobs import vcs
 from fabric_jobs.base import FABRIC_ROOT, HERE, Refused, _load, identity
@@ -32,6 +33,7 @@ class Choice(NamedTuple):
     repointed: bool = False    # a paused job's landed branch replaced by the open pull request's (--repoint)
     conflict: str = ""         # origin/<default> did not merge into the branch: undone, left for the fresh session to merge by hand
     merge_with: str = ""       # the ref that conflicted, origin/<default>: the repository's default branch is not always main
+    hooks: str = ""            # the line that says core.hooksPath was written into the job's clone (ensure_hooks); empty when it was not
 
 
 def slug_of(job: dict) -> str:
@@ -299,10 +301,66 @@ def _checkout_of(job: dict) -> str:
                       f"name one with fabric-jobs project {job['id']} {job.get('project') or '<project>'} --working-copy DIR")
 
 
+HOOKS_REL = "policies/githooks"    # bootstrap.py's HOOKS_REL: the engine's hooks, which stamp Fabric-Role and hold the fences
+
+
+def _common_dir(path: str) -> str:
+    return os.path.realpath(vcs.text(path, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+
+
+def ensure_hooks(wc: str) -> str:
+    """Wire the engine's hooks into the clone `wc` belongs to when it is a registered project's and has no core.hooksPath; the line to
+    say, or "" when nothing was written. Bootstrap step 5 (working_copy_hooks) wires only projects/*, and a job worktree shares its
+    clone's config: a clone outside projects/ ran no commit-msg, stamped no Fabric-Role, and CI alone refused the commits (j180).
+    The rule is bootstrap's: a checkout that resolves to no registered project is left alone, the engine's own repository keeps step 4's
+    relative value (an absolute one would flip on every bootstrap run, review of #86), and a value already set stays, re-pointing being
+    bootstrap's. The path is anchored on the engine's MAIN checkout: a job worktree of agent-fabric is swept, and a dead hooksPath runs
+    nothing, silently. A value that cannot be written, or a registry that cannot be read, refuses the switch: the commits would go
+    unstamped."""
+    wcmod = _load("fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
+    try:
+        pid = wcmod.resolve(wc, wcmod.load_registry()).get("project")
+    except (SystemExit, OSError, ValueError, TypeError, AttributeError) as e:
+        # SystemExit is also a marker naming a project the registry does not know: the text is the resolver's own.
+        raise Refused(f"{wc}: its project could not be resolved ({getattr(e, 'code', None) or e}), so it is not known whether its "
+                      "commits need the fabric's hooks; fix what that says, then switch again") from None
+    if not pid:
+        return ""
+    try:
+        if _common_dir(wc) == _common_dir(FABRIC_ROOT):
+            return ""
+        if vcs.run(wc, "config", "--get", "core.hooksPath", check=False).returncode == 0:
+            return ""
+    except vcs.VcsError as e:
+        raise Refused(f"{wc} ({pid}): could not tell whether it has the fabric's hooks ({e}); its commits might carry no Fabric-Role") from None
+    hooks = os.path.join(os.path.realpath(vcs.main_checkout(FABRIC_ROOT)), HOOKS_REL)
+    if not os.path.isdir(hooks):
+        raise Refused(f"{wc} ({pid}) has no core.hooksPath and the engine's hooks are not at {hooks}: its commits would carry no "
+                      "Fabric-Role; run bootstrap from the engine's main checkout, then switch again")
+    try:
+        vcs.run(wc, "config", "core.hooksPath", hooks)
+    except vcs.VcsError as e:
+        raise Refused(f"{wc} ({pid}): core.hooksPath could not be written ({e}); its commits would carry no Fabric-Role") from None
+    return f"{wc} ({pid}): core.hooksPath = {hooks}"
+
+
 def choose(job: dict, *, kind: str, needs_merged: bool, repoint: bool = False) -> Choice:
     """The branch for `job`, prepared: fetched, checked out in a worktree and up to date, or with the default's conflicting merge left
     undone and named in Choice.conflict. Refused when it cannot be one."""
     wc = _checkout_of(job)
+    # Before any worktree is made, not at each `worktree add`: every Choice that carries a path (new, supply, resumed, brought up to
+    # date, conflicted) is a worktree of this clone and shares its config, and a refusal here leaves nothing made.
+    hooks = ensure_hooks(wc)
+    try:
+        return _choose(wc, job, kind=kind, needs_merged=needs_merged, repoint=repoint)._replace(hooks=hooks)
+    except Refused:
+        # The value is written whatever happens next: a refusal is never a reason to leave it unsaid.
+        if hooks:
+            print(f"  +  {hooks}", file=sys.stderr)
+        raise
+
+
+def _choose(wc: str, job: dict, *, kind: str, needs_merged: bool, repoint: bool) -> Choice:
     try:
         vcs.fetch(wc)
         default = vcs.default_branch(wc)
