@@ -37,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
@@ -56,8 +57,14 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def unchanged(data: bytes) -> bool:
-    return digest(data) == PINNED
+def digest_of(path: str) -> str:
+    # Bytes, not text: a text read would fold line endings before the digest sees them.
+    with open(path, "rb") as f:
+        return digest(f.read())
+
+
+def unchanged(path: str) -> bool:
+    return digest_of(path) == PINNED
 
 
 def main() -> int:
@@ -71,25 +78,29 @@ def main() -> int:
             if detail:
                 print(detail)
 
-    # Bytes, not text: a text read would fold line endings before the digest sees them.
     with open(CI, "rb") as f:
         real = f.read()
-
     middle = len(real) // 2
-    # The comparison covers every byte: a digest of a prefix, of stripped or of
-    # newline-folded text would pass one of these.
-    for label, altered in (
-            ("a byte added at the end", real + b"\n"),
-            ("a byte added at the start", b"#" + real),
-            ("a byte dropped in the middle", real[:middle] + real[middle + 1:]),
-            ("line endings changed", real.replace(b"\n", b"\r\n")),
-            ("an empty file", b"")):
-        check(f"ci.yml with {label} is refused", not unchanged(altered))
+    # Each altered copy goes through the same read and digest as ci.yml, from a
+    # file: a read of a prefix, of stripped or of newline-folded text, or a digest
+    # of any of those, would pass one of these.
+    with tempfile.TemporaryDirectory() as tmp:
+        for label, altered in (
+                ("a byte added at the end", real + b"\n"),
+                ("a byte added at the start", b"#" + real),
+                ("a byte changed at the end", real[:-1] + bytes([real[-1] ^ 1])),
+                ("a byte dropped in the middle", real[:middle] + real[middle + 1:]),
+                ("line endings changed", real.replace(b"\n", b"\r\n")),
+                ("an empty file", b"")):
+            path = os.path.join(tmp, "ci.yml")
+            with open(path, "wb") as f:
+                f.write(altered)
+            check(f"ci.yml with {label} is refused", not unchanged(path))
 
-    check(".github/workflows/ci.yml is the text last read against the operator-step rules", unchanged(real),
+    check(".github/workflows/ci.yml is the text last read against the operator-step rules", unchanged(CI),
           f"     ci.yml changed since it was read against these rules:\n{RULES}\n"
           f"     Read the change against them (git diff origin/main -- .github/workflows/ci.yml), and if they hold,\n"
-          f"     set PINNED in tests/test_ci_operator_step_order.py to {digest(real)} in the same commit.")
+          f"     set PINNED in tests/test_ci_operator_step_order.py to {digest_of(CI)} in the same commit.")
 
     print("all passed" if not fails else f"{fails} FAILED")
     return 1 if fails else 0
