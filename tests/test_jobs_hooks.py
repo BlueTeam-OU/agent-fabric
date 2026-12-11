@@ -106,15 +106,14 @@ def main() -> int:
                         rc = e.code if isinstance(e.code, int) else 1
                 return rc, out.getvalue(), err.getvalue()
 
-            def switch_on(clone: str, title: str) -> tuple[int, str, str, str]:
+            def switch_on(clone: str, title: str, *flags: str) -> tuple[int, str, str, str]:
                 """A job on `clone`, switched to; the worktree it made (from the output line)."""
                 rc, out, err = run(clone, "add", title, "--working-copy", clone)
                 assert rc == 0, err
-                rc, out, err = run(clone, "switch")
-                if rc == 0:
-                    jid = re.match(r"j\d+", out).group(0)
-                    # left as it is, never started: the next case's switch must not find an active job
-                    run(clone, "drop", jid, "the case is over")
+                jid = out.split()[1]
+                rc, out, err = run(clone, "switch", *flags)
+                # Dropped whatever the switch said: the next case's switch must find neither an active nor a queued job.
+                run(clone, "drop", jid, "the case is over")
                 found = re.search(r"^  branch \S+ \(.*\) in (\S+)$", out, re.M)
                 return rc, out, err, found.group(1) if found else ""
 
@@ -172,6 +171,57 @@ def main() -> int:
                 said = ensure(anchored)
             check("a switch run from the engine's job worktree writes the main checkout's hooks",
                   git(anchored, "config", "--get", "core.hooksPath").stdout.strip() == hooks, said)
+
+            def fresh(name: str) -> str:
+                clone = jobs_world.seeded(os.path.join(tmp, "drain-wc", name), origins)
+                register(clone)
+                return clone
+
+            def unwired(clone: str) -> bool:
+                return git(clone, "config", "--get", "core.hooksPath", ok=False).returncode == 1
+
+            print("--json: the line is on stderr and stdout stays one JSON object")
+            clone = fresh("json")
+            rc, out, err, _ = switch_on(clone, "json mode", "--json")
+            try:
+                shape = sorted(json.loads(out))
+            except ValueError:
+                shape = None
+            check("stderr carries the line, stdout parses", rc == 0 and f"  +  {clone} ({PID}): core.hooksPath = {hooks}" in err
+                  and shape is not None and "branch" in shape and "core.hooksPath" not in out, out + err)
+
+            print("a registry that cannot be read refuses the switch, nothing made")
+            clone = fresh("badregistry")
+            registry = os.path.join(operator, "projects", "registry.json")
+            good = open(registry).read()
+            rc, out, err = run(clone, "add", "no registry", "--working-copy", clone)
+            jid = out.split()[1]
+            open(registry, "w").write("{not json")
+            try:
+                rc, out, err = run(clone, "switch")
+            finally:
+                open(registry, "w").write(good)
+            run(clone, "drop", jid, "the case is over")
+            check("refused, said, nothing made, nothing written", rc == 1 and "could not be resolved" in err
+                  and git(clone, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1 and unwired(clone), out + err)
+
+            print("a value that cannot be written refuses the switch, nothing made")
+            clone = fresh("readonly")
+            os.chmod(os.path.join(clone, ".git"), 0o555)
+            try:
+                rc, out, err, _ = switch_on(clone, "no write")
+            finally:
+                os.chmod(os.path.join(clone, ".git"), 0o755)
+            check("refused, said, nothing made", rc == 1 and "core.hooksPath could not be written" in err
+                  and git(clone, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1 and unwired(clone), out + err)
+
+            print("a switch refused after the value was written still says it")
+            clone = fresh("fetchfails")
+            git(clone, "remote", "set-url", "origin", os.path.join(origins, "gone.git"))
+            rc, out, err, _ = switch_on(clone, "no origin")
+            check("the refusal is the fetch's, and the written value is said on stderr, once",
+                  rc == 1 and "could not be chosen" in err and err.count(f"  +  {clone} ({PID}): core.hooksPath = {hooks}") == 1
+                  and git(clone, "config", "--get", "core.hooksPath").stdout.strip() == hooks, out + err)
 
             print("a clone whose hooks cannot be found refuses the switch, before any worktree is made")
             lost = jobs_world.seeded(os.path.join(tmp, "drain-wc", "lost"), origins)

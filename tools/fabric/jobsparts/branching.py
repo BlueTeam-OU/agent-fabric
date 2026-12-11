@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from typing import NamedTuple
 from fabric_jobs import vcs
 from fabric_jobs.base import FABRIC_ROOT, HERE, Refused, _load, identity
@@ -319,9 +320,10 @@ def ensure_hooks(wc: str) -> str:
     wcmod = _load("fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
     try:
         pid = wcmod.resolve(wc, wcmod.load_registry()).get("project")
-    except (SystemExit, OSError, ValueError) as e:
-        raise Refused(f"{wc}: the project registry could not be read ({getattr(e, 'code', None) or e}), so it is not known whether its "
-                      "commits need the fabric's hooks; fix the registry, then switch again") from None
+    except (SystemExit, OSError, ValueError, TypeError, AttributeError) as e:
+        # SystemExit is also a marker naming a project the registry does not know: the text is the resolver's own.
+        raise Refused(f"{wc}: its project could not be resolved ({getattr(e, 'code', None) or e}), so it is not known whether its "
+                      "commits need the fabric's hooks; fix what that says, then switch again") from None
     if not pid:
         return ""
     try:
@@ -329,10 +331,13 @@ def ensure_hooks(wc: str) -> str:
             return ""
         if vcs.run(wc, "config", "--get", "core.hooksPath", check=False).returncode == 0:
             return ""
-        hooks = os.path.join(os.path.realpath(vcs.main_checkout(FABRIC_ROOT)), HOOKS_REL)
-        if not os.path.isdir(hooks):
-            raise Refused(f"{wc} ({pid}) has no core.hooksPath and the engine's hooks are not at {hooks}: its commits would carry no "
-                          "Fabric-Role; run bootstrap from the engine's main checkout, then switch again")
+    except vcs.VcsError as e:
+        raise Refused(f"{wc} ({pid}): could not tell whether it has the fabric's hooks ({e}); its commits might carry no Fabric-Role") from None
+    hooks = os.path.join(os.path.realpath(vcs.main_checkout(FABRIC_ROOT)), HOOKS_REL)
+    if not os.path.isdir(hooks):
+        raise Refused(f"{wc} ({pid}) has no core.hooksPath and the engine's hooks are not at {hooks}: its commits would carry no "
+                      "Fabric-Role; run bootstrap from the engine's main checkout, then switch again")
+    try:
         vcs.run(wc, "config", "core.hooksPath", hooks)
     except vcs.VcsError as e:
         raise Refused(f"{wc} ({pid}): core.hooksPath could not be written ({e}); its commits would carry no Fabric-Role") from None
@@ -346,7 +351,13 @@ def choose(job: dict, *, kind: str, needs_merged: bool, repoint: bool = False) -
     # Before any worktree is made, not at each `worktree add`: every Choice that carries a path (new, supply, resumed, brought up to
     # date, conflicted) is a worktree of this clone and shares its config, and a refusal here leaves nothing made.
     hooks = ensure_hooks(wc)
-    return _choose(wc, job, kind=kind, needs_merged=needs_merged, repoint=repoint)._replace(hooks=hooks)
+    try:
+        return _choose(wc, job, kind=kind, needs_merged=needs_merged, repoint=repoint)._replace(hooks=hooks)
+    except Refused:
+        # The value is written whatever happens next: a refusal is never a reason to leave it unsaid.
+        if hooks:
+            print(f"  +  {hooks}", file=sys.stderr)
+        raise
 
 
 def _choose(wc: str, job: dict, *, kind: str, needs_merged: bool, repoint: bool) -> Choice:

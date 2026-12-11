@@ -370,6 +370,8 @@ def switch_job(args) -> int:
         mutate(commit)
     except Refused:
         discard(choice)
+        if choice.hooks:
+            print(f"  +  {choice.hooks}", file=sys.stderr)
         raise
     verdict, job = verdict_for["verdict"], verdict_for["job"]
     # Only now: the job has really been left (a refusal above leaves it, and its targets, as they were). The sweep above has had its
