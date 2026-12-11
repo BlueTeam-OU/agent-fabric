@@ -350,18 +350,14 @@ def settings_repo_of(registry: Any, clients: Any, repo: str) -> str | None:
     return value
 
 
-def _fetch_contents(settings: str, repo: str, suffix: str, api: Callable[..., Any]) -> tuple[Any, str] | None:
-    """(the contents API's answer, a label for messages) for repos/<repo name><suffix> in the settings repository's
-    default branch, or None when it has none (404 while the settings repository itself answers). Every other failure
-    raises PolicyUnavailable. One reader for the policy and the repository's git.md, so the two never disagree on
-    what absent means."""
-    if not is_repo_name(repo):
-        raise PolicyUnavailable(f"{repo!r} is not an <owner>/<name>")
-    name = repo.split("/", 1)[1]
-    where = f"{settings} repos/{name}{suffix}"
+def fetch_contents_at(settings: str, path: str, where: str, api: Callable[..., Any]) -> tuple[Any] | None:
+    """The contents API's answer for `path` in the settings repository's default branch, in a 1-tuple (an answer may
+    itself be None, which is not absence), or None when it has none (404 while the settings repository itself
+    answers). Every other failure raises PolicyUnavailable, naming `where`. One rule for every file kept there, so
+    two readers never disagree on what absent means."""
     try:
         # No `ref`: the contents API reads the default branch, which is the point.
-        return api(f"repos/{settings}/contents/repos/{name}{suffix}"), where
+        return (api(f"repos/{settings}/contents/{path}"),)
     except gh.GhError as e:
         if e.status != 404:
             raise PolicyUnavailable(f"{where} could not be read ({e.reason})") from None
@@ -372,6 +368,18 @@ def _fetch_contents(settings: str, repo: str, suffix: str, api: Callable[..., An
         except gh.GhError as e2:
             raise PolicyUnavailable(f"{settings} cannot be read ({e2.reason}); {where} is not known to be absent") from None
         return None
+
+
+def _fetch_contents(settings: str, repo: str, suffix: str, api: Callable[..., Any]) -> tuple[Any, str] | None:
+    """(the contents API's answer, a label for messages) for repos/<repo name><suffix> in the settings repository's
+    default branch, or None when it has none. One reader for the policy and the repository's git.md, so the two
+    never disagree on what absent means."""
+    if not is_repo_name(repo):
+        raise PolicyUnavailable(f"{repo!r} is not an <owner>/<name>")
+    name = repo.split("/", 1)[1]
+    where = f"{settings} repos/{name}{suffix}"
+    got = fetch_contents_at(settings, f"repos/{name}{suffix}", where, api)
+    return None if got is None else (got[0], where)
 
 
 def fetch_repo_policy(settings: str, repo: str, api: Callable[..., Any] = gh.api) -> dict | None:
