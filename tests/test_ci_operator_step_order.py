@@ -25,7 +25,12 @@ while the order holds, and nothing else in the tree notices when it stops:
       on the job or the workflow. A redirect writes only to /dev/null or
       "$GITHUB_OUTPUT", or dups a descriptor (2>&1): any file could be a hook
       or the config under .git, or the tree, and $GITHUB_ENV, which no step
-      there writes, sets the environment of every later step, the judge's too;
+      there writes, sets the environment of every later step, the judge's too.
+      A `[` takes plain words, the probe's operators (-e, -L, -z) and quoted
+      plain variables only: bash evaluates `-v`'s array subscript, however
+      `-v` is spelt. An action there is one of an allow-list by exact name,
+      pinned to a commit (actions/checkout today), so no tag, other action or
+      `docker://` image; and the job sets no `container:` or `services:`;
   (b) no step at all lies between that checkout and the judging step;
   (c) a step before the checkout refuses a `.operator-main` that already
       exists (file or symlink), before the probe's early `exit 0`, with an
@@ -34,7 +39,9 @@ while the order holds, and nothing else in the tree notices when it stops:
       `if [ -e P ] || [ -L P ]; then`, echo commands only, and that exit,
       each command after a newline or `;`, so no condition is added to the
       test or the `if`, and the exit is not after `&&` or `||`, not a
-      pipeline's or subshell's, and not nested. The checkout writes into
+      pipeline's or subshell's, and not nested. Neither that step nor the
+      job sets `continue-on-error:`, under which the exit fails nothing.
+      The checkout writes into
       the workspace, and what the branch left there would be read as the
       operator's.
 
@@ -336,6 +343,27 @@ REDIRECT_TARGETS = frozenset({"/dev/null", '"$GITHUB_OUTPUT"'})
 # ending in & dups a descriptor, and its target must be a descriptor number.
 _REDIRECT_OP = re.compile(r">>|>&|<&|<>|>\||>|<")
 _FD = re.compile(r"[0-9]+\Z")
+# The actions the steps before the judging step use today, by exact name, each
+# pinned to a commit as ci.yml writes it: an action is a program the workflow
+# fetches and runs, so a tag (movable), another action, a path inside a listed
+# one (`actions/checkout/sub`) or a `docker://` image is refused, and one added
+# there is judged by widening this set. setup-python and setup-node come after
+# the judge and are not held here.
+PRE_JUDGE_ACTIONS = frozenset({"actions/checkout"})
+_PINNED = re.compile(r"[0-9a-f]{40}\Z")
+# Job keys that run something beside every step before the judge, none set on
+# guards-and-suites today: a `container:` runs each step inside an image the
+# branch names, `services:` starts containers alongside the job.
+PRE_JUDGE_JOB_KEYS = ("container", "services")
+# What a `[` in those steps may test with, as the probe writes it. bash
+# evaluates an array subscript in `-v`'s operand (`[ -v "a[$(make test)]" ]`
+# runs make), and `-v` can be spelt `'-v'`, `$'\x2dv'` or `${X:--v}`, which this
+# check does not expand. So each `[` argument is held instead: a plain word,
+# whose leading-dash ones are these operators, or a quoted plain variable
+# ("$NAME", whose value the held env: and the refused assignments leave to the
+# runner). `test` is not on ALLOWED_COMMANDS; were it added, it is held alike.
+TEST_OPERATORS = frozenset({"-e", "-L", "-z"})
+_TEST_WORD = re.compile(r'(?:[\w./:=!\]-]+|"\$\w+")\Z')
 
 
 def _scan(run: str) -> list[tuple[str, list[str]]] | None:
@@ -363,7 +391,8 @@ def _scan(run: str) -> list[tuple[str, list[str]]] | None:
         if ch == "\\":
             if run[i + 1:i + 2] != "\n":
                 return None
-            flush()
+            # bash removes a continuation and joins what is on either side:
+            # `a\<NL>#` is the word `a#`, no comment, so the word stays open.
             i += 2
         elif ch == "'":
             end = run.find("'", i + 1)
@@ -522,9 +551,13 @@ def branch_code(step: dict) -> str | None:
                 return f"a step env: entry not on the allow-list: {key}={value!r}"
     if "working-directory" in step:
         return f"a step working-directory: {step['working-directory']!r}"
-    uses = str(step.get("uses", ""))
-    if uses.startswith("./"):
-        return f"local action {uses}"
+    if "uses" in step:
+        uses = str(step["uses"])
+        if uses.startswith("./"):
+            return f"local action {uses}"
+        name, at, ref = uses.partition("@")
+        if name not in PRE_JUDGE_ACTIONS or not at or not _PINNED.match(ref):
+            return f"an action not on the allow-list, pinned to a commit: {uses!r}"
     run = step.get("run")
     if not isinstance(run, str):
         return None
@@ -545,6 +578,10 @@ def branch_code(step: dict) -> str | None:
             why = git_refusal(cmd[1:])
             if why:
                 return why
+        if cmd[0] in ("[", "test"):
+            for word in cmd[1:]:
+                if not _TEST_WORD.match(word) or (word.startswith("-") and word not in TEST_OPERATORS):
+                    return f"a test argument other than a plain word, a listed operator or a quoted variable: {word!r}"
     why = redirect_refusal(segments)
     if why:
         return why
@@ -586,7 +623,10 @@ def refuses_existing_checkout(step: dict) -> bool:
     preceded by another exit. Read as commands (_scan), so an exit in a comment
     or in quoted or echoed text is no refusal."""
     run = step.get("run")
-    if not isinstance(run, str) or "if" in step:
+    # continue-on-error, an expression included, lets the refusal's exit leave
+    # the step failed and the job running: no refusal then. Its presence at all
+    # is refused, fail closed, as `if:` is.
+    if not isinstance(run, str) or "if" in step or "continue-on-error" in step:
         return False
     scanned = _scan(run)
     if scanned is None:
@@ -661,12 +701,19 @@ def violations(doc: dict) -> list[str]:
             found.append(f"(a) step {i} ({steps[i].get('name', steps[i].get('uses', '?'))!r}) before the judging step runs the branch's code: {why}")
     if judge < co:
         found.append("(a) the judging step is not after the checkout, so the order cannot be judged")
-    for where, holder in ((f"job {JOB}", doc["jobs"][JOB]), ("the workflow", doc)):
+    job = doc["jobs"][JOB]
+    for where, holder in ((f"job {JOB}", job), ("the workflow", doc)):
         for key in PRE_JUDGE_INHERITED:
             if key in holder:
                 found.append(f"(a) {where} sets {key}:, which reaches every step before the judging step: {holder[key]!r}")
+    for key in PRE_JUDGE_JOB_KEYS:
+        if key in job:
+            found.append(f"(a) job {JOB} sets {key}:, which runs beside every step before the judging step: {job[key]!r}")
     if not any(refuses_existing_checkout(s) for s in steps[:co]):
         found.append(f"(c) no unconditional step before the checkout refuses an existing {CHECKOUT_PATH}")
+    # A job that continues on error passes whatever the refusal's exit says.
+    if "continue-on-error" in job:
+        found.append(f"(c) job {JOB} sets continue-on-error:, so the refusal's exit fails nothing: {job['continue-on-error']!r}")
     return found
 
 
@@ -674,7 +721,7 @@ GOOD_TEXT = r"""
 jobs:
   guards-and-suites:
     steps:
-      - uses: actions/checkout@abc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {fetch-depth: 0}
       - name: the timestamp proofs
         run: git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots' || echo none
@@ -695,7 +742,7 @@ jobs:
             exit 1
           fi
           echo needed=true >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@abc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {repository: x/y, path: .operator-main}
       - name: the branch's authority and signatures, judged by main's own guards and data
         run: /usr/bin/python3 -I "$base/tools/fabric/guards/ban_unsigned_commits.py"
@@ -853,6 +900,22 @@ def main() -> int:
         steps[2]["run"] = steps[2]["run"].replace(" || [ -L .operator-main ]", "")
     fails_with("mutation: the refusal tests -e alone, not a dangling symlink -> (c)", mutate(only_e), "(c)")
 
+    def step_continue(steps):
+        steps[2]["continue-on-error"] = True
+    fails_with("mutation: continue-on-error on the refusing step -> (c)", mutate(step_continue), "(c)")
+
+    def job_continue(doc):
+        doc["jobs"][JOB]["continue-on-error"] = True
+    fails_with("mutation: continue-on-error on the job -> (c)", mutate_doc(job_continue), "(c)")
+
+    def job_container(doc):
+        doc["jobs"][JOB]["container"] = "ghcr.io/x/y:latest"
+    fails_with("mutation: a job container: -> (a)", mutate_doc(job_container), "(a)")
+
+    def job_services(doc):
+        doc["jobs"][JOB]["services"] = {"db": {"image": "x/y"}}
+    fails_with("mutation: job services: -> (a)", mutate_doc(job_services), "(a)")
+
     # The loader against PyYAML, where PyYAML is installed: only the keys the rules
     # read, since PyYAML also reads `on:` as True and the rest is not ours to judge.
     try:
@@ -862,8 +925,9 @@ def main() -> int:
     else:
         def read(doc: dict) -> list:
             job = doc["jobs"][JOB]
-            keys = ("name", "uses", "run", "if", "with", "env", "shell", "working-directory")
-            inherited = [{k: h[k] for k in PRE_JUDGE_INHERITED if k in h} for h in (doc, job)]
+            keys = ("name", "uses", "run", "if", "with", "env", "shell", "working-directory", "continue-on-error")
+            job_keys = PRE_JUDGE_INHERITED + PRE_JUDGE_JOB_KEYS + ("continue-on-error",)
+            inherited = [{k: h[k] for k in job_keys if k in h} for h in (doc, job)]
             return inherited + [{k: s[k] for k in keys if k in s} for s in job["steps"]]
         with open(CI, encoding="utf-8") as f:
             ci_text = f.read()
@@ -924,7 +988,7 @@ def main() -> int:
             ("a step env of the deploy key's name with another value",
              {"run": "echo hi", "env": {"OPERATOR_DEPLOY_KEY": "x"}}),
             ("a step env that is an expression", {"run": "echo hi", "env": "${{ fromJSON(vars.E) }}"}),
-            ("a step env on an action", {"uses": "actions/checkout@abc", "env": {"LD_PRELOAD": "x.so"}}),
+            ("a step env on an action", {"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "env": {"LD_PRELOAD": "x.so"}}),
             ("a step working-directory", {"run": "echo hi", "working-directory": "tools"}),
             ("a redirect into .git/config", {"run": "echo x >> .git/config"}),
             ("a redirect into a git hook", {"run": "echo x > .git/hooks/post-checkout"}),
@@ -939,13 +1003,23 @@ def main() -> int:
             ("a descriptor dup to a file", {"run": "echo x >&.git/config"}),
             ("a redirect with no target", {"run": "echo x >"}),
             ("a redirect after /dev/null in one word", {"run": "echo x >/dev/null>.git/config"}),
-            ("a redirect before the command", {"run": ">.git/config echo x"})):
+            ("a redirect before the command", {"run": ">.git/config echo x"}),
+            ("a command after a continuation and a #", {"run": "echo a\\\n#; make test"}),
+            ("[ -v on an array subscript", {"run": '[ -v "a[$x]" ]'}),
+            ("[ -v quoted", {"run": "[ '-v' a ]"}),
+            ("[ -v ANSI-C quoted", {"run": "[ $'\\x2dv' a ]"}),
+            ("[ with an operator from a default", {"run": "[ ${X:--v} a ]"}),
+            ("a docker:// action", {"uses": "docker://alpine:3"}),
+            ("an action not on the list", {"uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"}),
+            ("the checkout action by tag", {"uses": "actions/checkout@v4"}),
+            ("a path inside the checkout action", {"uses": "actions/checkout/x@3d3c42e5aac5ba805825da76410c181273ba90b1"}),
+            ("an action with no ref", {"uses": "actions/checkout"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
             ("git cat-file on a main object", {"run": "git cat-file -e origin/main:policies/authority.json"}),
             ("git archive of main's tools", {"run": "git cat-file -e origin/main:tools/fabric"}),
-            ("a third-party action", {"uses": "actions/setup-node@abc"}),
+            ("the checkout action pinned to a commit", {"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"}),
             ("a separator inside quoted text", {"run": 'if [ -e x ]; then echo "a; python3 x.py | sh"; exit 1; fi'}),
             ("a redirect to $GITHUB_OUTPUT", {"run": 'echo "needed=true" >> "$GITHUB_OUTPUT"'}),
             ("an || after a git fetch",
