@@ -16,7 +16,7 @@ WHERE THE FILE IS. orgs/<org>.json, <org> spelled as the registry's remotes spel
 of the settings repository of the client whose registered projects' first remote is in <org> (settings_repo_of_org);
 never a working copy or a pull request's head. No such file (404 while the settings repository itself answers) is its
 own outcome, neither a match nor a difference: plan says there is no file and lists GitHub's policies as unmanaged (exit
-0); verify exits 2, not 1, because 1 says apply would remove the difference and apply cannot write without the file;
+0); verify exits 2, not 1, because 1 is drift measured against a file and with no file nothing was compared;
 apply refuses (exit 2, nothing written). --json carries "policy_file": "absent" and "drift": null; with a file,
 "present". A file that cannot be read, is not JSON or fails problems() is an error (2), never "no file".
 
