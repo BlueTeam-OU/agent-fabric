@@ -378,8 +378,8 @@ def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None 
                 stat_line = fh.read()
         except OSError:
             continue   # gone already
-        # pgrep lists by comm only, and bg-pty-host and unclaimed spares share the harness's version comm: only that comm
-        # is asked about argv (session_proc.not_a_helper), the same rule presence and the session probe apply.
+        # pgrep lists by comm only, and bg-pty-host and unclaimed spares share the harness's version comm, and a version comm with no readable
+        # argv (a zombie, j249) is no session: only that comm is asked about argv (session_proc.not_a_helper), the same rule presence and the session probe apply.
         if not session_proc.not_a_helper(pid, proc):
             continue
         # A stat line that does not parse has no parent to compare: the pid is
