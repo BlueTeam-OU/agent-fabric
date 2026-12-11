@@ -51,6 +51,7 @@ DELIBERATE = {
     "tests/test_hygiene_person_name.py": "the committed policies/hygiene.json keeps the CEO's name, and any handle or account built from it, out of a slice: the operator's own list",
     "tests/test_hygiene_github_owner.py": "the committed policies/hygiene.json keeps a personal GitHub handle out of a slice and reads the drain's substitution through the assembler, the owner list being its own organizations: the operator's own list",
     "tests/test_hygiene_share_link.py": "the committed policies/hygiene.json keeps a claude.ai artifact, share, chat or session link out of a slice: the operator's own list",
+    "tests/test_hygiene_outside_address.py": "the committed policies/hygiene.json keeps an outside (public) IPv4 or IPv6 address out of a slice: the operator's own list",
     "tests/test_hygiene_private_network.py": "the committed policies/hygiene.json keeps private-network addresses and /home/<login>/ paths out of a slice: the operator's own list",
     "tests/test_registry_id.py": "every id the committed projects/registry.json holds matches the registry-id grammar, so the two cannot drift: the operator's own file",
     "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",

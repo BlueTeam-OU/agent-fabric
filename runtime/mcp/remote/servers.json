@@ -1,0 +1,9 @@
+{
+  "legalge": {
+    "url": "https://legal.ge/api/mcp/account",
+    "holders": {"legal-expert": ["ge"]},
+    "secret": "LEGAL_GE_API_KEY",
+    "header": "Authorization",
+    "scheme": "Bearer"
+  }
+}
