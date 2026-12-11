@@ -152,7 +152,8 @@ class GitMainKeys:
         # symlink shim at the old path is no file to it: the operator's prefix under that top, as
         # secretstore.trust asks for it. Where that is, roots.operator_git reads from main's own layout:
         # this checkout's operator/ until move-plan step D, the operator repository after it; an engine's
-        # top-level identities/keys/ is never read as the keys.
+        # top-level identities/keys/ is never read as the keys, unless main keeps the pre-move layout
+        # (a top-level policies/authority.json), where the keys are at that old place.
         top = self._git("rev-parse", "-q", "--show-toplevel")
         if top.returncode or not top.stdout.strip():
             raise RosterError(f"{self.root} is not a git working tree: fetch the fabric")

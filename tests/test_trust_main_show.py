@@ -57,7 +57,8 @@ def main() -> int:
                   trust.writers(ID, nested) == {FPR: KEY})
             # A repository that is no engine (no tools/fabric/roots.py) and keeps no operator/ is the operator
             # repository itself, as operator_root() names it after step D: its keys are at its root. Keys left at
-            # an ENGINE's top level are not read (the split-stale case below).
+            # an ENGINE's top level are not read (the split-stale case below), unless its main keeps the pre-move
+            # layout (a top-level policies/authority.json), which split-stale does not.
             flat = repo(tmp, "flat", "identities/keys", env)
             check("the operator repository itself (no engine, no operator/) is read at identities/keys/",
                   trust.writers(ID, flat) == {FPR: KEY})
