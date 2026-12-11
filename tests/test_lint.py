@@ -1994,7 +1994,7 @@ def case_arm_boundary_history_reads_a_base_from_before_the_move() -> None:
 
 def case_arm_boundary_history_reads_the_stored_layout_with_an_operator_outside() -> None:
     """#692 F13: AGENT_FABRIC_OPERATOR names the tree lint reads, not where git stores it. An operator
-    outside the checkout made _prefix_at raise, and the history rules were skipped without a word."""
+    outside the checkout made the prefix read raise, and the history rules were skipped without a word."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test_f13_outside", LINT)
     lint = importlib.util.module_from_spec(spec)
@@ -2026,6 +2026,52 @@ def case_arm_boundary_history_reads_the_stored_layout_with_an_operator_outside()
                 os.environ["AGENT_FABRIC_OPERATOR"] = saved
         assert any("changed with no new boundary.changes entry" in f for f in got), \
             ("a pattern changed in an operator outside the checkout, unrecorded", got)
+
+
+def case_arm_boundary_history_reads_the_operator_repository_after_step_d() -> None:
+    """After move-plan step D the engine keeps no operator/: the arm.json history rules compare the operator
+    tree lint reads against the operator repository's main (roots.operator_git), not the engine's base, where
+    no file is found and every rule passed in silence. Fixtures only: the login's home is a temporary directory."""
+    import importlib.util
+    from contextlib import redirect_stderr
+    import io
+    from instance_fixtures import git_commit, login_home_at, split_fabric
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test_step_d", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    rel = "projects/demo/integration/gh/arm.json"
+    doc = {"boundary": {"paths": "^src/|key", "exempt": "^docs/", "cases": ["src/a.rs", "lib/key.rs"]}}
+    files = {rel: json.dumps(doc),
+             "identities/roles/catalog.json": json.dumps({"roles": [{"id": "architect-cto"}, {"id": "devex-tooling"}]}),
+             "projects/registry.json": json.dumps(with_client({"version": 1, "projects": {"demo": {}}})),
+             "projects/clients.json": json.dumps({"version": 1, "clients": {"fixture-client": {"settings_repo": "o/s"}}})}
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, home, clone = split_fabric(tmp, files)
+        saved = os.environ.get("AGENT_FABRIC_OPERATOR")
+        os.environ["AGENT_FABRIC_OPERATOR"] = clone   # the tree lint reads: the operator's working tree
+        try:
+            with login_home_at(lint.roots, home):
+                assert lint.arm_boundary_findings(engine, base_ref="origin/main") == [], "the base as it stands: clean"
+                git_commit(clone, {rel: json.dumps({**doc, "boundary": {**doc["boundary"], "paths": "^src/|key|^vendor/"}})},
+                           main=False)
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+                assert any("changed with no new boundary.changes entry" in f for f in got), \
+                    ("a pattern changed against the operator's main, unrecorded", got)
+                git_commit(clone, {rel: None}, main=False)
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+                assert any("deleted while projects/registry.json still names 'demo'" in f for f in got), \
+                    ("an arm.json deleted against the operator's main while its project is registered", got)
+            err = io.StringIO()
+            with login_home_at(lint.roots, os.path.join(tmp, "nowhere")), redirect_stderr(err):
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+            assert not any("deleted while" in f or "changed with no new" in f for f in got), got
+            assert "nowhere" in err.getvalue(), ("no operator base to compare against is said, not a finding",
+                                                 err.getvalue())
+        finally:
+            if saved is None:
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+            else:
+                os.environ["AGENT_FABRIC_OPERATOR"] = saved
 
 
 def case_arm_boundary_cases_only_leave_retired() -> None:
@@ -3361,6 +3407,7 @@ def main() -> int:
         case_arm_boundary_cases_only_leave_retired,
         case_arm_boundary_history_reads_a_base_from_before_the_move,
         case_arm_boundary_history_reads_the_stored_layout_with_an_operator_outside,
+        case_arm_boundary_history_reads_the_operator_repository_after_step_d,
         case_arm_direct_block,
         case_every_registered_project_declares_an_arm_json,
         case_every_registered_project_declares_a_gzcoord_config,

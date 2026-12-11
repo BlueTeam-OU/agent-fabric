@@ -255,6 +255,7 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
     then needs a visible record, which the fold and the blind review see;
     before, a shrunk regex failed nothing (reviews of #89 and #90)."""
     findings = []
+    at_base = None   # _operator_base, asked once, at the first file that needs it
     for rel in _arm_jsons_in_read_tree(root):
         try:
             # The tracked list names the project; its integration/ is instance data (ADR-045).
@@ -295,17 +296,19 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
         for c in cases:
             if (exempt and exempt.search(c)) or not paths.search(c):
                 findings.append(f"{rel}: boundary case {c!r} is not boundary under these patterns")
-        mb = _git().run(root, "merge-base", "HEAD", base_ref, check=False, timeout=60)
-        since = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base_ref
+        if at_base is None:
+            at_base = _operator_base(root, base_ref)
+        git_dir, mb, at, env = at_base
+        since = mb or (base_ref if git_dir == root else "")
         # `rel` is relative to the operator's tree; an object is named from the repository's top, where
-        # this checkout stores that tree (_prefix_at, move-plan step B).
-        base = _git().run(root, "show", f"{since}:{_prefix_at(root, since)}{rel}", check=False, timeout=60)
+        # the base stores that tree (_operator_base: this checkout's operator/, or the operator repository).
+        base = _git().run(git_dir, "show", f"{since}:{at}{rel}", check=False, timeout=60, env=env) if since else None
         # No base, no comparison, and no finding: a managed project's CI runs
         # this lint on a depth-1 checkout of the fabric at its pinned ref,
         # with no origin/main, and a finding there would fail every project
         # PR. The fabric's own CI fetches full history, so a branch here is
         # always compared (#91's review asked; carried to the next PR).
-        if base.returncode == 0:
+        if base is not None and base.returncode == 0:
             try:
                 before = json.loads(base.stdout)["boundary"].get("cases") or []
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -361,11 +364,10 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
     # is gone (review of #92). It leaves only with its project: a removal
     # while projects/registry.json still names the project is a finding.
     # No base (a project CI's depth-1 checkout): nothing to compare.
-    mb = _git().run(root, "merge-base", "HEAD", base_ref, check=False, timeout=60)
-    since = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else ""
+    git_dir, since, at, env = at_base if at_base is not None else _operator_base(root, base_ref)
     if since:
-        at = _prefix_at(root, since)
-        listed = _git().run(root, "ls-tree", "-r", "--name-only", since, "--", f"{at}projects/", check=False, timeout=60)
+        listed = _git().run(git_dir, "ls-tree", "-r", "--name-only", since, "--", f"{at}projects/", check=False,
+                            timeout=60, env=env)
         before = {r[len(at):] for r in listed.stdout.splitlines()
                   if re.fullmatch(r"projects/[^/]+/integration/gh/arm\.json", r[len(at):])} if listed.returncode == 0 else set()
         now = set(_arm_jsons_in_read_tree(root))
@@ -389,16 +391,37 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
     return findings
 
 
-def _prefix_at(root: str, rev: str) -> str:
-    """Where `rev` stores the operator's tree in this checkout: operator/, or "" for a base from before
-    ADR-045 step B (main until the move merges), which keeps the files at their old place. Read there, or
-    every history rule compared nothing and passed in silence (#692 F13). A rev that has the tree is read
-    there alone. The checkout's own layout (`environ={}`), never the exported operator's: git stores
-    operator/ whichever tree AGENT_FABRIC_OPERATOR makes lint read, and an operator outside the repository
-    once raised here and skipped every history rule."""
-    at = roots.operator_prefix(root, {})
-    has = _git().run(root, "cat-file", "-e", f"{rev}:{at.rstrip('/')}", check=False, timeout=60)
-    return at if has.returncode == 0 else ""
+def _operator_base(root: str, base_ref: str) -> tuple[str, str, str, dict | None]:
+    """(git_dir, base, prefix, env): where the arm.json history rules read the operator's tree as the base has
+    it. `base` is the merge-base of HEAD and the base ref in git_dir, "" when there is none (a project CI's
+    depth-1 checkout of the fabric: nothing to compare, and no finding).
+
+    roots.operator_git at the engine's merge-base answers where: this checkout's operator/ (move-plan steps B
+    to D), its top level for a base from before step B (#692 F13: read at operator/ there, every rule compared
+    nothing), and after step D the operator repository, the checkout AGENT_FABRIC_OPERATOR_GIT names or the
+    login's clone, where the base is the merge-base of that checkout's HEAD and its main: the engine's commit
+    means nothing there, and a clone behind its main would read as records removed. Asked with the operator git
+    variables only, never AGENT_FABRIC_OPERATOR: git stores what it stores whichever tree that makes lint read,
+    and an operator outside the repository once raised here and skipped every history rule. An operator
+    repository that cannot be read is said on stderr and compares nothing, as a missing base always did."""
+    mb = _git().run(root, "merge-base", "HEAD", base_ref, check=False, timeout=60)
+    since = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else ""
+    environ = {k: os.environ[k] for k in (roots.ENV_OPERATOR_GIT, roots.ENV_OPERATOR_REF) if os.environ.get(k)}
+    try:
+        og = roots.operator_git(root, since or base_ref, environ)
+    except ValueError as e:
+        print(f"lint: the operator's base cannot be named ({e}): arm.json history not compared", file=sys.stderr)
+        return root, "", "", None
+    if not og.foreign:
+        return root, since, og.prefix, None
+    env = og.env()
+    mb = _git().run(og.git_dir, "merge-base", "HEAD", og.ref, check=False, timeout=60, env=env)
+    if mb.returncode != 0 or not mb.stdout.strip():
+        why = (mb.stderr.strip().splitlines() or [f"git exit {mb.returncode}"])[-1]
+        print(f"lint: no base of the operator repository {og.git_dir} at {og.ref} ({why}): arm.json history not "
+              "compared", file=sys.stderr)
+        return og.git_dir, "", "", env
+    return og.git_dir, mb.stdout.strip(), og.prefix, env
 
 
 def _read_tree_files(root: str):
