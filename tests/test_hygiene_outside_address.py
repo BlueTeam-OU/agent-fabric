@@ -31,6 +31,7 @@ LEAKS = [
 FINE = [
     # Versions and other dotted numbers.
     "version 1.10.0.1 and Version 2.0.6.1 and release 4.1.2.3", "v1.2.3.4 and go1.2.3.4 and jdk-17.0.11.9 and JDK-17.0.11.9",
+    "openjdk17-17.0.11.9 and node20-20.11.1.0 and gcc-13-13.2.0.1 and x86_64-5.6.7.8 and jdk_17-17.0.11.9",
     "Release 3.10.100.256", "1.2.3.4.5 and 1.2.3", "fix the §195.1.2.3 site",
     # Every range the private patterns or the special-use registry hold.
     "10.1.2.3 and 192.168.1.1 and 172.16.0.1", "127.0.0.1 and 0.0.0.0 and 169.254.1.1 and 100.64.0.1 and 100.127.255.254",
