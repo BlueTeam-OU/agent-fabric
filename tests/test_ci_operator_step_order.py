@@ -20,9 +20,15 @@ while the order holds, and nothing else in the tree notices when it stops:
       they do not write passes;
   (b) no step at all lies between that checkout and the judging step;
   (c) a step before the checkout refuses a `.operator-main` that already
-      exists (file or symlink), before the probe's early `exit 0`: the
-      checkout writes into the workspace, and what the branch left there
-      would be read as the operator's.
+      exists (file or symlink), before the probe's early `exit 0`, with an
+      `exit N` (N in 1..255) that runs whenever the test holds. Held as the
+      shape the probe has, fail closed: echo commands only, then
+      `if [ -e P ] || [ -L P ]; then`, echo commands only, and that exit,
+      each command after a newline or `;`, so no condition is added to the
+      test or the `if`, and the exit is not after `&&` or `||`, not a
+      pipeline's or subshell's, and not nested. The checkout writes into
+      the workspace, and what the branch left there would be read as the
+      operator's.
 
 The workflow is parsed by a small block-YAML loader in this file, because the
 suites are stdlib-only and hosts are not provisioned with PyYAML; a self-check
@@ -302,8 +308,9 @@ _SUBSTITUTION = re.compile(r"\$\(|`|<<|[<>]\(")
 _REDIRECT = re.compile(r"\d*(?:>>|>&|<&|>|<)(\S*)\Z")
 
 
-def _segments(run: str) -> list[list[str]] | None:
-    """The words of each simple command, in one left-to-right pass as the shell
+def _scan(run: str) -> list[tuple[str, list[str]]] | None:
+    """Each simple command as (the separator before it, its words): "" for the
+    first, else one of && || ; newline | & ( ). One left-to-right pass as the shell
     reads them, so a quote inside a comment or an escaped one cannot pair with a
     later quote and hide the commands between. Quoted text is kept verbatim,
     quotes included, and nothing inside it is read: it never equals an unquoted
@@ -311,13 +318,13 @@ def _segments(run: str) -> list[list[str]] | None:
     git_refusal passes it only where it equals a quoted word a step writes.
     None for what this pass does not read: an unterminated quote, or a
     backslash outside quotes other than a line continuation."""
-    segments: list[list[str]] = [[]]
+    segments: list[tuple[str, list[str]]] = [("", [])]
     word = ""
 
     def flush() -> None:
         nonlocal word
         if word:
-            segments[-1].append(word)
+            segments[-1][1].append(word)
         word = ""
 
     i = 0
@@ -353,17 +360,23 @@ def _segments(run: str) -> list[list[str]] | None:
             i += 1
         elif run[i:i + 2] in ("&&", "||"):
             flush()
-            segments.append([])
+            segments.append((run[i:i + 2], []))
             i += 2
         elif ch in "\n;|&()":
             flush()
-            segments.append([])
+            segments.append((ch, []))
             i += 1
         else:
             word += ch
             i += 1
     flush()
     return segments
+
+
+def _segments(run: str) -> list[list[str]] | None:
+    """The words of each simple command (_scan without the separators)."""
+    scanned = _scan(run)
+    return None if scanned is None else [words for _, words in scanned]
 
 
 def _command(words: list[str]) -> list[str]:
@@ -450,41 +463,89 @@ def branch_code(step: dict) -> str | None:
     return None
 
 
-_NONZERO = re.compile(r"^0*[1-9]\d*\Z")
+_STATUS = re.compile(r"[0-9]+\Z")
+# Separators after which a command runs whenever the one before it ran: a
+# newline, `;`, or none at the script's start. After `&&` or `||` it is
+# conditional; after `|` or `&`, or between `(` and `)`, it is a pipeline's, a
+# background job's or a subshell's, whose exit ends no more than that.
+_PLAIN_SEPARATORS = frozenset({"", ";", "\n"})
+# What the probe runs before its refusal's exit, and no more: any other command
+# could change what that exit does (`enable -n exit`, an alias or a function
+# named exit, `trap 'exit 0' EXIT`), and those cannot all be listed. A command
+# added there is judged by widening this set.
+REFUSAL_PREAMBLE = frozenset({"echo"})
 
 
-def _tests_checkout(words: list[str], flag: str) -> bool:
-    want = ["[", flag, CHECKOUT_PATH, "]"]
-    return any(words[i:i + 4] == want for i in range(len(words)))
+def _refusing_exit(cmd: list[str]) -> bool:
+    """`exit N` with N in 1..255. A bare exit leaves with the last command's
+    status, which may be 0, and bash keeps a status's low eight bits, so
+    `exit 256` is 0."""
+    return (cmd[:1] == ["exit"] and len(cmd) == 2 and bool(_STATUS.match(cmd[1]))
+            and 1 <= int(cmd[1]) <= 255)
 
 
 def refuses_existing_checkout(step: dict) -> bool:
-    """An unconditional run: that tests both -e and -L on the checkout path and runs
-    `exit N`, N non-zero, as a command of that test's own `then … fi`, with no exit
-    of any other status before the test. Read as commands (_segments), so an exit
-    in a comment or in quoted or echoed text is no refusal."""
+    """An unconditional run: whose script starts, after echo commands only, with
+    `if [ -e P ] || [ -L P ]; then` (P the checkout path, the two tests in
+    either order) and whose then-part runs echo commands only up to an
+    `exit N`, N in 1..255. Every command up to that exit stands after a newline
+    or `;`, and the exit before neither `|` nor `&`. Held as a shape and fail
+    closed, so nothing can widen or negate the test, guard the `if`, or make the
+    exit conditional (`&&`, `||`), a subshell's or pipeline's, nested, or
+    preceded by another exit. Read as commands (_scan), so an exit in a comment
+    or in quoted or echoed text is no refusal."""
     run = step.get("run")
     if not isinstance(run, str) or "if" in step:
         return False
-    segments = _segments(run)
-    if segments is None:
+    scanned = _scan(run)
+    if scanned is None:
         return False
-    test_e = next((i for i, w in enumerate(segments) if _tests_checkout(w, "-e")), None)
-    test_l = next((i for i, w in enumerate(segments) if _tests_checkout(w, "-L")), None)
-    if test_e is None or test_l is None:
-        return False
-    # A bare `exit` leaves with the last command's status, which may be 0.
-    if any((cmd := _command(w)) and cmd[0] == "exit" and not (len(cmd) > 1 and _NONZERO.match(cmd[1]))
-           for w in segments[:min(test_e, test_l)]):
-        return False
-    # Up to the first `fi` only: the probe fails later for other reasons (its empty
-    # deploy key), and an exit there must not stand in for this refusal's.
-    for words in segments[max(test_e, test_l) + 1:]:
-        if words[:1] == ["fi"]:
+    # Each command with every separator since the one before it: the shell reads
+    # on past a newline after `&&`, `||` or `|`, so `true &&` then `exit 1` on
+    # the next line is still conditional, and the empty command between must not
+    # hide that. The last entry, with no words, carries the separators after the
+    # last command.
+    commands: list[tuple[list[str], list[str]]] = []
+    pending: list[str] = []
+    for sep, words in scanned:
+        pending.append(sep)
+        if words:
+            commands.append((pending, words))
+            pending = []
+    commands.append((pending, []))
+
+    k = 0
+    while True:
+        before, words = commands[k]
+        if not words or not set(before) <= _PLAIN_SEPARATORS:
             return False
-        cmd = _command(words)
-        if cmd[:1] == ["exit"] and len(cmd) > 1 and _NONZERO.match(cmd[1]):
-            return True
+        if words[0] == "if":
+            break
+        if words[0] not in REFUSAL_PREAMBLE:
+            return False
+        k += 1
+    if k + 3 > len(commands):
+        return False
+    test, (join, other), (then_before, then_words) = commands[k][1], commands[k + 1], commands[k + 2]
+    if not (len(test) == 5 and test[:2] == ["if", "["] and test[3:] == [CHECKOUT_PATH, "]"]
+            and join == ["||"] and len(other) == 4 and other[:1] == ["["] and other[2:] == [CHECKOUT_PATH, "]"]
+            and {test[2], other[1]} == {"-e", "-L"}
+            and set(then_before) <= _PLAIN_SEPARATORS and then_words[:1] == ["then"]):
+        return False
+    body = commands[k + 3:]
+    if then_words[1:]:
+        body.insert(0, (then_before, then_words[1:]))
+    # Up to the first exit only, and an exit past the test's own `fi` never: the
+    # probe fails later for other reasons (its empty deploy key), and an exit
+    # there must not stand in for this refusal's. `fi`, `else` and every other
+    # reserved word is no preamble command, so it ends the search.
+    for n, (before, words) in enumerate(body):
+        if not words or not set(before) <= _PLAIN_SEPARATORS:
+            return False
+        if words[0] == "exit":
+            return _refusing_exit(words) and not {"|", "&", "(", ")"} & set(body[n + 1][0])
+        if words[0] not in REFUSAL_PREAMBLE:
+            return False
     return False
 
 
@@ -626,6 +687,40 @@ def main() -> int:
     def conditional(steps):
         steps[2]["if"] = "github.event_name == 'push'"
     fails_with("mutation: the refusal made conditional -> (c)", mutate(conditional), "(c)")
+
+    for label, text in (("after &&", '[ -n "$STRICT" ] && exit 1'), ("after ||", "true || exit 1"),
+                        ("after && and a newline", "true &&\n    exit 1"),
+                        ("in a nested if", 'if [ -n "$STRICT" ]; then exit 1; fi'),
+                        ("in a subshell", "( exit 1 )"), ("piped", "exit 1 | cat"),
+                        ("in the else", "true\n  else\n    exit 1"),
+                        ("of status 256, which is 0", "exit 256"), ("of status 0", "exit 0"),
+                        ("after an exit 0", "exit 0\n    exit 1"),
+                        ("after a command off the preamble list", "true\n    exit 1"),
+                        ("in a group", "{ exit 1; }"), ("in the background", "exit 1 &")):
+        def guarded(steps, text=text):
+            steps[2]["run"] = steps[2]["run"].replace("exit 1", text, 1)
+        fails_with(f"mutation: the refusal's exit {label} -> (c)", mutate(guarded), "(c)")
+
+    the_test = "if [ -e .operator-main ] || [ -L .operator-main ]"
+    for label, old, new in (
+            ("widened by && on another test", "[ -L .operator-main ]; then",
+             '[ -L .operator-main ] && [ -n "$STRICT" ]; then'),
+            ("joined by && instead of ||", "] || [ -L", "] && [ -L"),
+            ("negated", "if [ -e", "if ! [ -e"),
+            ("guarded by && before its if", the_test, '[ -n "$STRICT" ] && ' + the_test),
+            ("inside an outer if", the_test, 'if [ -n "$STRICT" ]; then\n' + the_test),
+            ("after `enable -n exit`", the_test, "enable -n exit\n" + the_test),
+            ("after an EXIT trap of status 0", the_test, "trap 'exit 0' EXIT\n" + the_test)):
+        def reshaped(steps, old=old, new=new):
+            assert old in steps[2]["run"], old
+            steps[2]["run"] = steps[2]["run"].replace(old, new, 1)
+            if new.startswith("if [ -n"):
+                steps[2]["run"] += "fi\n"
+        fails_with(f"mutation: the refusal's test {label} -> (c)", mutate(reshaped), "(c)")
+
+    def status_255(steps):
+        steps[2]["run"] = steps[2]["run"].replace("exit 1", "exit 255", 1)
+    check("control: the refusal's exit 255 is a refusal", violations(mutate(status_255)) == [])
 
     def only_e(steps):
         steps[2]["run"] = steps[2]["run"].replace(" || [ -L .operator-main ]", "")
