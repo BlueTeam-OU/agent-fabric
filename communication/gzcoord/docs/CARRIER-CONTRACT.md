@@ -195,7 +195,15 @@ refuse.
   on receipt. `ok:true` means every recipient's record is durable
   (`queued == carried`); a call that durably recorded only some of them
   answers `ok:false` with the `queued` count, and the carrier keeps the
-  records it wrote. The send adapter reports `accepted` to the journal on
+  records it wrote. A send refused before any record is written (a message it cannot parse or frame, a MESSAGE-ID that is
+  not the message's own, a send to this agent itself its journal cannot
+  keep) answers
+  `{"ok":false,"error":<why>,"carried":0,"queued":0}`. An `ok:false`
+  means "nothing recorded" only when it carries `queued` and it is
+  explicitly 0; an `ok:false` without a `queued` count (a request the
+  channel refused as `bad request`, a handler that raised partway) is
+  "outcome unknown", since recipients may already be recorded, and the
+  sender never reads it as proof the message went unsent. The send adapter reports `accepted` to the journal on
   `ok:true` with `carried > 0`, `failed` when the carrier is unreachable or
   answers `ok:false` (naming the queued count, if any), and nothing when
   `carried == 0` (no recipient: the relay's outcome is the row's). No reply
