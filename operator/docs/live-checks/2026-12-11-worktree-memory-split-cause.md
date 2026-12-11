@@ -18,7 +18,7 @@ Job j184 assumed that Claude Code gives a session in a `fabric-jobs switch` work
 ## What it decides
 
 - **The harness does not split memory between a worktree and its main checkout.** The 2026-12-08 rule stands, and `layout.main_checkout` stays.
-- **A file written under a worktree's slug is a session's mistake.** It is invisible both to the `fabric-jobs switch` memory check and to the drain, and today `--no-memory` lifts the switch refusal while the file sits there. The fix is a refusal at switch that names the stray files and says where they belong. This is contracted to python-dev-01 (REQUEST 01a26231), not a second directory for the drain to read.
+- **A file written under a worktree's slug is a session's mistake.** The drain does not read it, and when this was measured the `fabric-jobs switch` memory check did not either, so `--no-memory` lifted the switch refusal while the file sat there. Fixed by #864 (1025b4a, python-dev-01, REQUEST 01a26231): switch now refuses, naming the stray files and where they belong, and `--no-memory` does not lift it. The fix is that refusal, not a second directory for the drain to read.
 - **The 13 stranded files were dealt with by hand on 2026-12-11.** Nine moved to their main checkout's directory, with their index lines. Four stayed where they were:
   - one duplicated a memory already in the main directory;
   - one concerned the probe login retired on 12-05;
