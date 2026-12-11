@@ -27,10 +27,11 @@ while the order holds, and nothing else in the tree notices when it stops:
       or the config under .git, or the tree, and $GITHUB_ENV, which no step
       there writes, sets the environment of every later step, the judge's too.
       A `[` takes plain words, the probe's operators (-e, -L, -z) and quoted
-      plain variables only: bash evaluates `-v`'s array subscript, however
-      `-v` is spelt. An action there is one of an allow-list by exact name,
-      pinned to a commit (actions/checkout today), so no tag, other action or
-      `docker://` image; and the job sets no `container:` or `services:`;
+      variables the probe names only: bash evaluates `-v`'s array subscript
+      and `$_` is whatever the script last passed, so no other variable may
+      stand where an operator could. An action there is one of an allow-list
+      by exact name, pinned to the commit ci.yml writes (actions/checkout
+      today), so no tag, other commit, other action or `docker://` image; and the job sets no `container:` or `services:`;
   (b) no step at all lies between that checkout and the judging step;
   (c) a step before the checkout refuses a `.operator-main` that already
       exists (file or symlink), before the probe's early `exit 0`, with an
@@ -344,13 +345,13 @@ REDIRECT_TARGETS = frozenset({"/dev/null", '"$GITHUB_OUTPUT"'})
 _REDIRECT_OP = re.compile(r">>|>&|<&|<>|>\||>|<")
 _FD = re.compile(r"[0-9]+\Z")
 # The actions the steps before the judging step use today, by exact name, each
-# pinned to a commit as ci.yml writes it: an action is a program the workflow
-# fetches and runs, so a tag (movable), another action, a path inside a listed
-# one (`actions/checkout/sub`) or a `docker://` image is refused, and one added
-# there is judged by widening this set. setup-python and setup-node come after
-# the judge and are not held here.
-PRE_JUDGE_ACTIONS = frozenset({"actions/checkout"})
-_PINNED = re.compile(r"[0-9a-f]{40}\Z")
+# pinned to the commit ci.yml writes: an action is a program the workflow
+# fetches and runs, so a tag (movable), another commit (GitHub resolves a commit
+# that exists only in a fork of the action's repository), another action, a path
+# inside a listed one (`actions/checkout/sub`) or a `docker://` image is
+# refused, and one added there is judged by widening this map. setup-python and
+# setup-node come after the judge and are not held here.
+PRE_JUDGE_ACTIONS = {"actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1"}
 # Job keys that run something beside every step before the judge, none set on
 # guards-and-suites today: a `container:` runs each step inside an image the
 # branch names, `services:` starts containers alongside the job.
@@ -359,11 +360,13 @@ PRE_JUDGE_JOB_KEYS = ("container", "services")
 # evaluates an array subscript in `-v`'s operand (`[ -v "a[$(make test)]" ]`
 # runs make), and `-v` can be spelt `'-v'`, `$'\x2dv'` or `${X:--v}`, which this
 # check does not expand. So each `[` argument is held instead: a plain word,
-# whose leading-dash ones are these operators, or a quoted plain variable
-# ("$NAME", whose value the held env: and the refused assignments leave to the
-# runner). `test` is not on ALLOWED_COMMANDS; were it added, it is held alike.
+# whose leading-dash ones are these operators, or one of the variables the
+# probe tests, quoted: any other could hold `-v` (`$_` is the previous
+# command's last argument, which the script chooses). `test` is not on
+# ALLOWED_COMMANDS; were it added, it is held alike.
 TEST_OPERATORS = frozenset({"-e", "-L", "-z"})
-_TEST_WORD = re.compile(r'(?:[\w./:=!\]-]+|"\$\w+")\Z')
+TEST_VARIABLES = frozenset({"OPERATOR_DEPLOY_KEY"})
+_TEST_WORD = re.compile(r'(?:[\w./:=!\]-]+|"\$(%s)")\Z' % "|".join(sorted(TEST_VARIABLES)))
 
 
 def _scan(run: str) -> list[tuple[str, list[str]]] | None:
@@ -556,7 +559,7 @@ def branch_code(step: dict) -> str | None:
         if uses.startswith("./"):
             return f"local action {uses}"
         name, at, ref = uses.partition("@")
-        if name not in PRE_JUDGE_ACTIONS or not at or not _PINNED.match(ref):
+        if not at or PRE_JUDGE_ACTIONS.get(name) != ref:
             return f"an action not on the allow-list, pinned to a commit: {uses!r}"
     run = step.get("run")
     if not isinstance(run, str):
@@ -1009,6 +1012,14 @@ def main() -> int:
             ("[ -v quoted", {"run": "[ '-v' a ]"}),
             ("[ -v ANSI-C quoted", {"run": "[ $'\\x2dv' a ]"}),
             ("[ with an operator from a default", {"run": "[ ${X:--v} a ]"}),
+            # Operands the word check admits, so only the operator check can refuse these (F10).
+            ("[ -v on a plain word", {"run": "[ -v x ]"}),
+            ("[ -v on the probe's variable", {"run": '[ -v "$OPERATOR_DEPLOY_KEY" ]'}),
+            ("[ -v reached through $_", {"run": "echo 'a[$'\"(echo RAN >&2)]\"; [ -v \"$_\" ]"}),
+            # $_ is the script's own choice and can be -v; only the variable list refuses it (F11).
+            ("[ with $_ standing for an operator", {"run": 'echo x -v; [ "$_" "$V" ]'}),
+            ("[ with a variable the probe does not test", {"run": '[ -z "$V" ]'}),
+            ("the checkout action at another commit", {"uses": "actions/checkout@" + "0" * 40}),
             ("a docker:// action", {"uses": "docker://alpine:3"}),
             ("an action not on the list", {"uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"}),
             ("the checkout action by tag", {"uses": "actions/checkout@v4"}),
