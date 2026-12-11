@@ -3350,6 +3350,109 @@ def test_a_retitle_replaces_only_the_sections_that_share_its_cue(tmp: str) -> No
     assert all(f"## {h}" in text for h in ("Issue 851 is merged", "Release checklist", "Unrelated weather note")), text
 
 
+def test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_the_directory_shape(tmp: str) -> None:
+    """ADR-050 rule 11 (A 2026-12-11): the evidence id does not move when the drain's substitution renames the topic, so one
+    memory came back as a second slice beside the first (a project's drains of 2026-10-31 and 2026-12-07). A claim whose
+    evidence is the whole derived_from of a single-claim file of another topic, written by its agent alone, replaces that
+    file: from the flat class file (which the layout migration moves this run) and from a topic file. Controls: another
+    agent's section, a section with more evidence, an older claim, and a file holding two claims all stay."""
+    old = {"class": "domain", "topic": "redacted-outputs", "title": "outputs reproduce from cache", "body": "Old text.",
+           "evidence": ["x1"], "observed_at": "2026-12-01"}
+    new = {"class": "domain", "topic": "named-outputs", "title": "outputs reproduce from cache", "body": "Old text.",
+           "evidence": ["x1"], "observed_at": "2026-12-07"}
+    other = {"class": "domain", "topic": "other", "title": "Other", "body": "O.", "evidence": ["a9"]}
+
+    def files(out: str) -> list[str]:
+        return sorted(f for f in os.listdir(dom(out, "alpha", "domain"))) if os.path.isdir(dom(out, "alpha", "domain")) else []
+
+    def twice(out: str) -> list[str]:
+        """What lint_slices refuses (tools/fabric/lint_rules/slices.py): two slices of one class with one derived_from set."""
+        seen: dict[str, list[str]] = {}
+        for dirpath, _d, names in os.walk(dom(out, "alpha")):
+            for n in names:
+                if n.endswith(".md") and n != "INDEX.md":
+                    seen.setdefault(repr(sorted(read_slice_meta(os.path.join(dirpath, n))[0].get("derived_from") or [])), []).append(n)
+        return [v for v in seen.values() if len(v) > 1]
+
+    def landed(sub: str, first: list, agents: dict[str, str], later: dict[str, str] | None = None) -> tuple[str, str, str]:
+        drain, claims_dir, out = build(os.path.join(tmp, sub), {"alpha": claims("alpha", first)})
+        with_agents(drain, {"a9": "dev-01", **agents})
+        with open(os.path.join(drain, "references.json"), "w", encoding="utf-8") as fh:
+            json.dump({**REFERENCES, "x1": {"prs": ["#9"]}}, fh)   # the crossref names the old slice
+        assert run_assemble(drain, claims_dir, out).returncode == 0
+        if later:
+            with_agents(drain, {"a9": "dev-01", **later})
+        return drain, claims_dir, out
+
+    # (a) the flat shape: the flat domain.md records the old topic
+    drain, claims_dir, out = landed("flat", [old], {"x1": "dev-01"})
+    assert os.path.exists(dom(out, "alpha", "domain.md")) and "topic: \"redacted-outputs\"" in read(dom(out, "alpha", "domain.md"))
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0 and "SUPERSEDED, same agent" in proc.stderr and "'redacted-outputs'" in proc.stderr, proc.stderr
+    assert files(out) == ["named-outputs.md"] and not os.path.exists(dom(out, "alpha", "domain.md")) and not twice(out), files(out)
+    assert read(dom(out, "alpha", "domain", "named-outputs.md")).count("## ") == 1
+    report = json.loads(read(report_path(out)))
+    assert [(r["old_heading"], r["decided_by"]) for r in report["retitles"]] == [("outputs reproduce from cache", "same-agent")], report["retitles"]
+    assert not [k for k in report["section_writers"] if "redacted-outputs" in k or "domain.md#" in k], report["section_writers"]
+    assert "REPLACED across topics" in proc.stderr and "RETIRED in another part" not in proc.stderr, proc.stderr
+    assert [(d["rule"], d["decision"]) for d in report["collision_decisions"]] == [("same-agent", "supersede")], report["collision_decisions"]
+    crossref, index = read(proj(out, "alpha", "crossref.json")), read(proj(out, "alpha", "INDEX.md"))
+    assert "domain:named-outputs" in crossref and "named-outputs" in index, "the files read are the live ones:\n" + crossref
+    assert "redacted-outputs" not in crossref and "redacted-outputs" not in index, crossref + index
+    # a rerun of the same drain is a no-op
+    assert run_assemble(drain, claims_dir, out).returncode == 0 and files(out) == ["named-outputs.md"]
+
+    # (b) the directory shape: the old topic is already a topic file
+    drain, claims_dir, out = landed("dir", [old, other], {"x1": "dev-01"})
+    assert files(out) == ["other.md", "redacted-outputs.md"], files(out)
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0 and "SUPERSEDED, same agent" in proc.stderr, proc.stderr
+    assert files(out) == ["named-outputs.md", "other.md"] and not twice(out), files(out)
+
+    # (c) controls
+    def stays(sub: str, first: list, agents: dict[str, str], later: dict[str, str], claim: dict = new) -> None:
+        drain, claims_dir, out = landed(sub, [*first, other], agents, later)
+        set_claims(claims_dir, "alpha", [claim])
+        proc = run_assemble(drain, claims_dir, out)
+        # Said by the pre-pass as well as left on disk: the writer re-checks the file, which alone would hide a pre-pass that matched.
+        assert proc.returncode == 0 and "SUPERSEDED" not in proc.stderr, proc.stderr
+        assert "redacted-outputs.md" in files(out) and "named-outputs.md" in files(out), (sub, files(out))
+
+    stays("agent", [old], {"x1": "dev-02"}, {"x1": "dev-01"})                       # another agent wrote the section
+    stays("wider", [{**old, "evidence": ["x1", "x2"]}], {"x1": "dev-01", "x2": "dev-01"}, {"x1": "dev-01"})   # [X, Y] against [X]
+    stays("older", [old], {"x1": "dev-01"}, {"x1": "dev-01"}, {**new, "observed_at": "2026-11-01"})   # ADR-014 rule 5
+    stays("two-claims", [old, {**old, "title": "second claim", "body": "Second."}], {"x1": "dev-01"}, {"x1": "dev-01"})
+    # the owner's word on the claim wins
+    drain, claims_dir, out = landed("decided", [old, other], {"x1": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out, *keep_both(tmp, "alpha/domain:named-outputs#outputs reproduce from cache"))
+    assert proc.returncode == 0 and "the same evidence stood under" not in proc.stderr and "redacted-outputs.md" in files(out), proc.stderr
+    # a held old topic is left alone though the drain does not bring it
+    drain, claims_dir, out = landed("held", [old, other], {"x1": "dev-01"})
+    set_claims(claims_dir, "alpha", [new, {**old, "body": "Old text, extended."}])
+    proc = run_assemble(drain, claims_dir, out, "--hold", _hold_file(tmp, ["alpha/domain:redacted-outputs"]))
+    assert proc.returncode == 0 and "redacted-outputs.md" in files(out) and "Old text, extended." not in read(dom(out, "alpha", "domain", "redacted-outputs.md")), proc.stderr
+    # a drain that brings the old topic too is rewriting that file, not leaving it stale
+    drain, claims_dir, out = landed("both", [old, other], {"x1": "dev-01"})
+    set_claims(claims_dir, "alpha", [{**old, "body": "Old text, extended."}, new])
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0 and "the same evidence stood under" not in proc.stderr and "redacted-outputs.md" in files(out), proc.stderr
+    # a file a correction was applied into is no single memory's claim, though its evidence is still the claim's
+    drain, claims_dir, out = landed("corrected", [old, other], {"x1": "dev-01", "x9": "dev-01"}, {"x1": "dev-01", "x9": "dev-01"})
+    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "fix", "title": "outputs, corrected", "merge_target": old["title"],
+                                      "body": "Corrected, in full, with its reason.", "evidence": ["x1"]}])
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    set_claims(claims_dir, "alpha", [{**new, "body": "Rewritten since."}])
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0 and "the same evidence stood under" not in proc.stderr and "redacted-outputs.md" in files(out), proc.stderr + str(files(out))
+    # the positive control of the agent case: the same sequence by one agent is replaced
+    drain, claims_dir, out = landed("agent-ok", [old, other], {"x1": "dev-01"}, {"x1": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    assert run_assemble(drain, claims_dir, out).returncode == 0 and "redacted-outputs.md" not in files(out)
+
+
 def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim(tmp: str) -> None:
     """ADR-050 rule 11, the rewritten memory: a topic holding ONE claim written by the incoming claim's agent alone
     is replaced by that agent's new claim whatever its heading. The cue test had filed the rewrite beside the old
@@ -4830,6 +4933,7 @@ def main() -> int:
         test_the_memories_skipped_for_no_roles_class_are_named_in_the_committed_report,
         test_a_held_slice_takes_its_retitles_out_of_the_report,
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
+        test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_the_directory_shape,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
         test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_lives,
         test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wrote,
