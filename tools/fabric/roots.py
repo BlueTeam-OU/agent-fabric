@@ -359,6 +359,26 @@ def _git_has(top: str, spec: str) -> bool:
         return False
 
 
+def operator_repository(environ: Mapping[str, str] | None = None, *, home: str | None = None) -> OperatorGit:
+    """The operator's own repository, wherever an engine stands: the checkout AGENT_FABRIC_OPERATOR_GIT names,
+    else the login's clone (operator_clone(<home>), `home` standing in for login_home()), at
+    AGENT_FABRIC_OPERATOR_REF else origin/main, its paths at its root. For a reader handed no engine to ask, or
+    one that does not exist; operator_git answers the same for an engine that keeps no operator tree."""
+    env = _env(environ)
+    named = env.get(ENV_OPERATOR_GIT)
+    where = os.path.abspath(named) if named else operator_clone(login_home() if home is None else home)
+    return OperatorGit(where, env.get(ENV_OPERATOR_REF) or OPERATOR_REF, "", True)
+
+
+def reads_operator_repository(root: str, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether a reader handed the operator `root` reads operator_repository() instead: AGENT_FABRIC_OPERATOR_GIT
+    is named (CI's checkout), or `root` does not exist and no AGENT_FABRIC_OPERATOR names it (operator_root() is
+    <engine>/operator, absent after move-plan step D). An exported operator that does not exist is not that
+    case: the reader's git says so, and the login's clone never stands in for the tree it names."""
+    env = _env(environ)
+    return bool(env.get(ENV_OPERATOR_GIT)) or not (env.get(ENV_OPERATOR) or os.path.exists(root))
+
+
 def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *,
                  home: str | None = None) -> OperatorGit:
     """Where a reader of the operator's COMMITTED data reads it, for a reader that would have read
@@ -384,14 +404,12 @@ def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *
       missing root is a path that does not exist, and the reader's git says so; the engine never stands in.
     """
     env = _env(environ)
-    named = env.get(ENV_OPERATOR_GIT)
-    if named:
-        return OperatorGit(os.path.abspath(named), env.get(ENV_OPERATOR_REF) or OPERATOR_REF, "", True)
+    if env.get(ENV_OPERATOR_GIT):
+        return operator_repository(environ, home=home)
     prefix = operator_prefix(top, environ)
     # The common case first, one git process: the ref holds the operator's tree.
     if env.get(ENV_OPERATOR) or _git_has(top, f"{ref}:{prefix.rstrip('/')}") or not _git_has(top, f"{ref}^{{commit}}"):
         return OperatorGit(top, ref, prefix, False)
     if not _git_has(top, f"{ref}:{ENGINE_MARKER}") or _git_has(top, f"{ref}:{PRE_MOVE_MARKER}"):
         return OperatorGit(top, ref, "", False)
-    return OperatorGit(operator_clone(login_home() if home is None else home),
-                       env.get(ENV_OPERATOR_REF) or OPERATOR_REF, "", True)
+    return operator_repository(environ, home=home)

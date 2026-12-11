@@ -156,6 +156,40 @@ def main() -> int:
                     check("split: a login with no operator clone is a RosterError naming it, never the engine's tree",
                           "nowhere" in str(e), e)
 
+            # The production entry (#870 F3): carrier/main.py hands GitMainKeys paths.operator_root(), which after
+            # step D is <engine>/operator and does not exist. The engine is AGENT_FABRIC_ROOT, as a session's.
+            os.environ["AGENT_FABRIC_ROOT"] = engine
+            try:
+                with login_home_at(roots, home):
+                    try:
+                        got = R.GitMainKeys(roots.operator_root()).public_key(ID)
+                    except R.RosterError as e:
+                        got = e
+                    check("split, production entry: GitMainKeys(operator_root()) reads the login's operator clone",
+                          got == KEY, got)
+                os.environ["AGENT_FABRIC_OPERATOR_GIT"] = clone
+                with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                    try:
+                        got = R.GitMainKeys(roots.operator_root()).lineage().get(ID, {}).get("fingerprint")
+                    except R.RosterError as e:
+                        got = e
+                    check("split, production entry: …and the checkout AGENT_FABRIC_OPERATOR_GIT names", got == FPR, got)
+                # An exported operator that does not exist is said, never answered by the login's clone, which
+                # holds the keys here.
+                os.environ.pop("AGENT_FABRIC_OPERATOR_GIT")
+                os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(tmp, "missing-operator")
+                with login_home_at(roots, home):
+                    try:
+                        got = R.GitMainKeys(roots.operator_root()).public_key(ID)
+                    except R.RosterError as e:
+                        got = e
+                    check("split, production entry: an exported operator that does not exist is an error, not the clone",
+                          isinstance(got, R.RosterError) and "missing-operator" in str(got), got)
+            finally:
+                for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR"):
+                    os.environ.pop(k, None)
+                del os.environ["AGENT_FABRIC_ROOT"]
+
             plain = os.path.join(tmp, "plain")
             os.makedirs(plain)
             try:

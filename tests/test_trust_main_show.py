@@ -118,6 +118,14 @@ def main() -> int:
                 except StoreError as e:
                     check("split: a login with no operator clone is said, never read from the engine",
                           "operator repository" in str(e) and "nowhere" in str(e), e)
+            # The remedy on the foreign path names the operator repository, never "fetch the fabric" (#870 F3).
+            with login_home_at(roots, home):
+                try:
+                    trust.writers("0192aaaa-0000-7000-8000-000000000002", engine)
+                    check("split: an agent not yet on the operator's main names that repository to fetch", False)
+                except StoreError as e:
+                    check("split: an agent not yet on the operator's main names that repository to fetch",
+                          f"fetch the operator repository {clone}" in str(e) and "fetch the fabric" not in str(e), e)
             # The engine's own tree never stands in: keys committed at the engine's old place are not read.
             stale = os.path.join(tmp, "split-stale")
             git_commit(stale, {"tools/fabric/roots.py": "", **asc})
@@ -127,6 +135,46 @@ def main() -> int:
                     check("split: keys left at the engine's top level are not the operator's", False)
                 except StoreError as e:
                     check("split: keys left at the engine's top level are not the operator's", "nowhere" in str(e), e)
+
+            # The production entry (#870 F3): no fabric handed in, so the root is roots.operator_root(), which
+            # after step D is <engine>/operator and does not exist. The engine is AGENT_FABRIC_ROOT, as a session's.
+            os.environ["AGENT_FABRIC_ROOT"] = engine
+            try:
+                with login_home_at(roots, home):
+                    try:
+                        got = trust.writers(ID)
+                    except StoreError as e:
+                        got = e
+                    check("split, production entry: writers(id) reads the login's operator clone", got == {FPR: KEY}, got)
+                    other = "0192aaaa-0000-7000-8000-000000000002"
+                    try:
+                        trust.writers(other)
+                        check("split, production entry: an agent not yet on main names the operator repository", False)
+                    except StoreError as e:
+                        check("split, production entry: an agent not yet on main names the operator repository",
+                              f"fetch the operator repository {clone}" in str(e) and "fetch the fabric" not in str(e), e)
+                os.environ["AGENT_FABRIC_OPERATOR_GIT"] = clone
+                with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                    try:
+                        got = trust.writers(ID)
+                    except StoreError as e:
+                        got = e
+                    check("split, production entry: …and the checkout AGENT_FABRIC_OPERATOR_GIT names", got == {FPR: KEY}, got)
+                # An exported operator that does not exist is said, never answered by the login's clone, which
+                # holds the keys here.
+                os.environ.pop("AGENT_FABRIC_OPERATOR_GIT")
+                os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(tmp, "missing-operator")
+                with login_home_at(roots, home):
+                    try:
+                        got = trust.writers(ID)
+                    except StoreError as e:
+                        got = e
+                    check("split, production entry: an exported operator that does not exist is an error, not the clone",
+                          isinstance(got, StoreError) and "missing-operator" in str(got), got)
+            finally:
+                for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR"):
+                    os.environ.pop(k, None)
+                del os.environ["AGENT_FABRIC_ROOT"]
 
             os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(tmp, "elsewhere")
             try:

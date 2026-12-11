@@ -140,6 +140,12 @@ class GitMainKeys:
             raise RosterError(f"git could not read the committed keys: {type(e).__name__}") from e
 
     def _read_all(self) -> dict[str, bytes]:
+        # The operator repository CI names, or no root to ask after move-plan step D (review of #870, F3).
+        if roots.reads_operator_repository(self.root):
+            try:
+                return self._read_at(roots.operator_repository(), "identities/keys")
+            except ValueError as e:
+                raise RosterError(f"cannot name the operator repository to read the keys from: {e}") from None
         if self._git("rev-parse", "-q", "--verify", "refs/remotes/origin/main").returncode:
             raise RosterError(f"{self.root} has no origin/main to read the keys from: fetch the fabric")
         # `git ls-tree --full-tree` spells the path from the repository's top whatever -C names, and a
@@ -153,13 +159,20 @@ class GitMainKeys:
         rel = "identities/keys"
         try:
             og = roots.operator_git(os.fsdecode(top.stdout).strip(), "refs/remotes/origin/main")
-            directory = og.path(*rel.split("/"))
         except ValueError as e:
             raise RosterError(f"cannot name {rel} on origin/main of {self.root}: {e}") from None
+        return self._read_at(og, rel)
+
+    def _read_at(self, og: roots.OperatorGit, rel: str) -> dict[str, bytes]:
+        """Every file directly in `rel` as `og` stores it at its ref."""
+        try:
+            directory = og.path(*rel.split("/"))
+        except ValueError as e:
+            raise RosterError(f"cannot name {rel} in {og.git_dir}: {e}") from None
         at = og if og.foreign else None
         if at is not None and self._git("rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}", at=at).returncode:
             # A RosterError, so the carrier carries nothing (rule 2), and says which repository it could not read.
-            raise RosterError(f"{self.root}'s main keeps no operator tree, and the operator repository {og.git_dir} "
+            raise RosterError(f"{self.root} keeps no operator tree to read, and the operator repository {og.git_dir} "
                               f"has no {og.ref} to read the keys from: clone or fetch it")
         listing = self._git("ls-tree", "-z", "--full-tree", og.ref, "--", directory + "/", at=at)
         if listing.returncode:
