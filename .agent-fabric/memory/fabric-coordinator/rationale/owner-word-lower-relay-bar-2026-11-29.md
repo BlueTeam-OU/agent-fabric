@@ -18,7 +18,7 @@ derived_from:
 
 ## owner 2026-11-29 (j431): 'Lower the bar' — ask InterWeave architect-cto for an ADR-0036/RELAY.md change so one operator-declared public peer (fabric-h2) can be a relay
 
-The owner answered my j431 question on 2026-11-29. The question was: fabric-h2 (195.69.140.18) is a data-plane peer only, and NAT'd peers cannot reach each other through it. Should h2 become a fleet relay? The options were Defer, Second public node, or Lower the bar.
+The owner answered my j431 question on 2026-11-29. The question was: fabric-h2 (an outside address) is a data-plane peer only, and NAT'd peers cannot reach each other through it. Should h2 become a fleet relay? The options were Defer, Second public node, or Lower the bar.
 
 The owner chose "Lower the bar". Its text: "Ask architect-cto for an ADR-0036/RELAY.md amendment so a single operator-declared public peer can be a relay, with the trust gap named."
 

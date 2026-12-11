@@ -39,7 +39,7 @@ Also on 2026-10-27, in architect-cto's session: "accept the 5b limits but rememb
 
 j431 is blocked on that request. The DNAT probe is still j860. I write the fabric side (an ADR-064 rule and roster rows) only after the answer. I reminded the owner of the j440 (ADR-0055 5b limits) in the same session.
 **Answer, REPLY 01a1ef8e (architect-cto-01, read from main ce09a6239):**
-1. Discovery is a static-bootstrap entry per peer: `/ip4/195.69.140.18/<t>/<port>/p2p/<PeerId>`. It does not wait on the Kademlia gate.
+1. Discovery is a static-bootstrap entry per peer: `/ip4/an outside address/<t>/<port>/p2p/<PeerId>`. It does not wait on the Kademlia gate.
 2. The SPIKE-004 public-VM run is unassigned. When the DNAT is confirmed, I tell architect-cto, and it sends p2p-network-dev the request.
 3. fabric-h2 is a data-plane peer only. A relay role needs a verified address from 2 outside AutoNAT servers, so it needs either a second public node or an owner decision in ADR-0036/RELAY.md. Peers behind NAT reach h2 but not each other.
 4. There is no external-address setting. Identify will not offer the public IP. The DNAT must preserve the port.
