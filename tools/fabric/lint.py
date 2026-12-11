@@ -414,6 +414,15 @@ def _operator_base(root: str, base_ref: str) -> tuple[str, str, str, dict | None
         return root, "", "", None
     if not og.foreign:
         return root, since, og.prefix, None
+    # The rules read the operator tree roots names (an exported AGENT_FABRIC_OPERATOR included); its base is
+    # only this repository's when that tree is a checkout of it. Another tree compared against the login's
+    # clone would read as patterns changed and records removed.
+    read = os.path.realpath(roots.operator_root(engine=root))
+    repo = os.path.realpath(og.git_dir)
+    if read != repo and not read.startswith(repo + os.sep):
+        print(f"lint: the operator tree read ({read}) is no checkout of the operator repository {og.git_dir}: "
+              "arm.json history not compared", file=sys.stderr)
+        return og.git_dir, "", "", None
     env = og.env()
     mb = _git().run(og.git_dir, "merge-base", "HEAD", og.ref, check=False, timeout=60, env=env)
     if mb.returncode != 0 or not mb.stdout.strip():
