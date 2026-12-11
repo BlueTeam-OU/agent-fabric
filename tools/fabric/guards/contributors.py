@@ -396,12 +396,18 @@ def committed_authority() -> str:
     the working tree or the index: an unstaged edit widening the entry would
     admit the very commit it rides along with (review of #75). HEAD's copy
     can still differ from main's — a fold-only merge of a wider ref is not
-    judged here — so this is the keyboard's fence; CI reads the base's."""
+    judged here — so this is the keyboard's fence; CI reads the base's.
+
+    Read through fabric_authority with HEAD as the base, so the keyboard and
+    CI find the file in the same place: HEAD's operator tree while the engine
+    has one, the operator repository's main once it does not (move-plan step
+    D). There, a git show of HEAD would answer "" and every contributor commit
+    would be refused as "not a contributor" without a word; an operator that
+    cannot be read raises OperatorUnreadable instead, which main() says."""
     top = _git("rev-parse", "--show-toplevel").stdout.strip()
     if not top:
         return ""
-    r = _git("show", f"HEAD:{authority_git_path(top)}")
-    return r.stdout if r.returncode == 0 else ""
+    return fabric_authority(top, "HEAD").text or ""
 
 
 def hook(fabric_root: str, held: str) -> int:
