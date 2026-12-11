@@ -1068,6 +1068,29 @@ class ActionsCli(unittest.TestCase):
         self.assertIn("nothing written", err)
         self.assertEqual(g.writes, [])
 
+    def test_an_org_typed_in_another_case_reads_the_registered_spelling(self):
+        # GitHub's contents API is case-sensitive in a file path, its orgs/ API is not: the fake answers likewise.
+        g = OrgGithub(org_file(), [live_detail(enforcement="disabled")])
+
+        def github(path, **kw):
+            if "/contents/orgs/" in path and path != f"repos/{SETTINGS}/contents/orgs/{ORG}.json":
+                raise gh.GhError("gh api GET x", "HTTP 404 Not Found", status=404)
+            if path.lower().startswith(f"orgs/{ORG.lower()}/"):
+                path = f"orgs/{ORG}/" + path[len(f"orgs/{ORG}/"):]
+            return g(path, **kw)
+        rc, out, err = self.cli(["verify", ORG.lower()], github)
+        self.assertEqual(rc, 1, err)
+        self.assertIn(f"repos/{SETTINGS}/contents/orgs/{ORG}.json", [a[1] for a in g.asked])
+        self.assertIn(f"policy: orgs/{ORG}.json in {SETTINGS}", out)
+        self.assertIn("enforcement is 'disabled'", out)
+        # A registry spelling one organisation two ways leaves the file's name to a guess.
+        reg = {"projects": {**REGISTRY["projects"],
+                            "y": {"client": "c", "remotes": ["https://github.com/blueteam-ou/y"]}}}
+        out_, err_ = io.StringIO(), io.StringIO()
+        rc = actions_policy.run(["plan", ORG], g, out_, err_, registry=reg, clients=CLIENTS)
+        self.assertEqual(rc, 2)
+        self.assertIn("spell", err_.getvalue())
+
     def test_unreadable_is_exit_2_for_every_verb(self):
         bad = OrgGithub(b"{nope", [live_detail()])
         down = OrgGithub(org_file(), [live_detail()])

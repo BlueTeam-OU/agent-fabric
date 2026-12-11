@@ -177,10 +177,19 @@ def problems(doc: Any, where: str) -> list[str]:
 def settings_repo_of_org(org: str, registry: Any, clients: Any) -> str:
     """The one settings repository of the clients whose registered projects' first remote is in `org`. Several
     distinct ones, or none, are errors: the file's home is not guessed."""
+    return org_home(org, registry, clients)[1]
+
+
+def org_home(org: str, registry: Any, clients: Any) -> tuple[str, str]:
+    """(the organisation as the registry's remotes spell it, settings_repo_of_org). `org` matches in any case, as
+    GitHub's logins do, but the contents API is case-sensitive in a file path: orgs/<org>.json is named by the
+    registered spelling, never the typed one, or a lowercase `org` reads a 404 for a file that is there. Remotes
+    spelling it two ways are an error: which file name is meant is not guessed."""
     projects = registry.get("projects") if isinstance(registry, dict) else None
     if not isinstance(projects, dict):
         raise Unreadable("projects/registry.json has no projects map")
     found: set[str] = set()
+    spellings: set[str] = set()
     for spec in projects.values():
         remotes = spec.get("remotes") if isinstance(spec, dict) else None
         parsed = workingcopy.parse_remote(str(remotes[0])) if isinstance(remotes, list) and remotes else None
@@ -189,16 +198,21 @@ def settings_repo_of_org(org: str, registry: Any, clients: Any) -> str:
         repo = parsed["path"]
         if not arm_policy.is_repo_name(repo) or repo.split("/", 1)[0].lower() != org.lower():
             continue
+        spellings.add(repo.split("/", 1)[0])
         try:
             found.add(arm_policy.settings_repo_of(registry, clients, repo))
         except (arm_policy.PolicyError, arm_policy.PolicyUnavailable) as e:
             raise Unreadable(str(e)) from None
     if not found:
         raise Unreadable(f"no registered project's first remote is in {org}, so its settings repository is unknown")
+    if len(spellings) > 1:
+        raise Unreadable(f"the registered remotes spell {org} {len(spellings)} ways ({', '.join(sorted(spellings))}): "
+                         f"which orgs/<org>.json is meant is not guessed")
+    org = spellings.pop()
     if len(found) > 1:
         raise Unreadable(f"the projects in {org} name {len(found)} settings repositories ({', '.join(sorted(found))}): "
                          f"which one holds orgs/{org}.json is not guessed")
-    return found.pop()
+    return org, found.pop()
 
 
 def fetch(settings: str, org: str, api: Callable[..., Any] = api) -> dict | None:
@@ -371,7 +385,8 @@ def run(argv: list[str], api: Callable[..., Any] = api, out=sys.stdout, err=sys.
             registry, clients = arm_policy._registry_and_clients(None, registry, clients)
         except arm_policy.PolicyUnavailable as e:
             raise Unreadable(str(e)) from None
-        settings = settings_repo_of_org(org, registry, clients)
+        # From here every path and message names the registered spelling (org_home says why).
+        org, settings = org_home(org, registry, clients)
         doc = fetch(settings, org, api)
         if doc is None:
             source = f"orgs/{org}.json is not in {settings}: every policy GitHub holds is unmanaged"
