@@ -135,6 +135,17 @@ def main() -> int:
         check("a claude whose cmdline cannot be read stays a session (the older fixtures carry none)",
               session_proc.is_session(30, "claude", build(os.path.join(tmp, "nocmd"), {30: ("claude", 1, None)})) is True)
         check("an empty-argv claude is a session too", session_proc.is_session(30, "claude", build(os.path.join(tmp, "empty"), {30: ("claude", 1, [])})) is True)
+        # j249: a version comm with no readable argv is no session (a zombie bg-spare keeps its comm, loses its cmdline).
+        vroot = build(os.path.join(tmp, "vempty"), {31: ("2.1.332", 1, []), 32: ("2.1.332", 1, None), 33: ("2.1.332", 1, ["claude"])})
+        check("an empty-argv version comm is no session", session_proc.is_session(31, "2.1.332", vroot) is False)
+        check("an unreadable-argv version comm is no session", session_proc.is_session(32, "2.1.332", vroot) is False)
+        check("positive control: a version comm with argv claude is a session", session_proc.is_session(33, "2.1.332", vroot) is True)
+        zroot = build(os.path.join(tmp, "zombie"), {34: ("2.1.332", 1, [])})
+        with open(os.path.join(zroot, "34", "stat"), "w", encoding="utf-8") as fh:
+            fh.write("34 (2.1.332) Z 1 " + " ".join(["0"] * 17) + " 100 0 0\n")
+        check("a zombie version comm is no session", session_proc.nearest_session(34, zroot) is None
+              and session_proc.not_a_helper(34, zroot) is False)
+        check("nearest_session_in: empty-argv version comm is no session", session_proc.nearest_session_in({34: (1, "2.1.332", [])}, 34) is None)
         check("only a dotted three-part version is a version comm",
               all(session_proc.is_session(1, c, build(os.path.join(tmp, f"v{c}"), {1: (c, 0, [c])})) for c in ("2.1.322", "10.0.1"))
               and not any(session_proc.is_session(1, c, build(os.path.join(tmp, f"n{i}"), {1: (c, 0, [c])}))
