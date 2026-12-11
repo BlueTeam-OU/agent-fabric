@@ -33,6 +33,11 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
     slices: list[str] = []
     if not os.path.isdir(base):
         return slices
+    # One memory's evidence is one claim: two slices of one role and class carrying one derived_from set are the same
+    # memory landed twice (ADR-050 rule 11, A 2026-12-11; kutaisi-shop-transit's 2026-12-07 drain wrote one under a
+    # redacted and an unredacted topic). Exact sets only: a topic's budget parts and a multi-claim topic share ids
+    # without being one memory (8 such pairs measured over every corpus, none a duplicate).
+    by_evidence: dict[tuple[Any, frozenset[str]], list[str]] = defaultdict(list)
     for dirpath, dirnames, filenames in os.walk(base):
         # Payload is exempt only at the ROOT of a role identity directory:
         # `identities/roles/<role>/skills/`. A `skills/` nested anywhere
@@ -67,6 +72,9 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
                                 "belongs under identities/roles/, not in memory/")
             if not meta.get("derived_from") and klass not in layout.IDENTITY_CLASSES:
                 findings.append(f"{rel}: no derived_from — a claim with no evidence")
+            evidence = meta.get("derived_from")
+            if isinstance(evidence, list) and evidence and klass not in layout.IDENTITY_CLASSES:
+                by_evidence[(klass, frozenset(map(str, evidence)))].append(rel)
             for owner in meta.get("shared_with", []) or []:
                 shared_owner_count[rel].add(owner)
             body = FRONTMATTER_RE.sub("", text)
@@ -89,6 +97,11 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
                                              or len({w.lower() for w in ITALIAN_MARKERS.findall(cue)}) >= 3):
                     findings.append(f"{rel}: {kind} is not English ({cue[:60]!r}); "
                                     "the holder renders it — description_en in the memory")
+    for (klass, _evidence), rels in sorted(by_evidence.items(), key=lambda kv: sorted(kv[1])):
+        if len(rels) > 1:
+            first, *rest = sorted(rels)
+            findings.extend(f"{rel}: the same derived_from as {first} (class {klass}) — one memory landed twice; "
+                            "keep the current topic and retire the other" for rel in rest)
     return slices
 
 

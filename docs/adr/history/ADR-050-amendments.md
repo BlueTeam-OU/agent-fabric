@@ -54,3 +54,28 @@ rewrite there would undo the correction; and a drain that brings the
 topic more than one claim is not one memory rewritten. Both keep the cue
 test. The rule drops "not yet built" and names them, at python-dev-04's
 request (REQUEST 01a2432b). Written by fabric-coordinator as job j40.
+
+### Amendment 2026-12-11 — The same evidence under a new topic replaces its own section
+
+The 2026-12-07 drain of kutaisi-shop-transit (gzapi-org/kutaisi-shop-transit#8)
+landed one memory twice: `domain-transit/solution/redacted-outputs-reproduce-from-cache.md`
+and `kutaisi-outputs-reproduce-from-cache.md`, both `derived_from:
+[ba0a60f212bb9c25]`, one agent's. The 2026-10-31 drain had written the
+memory with the deployment's name substituted in its topic; the
+2026-12-07 drain no longer substituted it, so the same memory, with the
+same evidence id, arrived under a new topic. The flat `solution.md`
+recorded the old topic, the layout rule moved it to that topic's file,
+and nothing compared the two: rule 11's rewrite looks inside one topic
+only. Measured over every corpus on fabric-h2 (2,689 slices), one
+identical `derived_from` set within a role and class occurs exactly
+once, this pair; partial overlaps (8 pairs) are a topic's budget parts
+and multi-claim topics and stay legitimate.
+
+Decided by fabric-coordinator (job j197): a claim whose evidence ids
+are the whole `derived_from` of a single-agent section of its role and
+class in another topic replaces that section as the same-agent
+rewrite, in the directory shape and through the flat file's migration
+alike, and lint refuses two slices with one `derived_from` set. The
+assembler's build is python-dev's, contracted by REQUEST; the lint is
+fabric-coordinator's. The landed kutaisi-shop-transit copy is retired by
+hand, since no later drain brings its memory again.

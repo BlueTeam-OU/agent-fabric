@@ -1362,6 +1362,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-20 — an anchor may name its project, `<project>:<path>` (§5 r1-2).
 - A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11).
 - A 2026-12-05 — that rewrite is built; a file a correction was applied into, and a drain bringing the topic more than one claim, keep the cue test (§5 r11).
+- A 2026-12-11 — the same evidence under a new topic (the drain's substitution changed the name) replaces that agent's section across topics and the flat migration; lint refuses one `derived_from` set twice in a role and class (§5 r11).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report.
 
