@@ -77,5 +77,6 @@ class in another topic replaces that section as the same-agent
 rewrite, in the directory shape and through the flat file's migration
 alike, and lint refuses two slices with one `derived_from` set. The
 assembler's build is python-dev's, contracted by REQUEST; the lint is
-fabric-coordinator's. The landed kutaisi-shop-transit copy is retired by
+fabric-coordinator's; both are built, the assembler in #866 (j214) and
+the lint in #863. The landed kutaisi-shop-transit copy is retired by
 hand, since no later drain brings its memory again.
