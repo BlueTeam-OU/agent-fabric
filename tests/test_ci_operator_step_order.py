@@ -17,7 +17,15 @@ while the order holds, and nothing else in the tree notices when it stops:
       steps call it: `git fetch --no-tags origin` of the timestamp proofs'
       notes ref into itself, and `git cat-file -e origin/main:<path>`, each
       word of the argument list held, so no option, remote, refspec or object
-      they do not write passes;
+      they do not write passes. What changes what git and bash do is held to
+      what those steps set today: a step's `env:` to the probe's
+      OPERATOR_DEPLOY_KEY alone, key and value (BASH_ENV, ENV, PATH,
+      GIT_SSH_COMMAND, GIT_CONFIG_*, GIT_EXEC_PATH, LD_PRELOAD would choose
+      what runs), no step `working-directory:`, and no `env:` or `defaults:`
+      on the job or the workflow. A redirect writes only to /dev/null or
+      "$GITHUB_OUTPUT", or dups a descriptor (2>&1): any file could be a hook
+      or the config under .git, or the tree, and $GITHUB_ENV, which no step
+      there writes, sets the environment of every later step, the judge's too;
   (b) no step at all lies between that checkout and the judging step;
   (c) a step before the checkout refuses a `.operator-main` that already
       exists (file or symlink), before the probe's early `exit 0`, with an
@@ -306,6 +314,28 @@ SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "fi", "!", "{", "}"})
 # A command inside a word is a command too, and the scan below reads no quoted text.
 _SUBSTITUTION = re.compile(r"\$\(|`|<<|[<>]\(")
 _REDIRECT = re.compile(r"\d*(?:>>|>&|<&|>|<)(\S*)\Z")
+# The environment the steps before the judging step set today, key and value:
+# the probe's deploy key, which it only tests for being empty. A variable there
+# changes what every later command does (BASH_ENV and ENV run a file before the
+# script, PATH, GIT_SSH_COMMAND, GIT_CONFIG_* and GIT_EXEC_PATH choose what git
+# runs, LD_PRELOAD loads a library into each program), and those cannot all be
+# listed, so one added there is judged by widening this mapping.
+PRE_JUDGE_ENV = {"OPERATOR_DEPLOY_KEY": "${{ secrets.OPERATOR_DEPLOY_KEY }}"}
+# Keys of the job and the workflow that reach every step before the judge, none
+# of which ci.yml sets on guards-and-suites or at the top today: an env: as
+# above, a defaults.run.shell that runs every run: through another program, a
+# defaults.run.working-directory that moves it into the tree.
+PRE_JUDGE_INHERITED = ("env", "defaults")
+# Where a redirect in those steps may write, spelled as the steps spell it:
+# away, or the step's outputs file, which only `if:` expressions read. Not
+# $GITHUB_ENV: what is written there is the environment of every later step,
+# the judging step's included, and no step there writes it. Any other target is
+# a file, and REPO_DIRS leaves out .git, where a hook or the config runs code.
+REDIRECT_TARGETS = frozenset({"/dev/null", '"$GITHUB_OUTPUT"'})
+# A redirect operator inside a word (the scan keeps `x>f` one word); an operator
+# ending in & dups a descriptor, and its target must be a descriptor number.
+_REDIRECT_OP = re.compile(r">>|>&|<&|<>|>\||>|<")
+_FD = re.compile(r"[0-9]+\Z")
 
 
 def _scan(run: str) -> list[tuple[str, list[str]]] | None:
@@ -395,6 +425,54 @@ def _command(words: list[str]) -> list[str]:
     return words
 
 
+def _unquoted_redirect(word: str) -> int:
+    """Where a redirect operator starts in a word as _scan keeps it, outside its
+    quotes, or -1. In double quotes a backslash escapes the next character, as
+    the scan reads them."""
+    quote = ""
+    i = 0
+    while i < len(word):
+        ch = word[i]
+        if quote:
+            if quote == '"' and ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "<>":
+            return i
+        i += 1
+    return -1
+
+
+def redirect_refusal(segments: list[list[str]]) -> str | None:
+    """Why a redirect in these commands writes somewhere the steps before the
+    judging step do not, or None. Every redirect, wherever it stands in its
+    command and however it is joined to its words, fail closed: one with no
+    target is refused too."""
+    for words in segments:
+        n = 0
+        while n < len(words):
+            at = _unquoted_redirect(words[n])
+            if at < 0:
+                n += 1
+                continue
+            op = _REDIRECT_OP.match(words[n], at)
+            assert op, words[n]
+            target = words[n][op.end():]
+            if not target:
+                n += 1
+                target = words[n] if n < len(words) else ""
+            if op.group(0).endswith("&"):
+                if not _FD.match(target):
+                    return f"a descriptor dup to something other than a descriptor: {op.group(0)}{target!r}"
+            elif op.group(0) not in (">", ">>", "<") or target not in REDIRECT_TARGETS:
+                return f"a redirect to a target not on the allow-list: {op.group(0)} {target!r}"
+            n += 1
+    return None
+
+
 def git_refusal(args: list[str]) -> str | None:
     """Why git with these words after `git` is not a command the steps before the
     judging step run, or None. Redirects are dropped wherever they stand: they
@@ -433,7 +511,17 @@ def operator_checkout(step: dict) -> bool:
 
 
 def branch_code(step: dict) -> str | None:
-    """Why this step runs the branch's own code, or None."""
+    """Why this step runs the branch's own code, or changes what git and bash
+    run, or None."""
+    env = step.get("env")
+    if env is not None:
+        if not isinstance(env, dict):
+            return f"a step env: that is not a mapping: {env!r}"
+        for key, value in env.items():
+            if key not in PRE_JUDGE_ENV or value != PRE_JUDGE_ENV[key]:
+                return f"a step env: entry not on the allow-list: {key}={value!r}"
+    if "working-directory" in step:
+        return f"a step working-directory: {step['working-directory']!r}"
     uses = str(step.get("uses", ""))
     if uses.startswith("./"):
         return f"local action {uses}"
@@ -457,6 +545,9 @@ def branch_code(step: dict) -> str | None:
             why = git_refusal(cmd[1:])
             if why:
                 return why
+    why = redirect_refusal(segments)
+    if why:
+        return why
     found = _PATH.search(run)
     if found:
         return f"a repository path: {found.group(0).strip()!r}"
@@ -570,6 +661,10 @@ def violations(doc: dict) -> list[str]:
             found.append(f"(a) step {i} ({steps[i].get('name', steps[i].get('uses', '?'))!r}) before the judging step runs the branch's code: {why}")
     if judge < co:
         found.append("(a) the judging step is not after the checkout, so the order cannot be judged")
+    for where, holder in ((f"job {JOB}", doc["jobs"][JOB]), ("the workflow", doc)):
+        for key in PRE_JUDGE_INHERITED:
+            if key in holder:
+                found.append(f"(a) {where} sets {key}:, which reaches every step before the judging step: {holder[key]!r}")
     if not any(refuses_existing_checkout(s) for s in steps[:co]):
         found.append(f"(c) no unconditional step before the checkout refuses an existing {CHECKOUT_PATH}")
     return found
@@ -585,6 +680,8 @@ jobs:
         run: git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots' || echo none
       - name: the operator's main
         id: operator
+        env:
+          OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
         run: |
           if [ -e .operator-main ] || [ -L .operator-main ]; then
             echo "::error::stale .operator-main"
@@ -614,6 +711,12 @@ GOOD = load_yaml(GOOD_TEXT)
 def mutate(fn):
     doc = copy.deepcopy(GOOD)
     fn(doc["jobs"][JOB]["steps"])
+    return doc
+
+
+def mutate_doc(fn):
+    doc = copy.deepcopy(GOOD)
+    fn(doc)
     return doc
 
 
@@ -722,6 +825,26 @@ def main() -> int:
         steps[2]["run"] = steps[2]["run"].replace("exit 1", "exit 255", 1)
     check("control: the refusal's exit 255 is a refusal", violations(mutate(status_255)) == [])
 
+    def job_env(doc):
+        doc["jobs"][JOB]["env"] = {"GIT_CONFIG_COUNT": "1"}
+    fails_with("mutation: a job-level env GIT_CONFIG_COUNT -> (a)", mutate_doc(job_env), "(a)")
+
+    def workflow_shell(doc):
+        doc["defaults"] = {"run": {"shell": "python {0}"}}
+    fails_with("mutation: a workflow defaults.run.shell -> (a)", mutate_doc(workflow_shell), "(a)")
+
+    def job_working_directory(doc):
+        doc["jobs"][JOB]["defaults"] = {"run": {"working-directory": "tools"}}
+    fails_with("mutation: a job defaults.run.working-directory -> (a)", mutate_doc(job_working_directory), "(a)")
+
+    def workflow_env(doc):
+        doc["env"] = {"BASH_ENV": "tools/x.sh"}
+    fails_with("mutation: a workflow-level env BASH_ENV -> (a)", mutate_doc(workflow_env), "(a)")
+
+    def step_env(steps):
+        steps[1]["env"] = {"GIT_SSH_COMMAND": "sh tools/x.sh"}
+    fails_with("mutation: a step env GIT_SSH_COMMAND before the judge -> (a)", mutate(step_env), "(a)")
+
     def only_e(steps):
         steps[2]["run"] = steps[2]["run"].replace(" || [ -L .operator-main ]", "")
     fails_with("mutation: the refusal tests -e alone, not a dangling symlink -> (c)", mutate(only_e), "(c)")
@@ -734,8 +857,10 @@ def main() -> int:
         print("skip loader agrees with PyYAML (skipped: PyYAML absent)")
     else:
         def read(doc: dict) -> list:
-            steps = doc["jobs"][JOB]["steps"]
-            return [{k: s[k] for k in ("name", "uses", "run", "if", "with") if k in s} for s in steps]
+            job = doc["jobs"][JOB]
+            keys = ("name", "uses", "run", "if", "with", "env", "shell", "working-directory")
+            inherited = [{k: h[k] for k in PRE_JUDGE_INHERITED if k in h} for h in (doc, job)]
+            return inherited + [{k: s[k] for k in keys if k in s} for s in job["steps"]]
         with open(CI, encoding="utf-8") as f:
             ci_text = f.read()
         for label, text in (("the good document", GOOD_TEXT), ("ci.yml", ci_text)):
@@ -787,7 +912,30 @@ def main() -> int:
              {"run": "git fetch origin --upload-pack=make +refs/notes/fabric-ots:refs/notes/fabric-ots"}),
             ("git cat-file of another revision", {"run": "git cat-file -e HEAD:operator"}),
             ("git cat-file -p", {"run": "git cat-file -p origin/main:operator"}),
-            ("git cat-file of a quoted object", {"run": "git cat-file -e 'origin/main:operator'"})):
+            ("git cat-file of a quoted object", {"run": "git cat-file -e 'origin/main:operator'"}),
+            ("a step env BASH_ENV", {"run": "echo hi", "env": {"BASH_ENV": "tools/x.sh"}}),
+            ("a step env GIT_SSH_COMMAND",
+             {"run": "git fetch --no-tags origin +refs/notes/fabric-ots:refs/notes/fabric-ots",
+              "env": {"GIT_SSH_COMMAND": "sh tools/x.sh"}}),
+            ("a step env of the deploy key's name with another value",
+             {"run": "echo hi", "env": {"OPERATOR_DEPLOY_KEY": "x"}}),
+            ("a step env that is an expression", {"run": "echo hi", "env": "${{ fromJSON(vars.E) }}"}),
+            ("a step env on an action", {"uses": "actions/checkout@abc", "env": {"LD_PRELOAD": "x.so"}}),
+            ("a step working-directory", {"run": "echo hi", "working-directory": "tools"}),
+            ("a redirect into .git/config", {"run": "echo x >> .git/config"}),
+            ("a redirect into a git hook", {"run": "echo x > .git/hooks/post-checkout"}),
+            ("a redirect joined to its word", {"run": "echo x>.git/hooks/post-checkout"}),
+            ("a redirect into the tree", {"run": "echo x > tools/x.py"}),
+            ("a redirect to a relative file", {"run": "echo x > x.py"}),
+            ("a redirect to an absolute file", {"run": "echo x > /tmp/x"}),
+            ("a redirect to $GITHUB_ENV", {"run": 'echo X=1 >> "$GITHUB_ENV"'}),
+            ("a redirect to $GITHUB_OUTPUT unquoted", {"run": "echo x=1 >> $GITHUB_OUTPUT"}),
+            ("an &> redirect", {"run": "echo x &>.git/config"}),
+            ("a >| redirect", {"run": "echo x >| .git/config"}),
+            ("a descriptor dup to a file", {"run": "echo x >&.git/config"}),
+            ("a redirect with no target", {"run": "echo x >"}),
+            ("a redirect after /dev/null in one word", {"run": "echo x >/dev/null>.git/config"}),
+            ("a redirect before the command", {"run": ">.git/config echo x"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
@@ -801,7 +949,9 @@ def main() -> int:
             ("an apostrophe in a comment",
              {"run": "# the operator's main\ngit fetch origin +refs/notes/fabric-ots:refs/notes/fabric-ots"}),
             ("git cat-file with its redirect",
-             {"run": "git cat-file -e origin/main:policies/authority.json 2>/dev/null"})):
+             {"run": "git cat-file -e origin/main:policies/authority.json 2>/dev/null"}),
+            ("a descriptor dup", {"run": "echo x 2>&1"}),
+            ("the deploy key's env", {"run": "echo hi", "env": dict(PRE_JUDGE_ENV)})):
         check(f"branch_code passes {label}", branch_code(step) is None)
 
     path = sys.argv[1] if len(sys.argv) > 1 else CI
