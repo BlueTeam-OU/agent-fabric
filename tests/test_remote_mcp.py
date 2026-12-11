@@ -149,6 +149,10 @@ def main() -> int:
             rc, out, err = sync_with(declared, path)
             check(f"{label}: refused on stderr with the reason, exit 1 (not 3), file unchanged",
                   rc == 1 and out == "" and "refused" in err and "Traceback" not in err and raw(path) == before, f"{rc} {out} {err}")
+        path = config({"mcpServers": {"mine": MINE}})
+        rc, out, err = sync_with({"ok": {**good, "secret": "sk-pasted-key-value"}}, path)
+        check("a key pasted as the secret's name is refused without echoing it", rc == 1 and "sk-pasted-key-value" not in out + err
+              and "value not shown" in err, f"{rc} {err}")
 
         print("install.py: a server no longer declared")
         orphan = {"type": "http", "url": "https://old.example/mcp", "headersHelper": mod.helper("old", "OLD_KEY")}

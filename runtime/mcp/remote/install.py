@@ -63,8 +63,9 @@ def refusals(declared: object) -> list[str]:
             out.append(f"{name!r}: not an object")
             continue
         secret, url = spec.get("secret"), spec.get("url")
+        # The rejected value is never echoed: a key pasted here by mistake would reach every login's bootstrap output.
         if not isinstance(secret, str) or not SECRET_RE.fullmatch(secret):
-            out.append(f"{name!r}: secret {secret!r} must match {SECRET_RE.pattern}")
+            out.append(f"{name!r}: secret must be the name of a variable matching {SECRET_RE.pattern} (value not shown)")
         if not isinstance(url, str) or not url.startswith("https://") or not PLAIN_RE.fullmatch(url):
             out.append(f"{name!r}: url {url!r} must be one https:// token")
         for key in ("header", "scheme"):
