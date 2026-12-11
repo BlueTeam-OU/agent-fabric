@@ -11,8 +11,9 @@ prints the header. A configured Authorization also keeps Claude Code from fallin
 
 An entry is this fabric's iff its headersHelper contains `runtime/mcp/remote/header.py`; one of the same name that is
 not is the login's own, reported and left as it is. The <python> is the fleet's pinned interpreter, found as bin/
-wrappers find it (AGENT_FABRIC_PYTHON, default /usr/local/bin/fabric-python, ADR-040), so the helper does not depend
-on the session's PATH.
+wrappers find it (AGENT_FABRIC_PYTHON, default /usr/local/bin/fabric-python, ADR-040), and only the interpreter is
+pinned: `fabric-secret-run` is the helper's bare first word, found on the session's PATH through the ~/.local/bin
+link bootstrap makes for every command (ADR-040 rule 7, a command is run by its bare name on PATH).
 
 The file's rules, the exit code (3 = UNUSABLE, never 1, which an uncaught fault exits with) and the output lines are
 runtime/mcp/stdio_entry.py's and websearch-locale/install.py's.
