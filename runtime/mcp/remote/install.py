@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 
@@ -33,11 +34,43 @@ load = stdio_entry.load
 save = stdio_entry.save
 MARKER = "runtime/mcp/remote/header.py"
 HERE = os.path.dirname(os.path.abspath(__file__))
+# A copy of tools/fabric/secretstore/core.py NAME_RE: this script runs under -I from a login's own checkout and does
+# not import the store's code. tests/test_remote_mcp.py pins the two patterns equal.
+SECRET_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# Whitespace and control characters: a header name or scheme with one would not be one token of a header line.
+PLAIN_RE = re.compile(r"^[^\s\x00-\x1f\x7f]+$")
 
 
 def helper(name: str, secret: str) -> str:
+    # Claude Code runs this string through a shell, so every word is quoted, whatever servers.json holds.
     py = os.environ.get("AGENT_FABRIC_PYTHON") or "/usr/local/bin/fabric-python"
-    return f"fabric-secret-run {secret} -- {shlex.quote(py)} -I {shlex.quote(os.path.join(HERE, 'header.py'))} {name}"
+    words = ["fabric-secret-run", secret, "--", py, "-I", os.path.join(HERE, "header.py"), name]
+    return " ".join(shlex.quote(w) for w in words)
+
+
+def refusals(declared: object) -> list[str]:
+    """Why servers.json cannot be written into anyone's file, one line per fault; empty when it can."""
+    if not isinstance(declared, dict):
+        return ["servers.json: not an object"]
+    out: list[str] = []
+    for name, spec in declared.items():
+        if not NAME_RE.fullmatch(name):
+            out.append(f"server name {name!r}: must match {NAME_RE.pattern}")
+        if not isinstance(spec, dict):
+            out.append(f"{name!r}: not an object")
+            continue
+        secret, url = spec.get("secret"), spec.get("url")
+        if not isinstance(secret, str) or not SECRET_RE.fullmatch(secret):
+            out.append(f"{name!r}: secret {secret!r} must match {SECRET_RE.pattern}")
+        if not isinstance(url, str) or not url.startswith("https://") or not PLAIN_RE.fullmatch(url):
+            out.append(f"{name!r}: url {url!r} must be one https:// token")
+        for key in ("header", "scheme"):
+            if not isinstance(spec.get(key), str) or not PLAIN_RE.fullmatch(spec[key]):
+                out.append(f"{name!r}: {key} {spec.get(key)!r} must be a string without whitespace or control characters")
+        if not isinstance(spec.get("holders", {}), dict):
+            out.append(f"{name!r}: holders must be an object")
+    return out
 
 
 def ours(entry: object) -> bool:
@@ -59,6 +92,12 @@ def main(argv: list[str]) -> int:
         return UNUSABLE
     with open(os.path.join(HERE, "servers.json"), encoding="utf-8") as fh:
         declared = json.load(fh)
+    bad = refusals(declared)
+    if bad:
+        for line in bad:
+            print(f"  !  servers.json refused: {line}", file=sys.stderr)
+        print(f"  !  {path}: nothing written", file=sys.stderr)
+        return 1
     servers = data.get("mcpServers") if isinstance(data.get("mcpServers"), dict) else {}
     changed = False
     for name, spec in declared.items():

@@ -6,8 +6,11 @@ Hermetic: each child gets an explicit minimal environment (no session PATH, key 
 call leaves the machine, and the only key is a made-up value that the cases look for in every output."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -96,6 +99,54 @@ def main() -> int:
             rc, out, err = sync(path, role, locale)
             check(f"{role}/{locale}: left as is, reported with a !, file byte for byte",
                   rc == 0 and raw(path) == before and (("left as is" in out) == (role == "legal-expert")), out + err)
+
+        print("install.py: the helper string and servers.json validation")
+        spec = importlib.util.spec_from_file_location("remote_install", INSTALL)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        os.environ["AGENT_FABRIC_PYTHON"] = PIN
+        check("the helper string splits, as a shell does, to the expected argv",
+              shlex.split(mod.helper("legalge", "LEGAL_GE_API_KEY")) == ["fabric-secret-run", "LEGAL_GE_API_KEY", "--", PIN, "-I", HEADER, "legalge"])
+        nasty = mod.helper("a b; touch x", "K$(id)")
+        check("…metacharacters stay one word each, not shell syntax",
+              shlex.split(nasty)[1] == "K$(id)" and shlex.split(nasty)[-1] == "a b; touch x" and len(shlex.split(nasty)) == 7, nasty)
+        core = open(os.path.join(HERE, "tools", "fabric", "secretstore", "core.py"), encoding="utf-8").read()
+        check("the secret-name pattern is secretstore's NAME_RE", f'NAME_RE = re.compile(r"{mod.SECRET_RE.pattern}")' in core)
+
+        good = {"url": "https://x.example/mcp", "holders": {"legal-expert": ["ge"]}, "secret": "SOME_KEY", "header": "Authorization", "scheme": "Bearer"}
+
+        def staged(declared) -> str:
+            n[0] += 1
+            base = os.path.join(t, f"s{n[0]}")
+            shutil.copytree(REMOTE, os.path.join(base, "runtime", "mcp", "remote"))
+            shutil.copy(os.path.join(HERE, "runtime", "mcp", "stdio_entry.py"), os.path.join(base, "runtime", "mcp"))
+            with open(os.path.join(base, "runtime", "mcp", "remote", "servers.json"), "w", encoding="utf-8") as fh:
+                json.dump(declared, fh)
+            return os.path.join(base, "runtime", "mcp", "remote", "install.py")
+
+        def sync_with(declared, path: str, *extra: str):
+            r = subprocess.run([sys.executable, "-I", staged(declared), path, "sync", *HOLDER, *extra], capture_output=True, text=True,
+                               timeout=60, env={"PATH": "/usr/bin:/bin", "AGENT_FABRIC_PYTHON": PIN})
+            return r.returncode, r.stdout, r.stderr
+
+        path = config({"mcpServers": {"mine": MINE}})
+        before = raw(path)
+        rc, out, err = sync_with({"ok-1": good}, path)
+        check("a valid declaration is written (control for the refusals)", rc == 0 and "ok-1" in servers(path), f"{rc} {out} {err}")
+        for label, declared in (
+                ("a server name with shell metacharacters", {"x; touch /tmp/pwn": good}),
+                ("an upper-case server name", {"Legal": good}),
+                ("a secret with shell metacharacters", {"ok": {**good, "secret": "K$(id)"}}),
+                ("a lower-case secret", {"ok": {**good, "secret": "key"}}),
+                ("a non-https url", {"ok": {**good, "url": "http://x.example/mcp"}}),
+                ("a url with whitespace", {"ok": {**good, "url": "https://x.example/a b"}}),
+                ("a header with whitespace", {"ok": {**good, "header": "X Key"}}),
+                ("a scheme that is not a string", {"ok": {**good, "scheme": 3}})):
+            path = config({"mcpServers": {"mine": MINE}})
+            before = raw(path)
+            rc, out, err = sync_with(declared, path)
+            check(f"{label}: refused on stderr with the reason, exit 1 (not 3), file unchanged",
+                  rc == 1 and out == "" and "refused" in err and "Traceback" not in err and raw(path) == before, f"{rc} {out} {err}")
 
         print("install.py: unusable file")
         for label, doc in (("not JSON", "{nope"), ("top level not an object", "[]"), ("mcpServers not an object", '{"mcpServers": []}'),
