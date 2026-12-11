@@ -16,6 +16,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from secretstore import trust  # noqa: E402
 from secretstore.core import StoreError  # noqa: E402
+import roots  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from instance_fixtures import git_commit, login_home_at, split_fabric  # noqa: E402
 
 ID, FPR, KEY = "0192aaaa-0000-7000-8000-000000000001", "A" * 40, b"-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey\n"
 
@@ -52,13 +55,12 @@ def main() -> int:
             nested = repo(tmp, "nested", "operator/identities/keys", env)
             check("by default (no operator exported) the key is read at operator/identities/keys/",
                   trust.writers(ID, nested) == {FPR: KEY})
+            # A repository that is no engine (no tools/fabric/roots.py) and keeps no operator/ is the operator
+            # repository itself, as operator_root() names it after step D: its keys are at its root. Keys left at
+            # an ENGINE's top level are not read (the split-stale case below).
             flat = repo(tmp, "flat", "identities/keys", env)
-            try:
-                trust.writers(ID, flat)
-                check("control: a main that still holds the keys at identities/keys/ is not read", False)
-            except StoreError as e:
-                check("control: a main that still holds the keys at identities/keys/ is not read",
-                      "not yet on the fabric's main" in str(e), e)
+            check("the operator repository itself (no engine, no operator/) is read at identities/keys/",
+                  trust.writers(ID, flat) == {FPR: KEY})
 
             link = os.path.join(tmp, "nested-link")
             os.symlink(nested, link)
@@ -89,6 +91,42 @@ def main() -> int:
                 check("…and through the operator path exported it is", trust.writers(ID, shim) == {FPR: KEY})
             finally:
                 del os.environ["AGENT_FABRIC_OPERATOR"]
+
+            # After move-plan step D: the engine keeps no operator/, and the keys are the operator repository's,
+            # at its root, read from the login's clone or the checkout CI names (roots.operator_git).
+            asc = {"identities/keys/lineage.json": json.dumps({ID: {"login": "kid", "fingerprint": FPR}}),
+                   f"identities/keys/{ID}.asc": KEY}
+            engine, home, clone = split_fabric(os.path.join(tmp, "split"), asc)
+            with login_home_at(roots, home):
+                try:
+                    got = trust.writers(ID, engine)
+                except StoreError as e:
+                    got = e
+                check("split: the engine without operator/ reads the writers from the login's operator clone",
+                      got == {FPR: KEY}, got)
+            os.environ["AGENT_FABRIC_OPERATOR_GIT"] = clone
+            try:
+                with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                    check("split: …and from the checkout AGENT_FABRIC_OPERATOR_GIT names",
+                          trust.writers(ID, engine) == {FPR: KEY})
+            finally:
+                del os.environ["AGENT_FABRIC_OPERATOR_GIT"]
+            with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                try:
+                    trust.writers(ID, engine)
+                    check("split: a login with no operator clone is said, never read from the engine", False)
+                except StoreError as e:
+                    check("split: a login with no operator clone is said, never read from the engine",
+                          "operator repository" in str(e) and "nowhere" in str(e), e)
+            # The engine's own tree never stands in: keys committed at the engine's old place are not read.
+            stale = os.path.join(tmp, "split-stale")
+            git_commit(stale, {"tools/fabric/roots.py": "", **asc})
+            with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                try:
+                    trust.writers(ID, stale)
+                    check("split: keys left at the engine's top level are not the operator's", False)
+                except StoreError as e:
+                    check("split: keys left at the engine's top level are not the operator's", "nowhere" in str(e), e)
 
             os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(tmp, "elsewhere")
             try:

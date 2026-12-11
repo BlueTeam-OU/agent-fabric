@@ -14,6 +14,9 @@ import tempfile
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from gzcoord.carrier import roster as R  # noqa: E402
+import roots  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from instance_fixtures import login_home_at, split_fabric  # noqa: E402
 
 ID, FPR, KEY = "0192aaaa-0000-7000-8000-000000000001", "A" * 40, b"-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey\n"
 
@@ -55,13 +58,12 @@ def main() -> int:
             sub = R.GitMainKeys(os.path.join(nested, "operator"))
             check("a root that is the operator directory inside the repository reads the same keys", sub.public_key(ID) == KEY)
 
+            # A repository that is no engine (no tools/fabric/roots.py) and keeps no operator/ is the operator
+            # repository itself, as operator_root() names it after step D: its keys are at its root.
             flat = repo(tmp, "flat", "identities/keys", env)
-            try:
-                R.GitMainKeys(flat).lineage()
-                check("control: a main still holding the keys at identities/keys/ is not read", False)
-            except R.RosterError as e:
-                check("control: a main still holding the keys at identities/keys/ is not read", "missing or not JSON" in str(e), e)
-            check("...and its key files read as absent", R.GitMainKeys(flat).public_key(ID) is None)
+            check("the operator repository itself (no engine, no operator/) is read at identities/keys/",
+                  R.GitMainKeys(flat).lineage().get(ID, {}).get("fingerprint") == FPR)
+            check("...and so is its key file", R.GitMainKeys(flat).public_key(ID) == KEY)
 
             shim = repo(tmp, "shim", "operator/identities/keys", env)
             os.symlink("operator/identities", os.path.join(shim, "identities"))
@@ -123,9 +125,36 @@ def main() -> int:
                 os.environ["PATH"] = saved_path
             check("every key and the lineage of a 12-key main read right", got[:12] == [KEY + str(n).encode() for n in range(12)]
                   and got[12] == KEY + b"0" and got[13] == KEY and lineage_ok)
-            check("the whole directory costs four git processes, not three per file", calls == 4 and control, calls)
+            # Five: origin/main, the toplevel, roots.operator_git's one probe of main's layout, ls-tree, cat-file.
+            check("the whole directory costs five git processes, not three per file", calls == 5 and control, calls)
             check("a tree named like a key file reads as no key", R.GitMainKeys(many).public_key("dir") is None)
             check("one instance reads one commit; a fresh one reads the new main", still and fresh is None, (still, fresh))
+
+            # After move-plan step D: the engine keeps no operator/, and the committed keys are the operator
+            # repository's, at its root (roots.operator_git): the login's clone, or the checkout CI names.
+            asc = {"identities/keys/lineage.json": json.dumps({ID: {"login": "kid", "fingerprint": FPR}}),
+                   f"identities/keys/{ID}.asc": KEY}
+            engine, home, clone = split_fabric(os.path.join(tmp, "split"), asc)
+            with login_home_at(roots, home):
+                try:
+                    got = R.GitMainKeys(engine).public_key(ID)
+                except R.RosterError as e:
+                    got = e
+                check("split: the engine without operator/ reads the keys from the login's operator clone", got == KEY, got)
+            os.environ["AGENT_FABRIC_OPERATOR_GIT"] = clone
+            try:
+                with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                    check("split: ...and from the checkout AGENT_FABRIC_OPERATOR_GIT names",
+                          R.GitMainKeys(engine).lineage().get(ID, {}).get("fingerprint") == FPR)
+            finally:
+                del os.environ["AGENT_FABRIC_OPERATOR_GIT"]
+            with login_home_at(roots, os.path.join(tmp, "nowhere")):
+                try:
+                    R.GitMainKeys(engine).lineage()
+                    check("split: a login with no operator clone is a RosterError naming it, never the engine's tree", False)
+                except R.RosterError as e:
+                    check("split: a login with no operator clone is a RosterError naming it, never the engine's tree",
+                          "nowhere" in str(e), e)
 
             plain = os.path.join(tmp, "plain")
             os.makedirs(plain)

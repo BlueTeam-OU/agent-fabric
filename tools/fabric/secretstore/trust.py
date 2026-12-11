@@ -241,12 +241,23 @@ def _main_show(rel: str, fabric: str | None = None) -> bytes | None:
     top = _run(["git", "-C", root, "rev-parse", "-q", "--show-toplevel"], check=False)
     if top.returncode or not top.stdout.strip():
         raise StoreError(f"{root} is not a git working tree: fetch the fabric")
+    main = "refs/remotes/origin/main"
     try:
-        # A symlink shim would not serve `git show`: the path is the one main stores.
-        rel = roots.git_path(*rel.split("/"), base=os.fsdecode(top.stdout).strip())
+        # A symlink shim would not serve `git show`: the path is the one main stores, and after move-plan
+        # step D it is the operator repository's, not this checkout's (roots.operator_git).
+        og = roots.operator_git(os.fsdecode(top.stdout).strip(), main)
+        stored = og.path(*rel.split("/"))
     except ValueError as e:
         raise StoreError(f"cannot name {rel} on origin/main of {root}: {e}") from None
-    r = _run(["git", "-C", root, "show", f"refs/remotes/origin/main:{rel}"], check=False)
+    if og.foreign:
+        # The engine's main keeps no operator tree: an operator repository that cannot be read is said,
+        # never answered by the engine's tree, and never read as "no writer known".
+        if _run(["git", "-C", og.git_dir, "rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}"],
+                check=False, env=og.env()).returncode:
+            raise StoreError(f"{root}'s main keeps no operator tree, and the operator repository {og.git_dir} has no "
+                             f"{og.ref} to read the store's writers from: clone or fetch it")
+        main = og.ref
+    r = _run(["git", "-C", og.git_dir, "show", f"{main}:{stored}"], check=False, env=og.env())
     return r.stdout if r.returncode == 0 else None
 
 
