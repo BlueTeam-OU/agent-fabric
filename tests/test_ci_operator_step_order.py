@@ -791,11 +791,14 @@ def main() -> int:
         steps[2]["if"] = "github.event_name == 'push'"
     fails_with("mutation: the refusal made conditional -> (c)", mutate(conditional), "(c)")
 
-    for label, text in (("after &&", '[ -n "$STRICT" ] && exit 1'), ("after ||", "true || exit 1"),
-                        ("after && and a newline", "true &&\n    exit 1"),
+    # Each guard below is an echo, the one command REFUSAL_PREAMBLE admits, so
+    # only the separator checks can refuse these: a `[` or `true` in front would
+    # already fail as a command off the preamble list and prove nothing about them.
+    for label, text in (("after &&", "echo x && exit 1"), ("after ||", "echo x || exit 1"),
+                        ("after && and a newline", "echo x &&\n    exit 1"),
                         ("in a nested if", 'if [ -n "$STRICT" ]; then exit 1; fi'),
                         ("in a subshell", "( exit 1 )"), ("piped", "exit 1 | cat"),
-                        ("in the else", "true\n  else\n    exit 1"),
+                        ("in the else", "echo x\n  else\n    exit 1"),
                         ("of status 256, which is 0", "exit 256"), ("of status 0", "exit 0"),
                         ("after an exit 0", "exit 0\n    exit 1"),
                         ("after a command off the preamble list", "true\n    exit 1"),
@@ -810,7 +813,8 @@ def main() -> int:
              '[ -L .operator-main ] && [ -n "$STRICT" ]; then'),
             ("joined by && instead of ||", "] || [ -L", "] && [ -L"),
             ("negated", "if [ -e", "if ! [ -e"),
-            ("guarded by && before its if", the_test, '[ -n "$STRICT" ] && ' + the_test),
+            # echo, not a test, so the separator check before the `if` is what refuses it.
+            ("guarded by || before its if", the_test, "echo x || " + the_test),
             ("inside an outer if", the_test, 'if [ -n "$STRICT" ]; then\n' + the_test),
             ("after `enable -n exit`", the_test, "enable -n exit\n" + the_test),
             ("after an EXIT trap of status 0", the_test, "trap 'exit 0' EXIT\n" + the_test)):
