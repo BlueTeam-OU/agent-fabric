@@ -34,7 +34,7 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
     if not os.path.isdir(base):
         return slices
     # One memory's evidence is one claim: two slices of one role and class carrying one derived_from set are the same
-    # memory landed twice (ADR-050 rule 11, A 2026-12-11; kutaisi-shop-transit's 2026-12-07 drain wrote one under a
+    # memory landed twice (ADR-050 rule 11, A 2026-12-11: a 2026-12-07 drain wrote one under a
     # redacted and an unredacted topic). Exact sets only: a topic's budget parts and a multi-claim topic share ids
     # without being one memory (8 such pairs measured over every corpus, none a duplicate).
     by_evidence: dict[tuple[Any, frozenset[str]], list[str]] = defaultdict(list)
