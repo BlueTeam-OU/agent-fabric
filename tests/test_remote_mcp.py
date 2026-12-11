@@ -141,7 +141,9 @@ def main() -> int:
                 ("a non-https url", {"ok": {**good, "url": "http://x.example/mcp"}}),
                 ("a url with whitespace", {"ok": {**good, "url": "https://x.example/a b"}}),
                 ("a header with whitespace", {"ok": {**good, "header": "X Key"}}),
-                ("a scheme that is not a string", {"ok": {**good, "scheme": 3}})):
+                ("a scheme that is not a string", {"ok": {**good, "scheme": 3}}),
+                ("a locale list that is a string", {"ok": {**good, "holders": {"legal-expert": "ge"}}}),
+                ("a locale that is not a string", {"ok": {**good, "holders": {"legal-expert": [1]}}})):
             path = config({"mcpServers": {"mine": MINE}})
             before = raw(path)
             rc, out, err = sync_with(declared, path)

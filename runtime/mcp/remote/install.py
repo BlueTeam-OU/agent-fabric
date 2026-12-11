@@ -16,7 +16,8 @@ pinned: `fabric-secret-run` is the helper's bare first word, found on the sessio
 link bootstrap makes for every command (ADR-040 rule 7, a command is run by its bare name on PATH).
 
 The file's rules, the exit code (3 = UNUSABLE, never 1, which an uncaught fault exits with) and the output lines are
-runtime/mcp/stdio_entry.py's and websearch-locale/install.py's.
+runtime/mcp/stdio_entry.py's and websearch-locale/install.py's. A servers.json that refusals() rejects exits 1 too, with
+each fault on stderr and nothing written: the installer stops on it, as it does on a fault.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import re
 import shlex
 import sys
 
-# -I leaves the script's directory off sys.path, and the shared module sits one level up.
+# The shared module sits one level up, on sys.path neither as the installer runs this script (no -I) nor under -I.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import stdio_entry  # noqa: E402
 
@@ -35,8 +36,8 @@ load = stdio_entry.load
 save = stdio_entry.save
 MARKER = "runtime/mcp/remote/header.py"
 HERE = os.path.dirname(os.path.abspath(__file__))
-# A copy of tools/fabric/secretstore/core.py NAME_RE: this script runs under -I from a login's own checkout and does
-# not import the store's code. tests/test_remote_mcp.py pins the two patterns equal.
+# A copy of tools/fabric/secretstore/core.py NAME_RE, because this script imports nothing from tools/fabric/ (only the
+# shared stdio_entry beside it); tests/test_remote_mcp.py pins the two patterns equal.
 SECRET_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Whitespace and control characters: a header name or scheme with one would not be one token of a header line.
@@ -69,8 +70,11 @@ def refusals(declared: object) -> list[str]:
         for key in ("header", "scheme"):
             if not isinstance(spec.get(key), str) or not PLAIN_RE.fullmatch(spec[key]):
                 out.append(f"{name!r}: {key} {spec.get(key)!r} must be a string without whitespace or control characters")
-        if not isinstance(spec.get("holders", {}), dict):
-            out.append(f"{name!r}: holders must be an object")
+        # Each locale list must be a list: `locale in "ge"` on a string would be a substring test, and "g" a holder.
+        holders = spec.get("holders", {})
+        if not isinstance(holders, dict) or not all(
+                isinstance(locales, list) and all(isinstance(loc, str) for loc in locales) for locales in holders.values()):
+            out.append(f"{name!r}: holders must be an object of role to a list of locale strings")
     return out
 
 
