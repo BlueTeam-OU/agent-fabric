@@ -237,8 +237,49 @@ def memory_dirs(job: dict, candidates: list[str], notes: list[str] | None = None
 UNCHANGED = "your memory directory has not changed during"
 
 
+def stranded_memory(job: dict, candidates: list[str]) -> str | None:
+    """The refusal when a file written since the job started sits under a linked worktree's own slug, where the drain does not read (a reflection
+    job's check globs every slug, and is refused here all the same): the harness names the main checkout's memory directory to a session in a worktree, yet
+    sessions have built the path from their cwd slug instead (j136, j138). None when nothing is stranded, or when the job
+    has no readable start time (memory_changed says so). Not UNCHANGED, so `--no-memory` never lifts it: the lesson exists,
+    it is only in the wrong place."""
+    since = started_at(job)
+    if since is None:
+        return None
+    layout = _load("fabric_layout", os.path.join(FABRIC_ROOT, "tools", "fabric", "layout.py"))
+    for wc in dict.fromkeys(os.path.abspath(c) for c in candidates if c):
+        main = layout.main_checkout(wc)
+        if main == wc:
+            continue
+        stray = os.path.expanduser(f"~/.claude/projects/{layout.memory_slug(wc)}/memory")
+        try:
+            entries = os.listdir(stray)
+        except FileNotFoundError:
+            continue        # the harness makes no memory directory under a worktree's slug: nothing is stranded there
+        except OSError as e:
+            return f"the memory directory {stray} could not be read ({e.strerror or e})"
+        names = []
+        for n in sorted(entries):
+            try:
+                fresh = os.stat(os.path.join(stray, n)).st_mtime >= since
+            except FileNotFoundError:
+                continue        # gone since the listing, or a dangling link: it holds no lesson, and it must not hide its neighbours
+            except OSError as e:
+                return f"{os.path.join(stray, n)} could not be read ({e.strerror or e})"
+            if fresh:
+                names.append(n)
+        if names:
+            return (f"memory written since {job['id']} started is under the worktree's own slug, which the drain does not read: "
+                    f"{', '.join(names)} in {stray}; move them to {layout.default_memory_dir(wc)} "
+                    "(with their MEMORY.md lines); --no-memory does not lift this")
+    return None
+
+
 def memory_changed(job: dict, candidates: list[str]) -> str | None:
     """None when a memory file changed since the job started; otherwise the problem."""
+    stranded = stranded_memory(job, candidates)
+    if stranded:
+        return stranded
     notes: list[str] = []
     dirs, tried = memory_dirs(job, candidates, notes)
     if not dirs:
