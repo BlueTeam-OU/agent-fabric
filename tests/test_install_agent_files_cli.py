@@ -199,6 +199,8 @@ class Fixture(unittest.TestCase):
         rev = os.path.join(self.fabric, "runtime", "mcp", "fabric-review")
         os.makedirs(rev)
         shutil.copy(os.path.join(HERE, "runtime", "mcp", "fabric-review", "install.py"), rev)
+        rem = os.path.join(self.fabric, "runtime", "mcp", "remote")
+        shutil.copytree(os.path.join(HERE, "runtime", "mcp", "remote"), rem, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(os.path.join(HERE, "runtime", "mcp", "stdio_entry.py"), os.path.join(self.fabric, "runtime", "mcp"))
         for m in ("routing", "workingcopy", "layout", "install_agent_files", "fabric_writes", "launch_locale", "roots"):
             shutil.copy(os.path.join(HERE, "tools", "fabric", m + ".py"), os.path.join(self.fabric, "tools", "fabric"))
@@ -344,6 +346,42 @@ class McpEntries(Fixture):
 
 
 class RoleChange(Fixture):
+    def legalge(self) -> dict | None:
+        return load(self.claude_json).get("mcpServers", {}).get("legalge") if os.path.exists(self.claude_json) else None
+
+    def test_remote_entry_on_legal_expert_ge(self) -> None:
+        self.bind("legal-expert")
+        self.record_locale("ge")
+        out = self.run_install("--dry-run")
+        self.assertIn(f"  +  {self.claude_json} mcpServers.legalge (would write)", out)
+        self.assertIsNone(self.legalge())
+        out = self.run_install()
+        self.assertIn(f"  +  {self.claude_json} mcpServers.legalge", out)
+        e = self.legalge()
+        self.assertEqual((e["type"], e["url"]), ("http", "https://legal.ge/api/mcp/account"))
+        self.assertIn("fabric-secret-run LEGAL_GE_API_KEY --", e["headersHelper"])
+        self.assertNotIn("Bearer", json.dumps(e))
+        self.assertIn(f"=  {self.claude_json} mcpServers.legalge", self.run_install())
+
+    def test_remote_entry_not_on_another_locale_or_role(self) -> None:
+        for role, locale in (("legal-expert", "en"), ("legal-expert", "ka"), ("backend-dev", "ge"), ("language-culture", "ge")):
+            self.bind(role)
+            self.record_locale(locale)
+            self.assertNotIn("legalge", self.run_install("--dry-run"), (role, locale))
+            self.run_install()
+            self.assertIsNone(self.legalge(), (role, locale))
+
+    def test_remote_entry_removed_on_rebind_keeps_the_logins_own(self) -> None:
+        write(self.claude_json, json.dumps({"mcpServers": {"mine": {"command": "x"}}}))
+        self.bind("legal-expert")
+        self.record_locale("ge")
+        self.run_install()
+        self.assertIsNotNone(self.legalge())
+        self.bind("backend-dev")
+        self.assertIn(f"-  {self.claude_json} mcpServers.legalge (removed", self.run_install())
+        self.assertIsNone(self.legalge())
+        self.assertIn("mine", load(self.claude_json).get("mcpServers", {}))
+
     def installed_as_worker(self) -> None:
         self.add_websearch_locale()
         self.run_install()
