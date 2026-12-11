@@ -1055,18 +1055,32 @@ class ActionsCli(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("(unmanaged)", out)
 
-    def test_no_file_reports_every_live_policy_unmanaged_and_apply_refuses(self):
-        g = OrgGithub(None, [live_detail()])
-        rc, out, _ = self.cli(["plan", ORG], g)
-        self.assertEqual(rc, 0)
-        self.assertIn(f"orgs/{ORG}.json is not in {SETTINGS}", out)
-        self.assertIn("(unmanaged)", out)
-        self.assertEqual(self.cli(["verify", ORG], g)[0], 1)
-        self.assertEqual(self.cli(["verify", ORG], OrgGithub(None, []))[0], 0)
-        rc, out, err = self.cli(["apply", ORG, "--yes"], g)
-        self.assertEqual(rc, 2)
-        self.assertIn("nothing written", err)
-        self.assertEqual(g.writes, [])
+    def test_no_file_is_its_own_outcome_in_every_verb(self):
+        for live in ([live_detail()], []):
+            g = OrgGithub(None, live)
+            rc, out, err = self.cli(["plan", ORG], g)
+            self.assertEqual(rc, 0, err)
+            self.assertIn(f"orgs/{ORG}.json is not in {SETTINGS}", out)
+            self.assertNotIn("matches", out)
+            self.assertEqual("(unmanaged)" in out, bool(live))
+            d = json.loads(self.cli(["plan", ORG, "--json"], g)[1])
+            self.assertEqual((d["policy_file"], d["drift"]), ("absent", None))
+            # verify cannot judge GitHub against a file that is not there, and no apply can fix it: 2, never 0 or 1.
+            rc, out, err = self.cli(["verify", ORG], g)
+            self.assertEqual(rc, 2)
+            self.assertIn(f"orgs/{ORG}.json is not in {SETTINGS}", err)
+            self.assertNotIn("matches", out)
+            rc, out, _ = self.cli(["verify", ORG, "--json"], g)
+            self.assertEqual((rc, json.loads(out)["policy_file"], json.loads(out)["drift"]), (2, "absent", None))
+            rc, out, err = self.cli(["apply", ORG, "--yes"], g)
+            self.assertEqual(rc, 2)
+            self.assertIn("nothing written", err)
+            rc, out, _ = self.cli(["apply", ORG, "--yes", "--json"], g)
+            self.assertEqual((rc, json.loads(out)["policy_file"], json.loads(out)["written"]), (2, "absent", []))
+            self.assertEqual(g.writes, [])
+        # A file that is there says so too.
+        d = json.loads(self.cli(["plan", ORG, "--json"], OrgGithub(org_file(), [live_detail()]))[1])
+        self.assertEqual((d["policy_file"], d["drift"]), ("present", False))
 
     def test_an_org_typed_in_another_case_reads_the_registered_spelling(self):
         # GitHub's contents API is case-sensitive in a file path, its orgs/ API is not: the fake answers likewise.

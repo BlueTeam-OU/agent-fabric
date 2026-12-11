@@ -4,18 +4,21 @@ actions plan` says what GitHub would have to change to match the file, `verify` 
   fabric-repo-policy actions plan   <org> [--json]         exit 0; the differences, or that GitHub matches
   fabric-repo-policy actions verify <org> [--json]         exit 0 when GitHub matches the file, 1 on any difference
                                                            (an unmanaged policy is one), 2 for what could not be read
+                                                           and when there is no file
   fabric-repo-policy actions apply  <org> [--yes] [--json] the plan; with --yes, POSTs a policy GitHub lacks and PUTs one
                                                            that differs, then reads back. exit 0 when the read-back
                                                            matches (or with no --yes), 1 when a write was refused or
-                                                           the read-back still differs, 2 as plan. An unmanaged policy
+                                                           the read-back still differs, 2 as verify. An unmanaged policy
                                                            is reported and left alone, and does not make apply exit 1:
                                                            apply never deletes, so it cannot be what apply failed to fix.
 
-WHERE THE FILE IS. orgs/<org>.json in the default branch of the settings repository of the client whose registered
-projects' first remote is in <org> (settings_repo_of_org); never a working copy or a pull request's head. No such file
-(404 while the settings repository itself answers) is no policy: plan and verify then report every policy GitHub holds as
-unmanaged, apply refuses (exit 2, nothing written). A file that cannot be read, is not JSON or fails problems() is an
-error, never "no policy".
+WHERE THE FILE IS. orgs/<org>.json, <org> spelled as the registry's remotes spell it (org_home), in the default branch
+of the settings repository of the client whose registered projects' first remote is in <org> (settings_repo_of_org);
+never a working copy or a pull request's head. No such file (404 while the settings repository itself answers) is its
+own outcome, neither a match nor a difference: plan says there is no file and lists GitHub's policies as unmanaged (exit
+0); verify exits 2, not 1, because 1 says apply would remove the difference and apply cannot write without the file;
+apply refuses (exit 2, nothing written). --json carries "policy_file": "absent" and "drift": null; with a file,
+"present". A file that cannot be read, is not JSON or fails problems() is an error (2), never "no file".
 
 THE FILE. {"description": str, "actions_policies": [ {name, description, enforcement, conditions, rules} ]}, shape in
 problems(). `description` (the file's and each policy's) is ours: it is never sent to GitHub. Unknown keys are refused
@@ -389,13 +392,9 @@ def run(argv: list[str], api: Callable[..., Any] = api, out=sys.stdout, err=sys.
         org, settings = org_home(org, registry, clients)
         doc = fetch(settings, org, api)
         if doc is None:
-            source = f"orgs/{org}.json is not in {settings}: every policy GitHub holds is unmanaged"
-            if verb == "apply":
-                print(f"fabric-repo-policy: {source}; apply needs the file: nothing written", file=err)
-                return 2
-        else:
-            source = f"orgs/{org}.json in {settings}"
-        desired = (doc or {}).get("actions_policies", [])
+            return _absent(verb, org, settings, as_json, api, out, err)
+        source = f"orgs/{org}.json in {settings}"
+        desired = doc.get("actions_policies", [])
         live = read_live(org, api)
         found = differences(desired, live)
     except Unreadable as e:
@@ -403,13 +402,39 @@ def run(argv: list[str], api: Callable[..., Any] = api, out=sys.stdout, err=sys.
         return 2
     if verb != "apply":
         if as_json:
-            print(json.dumps({"organisation": org, "verb": verb, "drift": bool(found), "blocking": blocking(found),
-                              "differences": found, "policy_source": source}, sort_keys=True), file=out)
+            print(json.dumps({"organisation": org, "verb": verb, "policy_file": "present", "drift": bool(found),
+                              "blocking": blocking(found), "differences": found, "policy_source": source},
+                             sort_keys=True), file=out)
         else:
             print(f"policy: {source}", file=out)
             _print_plan(org, found, out)
         return 1 if (found and verb == "verify") else 0
     return _apply(org, desired, live, found, yes, as_json, source, api, out, err, read_back_waits, sleep)
+
+
+def _absent(verb: str, org: str, settings: str, as_json: bool, api: Callable[..., Any], out, err) -> int:
+    """No orgs/<org>.json: neither a match nor a difference, so never "matches" and never drift false. plan says so
+    and lists what GitHub holds (exit 0, as plan always is); verify and apply exit 2 (module docstring)."""
+    source = f"orgs/{org}.json is not in {settings}"
+    if verb == "plan":
+        found = differences([], read_live(org, api))
+        if as_json:
+            print(json.dumps({"organisation": org, "verb": verb, "policy_file": "absent", "drift": None, "blocking": [],
+                              "differences": found, "policy_source": source}, sort_keys=True), file=out)
+        else:
+            print(f"policy: none ({source})", file=out)
+            print(f"{org}: no Actions policy file to compare; GitHub holds {len(found)} policy(ies), none managed",
+                  file=out)
+            for line in found:
+                print(f"  {line}", file=out)
+        return 0
+    if as_json:
+        print(json.dumps({"organisation": org, "verb": verb, "policy_file": "absent", "drift": None,
+                          **({"written": []} if verb == "apply" else {}), "policy_source": source},
+                         sort_keys=True), file=out)
+    print(f"fabric-repo-policy: {source}; {verb} needs the file"
+          f"{': nothing written' if verb == 'apply' else ''}", file=err)
+    return 2
 
 
 def _apply(org, desired, live, found, yes, as_json, source, api, out, err, waits, sleep) -> int:
@@ -430,8 +455,9 @@ def _apply(org, desired, live, found, yes, as_json, source, api, out, err, waits
             if written:
                 print("fabric-repo-policy: what was written before it stays; a rerun is safe", file=err)
             if as_json:
-                print(json.dumps({"organisation": org, "verb": "apply", "written": written, "possibly_written": possible,
-                                  "error": f"{e.what}: {e.reason}", "policy_source": source}, sort_keys=True), file=out)
+                print(json.dumps({"organisation": org, "verb": "apply", "policy_file": "present", "written": written,
+                                  "possibly_written": possible, "error": f"{e.what}: {e.reason}",
+                                  "policy_source": source}, sort_keys=True), file=out)
             elif possible:
                 print(f"possibly written (outcome unknown): {', '.join(possible)}", file=out)
             return 1
@@ -448,8 +474,8 @@ def _apply(org, desired, live, found, yes, as_json, source, api, out, err, waits
         # An unmanaged policy stays by design, so it is no failure of the write.
         rc = 1 if blocking(after) else 0
     if as_json:
-        print(json.dumps({"organisation": org, "verb": "apply", "written": written, "after": after, "drift": bool(found),
-                          "blocking": blocking(found), "differences": found, "notes": notes,
+        print(json.dumps({"organisation": org, "verb": "apply", "policy_file": "present", "written": written,
+                          "after": after, "drift": bool(found), "blocking": blocking(found), "differences": found, "notes": notes,
                           "possibly_written": possible, "policy_source": source}, sort_keys=True), file=out)
     else:
         print(f"policy: {source}", file=out)
