@@ -301,6 +301,14 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("usage: fabric-repo-policy plan|verify", r.stderr)
 
+    def test_the_shim_header_names_the_actions_verbs(self):
+        with open(os.path.join(HERE, "bin", "fabric-repo-policy"), encoding="utf-8") as f:
+            header = f.read().split("set -uo pipefail", 1)[0]
+        for line in ("fabric-repo-policy actions plan|verify <org> [--json]",
+                     "fabric-repo-policy actions apply <org> [--yes] [--json]",
+                     "tools/fabric/github/actions_policy.py"):
+            self.assertIn(line, header)
+
 
 class Apply(unittest.TestCase):
     """apply: the plan, then with --yes only what differs, exactly as render() says it, then a read-back."""
