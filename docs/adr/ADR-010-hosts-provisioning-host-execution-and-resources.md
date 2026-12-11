@@ -102,7 +102,13 @@ that killed the host without privilege and without anything going stale.
 6. Every provisioning step is `must`, `probe` or `best_effort`; the command
    is idempotent and completes an account that came out short. It prints
    what only a person can do (the GPG secret key, `.credentials.json`, the
-   first workspace-trust dialog).
+   first workspace-trust dialog). A probe answers what a path is or it
+   stops the run: only "no such file" (ENOENT, ENOTDIR) reads as absent,
+   and any other error, a non-zero exit or a missing answer is a stop,
+   never a "no". The one probe that still reads every failure as "no",
+   the root `test -S` of the account's user-manager bus before the
+   carrier starts, leaves the account installed and says it is not
+   started, which a re-run completes.
 7. GitHub's host keys are installed from the committed published set
    (`runtime/provisioning/github-host-keys` and its fingerprints, checked
    by `tests/static.sh`), never from `ssh-keyscan`; a rotation is a
@@ -224,6 +230,19 @@ that killed the host without privilege and without anything going stale.
     a session runs in one. Where the bound on memory goes instead is
     the account quota of §2.
 
+17. **Provisioning batches its calls only inside the account's own
+    shell** (A 2026-12-12): calls are folded into one when they run as
+    the account (`sudo -n -u <login> -H env -i …`, one login shell, or
+    one `fabric-python -I` probe, each answer tagged and every tag
+    checked). This is the worker's own `sudo -u` under rule 1, not a
+    tool's. What runs as root (creating the account, its groups, the
+    ownership of its home) stays the separate commands it is: no new
+    root helper is written to save calls, and nothing is ever batched
+    into one root script, which would run the account's network
+    fetches and installers as root. A probe that needs no root runs as
+    the account. A proposal to cut provisioning's sudo calls further
+    answers this rule first.
+
 ## 6. Consequences
 
 - A killed holder releases its lease; a harness ending a timed-out call
@@ -268,7 +287,8 @@ Accepted and in force: host execution and the host lease.
   `tests/test_hostexec_cli.py`), `bin/fabric-host`.
 - `runtime/provisioning/README.md`, `runtime/provisioning/platform/README.md`,
   `runtime/provisioning/moveto/README.md`, `new-agent.sh`,
-  `persist-accounts.sh`, `github-host-keys`.
+  `persist-accounts.sh`, `github-host-keys`; the worker and its read-backs,
+  `tools/fabric/provisioning/worker.py` and `verify.py`.
 - `bin/fabric-lease`, `tests/test_fabric_lease_cli.py`.
 - The live checks in Evidence. ADR-002 (placement is not identity),
   ADR-009 (account operations through the control plane).
@@ -293,3 +313,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-08 | A harness unit outlives an OOM-killed process and carries no memory cap of its own | §5 rule 16 (#826, j1360/j1361) |
 | 2026-12-08 | The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim | §2, §5 rules 9 and 15, §7 (j1362) |
 | 2026-12-09 | A rustup account's cargo reaches the cpu shim through a per-login wrapper | §5 rule 9: the October rejection of a per-login shim is narrowed (#834, j1362, j1397) |
+| 2026-12-12 | Provisioning's privileged surface: batching only inside the account's own shell; a probe error stops the run | §5 rule 6: what a probe's error means; §5 rule 17 (#663, j168, j73) |
