@@ -11,7 +11,8 @@ while the order holds, and nothing else in the tree notices when it stops:
       contributor's entry admits tools/ and tests/, so a python3 on them, a
       pip install (which puts the checkout first on sys.path) or `sudo
       python_pin.py` before it would run branch code beside the operator's
-      checkout. A run: there calls only commands of an allow-list, since the
+      checkout. A run: there calls only commands of an allow-list, and git
+      only subcommands of one, since the
       ways to reach the branch's code (an interpreter, a build tool, a cd into
       the tree, a test runner) cannot all be listed;
   (b) no step at all lies between that checkout and the judging step;
@@ -272,9 +273,13 @@ _PATH = re.compile(r"(?<![\w/.:@-])(?:\./)?(?:%s)/" % "|".join(re.escape(d) for 
 # What the steps before the judging step run today (the timestamp proofs' fetch
 # and the operator probe), and no more: a command added there is judged by
 # widening this list, not by a detector that guesses what runs branch code.
-# `git` is listed because those steps run it; which git runs and what it reads
-# are held by refusing any assignment before a command and by _PATH below.
 ALLOWED_COMMANDS = frozenset({"git", "echo", "[", "exit"})
+# git runs other programs on request: an alias, a hook, core.fsmonitor or
+# core.sshCommand set by -c, a helper found by --exec-path, a repository or work
+# tree moved by -C or --git-dir. So git is held to the subcommands those steps
+# run, with no option before the subcommand; which git runs is held by refusing
+# any assignment before a command, and which paths it reads by _PATH below.
+ALLOWED_GIT = frozenset({"fetch", "cat-file"})
 SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "fi", "!", "{", "}"})
 # A command inside a word is a command too, and the scan below reads no quoted text.
 _SUBSTITUTION = re.compile(r"\$\(|`|<<|[<>]\(")
@@ -344,7 +349,8 @@ def _segments(run: str) -> list[list[str]] | None:
 
 def _command(words: list[str]) -> list[str]:
     """A simple command's words from its command word on: the redirects and shell
-    keywords before it dropped."""
+    keywords before it dropped. An assignment before a command is kept as the
+    command word: it can change which program the next word runs."""
     words = list(words)
     while words:
         redirect = _REDIRECT.match(words[0])
@@ -355,16 +361,6 @@ def _command(words: list[str]) -> list[str]:
         else:
             break
     return words
-
-
-def commands(run: str) -> list[str] | None:
-    """The command word of each simple command in a run: script, None where the
-    script cannot be read (_segments). An assignment before a command is
-    returned as the command: it can change which program the next word runs."""
-    segments = _segments(run)
-    if segments is None:
-        return None
-    return [words[0] for words in map(_command, segments) if words]
 
 
 def is_checkout(step: dict) -> bool:
@@ -388,12 +384,16 @@ def branch_code(step: dict) -> str | None:
     found = _SUBSTITUTION.search(run)
     if found:
         return f"a command substitution or here-document: {found.group(0)!r}"
-    words = commands(run)
-    if words is None:
+    segments = _segments(run)
+    if segments is None:
         return "a script this check cannot read: an unterminated quote or a backslash escape"
-    for word in words:
-        if word not in ALLOWED_COMMANDS:
-            return f"a command not on the allow-list: {word!r}"
+    for cmd in map(_command, segments):
+        if not cmd:
+            continue
+        if cmd[0] not in ALLOWED_COMMANDS:
+            return f"a command not on the allow-list: {cmd[0]!r}"
+        if cmd[0] == "git" and (len(cmd) < 2 or cmd[1] not in ALLOWED_GIT):
+            return f"a git subcommand or option not on the allow-list: {' '.join(cmd[1:2])!r}"
     found = _PATH.search(run)
     if found:
         return f"a repository path: {found.group(0).strip()!r}"
@@ -618,7 +618,14 @@ def main() -> int:
             ("a python shell", {"run": "print(1)", "shell": "python"}),
             ("a command after a comment's apostrophe", {"run": "# it's fine\nmake test\necho 'done'"}),
             ("a command between escaped quotes", {"run": "echo it\\'s; make test; echo \\'x"}),
-            ("a PATH assignment before git", {"run": "PATH=tools:$PATH git fetch"})):
+            ("a PATH assignment before git", {"run": "PATH=tools:$PATH git fetch"}),
+            ("a git alias that runs a program", {"run": "git -c alias.t='!make test' t"}),
+            ("git -c core.fsmonitor", {"run": "git -c core.fsmonitor=x status"}),
+            ("git -c core.sshCommand", {"run": "git -c core.sshCommand='sh x.sh' fetch origin"}),
+            ("git --exec-path", {"run": "git --exec-path=bin frob"}),
+            ("git -C into the tree", {"run": "git -C tools log"}),
+            ("git config", {"run": "git config core.hooksPath x"}),
+            ("a git subcommand not on the list", {"run": "git status"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
