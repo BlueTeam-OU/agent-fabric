@@ -1935,6 +1935,33 @@ def case_a_cited_operator_record_resolves_in_the_operator_tree() -> None:
         assert cited + "docs/adr/ADR-902-gone.md, which does not exist" in got, got
 
 
+def case_a_cited_operator_record_is_a_finding_while_the_engine_keeps_operator() -> None:
+    """#870 F5: with operator/ tracked in the engine (steps B to D) its docs/adr/ is its own and has no shim, so a
+    citation found only under operator/docs/ stays a finding, as before the operator-tree lookup."""
+    import importlib.util
+    from instance_fixtures import nested_fabric
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test_doc_paths_nested", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = nested_fabric(tmp, {"docs/live-checks/2026-12-01-x.md": "# evidence\n",
+                                     "docs/adr/ADR-900-org.md": "# an organisational record\n"},
+                               {"docs/adr/ADR-901-engine.md": "# an engine record\n",
+                                "tools/fabric/cites.py": "# docs/live-checks/2026-12-01-x.md, "
+                                "docs/adr/ADR-900-org.md, docs/adr/ADR-901-engine.md\n"})
+        saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+        try:
+            got = lint.doc_path_findings(nested)
+        finally:
+            for k, v in saved.items():
+                if v is not None:
+                    os.environ[k] = v
+        cited = "tools/fabric/cites.py: cites "
+        assert cited + "docs/live-checks/2026-12-01-x.md, which does not exist" in got, got
+        assert cited + "docs/adr/ADR-900-org.md, which does not exist" in got, got
+        assert cited + "docs/adr/ADR-901-engine.md, which does not exist" not in got, got
+
+
 def case_arm_direct_block() -> None:
     """arm.json's optional `direct` block: roles in the catalogue, a
     compilable pr_paths, and cases it matches; no block, no finding."""
@@ -3453,6 +3480,7 @@ def main() -> int:
         case_every_registered_project_declares_a_gzcoord_config,
         case_a_cited_fabric_document_must_resolve,
         case_a_cited_operator_record_resolves_in_the_operator_tree,
+        case_a_cited_operator_record_is_a_finding_while_the_engine_keeps_operator,
         case_a_committed_agent_key_needs_its_lineage,
         case_a_committed_agent_source_may_not_pin_effort,
         case_index_description_drift_is_caught,

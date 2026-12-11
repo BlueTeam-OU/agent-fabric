@@ -125,8 +125,11 @@ def doc_path_findings(root: str | None = None) -> list[str]:
         pass
     exempt = DOC_PATH_EXEMPT + tuple(pre + p for pre in sorted(prefixes - {""}) for p in DOC_PATH_EXEMPT)
     # A cited live check or decision record may be the operator's: after move-plan step D the engine keeps
-    # neither directory nor a shim to them, so such a citation also resolves in the operator's tree.
-    operator_dirs = (("docs/live-checks/", roots.live_checks_dir(engine=root)), ("docs/adr/", roots.adr_dir(engine=root)))
+    # neither directory nor a shim to them, so such a citation also resolves in the operator's tree. Only then:
+    # while the engine tracks operator/, its docs/adr/ is its own, and a citation found only under operator/
+    # stays a finding as it always was (review of #870, F5).
+    operator_dirs = () if any(f.startswith("operator/") for f in files) else (
+        ("docs/live-checks/", roots.live_checks_dir(engine=root)), ("docs/adr/", roots.adr_dir(engine=root)))
     out: list[str] = []
     for rel in files:
         if rel.startswith(exempt) or "/test_" in f"/{rel}" or "/tests/" in f"/{rel}":
