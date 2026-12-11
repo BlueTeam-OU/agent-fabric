@@ -342,6 +342,21 @@ def _segments(run: str) -> list[list[str]] | None:
     return segments
 
 
+def _command(words: list[str]) -> list[str]:
+    """A simple command's words from its command word on: the redirects and shell
+    keywords before it dropped."""
+    words = list(words)
+    while words:
+        redirect = _REDIRECT.match(words[0])
+        if redirect:
+            del words[:1 if redirect.group(1) else 2]
+        elif words[0] in SHELL_KEYWORDS:
+            del words[0]
+        else:
+            break
+    return words
+
+
 def commands(run: str) -> list[str] | None:
     """The command word of each simple command in a run: script, None where the
     script cannot be read (_segments). An assignment before a command is
@@ -349,18 +364,7 @@ def commands(run: str) -> list[str] | None:
     segments = _segments(run)
     if segments is None:
         return None
-    found = []
-    for words in segments:
-        while words:
-            redirect = _REDIRECT.match(words[0])
-            if redirect:
-                del words[:1 if redirect.group(1) else 2]
-            elif words[0] in SHELL_KEYWORDS:
-                del words[0]
-            else:
-                found.append(words[0])
-                break
-    return found
+    return [words[0] for words in map(_command, segments) if words]
 
 
 def is_checkout(step: dict) -> bool:
@@ -396,23 +400,42 @@ def branch_code(step: dict) -> str | None:
     return None
 
 
+_NONZERO = re.compile(r"^0*[1-9]\d*\Z")
+
+
+def _tests_checkout(words: list[str], flag: str) -> bool:
+    want = ["[", flag, CHECKOUT_PATH, "]"]
+    return any(words[i:i + 4] == want for i in range(len(words)))
+
+
 def refuses_existing_checkout(step: dict) -> bool:
-    """An unconditional run: that tests both -e and -L on the checkout path and fails
-    in that test's own `then … fi`, before any early `exit 0` of the same script."""
+    """An unconditional run: that tests both -e and -L on the checkout path and runs
+    `exit N`, N non-zero, as a command of that test's own `then … fi`, with no exit
+    of any other status before the test. Read as commands (_segments), so an exit
+    in a comment or in quoted or echoed text is no refusal."""
     run = step.get("run")
     if not isinstance(run, str) or "if" in step:
         return False
-    test_e = re.search(r"\[\s+-e\s+['\"]?%s['\"]?\s+\]" % re.escape(CHECKOUT_PATH), run)
-    test_l = re.search(r"\[\s+-L\s+['\"]?%s['\"]?\s+\]" % re.escape(CHECKOUT_PATH), run)
-    if not (test_e and test_l):
+    segments = _segments(run)
+    if segments is None:
+        return False
+    test_e = next((i for i, w in enumerate(segments) if _tests_checkout(w, "-e")), None)
+    test_l = next((i for i, w in enumerate(segments) if _tests_checkout(w, "-L")), None)
+    if test_e is None or test_l is None:
+        return False
+    # A bare `exit` leaves with the last command's status, which may be 0.
+    if any((cmd := _command(w)) and cmd[0] == "exit" and not (len(cmd) > 1 and _NONZERO.match(cmd[1]))
+           for w in segments[:min(test_e, test_l)]):
         return False
     # Up to the first `fi` only: the probe fails later for other reasons (its empty
     # deploy key), and an exit there must not stand in for this refusal's.
-    after = run[max(test_e.end(), test_l.end()):]
-    block_end = re.search(r"(?:^|[;&|\n])\s*fi\b", after)
-    refusal = re.search(r"\bexit\s+[1-9]", after[:block_end.start()] if block_end else "")
-    early_ok = re.search(r"\bexit\s+0\b", run)
-    return bool(refusal) and not (early_ok and early_ok.start() < min(test_e.start(), test_l.start()))
+    for words in segments[max(test_e, test_l) + 1:]:
+        if words[:1] == ["fi"]:
+            return False
+        cmd = _command(words)
+        if cmd[:1] == ["exit"] and len(cmd) > 1 and _NONZERO.match(cmd[1]):
+            return True
+    return False
 
 
 def violations(doc: dict) -> list[str]:
@@ -542,6 +565,11 @@ def main() -> int:
     fails_with("mutation: the refusal's own exit 1 removed, a later exit 1 kept -> (c)",
                mutate(refusal_without_exit), "(c)")
     fails_with("mutation: a pip install before the judging step -> (a)", mutate(pip_before), "(a)")
+    for label, text in (("commented out", "# exit 1"), ("only echoed", 'echo "would exit 1"'),
+                        ("in a warning", 'echo "::warning::.operator-main found; exit 1 skipped"')):
+        def disarmed(steps, text=text):
+            steps[2]["run"] = steps[2]["run"].replace("exit 1", text, 1)
+        fails_with(f"mutation: the refusal's exit 1 {label} -> (c)", mutate(disarmed), "(c)")
     fails_with("mutation: the refusal placed after the probe's early exit 0 -> (c)",
                mutate(refusal_after_early_exit), "(c)")
 
