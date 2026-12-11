@@ -1901,6 +1901,40 @@ def case_a_cited_fabric_document_must_resolve() -> None:
         assert code == 1, "a dangling citation is a finding"
 
 
+def case_a_cited_operator_record_resolves_in_the_operator_tree() -> None:
+    """An engine file citing docs/live-checks/<x>.md or docs/adr/<x>.md cites an operator record: after move-plan
+    step D the engine has neither directory, nor a shim to them, and the record is found in the operator's tree
+    (roots.live_checks_dir, roots.adr_dir), never as "<engine>/docs/...". A citation in neither tree is still a
+    finding, and an engine record still resolves in the engine."""
+    import importlib.util
+    from instance_fixtures import split_fabric
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test_doc_paths", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, _, clone = split_fabric(tmp, {"docs/live-checks/2026-12-01-x.md": "# evidence\n",
+                                              "docs/adr/ADR-900-org.md": "# an organisational record\n"},
+                                        {"docs/adr/ADR-901-engine.md": "# an engine record\n",
+                                         "tools/fabric/cites.py": "# docs/live-checks/2026-12-01-x.md, "
+                                         "docs/adr/ADR-900-org.md, docs/adr/ADR-901-engine.md, "
+                                         "docs/live-checks/2026-12-02-gone.md, docs/adr/ADR-902-gone.md\n"})
+        saved = os.environ.get("AGENT_FABRIC_OPERATOR")
+        os.environ["AGENT_FABRIC_OPERATOR"] = clone   # operator_root() after step D: the operator's own tree
+        try:
+            got = lint.doc_path_findings(engine)
+        finally:
+            if saved is None:
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+            else:
+                os.environ["AGENT_FABRIC_OPERATOR"] = saved
+        cited = "tools/fabric/cites.py: cites "
+        assert cited + "docs/live-checks/2026-12-01-x.md, which does not exist" not in got, got
+        assert cited + "docs/adr/ADR-900-org.md, which does not exist" not in got, got
+        assert cited + "docs/adr/ADR-901-engine.md, which does not exist" not in got, got
+        assert cited + "docs/live-checks/2026-12-02-gone.md, which does not exist" in got, got
+        assert cited + "docs/adr/ADR-902-gone.md, which does not exist" in got, got
+
+
 def case_arm_direct_block() -> None:
     """arm.json's optional `direct` block: roles in the catalogue, a
     compilable pr_paths, and cases it matches; no block, no finding."""
@@ -3412,6 +3446,7 @@ def main() -> int:
         case_every_registered_project_declares_an_arm_json,
         case_every_registered_project_declares_a_gzcoord_config,
         case_a_cited_fabric_document_must_resolve,
+        case_a_cited_operator_record_resolves_in_the_operator_tree,
         case_a_committed_agent_key_needs_its_lineage,
         case_a_committed_agent_source_may_not_pin_effort,
         case_index_description_drift_is_caught,
