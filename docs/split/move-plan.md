@@ -125,15 +125,15 @@ operator tree. Each one needs a design before it moves:
    listed. The taxonomy and the remits are the operator's own first commit.
 5. **The git-object readers name the operator's path.** Each reader in that list asks
    `roots` for the relative path of what it reads (for example `operator/policies/authority.json`
-   once step B lands), and the two CI steps archive it. A shim cannot do this (§1). The CI
-   steps ask main's `roots`, the copy inside the `tools/fabric` they archive from
+   once step B lands), and CI's authority-and-signing step archives it. A shim cannot do this
+   (§1). That step asks main's `roots`, the copy inside the `tools/fabric` they archive from
    `origin/main`, for the paths and for the operator prefix that `AGENT_FABRIC_OPERATOR`
    names under `$base`. The branch's `roots` would name `operator/` in step B's own pull
    request, before main has it. Needed before step B. `policies/forge-keys/` was left open
    after the readers moved: `ban_unsigned_commits.py` and the signing lint read it beside
    `signing.json`, through the operator's tree. The owner chose on 2026-11-22 that the keys
    move with `signing.json` (ADR-045 A 2026-11-22): §1 lists the folder, `roots` names it, and
-   CI's signing step archives `<main's prefix>policies/forge-keys` beside what `git_path`
+   CI's signing check archives `<main's prefix>policies/forge-keys` beside what `git_path`
    names, since main's `roots` does not know the folder until step B is on main.
 6. **The authority guards read the operator's `main`, or refuse.** After step D, agent-fabric
    has no `policies/authority.json`. `is_fabric_itself` would then answer False, and the
@@ -151,7 +151,9 @@ operator tree. Each one needs a design before it moves:
    `AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1`, so there a guard's exit 4 is NOT ENFORCED
    and any other status still fails; anywhere else exit 4 fails too. The signing check
    (the key-trust hazard, §4) runs in that same step and, past step D, reads the same
-   checkout at its own root (j1119). The owner adds the key
+   checkout at its own root (j1119). With no operator named and none on disk it answers
+   exit 4 as the guards do, set aside alike where the gate is elsewhere (j1432); with an
+   operator named, a missing `policies/signing.json` refuses, exit 1 (j1431). The owner adds the key
    as `OPERATOR_DEPLOY_KEY`, an Actions secret and a Dependabot secret both.
 
 7. **The shell readers prefer the engine's `operator/` while it exists.** Step A's three
@@ -232,7 +234,10 @@ path of the other (read back below), so the merge has no conflict.
 The run is deterministic: the same callback on the same source commit gives the same tip,
 and a commit's sha depends only on its ancestors. A run at a later `main` therefore extends
 the same history. Step C can land before step D, and step D re-runs it on the `main` it
-removes `operator/` from and merges only what is new. Step D proves that the operator's
+removes `operator/` from, at the commit just before its `git rm -r operator/`, and merges
+only what is new. Run on a `main` that already holds the removal, the callback imports the
+removal too, a delete of the whole operator tree; the tree check below fails there, since
+the source has no `operator/` left (j1318). Step D proves that the operator's
 `main` holds exactly `origin/main:operator`, or it does not land. Between the two, the
 operator's data are still written only in agent-fabric's `operator/`; a change to a §1 path
 on blueteam-fabric before step D is refused in review.
@@ -310,7 +315,7 @@ exist").
 
 ## 4. Hazards
 
-- **The key-trust anchor moves** (ADR-045 §6). CI's signing step judges a branch by
+- **The key-trust anchor moves** (ADR-045 §6). CI's signing check judges a branch by
   main's keys, holders and registry (`git archive origin/main … identities/keys …`), so
   that a branch cannot admit its own key. After step D those are the operator's `main`.
   Engine CI reads the operator's `main` through a read-only deploy key on

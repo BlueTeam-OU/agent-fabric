@@ -131,6 +131,13 @@ def operator_root(environ: Mapping[str, str] | None = None, *, empty_is_set: boo
     return os.path.join(tree, "operator") if tree else tree
 
 
+def operator_named(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether operator_root() is the exported AGENT_FABRIC_OPERATOR, not the
+    engine's operator/ fallback: for a reader that holds a named operator to
+    more than a tree it merely fell back on (ban_unsigned_commits, CI's gate)."""
+    return bool(_env(environ).get(ENV_OPERATOR))
+
+
 def _under(root: str | None, environ: Mapping[str, str] | None, engine: str | None, *parts: str) -> str:
     return os.path.join(operator_root(environ, engine=engine) if root is None else root, *parts)
 

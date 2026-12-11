@@ -378,6 +378,32 @@ def main() -> int:
               r2.stdout)
         check("…present, nothing", r4.returncode == 0 and r4.stdout == "", r4.stdout)
 
+        # A gate whose script is not found asks; it never passes in silence. The pipe-status entry was
+        # `[ -f "$f" ] && bash "$f"; true` and exited 0 with nothing on a host whose managed file did not run it
+        # (gzapi.brand#19 F1, j182). Every PreToolUse entry runs with no fabric root, no HOME and no managed file,
+        # so no script is found. plan-hold is no gate: it marks the inbox held and refuses nothing, and an ask
+        # on every tool call where it is missing would hold the session, not the inbox.
+        no_gate = ("plan-hold",)
+        for rel in ("runtime/claude-code/workspace/settings.json", ".claude/settings.json"):
+            doc = json.load(open(os.path.join(ROOT, rel), encoding="utf-8"))
+            silent, seen = [], 0
+            for event, matcher, h in hooks_of(doc):
+                if event != "PreToolUse" or any(f"hooks/{n}." in h["command"] for n in no_gate):
+                    continue
+                seen += 1
+                cmd = h["command"].replace("/etc/claude-code/managed-settings.json", os.path.join(tmp, "no-managed.json"))
+                payload = {"tool_name": (matcher or "Bash").split("|")[0], "tool_input": {"command": "ls"}}
+                r = subprocess.run(["sh", "-c", cmd], input=json.dumps(payload), env={"PATH": "/usr/bin:/bin"},
+                                   capture_output=True, text=True, timeout=30)
+                try:
+                    said = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"]
+                except (ValueError, KeyError, TypeError):
+                    said = None
+                if r.returncode != 0 or said != "ask":
+                    silent.append((matcher, h["command"][:120], r.returncode, r.stdout[-120:]))
+            check(f"{rel}: every PreToolUse gate whose script is not found asks ({seen} run)", seen >= 7 and not silent,
+                  silent)
+
         # A project's settings rendered before the template had the gate call the forwarder by path, ungated (j549):
         # the forwarder carries the same test. Its managed file and pinned interpreter are aimed at scratch, the
         # interpreter one that marks it ran; alone in scratch a forwarder that checks for its module asks instead.

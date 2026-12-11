@@ -823,7 +823,7 @@ def test_a_break_in_a_title_does_not_split_the_heading_or_cut_the_index_entry(tm
     mis-described. The title is one line wherever it is written, and lint agrees with the index."""
     drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [
         {"class": "domain", "topic": "one", "title": "Compose the sections\nof a message", "body": "The body.", "evidence": ["h1"]},
-        {"class": "domain", "topic": "two", "title": "Double  space stays", "body": "Other.", "evidence": ["h1"]}])})
+        {"class": "domain", "topic": "two", "title": "Double  space stays", "body": "Other.", "evidence": ["h2"]}])})
     proc = ta.run_assemble(drain, claims_dir, out)
     assert proc.returncode == 1 and "TITLES WITH A LINE BREAK" in proc.stderr, proc.stderr   # refused, yet the file written is one line
     text = ta.read(ta.dom(out, "alpha", "domain", "one.md"))

@@ -2,7 +2,7 @@
 role: "fabric-coordinator"
 class: rationale
 topic: "d9-public-port-fabric-h2"
-description: "D9 = fabric-h2 InterWeave on public 195.69.140.18; any source, whole range, exposure accepted by owner 11-14 (#597); probe waits on provider"
+description: "D9 = fabric-h2 InterWeave on public an outside address; any source, whole range, exposure accepted by owner 11-14 (#597); probe waits on provider"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-11-17"
@@ -15,7 +15,7 @@ derived_from:
   - 66021287aed5ee99
 ---
 
-## D9 = fabric-h2 InterWeave on public 195.69.140.18; any source, whole range, exposure accepted by owner 11-14 (#597); probe waits on provider
+## D9 = fabric-h2 InterWeave on public an outside address; any source, whole range, exposure accepted by owner 11-14 (#597); probe waits on provider
 
 The owner, in architect-cto-01's session on 2026-11-13, said "public ip and port was my raccomandation" for D9: fabric-h2 cannot dial back to develop-qzapp. architect-cto relayed it in INFO 01a1d37c-9bcc. My answers are REPLY 01a1d37c-a5a3 and REPLY 01a1d37d-4deb.
 
@@ -42,11 +42,11 @@ Related: [[interweave-only-cutover-owner-decisions]], [[h2-owner-answers-2026-11
 
 So the public IP is upstream of s13337, at the provider's NAT, outside the PVE API. Ask the owner for it, or for where the provider's panel shows it.
 
-**Resolved 07:10Z (devex-tooling REPLY 01a1d3be-a648, the owner's word in its session):** OPNsense exists but the provider manages it, outside the PVE token's view. fabric-h2's public address is 195.69.140.18. The provider's OPNsense forwards the InterWeave port from there to a private-network address. The owner asks the provider for the forward, and we touch nothing. Still open: Stage 18 / the network rows on the pinned 0.2.0 release.
+**Resolved 07:10Z (devex-tooling REPLY 01a1d3be-a648, the owner's word in its session):** OPNsense exists but the provider manages it, outside the PVE token's view. fabric-h2's public address is an outside address. The provider's OPNsense forwards the InterWeave port from there to a private-network address. The owner asks the provider for the forward, and we touch nothing. Still open: Stage 18 / the network rows on the pinned 0.2.0 release.
 
 2026-11-13 (architect-cto-01 INFO 01a1d6df): the kept connection is an InterWeave rule on main since #657 (c94f6be69), CONNECTIVITY.md §14. One direct connection per allowed data-plane peer is held past the 60 s idle timeout and pinged every 15 s. It is on in every profile. Only the side with a static-bootstrap entry redials: about 1 s after a daemon restart; backoff 30 s → 5 min, not measured. The side with no address never redials. Not yet proved: idle past 180 s on two real hosts, NAT, carrier drop. My two-host check is the first measurement, and its figures go to architect-cto-01. The consumer's record is InterWeave#665 (ADR-0055 d2, d5b).
 
-**2026-11-14, j816 (BlueTeam-OU/agent-fabric#597):** the owner chose any source over the whole range 47100-47199 (provider DNAT 195.69.140.18 → a private-network address, requested 11-13, unconfirmed). In my session the owner explicitly accepted the internet-reachable handshake/parser exposure before the Stage 18 gate closes, so that word is no longer open. #597 amends ADR-064 rule 1 (any-source forward allowed where the coordinator has no fixed address, on the owner's word) and ADR-069 rule 2 + a §1 row, and sets fabric-h2 interweave_address 195.69.140.18 (inert: no roster row names a host). It also contradicts my 11-13 plan to forward "only the profiles' ports". Next: when the provider confirms, send devex-tooling a REQUEST to probe from develop-qzapp with the throwaway account's port. No roster row names fabric-h2 before that.
+**2026-11-14, j816 (BlueTeam-OU/agent-fabric#597):** the owner chose any source over the whole range 47100-47199 (provider DNAT an outside address → a private-network address, requested 11-13, unconfirmed). In my session the owner explicitly accepted the internet-reachable handshake/parser exposure before the Stage 18 gate closes, so that word is no longer open. #597 amends ADR-064 rule 1 (any-source forward allowed where the coordinator has no fixed address, on the owner's word) and ADR-069 rule 2 + a §1 row, and sets fabric-h2 interweave_address an outside address (inert: no roster row names a host). It also contradicts my 11-13 plan to forward "only the profiles' ports". Next: when the provider confirms, send devex-tooling a REQUEST to probe from develop-qzapp with the throwaway account's port. No roster row names fabric-h2 before that.
 
 *References: h2-owner-answers-2026-11-11, interweave-only-cutover-owner-decisions*
 

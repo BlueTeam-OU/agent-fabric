@@ -108,10 +108,15 @@ repository the policy is read for is AGENT_FABRIC_SIGNING_REPOSITORY, else
 GITHUB_REPOSITORY, else origin's owner/name; the keys, the lineage, the
 roles, the holders, the policy and its forge keys are the operator root's
 (roots.py: AGENT_FABRIC_OPERATOR, else <root>/operator, <root> being
-AGENT_FABRIC_ROOT, else this checkout). Exit 0
+AGENT_FABRIC_ROOT, else this checkout). With AGENT_FABRIC_OPERATOR set (CI's
+gate), its policies/signing.json must exist: absent, it is a refusal naming
+the file, never the unconfigured default. Exit 0
 every commit passes (or, `since` null, no range could be shown: said as NOT
-ENFORCED, never as OK), 1 a commit refused or, `since` set, no range, with
-one line per refusal on stderr."""
+ENFORCED, never as OK), 1 a commit refused or, `since` set, no range, or the
+policy unreadable, with one line per refusal on stderr; 4
+(common.OPERATOR_UNREADABLE) no operator named and none under the engine, the
+one refusal tests/run.py may set aside where CI's authority step is the gate.
+A named operator is never 4: missing, it is 1."""
 from __future__ import annotations
 
 import hashlib
@@ -575,12 +580,13 @@ def repository(env: dict[str, str]) -> str | None:
     return signing_policy.slug_of(r.stdout.strip(), workingcopy.parse_remote) if r.returncode == 0 else None
 
 
-def policy_entry(env: dict[str, str]) -> tuple[str | None, dict]:
+def policy_entry(env: dict[str, str], *, required: bool = False) -> tuple[str | None, dict]:
     """(the repository, its entry), the entry carrying "imported": the tips
     the policy lists for it (signing_policy.imported_tips), [] for none.
+    `required`: an absent policy file is a PolicyError (signing_policy.load).
     Raises PolicyError."""
     import workingcopy
-    policy = signing_policy.load(roots.policy("signing.json", environ=env))
+    policy = signing_policy.load(roots.policy("signing.json", environ=env), required=required)
     slug = repository(env)
     try:
         registry = workingcopy.load_registry(roots.projects_registry(environ=env))
@@ -628,8 +634,21 @@ def main(env: dict[str, str]) -> int:
     import ban_generated_by_attribution as attribution
     env = dict(env)
     env["AGENT_FABRIC_ATTRIBUTION_BASE"] = env.get("AGENT_FABRIC_SIGNATURES_BASE", "")
+    # No operator named and the engine keeps none (past move-plan step D, the
+    # suites' run of this branch's copy): a status of its own, as the authority
+    # guards have (common.OPERATOR_UNREADABLE), so a run whose gate is CI's
+    # authority step can set this one refusal aside by status (tests/run.py)
+    # (j1432). Read later, it would be the registry's PolicyError, exit 1.
+    if not roots.operator_named(env) and not os.path.isdir(roots.operator_root(env)):
+        print(f"ban_unsigned_commits: no operator to judge by: {roots.ENV_OPERATOR} is unset and the engine keeps "
+              f"no operator tree ({roots.operator_root(env)}); CI's authority step names one", file=sys.stderr)
+        return common.OPERATOR_UNREADABLE
+    # An operator named to judge by is CI's gate (ci.yml names it on both of
+    # its paths): its policy must be there, or a main that lost the file would
+    # admit every commit in silence (j1431). An unnamed one is whatever tree
+    # the engine falls back to, where no file has always meant unconfigured.
     try:
-        slug, entry = policy_entry(env)
+        slug, entry = policy_entry(env, required=roots.operator_named(env))
     except signing_policy.PolicyError as e:
         print(f"ban_unsigned_commits: FAIL the signing policy cannot be read: {e}", file=sys.stderr)
         return 1

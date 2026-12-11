@@ -1208,6 +1208,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   `prependPlugins`; `fabric-managed` places it from the pinned archive,
   checking archive and bridge digests; the user-scope exception ends at
   each host's reinstall; rules 5 and 8 met for 0.4.0 (§5 rules 1, 3).
+- A 2026-12-11 — a remote MCP server runs no code for a session: admitted by
+  its declaration in `runtime/mcp/remote/servers.json` (URL, holding roles
+  and locales, its own secret), the key to a `headersHelper` through
+  `fabric-secret-run` only, its output data; first legal.ge for
+  legal-expert/ge (§5 rule 8).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
@@ -1250,6 +1255,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
 - A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
+- A 2026-12-10 — CI's signing check reads the operator checkout too, same step; with no operator it answers exit 4, set aside where gated elsewhere; a named operator without signing.json refuses, exit 1 (r7).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1362,6 +1368,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-20 — an anchor may name its project, `<project>:<path>` (§5 r1-2).
 - A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11).
 - A 2026-12-05 — that rewrite is built; a file a correction was applied into, and a drain bringing the topic more than one claim, keep the cue test (§5 r11).
+- A 2026-12-11 — the same evidence under a new topic (the drain's substitution changed the name) replaces that agent's section across topics and the flat migration; lint refuses one `derived_from` set twice in a role and class (§5 r11).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report.
 

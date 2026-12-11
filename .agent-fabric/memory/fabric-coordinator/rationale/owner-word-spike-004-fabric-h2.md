@@ -30,7 +30,7 @@ The option's text: "All five as known limits for fabric-h2, only for the throwaw
 
 **Found while preparing it:**
 - InterWeave ADR-0055 decision 5b covers only a private overlay. Its Revisit list names "a second host reached across the open Internet (ADR-0034 §7 cleared, SPIKE-004's limits consumed)". fabric-h2 is that case, so ADR-064 rule 1's "5b's limits accepted for it" understates it. The revisit condition is InterWeave architect-cto's record, so tell them (OBSERVATION).
-- The forward probe of 11-27/28 ran with the VPN up: A private-network address:22 was reachable via a private-network address, and the public address left through 2.35.202.83, a split tunnel. A dial from inside the provider's LAN, the hairpin case, is not measured.
+- The forward probe of 11-27/28 ran with the VPN up: A private-network address:22 was reachable via a private-network address, and the public address left through an outside address, a split tunnel. A dial from inside the provider's LAN, the hairpin case, is not measured.
 
 **How to apply:** this word goes into an ADR-069 amendment on the j860 branch, beside the j1127 live check d9ffb20ae. j860 closes when that amendment is on main. Next in order: j1073, then new_agent fabric-probe, then j1072 (see [[fabric-h2-activation-plan]]).
 

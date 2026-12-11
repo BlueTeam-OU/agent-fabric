@@ -69,6 +69,8 @@ if os.path.exists(out):
 MEMORY_STUB = INSTALL_STUB.replace('"tool": "install"', '"tool": "memory-install"')
 # fabric-review's is called the same way, after fabric-memory's.
 REVIEW_STUB = INSTALL_STUB.replace('"tool": "install"', '"tool": "review-install"')
+# runtime/mcp/remote/install.py (ADR-043 A 2026-12-11) is called as <claude.json> sync <role> <locale> [--dry-run], last.
+REMOTE_STUB = INSTALL_STUB.replace('"tool": "install"', '"tool": "remote-install"')
 
 
 def main() -> int:
@@ -90,7 +92,7 @@ def main() -> int:
             n += 1
             base = os.path.join(scratch, f"f{n}")
             root, home, cfg = (os.path.join(base, x) for x in ("fabric", "home", "cfg"))
-            for d in (home, cfg, os.path.join(root, "tools", "fabric"), os.path.join(root, "runtime", "mcp", "websearch-locale"), os.path.join(root, "runtime", "mcp", "fabric-memory"), os.path.join(root, "runtime", "mcp", "fabric-review")):
+            for d in (home, cfg, os.path.join(root, "tools", "fabric"), os.path.join(root, "runtime", "mcp", "websearch-locale"), os.path.join(root, "runtime", "mcp", "fabric-memory"), os.path.join(root, "runtime", "mcp", "fabric-review"), os.path.join(root, "runtime", "mcp", "remote")):
                 os.makedirs(d)
             shutil.copy(MODULE, os.path.join(root, "tools", "fabric", "install_agent_files.py"))
             for sibling in ("fabric_writes.py", "launch_locale.py", "roots.py"):
@@ -99,7 +101,7 @@ def main() -> int:
             shutil.copy(os.path.join(HERE, "runtime", "identity.py"), os.path.join(root, "runtime", "identity_real.py"))
             for rel, body in (("tools/fabric/routing.py", ROUTING_STUB), ("runtime/identity.py", IDENTITY_STUB),
                               ("runtime/mcp/websearch-locale/install.py", INSTALL_STUB), ("runtime/mcp/fabric-memory/install.py", MEMORY_STUB),
-                              ("runtime/mcp/fabric-review/install.py", REVIEW_STUB)):
+                              ("runtime/mcp/fabric-review/install.py", REVIEW_STUB), ("runtime/mcp/remote/install.py", REMOTE_STUB)):
                 with open(os.path.join(root, rel), "w") as f:
                     f.write(body)
             put(root, "tools/fabric/pins.txt", "code-review fable claude-pinned-model\n")
@@ -302,7 +304,7 @@ def main() -> int:
         check("a login with no role: fabric-memory install.py <claude.json> set, nothing more",
               memory_calls(root) == [[os.path.join(cfg, ".claude.json"), "set"]], str(memory_calls(root)))
         check("fabric-review (ADR-065) is installed the same way, after it",
-              [c["tool"] for c in calls(root) if c["tool"].endswith("-install") and c["tool"] != "install"] == ["memory-install", "review-install"]
+              [c["tool"] for c in calls(root) if c["tool"] in ("memory-install", "review-install")] == ["memory-install", "review-install"]
               and [c["argv"] for c in calls(root) if c["tool"] == "review-install"] == [[os.path.join(cfg, ".claude.json"), "set"]],
               str(calls(root)))
         check("its lines are printed and counted (+ written, = current)",
@@ -352,6 +354,41 @@ def main() -> int:
         put(root, "runtime/mcp/fabric-memory/err.txt", "Traceback (most recent call last):\nPermissionError: [Errno 13] denied\n")
         r = run(root, home, cfg)
         check("an installer fault (exit 1, a traceback) fails the run, no count line",
+              r.returncode == 1 and "agent files (" not in r.stdout and "PermissionError" in r.stderr, f"{r.returncode} {r.stdout} {r.stderr}")
+
+        # The remote MCP servers (ADR-043 A 2026-12-11): every login, last, with the bound role and the launch locale.
+        def remote_calls(root: str) -> list[list[str]]:
+            return [c["argv"] for c in calls(root) if c["tool"] == "remote-install"]
+
+        root, home, cfg = fixture()
+        put(root, "runtime/role.txt", "legal-expert\n")
+        put(home, f".local/state/agent-fabric/agents/{pwd.getpwuid(os.getuid()).pw_name}/launch-locale.json", json.dumps({"locale": "ge"}) + "\n")
+        put(root, "runtime/mcp/remote/out-sync.txt", "  +  r mcpServers.legalge\n  =  q\n")
+        r = run(root, home, cfg)
+        check("remote install.py <claude.json> sync <role> <locale>, once, after the other two",
+              remote_calls(root) == [[os.path.join(cfg, ".claude.json"), "sync", "legal-expert", "ge"]]
+              and [c["tool"] for c in calls(root) if c["tool"].endswith("-install") and c["tool"] != "install"] == ["memory-install", "review-install", "remote-install"],
+              str(calls(root)))
+        check("its lines are printed and counted (+ written, = current)",
+              "  +  r mcpServers.legalge" in r.stdout and r.stdout.splitlines()[-1] == "agent files (anthropic): 6 written, 1 already current.", r.stdout)
+        run(root, home, cfg, "--dry-run")
+        check("--dry-run is passed on", remote_calls(root)[-1][-1] == "--dry-run", str(remote_calls(root)))
+        root, home, cfg = fixture()
+        run(root, home, cfg)
+        check("an unbound login is still asked, with an empty role and the default locale",
+              remote_calls(root) == [[os.path.join(cfg, ".claude.json"), "sync", "", "en"]], str(remote_calls(root)))
+        root, home, cfg = fixture()
+        put(root, "runtime/mcp/remote/fail", "3")
+        put(root, "runtime/mcp/remote/err.txt", "  !  c.json: unusable (not JSON); left alone, nothing written\n")
+        r = run(root, home, cfg)
+        check("exit 3 (UNUSABLE): said on both streams, the run goes on to its summary, exit 0",
+              r.returncode == 0 and "unusable (not JSON)" in r.stdout and "unusable (not JSON)" in r.stderr
+              and r.stdout.splitlines()[-1].startswith("agent files ("), f"{r.returncode} {r.stdout} {r.stderr}")
+        root, home, cfg = fixture()
+        put(root, "runtime/mcp/remote/fail", "1")
+        put(root, "runtime/mcp/remote/err.txt", "Traceback (most recent call last):\nPermissionError: denied\n")
+        r = run(root, home, cfg)
+        check("any other non-zero exit fails the run, no count line, the installer's code and stderr",
               r.returncode == 1 and "agent files (" not in r.stdout and "PermissionError" in r.stderr, f"{r.returncode} {r.stdout} {r.stderr}")
 
         # language-culture with a locale file: set and deny-websearch. The locale is the one the last launch

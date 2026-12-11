@@ -109,14 +109,23 @@ jobs:
       # its checkout is main alone at depth 1, exported to no later step,
       # and removed by the one step that reads it, however that step ends,
       # before any of the branch's code runs in this job (review of #717,
-      # F1). The later suites run the branch's own copy of the guards with
-      # no operator: there AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE says the
-      # authority step is the gate (tests/run.py).
+      # F1). The later suites run the branch's own copy of the guards and
+      # the signing check with no operator: there
+      # AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE says the authority step is
+      # the gate (tests/run.py).
       - name: the operator's main, once main keeps no operator tree (move-plan step D)
         id: operator
         env:
           OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+        # First, before the early exit, so it holds whether or not the operator is needed: the checkout below
+        # writes at .operator-main and the authority step moves that path. One the branch committed (a file, a
+        # directory, a link into its own tree) would stand in for the operator's main, or carry it off as a
+        # bare link, and the checks would judge by the branch's data (j1433).
         run: |
+          if [ -e .operator-main ] || [ -L .operator-main ]; then
+            echo "::error::the branch commits .operator-main, the path the operator's checkout is written to and read from; remove it"
+            exit 1
+          fi
           if git cat-file -e origin/main:operator 2>/dev/null || git cat-file -e origin/main:policies/authority.json 2>/dev/null; then
             echo "origin/main keeps the operator tree: the authority guards and the signing check read it there"
             echo "needed=false" >> "$GITHUB_OUTPUT"
@@ -251,8 +260,8 @@ jobs:
       # fleet's value at the PR's base, since this token reads no settings repository.
       - name: the branch's size (Owner-Word past commits.refuse_over)
         run: python3 tools/fabric/guards/branch_size.py ci
-      # The branch's own authority guards run here with no operator: past step D they refuse with exit 4, and the
-      # authority step above is this job's gate (tests/run.py, AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE).
+      # The branch's own authority guards and signing check run here with no operator: past step D they refuse with
+      # exit 4, and the authority step above is this job's gate (tests/run.py, AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE).
       - name: the bash suites
         env:
           AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE: "1"
@@ -316,7 +325,11 @@ jobs:
           # Root in a throwaway container is the point of this step, so pip's
           # root-user warning is answered, not fixed (fabric-ci-warnings, j542).
           pipi="python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore"
-          $pipi --break-system-packages ruff==0.16.7 jsonschema || $pipi ruff==0.16.7 jsonschema
+          # tests/test_step_c_callback.py runs the move plan's own step-C import, which needs git filter-repo; in CI a
+          # missing one fails that test (python-dev-03, j1318). Pinned, as ruff is.
+          $pipi --break-system-packages ruff==0.16.7 jsonschema git-filter-repo==2.47.0 || $pipi ruff==0.16.7 jsonschema git-filter-repo==2.47.0
+          # Held here too, so a lost pin fails this step by name, not only the test that needs it.
+          git filter-repo --version >/dev/null || { echo "::error::git filter-repo does not run after its pinned install"; exit 1; }
       - name: the fleet's pinned Python, as a host installs it (as root, before the unprivileged login)
         run: /usr/bin/python3 tools/fabric/python_pin.py install && /usr/bin/python3 tools/fabric/python_pin.py check
       - name: every tool of the contract answers

@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"pipe-status-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"$CLAUDE_PROJECT_DIR/runtime/claude-code/hooks/pipe-status-guard.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"pipe-status-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"$CLAUDE_PROJECT_DIR/runtime/claude-code/hooks/pipe-status-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The pipe-status guard script was not found; approve only if this command does not pipe a check into a filter and chain it with && into a commit, push or merge.\"}}'; fi",
             "timeout": 5
           },
           {
