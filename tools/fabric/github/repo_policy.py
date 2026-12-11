@@ -11,6 +11,8 @@ to arm on a repository that has drifted (arming step C); `apply` writes the poli
                                                      exit 0 when the read-back matches (or with no --yes), 1 when a write
                                                      was refused or the read-back still differs, 2 as plan.
                                                      After a write the read-back is repeated for 15 s of waiting.
+  fabric-repo-policy actions plan|verify|apply <org> ...
+                                                     an organisation's Actions policies, in actions_policy.py
 A difference in which merge methods are allowed (a ruleset that allows the policy's method and more, or the
 repository's allow_*_merge fields), in delete-branch-on-merge, or in bypass actors this token cannot see, is
 `(advisory)`: verify fails on it, arm does not refuse on it.
@@ -35,6 +37,10 @@ actors; its rules by type — a rule GitHub has that the policy does not want, a
 lacks — and for each rule the parameters the policy states (GitHub adds fields of its own, which are not
 differences). Rule order is not. A read that fails is an error, never "no difference": an unreadable repository is
 not a matching one.
+
+`actions` is the other half: an organisation's Actions policies (orgs/<org>.json in its client's settings repository)
+against GitHub's, in actions_policy.py, whose docstring describes it. Its apply waits out GitHub's lag with this
+module's READ_BACK_WAITS, the one value.
 """
 from __future__ import annotations
 
@@ -47,7 +53,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import gh  # noqa: E402
-from github import arm_policy  # noqa: E402
+from github import actions_policy, arm_policy  # noqa: E402
 
 REPOSITORY_FIELDS = arm_policy.REPOSITORY_FIELDS
 # What differs without changing how a pull request is held to its checks and merged: reported by plan and verify,
@@ -220,7 +226,8 @@ def write(repo: str, desired: dict, live: dict, found: list[str], written: list[
         send("PUT", f"repos/{repo}/rulesets/{rid}", want, f"PUT repos/{repo}/rulesets/{rid}")
 
 
-USAGE = "usage: fabric-repo-policy plan|verify [owner/repo] [--json] | apply <owner/repo> [--yes] [--fleet-default] [--json]"
+USAGE = ("usage: fabric-repo-policy plan|verify [owner/repo] [--json] | apply <owner/repo> [--yes] [--fleet-default] [--json]"
+         " | actions plan|verify <org> [--json] | actions apply <org> [--yes] [--json]")
 
 
 def describe_source(repo: str, settings: str | None, has_file: bool) -> str:
@@ -242,6 +249,11 @@ def _print_plan(repo: str, found: list[str], out) -> None:
 
 
 def run(argv: list[str], api=gh.api, out=sys.stdout, err=sys.stderr) -> int:
+    if argv and argv[0] == "actions":
+        # gh.api cannot send the API-version header the Actions policies need: actions_policy's own caller is the
+        # default there, and only a caller that is not gh.api (a test's fake) replaces it.
+        return actions_policy.run(argv[1:], **({} if api is gh.api else {"api": api}), out=out, err=err,
+                                  read_back_waits=READ_BACK_WAITS, sleep=lambda s: _sleep(s))
     as_json = "--json" in argv
     yes = "--yes" in argv
     fleet_default = "--fleet-default" in argv
