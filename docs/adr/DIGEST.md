@@ -1208,6 +1208,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   `prependPlugins`; `fabric-managed` places it from the pinned archive,
   checking archive and bridge digests; the user-scope exception ends at
   each host's reinstall; rules 5 and 8 met for 0.4.0 (§5 rules 1, 3).
+- A 2026-12-11 — a remote MCP server runs no code for a session: admitted by
+  its declaration in `runtime/mcp/remote/servers.json` (URL, holding roles
+  and locales, its own secret), the key to a `headersHelper` through
+  `fabric-secret-run` only, its output data; first legal.ge for
+  legal-expert/ge (§5 rule 8).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
