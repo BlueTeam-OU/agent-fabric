@@ -112,6 +112,7 @@ def main() -> int:
               shlex.split(nasty)[1] == "K$(id)" and shlex.split(nasty)[-1] == "a b; touch x" and len(shlex.split(nasty)) == 7, nasty)
         core = open(os.path.join(HERE, "tools", "fabric", "secretstore", "core.py"), encoding="utf-8").read()
         check("the secret-name pattern is secretstore's NAME_RE", f'NAME_RE = re.compile(r"{mod.SECRET_RE.pattern}")' in core)
+        check("…and header.py checks the same pattern", f'r"{mod.SECRET_RE.pattern.strip("^$")}"' in open(HEADER, encoding="utf-8").read())
 
         good = {"url": "https://x.example/mcp", "holders": {"legal-expert": ["ge"]}, "secret": "SOME_KEY", "header": "Authorization", "scheme": "Bearer"}
 
