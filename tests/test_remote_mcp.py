@@ -149,10 +149,13 @@ def main() -> int:
             rc, out, err = sync_with(declared, path)
             check(f"{label}: refused on stderr with the reason, exit 1 (not 3), file unchanged",
                   rc == 1 and out == "" and "refused" in err and "Traceback" not in err and raw(path) == before, f"{rc} {out} {err}")
-        path = config({"mcpServers": {"mine": MINE}})
-        rc, out, err = sync_with({"ok": {**good, "secret": "sk-pasted-key-value"}}, path)
-        check("a key pasted as the secret's name is refused without echoing it", rc == 1 and "sk-pasted-key-value" not in out + err
-              and "value not shown" in err, f"{rc} {err}")
+        for field, pasted in (("secret", "sk-pasted-key-value"), ("scheme", "Bearer sk-pasted-key-value"),
+                              ("header", "Authorization: Bearer sk-pasted-key-value"),
+                              ("url", "http://x.example/mcp?key=sk-pasted-key-value")):
+            path = config({"mcpServers": {"mine": MINE}})
+            rc, out, err = sync_with({"ok": {**good, field: pasted}}, path)
+            check(f"a key pasted into {field} is refused without echoing it", rc == 1 and "sk-pasted-key-value" not in out + err
+                  and "value not shown" in err, f"{rc} {err}")
 
         print("install.py: a server no longer declared")
         orphan = {"type": "http", "url": "https://old.example/mcp", "headersHelper": mod.helper("old", "OLD_KEY")}
@@ -220,6 +223,12 @@ def main() -> int:
         check("no argument: exit 2, the key in no stream", rc == 2 and KEY not in out + err, f"{rc} {out} {err}")
         rc, out, err = header("legalge", "extra", env={"LEGAL_GE_API_KEY": KEY})
         check("an extra argument: exit 2", rc == 2 and out == "" and KEY not in err)
+        pasted_header = os.path.join(os.path.dirname(staged({"legalge": {**good, "secret": "sk-pasted-key-value"}})), "header.py")
+        r = subprocess.run([sys.executable, "-I", pasted_header, "legalge"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": "/usr/bin:/bin", "LEGAL_GE_API_KEY": KEY})
+        check("a key pasted as the secret's name after install: exit 1, the pasted value and the key in no stream",
+              r.returncode == 1 and r.stdout == "" and "sk-pasted-key-value" not in r.stderr and KEY not in r.stderr
+              and "value not shown" in r.stderr and "Traceback" not in r.stderr, f"{r.returncode} {r.stderr}")
 
     print(f"{'FAIL' if fails else 'ok'}: {fails} failure(s)")
     return 1 if fails else 0

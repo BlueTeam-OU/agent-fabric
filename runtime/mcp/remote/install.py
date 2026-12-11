@@ -63,14 +63,16 @@ def refusals(declared: object) -> list[str]:
             out.append(f"{name!r}: not an object")
             continue
         secret, url = spec.get("secret"), spec.get("url")
-        # The rejected value is never echoed: a key pasted here by mistake would reach every login's bootstrap output.
+        # No refusal echoes the rejected value of a field: a key pasted into secret, url, header or scheme by mistake
+        # ("Bearer <key>", "...?key=<key>") would reach every login's bootstrap output. The server name stays, since a
+        # refusal must say which entry it is about.
         if not isinstance(secret, str) or not SECRET_RE.fullmatch(secret):
             out.append(f"{name!r}: secret must be the name of a variable matching {SECRET_RE.pattern} (value not shown)")
         if not isinstance(url, str) or not url.startswith("https://") or not PLAIN_RE.fullmatch(url):
-            out.append(f"{name!r}: url {url!r} must be one https:// token")
+            out.append(f"{name!r}: url must be one https:// token without whitespace (value not shown)")
         for key in ("header", "scheme"):
             if not isinstance(spec.get(key), str) or not PLAIN_RE.fullmatch(spec[key]):
-                out.append(f"{name!r}: {key} {spec.get(key)!r} must be a string without whitespace or control characters")
+                out.append(f"{name!r}: {key} must be a string without whitespace or control characters (value not shown)")
         # Each locale list must be a list: `locale in "ge"` on a string would be a substring test, and "g" a holder.
         holders = spec.get("holders", {})
         if not isinstance(holders, dict) or not all(

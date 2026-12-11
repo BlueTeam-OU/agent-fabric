@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 
@@ -28,7 +29,12 @@ def main(argv: list[str]) -> int:
     if not isinstance(server, dict):
         print(f"header.py: no remote MCP server {name} in servers.json", file=sys.stderr)
         return 1
-    var = server["secret"]
+    var = server.get("secret")
+    # Named only once it is a variable name: a key pasted into servers.json's secret field after install.py wrote this
+    # entry would otherwise be printed here (install.py refuses it, but leaves the old entry in place).
+    if not isinstance(var, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", var):
+        print(f"header.py: {name}: secret in servers.json is not a variable name (value not shown)", file=sys.stderr)
+        return 1
     value = os.environ.get(var, "")
     if not value:
         print(f"header.py: {name}: {var} is not set", file=sys.stderr)
