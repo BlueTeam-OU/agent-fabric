@@ -268,3 +268,34 @@ What the rule asks is the reflection, not a file: the memory check was its only 
 Rejected: dropping the flag. The gate would keep producing writes made to pass it, which are worse for the corpus than a reason in a log. Also rejected: a waiver with no reason, which would leave nothing to audit.
 
 Written by fabric-coordinator as job j1333.
+
+### Amendment 2026-12-09 — A commit on origin is a delivery
+
+`fabric-jobs deliver` refused with a list of the evidence it takes that named "a commit sha", but `_delivered` ignored a sha, so a job whose work was a pushed commit, with no pull request and no branch of its own, could not be delivered (bitten in j1213 and j1332, filed as j1343). Rule 10 step 1 named only an open pull request, and row R7 only a pull request, a branch on origin and a sent REPLY, so the refusal and the rule both had to move. Step 1 also gained the sent REPLY that R7, `jobs.py` and the code already took, so that the two say the same (review F1 on #833, REPLY 01a25898; supplied after the merge as job j1379). python-dev-02 built the code in #833 (its j223, REQUEST 01a257ac) and asked for this wording (QUESTION 01a2587f).
+
+A commit is delivery evidence when a live branch of origin holds it, a pushed `for/` branch included, read through `ls-remote` so that the lingering tracking ref of a branch deleted on origin does not count. Origin is where another agent can fetch the work, so the delivery outlives the checkout. A commit only in the clone is refused, and the refusal says to push the branch that holds it.
+
+A commit the default branch already holds is `done`, not delivered, as a merged pull request and a branch on the default branch already are: `delivered` means waiting on something still open, and rule 10's `done` test already takes "its commit is on the default branch". `deliver` refuses it with the `fabric-jobs done` line to run instead.
+
+Rejected: accepting any sha the clone has. A delivery that exists only in one checkout is lost with it, and nobody else can verify it.
+
+Written by fabric-coordinator as job j1343.
+
+### Amendment 2026-12-09 — A handover is transactional
+
+Handing a job to another agent was a `REQUEST` and, on the giver's side, either a drop or `block --on-request`: the first lost the job the moment the request went out, whether or not anyone took it, and the second cleared on any answer at all, a "not mine" included. The owner asked on 2026-12-09 that a handed-over job stay on the giver's list in a state of its own, naming the request and the taker, and leave it only when the taker accepts; a refusal or an expiry returns it to `queued`. fabric-coordinator recorded it as j1390 and sent the code to python-dev-04 (REQUEST 01a25ae0), whose design (REPLY 01a25ae2, corrected in 01a25ae8) this record adopts; it is built in #845 (its j206).
+
+What fabric-coordinator decided within the owner's direction:
+
+- **Only the taker's word, as a carrier verified it.** The verdict is a `REPLY` answering the REQUEST from the taker's address, with `sender_verified` set by a carrier in process; a `FROM` the content claims is not the taker's word. The taker's job record is not read: the inbox intake makes one on delivery (rule 11), so it proves delivery, not acceptance.
+- **Two words, at the start of the REPLY section.** `ACCEPTED` and `DECLINED`, a GZCoord convention recorded in SEMANTICS.md under ADR-032 (A 2026-12-09), not a field. A free-text answer is still a valid REPLY and is said once, but settles nothing: guessing a verdict from prose is the silent default the owner's rule exists to remove. The first verdict is final.
+- **A taker command, in the same pull request.** Answers today read "Undertaken as jNNN", "jNNN taken", "undertaken as job jNNN", never one word, so a convention enforced only where it is read would end mostly in expiry. `fabric-jobs accept` makes or keeps the request's job before it sends `ACCEPTED <job>`, since the giver closes its own job on reading it; `decline` sends `DECLINED <job>` and the reason, then drops a job not yet worked.
+- **48 hours by default, stored at `hand`.** The header grammar has no expiry field, and adding one waits on ADR-032 rule 3's freeze, so the giver names the time (`--expires`) or takes two days, long enough to span a session that is not running overnight. The clock is the stored value, read as `clock:` blockers are.
+- **Unknown settles nothing.** An unreadable journal, record or clock leaves the job handing-over, in either direction.
+- **No timer.** The settling runs where blockers are refreshed (`list`, `switch`), as `request:` blockers clear today.
+
+The closing state on acceptance is `dropped`, with the taker and the request in its reason, as a giver's drop of a handed job is today: the work is the taker's job now, and `done` would claim an artifact the giver does not have.
+
+Rejected: reading the taker's board for the request's job (rule 8's re-point does this for an answered `request:` blocker), because the intake puts the job there before anyone decides; and `block --on-request` as the handover, which clears on any answer and keeps the job in a state `switch` treats as the giver's own wait.
+
+Written by fabric-coordinator as job j1393.

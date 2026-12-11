@@ -29,7 +29,7 @@ Cost is bounded by a record per session, $STATE/watch-nudge.json:
            re-arm (a Bash run of watch-on-stop.py's COMMAND): the watch it starts
            can end on a delivery while the session is idle, before any read sees
            it up. A spell reminded AGAIN_S ago is reminded again. A spell the
-           hook stayed silent in (a fresh relay-down marker, no GZCoord) is not
+           hook stayed silent in (a fresh relay-down marker, no role bound) is not
            nudged, so it is reminded when the reason ends.
   A record that cannot be written leaves the call silent: with nothing to
   remember a reminder, speaking would remind on every call. The bound on reads
@@ -38,8 +38,9 @@ Cost is bounded by a record per session, $STATE/watch-nudge.json:
 Silent, printing nothing: a subagent's call (agent_id or agent_type: the watch
 is the session's, and a subagent's `Bash` is not the place to start it); a
 payload that is not a JSON object or has no session_id; no harness ancestor; no
-fabric binding or no GZCoord integration (the watch would exit 3 at once and
-"arm it" would loop); a fresh relay-down marker; any internal error.
+fabric binding holding a role (config.watch_can_run, asked through
+watch-on-stop.integrated: only a fabric-launched login is reminded); a fresh
+relay-down marker (written by the relay-era watch, no longer written); any internal error.
 """
 from __future__ import annotations
 

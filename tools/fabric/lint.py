@@ -487,10 +487,13 @@ def arm_declared_findings(root: str) -> list[str]:
 
 def gzcoord_declared_findings(root: str) -> list[str]:
     """Every project in projects/registry.json has a GZCoord integration
-    with a relay and a channel. The inbox fails closed without one (exit 3,
-    "not configured"), so a session in that project's working copy hears
-    nothing and learns it only when it arms its watch: three projects were
-    registered without one (devex-tooling, 01a15cd0; j332). The control channel is
+    with a relay and a channel. Since W15-A (#723) the send and the inbox
+    read none of it; until the relay is retired (cutover plan W16) control
+    under dual (ctl.py, agentd.py, queue.py) and the send's presence ask
+    outside carrier-only find the relay token's file through it. The rule
+    began when the inbox failed closed without one (exit 3, gone since
+    W15-A) and three projects were registered without one (devex-tooling,
+    01a15cd0; j332); it stays until W16 decides the files. The control channel is
     assert_not_control_channel's to refuse at run time; here a config that
     names one is a finding too, since no project's sessions may use it."""
     try:
@@ -505,8 +508,8 @@ def gzcoord_declared_findings(root: str) -> list[str]:
     for p in registered:
         rel = f"projects/{p}/integration/gzcoord/config.json"
         if not present(roots.project_integration(p, "gzcoord", "config.json", engine=root)):
-            findings.append(f"projects/registry.json: project {p!r} has no {rel}; gzcoord-inbox exits 3 "
-                            "(not configured) in its working copy, and its sessions neither hear nor send")
+            findings.append(f"projects/registry.json: project {p!r} has no {rel}; control under dual "
+                            "and the presence ask outside carrier-only find no relay token file through it (until W16)")
             continue
         try:
             # The file integration_config reads: instance data, so the
@@ -517,7 +520,7 @@ def gzcoord_declared_findings(root: str) -> list[str]:
             findings.append(f"{rel}: unreadable ({type(e).__name__})")
             continue
         if not isinstance(cfg, dict) or not all(isinstance(cfg.get(k), str) and cfg.get(k) for k in ("relay_url", "channel")):
-            findings.append(f"{rel}: needs a relay_url and a channel, or the inbox reads it as not configured")
+            findings.append(f"{rel}: needs a relay_url and a channel, or integration_config reads it as not configured")
         elif cfg["channel"].endswith(":control"):
             findings.append(f"{rel}: channel {cfg['channel']!r} is a control channel, which no session drains or sends on")
     return findings

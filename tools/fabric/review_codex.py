@@ -168,8 +168,8 @@ unknown (null): the events report a turn's total, not its API calls. The status 
 run: completed, failed, timeout, cancelled (a signal), or allowance-exhausted, the over-allowance model
 apart from every other failure (the owner's refinement, 2026-10-14); a model at capacity after its retries
 is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row never
-holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr and
-changes neither the review nor the exit status: a measurement never stands in a review's way.
+holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
+not posted: post-review ties the report's header to this row, so exit 1, nothing posted.
 
 exit 0 posted (or printed); 1 refused, nothing posted; 2 usage; 3 the review was not
 run or not finished (the probe, the model, the binary, a timeout, a crash, a run that
@@ -531,12 +531,14 @@ def range_head(req: dict) -> str:
 
 
 def label_start(req: dict, head: str, pr: str) -> int:
-    """The label number a full review of PR `pr` starts at: past every label its reviews used, read by the reader and
+    """The label number a full review or a re-review of PR `pr` starts at: past every label its reviews used, read by the reader and
     the accounts the Claude brief uses (review_brief.carried_findings). `pr` is the one the review is posted to, not
     the request's own (load_request lets a request name another): the labels that matter are the posted-to PR's. 1 for
-    a request that is no full review. A PR whose reviews cannot be listed or read is refused: its labels are unknown,
+    a request that raises no finding. A PR whose reviews cannot be listed or read is refused: its labels are unknown,
     and a guess would collide."""
-    if req.get("mode") != "review":
+    # A re-review raises findings too, and post-review refuses a label the PR already has: only an adjudication, which
+    # raises none, starts nowhere.
+    if req.get("mode") not in ("review", "re-review"):
         return 1
     handed, refusals = review_brief.carried_findings(int(pr), head, req["repository"])
     if refusals:
@@ -961,6 +963,7 @@ class Observed:
         self.seconds = 0.0
         self.status: tuple[str, str] | None = None   # (status, status_source) of the run's end
         self.facts: dict = {}                          # ledger_row's keyword arguments that the review knows
+        self.ledgered = False                          # write_ledger has run: review()'s way out does not write a second row
 
 
     def add(self, run: CodexRun, started_at: str, seconds: float) -> None:
@@ -1410,11 +1413,12 @@ def ledger_row(observed: Observed, *, brief: str, pr: str, head: str,
 
 
 def write_ledger(observed: Observed) -> None:
-    """Never raises: a measurement does not stand in a review's way, and says when it could not be made."""
+    """Never raises, and says when the row could not be made; post-review then refuses the report, which it cannot vouch for without it."""
+    observed.ledgered = True
     try:
         ledger.append(ledger.path(), ledger_row(observed, now=_utc_now(), **observed.facts))
     except (OSError, ValueError, TypeError, KeyError) as err:
-        print(f"fabric-review: the ledger row could not be written ({err}); the review is unaffected", file=sys.stderr)
+        print(f"fabric-review: the ledger row could not be written ({err}); the review will not be posted without it", file=sys.stderr)
 
 
 # --- the run -----------------------------------------------------------------
@@ -1431,7 +1435,7 @@ def review(pr: str, request: str, **kw) -> int:
     finally:
         # No run, no row: a refusal before Codex started cost nothing and is no dispatch (the hook writes
         # none for a subagent that made no API call either).
-        if observed.runs:
+        if observed.runs and not observed.ledgered:
             write_ledger(observed)
 
 
@@ -1547,6 +1551,9 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
     if no_post:
         sys.stdout.write(body)
         return 0
+    # Before the post, not after: post-review checks the header's dispatch_id and purpose against this row, so a row
+    # written on the way out would arrive after the report it has to vouch for.
+    write_ledger(observed)
     return 0 if post(repo, pr, head, body) == 0 else 1
 
 

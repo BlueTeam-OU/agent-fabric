@@ -305,8 +305,9 @@ def cmd_check(model: str, shim: str | None, quick: bool, out: str | None) -> int
     task = QUICK_TASK if quick else CHECK_TASK
     started = time.time()
     env = {**os.environ, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
+    # --strict-mcp-config: a claude the fabric starts for anything but a session starts no MCP server (the channel plugin's bridge could win the endpoint lease).
     cmd = ["ori", "claude", "--model", composite, "-p", task, "--output-format", "stream-json", "--verbose",
-           "--max-turns", "12"]
+           "--max-turns", "12", "--strict-mcp-config"]
     print(f"check: {composite}\n  cwd {ROOT}\n  transcript {out}/stream.jsonl", file=sys.stderr)
     with open(os.path.join(out, "stream.jsonl"), "w", encoding="utf-8") as fh:
         proc = subprocess.run(cmd, cwd=ROOT, env=env, stdout=fh, stderr=subprocess.PIPE, text=True, timeout=900)

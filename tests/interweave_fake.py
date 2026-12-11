@@ -35,6 +35,15 @@ class FakeDaemon:
         # delivered (AcceptedV2 is not delivery). `forwarded` counts what went across.
         self.routes: "dict[str, FakeDaemon]" = {}
         self.forwarded = 0
+        # A send naming another endpoint than this fake's own (a session's `claude`, ADR-064 rule 15) is kept apart:
+        # `other_sends` records it and `other_answers` scripts it, so a doorbell neither shifts `sends` nor takes an
+        # answer meant for a delivery. On the destination it lands in `endpoint_inbox` when `held` names the endpoint
+        # (a session holds its lease), else it is refused RemoteEndpointUnavailable, as InterWeave 0.4.0 answers
+        # (docs/live-checks/2026-12-08-claude-endpoint-doorbell.md, item 2); it never reaches the carrier's socket.
+        self.other_sends: list[dict] = []
+        self.other_answers: list = []
+        self.held: set[str] = set()
+        self.endpoint_inbox: dict[str, list[dict]] = {}
         self._t = threading.Thread(target=self._accept, daemon=True)
         self._t.start()
 
@@ -64,6 +73,9 @@ class FakeDaemon:
                 f = ipc.read_frame(conn)
                 if f.get("type") == "pong":
                     self.pongs.append(f["nonce"])
+                elif f.get("type") == "request" and f["method"] == "direct.send" \
+                        and f["params"].get("endpoint", self.endpoint) != self.endpoint:
+                    self._other_send(conn, f)
                 elif f.get("type") == "request" and f["method"] == "direct.send":
                     self.sends.append(f["params"])
                     ans = self.send_answers.pop(0) if self.send_answers else None
@@ -83,6 +95,26 @@ class FakeDaemon:
                                                "error": {"code": ans}})
         except (OSError, EOFError, ValueError):
             pass
+
+    def _other_send(self, conn: socket.socket, f: dict) -> None:
+        p = f["params"]
+        self.other_sends.append(p)
+        ans = self.other_answers.pop(0) if self.other_answers else None
+        if ans == "hang":
+            return
+        target = self.routes.get(p["peer"])
+        if ans is None and target is not None:
+            if p["endpoint"] in target.held:
+                target.endpoint_inbox.setdefault(p["endpoint"], []).append(
+                    {"source_peer": self.peer, "message_id": p["message_id"], "media_type": p["payload"]["media_type"],
+                     "data": ipc.unb64u(p["payload"]["bytes"])})
+            else:
+                ans = "RemoteEndpointUnavailable"
+        if ans is None:
+            ipc.write_frame(conn, {"type": "response", "id": f["id"], "ok": True,
+                                   "result": {"resolved_endpoint": p["endpoint"]}})
+        else:
+            ipc.write_frame(conn, {"type": "response", "id": f["id"], "ok": False, "error": {"code": ans}})
 
     def push(self, source_peer: str, message_id: str, media_type: str, data: bytes,
              source_endpoint: str = "gzcoord") -> None:

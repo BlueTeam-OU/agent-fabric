@@ -11,7 +11,6 @@ from .. import bypass
 from .. import gzmsg
 from .. import jsvalues as js
 from ..transport.dedup import admit
-from .records import keyword_hit
 from .hold import HOLD_POLL_MS
 
 
@@ -42,8 +41,8 @@ def bypass_inbound(records: list[dict]) -> dict:
 # ── the wait ─────────────────────────────────────────────────────────
 
 def wait_loop(fetch_page: Callable[[int, threading.Event], Any], ack: Callable[[Any], Any], wait_total: float,
-              for_me_fn: Callable[[dict], bool] | None = None, keywords: list[str] | None = None,
-              own_address: str | None = None, held: Callable[[], bool] = lambda: False,
+              for_me_fn: Callable[[dict], bool] | None = None,
+              held: Callable[[], bool] = lambda: False,
               on_hold: Callable[[bool], None] = lambda h: None, hold_poll_ms: int = HOLD_POLL_MS,
               sleep: Callable[[float], None] = lambda ms: time.sleep(ms / 1000),
               journal: Callable[[list[dict]], dict] | None = None,
@@ -78,10 +77,8 @@ def wait_loop(fetch_page: Callable[[int, threading.Event], Any], ack: Callable[[
     lines are written before it, so a record the carrier no longer lists is one the ledger already knows. `on_arrival` is told the
     records addressed here before the journal sees them (the arrival log, rule 11)."""
     for_me_fn = for_me_fn or (lambda msg: False)
-    keywords = keywords or []
     waited = 0.0
-    hit = None
-    out_of_time = {"classified": [], "waited": 0.0, "delivered": False, "keywordHit": None, "othersPassed": 0}
+    out_of_time = {"classified": [], "waited": 0.0, "delivered": False, "othersPassed": 0}
     was_held = False
     while True:
         relay_error: BaseException | None = None
@@ -190,16 +187,10 @@ def wait_loop(fetch_page: Callable[[int, threading.Event], Any], ack: Callable[[
                         ack(rec.get("id"))
                     except Exception:  # noqa: BLE001 — re-read on the next arm
                         pass
-                # Acknowledged now, so never read again: a keyword among them
-                # is the exit reason here or nowhere (review of #78).
-                passed_hit = next((c["rec"] for c in passed
-                                   if c["msg"] and keyword_hit(c["rec"].get("content"), keywords, own_address)), None)
-                def held_result(hit: Any = None) -> dict:
+                def held_result() -> dict:
                     # Built at each return: `waited` is the count when it returns.
-                    return {"classified": passed, "waited": waited, "delivered": False, "keywordHit": hit,
+                    return {"classified": passed, "waited": waited, "delivered": False,
                             "othersPassed": len(passed), "journalFailed": kept.get("reason")}
-                if passed_hit:
-                    return held_result(passed_hit)
                 # A bounded wait ends within its budget, the hold said; the
                 # watch retries until the journal takes them.
                 if wait_total == 0 or waited >= wait_total:
@@ -263,21 +254,13 @@ def wait_loop(fetch_page: Callable[[int, threading.Event], Any], ack: Callable[[
         ack_later = acknowledge if lock is not None else None
         if ack_later is None:
             acknowledge()
-        # A keyword hit stops the wait on a message NOT addressed here; a
-        # delivered message wins the exit; a message from this session's own
-        # address never hits.
-        if not delivered and not hit:
-            for c in classified:
-                if not c["isMine"] and c["msg"] and keyword_hit(c["rec"].get("content"), keywords, own_address):
-                    hit = c["rec"]
-                    break
-        if delivered or hit or wait_total == 0 or waited >= wait_total:
+        if delivered or wait_total == 0 or waited >= wait_total:
             return {"classified": [c for c in classified if not c.get("quiet")], "waited": waited,
-                    "delivered": delivered, "keywordHit": hit, "ledger": lock, "ack_later": ack_later,
+                    "delivered": delivered, "ledger": lock, "ack_later": ack_later,
                     "relayError": relay_error,
                     # Whether the relay itself answered this slice: not when the fetch failed (a carrier delivery says
                     # nothing of the relay) nor when a hold emptied the page. The relay-down marker is cleared on this.
                     "relayAnswered": relay_error is None and not dropped,
                     "othersPassed": len([c for c in classified if not c["isMine"]])}
-        # Nothing for this session, no keyword hit: the cursor is past the
+        # Nothing for this session: the cursor is past the
         # slice, and the remaining budget keeps waiting.

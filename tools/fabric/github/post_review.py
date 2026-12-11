@@ -46,6 +46,18 @@ since that base may also be the merge-base or the last checkpoint's head; every 
 adjudication included, is checked by base_refusal alone, with no fallback. Headers naming different purposes refuse. The
 assembled body is read back with the readers' own parser before it is sent, and must give the coverage just validated.
 
+A REPORT'S HEADERS MUST BE THE BRIEFS THAT WERE RENDERED (rendered_refusal, REQUEST 01a259ef): a header's dispatch_id
+must name a dispatch row of the subagent ledger (the record the SubagentStop hook, or the codex run, wrote from the
+brief as the reviewer received it) and its purpose, base_sha and head_sha must be that row's, so a header edited after the reviewer wrote
+it cannot turn a judgements-only report into a counted round or the reverse. No row, an unreadable ledger, a header
+with no dispatch_id and a differing purpose or range each refuse, saying which.
+
+THE FINDING LABELS OF ONE PR NEVER COLLIDE (REQUEST 01a25f46): arm's gate tells findings with one label apart only by order,
+and `--defer <head>:F<n>` lifts every twin at once, so a report whose `Finding:` lines raise a label that a review already
+posted on the PR carries (v1 or v2 marker, whoever posted it) is refused, naming each label and the review it was first
+posted in. A `Judgement:` line may name any earlier label: that is how a re-review answers one. Reviews that cannot be read
+refuse the report too, since their labels are unknown; a report that raises no finding asks nothing of the PR's reviews.
+
 A REPORT'S MACHINE LINES MUST PARSE, read with errors.parse_machine_lines, the reader `fabric-pr arm` uses: a posted
 review cannot be withdrawn, so one arm leaves unread (no Finding:/Judgement: line, a malformed one, a Judgement: with
 no Finding:) would refuse the PR for good. Such a report is refused before anything is read of the PR, naming every
@@ -123,6 +135,9 @@ Options:
                    head_sha the report's dispatch header names
   --dry-run        show what would be posted, send nothing
   -h, --help
+
+A report that raises a `Finding:` label the PR already has is refused (number past the highest posted; answer an earlier
+finding with a `Judgement:` line, never by raising its label again).
 
 The body arrives on STDIN and is never interpolated into a command
 line — the same rule, and the same reason, as fabric-pr reply: a body
@@ -351,6 +366,53 @@ def report_purpose(body: str) -> tuple[str | None, str]:
     return next(iter(seen), None), ""
 
 
+def rendered_refusal(body: str) -> str:
+    """Why a report's dispatch headers are not the briefs that were rendered, or "". Only after report_purpose passed.
+    A header is text the report carries: edited after the subagent wrote it, it would post a judgements-only report
+    as a counted round, or the reverse, because the purpose decides which (REQUEST 01a259ef, #795's review). The
+    record the report cannot change is the subagent ledger's dispatch row, which the SubagentStop hook (and the
+    codex run) writes from the brief as the reviewer received it, and which names the dispatch_id and purpose
+    fabric-review brief put in that header. A header's dispatch_id must name such a row, and its purpose, base_sha
+    and head_sha must be that row's. The ledger is a measurement elsewhere; here an absent row, an unreadable ledger and a purpose or range that
+    differs are each a refusal, never a pass: unknown stays unknown."""
+    import ledger  # lazy: only a report that carries a header reads it
+    lines = body.splitlines()
+    line_no = _newline_numbers(body)
+    headers = [(line_no[i], json.loads("\n".join(lines[i + 1:close]))) for i, close in _dispatch_headers(lines)]
+    if not headers:
+        return ""
+    file = ledger.path()
+    try:
+        rows, _ = ledger.rows(file)
+    except OSError as e:
+        return (f"the subagent ledger {file} cannot be read ({e.strerror or e}), so the briefs its dispatch headers "
+                "name cannot be found")
+    rendered: dict[str, list[dict]] = {}
+    for row in rows:
+        if row.get("attribution") == "dispatch" and isinstance(row.get("dispatch_id"), str):
+            rendered.setdefault(row["dispatch_id"], []).append(row)
+    for line, header in headers:
+        dispatch_id = header.get("dispatch_id")
+        if not isinstance(dispatch_id, str):
+            return (f"the {review_brief.DISPATCH_VERSION} header at line {line} names no dispatch_id, so the brief "
+                    "it answers is unknown")
+        if dispatch_id not in rendered:
+            return (f"the dispatch_id {dispatch_id} of the header at line {line} names no rendered brief: the "
+                    f"subagent ledger {file} has no dispatch row of it (an edited id, another login's dispatch, or a "
+                    "SubagentStop hook that wrote none)")
+        # The range too, not the purpose alone: another dispatch's id and purpose together would otherwise pass, with
+        # the range of the report that was meant to be judged (#846 round 1, F1).
+        if not any(all(header.get(k) == row.get(k) for k in ("purpose", "base_sha", "head_sha"))
+                   for row in rendered[dispatch_id]):
+            was = "; ".join(f"purpose {r.get('purpose')!r} on {str(r.get('base_sha'))[:12]}..{str(r.get('head_sha'))[:12]}"
+                            for r in rendered[dispatch_id])
+            now = (f"purpose {header.get('purpose')!r} on "
+                   f"{str(header.get('base_sha'))[:12]}..{str(header.get('head_sha'))[:12]}")
+            return (f"the header at line {line} says {now}, and the brief rendered as dispatch {dispatch_id} said "
+                    f"{was}: the header was edited after the brief, or is another brief's")
+    return ""
+
+
 def report_range(body: str) -> tuple[review_coverage.Marker | None, str]:
     """(the v2 marker the dispatch headers name, why the report may not be posted or ""); the marker is None for a
     report whose headers name none of card_base and config (v1). Only after report_head, which has read every header
@@ -498,6 +560,56 @@ def adjudication_refusal(repo: str, pr: str, marker: review_coverage.Marker, bod
         return (f"it judges {', '.join(stray)}, which no review raised on its base {marker.base[:12]} (raised there: "
                 f"{', '.join(sorted(raised))}): an adjudication judges only the findings raised on its base")
     return ""
+
+
+def label_collision_refusal(repo: str, pr: str, body: str) -> str:
+    """Why a report may not raise the findings it does, or "" when every label it raises is new to the PR.
+
+    Arm's gate tells findings with one label apart only by order, and `--defer <head>:F<n>` lifts every twin at once
+    (REQUEST 01a25f46: six partial reviews of one head, all numbered from F1), so the labels of one PR never collide.
+    Only `Finding:` lines are checked: a `Judgement:` line names a label an earlier review raised, which is what it
+    is for, so a re-review that judges F1 still open posts, and one that raises F1 again as a new finding does not
+    (it numbers past the highest, as the brief says). Every review of the PR that carries one of our markers counts,
+    whoever posted it: a label is taken the moment it is on the PR. FAILS CLOSED: reviews not read refuse, because
+    a posted review cannot be withdrawn."""
+    import errors  # here for the reason machine_lines_refusal gives: errors imports this module
+    from github.review_status.base import review_order
+    mine = errors.parse_machine_lines(body)
+    raised = [label for label, _ in mine.findings] if mine is not None and not mine.unparsed else []
+    if not raised:
+        return ""
+    try:
+        reviews = gh.api_list(f"repos/{repo}/pulls/{pr}/reviews")
+    except (gh.GhError, ValueError, TypeError) as e:
+        return f"the reviews of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so its taken finding labels are unknown"
+    first: dict[str, dict] = {}
+    # A row whose body GitHub did not return holds labels nobody can read: unknown, never "takes none" (arm_findings
+    # reads it the same way).
+    unread = [str(r.get("id")) if isinstance(r, dict) else "?" for r in reviews
+              if not isinstance(r, dict) or not isinstance(r.get("body"), str)]
+    if unread:
+        return (f"{len(unread)} review(s) of PR #{pr} came back without a readable body (id {', '.join(unread[:3])}), "
+                "so the finding labels they took are unknown")
+    for review in sorted(reviews, key=review_order):
+        text = review["body"]
+        if not (text.startswith(REVIEW_MARKER) or text.startswith(review_coverage.V2_PREFIX)):
+            continue
+        posted = errors.parse_machine_lines(text)
+        if posted is None or posted.unparsed:
+            continue
+        for label, _ in posted.findings:
+            first.setdefault(label, review)
+    taken = [label for label in raised if label in first]
+    if not taken:
+        return ""
+    def where(review: dict) -> str:
+        marker = review_coverage.parse_marker(review.get("body") or "")
+        head = f", on {marker.head[:12]}" if marker else ""
+        return f"{review.get('html_url') or 'review ' + str(review.get('id'))}{head}"
+    named = "; ".join(f"{label} first posted in {where(first[label])}" for label in taken)
+    return (f"it raises {', '.join(taken)}, already used by a review of PR #{pr} ({named}). Labels of one PR never "
+            "collide: number the new findings past the highest posted, and judge an earlier finding with a "
+            "`Judgement:` line, never by raising its label again")
 
 
 def pr_commit_refusal(repo: str, pr: str, sha: str, head: str, base_branch: str) -> str:
@@ -660,6 +772,9 @@ def run(argv: list[str], stdin) -> int:
     purpose, refusal = report_purpose(body)
     if refusal:
         die(f"not posting this report: {refusal}.")
+    refusal = rendered_refusal(body)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
     marker, refusal = report_range(body)
     if refusal:
         die(f"not posting this report: {refusal}.")
@@ -747,6 +862,9 @@ def run(argv: list[str], stdin) -> int:
         if refusal:
             die(f"not posting this report: {refusal}.")
     refusal = range_refusal(root, marker, coverage)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
+    refusal = label_collision_refusal(repo, pr, body)
     if refusal:
         die(f"not posting this report: {refusal}.")
     # The brief's purpose decides, never the order of two checks (REQUEST 01a248d1): a base base_refusal accepts may

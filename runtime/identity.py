@@ -45,6 +45,7 @@ import contextlib
 import dataclasses
 import datetime
 import fcntl
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -208,6 +209,9 @@ def _forget_holds_in_child() -> None:
     _HOLDS = {}
 
 
+# Every execution of this file registers one of these and the hook keeps that execution's globals for
+# the life of the process: load this file once per version, never per call (j244; gzcoord/paths.py
+# load_by_path).
 os.register_at_fork(after_in_child=_forget_holds_in_child)
 
 
@@ -610,14 +614,43 @@ def launch_role_drift(binding: dict, environ: dict | None = None) -> str | None:
             f"still holds {launched}; relaunch to hold {current or 'no role'}")
 
 
+_WORKINGCOPY_LOCK = threading.Lock()
+_WORKINGCOPY: list = [None, None]
+
+
 def _workingcopy():
     """tools/fabric/workingcopy.py, loaded by path so this file works from
     any cwd and any sys.path."""
-    spec = importlib.util.spec_from_file_location(
-        "fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    file = os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py")
+    st = os.stat(file)
+    version = (file, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+    # Cached: a daemon asks on every request and executing the file each
+    # time is a load saved per request. The version keys it, so a
+    # rewritten file is read on the next call.
+    with _WORKINGCOPY_LOCK:
+        if _WORKINGCOPY[0] != version:
+            loader = importlib.machinery.SourceFileLoader("fabric_workingcopy", file)
+            if _WORKINGCOPY[0] is not None:
+                # A reload, so a long-lived process: compiled from the source, never
+                # from a __pycache__ entry (importlib trusts a .pyc whose mtime in
+                # whole seconds and size match, which cp -p and rsync -a keep). The
+                # first load of a process keeps the .pyc: compiling costs a
+                # short-lived tool tens of ms (#852, j244).
+                def from_source(fullname):
+                    code = compile(loader.get_data(file), file, "exec", dont_inherit=True)
+                    # The entry left beside the source would be trusted by the next process's
+                    # first load, a restarted agentd's for its whole life (#852 F3).
+                    try:
+                        os.unlink(importlib.util.cache_from_source(file))
+                    except OSError:
+                        pass
+                    return code
+                loader.get_code = from_source
+            spec = importlib.util.spec_from_file_location("fabric_workingcopy", file, loader=loader)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            _WORKINGCOPY[:] = [version, module]
+        return _WORKINGCOPY[1]
 
 
 def _frozen(cls):

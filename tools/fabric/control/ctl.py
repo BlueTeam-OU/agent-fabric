@@ -237,9 +237,9 @@ VERBS: tuple[Verb, ...] = (
          f"fabric-ctl all {INSTALL_OP}",
          usage=((f"<login|all> {INSTALL_OP}", f"an action: install the {CARRIER_LABEL} release the reviewed pin names with the archive's own install.sh, size and SHA-256 checked first; the units that ran are restarted and checked, or the old programs come back; enables nothing"),),
          signed="always", options=COMMON),
-    Verb(PLUGIN_OP, f"Install the {CARRIER_LABEL} Claude Code plugin of the release the reviewed pin names, at user scope, so a session receives over the channel. Size, SHA-256 and signature checked first; a second run changes nothing.",
+    Verb(PLUGIN_OP, f"Retire this account's user-scope copy of the {CARRIER_LABEL} Claude Code plugin once the host's managed settings carry it (the plugin then loads from the root-owned marketplace). Refused, changing nothing, where they do not; a second run changes nothing.",
          f"fabric-ctl all {PLUGIN_OP}",
-         usage=((f"<login|all> {PLUGIN_OP}", f"an action: install the {CARRIER_LABEL} plugin from the pinned release archive (size, SHA-256 and signature checked first) at user scope with the roster's profile and the claude endpoint as options; a no-op when it is already on the pinned release; `upgrade fabric` runs it after a pin bump"),),
+         usage=((f"<login|all> {PLUGIN_OP}", f"an action: where the host's managed settings enable the {CARRIER_LABEL} plugin from a directory marketplace that exists, uninstall this account's user-scope copy, remove its user marketplace and delete ~/.local/share/{CARRIER_NAME}/claude-plugin; answers \"managed\". Where they do not it answers \"refused\", naming the operator's reinstall, and changes nothing; `upgrade fabric` runs it"),),
          signed="always", options=COMMON),
     Verb(START_OP, f"Start the {CARRIER_LABEL} units of the roster's profile: config.yaml rendered from the roster, the daemon then the client enabled and started, the channel checked. A check that fails stops both.",
          f"fabric-ctl db-admin {START_OP}",
@@ -985,7 +985,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
 # What counts as success for each action; anything else fails the run.
 ACTION_OK = {"upgrade": ["current", "upgraded"], "secrets-sync": ["synced"], "jobs-add": ["added", "listed"], "local-prune": ["pruned", "clean"],
              "secrets-selftest": ["pass"], "pool-add": ["added"], "tools-install": ["installed", "current", "skipped"], "clone": ["cloned", "present"],
-             "gateway-install": ["installed", "current"], INSTALL_OP: ["installed", "current"], PLUGIN_OP: ["installed", "current"], START_OP: ["started"], STOP_OP: ["stopped"], EVIDENCE_OP: ["ok"], MODE_OP: ["set"], "branches-sweep": ["swept"], "hold": ["held"], "unhold": ["released", "none"], "restart": ["restarted", "no-session", "yours"]}
+             "gateway-install": ["installed", "current"], INSTALL_OP: ["installed", "current"], PLUGIN_OP: ["managed"], START_OP: ["started"], STOP_OP: ["stopped"], EVIDENCE_OP: ["ok"], MODE_OP: ["set"], "branches-sweep": ["swept"], "hold": ["held"], "unhold": ["released", "none"], "restart": ["restarted", "no-session", "yours"]}
 
 
 def targets_of(targets: list[str], placed: list[dict]) -> dict:
@@ -1500,6 +1500,19 @@ def _table_carrier_install(rs: list, key: str | None = None) -> list[str]:
             note = f"{note} ({S(dig(u, 'units', 'path'))})"
         lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {pad_end(S(nullish(dig(u, 'status'), 'no status')), 10)} "
                                   f"{pad_end(S(nullish(dig(u, 'version'), '-')), 9)} {pad_end(digest, 16)} {S(note)}")))
+    return lines
+
+
+def _table_plugin_install(rs: list) -> list[str]:
+    lines = [f"{pad_end('account', 22)} {pad_end('status', 10)} retired / reason"]
+    for r in rs:
+        u = r.get(f"{CARRIER_NAME}PluginInstall")
+        if _unless(r, u):
+            lines.append(_row(r))
+            continue
+        gone = dig(u, "retired")
+        note = nullish(dig(u, "reason"), "") or (", ".join(S(x) for x in gone) if isinstance(gone, list) and gone else "nothing to retire")
+        lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {pad_end(S(nullish(dig(u, 'status'), 'no status')), 10)} {S(note)}")))
     return lines
 
 
@@ -2242,7 +2255,7 @@ def table(op: str, rs: list) -> str:
     elif op == INSTALL_OP:
         lines = _table_carrier_install(rs)
     elif op == PLUGIN_OP:
-        lines = _table_carrier_install(rs, f"{CARRIER_NAME}PluginInstall")
+        lines = _table_plugin_install(rs)
     elif op in (START_OP, STOP_OP):
         lines = _table_carrier_units(rs, op)
     elif op == EVIDENCE_OP:

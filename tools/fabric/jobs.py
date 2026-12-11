@@ -11,6 +11,9 @@ behind bin/fabric-jobs.
     fabric-jobs block <id> "owner: <the decision awaited>"
     fabric-jobs block <id> --on-request <MESSAGE-ID> ["<on what>"]
     fabric-jobs block <id> --on <blocker> [--on <blocker>…] ["<on what>"]   blocker: pr:<owner/repo>#<n> | request:<message-id> | job:<login>/j<n> | clock:<YYYY-MM-DDTHH:MM[:SS]Z>
+    fabric-jobs hand <id> --to <host>/<login> --request <MESSAGE-ID> [--expires <UTC>]   hand a queued or blocked job over: it stays here, handing-over, until the taker answers (jobsparts/handover.py)
+    fabric-jobs accept <request>                                 the taker: the request's job on this list, then the REPLY "ACCEPTED jN" to the giver
+    fabric-jobs decline <request> --reason "<why>"               the taker: the REPLY "DECLINED jN" and the reason; the job dropped
     fabric-jobs deliver <id> <artifact>...
     fabric-jobs retract <id> <artifact>                          remove one artifact, exactly as recorded, in any state; noted in the log
     fabric-jobs done <id> [<artifact>...] [--no-artifact "<what was done>"]   the artifacts named are recorded and are the evidence (a pull request merged before `deliver` ran: `deliver` refuses it as done, not delivered); the reason is the evidence of work that leaves no artifact
@@ -52,7 +55,7 @@ title. `add --request` for such a message is refused by name; `add -- <title>`
 with such a title prints "already listed jN ..." and adds nothing.
 
 A REQUEST's project is, in order: --project; the project the registry maps the message's REPOSITORY to (the repository the
-work is in: gzcoord-compose stamps PROJECT from the sender's directory, which says nothing of it); PROJECT, only when
+work is in: gzcoord-compose stamps PROJECT from the sender's directory unless it was given --repository, when it is the registry's project for it); PROJECT, only when
 REPOSITORY is absent, unregistered, registered by two projects, or the registry cannot be read; `show` then prints why. Nothing a
 REQUEST carries is a reason not to queue it.
 The working copy is this login's of that project; when there is none the job is still listed, with none, and `start` refuses
@@ -122,6 +125,13 @@ while none is told). A request blocker is also kept as `waits_on`, as `--on-requ
 `--on-request` is now the same blocker. Free text alone is refused unless it states an owner's decision ("owner: <what is awaited>",
 rule 14, R6), and the refusal names the checkable forms. Leaving `blocked` drops the blockers.
 
+A job handed over (`hand`, jobsparts/handover.py is the contract, rule 14 R11 to R13) is `handing-over`: kept on the giver's list with the
+REQUEST, the taker and an expiry (--expires, else 48 h), apart from queued and blocked, and never taken by `start`, `switch` or `next`. It
+leaves only on the taker's word, read by `list` and `switch` when they refresh the blockers (no timer): a REPLY answering the REQUEST from the
+taker, its sender verified by the carrier, whose REPLY section starts with ACCEPTED closes it (dropped, naming the taker and the REQUEST);
+one starting DECLINED, or the expiry, puts it back to queued with a note saying why. A bare delivery, a REPLY from anyone else and a REPLY
+with neither word settle nothing, nor does a journal that cannot be read. The first verdict is final.
+
 The other half: a queued job whose source message is in any account's
 waits_on ranks blocking, its stored priority kept. `list` and `next` read
 the state stream for it through tools/fabric/control/queue.py (the control
@@ -157,7 +167,8 @@ row's needs at the moment it makes the change (tools/fabric/jobsparts/needs.py),
             cannot be paused, since nothing would hold its work
   block     queued, active, paused or blocked, on a checkable blocker or on "owner: <the decision awaited>"; free text is refused
   deliver   the active or blocked job, with an artifact that is open (a pull request, a branch on origin not on the default branch, a
-            sent reply); a pull request already merged is done, not delivered. On a job already delivered, `deliver` adds artifacts
+            commit a live branch of origin holds and the default branch does not, a sent reply); a pull request, a branch or a
+            commit already on the default branch is done, not delivered. On a job already delivered, `deliver` adds artifacts
             held to the same need; on a done one it adds evidence (no transition)
   done      the active or delivered job, on rule 10's `done` test, or a recorded --no-artifact reason where it names no artifact
   drop      any open job, with a reason, and the REQUEST it came from answered
@@ -175,7 +186,7 @@ taken back by `switch <id>` or when it is first in the order.
 check that failed and changing nothing:
   1. The job this session worked last is settled with its evidence, by the state it is left in. done: a pull request merged or
      a commit or a branch (a contributor branch: name or origin/<name>) whose head is on origin's default branch; delivered: a pull
-     request open or a branch on origin; blocked: a checkable blocker not yet cleared, or
+     request open, or a branch or commit of its work on a live branch of origin and not on the default branch; blocked: a checkable blocker not yet cleared, or
      "owner: <the decision awaited>" as text; paused: its branch pushed, or its head (or its pull request's merge) on origin's default branch; dropped: a reason. Evidence is read from the job's
      artifacts (owner/repo#N, #N, a pull request URL, a commit sha, or reply:<MESSAGE-ID>, the reply's own id or the id it
      answers, which counts for a job whose artifact is an answer, a message of this login with an IN-REPLY-TO, a REPLY or a DECISION alike, when the journal holds it as sent: accepted by the carrier); a job with topic reflection is also landed by this login's
@@ -295,6 +306,7 @@ from fabric_jobs.branching import TYPES  # noqa: E402, F401
 from fabric_jobs.sweep import sweep  # noqa: E402, F401
 from fabric_jobs.tidy import tidy  # noqa: E402, F401
 from fabric_jobs.transfer import export_jobs, import_jobs  # noqa: E402, F401
+from fabric_jobs.handover_verbs import hand, accept, decline  # noqa: E402, F401
 from fabric_jobs.verbs import decide, outside_copy, standing, add, repoint, pool_list, pool_claim, list_jobs, show_job, switch_job, change  # noqa: E402, F401
 
 
@@ -318,6 +330,16 @@ def main(argv: list[str] | None = None) -> int:
     pr = sub.add_parser("prio", help="set a job's priority")
     pr.add_argument("id")
     pr.add_argument("priority", choices=PRIORITIES)
+    ha = sub.add_parser("hand", help="hand a queued or blocked job over: it stays on this list, handing-over, until the taker accepts, declines or the time runs out")
+    ha.add_argument("id")
+    ha.add_argument("--to", required=True, metavar="HOST/LOGIN", help="the taker's address, the one the REQUEST was sent to")
+    ha.add_argument("--request", required=True, metavar="MESSAGE-ID", help="the REQUEST this login sent to the taker")
+    ha.add_argument("--expires", metavar="UTC", help="YYYY-MM-DDTHH:MM[:SS]Z; after it the job is queued again (default: 48 hours from now)")
+    ac = sub.add_parser("accept", help="accept a REQUEST addressed to this login: its job is on this list, and the giver is told ACCEPTED")
+    ac.add_argument("request", metavar="MESSAGE-ID")
+    de = sub.add_parser("decline", help="decline a REQUEST addressed to this login: the giver is told DECLINED, and its job is dropped")
+    de.add_argument("request", metavar="MESSAGE-ID")
+    de.add_argument("--reason", required=True, metavar="TEXT")
     sp = sub.add_parser("start", help="start a job; --despite waives a peer's job: blocker that waits on this very start")
     sp.add_argument("id")
     sp.add_argument("--despite", action="append", metavar="job:LOGIN/jN", help="a job: blocker of another login the holder starts despite, because it cannot clear before this start; repeatable, each unmet one named")
@@ -379,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--working-copy")
     args = ap.parse_args(argv)
 
-    verb = {"add": add, "pool-list": pool_list, "pool-claim": pool_claim, "list": list_jobs, "show": show_job, "switch": switch_job, "next": switch_job, "sweep": sweep, "tidy": tidy, "project": repoint, "export": export_jobs, "import": import_jobs}.get(args.cmd, change)
+    verb = {"add": add, "pool-list": pool_list, "pool-claim": pool_claim, "list": list_jobs, "show": show_job, "switch": switch_job, "next": switch_job, "sweep": sweep, "tidy": tidy, "project": repoint, "hand": hand, "accept": accept, "decline": decline, "export": export_jobs, "import": import_jobs}.get(args.cmd, change)
     try:
         return verb(args)
     except Refused as exc:

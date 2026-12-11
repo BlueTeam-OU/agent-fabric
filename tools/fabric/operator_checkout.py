@@ -7,13 +7,14 @@ Every account holds two checkouts: the engine, <projects>/agent-fabric, and the 
 (step B is later); this module only provisions it, keeps it current, and reads the one thing the operator
 decides for the engine: its version.
 
-THE PIN (the owner's decision, 2026-11-12, recorded in an ADR-045 amendment): the operator repository's
-.agent-fabric/fabric-ref, ADR-011's file, one line, the full 40-hex engine commit. One reader, `engine_plan`,
+THE PIN (the owner's decision, 2026-11-12; its file named by ADR-045 §5 rule 8): `engine-ref` at the operator
+repository's root, one line, the full 40-hex engine commit. Never `.agent-fabric/fabric-ref`: that is ADR-011's CI
+pin, which the drain writes, and reading it held three accounts at a stale engine. One reader, `engine_plan`,
 serves the control agent's `upgrade fabric`, the launcher's pull and moveto's entry refresh: the engine
 fast-forwards TO the pin and never past it. The pin is read from the operator checkout's committed HEAD,
 never from its working tree, so an edit left uncommitted is not a pin.
 
-  absent          no checkout, no commit, or no fabric-ref in HEAD: behaviour is today's (the engine tracks
+  absent          no checkout, no commit, or no engine-ref in HEAD: behaviour is today's (the engine tracks
                   origin/main) with one line saying no pin is in force. An absent pin that froze the engine
                   would stop every upgrade until step D, so absence never holds anything back.
   malformed       present but unreadable, not a regular file, or not exactly one 40-hex id: REFUSED, said.
@@ -60,7 +61,7 @@ OPERATOR_DIR = "blueteam-fabric"
 # a credential this account may not hold.
 DEFAULT_CLONE_URL = "git@github.com:BlueTeam-OU/blueteam-fabric.git"
 CLONE_URL_ENV = "AGENT_FABRIC_OPERATOR_CLONE_URL"
-PIN_PATH = ".agent-fabric/fabric-ref"
+PIN_PATH = "engine-ref"
 FETCH_TIMEOUT_S = 60
 CLONE_TIMEOUT_S = 180
 _SHA = re.compile(r"[0-9a-f]{40}")
@@ -132,6 +133,10 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
         return Sync("offline", f"operator checkout {op}: remote unreachable ({cause(r.stderr, r.returncode)}); not refreshed")
     try:
         branch = git.out(op, "symbolic-ref", "-q", "--short", "HEAD", check=False)
+        # A clone made while the remote was empty has an unborn HEAD, and rev-list on it fails: left alone it
+        # would stay empty for ever (the pin is read from HEAD, so an empty clone also reads "absent").
+        if git.run(op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False).returncode != 0:
+            return _fill_unborn(op, branch)
         behind = int(git.out(op, "rev-list", "--count", "HEAD..origin/main"))
     except (git.GitError, ValueError) as e:
         return Sync("left", f"operator checkout {op}: cannot tell how far behind it is ({e}); left as it is")
@@ -144,6 +149,17 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
     except git.GitError as e:
         return Sync("left", f"operator checkout {op} cannot fast-forward ({e.reason}); left as it is")
     return Sync("updated", f"operator checkout {op} fast-forwarded {behind} commit(s)")
+
+
+def _fill_unborn(op: str, branch: str) -> Sync:
+    if branch != "main":
+        return Sync("left", f"operator checkout {op} has no commits and is on {branch or 'a detached HEAD'}, not main; left as it is")
+    try:
+        # merge, not checkout: it refuses to overwrite an untracked file, so a person's files are never lost.
+        git.run(op, "merge", "-q", "--ff-only", "origin/main", env=_noninteractive())
+    except git.GitError as e:
+        return Sync("left", f"operator checkout {op} has no commits and cannot be filled from origin/main ({e.reason}); left as it is")
+    return Sync("updated", f"operator checkout {op} had no commits and was filled from origin/main")
 
 
 def clone(projects: str, url: str, *, dry_run: bool = False) -> Sync:

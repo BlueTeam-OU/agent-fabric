@@ -23,8 +23,7 @@ CONTRACT, frozen from the Node:
                                 refusal, the --deadline quiet exit or the
                                 session-ended exit (below) is an exit other than 0 with its reason on STDOUT (a
                                 background command's output reaches the
-                                session only at exit): 6 a delivery
-                                the journal cannot keep, 7 an internal
+                                session only at exit): 7 an internal
                                 error or GZCOORD_JOURNAL=off (a receive
                                 the carrier does not run without). The
                                 carrier never gives up the watch: it is
@@ -86,7 +85,8 @@ CONTRACT, frozen from the Node:
                                 it, exit 0, nothing signalled; --replace
                                 without a watch flag, or with --replay,
                                 --history or --held, is a usage line,
-                                exit 1.
+                                exit 1 (on STDOUT when --until-delivery
+                                is given, else STDERR).
                                 --deadline S (default 6900, under the
                                 harness's 2 h cap, which kills the watch
                                 and can leave an orphan that blocks the
@@ -97,12 +97,15 @@ CONTRACT, frozen from the Node:
                                 on STDOUT (after the carrier's own line
                                 naming the failure, when a carrier primary
                                 is still not answering), releases its lock and exits 0.
-                                Only with --until-delivery.
+                                Only with --until-delivery; a bad value
+                                is a usage line, exit 1 (STDOUT with
+                                --until-delivery, else STDERR).
             --wait [S]          block up to S seconds (Number(S), else
                                 1800) and return the moment a message
-                                addressed here lands; --keyword K
-                                (repeatable, 3+ characters, at most 8)
-                                also ends it on a passing message
+                                addressed here lands. (--keyword is
+                                retired: a carrier lists only what is
+                                addressed here, so no message passes to
+                                match; the flag is refused, exit 1)
             --replay <message-id> [--json]
                                 re-read ONE message from this account's
                                 journal (the carrier keeps no past of its
@@ -113,9 +116,11 @@ CONTRACT, frozen from the Node:
                                 (addressed, seq, sender, when, type,
                                 metadata, text, carrier, sender_verified,
                                 and for a journal row state)
-            --history [<seq>]   one line per message addressed here, from
+            --history           one line per message addressed here, from
                                 the journal; bodies stay with --replay;
-                                the cursor does not move
+                                the cursor does not move. A number after it
+                                keeps the rows with a carrier seq at or
+                                above it, which only a retired carrier set
             --held              is this account's inbox held (planning)?
   env       no relay setting, token or transport mode is read (W15 of the
             transport cutover plan). AGENT_FABRIC_ROOT, AGENT_FABRIC_STATE_DIR,
@@ -126,16 +131,15 @@ CONTRACT, frozen from the Node:
             REQUEST to this login it put on the job list, and a line for each
             job an answering REPLY or DECISION concerns, intake.py), the
             drain's listing, replay/history output, the
-            keyword hit, the watch's carrier-down/back lines, the
-            journal's held-messages line and, under GZCOORD_JOURNAL=off,
+            watch's carrier-down/back lines, the
+            journal's held-messages line (--follow) and, under GZCOORD_JOURNAL=off,
             one bypass warning per page. --follow runs under a Monitor,
             which turns each line into a notification as it is printed, so
             its carrier-down/back lines are stdout. --until-delivery runs
             under a background Bash, whose output reaches the session once,
-            at exit: it prints the one delivery (or, on exit 6 or 7, the
+            at exit: it prints the one delivery (or, on exit 7, the
             reason) and no carrier-down/back lines (a carrier still silent at the
-            deadline adds one line, the failure, before the quiet line); the journal's held-messages
-            line is printed only as it exits 6.
+            deadline adds one line, the failure, before the quiet line).
                         a second watch's refusal line (watchlock.py), the --deadline
             quiet line and the session-ended line, which exit 0 without
             being a delivery.
@@ -146,8 +150,8 @@ CONTRACT, frozen from the Node:
             --deadline, a watch whose session ended, nothing for you, a carrier that does not
             answer on a drain or wait;
             1 a usage line, replay of no such message, an unreadable
-            journal, the --held "not held"; 2 replay not addressed (--json too); 3 a keyword hit;
-            6 --until-delivery's delivery held by the journal; 7
+            journal, the --held "not held", the retired --keyword; 2 replay not addressed (--json too);
+            7
             --until-delivery's last resort. Anything unforeseen is
             `gzcoord inbox: <why>`, exit 0 for every mode but
             --until-delivery (7): the whole contract of a session start is
@@ -158,7 +162,7 @@ what a session sees is decided by `<state>/agents/<login>/gzcoord-shown.jsonl`
 (carrier/ledger.py): a message shown is not shown again, even when the carrier lists it again. A showing that died between its two
 ledger lines is shown once more, flagged "may repeat". The arrivals the carrier journaled
 come in the watch's page, titled from the roster's address. The watch log (gzcoord-watch.jsonl) gets a line when a --follow or --until-delivery watch starts and one when it
-ends, with the reason (delivery, quiet, session-ended, journal-held); a watch killed from outside writes no end line. A ledger that cannot be opened is
+ends, with the reason (delivery, quiet, session-ended); a watch killed from outside writes no end line. A ledger that cannot be opened is
 said on stderr and the carrier's messages wait: they are never shown without it.
 
 The rest of the Node's header — the modes, the hold, the addressee rule —
@@ -181,8 +185,6 @@ as a journal that cannot keep it does. --replay and --history leave no
 bypass line, journal on or off: they show what the journal
 already holds and acknowledge nothing, and the journal is only read by them
 (episodic.open_readonly), in either mode.
-A replay ahead of the drain shows a record no line or row records yet: it
-is logged when the drain or the watch delivers it.
 """
 from __future__ import annotations
 
@@ -213,11 +215,9 @@ from .inbox_parts.config import CARRIER_ONLY_CHANNEL  # noqa: F401
 from .inbox_parts.config import git_toplevel  # noqa: F401
 from .inbox_parts.config import inbox_root  # noqa: F401
 from .inbox_parts.tokens import identity, for_me  # noqa: F401
-from .inbox_parts.records import _records, _when, one_line, _parse_quiet, replay, HISTORY_WINDOW  # noqa: F401
-from .inbox_parts.records import history, RETRANSMISSION_LOOKUP_MS, mark_retransmissions  # noqa: F401
-from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, history_journal_only, journal_newest, journal_record, replay_journal_row  # noqa: F401
-from .inbox_parts.records import KEYWORD_MIN, KEYWORD_MAX, KeywordError, check_keywords  # noqa: F401
-from .inbox_parts.records import _TOKEN_SPLIT, keyword_hit, REPLAY_CMD  # noqa: F401
+from .inbox_parts.records import _when, one_line, _parse_quiet, HISTORY_WINDOW  # noqa: F401
+from .inbox_parts.records import MESSAGE_ID, JournalUnreadable, history_journal, journal_record, replay_journal_row  # noqa: F401
+from .inbox_parts.records import REPLAY_CMD  # noqa: F401
 from .inbox_parts.hold import hold_dir, pid_start, pid_alive, hold_status, HOLD_POLL_MS  # noqa: F401
 from .inbox_parts.render import NOTIFICATION_CAP, MAX_FLAG_LINES, _SECTION, cut_at_line  # noqa: F401
 from .inbox_parts.render import _drop_final_newline, split_message, render  # noqa: F401
@@ -267,9 +267,10 @@ def pin_version() -> None:
 
 
 def pin_workingcopy() -> None:
-    """runtime/identity.py execs tools/fabric/workingcopy.py from disk on
-    every resolve_context, a loader and not an import, so a REQUEST would
-    run the replaced file against the roots module loaded at start. The
+    """runtime/identity.py execs tools/fabric/workingcopy.py from disk
+    whenever its version changes, a loader and not an import, so a REQUEST
+    after a pull would run the replaced file against the roots module
+    loaded at start. The
     jobs module's identity is the one a delivery resolves through: its
     loader is made to return the file read now."""
     ident = intake._jobs().identity   # also loads jobs.py, the module a REQUEST queues through
@@ -313,18 +314,8 @@ def journal_inbound(records: list[dict], who: dict | None, run: Callable[[list[s
 
 # ── the command ──────────────────────────────────────────────────────
 
-class _Exit(Exception):
-    def __init__(self, code: int):
-        super().__init__(code)
-        self.code = code
-
-
-class _JournalHeld(Exception):
-    """A delivery the journal cannot keep, under --until-delivery: it leaves
-    wait_loop, which would retry it for ever, carrying the line to print."""
-    def __init__(self, line: str):
-        super().__init__(line)
-        self.line = line
+KEYWORD_RETIRED = ("gzcoord inbox: --keyword is retired: a carrier lists only what is addressed to this login, so no message "
+                   "passes by to match; it ended a wait with exit 3, which nothing reaches now")
 
 
 def deadline_arg(argv: list[str]) -> float | None:
@@ -410,11 +401,6 @@ def main(argv: list[str]) -> int:
     # ends in when that locale has an active dictionary (i18n).
     t = i18n.t_for(who)
     reminder = i18n.locale_reminder(who)
-    # --keyword K, validated BEFORE the arm starts (a bad one refused at arm
-    # time costs nothing), after `t` so the refusal reads in the login's
-    # language (blind review F3 on PR #28).
-    keywords = check_keywords([argv[i + 1] if i + 1 < len(argv) else js.UNDEFINED
-                               for i, a in enumerate(argv) if a == "--keyword"], t)
     if replay_given and not replay_which:
         print(t("replay.usage"), file=sys.stderr)
         return 1
@@ -493,8 +479,7 @@ def main(argv: list[str]) -> int:
     journal = bypass_inbound if off else (lambda recs: journal_inbound(recs, who))
     ep = _episodic()
     try:
-        tp = transport.open_transport(me=me, journal_off=off, state_dir=ep.state_dir(), iso_now=ep.now,
-                                      journal_newest=lambda n: journal_newest(ep, n))
+        tp = transport.open_transport(me=me, journal_off=off, state_dir=ep.state_dir(), iso_now=ep.now)
     except transport.ModeError as e:      # receiving with GZCOORD_JOURNAL=off
         print(f"gzcoord-inbox: {e}", file=refusal_out)
         return 7
@@ -521,17 +506,10 @@ def main(argv: list[str]) -> int:
     def on_journal_fail(reason: str, n: int) -> None:
         # The journal speaks for itself, untranslated, on stdout in the
         # watch, so the held messages reach the session.
-        if until_delivery:
-            # Its output reaches the session only at exit, so retrying would
-            # show this line at the 2-hour timeout: end now.
-            raise _JournalHeld(held_line(reason, n))
         if reason == cause["reason"]:
             return
         cause["reason"] = reason
         print(held_line(reason, n), flush=True)
-
-    def fetch_recent(_done: threading.Event) -> Any:
-        return primary.newest(HISTORY_WINDOW, RETRANSMISSION_LOOKUP_MS / 1000)
 
     def mine_fn(msg: dict) -> bool:
         return for_me(msg, me)
@@ -604,13 +582,10 @@ def main(argv: list[str]) -> int:
                 return ended("quiet", 0)
             try:
                 r = wait_loop(fetch_noting, tp.ack, min(3600, math.ceil(left)) if until_delivery else 3600,
-                              mine_fn, [], me["address"], held, on_hold, journal=journal,
+                              mine_fn, held=held, on_hold=on_hold, journal=journal,
                               on_journal_fail=on_journal_fail,
                               deadline=deadline if until_delivery else None,
                               session_gone=session_gone, iw=tp.iw, ledger=tp.ledger)
-            except _JournalHeld as e:
-                print(e.line, flush=True)
-                return ended("journal-held", 6)
             except Exception as e:  # noqa: BLE001 — every failure of an arm is the carrier's, said once
                 last_failure["e"] = e
                 if until_delivery and down and answered["at"] > down_since:
@@ -647,30 +622,22 @@ def main(argv: list[str]) -> int:
                 down = False
             if r["delivered"]:
                 cause["reason"] = None
-                mark_retransmissions(r["classified"], fetch_recent)
                 show_page(r, lambda: print(with_queued(render(r, me, channel, taxonomy, cap=NOTIFICATION_CAP, t=t,
                                                                 reminder=reminder), r["classified"], me), flush=True))
                 if until_delivery:
                     return ended("delivery", 0)
 
     try:
-        res = wait_loop(tp.fetch_page, tp.ack, wait_total, mine_fn, keywords, me["address"],
+        res = wait_loop(tp.fetch_page, tp.ack, wait_total, mine_fn,
                         journal=journal, on_journal_fail=on_journal_fail, iw=tp.iw, ledger=tp.ledger)
     except Exception as e:  # noqa: BLE001
         x = primary.explain(e, t)
         print(x["line"], file=sys.stderr)
         return x["code"]
-    if res.get("keywordHit") and wait_given:
-        hit = res["keywordHit"]
-        m = next((c for c in res["classified"] if c["rec"].get("id") == hit.get("id")), None)
-        print(t("keyword.hit", {"channel": channel, "keywords": ", ".join(keywords)}))
-        print(f"  {one_line(m['msg'], t) if m and m.get('msg') else t('keyword.unparsable', {'id': js.get(hit, 'id'), 'sender': js.get(hit, 'sender')})}")
-        raise _Exit(3)
     if not res["delivered"] and wait_given:
         print(t("wait.nothing", {"channel": channel, "waited": res["waited"], "others_passed": res["othersPassed"]}))
     if not res["delivered"]:
         return 0
-    mark_retransmissions(res["classified"], fetch_recent)
     show_page(res, lambda: print(with_queued(render(res, me, channel, taxonomy, t=t, reminder=reminder),
                                              res["classified"], me)))
     return 0
@@ -685,11 +652,19 @@ def run(argv: list[str]) -> int:
     try:
         # Before the lock: a refused flag starts no watch, so it neither
         # rewrites the mark nor is answered by another watch's refusal line.
+        # --keyword is refused rather than ignored: a caller that still passes it would wait believing it is armed
+        # (the transport cutover plan under docs/proposals/, "alerts on others' traffic": given up).
+        if "--keyword" in argv:
+            # stdout under --until-delivery: a background command's stderr may not reach the session, and the contract says
+            # whatever ends that watch has its reason on stdout.
+            print(KEYWORD_RETIRED, file=sys.stdout if "--until-delivery" in argv else sys.stderr)
+            return 1
         try:
             deadline_arg(argv)
             replace = replace_arg(argv)
         except ValueError as e:
-            print(e, file=sys.stderr)
+            # Same rule as --keyword above: a usage error that ends an --until-delivery watch is read on stdout.
+            print(e, file=sys.stdout if "--until-delivery" in argv else sys.stderr)
             return 1
         # One watch per login (inbox_parts/watchlock.py): the drain, replay,
         # history, wait and held modes take none. A second watch says so and
@@ -703,8 +678,6 @@ def run(argv: list[str]) -> int:
                 return 0
             pin_version()
         return main(argv)
-    except _Exit as e:
-        return e.code
     except KeyboardInterrupt:
         return 130
     except Exception as e:  # noqa: BLE001 — the contract's last resort

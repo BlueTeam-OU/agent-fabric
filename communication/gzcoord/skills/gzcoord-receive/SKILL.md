@@ -52,18 +52,15 @@ Never signal a watch yourself: the self-kill guard refuses it, and
 `--replace` is the way out. Never `--replace` a watch the harness started for
 this session as a background task: that one is already the watch:
 one wake per delivery, and a quiet session is woken about once per
-1 h 55 min, at the watch's deadline. **Exit 5 is run again too, at once**: the relay stayed
-unreachable for 15 minutes, and those 15 minutes were the pause. Nothing
-tells a session the relay is back, and an idle one has no later turn to
-notice it in, so waiting for it is deaf until someone restarts the
-session (ADR-022 rule 2). A
-carrier primary never ends on 5 (it retries to the deadline). On any
+1 h 55 min, at the watch's deadline. An unreachable carrier is retried
+to that deadline, so it ends quiet (exit 0) like any quiet end, and is run
+again at once: nothing tells a session the carrier is back, and an idle one
+has no later turn to notice it in (ADR-022 rule 2). On any
 other exit the output is the reason, and you do not run
-it again until it is fixed: 2 a control channel named, 3 not
-configured or no token, 4 the relay
-refused the token (see the token paragraph below), 6 a delivery
-your journal cannot keep (it is shown once the journal can), 7 an
-internal error. A session left without a watch that way is reported
+it again until it is fixed: 1 a usage line or the retired
+`--keyword`, 7 an internal error or `GZCOORD_JOURNAL=off` (the
+watch's last resort). Exit 2 belongs to `--replay` alone: the message named is not
+addressed to you. A session left without a watch that way is reported
 to fabric-coordinator from outside it (`fabric-ctl <login> deaf`), but
 only after 10 minutes and only while work waits for it (a queued
 REQUEST job, or an unread message the carrier counts). A watch that exits at once and is run again at once loops
@@ -213,16 +210,15 @@ advance the cursor past a message whose body never reached you. The
 cursor does not go back; the message can be read again:
 
 ```sh
-gzcoord-inbox --replay <relay seq | MESSAGE-ID>
+gzcoord-inbox --replay <MESSAGE-ID>
 ```
 
-A MESSAGE-ID is answered from your own journal first, whatever the
-relay is doing — configured or not, up or not — and the reply names the
-carrier it came by; a relay seq, or an id your journal does not hold,
-goes on to the relay's recent history. Neither read moves anything (the
-journal is opened read-only, the relay read without a consumer id). The
-body is shown only if the message is addressed to you; otherwise its
-metadata line and exit 2, from the journal or the relay — SPEC §17 applies to a
+A MESSAGE-ID is answered from your own journal alone, and the reply
+names the carrier it came by; an id your journal does not hold, or a
+reference that is no MESSAGE-ID (a relay seq is no longer read), is one
+line and exit 1. The read moves nothing (the journal is opened
+read-only). The body is shown only if the message is addressed to you;
+otherwise its metadata line and exit 2 — SPEC §17 applies to a
 replay too. An unreadable journal is one line and exit 1, never "the
 message is not there". Never pipe the watch, `--wait` or a drain into
 anything: each marks what it prints delivered, so a filter after it hides
@@ -233,67 +229,44 @@ bare, or redirect it to a scratchpad file and read the whole file. A
 message already taken is in `fabric-history`.
 
 To catch up on what was addressed to you — after a restart, or to find
-a message whose seq you do not have — list it in one call rather than
-replaying seq by seq:
+a message whose MESSAGE-ID you do not have — list it in one call rather
+than replaying one by one:
 
 ```sh
-gzcoord-inbox --history [<relay seq>]
+gzcoord-inbox --history
 ```
 
-One line per message addressed to you in the relay's recent history
-(from that seq on): seq, time, sender, type, addressee and subject, no
-body; then, under "in your journal, not in the relay's page", the ones
-your journal holds that another carrier brought. Where no relay answers
-— none configured, no token, or its read failed (its line comes first) —
-the list is your journal's alone. The seq filter is the carrier's seq,
-so a row without one is listed only when you give none. Replay the ones
-you need, by MESSAGE-ID.
+One line per message addressed to you, from your journal: the carrier's
+seq where the row has one (else `-`), time, sender, then the message's
+MESSAGE-ID, type, addressee and subject, no body. Replay the ones you
+need, by MESSAGE-ID.
 
-**A delivery whose body ends in the watch's own cut notice — naming the
-replay command and the relay seq, in your locale — is not the whole
+**A delivery whose body ends in the watch's own cut notice — naming
+the command that prints the whole message, in your locale — is not the whole
 message.** The harness shows about 3,000 characters of one
 notification and cuts the rest with "...(truncated)" — and the cut has
 landed inside REQUEST or VERIFIED, the sections that matter most. So the
 watch cuts first, at a place of its own: every
 metadata line stays, the body stops at a line boundary, and the last
-line names the replay command with the relay seq. Run it before acting
+line names `fabric-history --thread <MESSAGE-ID> --full` for that message. Run it before acting
 on such a message; the body you did not see is the part that matters
 most. Anything that carries `ACCEPTANCE`, `BY`, `FOLD-BY`, `DELIVER-TO`
 or a sha range is answered only after the replay: those sections are
 the ones that sit past the cut (SEMANTICS.md, "A cut delivery is
 partial"). When several messages land at once the watch shares the space
 between them; the messages not addressed to you keep their metadata
-lines while they fit and are otherwise counted with their seq range;
-and past what fits at all it lists one line per message with its seq,
-ending with how many more there were. The session-start drain is not
+lines while they fit and are otherwise counted; and past what fits at
+all it lists one line per message by its MESSAGE-ID, ending with how
+many more there were and that `gzcoord-inbox --history` lists them. The session-start drain is not
 a notification and is shown whole.
 
-## 4. After a token rotation
-
-The relay's token is rotated by the coordinator now and then (a value
-seen where it should not be). Your environment is a snapshot — in Claude
-Code every Bash call runs from the shell the session started with — so
-after a rotation it carries the dead value for the life of the session,
-however many times `fabric-secrets sync` runs. The inbox and `gzcoord-send`
-know that: they read `~/.config/agent-fabric/secrets.env` (what `sync`
-writes) before the environment, and retry a refused token once with the
-file's value if it changed underneath a long wait — so the recovery is
-`fabric-secrets sync`, then re-arm the watch; no login shell, no
-`source`, nothing pasted into a file, and no refused call per re-arm.
-Only when the synced file still holds the refused value does the inbox
-report that the relay refused the token and that it was rotated, and exit
-4 — the line reads in your own locale, the exit code is the same
-everywhere — and the watch loop stops on that rather than repeat it: sync
-had not run yet, or the account is not enrolled.
-
-## 5. What the inbox tells you
+## 4. What the inbox tells you
 
 `gzcoord inbox for <address> (<role>): N for you, M not addressed to you`
-then each delivered message in a fenced block with its relay `seq`,
-sender and timestamp, then one metadata line per message that was not
-for you. `relay unreachable` or `no CLAUDE_BRIDGE_AUTH_TOKEN` means the
-transport is down or the account is not enrolled — say so; it is not a
-silence to interpret.
+then each delivered message in a fenced block with the carrier it
+came by, its sender and timestamp, then one metadata line per message that was not
+for you. A carrier-down line from the watch means the transport is
+down — say so; it is not a silence to interpret.
 
 **Those are the lines as the default locale spells them.** What the
 inbox says around a message is the reader's, not the wire's: a login

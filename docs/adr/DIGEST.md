@@ -272,6 +272,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   setup wizard is off (§5 rule 7).
 - A 2026-11-07 — rule 5 cites the 2.1.311 capture's slip (§5 rule 5).
 - A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
+- A 2026-12-09 — `permissions.additionalDirectories` lists the existing `~/projects`, `~/drain-wc` and scratch root as real paths (§2).
+- A 2026-12-09 — read back on 2.1.332: a listed directory is a working directory, and a running session takes the key without a relaunch (§2).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
   auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
 
@@ -323,9 +325,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — switch keeps a left job's target in use as tidy does; switch, its parents and, for standing in the checkout only, its session's other processes do not count; no session found exempts only the parents (§5 rule 13).
 - A 2026-12-04 — the disk alarm's message is one per filesystem and episode, naming every low account on it (§5 rule 13).
 - A 2026-12-05 — hostexec's backend follows the host it runs on: that host is local whatever its row says, another host with `ssh: null` is refused (§2).
+- A 2026-12-08 — the harness unit carries `OOMPolicy=continue`, so an OOM-killed build leaves the session; no `MemoryHigh`/`MemoryMax` on the unit and no oomd on user slices; the bound is the account quota (§5 rule 16).
 - A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
+- A 2026-12-09 — on a rustup account, tools_install's `~/.local/bin/cargo` is a wrapper that hands cargo to the cpu shim with `AGENT_FABRIC_CPU_TOOLS=~/.cargo/bin`, so the rustup cargo runs leased. This narrows the October rejection of a per-login shim: the wrapper forwards and takes no slot itself (§5 rule 9).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
-  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash, OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, quota, slice, MemoryMax, oomd, swap.
+  new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
+  OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
+  harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
+  wrapper.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
@@ -532,6 +539,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-24 — a branch counts from its first commit, folds included: warned at `advice_over`, past `refuse_over` a commit needs an `Owner-Word:` trailer (hook, CI, gate) (rule 4).
 - A 2026-11-25 — git rules are `git.md` by hook: repository, operator, engine layers; placeholders from the repository's policy; `fabric-git-rules` (rule 9).
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
+- A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -615,11 +623,19 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — a landed patch is matched whitespace-exact
   (`git patch-id --verbatim`), no merged-tree test: that test kept every
   branch whose code main later changed (r11).
+- A 2026-12-09 — a live job's branch is kept by every landing rule,
+  local and origin; an unreadable job list keeps every landed branch (r11).
+- A 2026-12-09 — a project's `.claude/settings.json` is the template
+  rendered by `fabric_settings.py --project`, reaching the fabric as
+  `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
+  path a worktree elsewhere lacked (r9).
+- A 2026-12-10 — no exit 5 since W15-A: the carrier is retried to the deadline (r2).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
-  squash-merged, cherry-pick, git cherry, landed, patch-id.
+  squash-merged, cherry-pick, git cherry, landed, patch-id,
+  project settings, project hooks, fabric_settings.
 
 ### ADR-023 — An assignment goes to one login (Accepted)
 
@@ -796,6 +812,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   from the pinned archive, signed, 2370 s budget; `upgrade fabric` ends
   with it and fails with it (§2, rule 12).
 - A 2026-12-08 — a carrier render may take 120 s: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s (rule 12).
+- A 2026-12-08 — `interweave-plugin-install` retires the account's own
+  copy once the host's managed settings carry the plugin, `refused` and
+  unchanged until the reinstall, which upgrade says and does not fail on;
+  240 s budget (§2, rule 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -876,10 +896,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-15 — an ask another agent must act on goes as a REQUEST; a receiver queues an ask of another type itself.
 - A 2026-12-04 — a host-addressed scope (TO-HOST) declined: it widens
   §7.1 or splits readers; the disk-alert flood was the sender's keying.
+- A 2026-12-09 — a REPLY section starting ACCEPTED or DECLINED is a
+  verdict on a request, read only from the verified addressee; a
+  convention, not a field (SEMANTICS).
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
   extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
-  addressing.
+  addressing, ACCEPTED, DECLINED, verdict.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
@@ -1009,7 +1032,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — which left-job target switch keeps as in use is ADR-010 rule 13's, no longer restated (r10).
 - A 2026-12-04 — an owner-decision block is started by id, never picked; no branch, no pause; deliver on a delivered job adds artifacts; done refuses an artifact naming no repository; add needs a project only where one resolves (r14).
 - A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
-- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory.
+- A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
+- A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
+- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
 
@@ -1178,11 +1203,18 @@ its record disagree, the record wins. Look it up, never read it whole:
   the allowlist; the plugin installed by a signed action at user scope,
   an owner-accepted exception to rule 3, rules 5 and 8 still owed;
   `--channels` at launch where installed (§5 rule 1).
+- A 2026-12-08 — the channel plugin moves into the root-owned marketplace:
+  managed `extraKnownMarketplaces`, `enabledPlugins`, `pluginConfigs`, no
+  `prependPlugins`; `fabric-managed` places it from the pinned archive,
+  checking archive and bridge digests; the user-scope exception ends at
+  each host's reinstall; rules 5 and 8 met for 0.4.0 (§5 rules 1, 3).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,
   agent file routing, effort denied, snapshot behind main, channelsEnabled,
-  allowedChannelPlugins, session channel, InterWeave channel.
+  allowedChannelPlugins, session channel, InterWeave channel,
+  extraKnownMarketplaces, enabledPlugins, pluginConfigs, channel_bridge_sha256,
+  plugin marketplace.
 
 ### ADR-044 — Identity kinds: an agent and a human (Accepted)
 
@@ -1217,11 +1249,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-22 — from step B the operator root falls back to operator/ in the engine tree, until step D (§5 rule 1); the forge keys signing.json lists move with it (rule 2, the owner's choice).
 - A 2026-11-27 — rule 7: the authority guards know the engine by its code at the base and read authority.json where the base keeps it, from step D the operator's main (in CI a deploy-key checkout the authority step deletes, on an account the login's clone); a guard that cannot read it refuses, exit 4, a status of its own.
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
+- A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
   step B, operator/, forge keys, fallback, deploy key,
-  authority guard, narrow, step D.
+  authority guard, narrow, step D, engine pin, engine-ref,
+  fabric-ref.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand, read-only (Accepted)
 
@@ -1641,7 +1675,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-08 — the profile gains a `claude` endpoint (client kind
   `claude-channel`) for a session's channel; the default stays `gzcoord`;
   nothing delivers to it yet (§5 rule 12).
-- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2.
+- A 2026-12-08 — the sending carrier rings the recipient's `claude`
+  endpoint after the receipt of a direct `TO`: a doorbell, best effort,
+  never the message; no local delivery in InterWeave (§5 rule 15).
+- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
 

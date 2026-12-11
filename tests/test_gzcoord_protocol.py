@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # running account's live agentd socket when it runs alone, outside tests/run.py's pin (j235 review F1); test_run_control_carrier checks.
 os.environ["FABRIC_CONTROL_CARRIER"] = "relay"
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
-from gzcoord import gzmsg, inbox, send  # noqa: E402
+from gzcoord import gzmsg, i18n, inbox, send  # noqa: E402
 from gzcoord import jsvalues  # noqa: E402
 from gzcoord.carrier import CARRIER_NAME, control_link, server as carrier_server  # noqa: E402
 
@@ -955,22 +955,6 @@ def _():
     eq(relay3.cursor, 0, "a held record with no comparable seq: nothing acknowledged")
 
 
-@case("a keyword among records acknowledged before a held one is the exit reason (review of #78)")
-def _():
-    relay = CursorPages([
-        {"id": "kw", "seq": 1, "content": "[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nROLE: r\nTO: develop-qzapp/web-dev-01\n"
-                                          "MESSAGE-ID: x-1\n\nINFO:\nthe geocode outage\n"},
-        {"id": "mine", "seq": 2, "content": "[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nROLE: r\nTO: develop-qzapp/db-admin\n"
-                                            "MESSAGE-ID: x-2\n"}])
-
-    def no_sleep(_ms):
-        raise Failed("waited instead of exiting on the keyword")
-    r = inbox.wait_loop(relay.fetch_page, relay.ack, 3600, mine_of(DB_ADMIN), ["geocode"], DB_ADMIN["address"],
-                        sleep=no_sleep, journal=lambda _r: {"ok": False, "reason": "episodic: x"})
-    eq([(r["keywordHit"] or {}).get("id"), r["journalFailed"], relay.cursor], ["kw", "episodic: x", 1],
-       "the passed keyword record is named, the held one stays unacknowledged")
-
-
 @case("--wait ends within its budget while the journal stays broken, the hold reported (review of #78)")
 def _():
     relay = CursorPages([{"id": "mine", "seq": 1, "content": "[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nROLE: r\n"
@@ -1023,84 +1007,6 @@ def _():
     ok("ENOENT" in raised["reason"], raised["reason"])
 
 
-# --keyword: reasons to stop waiting on a message NOT addressed to this session.
-# Guardrails exist because the abusable shape — a keyword that fires on every
-# message — is the address-blind wake with extra steps.
-@case("checkKeywords: minimum length, hard cap, dedup")
-def _():
-    eq(inbox.check_keywords(["663", "geocode"]), ["663", "geocode"])
-    eq(inbox.check_keywords(["663", "663"]), ["663"], "deduplicated")
-
-    def refused(kws: list, pattern: str) -> None:
-        try:
-            inbox.check_keywords(kws)
-        except inbox.KeywordError as e:
-            ok(re.search(pattern, str(e)), str(e))
-            return
-        raise Failed(f"{kws} accepted")
-    for bad in ("ab", "6", "", "a"):
-        refused([bad], r"shorter than 3 characters")
-    refused(["aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh", "iii"], r"at most 8 keywords")
-    inbox.check_keywords(["aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh"])   # exactly 8 is allowed
-
-
-@case("keywordHit: whole-token, case-insensitive, full text; own echo never hits")
-def _():
-    text = ("[GZCOORD/1] INFO\nFROM: develop-qzapp/x\nPROJECT: gzapp\nMESSAGE-ID: x-0001\nBROADCAST: true\n"
-            "SUBJECT: PR 663 discussion\n\nNOTES:\nsee REFERENCES - github-pr: #663 and #2663\n")
-    own = "develop-qzapp/x"
-    for kw, want in (("663", True), ("pr", True), ("2663", True), ("references", True), ("6", False), ("66", False),
-                     ("GEQ", False), ("266", False), ("663-x", False)):
-        eq(inbox.keyword_hit(text, [kw], own), want, kw)
-    # multiple keywords: any hit wakes
-    eq(inbox.keyword_hit(text, ["zzz", "geocode"], own), False)
-    eq(inbox.keyword_hit(text, ["zzz", "pr-"], own), False, "whole-token, not substring")
-    # the armed session's own messages never wake it — the echo exemption
-    eq(inbox.keyword_hit(text, ["663"], None), True, "no ownAddress known: token match stands")
-    eq(inbox.keyword_hit(text, ["develop-qzapp"], own), False, "own FROM token removed")
-    eq(inbox.keyword_hit(text, ["pr"], None), True, "PR token matches without own address too")
-    eq(inbox.keyword_hit("", ["anything"], None), False, "empty text never hits")
-
-
-@case("waitLoop --keyword: a passing non-addressed message ends the arm with code-3 data")
-def _():
-    me = DB_ADMIN
-    # a message addressed to SOMEONE ELSE whose body mentions the keyword
-    pages = [
-        {"messages": [wrec("m1", "INFO", "TO: develop-qzapp/web-dev-01\n"),
-                      wrec("m2", "OBSERVATION", "TO-ROLE: backend-dev\nSUBJECT: unrelated schema review\n")]},
-        {"messages": [wrec("m3", "REPLY", "TO: develop-qzapp/web-dev-01\n\nREFERENCES:\n- github-pr: #663\n")]},
-    ]
-    fetches, acked = [0], []
-
-    def fetch(*_):
-        fetches[0] += 1
-        return pages.pop(0)
-    r = inbox.wait_loop(fetch, acked.append, 1800, mine_of(me), inbox.check_keywords(["663"]), me["address"])
-    eq(r["delivered"], False, "never addressed to me")
-    eq(r["keywordHit"]["id"], "m3", "the keyword message is the exit reason")
-    eq(fetches[0], 2, "the first slice (no hit) continued the arm")
-    eq(sorted(acked), ["m1", "m2", "m3"], "passed messages are acknowledged too")
-    eq(r["othersPassed"], 1, "one other in the delivering slice is passed")
-    # the echo exemption inside wait_loop: a message FROM my address never ends the arm
-    echo = wrec("echo", "INFO", "BROADCAST: true\n")
-    echo["sender"] = me["address"]
-    echo["content"] = echo["content"].replace("develop-qzapp/x", me["address"], 1)
-    r2 = inbox.wait_loop(lambda *_: {"messages": [echo]}, lambda _i: None, 1800, mine_of(me),
-                         inbox.check_keywords(["663"]), me["address"])
-    eq(r2["keywordHit"], None, "own echo: no hit")
-    eq(r2["delivered"], True, "a broadcast from self is still addressed to me (unchanged)")
-    # budget expiry with a keyword set and no hit: quiet, counted
-    r3 = inbox.wait_loop(lambda *_: {"messages": [wrec("m9", "INFO", "TO: develop-qzapp/web-dev-01\n")]}, lambda _i: None, 4,
-                         mine_of(me), inbox.check_keywords(["663"]), me["address"])
-    eq([r3["keywordHit"], r3["delivered"], r3["waited"]], [None, False, 4])
-
-
-# The inbox reads its token and integration from the project's working copy. A
-# session started in the workspace (projects/, no git toplevel) still has one:
-# the binding names the checkout the role was activated in. Found live on
-# architect-cto-01, 2026-09-14: the workspace launch drained nothing because
-# the root fell back to the cwd.
 @case("inboxRoot uses the binding working copy outside a checkout")
 def _():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="inbox-root-"))
@@ -1306,6 +1212,7 @@ def _():
     def meta(rid: str, to: str = "develop-qzapp/user") -> str:
         return (f"[GZCOORD/1] OBSERVATION\nFROM: develop-qzapp/x\nROLE: architect-cto\nPROJECT: gzapp\nTO: {to}\n"
                 f"REPLY-EXPECTED: no\nMESSAGE-ID: 01a0a9dd-e876-73e2-a329-c5b7cf28ba{rid}\nSUBJECT: subject {rid}")
+    M = "01a0a9dd-e876-73e2-a329-c5b7cf28ba"
     long_body = ("OBSERVATION:\n" + "\n".join(f"line {i} of a long body" for i in range(150))
                  + "\nREQUEST:\nthe ask at the very end\n")
 
@@ -1313,7 +1220,11 @@ def _():
         return {"id": f"r{seq}", "seq": seq, "sender": "develop-qzapp/x", "timestamp": "T", "content": content}
 
     def mine(seq: int, content: str) -> dict:
-        return {"rec": rec(seq, content), "msg": parse(content), "isMine": True}
+        # What the watch hands render: a carrier arrival, named by its MESSAGE-ID (transport/dedup.py)
+        msg = parse(content)
+        mid = msg["metadata"]["MESSAGE-ID"]
+        return {"rec": {**rec(seq, content), "id": None, "seq": "claude-bridge"}, "msg": msg, "isMine": True,
+                "iw": {"mid": mid}}
 
     def other(seq: int) -> dict:
         c = meta(str(seq).zfill(2), "develop-qzapp/z") + "\n"
@@ -1329,7 +1240,8 @@ def _():
     ok("SUBJECT: subject 05\n\nOBSERVATION:\nline 0 of a long body\n" in long, "metadata whole, body from its first line")
     ok("the ask at the very end" not in long, "the tail was cut")
     ok(re.search(r"\nline \d+ of a long body\n\n\[gzcoord: body cut here to fit one notification — the whole message: "
-                 r"gzcoord-inbox --replay 405\]\n```", long), "cut at a line boundary; the replay command names the seq")
+                 r"fabric-history --thread "+M+r"05 --full\]\n```", long), "cut at a line boundary; the notice names the MESSAGE-ID")
+    ok("relay" not in long and "seq" not in long.split("```")[1], "the cut notice names no relay and no relay seq")
     ok(re.search(r"Not addressed to you — listed, bodies not read \(SPEC §17\):\n  01a0a9dd-e876-73e2-a329-c5b7cf28ba406  "
                  r"OBSERVATION  TO develop-qzapp/z  subject 406\n  01a0a9dd-e876-73e2-a329-c5b7cf28ba407", long),
        "others keep their metadata lines while they fit")
@@ -1337,7 +1249,7 @@ def _():
     crowded = render({"classified": [mine(405, meta("05") + "\n\n" + long_body), *[other(600 + i) for i in range(40)]]},
                      me, "c", None, cap=cap)
     ok(length(crowded) <= cap)
-    ok(re.search(r"40 not addressed to you \(seq 600–639\), not listed here: over the notification cap\.", crowded), crowded[-300:])
+    ok(re.search(r"\n40 not addressed to you, not listed here: over the notification cap\.", crowded), crowded[-300:])
     ok("output file" not in crowded, "nothing is claimed to be somewhere it is not")
     # F1: a wide line in an arrived message is not a warning, and cannot displace the metadata
     wide_body = "NOTES:\n" + "\n".join(f"line {i} " + "w" * 90 for i in range(30)) + "\n"
@@ -1346,7 +1258,8 @@ def _():
     ok("SUBJECT: subject 30\n\nNOTES:\nline 0 " in wide, "metadata whole, body from its first line")
     # validator lines are capped only under a cap: the drain shows them all
     invalid = "[GZCOORD/1] INFO\nFROM: nobody\n\nNOTES:\nstray one\nstray two\nstray three\nstray four\nstray five\n"
-    inv = {"rec": rec(460, invalid), "msg": {"type": "INFO", "metadata": {"BROADCAST": "true"}}, "isMine": True}
+    inv = {"rec": rec(460, invalid), "msg": {"type": "INFO", "metadata": {"BROADCAST": "true"}}, "isMine": True,
+           "iw": {"mid": "x"}}
     drained = render({"classified": [inv]}, me, "c", None)
     watched = render({"classified": [inv]}, me, "c", None, cap=cap)
     ok("more validator lines" not in drained and drained.count("INVALID:") > 4, "the drain shows every validator line")
@@ -1357,7 +1270,7 @@ def _():
     eq(inbox.split_message("A: 1\nB: 2\n"), {"meta": "A: 1\nB: 2", "body": ""})
     no_blank = render({"classified": [mine(440, meta("40") + "\n" + long_body)]}, me, "c", None, cap=cap)
     ok(length(no_blank) <= cap)
-    ok("SUBJECT: subject 40\n\nOBSERVATION:\nline 0 of a long body" in no_blank and "--replay 440]" in no_blank,
+    ok("SUBJECT: subject 40\n\nOBSERVATION:\nline 0 of a long body" in no_blank and "fabric-history --thread "+M+"40 --full]" in no_blank,
        "metadata and body head present without a blank line in the source")
     # F5: the cut is always at a line boundary — a first line longer than the budget keeps nothing of the body
     one = render({"classified": [mine(450, meta("50") + "\n\nNOTES:\n" + "z" * 5000 + "\n")]}, me, "c", None, cap=cap)
@@ -1369,28 +1282,31 @@ def _():
     two = render({"classified": [mine(410, meta("10") + "\n\n" + long_body), mine(411, meta("11") + "\n\n" + long_body)]},
                  me, "c", None, cap=cap)
     ok(length(two) <= cap)
-    ok("--replay 410]" in two and "--replay 411]" in two)
+    ok("--thread "+M+"10 --full]" in two and "--thread "+M+"11 --full]" in two)
     ok("SUBJECT: subject 10\n\nOBSERVATION:\nline 0" in two and "SUBJECT: subject 11\n\nOBSERVATION:\nline 0" in two)
     # a short and a long one: the short one is whole, the long one gets the rest
     mixed = render({"classified": [mine(420, meta("20") + "\n\nNOTES:\nwhole\n"), mine(421, meta("21") + "\n\n" + long_body)]},
                    me, "c", None, cap=cap)
     ok(length(mixed) <= cap)
-    ok("NOTES:\nwhole\n```" in mixed and "--replay 420]" not in mixed, "the short message is whole and carries no cut notice")
-    ok("--replay 421]" in mixed)
+    ok("NOTES:\nwhole\n```" in mixed and "--thread "+M+"20 --full]" not in mixed, "the short message is whole and carries no cut notice")
+    ok("--thread "+M+"21 --full]" in mixed)
     # more messages than the metadata alone allows: one line each
     many = render({"classified": [mine(500 + i, meta(str(i).zfill(2)) + "\n\n" + long_body) for i in range(20)]},
                   me, "c", None, cap=cap)
     ok(length(many) <= cap)
-    ok(re.search(r"\(over the notification cap: each message by its seq", many))
-    ok("  seq 500  01a0a9dd-e876-73e2-a329-c5b7cf28ba00  OBSERVATION  TO develop-qzapp/user  subject 00" in many)
-    ok("  seq 519  " in many, "twenty one-liners fit")
+    ok("(over the notification cap: each message by its MESSAGE-ID, read it with: gzcoord-inbox --replay <message-id>)" in many, many[:300])
+    ok("\n  "+M+"00  OBSERVATION  TO develop-qzapp/user  subject 00\n" in many)
+    ok("\n  "+M+"19  " in many, "twenty one-liners fit")
     ok("… and" not in many, "nothing was dropped from the listing")
-    # F4: when even the one-liners do not fit, the tail says how many and which seqs
+    # F4: when even the one-liners do not fit, the tail says how many and where the dropped ones are listed
     fifty = render({"classified": [mine(700 + i, meta(str(i).zfill(2)) + "\n\n" + long_body) for i in range(50)]},
                    me, "c", None, cap=cap)
     ok(length(fifty) <= cap)
-    ok(re.search(r"\n  … and \d+ more for you \(seq 7\d\d–749\), each read with --replay <seq>$", fifty),
+    # The dictionary's own text, so a rewording of it is not a red suite; what is pinned is the count and the command.
+    tail = i18n.default_dictionary()["cap.more-for-you-history"].replace("{history_cmd}", "gzcoord-inbox --history")
+    ok(re.search(r"\n" + re.escape(tail).replace(re.escape("{n}"), r"\d+") + "$", fifty),
        f"a listing that dropped lines says so: {fifty[-200:]}")
+    ok("gzcoord-inbox --history" in fifty.splitlines()[-1], "the tail names the command that lists the dropped messages")
 
 
 # The notification cap: what one --follow event carries.
@@ -1623,56 +1539,6 @@ def _():
     eq(run.returncode, 0)
     eq(run.stdout, "[GZCOORD/1] INFO\nFROM: develop-gzapp/gzapp\nROLE: Tester\nPROJECT: gzapp\nMESSAGE-ID: test-0001\nBROADCAST: true\n")
     eq(validate(run.stdout)["errors"], [])
-
-
-# SPEC §7.2: a retransmission keeps its MESSAGE-ID. The watch shows the copy —
-# the first may never have been read — marked with the earlier seq.
-@case("a retransmitted delivery is marked with the seq of the earlier copy; a first copy is not")
-def _():
-    def text(mid: str, frm: str = "x/y") -> str:
-        return (f"[GZCOORD/1] INFO\nFROM: {frm}\nROLE: backend-dev\nPROJECT: fixture\nBROADCAST: true\nMESSAGE-ID: {mid}\n"
-                f"SUBJECT: s\n\nNOTES:\nn\n")
-
-    def rec(seq: int, mid: str, frm: str | None = None) -> dict:
-        return {"seq": seq, "id": f"r{seq}", "sender": frm or "x/y", "timestamp": f"T{seq}", "content": text(mid, frm or "x/y")}
-    a, b = "01a09fc1-0000-7000-8000-0000000000a1", "01a09fc1-0000-7000-8000-0000000000b1"
-    recent = {"messages": [rec(4, a), rec(6, b, "other/z"), rec(9, a), rec(10, b)]}
-
-    def classify(r: dict) -> dict:
-        return {"rec": r, "msg": parse(r["content"]), "isMine": True}
-    got = [classify(rec(9, a)), classify(rec(10, b))]
-    inbox.mark_retransmissions(got, lambda _d: recent)
-    eq(got[0].get("retransmitOf"), 4)
-    eq(got[1].get("retransmitOf"), None, "the same id from another FROM is another message")
-    out = inbox.render({"classified": got}, {"address": "h/me"}, "fixture:chan", None)
-    ok(re.search(r"retransmission: the same FROM and MESSAGE-ID arrived before as relay seq 4", out), out)
-    eq(len(re.findall(r"retransmission:", out)), 1)
-    failed = [classify(rec(9, a))]
-    inbox.mark_retransmissions(failed, lambda _d: (_ for _ in ()).throw(RuntimeError("relay down")))
-    eq(failed[0].get("retransmitOf"), None)
-    inbox.mark_retransmissions(failed, lambda _d: {})
-    eq(failed[0].get("retransmitOf"), None, "an answer that is not a list marks nothing")
-    # A relay that never answers: the lookup gives up at its bound, marking nothing.
-    import time
-    t0 = time.monotonic()
-    inbox.mark_retransmissions(failed, lambda done: done.wait(60), 200)
-    # The contract is "gives up at its bound (0.2 s), not at the callback's 60 s"; the 30 s ceiling is the margin a
-    # starved thread join may use, half of what the callback would hold it.
-    waited = time.monotonic() - t0
-    ok(waited < 30, f"the lookup waited {waited:.2f} s (bound 0.2 s, ceiling 30 s, the callback holds 60 s)")
-    eq(failed[0].get("retransmitOf"), None)
-    # A lookup that settles at once leaves nothing behind: a process that ran it
-    # with a sixty-second bound exits at once, not when the bound expires.
-    t1 = time.monotonic()
-    child = subprocess.run([sys.executable, "-c",
-                            "import sys; sys.path.insert(0, sys.argv[1]); from gzcoord import inbox\n"
-                            "inbox.mark_retransmissions([], lambda d: {'messages': []}, 60000)\n"
-                            "inbox.mark_retransmissions([{'isMine': True, 'rec': {'seq': 2}, 'msg': {'metadata': "
-                            "{'FROM': 'a', 'MESSAGE-ID': 'x'}}}], lambda d: {'messages': []}, 60000)",
-                            os.path.join(HERE, "tools", "fabric")], capture_output=True, text=True, timeout=120)
-    eq(child.returncode, 0, child.stderr)
-    # The contract is "not at the bound" (60 s here); the margin below it covers a starved interpreter start.
-    ok(time.monotonic() - t1 < 30, f"the process lingered {time.monotonic() - t1:.2f} s after the lookup settled")
 
 
 # A wait on state ends when the state arrives; this is only the cap that turns a hang into a failure. It is long because

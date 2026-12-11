@@ -303,7 +303,7 @@ class FabricAndSession(Base):
             return done("111\n222\n333\n444\n555\n")
         proc = tempfile.mkdtemp(prefix="session-proc-")
         self.addCleanup(lambda: shutil.rmtree(proc, ignore_errors=True))
-        # 111/222: comm claude (the daemon of the older layout counts, as before); 333: a version-comm helper, not a
+        # 111/222: comm claude (the 2026-11-13 tree's `claude daemon` is kept, as pgrep -x claude listed it before); 333: a version-comm helper, not a
         # session; 444: a version-comm harness; 555: a stat line nobody can parse, counted as before
         for pid, comm, argv in ((111, "claude", "claude\0"), (222, "claude", "claude\0daemon\0"),
                                 (333, "2.1.322", "claude bg-pty-host"), (444, "2.1.322", "/x/claude/versions/2.1.322\0")):

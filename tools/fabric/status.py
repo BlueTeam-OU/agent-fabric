@@ -19,7 +19,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             AGENT_FABRIC_MANAGED_ETC (where the managed settings file is, for a
             non-root run; install_agent_files.dispatch_guard_tree),
             AGENT_FABRIC_LAUNCH_{PROVIDER,SESSION_MODEL,ROLE,PROMPT_DIGEST,
-            PROFILE,EFFORT,STORE_SHA,ADDENDA_COMMIT,CHANNEL}, ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_{HAIKU,
+            PROFILE,EFFORT,STORE_SHA,ADDENDA_COMMIT,CHANNEL,CHANNEL_SOURCE (managed, user,
+            none, or caller when the launch's own arguments named --channels)}, ANTHROPIC_BASE_URL, ANTHROPIC_DEFAULT_{HAIKU,
             SONNET,OPUS,FABLE}_MODEL (the pins), every other ANTHROPIC_*,
             OPENROUTER_API_KEY, CLAUDE_CODE_SUBAGENT_MODEL,
             CLAUDE_CODE_EFFORT_LEVEL, CLAUDE_CODE_SUBAGENT_EFFORT (reported set, never echoed),
@@ -218,7 +219,9 @@ def channel_of(environ) -> dict | None:
     asked = environ.get("AGENT_FABRIC_LAUNCH_CHANNEL")
     if asked is None:
         return None
-    return {"asked": asked, "registered": "unknown (not read; a live check greps the debug log for 'Channel notifications registered')"}
+    # None for a session launched before the launcher exported the source: unknown, not "none".
+    return {"asked": asked, "source": environ.get("AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE") or "unknown (launched before the source was recorded)",
+            "registered": "unknown (not read; a live check greps the debug log for 'Channel notifications registered')"}
 
 
 def claude_sign_in(sign_env, sign_file, environ=None):
@@ -428,7 +431,7 @@ def jobs_summary(identity, agent):
     # The job list (ADR-037): open jobs by state, and the active one.
     try:
         _jobs = [j for j in identity.read_jobs(agent)["jobs"]
-                 if isinstance(j, dict) and j.get("state") in ("queued", "active", "paused", "blocked", "delivered")]
+                 if isinstance(j, dict) and j.get("state") in ("queued", "active", "paused", "blocked", "handing-over", "delivered")]
     except SystemExit as exc:
         _jobs = str(exc.code)
     except OSError as exc:
@@ -437,7 +440,7 @@ def jobs_summary(identity, agent):
         return {"error": _jobs}
     _active = next((j for j in _jobs if j["state"] == "active"), None)
     return {"active": {"id": _active.get("id"), "title": _active.get("title") or "", "working_copy": _active.get("working_copy")} if _active else None,
-            **{st: sum(1 for j in _jobs if j["state"] == st) for st in ("queued", "paused", "blocked", "delivered")}}
+            **{st: sum(1 for j in _jobs if j["state"] == st) for st in ("queued", "paused", "blocked", "handing-over", "delivered")}}
 
 
 def hold_of(identity, agent):
@@ -995,7 +998,7 @@ def render(report, base):
     else:
         _a = jobs["active"]
         p("jobs         " + (f"active {_a['id']} ({_a['title'][:60]})" if _a else "none active") + "; "
-          + ", ".join(f"{jobs[st]} {st}" for st in ("queued", "paused", "blocked", "delivered")) + "  (fabric-jobs list)")
+          + ", ".join(f"{jobs[st]} {st}" for st in ("queued", "paused", "blocked", "delivered")) + (f", {jobs['handing-over']} handing-over" if jobs.get("handing-over") else "") + "  (fabric-jobs list)")
     if report.get("hold"):
         _hv = load("fabric_hold_view", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hold_view.py"))
         p(f"hold         {_hv.words(report['hold'])}    no job is started (fabric-ctl <login> unhold lifts it)")
@@ -1020,7 +1023,7 @@ def render(report, base):
     p(f"pins         {report['api']['pins'] if isinstance(report['api']['pins'], str) else ', '.join(f'{k}={v}' for k, v in report['api']['pins'].items())}")
     p(f"credentials  {report['api']['credentials'] if isinstance(report['api']['credentials'], str) else ', '.join(f'{k}: set' for k in report['api']['credentials'])}")
     if report.get("channel"):
-        p(f"channel        {report['channel']['asked']} (launch request); registered: {report['channel']['registered']}")
+        p(f"channel        {report['channel']['asked']} (launch request; source: {report['channel']['source']}); registered: {report['channel']['registered']}")
     p(f"claude sign-in {report['api']['claude_sign_in']}" + ("" if provider == "anthropic" and not base else f"  (plain claude's; this session goes to {path} and uses neither)"))
     p("")
     p(f"capabilities on {provider} (fabric-model list for every choice, per provider, with its source):")

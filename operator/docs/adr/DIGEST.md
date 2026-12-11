@@ -11,6 +11,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | this organisation's decentralization inventory: host, relay, key, observer, providers, undrained memory | ADR-069 |
 | this organisation's porting programme: Wave 10, its projects' Node scripts, mjs | ADR-070 |
 | this organisation's persona naming theme: which surnames, a first name's culture, the avatar house style | ADR-071 |
+| legal documents: one private repository per company, blueteam.legal, gzapi.legal, who reads them, clone, PDF tools | ADR-073 |
 
 ### ADR-059 — Third-party personal data stays out of the Max plan (Accepted)
 
@@ -69,3 +70,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   anime, never a named studio's (§5 rule 3).
 - Split from ADR-056, which keeps the persona mechanism under rules 3, 5, 7.
 - Keywords: persona, surnames, scientists, weapons test, avatar, house style, anime, first name, culture.
+
+### ADR-073 — This organisation's legal records: one private repository per company, readers by remit and clone (Accepted)
+
+- A company's legal documents live only in its own private legal
+  repository: gzapi.legal (legal-expert-ge), blueteam.legal
+  (legal-expert-ee-eu); the holder writes, the owner decides (§2, §5 rule 1).
+- Readers are limited by rule and by which accounts hold a clone, never
+  by a credential; it is never called technically confidential (§5 rules 2-4).
+- legal/ leaves blueteam-fabric: the holder copies, the coordinator
+  deletes after a hash check; history kept (§5 rules 5-6).
+- Keywords: legal, need-to-know, private, clone, blueteam.legal, gzapi.legal, PDF, doc.py, history.

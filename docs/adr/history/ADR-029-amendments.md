@@ -820,3 +820,9 @@ the module at #824's head. The re-render budget,
 `CARRIER_RERENDER_BUDGET_S`, rises from 1444 s to 1534 s. No rule
 quotes it. Written by fabric-coordinator as job j152 and supplied onto
 #824, so the rule and the code land together.
+
+### Amendment 2026-12-08 — The plugin action retires the account's copy
+
+ADR-043 (A 2026-12-08) moved InterWeave's session-channel plugin into a root-owned marketplace, which the host's managed settings name, enable and configure. The read-back showed that Claude Code then loads only the managed copy and withdraws a user-scope record itself (`docs/live-checks/2026-12-08-channel-plugin-managed-marketplace.md`). An account no longer installs anything. `interweave-plugin-install` keeps its name and its signing, and changes from installing the plugin to retiring the copy the earlier install left in a directory the login owns.
+
+It removes nothing until the host's managed settings carry the plugin, read as the launcher reads them, because a copy that is the only one loading must stay. Until the operator reinstalls, it answers `refused`. `upgrade fabric`, which runs it on every account, says a refusal in its reply and does not fail on it: otherwise every upgrade between the merge and the reinstall would fail on every account. A `failed` still fails the upgrade. Its budget falls from 2370 s to 240 s, since it fetches and extracts nothing. Built by python-dev-02 (j222) in #832; this amendment was supplied onto that branch by fabric-coordinator (job j1359), so the rule and the code land together.

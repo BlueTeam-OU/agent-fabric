@@ -237,8 +237,49 @@ def memory_dirs(job: dict, candidates: list[str], notes: list[str] | None = None
 UNCHANGED = "your memory directory has not changed during"
 
 
+def stranded_memory(job: dict, candidates: list[str]) -> str | None:
+    """The refusal when a file written since the job started sits under a linked worktree's own slug, where the drain does not read (a reflection
+    job's check globs every slug, and is refused here all the same): the harness names the main checkout's memory directory to a session in a worktree, yet
+    sessions have built the path from their cwd slug instead (j136, j138). None when nothing is stranded, or when the job
+    has no readable start time (memory_changed says so). Not UNCHANGED, so `--no-memory` never lifts it: the lesson exists,
+    it is only in the wrong place."""
+    since = started_at(job)
+    if since is None:
+        return None
+    layout = _load("fabric_layout", os.path.join(FABRIC_ROOT, "tools", "fabric", "layout.py"))
+    for wc in dict.fromkeys(os.path.abspath(c) for c in candidates if c):
+        main = layout.main_checkout(wc)
+        if main == wc:
+            continue
+        stray = os.path.expanduser(f"~/.claude/projects/{layout.memory_slug(wc)}/memory")
+        try:
+            entries = os.listdir(stray)
+        except FileNotFoundError:
+            continue        # the harness makes no memory directory under a worktree's slug: nothing is stranded there
+        except OSError as e:
+            return f"the memory directory {stray} could not be read ({e.strerror or e})"
+        names = []
+        for n in sorted(entries):
+            try:
+                fresh = os.stat(os.path.join(stray, n)).st_mtime >= since
+            except FileNotFoundError:
+                continue        # gone since the listing, or a dangling link: it holds no lesson, and it must not hide its neighbours
+            except OSError as e:
+                return f"{os.path.join(stray, n)} could not be read ({e.strerror or e})"
+            if fresh:
+                names.append(n)
+        if names:
+            return (f"memory written since {job['id']} started is under the worktree's own slug, which the drain does not read: "
+                    f"{', '.join(names)} in {stray}; move them to {layout.default_memory_dir(wc)} "
+                    "(with their MEMORY.md lines); --no-memory does not lift this")
+    return None
+
+
 def memory_changed(job: dict, candidates: list[str]) -> str | None:
     """None when a memory file changed since the job started; otherwise the problem."""
+    stranded = stranded_memory(job, candidates)
+    if stranded:
+        return stranded
     notes: list[str] = []
     dirs, tried = memory_dirs(job, candidates, notes)
     if not dirs:
@@ -396,6 +437,55 @@ def _replies(found: dict, problems: list[str]) -> list[str]:
     return out
 
 
+def _live_tracking_tips(wc: str) -> dict[str, str]:
+    """The tracking refs of the branches origin has now, each at the tip origin gave (ls-remote, once for every sha). The tracking
+    refs alone are not asked: the fetch does not prune, so the ref of a branch deleted on origin lingers here and would pass a commit
+    that origin no longer has."""
+    live = {}
+    for line in vcs.text(wc, "ls-remote", "--heads", "origin", timeout=vcs.FETCH_TIMEOUT_S).splitlines():
+        tip, _, ref = line.partition("\t")
+        live[f"refs/remotes/origin/{ref[len('refs/heads/'):]}"] = tip
+    return live
+
+
+def _held_by_live_branch(wc: str, commit: str, live: dict[str, str]) -> bool:
+    """Whether a live branch of origin holds `commit` (a full sha): a tracking ref that contains it and sits at the tip origin gave.
+    A tip that moved in the seconds since the fetch reads as not held, which the refusal's push advice survives."""
+    held = vcs.text(wc, "for-each-ref", "--contains", commit, "--format=%(objectname) %(refname)", "refs/remotes/origin")
+    return any(live.get(ref) == tip for tip, _, ref in (ln.partition(" ") for ln in held.splitlines()))
+
+
+def _shas_on_origin(job: dict, found: dict, problems: list[str], on_default: list[str]) -> list[str]:
+    """A commit counts as delivered when a branch of origin holds it, a pushed for/ branch included: the work is then somewhere
+    another agent can fetch it. A commit only in this clone is refused, because the delivery would not survive the checkout. One the
+    default branch already holds is done, not delivered (ADR-037 rule 10), as a branch on it is: it goes to `on_default`, no evidence."""
+    if not found["shas"]:
+        return []
+    wc = checkout_of(job)
+    if not wc:
+        problems.append("could not tell whether a commit is on origin: the job has no working copy")
+        return []
+    out = []
+    try:
+        vcs.fetch(wc)
+        live = _live_tracking_tips(wc)
+        default = vcs.default_branch(wc)
+        for sha in found["shas"]:
+            if not vcs.question(wc, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"):
+                problems.append(f"commit {sha[:12]} is no commit in {wc}: name one this clone has")
+                continue
+            commit = vcs.text(wc, "rev-parse", f"{sha}^{{commit}}")
+            if vcs.question(wc, "merge-base", "--is-ancestor", commit, f"refs/remotes/origin/{default}"):
+                on_default.append(f"commit {sha[:12]} is on origin/{default}")
+            elif _held_by_live_branch(wc, commit, live):
+                out.append(f"commit {sha[:12]} on origin")
+            else:
+                problems.append(f"commit {sha[:12]} is only in this clone, on no branch of origin: push the branch that holds it, so the delivery survives this checkout")
+    except vcs.VcsError as e:
+        problems.append(f"could not tell whether a commit is on origin ({e})")
+    return out
+
+
 def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
     opened, merged = [], []
     for repo, number in found["prs"]:
@@ -406,6 +496,9 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
             continue
         (opened if state == "OPEN" else merged if state == "MERGED" else []).append(f"{repo}#{number}")
     replies = _replies(found, problems)
+    sha_problems: list[str] = []
+    on_default: list[str] = []
+    shas = _shas_on_origin(job, found, sha_problems, on_default)
     default, tips = _branch_tips(job, problems)
     for name, tip in tips:
         try:
@@ -417,9 +510,18 @@ def _delivered(job: dict, found: dict, problems: list[str]) -> list[str]:
             problems.append(f"branch {name} is on origin/{default}: the job is done, not delivered (fabric-jobs done <id> {name})")
         else:
             replies.append(f"branch {name} on origin")
+    for line in on_default:
+        if not opened:
+            problems.append(f"{line}: the job is done, not delivered (fabric-jobs done {job['id']} {line.split()[1]})")
     if merged and not opened:
         problems.append(f"{', '.join(merged)} is merged: the job is done, not delivered (fabric-jobs done <id> {merged[0]})")
-    return [f"{p} open" for p in opened] + replies
+    evidence = [f"{p} open" for p in opened] + replies + shas
+    # A sha that is not on origin is no evidence, and sits beside an open PR or a pushed branch without refusing it (as before):
+    # it refuses the delivery only when it was the sole evidence, and then says why beside any other problem. An unknown (no
+    # working copy, a failed fetch) is dropped the same way beside other evidence: that evidence is what the delivery rests on.
+    if not evidence:
+        problems += sha_problems
+    return evidence
 
 
 def _merged_by_subject(where: str, branch: str, default: str) -> bool:

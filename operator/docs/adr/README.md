@@ -16,4 +16,5 @@ with `fabric-adr lookup <topic>`, never read it whole.
 | [ADR-069](ADR-069-this-organisations-decentralization-inventory.md) | This organisation's decentralization inventory | P5 | organisational | Accepted | 9 |
 | [ADR-070](ADR-070-this-organisations-porting-programme-for-its-projects.md) | This organisation's porting programme: its projects' Node scripts move to Python | P1 | organisational | Accepted | 0 |
 | [ADR-071](ADR-071-this-organisations-persona-naming-theme-and-house-style.md) | This organisation's persona naming theme and house style | P2 | organisational | Accepted | 0 |
+| [ADR-073](ADR-073-this-organisations-legal-records-one-private-repository-per-company.md) | This organisation's legal records: one private repository per company, readers by remit and clone | P3 | organisational | Accepted | 0 |
 <!-- adr-index:end -->

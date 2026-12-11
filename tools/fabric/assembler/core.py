@@ -473,6 +473,13 @@ class Run:
     decided_claims: set[str] = field(default_factory=set)
     # ADR-050 rule 11: each section a retitle retires, one entry per old heading, so the report says what changed without stderr.
     retitles: list[dict[str, str]] = field(default_factory=list)
+    # ADR-050 rule 11 (A 2026-12-11): the sections of another topic that one memory's evidence, arriving under a new topic, replaces.
+    # {role, klass, topic (the old one), headings, evidence, agent, slice}; the writer removes them once the class's layout is in place.
+    cross_rewrites: list[dict[str, Any]] = field(default_factory=list)
+    # `<role>` and `<class>:<topic>` of each slice that rewrite emptied: the role's crossref carries old slice ids forward unchecked,
+    # and one of a removed file would name a topic that no longer exists. `cross_notes` is what stderr says of each removal.
+    emptied_slices: set[tuple[str, str]] = field(default_factory=set)
+    cross_notes: list[str] = field(default_factory=list)
     written: list[str] = field(default_factory=list)
     # Paths in `written` whose text this run did not change but for its stamp (write_unless_stamp_only left them alone). They
     # stay in `written` because the writer's predicates read "this part is part of the run"; only the report's `files`, its
@@ -526,8 +533,8 @@ class Run:
     # The anchors a claim brought that did not resolve, kept out for the corpus's that does (anchorkeep): {slice, heading,
     # dropped, kept, agent, host, memory}, the author named so the memory can be repaired.
     anchors_kept: list[dict[str, Any]] = field(default_factory=list)
-    # A resolving corpus anchor the claim dropped for one that names nothing, written as the claim has it: {slice, heading, lost,
-    # gained, agent, host, memory}.
+    # A resolving corpus anchor the claim dropped for one that cannot be looked at (no checkout), both written: {slice, heading,
+    # lost, gained, agent, host, memory}.
     anchors_lost: list[dict[str, Any]] = field(default_factory=list)
     # The claim titles one_line changed: {slice, breaks, title}. A decoded break is text the title stood for (a YAML `\n` the author
     # meant as the two characters), so the change is told, not silent; the title is the one written, never the text before hygiene.

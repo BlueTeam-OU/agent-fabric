@@ -211,7 +211,7 @@ def main() -> int:
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": branch,
                                        "headRefOid": HEAD, "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", ROOT_C)
-            drop("reviews.json")
+            put("reviews.json", "[]\n")  # a PR with no review: GitHub answers an empty list, never a 404
             drop("files.json")
             drop("commits.json")
             for name in ("cmp_up", "cmp_down", "cmp_sha"):
@@ -251,7 +251,51 @@ def main() -> int:
         # block the block of its range; v2=False posts what it is given.
         # A report with no Finding:/Judgement: line is refused (the cases of that refusal pass machine=False), so every
         # other case's body gets the line a report without findings carries.
-        def invoke(body: str, *args: str, head: str | None = HEAD, v2: bool = True, machine: bool = True) -> tuple[int, str]:
+        STATE_DIR = f"{sandbox}/agent-state"
+        LEDGER = f"{STATE_DIR}/agents/{pwd.getpwuid(os.geteuid()).pw_name}/ledger.jsonl"
+        FENCED = re.compile(r"(^```agent-fabric-dispatch v1\n)(.*?)(\n```$)", re.M | re.S)
+
+        def render_briefs(body: str, purpose: str | None = None, purposeless: bool = False) -> str:
+            """What fabric-review brief and the SubagentStop hook leave before a report exists: each header that is a
+            JSON object gets a dispatch_id when the case wrote none, and the subagent ledger a dispatch row of its
+            dispatch_id, purpose, base_sha and head_sha; a header that names no purpose gets "primary-review" unless the case
+            says `purposeless` (or another header names one). `purpose`, when given, is the one the row records instead of the header's own:
+            the header edited after the brief."""
+            def one(m: re.Match) -> str:
+                try:
+                    h = json.loads(m.group(2))
+                except ValueError:
+                    return m.group(0)
+                if not isinstance(h, dict):
+                    return m.group(0)
+                # fabric-review brief always names both (review_brief.dispatch_header); a case that wrote neither gets them.
+                added = [k for k, v in (("dispatch_id", f"d-{len(ledger_rows) + 1}"),
+                                        ("purpose", None if purposeless or named else "primary-review")) if v and k not in h]
+                for k in added:
+                    h[k] = f"d-{len(ledger_rows) + 1}" if k == "dispatch_id" else "primary-review"
+                if added:
+                    text = m.group(1) + json.dumps(h, indent=2) + m.group(3)
+                else:
+                    text = m.group(0)
+                if isinstance(h["dispatch_id"], str):
+                    ledger_rows.append({"schema_version": 1, "engine": "claude", "attribution": "dispatch",
+                                        "dispatch_id": h["dispatch_id"], "purpose": purpose or h.get("purpose") or "other-subagent",
+                                        "base_sha": h.get("base_sha"), "head_sha": h.get("head_sha"),
+                                        "session_id": "s", "agent_id": f"a{len(ledger_rows)}"})
+                return text
+            ledger_rows.clear()
+            # A case that names a purpose in any header means the rest to stay as written (a mixed pair is its subject).
+            named = '"purpose"' in body
+            body = FENCED.sub(one, body)
+            os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
+            with open(LEDGER, "w", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r) + "\n" for r in ledger_rows)
+            return body
+
+        ledger_rows: list[dict] = []
+
+        def invoke(body: str, *args: str, head: str | None = HEAD, v2: bool = True, machine: bool = True,
+                   rendered: bool = True, recorded_purpose: str | None = None, purposeless: bool = False) -> tuple[int, str]:
             if machine and not re.search(r"^(?:Finding|Judgement):", body, re.M):
                 body += "\nFinding: none\n"
             if v2 and head and "agent-fabric-dispatch" not in body:
@@ -260,7 +304,9 @@ def main() -> int:
                 body += covering(body)
             if head and "agent-fabric-dispatch" not in body:
                 args = (*args, "--head", head)
-            env = {**base, "AGENT_FABRIC_ROOT": case.get("fabric", f"{sandbox}/no-fabric")}
+            body = render_briefs(body, recorded_purpose, purposeless) if rendered else body
+            env = {**base, "AGENT_FABRIC_ROOT": case.get("fabric", f"{sandbox}/no-fabric"),
+                   "AGENT_FABRIC_STATE_DIR": STATE_DIR}
             if case.get("launch_role"):
                 env["AGENT_FABRIC_LAUNCH_ROLE"] = case["launch_role"]
             if case.get("fake_role"):
@@ -465,6 +511,48 @@ def main() -> int:
         rc, out = invoke(dispatch("pinned") + "F1 (P2) …", "552", "--dry-run")
         check("--dry-run shows the body without it too", rc == 0 and "F1 (P2) …" in out
               and "s-0123-session" not in out, out)
+        print("post-review: a header's dispatch_id and purpose are the rendered brief's, from the subagent ledger (REQUEST 01a259ef)")
+        def briefed(purpose: str | None, dispatch_id: str | None = "d-rendered") -> str:
+            h = {"evidence_mode": "pinned", "engine": "claude", "base_sha": ROOT_C, "head_sha": HEAD, "card_base": CARD,
+                 "config": CONFIG, "purpose": purpose}
+            if dispatch_id:
+                h["dispatch_id"] = dispatch_id
+            if purpose is None:
+                del h["purpose"]
+            return "```agent-fabric-dispatch v1\n" + json.dumps(h, indent=2) + "\n```\nF1 (P2) …\n\nFinding: none\n"
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(briefed("review"), "552")
+        check("positive control: a header as rendered posts", rc == 0 and posted(), f"rc={rc}\n{out}{calls()}")
+        for edited, was in (("finding-adjudication", "review"), ("review", "finding-adjudication")):
+            set_pr(f"{me}/feat/thing")
+            rc, out = invoke(briefed(edited), "552", recorded_purpose=was)
+            check(f"a header edited from {was} to {edited} is refused, naming both, nothing sent",
+                  rc == 2 and not posted() and f"'{edited}'" in out and f"'{was}'" in out and "edited after the brief" in out,
+                  f"rc={rc}\n{out}{calls()}")
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(briefed(None), "552", recorded_purpose="review", purposeless=True)
+        check("a header whose purpose was taken out is refused as well", rc == 2 and not posted() and "None" in out, f"rc={rc}\n{out}")
+        # F1 of #846 round 1: another dispatch's id and purpose together, on this report's range, is no rendered brief.
+        set_pr(f"{me}/feat/thing")
+        elsewhere = briefed("review", "d-rendered").replace(json.dumps(HEAD), json.dumps(OLD))
+        rc, out = invoke(elsewhere, "552", rendered=False)
+        check("a header carrying another dispatch's id and purpose but this report's range is refused",
+              rc == 2 and not posted() and "edited after the brief" in out, f"rc={rc}\n{out}")
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(briefed("review", "d-made-up"), "552", rendered=False)
+        check("a dispatch_id no ledger row names is refused, naming the id and the ledger",
+              rc == 2 and not posted() and "d-made-up" in out and "names no rendered brief" in out and LEDGER in out,
+              f"rc={rc}\n{out}")
+        rc, out = invoke(briefed("review", None), "552", rendered=False)
+        check("a header with no dispatch_id is refused", rc == 2 and not posted() and "names no dispatch_id" in out, f"rc={rc}\n{out}")
+        rc, out = invoke(briefed("review", "d-made-up"), "552", "--dry-run", rendered=False)
+        check("--dry-run refuses an unrendered header too", rc == 2 and "would post" not in out, f"rc={rc}\n{out}")
+        os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
+        os.makedirs(LEDGER, exist_ok=True) if not os.path.exists(LEDGER) else (os.remove(LEDGER), os.makedirs(LEDGER))
+        rc, out = invoke(briefed("review"), "552", rendered=False)
+        check("an unreadable ledger refuses, saying so, never as absent", rc == 2 and not posted() and "cannot be read" in out, f"rc={rc}\n{out}")
+        os.rmdir(LEDGER)
+
         set_pr(f"{me}/feat/thing")
         rc, out = invoke(dispatch("working-tree", "``` agent-fabric-dispatch v1") + "F1 (P2) …", "552")
         check("a spaced-fence working-tree header is refused, nothing sent (#259, F5)",
@@ -612,17 +700,18 @@ def main() -> int:
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": f"{me}/feat/thing", "headRefOid": head,
                                        "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", merge_base)
-            drop("reviews.json")
+            put("reviews.json", "[]\n")  # a PR with no review: GitHub answers an empty list, never a 404
             put("commits.json", json.dumps([[{"sha": c} for c in listed]]) + "\n")
             put("calls", "")
             drop("payload.json")
             for n in range(1, 4):
                 drop(f"payload.{n}.json")
 
-        def v2_post(report: str, *args: str, header: str | None = None, raw: bool = False, machine: bool = True) -> tuple[int, str]:
+        def v2_post(report: str, *args: str, header: str | None = None, raw: bool = False, machine: bool = True,
+                    purposeless: bool = False) -> tuple[int, str]:
             """raw: the report as given, with no coverage block added to a header that has none."""
             return invoke((fence_header() if header is None else header) + report, "552", *args, head=None, v2=not raw,
-                          machine=machine)
+                          machine=machine, purposeless=purposeless)
 
         report = "Found a P2 in sub/c.py.\n\n"
         v2_pr()
@@ -1135,14 +1224,22 @@ def main() -> int:
                           header=adjudicate)
         check("adjudication purpose raising a finding on a base base_refusal accepts (the merge-base): refused, "
               "not posted as a round", rc == 2 and not posted() and "carries only Judgement" in out, f"rc={rc}\n{out}")
-        for purpose in ("primary-review", "re-review", "-"):
+        for purpose in ("primary-review", "re-review"):
             v2_pr(c3, listed=(c0, c1, c2, c3))
             put("reviews.json", rounds)
             rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose=purpose))
-            check(f"purpose {purpose if purpose != '-' else 'unnamed'}, judgements only, on an earlier round's head (c1): "
+            check(f"purpose {purpose}, judgements only, on an earlier round's head (c1): "
                   "refused by base_refusal, no fallback to an adjudication",
                   rc == 2 and not posted() and "neither the merge-base" in out and "adjudication" not in out,
                   f"rc={rc}\n{out}")
+        # A header that names no purpose is no rendered brief (the hook records other-subagent for it), so it is refused by
+        # rendered_refusal before base_refusal sees the range (#846 round 2, F4).
+        v2_pr(c3, listed=(c0, c1, c2, c3))
+        put("reviews.json", rounds)
+        rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose="-"), purposeless=True)
+        check("purpose unnamed, judgements only, on an earlier round's head (c1): refused as an edited header, "
+              "not by base_refusal", rc == 2 and not posted() and "edited after the brief" in out and "neither the merge-base" not in out,
+              f"rc={rc}\n{out}")
         v2_pr(c3, listed=(c0, c1, c2, c3))
         put("reviews.json", rounds)
         rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover(),
@@ -1158,6 +1255,73 @@ def main() -> int:
                 check(f"headers naming purposes {mixed}{' (--dry-run)' if extra else ''}: refused, nothing sent",
                       rc == 2 and not posted() and "different purposes" in out and said in out
                       and "would post" not in out, f"rc={rc}\n{out}")
+
+        # REQUEST 01a25f46 (one PR, six reviews): six partial reviews of one head all numbered from F1, and arm's gate told
+        # the twins apart only by order. A label the PR already has is refused, whoever its review was posted by.
+        print("post-review: a finding label already posted on the PR is refused")
+        taken = with_lines(checkpoint_review(), "Finding: F1 | P3 | likely | a.py:1 | the first F1\n"
+                                                "Finding: F2 | P3 | likely | sub/c.py:1 | the first F2")
+        taken = {**taken, "id": 4242, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4242"}
+        rerun = fence_header(base_sha=c1, head_sha=c2)
+        full = fence_header(base_sha=c0, head_sha=c2)  # from the merge-base: a first review needs no checkpoint
+
+        def relabel(*lines: str) -> tuple[int, str]:
+            v2_pr(c2, listed=(c0, c1, c2))
+            put("reviews.json", json.dumps([taken]))
+            return v2_post("\n".join(lines) + "\n" + cover("sub/c.py"), header=rerun)
+        rc, out = relabel("Finding: F1 | P2 | likely | sub/c.py:1 | raised again")
+        check("a Finding: whose label an earlier review of the PR used: exit 2, nothing sent, naming label, review and head",
+              rc == 2 and not posted() and "already used" in out and "F1 first posted in " in out
+              and "pullrequestreview-4242" in out and f"on {c1[:12]}" in out, f"rc={rc}\n{out}")
+        # Six twins of F1 (the incident): the review named is the FIRST one posted, whatever order the list came in.
+        twin = {**taken, "id": 4243, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4243"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([twin, taken]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | again\n" + cover("sub/c.py"), header=rerun)
+        check("a label held by two reviews: the first posted (lowest id) is named, not the listed first or the last",
+              rc == 2 and "pullrequestreview-4242" in out and "pullrequestreview-4243" not in out, f"rc={rc}\n{out}")
+        rc, out = relabel("Finding: F3 | P2 | likely | sub/c.py:1 | new", "Finding: F2 | P3 | likely | sub/c.py:2 | twin")
+        check("…one collision among fresh labels refuses the whole report, naming only the one",
+              rc == 2 and not posted() and "F2 first posted" in out and "F3 first" not in out, f"rc={rc}\n{out}")
+        rc, out = relabel("Finding: F3 | P2 | likely | sub/c.py:1 | new", "Finding: F4 | P3 | likely | sub/c.py:2 | new")
+        check("fresh labels past the highest posted: posts as before", rc == 0 and posted(), f"rc={rc}\n{out}")
+        # A re-review judges an earlier finding with a Judgement: line; that is the label's purpose, not a reuse.
+        rc, out = relabel("Judgement: F1 | fixed | gone at the head", "Judgement: F2 | not-fixed | still there",
+                          "Finding: F3 | P3 | likely | sub/c.py:2 | new")
+        check("a re-review that JUDGES F1 and F2 and raises F3: posts (only Finding: labels are taken)",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        rc, out = relabel("Judgement: F1 | fixed | gone", "Finding: none")
+        check("a re-review with no finding, judging F1: posts", rc == 0 and posted(), f"rc={rc}\n{out}")
+        # The positive control of the next case: the same report posts when the review that holds F1 is not there.
+        v2_pr(c2, listed=(c0, c1, c2))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("a.py", "sub/c.py"), header=full)
+        check("the control: F1 on a PR with no review posts", rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "user": {"login": "stranger"}}]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | again\n" + cover("sub/c.py"), header=rerun)
+        check("…a label taken in a review another account posted still collides",
+              rc == 2 and not posted() and "already used" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "body": "a person's review\nFinding: F1 | P2 | likely | a.py:1 | not ours"}]))
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("a.py", "sub/c.py"), header=full)
+        check("…and a review that carries none of our markers takes no label",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        for what, row in (("with no body", {k: v for k, v in taken.items() if k != "body"}), ("with a null body", {**taken, "body": None})):
+            v2_pr(c2, listed=(c0, c1, c2))
+            put("reviews.json", json.dumps([row]))
+            rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+            check(f"a listed review {what}: refused, nothing sent (its labels are unknown, not none)",
+                  rc == 2 and not posted() and "without a readable body" in out and "4242" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        drop("reviews.json")
+        rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("sub/c.py"), header=rerun)
+        check("the PR's reviews unreadable: refused, nothing sent (taken labels unknown, never none)",
+              rc == 2 and not posted() and "taken finding labels are unknown" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        drop("reviews.json")
+        rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover("sub/c.py"), header=rerun)
+        check("…a report that raises nothing asks no question of the list, and is not held by it",
+              rc != 2 or "taken finding labels" not in out, f"rc={rc}\n{out}")
 
         print("post-review: the marker matches the READER's, byte for byte")
         # THE CROSS-FILE CONTRACT. Two constants in two modules; a one-sided

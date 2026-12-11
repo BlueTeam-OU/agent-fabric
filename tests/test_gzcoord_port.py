@@ -310,7 +310,7 @@ def _():
     r = run("gzcoord-send")
     eq((r.returncode, r.stderr), (1, "usage: gzcoord-send <file>|- [--dry-run] [--force]\n"))
     r = run("gzcoord-inbox", "--replay")
-    eq((r.returncode, r.stderr), (1, "usage: gzcoord-inbox --replay <seq|message-id>\n"))
+    eq((r.returncode, r.stderr), (1, "usage: gzcoord-inbox --replay <message-id>\n"))
 
 
 @case("with the interpreter or the module unavailable each entry says one line and exits with its tool's status, never a trace")
@@ -642,6 +642,30 @@ def _():
         carrier.close()
 
 
+@case("--keyword is refused with exit 1 before any watch or carrier call, and the usage documents no exit 3 or 6 that nothing reaches")
+def _():
+    # Exits 3 (a keyword hit) and 6 (a held journal ending --until-delivery) were documented and unreachable since the carrier
+    # became the only transport (#723 F5): it lists only what is addressed here, so no message passes by to match, and a
+    # delivery is journaled by the carrier, not by the inbox. Refused, never ignored: a caller that still passes it would wait
+    # believing itself armed.
+    carrier, _calls = _wait_carrier([[_rec(1, "never-shown", None)]])
+    try:
+        env = P.inbox_env(carrier)
+        for argv in (["--wait", "1", "--keyword", "geocode"], ["--until-delivery", "--keyword", "geocode"], ["--keyword"]):
+            r = subprocess.run([P.INBOX_CMD, *argv], env=env, capture_output=True, text=True, timeout=30)
+            eq(r.returncode, 1, f"{argv}: {r.stdout}{r.stderr}")
+            said, other = (r.stdout, r.stderr) if "--until-delivery" in argv else (r.stderr, r.stdout)
+            ok(said.startswith("gzcoord inbox: --keyword is retired") and other == "", f"{argv}: {r.stdout}{r.stderr}")
+        eq(carrier.requests + _calls, [], "the carrier was not asked")
+        control = subprocess.run([P.INBOX_CMD, "--wait", "1"], env=env, capture_output=True, text=True, timeout=30)
+        eq(control.returncode, 0, control.stdout + control.stderr)
+        ok(carrier.requests or _calls, "the same command without --keyword does ask the carrier (the control)")
+    finally:
+        carrier.close()
+    doc = inbox.__doc__ or ""
+    ok("journal-held" not in doc and "exit 6" not in doc and "a keyword hit" not in doc and "--keyword K" not in doc, "usage text")
+
+
 QUIET = "gzcoord inbox: quiet for 0 min, nothing delivered; run the watch again\n"
 
 
@@ -688,7 +712,8 @@ def _():
                      ["--until-delivery", "--deadline", "Infinity"], ["--follow", "--deadline", "5"], ["--deadline", "5"]):
             r = subprocess.run([P.INBOX_CMD, *argv], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, f"{argv}: {r.stdout}{r.stderr}")
-            ok("--deadline takes a number of seconds" in r.stderr and r.stdout == "", f"{argv}: {r.stdout}{r.stderr}")
+            out, other = (r.stdout, r.stderr) if "--until-delivery" in argv else (r.stderr, r.stdout)
+            ok("--deadline takes a number of seconds" in out and other == "", f"{argv}: {r.stdout}{r.stderr}")
     finally:
         carrier.close()
 
@@ -798,7 +823,7 @@ def _():
             before = open(_mark_path(env)).read()
             r = subprocess.run([P.INBOX_CMD, "--until-delivery", "--deadline", "0"], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, r.stdout + r.stderr)
-            ok("--deadline takes a number of seconds" in r.stderr and r.stdout == "", r.stdout + r.stderr)
+            ok("--deadline takes a number of seconds" in r.stdout and r.stderr == "", r.stdout + r.stderr)
             eq(open(_mark_path(env)).read(), before)
         finally:
             first.kill()
@@ -1612,8 +1637,9 @@ def _():
                      ["--replace", "--held", "--until-delivery"], ["--replace", "--replay", "1", "--follow"]):
             r = subprocess.run([P.INBOX_CMD, *argv], env=env, capture_output=True, text=True, timeout=30)
             eq(r.returncode, 1, f"{argv}: {r.stdout}{r.stderr}")
-            eq(r.stderr.strip(), "gzcoord inbox: --replace goes with --until-delivery or --follow, and with no --replay, --history or --held")
-            eq(r.stdout, "")
+            out, other = (r.stdout, r.stderr) if "--until-delivery" in argv else (r.stderr, r.stdout)
+            eq(out.strip(), "gzcoord inbox: --replace goes with --until-delivery or --follow, and with no --replay, --history or --held")
+            eq(other, "")
         ok(not glob.glob(os.path.join(env["XDG_RUNTIME_DIR"], "agent-fabric", "gzcoord-inbox-*.lock")), "no lock was taken")
     finally:
         carrier.close()

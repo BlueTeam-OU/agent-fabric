@@ -351,8 +351,8 @@ def _pgrep(argv: list[str]) -> str:
 
 def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None = None, self_pid: int | None = None,
                  proc: str = "/proc") -> list[int]:
-    """The account's session processes: every `claude` of this uid except the
-    daemon's own children (the account observer's headless /usage runs).
+    """The account's session processes: every pgrep candidate of this uid (comm `claude` or a version) that
+    `session_proc.not_a_helper` keeps, except the daemon's own children (the account observer's headless /usage runs).
 
     `run` takes the argument list and returns pgrep's stdout, raising
     CalledProcessError for a non-zero exit: status 1 is pgrep's "nothing
@@ -378,8 +378,8 @@ def session_pids(run: Callable[[list[str]], str] | None = None, uid: int | None 
                 stat_line = fh.read()
         except OSError:
             continue   # gone already
-        # pgrep lists by comm only, and bg-pty-host and unclaimed spares share the harness's version comm: only that comm
-        # is asked about argv (session_proc.not_a_helper), the same rule presence and the session probe apply.
+        # pgrep lists by comm only, and bg-pty-host and unclaimed spares share the harness's version comm, and a version comm with no readable
+        # argv (a zombie, j249) is no session: only that comm is asked about argv (session_proc.not_a_helper), the same rule presence and the session probe apply.
         if not session_proc.not_a_helper(pid, proc):
             continue
         # A stat line that does not parse has no parent to compare: the pid is
@@ -724,12 +724,12 @@ def rerender_roster(root: str, home: str, env: dict[str, str], run: Callable[...
 
 
 def install_plugin(root: str, home: str, env: dict[str, str], run: Callable[..., Any]) -> str | None:
-    """None when the plugin is on the pinned release already, else "installed" or the failure, one line. Runs on every upgrade, moved or
-    not: a pin bump arrives with the commit, a plugin left behind by an earlier failure is repaired by the next, and a plugin already
-    current fetches nothing."""
+    """None when the host's managed settings carry the plugin (this account's own copy retired, or already gone), else the status and
+    its reason, one line: "refused" on a host the operator has not reinstalled, which upgrade reports and goes on from. Runs on every
+    upgrade; retiring is idempotent."""
     from control import carrier_plugin   # carrier_plugin imports carrier_install, which imports this module
     out = carrier_plugin.plugin_install({}, root=root, home=home, state=state_dir(home, env), run=run)
-    if out["status"] == "current":
+    if out["status"] == "managed":
         return None
     detail = f" ({out['reason']})" if out.get("reason") else ""
     return f"{out['status']}{detail}"
@@ -867,7 +867,8 @@ def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None =
     if roster_step and roster_step != "re-rendered":
         reason = f"{reason}; roster: {roster_step}" if reason else f"roster: {roster_step}"
     plugin_step = install_plugin(root, home, env, run)
-    if plugin_step and plugin_step != "installed":
+    # A refusal is a host the operator has not yet reinstalled the managed settings on: said in the reply, not a failed upgrade.
+    if plugin_step and not plugin_step.startswith("refused"):
         reason = f"{reason}; plugin: {plugin_step}" if reason else f"plugin: {plugin_step}"
     return {
         "status": "failed" if reason else "current" if not moved else "upgraded", "piece": "fabric", "from": from_, "to": to,

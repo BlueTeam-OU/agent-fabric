@@ -6,14 +6,19 @@ A section is a claim rendered with its anchors (ADR-050 rule 1). A repair of an 
 still writes the old anchor: the claim then differs from the section only by that line, and the same-agent rule or the
 owner's supersede replaced the repaired anchor with the one that names nothing. Before the pre-pass judges the claims,
 each incoming anchor that does not resolve is replaced by the corpus's anchor of the same file and string that does, and
-the report names the one dropped, with its author. An incoming anchor of another file or string is left as the claim has it,
-and the report names the corpus anchor that resolves and the one that is gone (anchors_lost).
+the report names the one dropped, with its author. An incoming anchor of another file or string that is gone is dropped too, whatever it differs by, when every new anchor of
+the claim is gone or unknown and a corpus anchor of the section resolves: the corpus anchor is kept and the report names the
+one dropped (anchors_kept; the owner's decision of 2026-12-10, which amends the drain of 2026-11-08's "written as it stands").
+Where a new anchor resolves, the author's anchors stand. Where one cannot be looked at, both are written and the report
+names the pair (anchors_lost).
 
-A bare `agent-fabric/<path>` that names nothing in the project and resolves in the control plane's tree is written
-`agent-fabric:<path>` first (prefix_fabric_anchors), so it pairs with the corpus's prefixed anchor and a stale one never replaces it.
+A bare `<project>/<path>` that names nothing in the corpus's tree and resolves as `<project>:<path>` is written so first
+(prefix_named_anchors; the control plane's own bare `agent-fabric/` anchors are its own), so it pairs with the corpus's named
+anchor and a stale one never replaces it.
 
 Judged the way memory_check judges (judge_anchor, in the checkouts the slice's origin names): only an incoming anchor that
-is gone (stale-hard) is replaced, and only by a corpus anchor that is there. An anchor that cannot be looked at (no checkout
+is gone (stale-hard) is replaced, and only by a corpus anchor that is there; the one exception is a slash form's standing named
+anchor, kept unless it is itself gone, as its project's checkout may be one the drain cannot look at. An anchor that cannot be looked at (no checkout
 beside the tree, none given by --working-copy PROJECT=DIR) is unknown, never gone, and stands as the claim wrote it. An anchor of another file or string is another
 anchor: the author's new anchor is not replaced by the old one for being older.
 """
@@ -30,31 +35,45 @@ from assembler.core import layout, Run
 from assembler.slices import anchors_of, claim_heading, read_existing_slice
 from assembler.targets import slice_candidates
 
-FABRIC_PREFIX = layout.FABRIC_PROJECT_ID + "/"
+def named_form(anchor: str) -> str | None:
+    """`<project>:<path>` for a bare `<project>/<path>`, or None when the anchor is not of that shape. The slash form is what a
+    memory writes when it copies a path from a checkout that sits beside the project's own; it is the named form with the
+    colon typed as a slash, and names a path that exists in no tree unless the project has a directory of that name."""
+    if anchors.split(anchor)[0] is not None:
+        return None
+    project, slash, rest = anchor.partition("/")
+    if not slash or not rest or not anchors.PROJECT_RE.fullmatch(project):
+        return None
+    named = project + ":" + rest
+    return named if anchors.problem(named) is None else None
 
 
-def prefix_fabric_anchors(run: Run, claim: dict[str, Any], history: Any, slice_name: str) -> None:
-    """Normalise to `agent-fabric:<path>` each bare `agent-fabric/<path>` of a project's claim that names nothing in the
-    project's own tree and resolves in the control plane's (a memory copies the path from a checkout beside the project;
-    Drain of 2026-11-21: such a stale anchor replaced the resolving prefixed one in four slices). Only a project's bundle: the control plane's own bare anchors
-    are its own. One that resolves bare stays as written, and one that resolves nowhere is left to the pairing and the report. The
-    rewrite is the author's text changed, so it is named like any anchor kept over the memory's (anchors_kept): the memory keeps
-    the bare form and every drain rewrites it again until it is repaired."""
-    if run.project == layout.FABRIC_PROJECT_ID or not claim.get("anchors"):
+def prefix_named_anchors(run: Run, claim: dict[str, Any], history: Any, slice_name: str) -> None:
+    """Normalise to `<project>:<path>` each bare `<project>/<path>` of a claim that names nothing in the corpus's own tree and
+    resolves as the named form (drain of 2026-11-21: a stale `agent-fabric/<path>` replaced the resolving prefixed one in four
+    slices; drain of 2026-12-07: the same for `<project>/Makefile` over `<project>:Makefile`, and for `agent-fabric/<path>` in a
+    slice whose corpus is the control plane's own, which the first version left out). The judging is the whole guard: a bare
+    anchor that resolves stays as written, one whose named form cannot be looked at is unknown, never rewritten, and one that
+    resolves nowhere is left to the pairing and the report. The rewrite is the author's text changed, so it is named like any
+    anchor kept over the memory's (anchors_kept): the memory keeps the bare form and every drain rewrites it again until it
+    is repaired."""
+    if not claim.get("anchors"):
         return
+    own_bare = run.project == layout.FABRIC_PROJECT_ID    # the control plane's own bare anchors are its own (decided 2026-11-21)
     path = os.path.join(layout.project_memory_root(run.project), "x")
     out: list[str] = []
     for anchor in claim["anchors"]:
-        if anchors.split(anchor)[0] is None and anchor.startswith(FABRIC_PREFIX):
-            named = layout.FABRIC_PROJECT_ID + ":" + anchor[len(FABRIC_PREFIX):]
-            if anchors.problem(named) is None and verdict(run, anchor, path, {}, history) == GONE \
-                    and verdict(run, named, path, {}, history) in RESOLVES:
-                origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
-                run.anchors_kept.append({
-                    "slice": slice_name, "heading": claim_heading(claim), "dropped": anchor, "kept": named,
-                    "agent": origin.get("agent") or "unresolved", **({"host": origin["host"]} if origin.get("host") else {}),
-                    "memory": claim["topic"], "rewritten": True})
-                anchor = named
+        named = named_form(anchor)
+        if named is not None and own_bare and anchor.startswith(layout.FABRIC_PROJECT_ID + "/"):
+            named = None
+        if named is not None and verdict(run, anchor, path, {}, history) == GONE \
+                and verdict(run, named, path, {}, history) in RESOLVES:
+            origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
+            run.anchors_kept.append({
+                "slice": slice_name, "heading": claim_heading(claim), "dropped": anchor, "kept": named,
+                "agent": origin.get("agent") or "unresolved", **({"host": origin["host"]} if origin.get("host") else {}),
+                "memory": claim["topic"], "rewritten": True})
+            anchor = named
         if anchor not in out:
             out.append(anchor)
     claim["anchors"] = out
@@ -63,6 +82,7 @@ def prefix_fabric_anchors(run: Run, claim: dict[str, Any], history: Any, slice_n
 # memory_check.judge_anchor's verdicts: an anchor that resolves, and one that names something that is gone.
 RESOLVES = ("exists", "maybe-stale")
 GONE = "stale-hard"
+UNKNOWN = ("unchecked",)
 
 
 def corpus_of(run: Run, path: str) -> tuple[str, str | None]:
@@ -96,7 +116,7 @@ def settle_topic(run: Run, role: str | None, label: str, klass: str, topic: str,
         for heading, text in sections.items():
             held[heading] = (path, meta, text)
     for claim in group:
-        prefix_fabric_anchors(run, claim, history, f"{label}/{klass}:{topic}")
+        prefix_named_anchors(run, claim, history, f"{label}/{klass}:{topic}")
         wanted = claim.get("anchors")
         target = (claim.get("merge_target") or "").strip()
         heading = target if target in held else claim_heading(claim)
@@ -107,8 +127,18 @@ def settle_topic(run: Run, role: str | None, label: str, klass: str, topic: str,
         settled: list[str] = []
         for anchor in wanted:
             same = standing.get((anchors.split(anchor)[1], anchors.split(anchor)[2]))
+            # The slash form of a project's path pairs with the standing anchor that names the project, and that one is kept
+            # unless it is itself gone: the slash form names nothing in this tree, and a project whose checkout cannot be
+            # looked at (unknown) was curated by someone who could (drain of 2026-12-07: the review's `<project>:Makefile::…` and
+            # `agent-fabric:tools/…` went back to the slash form).
+            slash = named_form(anchor)
+            via_slash = False
+            if same is None and slash is not None:
+                same = standing.get((anchors.split(slash)[1], anchors.split(slash)[2]))
+                via_slash = same is not None and anchors.split(same)[0] == anchors.split(slash)[0]
+                same = same if via_slash else None
             if same and same != anchor and verdict(run, anchor, path, meta, history) == GONE \
-                    and verdict(run, same, path, meta, history) in RESOLVES:
+                    and verdict(run, same, path, meta, history) in (RESOLVES if not via_slash else RESOLVES + UNKNOWN):
                 origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
                 run.anchors_kept.append({
                     "slice": f"{label}/{klass}:{topic}", "heading": heading, "dropped": anchor, "kept": same,
@@ -117,19 +147,29 @@ def settle_topic(run: Run, role: str | None, label: str, klass: str, topic: str,
                 anchor = same
             if anchor not in settled:
                 settled.append(anchor)
-        claim["anchors"] = settled
-        # Another file or string is another anchor, so nothing pairs the two safely and the claim stays as written; but an author
-        # whose newer anchor names nothing, over a corpus anchor that resolves, has to be told, as anchors_kept tells (drain of
-        # 2026-11-08: six memories had a repaired anchor replaced by one that is gone).
-        lost = [a for a in anchors_of(text) if a not in settled and verdict(run, a, path, meta, history) in RESOLVES]
-        gained = [a for a in settled if a not in anchors_of(text) and verdict(run, a, path, meta, history) == GONE]
-        if lost and gained:
-            origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
-            for anchor in lost:
-                run.anchors_lost.append({
-                    "slice": f"{label}/{klass}:{topic}", "heading": heading, "lost": anchor, "gained": ", ".join(gained),
-                    "agent": origin.get("agent") or "unresolved", **({"host": origin["host"]} if origin.get("host") else {}),
+        # A standing anchor that resolves is kept over a replacement that names nothing, whatever the replacement differs by
+        # (another file, a quoted or lengthened string: drain of 2026-12-07, seven rows in one project), and the dropped one is
+        # named like any other (anchors_kept). When the author's anchors resolve they win, as they do when no anchor stood; one
+        # that cannot be looked at (no checkout) is unknown, so both are written and the report names the pair (anchors_lost).
+        origin = run.origins.get((claim.get("evidence") or [""])[0]) or {}
+        who = {"agent": origin.get("agent") or "unresolved", **({"host": origin["host"]} if origin.get("host") else {})}
+        was = anchors_of(text)
+        lost = [a for a in was if a not in settled and verdict(run, a, path, meta, history) in RESOLVES]
+        new = {a: verdict(run, a, path, meta, history) for a in settled if a not in was}
+        gone = [a for a, v in new.items() if v == GONE]
+        if lost and new and not any(v in RESOLVES for v in new.values()):
+            # In the section's order, so a kept claim reads as the section does and neither rewrites it nor collides with it.
+            settled = [a for a in was if a in settled or a in lost] + [a for a in settled if a not in was and a not in gone]
+            for anchor in gone:
+                run.anchors_kept.append({
+                    "slice": f"{label}/{klass}:{topic}", "heading": heading, "dropped": anchor, "kept": ", ".join(lost), **who,
                     "memory": claim["topic"]})
+            if len(gone) < len(new):          # an anchor nothing could look at: its author may be right, so both stand
+                for anchor in lost:
+                    run.anchors_lost.append({
+                        "slice": f"{label}/{klass}:{topic}", "heading": heading, "lost": anchor,
+                        "gained": ", ".join(a for a in new if a not in gone), **who, "memory": claim["topic"]})
+        claim["anchors"] = settled
 
 
 def keep_resolving_anchors(run: Run) -> None:
@@ -140,15 +180,15 @@ def keep_resolving_anchors(run: Run) -> None:
     for (klass, topic), group in run.shared.items():
         settle_topic(run, None, "shared", klass, topic, group, history)
     if run.anchors_lost:
-        print("ANCHORS LOST (the corpus's anchor resolves, the memory's new one names nothing; both written as the memory has it — "
+        print("ANCHORS LOST (the corpus's anchor resolves, the memory's new one cannot be looked at; both written — "
               "fix the memory):", file=sys.stderr)
         for row in run.anchors_lost:
             print(f"  {row['slice']}#{row['heading']} ({row['agent']}, memory {row['memory']}): {row['lost']} -> {row['gained']}",
                   file=sys.stderr)
     rewritten = [r for r in run.anchors_kept if r.get("rewritten")]
     if rewritten:
-        print("ANCHORS REWRITTEN (the memory's bare agent-fabric/<path> names nothing in this project and resolves in the control "
-              "plane's tree; written agent-fabric:<path> — fix the memory so the next harvest needs none):", file=sys.stderr)
+        print("ANCHORS REWRITTEN (the memory's bare <project>/<path> names nothing in this tree and resolves as <project>:<path>; "
+              "written <project>:<path> — fix the memory so the next harvest needs none):", file=sys.stderr)
         for row in rewritten:
             print(f"  {row['slice']}#{row['heading']} ({row['agent']}, memory {row['memory']}): "
                   f"{row['dropped']} -> {row['kept']}", file=sys.stderr)

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""tools/fabric/managed_settings.py — each host's /etc/claude-code/managed-settings.json and the root-owned
-snapshot of the guards it runs (agent-fabric ADR-043 rules 1 and 2).
+"""tools/fabric/managed_settings.py — each host's /etc/claude-code/managed-settings.json, the root-owned
+snapshot of the guards it runs, and the root-owned marketplace of the carrier's channel plugin it enables
+(agent-fabric ADR-043 rules 1, 2 and 3).
 
     managed_settings.py render [--prefix P]                      the managed file for this host, on stdout
-    managed_settings.py install --sha <40-hex> [--repo R]        (root) install the snapshot of that commit
+    managed_settings.py install --sha <40-hex> [--repo R] [--plugin-archive A]
+                                                                 (root) install the snapshot of that commit
     managed_settings.py check [--repo R] [--ref REF] [--json]    in force | missing | drifted | tampered | unreadable
     managed_settings.py probe                                    the live test (rule 6), as the login
     managed_settings.py restore                                  (root) the boot path: the kept file back to /etc
@@ -27,9 +29,38 @@ THE LAYOUT, under <prefix> (/usr/local/lib/agent-fabric, which survives a Qubes 
                                  (0755 where git says 100755), dirs 0755; compiled with checked-hash .pyc files
     managed/current              a link to fabric-<sha>, swapped by one os.replace: the only moment the guards change
     managed/managed-settings.json   the rendered file, kept for `restore` and the AppVM's boot script
+    marketplace/<m>-<version>-<archive sha256[:12]>/
+                                 the pinned carrier archive's <root>/claude-plugin/ tree and its MANIFEST (a
+                                 `marketplace <m> <version> <archive sha256>` line, then `<mode> <sha256>\t<path>`
+                                 per file); root:root, files 0644 (0755 where the tar member is executable), dirs
+                                 0755, only the directories its files need
+    marketplace/<m>              a link to that directory, swapped by one os.replace; the path the managed file names,
+                                 so the rendered file is the same bytes whatever the version
 A snapshot is built beside its final name and renamed into it, so a failure at any step leaves `current` on a
 snapshot that runs. The previous snapshot is kept (a hook started a moment before the swap still reads it);
-older ones are removed.
+older ones are removed. The marketplace's version directories are kept and removed the same way. Everything
+lives under /usr/local, so `restore` brings back only the /etc file: the snapshot and the marketplace it names
+are already where a reboot left them.
+
+THE CHANNEL PLUGIN (ADR-043 rules 1 and 3, A 2026-12-08). Where the template names the marketplace
+(@MARKETPLACE_PATH@), the managed file registers the carrier's channel plugin from a directory only root
+writes, enables it and fixes its two options, host-wide (the read-back: operator/docs/live-checks/
+2026-12-08-channel-plugin-managed-marketplace.md), so no login can rewrite the bridge its sessions start. The
+pin is the snapshot's runtime/interweave/release.json, a file of the hash-checked tree, never the login's
+checkout: its current build for this architecture gives the archive's size and SHA-256, its `root`, and
+`channel_bridge_sha256`. Root does not check the archive's minisign signature (that needs a program this file
+cannot run): the digest the reviewed pin carries, read from a tree whose every object was hashed against the
+operator's sha, is the trust anchor, and fabric-coordinator computed it from the minisign-verified archive.
+Root never downloads: the operator fetches the asset as the login (`gh release download`, the line a refusal
+prints) and names it with --plugin-archive, needed only while the pinned version's directory is not already in
+place with a matching MANIFEST. The archive is opened without following a link, copied into a 0700 directory of
+root's while hashed, and refused unless the copy's size and SHA-256 are the pin's; it is read from that copy
+alone. Every member is judged as the accounts' own install judges it (no absolute name, no `..`, nothing outside
+<root>, regular files and directories only, no name twice); only <root>/claude-plugin/ is written, by this file
+with fixed modes and never by tarfile's extract. The tree is then judged as carrier_plugin.judge_tree judges it
+(the marketplace's and the plugin's names, the plugin's version the pin's current, the bridge an executable
+file) and its bridge must hash to channel_bridge_sha256. All of it, and the link's swap, happens before
+`current` moves and /etc is written; a later failure puts the link back with `current`.
 
 The overrides (AGENT_FABRIC_MANAGED_PREFIX, _ETC, _RC) are for a non-root test; as root they are ignored, as
 python_pin.py ignores its own, whatever `sudo -E` carried in. Without root and without an override, install
@@ -49,6 +80,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
+import zlib
 
 FABRIC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMPLATE = "runtime/claude-code/managed/managed-settings.template.json"
@@ -59,6 +92,35 @@ PLACEHOLDER = "@ENTRY@"
 RELEASE = "runtime/interweave/release.json"
 CHANNEL_PLACEHOLDER = "@CHANNEL_PLUGIN@"
 PLUGIN_PART = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
+# The root-owned marketplace (ADR-043 rule 3, A 2026-12-08). Each of these is a whole key or a whole string value,
+# never part of one: a key has to be filled too (`enabledPlugins` and `pluginConfigs` are keyed by the plugin's id),
+# and a whole-string rule cannot half-fill one. @MARKETPLACE_PATH@ is what makes a template ask for the marketplace
+# (template_asks_marketplace): a template older than it renders without the pin's build or the roster.
+ROSTER = "runtime/interweave/roster.json"
+MARKETPLACE_PLACEHOLDER = "@MARKETPLACE@"
+PLUGIN_ID_PLACEHOLDER = "@CHANNEL_PLUGIN_ID@"
+MARKETPLACE_PATH_PLACEHOLDER = "@MARKETPLACE_PATH@"
+PROFILE_PLACEHOLDER = "@ROSTER_PROFILE@"
+WHOLE_PLACEHOLDERS = (MARKETPLACE_PLACEHOLDER, PLUGIN_ID_PLACEHOLDER, MARKETPLACE_PATH_PLACEHOLDER, PROFILE_PLACEHOLDER)
+ANY_PLACEHOLDER = re.compile(r"@[A-Z][A-Z_]*@", re.ASCII)
+# Copies of what root cannot import, each held equal by a test: gzcoord.carrier.roster.PROFILE_RE and
+# control.gateway.ARCHES.
+PROFILE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+ARCHES = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
+# What the pin's build names: a path component or a word on the `gh` line a refusal prints, so nothing a shell or a
+# path would read twice.
+PIN_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}", re.ASCII)
+HEX64 = re.compile(r"[0-9a-f]{64}", re.ASCII)
+ASSET_URL = re.compile(r"https://api\.github\.com/repos/([A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*)"
+                       r"/releases/assets/[0-9]+", re.ASCII)
+ARCHIVE_DIR = "claude-plugin"
+BRIDGE = ("bin", "claude-channel")
+# The accounts' own extraction allows 1000 members (control/carrier_install.py); the plugin's tree is a few files
+# and one ~18 MB program.
+MAX_MEMBERS = 1000
+MAX_PLUGIN_BYTES = 256 * 1024 * 1024
+MAX_PLUGIN_JSON = 4 * 1024 * 1024
+ARCHIVE_TMP = re.compile(r"\.archive-[0-9a-f]{12}", re.ASCII)
 # What the guards read: their scripts, the modules they import (tools/fabric/), routing/, the policies, the
 # project registry, aliases.json and the role catalogue. A guard that comes to read outside these fails closed
 # in the snapshot (a missing file), which is the signal to add its path here.
@@ -128,17 +190,82 @@ def channel_plugin(release_text: str | None) -> dict:
     return {"plugin": cp["plugin"], "marketplace": cp["marketplace"]}
 
 
-def render(template_text: str, prefix: str, release_text: str | None = None) -> str:
-    """The managed file for a host whose snapshot lives under `prefix`: the template without its comment, every
-    @ENTRY@ filled, and a @CHANNEL_PLUGIN@ list item replaced by the pin's channel_plugin (`release_text`, the
-    tree's RELEASE; needed only when the template holds the placeholder, as one older than it does not).
-    Byte-stable (sorted keys, two-space indent, ASCII, one trailing newline): check compares bytes."""
+def marketplace_path(prefix: str, marketplace: str) -> str:
+    """The link the managed file names: the same path whatever version it points at."""
+    return os.path.join(prefix, "marketplace", marketplace)
+
+
+def roster_profile(roster_text: str | None) -> str:
+    """The committed roster's profile, the channel plugin's `profile` option for every account on the host."""
+    if roster_text is None:
+        raise Failed(f"the tree has no {ROSTER}, so it names no profile")
+    try:
+        profile = json.loads(roster_text)["profile"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise Failed(f"{ROSTER} names no profile ({e.__class__.__name__})") from None
+    if not (isinstance(profile, str) and PROFILE_NAME.fullmatch(profile)):
+        raise Failed(f"{ROSTER}'s profile is not a profile name")
+    return profile
+
+
+def _template_doc(template_text: str) -> dict:
     doc = json.loads(template_text)
     if not isinstance(doc, dict):
         raise Failed("the template is not a JSON object")
+    # The comment names the placeholders; only what is rendered counts.
     doc.pop("_comment", None)
+    return doc
+
+
+def _placeholders(doc) -> set[str]:
+    """Every @NAME@ the document holds, in a key or a string."""
+    found: set[str] = set()
+    if isinstance(doc, str):
+        found.update(ANY_PLACEHOLDER.findall(doc))
+    elif isinstance(doc, list):
+        for x in doc:
+            found |= _placeholders(x)
+    elif isinstance(doc, dict):
+        for k, x in doc.items():
+            found.update(ANY_PLACEHOLDER.findall(k))
+            found |= _placeholders(x)
+    return found
+
+
+def template_asks_marketplace(template_text: str) -> bool:
+    """Does this template register the root-owned marketplace? install places it and check reads it back only then."""
+    return MARKETPLACE_PATH_PLACEHOLDER in _placeholders(_template_doc(template_text))
+
+
+def render(template_text: str, prefix: str, release_text: str | None = None, roster_text: str | None = None) -> str:
+    """The managed file for a host whose snapshot lives under `prefix`: the template without its comment, every
+    @ENTRY@ filled, a @CHANNEL_PLUGIN@ list item replaced by the pin's channel_plugin, and each whole key or
+    string @MARKETPLACE@, @CHANNEL_PLUGIN_ID@, @MARKETPLACE_PATH@ (the link under `prefix`) and @ROSTER_PROFILE@
+    filled from the same tree (`release_text`, the tree's RELEASE, and `roster_text`, its ROSTER; each needed
+    only when the template holds a placeholder it fills, as one older than them does not). Any @NAME@ left
+    refuses the render, and so does a filled key that meets another key of its object.
+    Byte-stable (sorted keys, two-space indent, ASCII, one trailing newline): check compares bytes."""
+    doc = _template_doc(template_text)
     entry = entry_path(prefix)
-    plugin = channel_plugin(release_text) if CHANNEL_PLACEHOLDER in json.dumps(doc) else None
+    held = _placeholders(doc)
+    plugin = None
+    if held & {CHANNEL_PLACEHOLDER, MARKETPLACE_PLACEHOLDER, PLUGIN_ID_PLACEHOLDER, MARKETPLACE_PATH_PLACEHOLDER}:
+        plugin = channel_plugin(release_text)
+    whole: dict[str, str] = {}
+    if plugin is not None:
+        whole[MARKETPLACE_PLACEHOLDER] = plugin["marketplace"]
+        whole[PLUGIN_ID_PLACEHOLDER] = f"{plugin['plugin']}@{plugin['marketplace']}"
+        whole[MARKETPLACE_PATH_PLACEHOLDER] = marketplace_path(prefix, plugin["marketplace"])
+    if PROFILE_PLACEHOLDER in held:
+        whole[PROFILE_PLACEHOLDER] = roster_profile(roster_text)
+
+    def fill_whole(s: str, what: str) -> str:
+        if s in whole:
+            return whole[s]
+        for ph in WHOLE_PLACEHOLDERS:
+            if ph in s:
+                raise Failed(f"{ph} is a whole {what}, never part of one")
+        return s
 
     def fill(v):
         if v == CHANNEL_PLACEHOLDER:
@@ -146,15 +273,26 @@ def render(template_text: str, prefix: str, release_text: str | None = None) -> 
         if isinstance(v, str):
             if CHANNEL_PLACEHOLDER in v:
                 raise Failed(f"{CHANNEL_PLACEHOLDER} is a whole list item, never part of a string")
-            return v.replace(PLACEHOLDER, entry)
+            return fill_whole(v, "string").replace(PLACEHOLDER, entry)
         if isinstance(v, list):
             return [fill(x) for x in v]
         if isinstance(v, dict):
-            return {k: fill(x) for k, x in v.items()}
+            out: dict = {}
+            for k, x in v.items():
+                key = fill_whole(k, "key")
+                # A pin naming the plugin `cc-plugin-sec-default` from `builtin` would otherwise replace the built-in
+                # guard's own options in pluginConfigs.
+                if key in out:
+                    raise Failed(f"the filled key {key!r} meets another key of the same object")
+                out[key] = fill(x)
+            return out
         return v
     out = json.dumps(fill(doc), sort_keys=True, indent=2) + "\n"
     if PLACEHOLDER in out:
         raise Failed(f"{PLACEHOLDER} left in the rendered file (a key holds it)")
+    left = sorted(set(ANY_PLACEHOLDER.findall(out)))
+    if left:
+        raise Failed(f"{', '.join(left)} left in the rendered file: no tree value fills it there")
     return out
 
 
@@ -510,9 +648,358 @@ def _build(repo: str, sha: str, entries, managed: str, root: bool) -> tuple[str,
     return tmp, compiled
 
 
+# --- the channel plugin's marketplace ------------------------------------------------------------------------------
+
+def _arch(machine: str | None = None) -> str | None:
+    return ARCHES.get((machine or os.uname().machine).lower())
+
+
+def channel_pin(release_text: str | None, machine: str | None = None) -> dict:
+    """What root takes from the pin for the marketplace, each value checked: channel_plugin's two names, and the
+    current release's version and tag, and its build for this architecture: the asset's name, size, SHA-256 and
+    `root`, `channel_bridge_sha256`, and the repository its url names."""
+    cp = channel_plugin(release_text)
+    arch = _arch(machine)
+    try:
+        doc = json.loads(release_text or "")
+        version = doc["current"]
+        release = doc["releases"][version]
+        build = release[arch] if arch else None
+        tag = release["tag"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise Failed(f"{RELEASE} names no current release with a build for {arch or os.uname().machine} "
+                     f"({e.__class__.__name__})") from None
+    if not (isinstance(build, dict) and isinstance(version, str) and PIN_WORD.fullmatch(version)
+            and isinstance(tag, str) and PIN_WORD.fullmatch(tag)):
+        raise Failed(f"{RELEASE}'s current release has no usable version, tag or {arch} build")
+    for key, rule in (("name", PIN_WORD), ("root", PIN_WORD), ("sha256", HEX64), ("channel_bridge_sha256", HEX64)):
+        if not (isinstance(build.get(key), str) and rule.fullmatch(build[key])):
+            raise Failed(f"{RELEASE}'s {version} {arch} build has no usable {key}")
+    if not (type(build.get("size")) is int and build["size"] > 0):
+        raise Failed(f"{RELEASE}'s {version} {arch} build has no usable size")
+    # The repository is the asset url's, never spelled here: a generic file names no managed project, and the url is
+    # what the accounts' own install fetches, so the refusal's `gh` line names the same release.
+    m = ASSET_URL.fullmatch(build["url"]) if isinstance(build.get("url"), str) else None
+    if not m:
+        raise Failed(f"{RELEASE}'s {version} {arch} build has no usable url (a GitHub release asset)")
+    return {**cp, "version": version, "tag": tag, "name": build["name"], "size": build["size"],
+            "sha256": build["sha256"], "root": build["root"], "bridge_sha256": build["channel_bridge_sha256"],
+            "repo": m.group(1)}
+
+
+def version_dir(pin: dict) -> str:
+    return f"{pin['marketplace']}-{pin['version']}-{pin['sha256'][:12]}"
+
+
+def _version_dir_re(marketplace: str, leftovers: bool = False) -> re.Pattern:
+    tail = r"(\.(tmp|bad)-[0-9a-f]{12})?" if leftovers else ""
+    return re.compile(re.escape(marketplace) + r"-([A-Za-z0-9][A-Za-z0-9._+-]{0,199})-([0-9a-f]{12})" + tail, re.ASCII)
+
+
+def bridge_path(plugin: str) -> str:
+    return "/".join((plugin, *BRIDGE))
+
+
+def market_manifest_text(pin: dict, entries: list[tuple[str, str, str]]) -> str:
+    return (f"marketplace {pin['marketplace']} {pin['version']} {pin['sha256']}\n"
+            + "".join(f"{m} {h}\t{p}\n" for m, h, p in entries))
+
+
+def parse_market_manifest(text: str) -> tuple[tuple[str, str, str], list[tuple[str, str, str]]]:
+    lines = text.split("\n")
+    head = lines[0].split(" ")
+    if len(head) != 4 or head[0] != "marketplace" or lines[-1] != "":
+        raise ValueError("no marketplace line")
+    entries = []
+    for line in lines[1:-1]:
+        meta, path = line.split("\t", 1)
+        mode, digest = meta.split(" ")
+        entries.append((mode, digest, path))
+    return (head[1], head[2], head[3]), entries
+
+
+def _file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def marketplace_problems(vdir: str, owner: int, pin: dict | None = None) -> list[str]:
+    """What is wrong with the version directory `vdir` against its own MANIFEST: a MANIFEST whose line does not
+    name the directory, an owner other than `owner`, anything group- or other-writable, a link or anything not a
+    file or a directory, a file whose content or mode is not its MANIFEST line's, a file or directory the
+    MANIFEST does not account for. With `pin` (the directory the pin names), also its line against the pin's and
+    the bridge's digest against channel_bridge_sha256."""
+    problems: list[str] = []
+    try:
+        with open(os.path.join(vdir, MANIFEST), encoding="utf-8") as f:
+            (market, version, digest), entries = parse_market_manifest(f.read())
+    except (OSError, ValueError, UnicodeDecodeError) as e:
+        return [f"{vdir}/{MANIFEST} unreadable: {e}"]
+    if f"{market}-{version}-{digest[:12]}" != os.path.basename(vdir) or not HEX64.fullmatch(digest):
+        problems.append(f"{vdir}/{MANIFEST} names {market} {version} {digest[:12]}, not its directory")
+    listed = {p: (m, h) for m, h, p in entries}
+    if pin is not None:
+        if (market, version, digest) != (pin["marketplace"], pin["version"], pin["sha256"]):
+            problems.append(f"{vdir}/{MANIFEST} names {market} {version} {digest}, not the pin's "
+                            f"{pin['marketplace']} {pin['version']} {pin['sha256']}")
+        if listed.get(bridge_path(pin["plugin"])) != ("0755", pin["bridge_sha256"]):
+            problems.append(f"{vdir}/{MANIFEST} lists no executable {bridge_path(pin['plugin'])} of "
+                            f"channel_bridge_sha256 {pin['bridge_sha256'][:12]}")
+    needed = {""} | {"/".join(p.split("/")[:i]) for p in listed for i in range(1, p.count("/") + 1)}
+    seen = set()
+    for d, dirs, files in os.walk(vdir):
+        for path in [d, *(os.path.join(d, n) for n in files), *(os.path.join(d, n) for n in dirs
+                                                                 if os.path.islink(os.path.join(d, n)))]:
+            st = os.lstat(path)
+            if st.st_uid != owner:
+                problems.append(f"{path} is owned by uid {st.st_uid}, not {owner}")
+            if st.st_mode & 0o022:
+                problems.append(f"{path} is group- or other-writable ({stat.filemode(st.st_mode)})")
+            if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+                problems.append(f"{path} is a link or not a file")
+        rel_d = os.path.relpath(d, vdir)
+        if (rel_d if rel_d != "." else "") not in needed:
+            problems.append(f"{rel_d}/: in the marketplace, holding no file of its MANIFEST")
+        for n in files:
+            path = os.path.join(d, n)
+            rel = os.path.relpath(path, vdir)
+            if rel == MANIFEST:
+                continue
+            if rel not in listed:
+                problems.append(f"{rel}: in the marketplace, not in its MANIFEST")
+                continue
+            seen.add(rel)
+            mode, want = listed[rel]
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            try:
+                got = _file_sha256(path)
+            except OSError as e:
+                problems.append(f"{rel}: unreadable ({e})")
+                continue
+            if got != want:
+                problems.append(f"{rel}: content is not its MANIFEST sha256 {want[:12]}")
+            if f"{stat.S_IMODE(st.st_mode):04o}" != mode:
+                problems.append(f"{rel}: mode {stat.S_IMODE(st.st_mode):o}, not {mode}")
+    for rel in sorted(set(listed) - seen):
+        problems.append(f"{rel}: in the MANIFEST, not in the marketplace")
+    return problems
+
+
+def _copy_archive(src: str, dest: str, pin: dict, root: bool) -> None:
+    """`src` copied to `dest` (a new file in root's own directory) while hashed; Failed unless the copy is the pin's
+    size and SHA-256. Opened without following a link at its last component and never blocking (a FIFO named for
+    the archive would hold root), and read no further than the pin's size."""
+    try:
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as e:
+        raise Failed(f"--plugin-archive {src} cannot be opened as a file, links not followed ({e.strerror})") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise Failed(f"--plugin-archive {src} is not a regular file")
+        if st.st_size != pin["size"]:
+            raise Failed(f"--plugin-archive {src} is {st.st_size} bytes, the pin's {pin['name']} {pin['size']}; "
+                         "nothing installed")
+        out = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            _own(out, root)
+            h = hashlib.sha256()
+            n = 0
+            while n <= pin["size"]:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                n += len(chunk)
+                h.update(chunk)
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(out, view):]
+        finally:
+            os.close(out)
+    finally:
+        os.close(fd)
+    if n != pin["size"] or h.hexdigest() != pin["sha256"]:
+        raise Failed(f"--plugin-archive {src} does not hash to the pin's {pin['name']} "
+                     f"(sha256 {h.hexdigest()[:12]}…, {n} bytes; the pin says {pin['sha256'][:12]}…, {pin['size']}); "
+                     "nothing installed")
+
+
+def _archive_part(part: str, name: str) -> str:
+    try:
+        part.encode("utf-8")
+    except UnicodeEncodeError:
+        raise Failed(f"the archive has a member whose name is not UTF-8: {name[:60]!r}") from None
+    if part == MANIFEST or not part.isprintable() or len(part.encode("utf-8")) > 255:
+        raise Failed(f"the archive has a member whose name no marketplace may hold: {name[:60]!r}")
+    return part
+
+
+def _extract_plugin(archive: str, pin: dict, dest: str, root: bool) -> list[tuple[str, str, str]]:
+    """The archive's <root>/claude-plugin/ files written under `dest` (an empty directory), by this file and with
+    fixed modes; (mode, sha256, path) per file, sorted by path. Every member is judged first, as the accounts' own
+    install judges it, whether or not it is written."""
+    entries: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, ...]] = set()
+    made = {dest}
+    total = 0
+    count = 0
+    try:
+        with open(archive, "rb") as fh, tarfile.open(fileobj=fh, mode="r|gz") as tf:
+            for info in tf:
+                count += 1
+                if count > MAX_MEMBERS:
+                    raise Failed(f"the archive has more than {MAX_MEMBERS} members")
+                name = info.name
+                if "\0" in name or name.startswith("/"):
+                    raise Failed(f"the archive has a member that is absolute or not a name: {name[:60]!r}")
+                parts = tuple(p for p in name.split("/") if p not in ("", "."))
+                if ".." in parts:
+                    raise Failed(f"the archive has a member with '..': {name[:60]!r}")
+                if not parts or parts[0] != pin["root"]:
+                    raise Failed(f"the archive has a member outside {pin['root']}: {name[:60]!r}")
+                if not (info.isreg() or info.isdir()):
+                    raise Failed(f"the archive has a member that is not a file or a directory (a link or a device): "
+                                 f"{name[:60]!r}")
+                if parts in seen:
+                    raise Failed(f"the archive has {name[:60]!r} twice")
+                seen.add(parts)
+                if parts[1:2] != (ARCHIVE_DIR,) or len(parts) == 2 or info.isdir():
+                    # Directories are made for the files they hold, so the tree holds none the MANIFEST cannot account for.
+                    continue
+                rel = [_archive_part(p, name) for p in parts[2:]]
+                total += info.size
+                if total > MAX_PLUGIN_BYTES:
+                    raise Failed(f"the archive's {ARCHIVE_DIR}/ unpacks to more than {MAX_PLUGIN_BYTES} bytes")
+                src = tf.extractfile(info)
+                data = src.read(info.size + 1) if src is not None else b""
+                if len(data) != info.size:
+                    raise Failed(f"{name[:60]!r} is not the size its header says")
+                d = dest
+                for p in rel[:-1]:
+                    d = os.path.join(d, p)
+                    if d not in made:
+                        _mkdir(d, root)
+                        made.add(d)
+                mode = 0o755 if info.mode & 0o111 else 0o644
+                _write_new(os.path.join(d, rel[-1]), data, mode, root)
+                entries.append((f"{mode:04o}", hashlib.sha256(data).hexdigest(), "/".join(rel)))
+    except Failed:
+        raise
+    except (tarfile.TarError, OSError, EOFError, zlib.error, ValueError) as e:
+        raise Failed(f"the archive could not be read ({str(e).splitlines()[0][:160] if str(e) else type(e).__name__}); "
+                     "nothing installed") from None
+    entries.sort(key=lambda e: e[2].encode("utf-8"))
+    return entries
+
+
+def _read_plugin_json(path: str):
+    with open(path, "rb") as f:
+        raw = f.read(MAX_PLUGIN_JSON + 1)
+    if len(raw) > MAX_PLUGIN_JSON:
+        raise ValueError("larger than 4 MiB")
+    return json.loads(raw.decode("utf-8"))
+
+
+def judge_plugin(tree: str, pin: dict) -> str | None:
+    """Why the marketplace tree at `tree` is not the plugin the pin names, or None: carrier_plugin.judge_tree's
+    tests (which root cannot import), and the bridge's digest against channel_bridge_sha256."""
+    bridge_at = os.path.join(tree, pin["plugin"], *BRIDGE)
+    try:
+        market = _read_plugin_json(os.path.join(tree, ".claude-plugin", "marketplace.json"))
+        plugin = _read_plugin_json(os.path.join(tree, pin["plugin"], ".claude-plugin", "plugin.json"))
+        bridge = os.lstat(bridge_at)
+    except (OSError, ValueError) as e:
+        return f"the archive has no usable {ARCHIVE_DIR}/ ({str(e).splitlines()[0][:160] if str(e) else type(e).__name__})"
+    if not (isinstance(market, dict) and market.get("name") == pin["marketplace"]):
+        return f"the archive's marketplace is not named {pin['marketplace']}"
+    if not (isinstance(plugin, dict) and plugin.get("name") == pin["plugin"]):
+        return f"the archive's plugin is not named {pin['plugin']}"
+    if plugin.get("version") != pin["version"]:
+        return f"the archive's plugin says version {json.dumps(plugin.get('version'))[:40]}, the pin says {pin['version']}"
+    if not (stat.S_ISREG(bridge.st_mode) and bridge.st_mode & 0o100):
+        return f"the archive's bridge ({'/'.join(BRIDGE)}) is not an executable file"
+    got = _file_sha256(bridge_at)
+    if got != pin["bridge_sha256"]:
+        return f"the archive's bridge has sha256 {got[:12]}…, the pin's channel_bridge_sha256 is {pin['bridge_sha256'][:12]}…"
+    return None
+
+
+def _build_marketplace(pin: dict, archive: str, mk: str, root: bool, say) -> str:
+    """The version directory written under a temporary name beside its final one, from a hashed copy of
+    `archive` that is removed however this ends; returns that temporary name."""
+    work = os.path.join(mk, f".archive-{os.urandom(6).hex()}")
+    _mkdir(work, root)
+    os.chmod(work, 0o700)
+    try:
+        copy = os.path.join(work, "archive")
+        _copy_archive(archive, copy, pin, root)
+        say(f"read {archive}: {pin['size']} bytes, sha256 {pin['sha256'][:12]}…, the pin's {pin['name']}")
+        tmp = os.path.join(mk, f"{version_dir(pin)}.tmp-{os.urandom(6).hex()}")
+        _mkdir(tmp, root)
+        os.chmod(tmp, 0o700)          # nothing reads a half-written marketplace
+        try:
+            entries = _extract_plugin(copy, pin, tmp, root)
+            why = judge_plugin(tmp, pin)
+            if why:
+                raise Failed(f"{why}; nothing installed")
+            _write_new(os.path.join(tmp, MANIFEST), market_manifest_text(pin, entries).encode(), 0o644, root)
+            os.chmod(tmp, 0o755)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        say(f"{ARCHIVE_DIR}/ extracted: {len(entries)} files, the bridge's sha256 the pin's channel_bridge_sha256")
+        return tmp
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _marketplace_ready(pin: dict, archive: str | None, prefix: str, root: bool, sha: str, say) -> str:
+    """The pin's version directory in place under <prefix>/marketplace, reused when its MANIFEST matches, else
+    built from `archive`; its name. The link is not touched here."""
+    mk = os.path.join(prefix, "marketplace")
+    _ensure_dir(mk, root)
+    name = version_dir(pin)
+    final = os.path.join(mk, name)
+    owner = 0 if root else os.geteuid()
+    if os.path.isdir(final) and not os.path.islink(final) and not marketplace_problems(final, owner, pin):
+        say(f"marketplace {final} already in place, its MANIFEST matching"
+            + ("; --plugin-archive not read" if archive else ""))
+        return name
+    if archive is None:
+        raise Failed(f"the channel plugin's marketplace {name} is not in place and needs --plugin-archive: as the login, "
+                     f"gh release download {pin['tag']} -R {pin['repo']} -p {pin['name']} -D <dir>, then "
+                     f"sudo fabric-managed install --sha {sha} --plugin-archive <dir>/{pin['name']}")
+    built = _build_marketplace(pin, archive, mk, root, say)
+    if os.path.lexists(final):
+        bad = f"{final}.bad-{os.urandom(6).hex()}"
+        os.rename(final, bad)
+        os.rename(built, final)
+        shutil.rmtree(bad, ignore_errors=True)
+        say(f"marketplace {final} replaced: the one there did not match its MANIFEST")
+    else:
+        os.rename(built, final)
+        say(f"marketplace {final} written")
+    return name
+
+
+def _repoint(link: str, before: str | None, root: bool) -> None:
+    """`link` put back to what it named before an install began, or removed if it named nothing."""
+    if before is not None:
+        _point(link, before, root)
+    elif os.path.lexists(link):
+        os.unlink(link)
+
+
 def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, rc: str = RC,
-            say=print) -> None:
-    """Install the snapshot of commit `sha` and the managed file it renders, step by step, each said in a line."""
+            say=print, plugin_archive: str | None = None, machine: str | None = None) -> None:
+    """Install the snapshot of commit `sha`, the channel plugin's marketplace where its template asks for it (from
+    `plugin_archive` unless the pinned version is already in place), and the managed file it renders, step by
+    step, each said in a line."""
     root = os.geteuid() == 0
     os.umask(0o022)
     entries = snapshot_entries(repo, sha)
@@ -543,19 +1030,41 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
     # code from the old file (review of #451, F15). The kept copy, which only a reboot reads, is written beside
     # its name first and renamed after /etc: written after /etc, its failure left a reboot to restore the old file
     # under the new `current` (#451 fold, F19).
+    # The marketplace's link moves beside `current` and goes back with it: the managed file names the link, so a
+    # link left on a new version behind a failure would start the new bridge under the old file.
     with open(os.path.join(final, TEMPLATE), encoding="utf-8") as f:
         template_text = f.read()
-    rendered = render(template_text, prefix, _read_optional(os.path.join(final, RELEASE))).encode()
+    release_text = _read_optional(os.path.join(final, RELEASE))
+    rendered = render(template_text, prefix, release_text, _read_optional(os.path.join(final, ROSTER))).encode()
+    market = None
+    if template_asks_marketplace(template_text):
+        pin = channel_pin(release_text, machine)
+        market = (os.path.join(prefix, "marketplace"), pin["marketplace"],
+                  _marketplace_ready(pin, plugin_archive, prefix, root, sha, say))
+    elif plugin_archive is not None:
+        say(f"the template at {sha} names no marketplace; --plugin-archive not read")
     _ensure_dir(etc, root)
     kept = os.path.join(managed, "managed-settings.json")
     staged_kept = os.path.join(managed, f".managed-settings.json.tmp-{os.urandom(6).hex()}")
     _write_new(staged_kept, rendered, 0o644, root)
+    mlink = os.path.join(market[0], market[1]) if market else None
+    mbefore = os.readlink(mlink) if mlink and os.path.islink(mlink) else None
+    if market:
+        try:
+            _point(mlink, market[2], root)
+        except BaseException:
+            os.unlink(staged_kept)
+            raise
+        say(f"{mlink} -> {market[2]}" + (f" (was {mbefore})" if mbefore and mbefore != market[2] else ""))
     link = os.path.join(managed, "current")
     before = os.readlink(link) if os.path.islink(link) else None
     try:
         _point(link, os.path.basename(final), root)
     except BaseException:
         os.unlink(staged_kept)
+        if mlink:
+            _repoint(mlink, mbefore, root)
+            say(f"{mlink} put back to {mbefore or '(none)'}: {link} could not be swapped")
         raise
     say(f"{link} -> {os.path.basename(final)}" + (f" (was {before})" if before and before != os.path.basename(final)
                                                   else ""))
@@ -563,11 +1072,11 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
         _write_atomic(os.path.join(etc, "managed-settings.json"), rendered, 0o644, root)
     except BaseException:
         os.unlink(staged_kept)
-        if before is not None:
-            _point(link, before, root)
-        else:
-            os.unlink(link)
+        _repoint(link, before, root)
         say(f"{link} put back to {before or '(none)'}: the managed file could not be written")
+        if mlink:
+            _repoint(mlink, mbefore, root)
+            say(f"{mlink} put back to {mbefore or '(none)'}")
         raise
     try:
         os.replace(staged_kept, kept)
@@ -588,7 +1097,18 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
         if not keep and stale and os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path, ignore_errors=True)
             say(f"removed {path}")
-    say(f"installed: managed settings in force from fabric-{sha}")
+    if market:
+        mk, name, target = market
+        mine = _version_dir_re(name, leftovers=True)
+        for entry in sorted(os.listdir(mk)):
+            path = os.path.join(mk, entry)
+            keep = entry in (target, mbefore, name)
+            stale = mine.fullmatch(entry) or ARCHIVE_TMP.fullmatch(entry)
+            if not keep and stale and os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path, ignore_errors=True)
+                say(f"removed {path}")
+    say(f"installed: managed settings in force from fabric-{sha}"
+        + (f", the channel plugin from {market[2]}" if market else ""))
 
 
 def restore(prefix: str = PREFIX, etc: str = ETC, say=print) -> None:
@@ -624,10 +1144,64 @@ def _owned_safely(path: str, owner: int) -> str | None:
     return None
 
 
+def _git_optional(repo: str, ref: str, path: str) -> str | None:
+    try:
+        return _git(repo, "show", f"{ref}:{path}").decode("utf-8")
+    except Failed:
+        return None
+
+
+def _ancestor_problems(path: str, owner: int, top: str) -> list[str]:
+    """Each directory from `path` up to `top` (/ on a host) that root does not own, or the expected owner, or
+    that a group or others may write: any of them could swap what lies below it."""
+    problems = []
+    p, top = os.path.realpath(path), os.path.realpath(top)
+    while True:
+        st = os.lstat(p)
+        if st.st_uid not in (0, owner):
+            problems.append(f"{p} is owned by uid {st.st_uid}, not root")
+        if st.st_mode & 0o022:
+            problems.append(f"{p} is group- or other-writable ({stat.filemode(st.st_mode)})")
+        if p == top or p == os.path.dirname(p):
+            return problems
+        p = os.path.dirname(p)
+
+
+def marketplace_findings(prefix: str, pin: dict, owner: int, top: str = "/", ref: str = "origin/main") -> list[tuple[str, str]]:
+    """The channel plugin's marketplace against `pin` (the pin at `ref`): (state, reason) pairs, none when it is in
+    force."""
+    mk = os.path.join(prefix, "marketplace")
+    link = marketplace_path(prefix, pin["marketplace"])
+    if not os.path.lexists(link):
+        return [("missing", f"{link} is absent: the channel plugin's marketplace is not installed")]
+    if not os.path.islink(link):
+        return [("tampered", f"{link} is not a link")]
+    found: list[tuple[str, str]] = []
+    if os.lstat(link).st_uid != owner:
+        found.append(("tampered", f"{link} is owned by uid {os.lstat(link).st_uid}, not {owner}"))
+    target = os.readlink(link)
+    vdir = os.path.join(mk, target)
+    if not _version_dir_re(pin["marketplace"]).fullmatch(target):
+        return found + [("tampered", f"{link} points at {target}, not a {pin['marketplace']}-<version>-<digest> beside it")]
+    if not os.path.isdir(vdir) or os.path.islink(vdir):
+        return found + [("missing", f"{link} points at {target}, which is not a marketplace directory")]
+    want = version_dir(pin)
+    if target != want:
+        found.append(("drifted", f"{link} points at {target}; the pin at {ref} names {want}"))
+    for why in marketplace_problems(vdir, owner, pin if target == want else None):
+        found.append(("unreadable" if "MANIFEST unreadable" in why else "tampered", why))
+    for why in _ancestor_problems(mk, owner, top):
+        found.append(("tampered", why))
+    return found
+
+
 def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, etc: str = ETC, owner: int = 0,
-          fabric_python: str = FABRIC_PYTHON, jq_dirs: tuple[str, ...] = JQ_DIRS) -> dict:
-    """Is ADR-043 rules 1-2's install in force on this host against `ref`? Cheap: files and git plumbing only,
-    no session is started (that is `probe`)."""
+          fabric_python: str = FABRIC_PYTHON, jq_dirs: tuple[str, ...] = JQ_DIRS, top: str = "/",
+          machine: str | None = None) -> dict:
+    """Is ADR-043 rules 1-2's install in force on this host against `ref`, with the channel plugin's marketplace
+    where that ref's template asks for it? Cheap: files and git plumbing only, no session is started (that is
+    `probe`). `top` is where the marketplace's walk up its directories stops: / on a host, a scratch directory
+    in a test."""
     found: list[tuple[str, str]] = []
     etc_file = os.path.join(etc, "managed-settings.json")
     managed = os.path.join(prefix, "managed")
@@ -645,12 +1219,14 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
                 have = f.read()
         except OSError as e:
             found.append(("unreadable", f"{etc_file}: {e}"))
+    pin = None
     try:
-        try:
-            release_text = _git(repo, "show", f"{ref}:{RELEASE}").decode("utf-8")
-        except Failed:
-            release_text = None     # a tree without the pin renders only if its template names no channel
-        want = render(_git(repo, "show", f"{ref}:{TEMPLATE}").decode("utf-8"), prefix, release_text).encode()
+        # A tree without the pin or the roster renders only if its template names nothing they fill.
+        release_text = _git_optional(repo, ref, RELEASE)
+        template_text = _git(repo, "show", f"{ref}:{TEMPLATE}").decode("utf-8")
+        want = render(template_text, prefix, release_text, _git_optional(repo, ref, ROSTER)).encode()
+        if template_asks_marketplace(template_text):
+            pin = channel_pin(release_text, machine)
     except (Failed, ValueError, UnicodeDecodeError) as e:
         want = None
         found.append(("unreadable", f"the template at {ref}: {e}"))
@@ -700,6 +1276,8 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
                 pass   # an unreadable MANIFEST is reported by snapshot_problems above
             except Failed as e:
                 found.append(("unreadable", f"the snapshot paths at {ref}: {e}"))
+    if pin is not None:
+        found += marketplace_findings(prefix, pin, owner, top, ref)
     if not os.access(fabric_python, os.X_OK):
         found.append(("missing", f"{fabric_python} is absent: every guard runs on it"))
     if not any(os.access(os.path.join(d, "jq"), os.X_OK) for d in jq_dirs):
@@ -734,7 +1312,10 @@ def probe(prefix: str = PREFIX, claude: str = "claude") -> list[tuple[bool, str]
     except (OSError, subprocess.TimeoutExpired) as e:
         out.append((False, f"hook_entry.py could not run: {e}"))
     try:
-        r = subprocess.run([claude, "--plugin-dir", "/nonexistent", "-p", "x"], stdin=subprocess.DEVNULL,
+        # --strict-mcp-config (ADR-064 rule 15): where the managed settings are not in force, -p x runs a whole
+        # session, and without the flag its channel bridge could win the login's endpoint lease for that time.
+        r = subprocess.run([claude, "--strict-mcp-config", "--plugin-dir", "/nonexistent", "-p", "x"],
+                           stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=120)
         text = (r.stdout + r.stderr).decode("utf-8", "replace")
         out.append((r.returncode == 1 and "disableSideloadFlags" in text,
@@ -747,12 +1328,13 @@ def probe(prefix: str = PREFIX, claude: str = "claude") -> list[tuple[bool, str]
 # --- the command -----------------------------------------------------------------------------------------------------
 
 USAGE = """usage: fabric-managed render [--prefix P]
-       fabric-managed install --sha <40-hex> [--repo <path>]   (root)
+       fabric-managed install --sha <40-hex> [--repo <path>] [--plugin-archive <file>]   (root)
        fabric-managed check [--repo <path>] [--ref origin/main] [--json]
        fabric-managed probe
        fabric-managed restore                                   (root)
 The sha is main's as the remote has it, read by the operator: git ls-remote origin refs/heads/main
-(then: sudo fabric-managed install --sha <that sha>)."""
+(then: sudo fabric-managed install --sha <that sha>). --plugin-archive is the carrier's pinned release archive,
+downloaded as the login; install says when it needs one and how to fetch it."""
 
 
 class _Parser(argparse.ArgumentParser):
@@ -773,6 +1355,7 @@ def main(argv: list[str]) -> int:
     i = sub.add_parser("install", add_help=False)
     i.add_argument("--sha", required=True)
     i.add_argument("--repo", default=FABRIC)
+    i.add_argument("--plugin-archive")
     c = sub.add_parser("check", add_help=False)
     c.add_argument("--repo", default=FABRIC)
     c.add_argument("--ref", default="origin/main")
@@ -783,7 +1366,8 @@ def main(argv: list[str]) -> int:
     try:
         if args.cmd == "render":
             with open(os.path.join(FABRIC, TEMPLATE), encoding="utf-8") as f:
-                sys.stdout.write(render(f.read(), args.prefix, _read_optional(os.path.join(FABRIC, RELEASE))))
+                sys.stdout.write(render(f.read(), args.prefix, _read_optional(os.path.join(FABRIC, RELEASE)),
+                                        _read_optional(os.path.join(FABRIC, ROSTER))))
             return 0
         if args.cmd == "install":
             if not SHA.fullmatch(args.sha):
@@ -792,7 +1376,8 @@ def main(argv: list[str]) -> int:
             if not _may_write():
                 raise Failed(f"install writes {PREFIX}, {ETC} and {RC}: run it as root "
                              f"(sudo fabric-managed install --sha {args.sha})")
-            install(args.sha, os.path.abspath(args.repo))
+            install(args.sha, os.path.abspath(args.repo),
+                    plugin_archive=os.path.abspath(args.plugin_archive) if args.plugin_archive else None)
             return 0
         if args.cmd == "restore":
             if not _may_write():

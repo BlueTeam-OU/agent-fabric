@@ -350,3 +350,60 @@ default branch's history either way. So is a patch the default branch
 took and later reverted: it counts as landed, as a merged branch
 whose merge was reverted already counts by ancestry, and the merged
 tree no longer keeps it.
+
+### Amendment 2026-12-09 — A live job's branch is never swept
+
+The sweep kept a queued job's branch only while it stood at the default
+branch's tip (j1349), and only locally. A branch that landed by squash,
+by patch or as a merged pull request's head was deleted though a live
+job still named it as its working branch, and an unreadable job list
+counted as none, so every landed branch went. On 2026-12-09 the owner
+asked that a live job's branch be kept by every rule (python-dev's j227,
+folded into #842).
+
+Now a branch a queued, active, paused, blocked or handing-over job of
+the login names is kept by ancestry, patch-id and the merged-pull-request
+rule alike, locally and on origin, named "the branch of a live job". A
+job list that cannot be read keeps every branch that would be deleted
+only for having landed, named "the job list cannot be read", and the
+sweep says so: a live job's branch cannot be told from another, as rule
+11 already holds for worktrees. A branch with commits off the default
+branch is kept as before.
+
+### Amendment 2026-12-09 — A project's hooks reach the fabric from any worktree
+
+Six managed projects committed a `.claude/settings.json` whose hooks
+reach the fabric as `$CLAUDE_PROJECT_DIR/../agent-fabric`: gzapp,
+gzapi.ge, gzapi.brand, blueteam.ee, blueteam.brand and InterWeave.
+`projects/gzapp/integration/gzcoord/INSTALL.md` prescribed that form.
+Its reason was that a hook runs before the fabric's hook exports
+`AGENT_FABRIC_ROOT` into the session shell. The reason stopped holding
+with the 2026-10-30 amendment: every launch puts the variable in the
+claude process's environment, which each hook inherits.
+
+The sibling path holds only in a clone that stands beside agent-fabric.
+In a drain worktree (`~/drain-wc/<date>/<project>-j<N>-…`), the clone
+guard's fallback asked on every Bash call (j132, 2026-12-09). On a host
+without managed settings, every guard fell away silently or asked. The
+copies had also drifted from the template, read on all six: none had
+the managed short-circuit, gzapp, gzapi.brand and InterWeave each lacked
+one of the template's ten hook groups, and the other three ran the
+self-kill guard on the bare `python3`. None had a hook or status line of
+its own, so the render loses nothing.
+
+`fabric_settings.py`, which already renders agent-fabric's own copy,
+takes `--project <working copy>`. It renders the template with
+`${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, the control plane's
+fixed home and the systemd units' default, for a claude started without
+the launcher. It replaces the file's hooks and statusLine, overlays the
+template's env keys, and keeps every other key the project has.
+
+The read-back (`docs/live-checks/2026-12-09-project-hooks-any-worktree.md`)
+rendered blueteam.brand's copy in a clone outside the sibling layout.
+The clone guard ran both with the variable set and with it unset; the
+committed old form, in the same clone, answered `ask`. Each project's
+copy is resynced by the role that holds its checkout wiring.
+
+### Amendment 2026-12-10 — The watch has no exit 5 since W15-A
+
+Rule 2 no longer names exit 5. The 2026-11-27 amendment had a watch that gave up on an unreachable relay run again at once. W15-A (#723) deleted the inbox's relay half: under the carrier, `gzcoord-inbox --until-delivery` retries an unreachable carrier to its `--deadline` and ends quiet (exit 0), and no path returns 5 (`tools/fabric/gzcoord/inbox.py`, the gave-up text marked unreachable since j266). The session-start line, the Stop hook and the gzcoord-receive skill drop exit 5 with it (j1421, found in the review of #850).

@@ -73,7 +73,7 @@ def loop(pages, led, iw=None, journal=None, on_arrival=None, ack_probe=None, hel
         if ack_probe:
             ack_probe(i)
 
-    res = wait_loop(fetch, ack, 0, lambda m: for_me(m, ME), [], ME["address"], journal=journal, iw=iw,
+    res = wait_loop(fetch, ack, 0, lambda m: for_me(m, ME), journal=journal, iw=iw,
                     on_arrival=on_arrival, sleep=lambda ms: None, ledger=led, held=held)
     return res, acked
 

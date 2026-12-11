@@ -574,8 +574,9 @@ def main(argv: list[str]) -> int:
         print(t("send.would-post-carrier", {"type": msg["type"], "id": mid, "address": me["address"],
                                             "carrier": CARRIER_LABEL}), file=sys.stderr)
         return 0
-    # Is anyone there? A message to a login with no session waits in the
-    # carrier's outbox until one starts, and a TO-ROLE with no running holder reaches
+    # Is anyone there? A message to a login with no session is kept by that
+    # account's carrier, in its journal, until a session reads it (the sender's
+    # outbox holds it until that carrier's receipt says its journal has it), and a TO-ROLE with no running holder reaches
     # nobody now. The sender decides — --force sends anyway (the owner,
     # 2026-09-25). A broadcast is not checked.
     # An address no host places has been said and forced above; presence could

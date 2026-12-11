@@ -344,6 +344,23 @@ refused with exit 2, naming it. This amendment brings §2 to that code,
 at python-dev-04's request (REPLY 01a242d1, review of #780 F8). Written
 by fabric-coordinator on job j39's branch.
 
+### Amendment 2026-12-08 — A harness unit outlives an OOM-killed process and carries no memory cap of its own
+
+At 11:18Z a host-wide OOM on develop-qzapp killed one rustc in
+rust-ui-dev-01's harness unit. systemd's default `OOMPolicy=stop` read
+the kill as the unit's own end, result `oom-kill`, and the Claude
+session went with it. python-dev-01's j1360 (agent-fabric #826) set
+`OOMPolicy=continue` in the unit template; a controlled OOM in two
+scratch user units on systemd 258 read it back: `stop` ended
+failed/oom-kill, `continue` stayed active with the killed child at 137
+(`docs/live-checks/2026-12-08-harness-oom-policy.md`). A global OOM in
+a real harness unit was not provoked. The same record weighs a cap on
+the unit and refuses it: `MemoryHigh` stalls the session with the build
+when swap is full, `MemoryMax` per unit does not bound the sum across
+accounts that ran the host out, and oomd kills the whole unit. The
+bound belongs to the account quota (§2), which j1362 carries. New §5
+rule 16 (numbered 15 on its branch; j1362's quota, merged first, holds 15). Written by fabric-coordinator as job j1361.
+
 ### Amendment 2026-12-08 — The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim
 
 At 11:18Z on 2026-12-08 a host-wide OOM on develop-qzapp (31G RAM, swap
@@ -380,3 +397,42 @@ takes it in a quiet window), so 12G may kill a legitimate build; and a
 reboot with the cap persisted (read back at the next boot). The values
 are in `policies/host-load.json`; the persist step and the shim read
 them. Written by fabric-coordinator as job j1362.
+
+### Amendment 2026-12-09 — A rustup account's cargo reaches the cpu shim through a per-login wrapper
+
+§5 rule 9. The cpu amendment (2026-10-28, item 4) rejected "a per-login `~/.local/bin` shim, an install per
+account that rustup's `~/.cargo/bin` can precede". It did not weigh one fact: the accounts with a rustup pin
+already had a per-login `~/.local/bin/cargo`. tools_install put it there as a link to the rustup proxy, and
+`~/.local/bin` precedes `/usr/local/bin` on every login's PATH. When the shims were installed on develop-qzapp
+(j1362, after #831), `command -v cargo` found the link on the 7 contributor accounts with the pin, so the root
+shim never ran for them; `user` (fabric-coordinator) carries the gateway's pin too, 8 accounts in all, and was
+not among that reading. Changing the PATH order would have run `/usr/bin/cargo`, Fedora's 1.100, which has none of the
+accounts' rustup toolchains or targets.
+
+BlueTeam-OU/agent-fabric#834 (j1362, built by python-dev-04) made that `~/.local/bin/cargo` a small sh wrapper.
+It sets `AGENT_FABRIC_CPU_TOOLS` to the account's `~/.cargo/bin` and execs `/usr/local/bin/cargo`, so the
+rustup cargo runs with the slot and the need-mem floor. When `/usr/local/bin/cargo` is missing it runs the proxy
+directly: the lease is a load measure, never a reason for a build to fail. rustup and rustc stay links.
+BlueTeam-OU/agent-fabric#843 (j1381, python-dev-01) names `AGENT_FABRIC_CPU_TOOLS` as a production interface in
+`cpu_shim.py`'s CONTRACT.
+
+This narrows the rejection and does not reverse it:
+
+- The lease is still taken only by the root shim.
+- The wrapper takes no slot of its own. It forwards, and it exists only where tools_install already owns a
+  per-login cargo.
+- The rejection's own reason was not seen. `docs/live-checks/2026-12-09-rustup-cargo-wrapper.md` reads the 8
+  pinned accounts, with python-dev-01 as the control: none has `~/.cargo/bin` on a login shell's PATH. On
+  rust-ui-dev-01 alone it also read the running harness's PATH (no `~/.cargo/bin`) and `cargo --version` through
+  PATH (the rustup 1.98.1, not Fedora's 1.100).
+
+What still bypasses the shim, accepted as `/usr/bin/cargo` named by path is (2026-10-28 item 5):
+
+- `~/.cargo/bin/cargo`, or the toolchain's cargo, named by path;
+- a profile that puts `~/.cargo/bin` first (rustup's own installer writes `~/.cargo/env`; tools_install's does not);
+- a rustup installed by hand, outside the pin;
+- the forwarder present but its payload not (`/usr/local/bin/fabric-python` or the hashed `cpu_shim.py` copy
+  missing): the forwarder's own fallback execs `/usr/bin/cargo` and ignores `AGENT_FABRIC_CPU_TOOLS`, so the
+  build runs unleased on Fedora's cargo, not the rustup one (`install_cpu_shims.py`).
+
+Written by fabric-coordinator as job j1397.

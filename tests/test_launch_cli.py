@@ -729,9 +729,9 @@ def main() -> int:
             out = out_of("--provider", "anthropic")
             check("a bare launch opens with the prompt that arms the watch, after --",
                   has(rf"CLAUDE-EXECCED:.*launch-prompt\.md -- {re.escape(SESSION_START)}", out), out)
-            # A relay give-up is run again; waiting for the relay left idle sessions deaf for days (j1044).
-            check("the opening prompt runs the watch again after a quiet end and after a relay give-up (exit 5)",
-                  "when its deadline ended it quiet" in out and "on an unreachable relay (exit 5)" in out, out)
+            # The watch no longer exits 5: a quiet end (an unreachable carrier included) is the one to run again.
+            check("the opening prompt runs the watch again after a quiet end and names no exit 5",
+                  "when its deadline ended it quiet" in out and "exit 5" not in out, out)
             # The prompt stays in claude's argv; a kill by the watch's command
             # pattern once matched it and ended the session.
             check("…and names no command a process pattern could match", "gzcoord-inbox" not in grep("CLAUDE-EXECCED:", out), out)
@@ -1143,6 +1143,60 @@ print("a" * 40, "b" * 40)
                   onboarded and "marked the harness's onboarding done" in out, read(f"{home}/.claude.json"))
             out = out_of("--provider", "anthropic", "--version")
             check("…once: an onboarded login's file is not rewritten", "marked the harness's onboarding done" not in out)
+            # j1368: a drain makes its copy just before it launches into it, after bootstrap's trust ran.
+            def trusted_dirs() -> list[str]:
+                try:
+                    return sorted(k for k, v in json.loads(read(f"{home}/.claude.json")).get("projects", {}).items()
+                                  if v.get("hasTrustDialogAccepted"))
+                except (OSError, ValueError):
+                    return []
+            drain = f"{home}/drain-wc/2026-12-09/copy1"
+            os.makedirs(drain)
+            git("init", "-q", cwd=drain)
+            elsewhere = f"{home}/elsewhere/2026-12-09/copy1"
+            os.makedirs(elsewhere)
+            git("init", "-q", cwd=elsewhere)
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=elsewhere)
+            check("a launch outside the drain's root writes no trust",
+                  trusted_dirs() == [] and "trusted the drain copy" not in out, read(f"{home}/.claude.json"))
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain)
+            check("a launch in a fresh drain copy trusts it before claude starts, and says so",
+                  trusted_dirs() == [os.path.realpath(drain)] and "launch: trusted the drain copy" in out
+                  and "CLAUDE-EXECCED" in out, out[-400:])
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain)
+            check("…once: a trusted copy is not rewritten", "trusted the drain copy" not in out, out[-300:])
+            sub = f"{drain}/sub"
+            os.makedirs(sub)
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out_of("--provider", "anthropic", "do-it", cwd=sub)
+            check("a subdirectory of the copy trusts the copy's top, never the subdirectory",
+                  trusted_dirs() == [os.path.realpath(drain)], read(f"{home}/.claude.json"))
+            os.symlink(elsewhere, f"{home}/drain-wc/2026-12-09/link")
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out_of("--provider", "anthropic", "do-it", cwd=f"{home}/drain-wc/2026-12-09/link")
+            check("a link under the root that leads elsewhere trusts nothing", trusted_dirs() == [], read(f"{home}/.claude.json"))
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "--help", cwd=drain)
+            check("a help read trusts nothing", trusted_dirs() == [], read(f"{home}/.claude.json"))
+            for flag in ("--version", "-v"):
+                put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+                out = out_of("--provider", "anthropic", flag, cwd=drain)
+                check(f"a {flag} read trusts nothing: no session follows", trusted_dirs() == []
+                      and "trusted the drain copy" not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            # A HOME reached through a link is the same home: its copies still match the folder git reports.
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            os.symlink(home, f"{sandbox}/home-link")
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain, HOME=f"{sandbox}/home-link")
+            check("a HOME reached through a symlink still trusts the drain copy",
+                  trusted_dirs() == [os.path.realpath(drain)] and "launch: trusted the drain copy" in out,
+                  f"{len(trusted_dirs())} trusted")
+            os.unlink(f"{sandbox}/home-link")
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true, "projects": []}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=drain)
+            check("a trust that cannot be recorded (projects not an object) is said, and the session still starts",
+                  "trust was not recorded" in out and "CLAUDE-EXECCED" in out, out[-400:])
+            rm(f"{home}/drain-wc", f"{home}/elsewhere")
             rm(f"{home}/.claude.json")
             put(sec, "")
             rc, out = run("--provider", "anthropic", "--print")

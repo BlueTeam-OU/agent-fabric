@@ -248,6 +248,51 @@ def main() -> int:
             check(f"from {url}", header(out).get("REPOSITORY") == "acme-org/widgets", out)
         _, out, _ = compose("INFO", "--broadcast", "--subject", "s", "--repository", "other-org/thing")
         check("--repository wins over origin", header(out).get("REPOSITORY") == "other-org/thing", out)
+        print("PROJECT follows a --repository given (the operator's registry is a fixture: absent first)")
+        registry = os.path.join(operator, "projects", "registry.json")
+        # An origin the registry will not list: a working copy of a registered repository resolves to that project
+        # whatever the binding says, which would make the session's project and the registry's one.
+        git("remote", "set-url", "origin", "https://github.com/acme-org/elsewhere.git")
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/widgets")
+        check("no registry to read: the session's PROJECT, one warning line saying why",
+              rc == 0 and header(out).get("PROJECT") == "agent-fabric"
+              and len([l for l in err.splitlines() if "PROJECT is this session's" in l]) == 1 and "registry cannot be read" in err,
+              f"rc={rc}\n{err}\n{out}")
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/widgets", "--project", "widgets")
+        check("…and a --project is refused, since nothing can check it", rc == 1 and "cannot be checked" in err and out == "", f"rc={rc}\n{err}")
+        os.makedirs(os.path.dirname(registry))
+        with open(registry, "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "projects": {
+                "widgets": {"remotes": ["git@github.com:Acme-Org/widgets.git"]},
+                "shared-a": {"remotes": ["https://github.com/acme-org/shared"]},
+                "shared-b": {"remotes": ["https://github.com/acme-org/shared.git"]},
+                "agent-fabric": {"remotes": ["https://github.com/acme-org/fabric"]}}}, fh)
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/widgets")
+        check("a registered repository: PROJECT is the registry's, not the session's (case folded as GitHub reads it)",
+              rc == 0 and header(out).get("PROJECT") == "widgets" and header(out).get("REPOSITORY") == "acme-org/widgets" and err == "",
+              f"rc={rc}\n{err}\n{out}")
+        _, out, _ = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/widgets", "--project", "widgets")
+        check("…a --project that agrees changes nothing", header(out).get("PROJECT") == "widgets", out)
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/widgets", "--project", "agent-fabric")
+        check("…a --project that contradicts it is refused, nothing composed",
+              rc == 1 and out == "" and "contradicts the registry" in err and "widgets" in err, f"rc={rc}\n{err}\n{out}")
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/nothing")
+        check("a repository the registry does not know: the session's PROJECT, said in one line",
+              rc == 0 and header(out).get("PROJECT") == "agent-fabric" and err.count("\n") == 1
+              and "acme-org/nothing is not in projects/registry.json" in err, f"rc={rc}\n{err}\n{out}")
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/nothing", "--project", "widgets")
+        check("…and a --project beside it is refused, unchecked", rc == 1 and "cannot be checked" in err, f"rc={rc}\n{err}")
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/shared")
+        check("a repository two projects own: refused unless named", rc == 1 and "more than one" in err and "--project" in err, f"rc={rc}\n{err}")
+        _, out, _ = compose("INFO", "--broadcast", "--subject", "s", "--repository", "acme-org/shared", "--project", "shared-b")
+        check("…--project picks one of them", header(out).get("PROJECT") == "shared-b", out)
+        rc, out, err = compose("INFO", "--broadcast", "--subject", "s", "--project", "widgets")
+        check("--project without --repository: a usage error", rc == 1 and "--project is checked against --repository" in err, f"rc={rc}\n{err}")
+        _, out, err = compose("INFO", "--broadcast", "--subject", "s")
+        check("a REPOSITORY from origin is never mapped: the session's PROJECT stays, no registry warning",
+              header(out).get("PROJECT") == "agent-fabric" and header(out).get("REPOSITORY") == "acme-org/elsewhere"
+              and err == "", out + err)
+
         git("remote", "set-url", "origin", "https://x-access-token:s3cr3t-t0ken@gitlab.example/group/sub/widgets.git")
         rc, out, err = compose("INFO", "--broadcast", "--subject", "s")
         check("a URL that is not <org>/<repo>: left out, its user part never printed",

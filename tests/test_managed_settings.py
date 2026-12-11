@@ -5,17 +5,25 @@ template carrying every guard and no convenience, the workspace's moved entries 
 file, the workspace holding no entry for the shell seal (session-start.py runs its copy); an install read from the object store, with its MANIFEST, modes, `current` swapped, the managed file and the
 boot script written, a second install of the same sha changing nothing and another sha swapping; a planted object
 that does not hash to its name refused; the refusals (a sha that is not hex, unknown, not a commit, older than the
-template, a non-root caller without the overrides); check's five states; restore. Ownership cannot be root in a
-test, so check is handed the expected owner (this uid).
+template, a non-root caller without the overrides); check's five states; restore. The channel plugin's marketplace
+(ADR-043 rules 1 and 3, A 2026-12-08): its three keys rendered, an older template rendering as before; an install
+from a synthetic archive the test repository's pin names, its layout, MANIFEST and modes, reuse, the link swapped
+and rolled back, one previous version kept; each refusal (size, digest, a link or `..` member, the plugin's
+version, the bridge's digest, no --plugin-archive) changing nothing; check's missing, drifted and tampered.
+Ownership cannot be root in a test, so check is handed the expected owner (this uid) and stops its walk up the
+marketplace's directories at the scratch directory.
 Plain script: prints ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zlib
 
@@ -85,6 +93,43 @@ def cli(*args: str, env_extra: dict | None = None, overrides: bool = True) -> su
     return subprocess.run([sys.executable, TOOL, *args], env=env, capture_output=True, text=True, timeout=300)
 
 
+AROOT = "interweave-9.9.9-test"
+CP = f"{AROOT}/claude-plugin"
+
+
+def plugin_members(version: str, bridge: bytes = b"\x7fELF bridge one\n", readme: bytes = b"readme\n") -> list[tuple]:
+    """A release archive's members as the pinned one lays them out: programs at <root>/, the marketplace at
+    <root>/claude-plugin/ (name, kind, data, mode)."""
+    return [(f"{AROOT}/", "dir", b"", 0o755), (f"{AROOT}/transportctl", "file", b"not the plugin\n", 0o755),
+            (f"{CP}/", "dir", b"", 0o755), (f"{CP}/.claude-plugin/", "dir", b"", 0o755),
+            (f"{CP}/.claude-plugin/marketplace.json", "file",
+             json.dumps({"name": "interweave", "plugins": [{"name": "interweave", "source": "./interweave"}]}).encode(), 0o644),
+            (f"{CP}/interweave/", "dir", b"", 0o755),
+            (f"{CP}/interweave/.claude-plugin/plugin.json", "file",
+             json.dumps({"name": "interweave", "version": version}).encode(), 0o664),
+            (f"{CP}/interweave/.mcp.json", "file", b"{}\n", 0o644),
+            (f"{CP}/interweave/README.md", "file", readme, 0o600),
+            (f"{CP}/interweave/bin/claude-channel", "file", bridge, 0o775)]
+
+
+def make_archive(path: str, members: list[tuple]) -> tuple[int, str]:
+    with tarfile.open(path, "w:gz") as tf:
+        for name, kind, data, mode in members:
+            ti = tarfile.TarInfo(name)
+            ti.mode, ti.mtime = mode, 0
+            if kind == "dir":
+                ti.type = tarfile.DIRTYPE
+                tf.addfile(ti)
+            elif kind == "sym":
+                ti.type, ti.linkname = tarfile.SYMTYPE, data.decode()
+                tf.addfile(ti)
+            else:
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+    raw = open(path, "rb").read()
+    return len(raw), hashlib.sha256(raw).hexdigest()
+
+
 def main() -> int:
     fails = 0
 
@@ -95,10 +140,11 @@ def main() -> int:
 
     tpl_text = open(TEMPLATE, encoding="utf-8").read()
     release_text = open(os.path.join(ROOT, ms.RELEASE), encoding="utf-8").read()
+    roster_text = open(os.path.join(ROOT, ms.ROSTER), encoding="utf-8").read()
     tpl = json.loads(tpl_text)
 
     print("managed settings: the render")
-    a, b = ms.render(tpl_text, "/p", release_text), ms.render(tpl_text, "/p", release_text)
+    a, b = ms.render(tpl_text, "/p", release_text, roster_text), ms.render(tpl_text, "/p", release_text, roster_text)
     doc = json.loads(a)
     check("byte-stable: two renders are equal, sorted, indented by two, one trailing newline",
           a == b and a == json.dumps(doc, sort_keys=True, indent=2) + "\n" and not a.endswith("\n\n"))
@@ -119,9 +165,9 @@ def main() -> int:
           and pinned == {"plugin": "interweave", "marketplace": "interweave"},
           {k: doc.get(k) for k in ("channelsEnabled", "allowedChannelPlugins")})
 
-    def render_refused(release: str | None, tpl: str = tpl_text) -> str:
+    def render_refused(release: str | None, tpl: str = tpl_text, roster: str | None = roster_text) -> str:
         try:
-            ms.render(tpl, "/p", release)
+            ms.render(tpl, "/p", release, roster)
         except ms.Failed as e:
             return str(e)
         return ""
@@ -178,7 +224,69 @@ def main() -> int:
           all(a == b for _cp, a, b in parity) and parity[0][1] == ("interweave", "interweave"),
           [p for p in parity if p[1] != p[2]])
     check("a template without the placeholder (one older than it) renders with no pin",
-          render_refused(None, json.dumps({"hooks": {}})) == "")
+          render_refused(None, json.dumps({"hooks": {}}), None) == "")
+
+    # The channel plugin from the root-owned marketplace (ADR-043 rules 1 and 3, A 2026-12-08), the keys the read-back
+    # operator/docs/live-checks/2026-12-08-channel-plugin-managed-marketplace.md measured.
+    from gzcoord.carrier import roster as carrier_roster  # noqa: E402
+    from control import gateway  # noqa: E402
+    profile = json.loads(roster_text)["profile"]
+    check("the marketplace keys: a directory source at <prefix>/marketplace/<marketplace>, the plugin enabled, its two "
+          "options the roster's profile and the claude endpoint",
+          doc.get("extraKnownMarketplaces") == {"interweave": {"source": {"source": "directory", "path": "/p/marketplace/interweave"}}}
+          and doc.get("enabledPlugins") == {"interweave@interweave": True}
+          and doc["pluginConfigs"].get("interweave@interweave") == {"options": {"profile": profile, "endpoint": "claude"}}
+          and set(doc["pluginConfigs"]) == {"cc-plugin-sec-default@builtin", "interweave@interweave"},
+          {k: doc.get(k) for k in ("extraKnownMarketplaces", "enabledPlugins", "pluginConfigs")})
+    check("no prependPlugins: a managed list would replace the default order, and the plugin is not a mod",
+          "prependPlugins" not in tpl and "prependPlugins" not in doc)
+    check("the template's literal endpoint is gzcoord.carrier.roster.CLAUDE_ENDPOINT",
+          tpl["pluginConfigs"]["@CHANNEL_PLUGIN_ID@"]["options"]["endpoint"] == carrier_roster.CLAUDE_ENDPOINT)
+    check("root's copies: the profile rule is roster.PROFILE_RE, the architectures gateway.ARCHES",
+          (ms.PROFILE_NAME.pattern, ms.PROFILE_NAME.flags) == (carrier_roster.PROFILE_RE.pattern, carrier_roster.PROFILE_RE.flags)
+          and ms.ARCHES == gateway.ARCHES)
+    # The fixtures below write their own builds into a pin; this is the committed one, which root reads on every host.
+    real = json.loads(release_text)
+    for machine, arch_key in (("x86_64", "x86_64"), ("aarch64", "aarch64")):
+        build = real["releases"][real["current"]].get(arch_key)
+        if build is None:
+            continue
+        try:
+            got = ms.channel_pin(release_text, machine)
+        except ms.Failed as e:
+            got = {"refused": str(e)}
+        check(f"the committed pin's {arch_key} build passes root's checks, the gh line naming its repository",
+              got.get("sha256") == build["sha256"] and got.get("bridge_sha256") == build.get("channel_bridge_sha256")
+              and got.get("repo") == "BlueTeam-OU/InterWeave"
+              and ms.version_dir(got) == f"interweave-{real['current']}-{build['sha256'][:12]}", got)
+    check("the template asks for the marketplace; the comment's mention of a placeholder does not count",
+          ms.template_asks_marketplace(tpl_text)
+          and not ms.template_asks_marketplace(json.dumps({"_comment": "@MARKETPLACE_PATH@", "hooks": {}})))
+    older = json.loads(tpl_text)
+    del older["extraKnownMarketplaces"], older["enabledPlugins"], older["pluginConfigs"]["@CHANNEL_PLUGIN_ID@"]
+    expect = json.loads(a)
+    del expect["extraKnownMarketplaces"], expect["enabledPlugins"], expect["pluginConfigs"]["interweave@interweave"]
+    try:
+        older_out = ms.render(json.dumps(older), "/p", release_text, None)
+    except ms.Failed as e:
+        older_out = str(e)
+    check("a template older than the marketplace renders as before with no roster, and asks for no marketplace",
+          older_out == json.dumps(expect, sort_keys=True, indent=2) + "\n" and not ms.template_asks_marketplace(json.dumps(older)),
+          older_out[:300])
+    check("the template with the marketplace and no roster: refused, never an empty profile",
+          "names no profile" in render_refused(release_text, roster=None))
+    check("a roster profile that is no profile name: refused",
+          "not a profile name" in render_refused(release_text, roster=json.dumps({"profile": "a b"})))
+    check("a whole-string placeholder inside a longer key is refused",
+          "whole key" in render_refused(release_text, tpl_text.replace('"@CHANNEL_PLUGIN_ID@": true', '"x@CHANNEL_PLUGIN_ID@": true')))
+    check("…and inside a longer string value",
+          "whole string" in render_refused(release_text, tpl_text.replace('"@MARKETPLACE_PATH@"', '"@MARKETPLACE_PATH@/x"')))
+    check("a placeholder no tree value fills is left nowhere: refused",
+          "@NOPE@ left in the rendered file" in render_refused(release_text, tpl_text.replace('"directory"', '"@NOPE@"')))
+    clash = json.loads(release_text)
+    clash["channel_plugin"] = {"plugin": "cc-plugin-sec-default", "marketplace": "builtin"}
+    check("a pin whose plugin id is the built-in guard's: refused, its options never replaced",
+          "meets another key" in render_refused(json.dumps(clash)))
     r = cli("render", "--prefix", "/p")
     check("the CLI's render is the module's", r.returncode == 0 and r.stdout == a, r.stderr)
 
@@ -311,8 +419,32 @@ def main() -> int:
         write(os.path.join(repo, "README.md"), "no template yet\n")
         write(os.path.join(repo, "runtime", "claude-code", "hooks", "x.sh"), "#!/bin/sh\n", 0o755)
         old = commit(repo, "before the template")
+        # The pinned archive, made here: each pin the repository commits names one of these by size and digest, as
+        # runtime/interweave/release.json names the real one (current's build for this architecture).
+        arcs = os.path.join(tmp, "archives")
+        os.makedirs(arcs)
+        current = json.loads(release_text)["current"]
+        arch = ms._arch()
+
+        def archive(name: str, members: list[tuple]) -> dict:
+            path = os.path.join(arcs, name)
+            size, digest = make_archive(path, members)
+            bridge = next(d for n, _k, d, _m in members if n.endswith("/bin/claude-channel"))
+            return {"path": path, "size": size, "sha256": digest, "bridge": hashlib.sha256(bridge).hexdigest(),
+                    "dir": f"interweave-{current}-{digest[:12]}", "members": members}
+
+        def pin_text(arc: dict, **build) -> str:
+            d = json.loads(release_text)
+            d["releases"][current][arch] = {**d["releases"][current][arch], "name": os.path.basename(arc["path"]),
+                                            "size": arc["size"], "sha256": arc["sha256"], "root": AROOT,
+                                            "channel_bridge_sha256": arc["bridge"], **build}
+            return json.dumps(d, indent=1) + "\n"
+        v1 = archive("v1.tar.gz", plugin_members(current))
+        v2 = archive("v2.tar.gz", plugin_members(current, readme=b"readme, two\n"))
+        v3 = archive("v3.tar.gz", plugin_members(current, readme=b"readme, three\n"))
         write(os.path.join(repo, ms.TEMPLATE), tpl_text)
-        write(os.path.join(repo, ms.RELEASE), release_text)
+        write(os.path.join(repo, ms.RELEASE), pin_text(v1))
+        write(os.path.join(repo, ms.ROSTER), roster_text)
         shutil.copy(os.path.join(ROOT, ms.ENTRY), os.path.join(repo, ms.ENTRY))
         write(os.path.join(repo, "tools", "fabric", "a.py"), "A = 1\n")
         write(os.path.join(repo, "routing", "r.json"), "{}\n")
@@ -328,6 +460,11 @@ def main() -> int:
         sha_c = commit(repo, "C: a snapshot path")
         write(os.path.join(repo, ms.TEMPLATE), tpl_text.replace('"timeout": 5', '"timeout": 6', 1))
         sha_b = commit(repo, "B: the template")
+        write(os.path.join(repo, ms.TEMPLATE), tpl_text)
+        write(os.path.join(repo, ms.RELEASE), pin_text(v2))
+        sha_m = commit(repo, "M: the pin moves to archive two")
+        write(os.path.join(repo, ms.RELEASE), pin_text(v3))
+        sha_n = commit(repo, "N: the pin moves to archive three")
         blob = git(repo, "rev-parse", f"{sha_a}:README.md")
 
         prefix, etc = os.path.join(tmp, "usr", "agent-fabric"), os.path.join(tmp, "etc", "claude-code")
@@ -338,13 +475,19 @@ def main() -> int:
         me = os.getuid()
         lines: list[str] = []
 
-        def inst(sha: str, rc_path: str = rc, into: str = prefix, from_repo: str = repo) -> list[str]:
+        market = os.path.join(prefix, "marketplace")
+        mlink = os.path.join(market, "interweave")
+
+        def inst(sha: str, rc_path: str = rc, into: str = prefix, from_repo: str = repo, arc: dict | None = v1) -> list[str]:
             lines.clear()
-            ms.install(sha, from_repo, into, etc, rc_path, say=lines.append)
+            ms.install(sha, from_repo, into, etc, rc_path, say=lines.append, plugin_archive=arc and arc["path"])
             return list(lines)
 
         def state(ref: str, **kw) -> dict:
-            return ms.check(repo, ref, prefix, etc, owner=me, **kw)
+            return ms.check(repo, ref, prefix, etc, owner=me, top=tmp, **kw)
+
+        def leftovers() -> list[str]:
+            return [n for n in os.listdir(market) if n.startswith((".archive-", ".interweave-")) or ".tmp-" in n or ".bad-" in n]
 
         out = inst(sha_a)
         snap_a = os.path.join(managed, f"fabric-{sha_a}")
@@ -364,7 +507,7 @@ def main() -> int:
               modes["runtime/claude-code/hooks/x.sh"] == 0o755 and modes["tools/fabric/a.py"] == 0o644
               and modes[ms.ENTRY] == 0o644 and dmodes == {0o755}, (modes, dmodes))
         check("current -> fabric-<sha>, by a relative link", os.readlink(os.path.join(managed, "current")) == f"fabric-{sha_a}")
-        rendered = ms.render(tpl_text, prefix, release_text)
+        rendered = ms.render(tpl_text, prefix, pin_text(v1), roster_text)
         check("the managed file and its kept copy are the template rendered for the prefix, 0644",
               open(os.path.join(etc, "managed-settings.json")).read() == rendered
               and open(os.path.join(managed, "managed-settings.json")).read() == rendered
@@ -375,6 +518,32 @@ def main() -> int:
               f"install -D -m 0644 {os.path.join(managed, 'managed-settings.json')} /etc/claude-code/managed-settings.json\n"
               in rc_text, rc_text)
         check("one line per step, the last saying installed", len(out) >= 5 and out[-1].startswith("installed:"), out)
+
+        vdir1 = os.path.join(market, v1["dir"])
+        check("the marketplace link: <prefix>/marketplace/interweave -> interweave-<version>-<archive sha256[:12]>, "
+              "the path the managed file names",
+              os.readlink(mlink) == v1["dir"] and os.path.isdir(vdir1)
+              and json.loads(rendered)["extraKnownMarketplaces"]["interweave"]["source"]["path"] == mlink,
+              (os.listdir(market), out))
+        files = sorted(os.path.relpath(os.path.join(d, n), vdir1) for d, _ds, fs in os.walk(vdir1) for n in fs)
+        plugin_files = {n[len(CP) + 1:]: (d, m) for n, k, d, m in v1["members"] if k == "file" and n.startswith(CP + "/")}
+        check("exactly the archive's claude-plugin/ files and the MANIFEST: nothing from beside it (transportctl)",
+              files == sorted([*plugin_files, ms.MANIFEST]), files)
+        fmodes = {f: stat.S_IMODE(os.lstat(os.path.join(vdir1, f)).st_mode) for f in files}
+        vdmodes = {stat.S_IMODE(os.lstat(d).st_mode) for d, _ds, _fs in os.walk(vdir1)}
+        check("fixed modes: 0755 where the member is executable (0775 in the archive), else 0644 (0664 and 0600 in it); "
+              "directories 0755",
+              fmodes["interweave/bin/claude-channel"] == 0o755 and fmodes["interweave/.claude-plugin/plugin.json"] == 0o644
+              and fmodes["interweave/README.md"] == 0o644 and vdmodes == {0o755}, (fmodes, vdmodes))
+        want_mf = f"marketplace interweave {current} {v1['sha256']}\n" + "".join(
+            f"{'0755' if m & 0o111 else '0644'} {hashlib.sha256(d).hexdigest()}\t{p}\n"
+            for p, (d, m) in sorted(plugin_files.items(), key=lambda kv: kv[0].encode()))
+        check("its MANIFEST: the marketplace line, then mode, sha256 and path per file",
+              open(os.path.join(vdir1, ms.MANIFEST), encoding="utf-8").read() == want_mf)
+        check("the archive's copy removed, nothing half-built left", not leftovers(), os.listdir(market))
+        check("the steps said: the archive read against the pin, the tree extracted, the link swapped",
+              any(line.startswith(f"read {v1['path']}") for line in out) and any("extracted" in line for line in out)
+              and any(line.startswith(f"{mlink} -> ") for line in out), out)
         if os.access(ms.FABRIC_PYTHON, os.X_OK):
             check("compiled by the pinned interpreter: a __pycache__ beside tools/fabric/a.py",
                   any(n.startswith("a.") for n in os.listdir(os.path.join(snap_a, "tools", "fabric", "__pycache__"))))
@@ -382,6 +551,11 @@ def main() -> int:
         out = inst(sha_a)
         check("a second install of the same sha: the snapshot reused, unchanged", os.stat(snap_a).st_ino == ino
               and any("already in place" in line for line in out), out)
+        vino = os.stat(vdir1).st_ino
+        out = inst(sha_a, arc=None)
+        check("…and with no --plugin-archive: the marketplace in place, its MANIFEST matching, reused",
+              os.stat(vdir1).st_ino == vino and os.readlink(mlink) == v1["dir"]
+              and any(line.startswith("marketplace ") and "already in place" in line for line in out), out)
         inst(sha_b)
         check("another sha: current swapped, the previous snapshot kept",
               os.readlink(os.path.join(managed, "current")) == f"fabric-{sha_b}" and os.path.isdir(snap_a)
@@ -443,18 +617,33 @@ def main() -> int:
                              ("the current swap refused", ("_point", refuse_point))):
             setattr(ms, *patch)
             try:
-                inst(sha_b)
+                # M moves the pin to another archive, so the marketplace link would move too.
+                inst(sha_m, arc=v2)
                 raised = False
             except (ms.Failed, OSError):
                 raised = True
             finally:
                 ms.render, ms._write_atomic, ms._write_new, ms._point = real_render, real_write, real_new, real_point
-            check(f"install fails when {label}: current still the snapshot in force, /etc and the kept copy unchanged",
+            check(f"install fails when {label}: current and the marketplace link still what is in force, /etc and the "
+                  "kept copy unchanged",
                   raised and os.readlink(os.path.join(managed, "current")) == f"fabric-{sha_c}"
+                  and os.readlink(mlink) == v1["dir"]
                   and open(os.path.join(etc, "managed-settings.json")).read() == in_force
                   and open(os.path.join(managed, "managed-settings.json")).read() == kept_before
-                  and not [n for n in os.listdir(managed) if n.startswith((".managed-settings.json.tmp-", ".current-"))],
-                  (raised, os.readlink(os.path.join(managed, "current")), lines))
+                  and not [n for n in os.listdir(managed) if n.startswith((".managed-settings.json.tmp-", ".current-"))]
+                  and not leftovers(),
+                  (raised, os.readlink(os.path.join(managed, "current")), os.readlink(mlink), lines, leftovers()))
+
+        out = inst(sha_m, arc=v2)
+        check("a pin on another archive: the link swapped to its directory, the previous version kept",
+              os.readlink(mlink) == v2["dir"] and os.path.isdir(vdir1) and any(f"(was {v1['dir']})" in line for line in out), out)
+        inst(sha_n, arc=v3)
+        check("a third: the version before the previous removed, the previous kept",
+              os.readlink(mlink) == v3["dir"] and os.path.isdir(os.path.join(market, v2["dir"])) and not os.path.exists(vdir1)
+              and not leftovers(), os.listdir(market))
+        inst(sha_c)
+        check("back on the first archive: rebuilt from it, current on C", os.readlink(mlink) == v1["dir"]
+              and os.readlink(os.path.join(managed, "current")) == f"fabric-{sha_c}", os.listdir(market))
 
         print("managed settings: check")
         check("in force at the installed sha", state(sha_c)["state"] == "in force", state(sha_c))
@@ -519,6 +708,65 @@ def main() -> int:
         write(kept_copy, saved)
         check("drifted: the kept copy the boot restore uses is not the managed file", st["state"] == "drifted"
               and any("restore would bring back another file" in w for w in st["reasons"]), st)
+
+        print("managed settings: check, the channel plugin's marketplace")
+        vdir1 = os.path.join(market, os.readlink(mlink))
+        st = state(sha_a)
+        check("in force with the marketplace on the pin's archive", st["state"] == "in force" and vdir1.endswith(v1["dir"]), st)
+        st = state(sha_m)
+        check("drifted: the pin at the ref names another archive's directory",
+              st["state"] == "drifted" and any(f"names {v2['dir']}" in w for w in st["reasons"]), st)
+        os.rename(mlink, mlink + ".aside")
+        st = state(sha_a)
+        os.rename(mlink + ".aside", mlink)
+        check("missing: no marketplace link where the template asks for it", st["state"] == "missing"
+              and any(w.startswith(f"{mlink} is absent") for w in st["reasons"]), st)
+        _point_real = ms._point
+        _point_real(mlink, "../managed", False)
+        st = state(sha_a)
+        _point_real(mlink, v1["dir"], False)
+        check("tampered: the link points anywhere but a version directory beside it", st["state"] == "tampered"
+              and any("not a interweave-<version>-<digest>" in w for w in st["reasons"]), st)
+        readme = os.path.join(vdir1, "interweave", "README.md")
+        saved = open(readme, "rb").read()
+        with open(readme, "ab") as f:
+            f.write(b"EVIL\n")
+        st = state(sha_a)
+        with open(readme, "wb") as f:
+            f.write(saved)
+        check("tampered: a marketplace file modified", st["state"] == "tampered"
+              and any("interweave/README.md: content is not its MANIFEST sha256" in w for w in st["reasons"]), st)
+        planted = os.path.join(vdir1, "interweave", "bin", "planted")
+        write(planted, "x\n")
+        st = state(sha_a)
+        os.remove(planted)
+        check("tampered: a file the marketplace's MANIFEST does not hold", st["state"] == "tampered"
+              and any("interweave/bin/planted: in the marketplace, not in its MANIFEST" in w for w in st["reasons"]), st)
+        os.makedirs(os.path.join(vdir1, "hooks"), mode=0o755)
+        st = state(sha_a)
+        os.rmdir(os.path.join(vdir1, "hooks"))
+        check("tampered: a directory holding no file of the MANIFEST", st["state"] == "tampered"
+              and any(w.startswith("hooks/: in the marketplace") for w in st["reasons"]), st)
+        os.chmod(os.path.join(vdir1, "interweave", "bin"), 0o775)
+        st = state(sha_a)
+        os.chmod(os.path.join(vdir1, "interweave", "bin"), 0o755)
+        check("tampered: a marketplace directory group-writable", st["state"] == "tampered"
+              and any("interweave/bin is group- or other-writable" in w for w in st["reasons"]), st)
+        os.chmod(market, 0o777)
+        st = state(sha_a)
+        os.chmod(market, 0o755)
+        check("tampered: a directory above it others may write", st["state"] == "tampered"
+              and any(w.startswith(os.path.realpath(market) + " is group- or other-writable") for w in st["reasons"]), st)
+        # Two levels above the marketplace directory: a walk that stopped at the first directory, or at the prefix,
+        # would let a writable grandparent swap the whole chain below it (#830 round 1, F3).
+        above = os.path.dirname(os.path.realpath(prefix))
+        mode = stat.S_IMODE(os.lstat(above).st_mode)
+        os.chmod(above, mode | 0o002)
+        st = state(sha_a)
+        os.chmod(above, mode)
+        check("tampered: a directory above the prefix others may write", st["state"] == "tampered"
+              and any(w.startswith(above + " is group- or other-writable") for w in st["reasons"]), st)
+        check("in force once all is put back", state(sha_a)["state"] == "in force", state(sha_a))
         env = {ms.OVERRIDES[0]: prefix, ms.OVERRIDES[1]: etc, ms.OVERRIDES[2]: rc}
         r = cli("check", "--repo", repo, "--ref", sha_a, "--json", env_extra=env)
         try:
@@ -558,6 +806,72 @@ def main() -> int:
             check("…restore too", r.returncode == 1 and "run it as root" in r.stderr, r.stderr)
         r = cli()
         check("no subcommand: usage, exit 2, naming git ls-remote", r.returncode == 2 and "git ls-remote origin" in r.stderr)
+
+        print("managed settings: the marketplace's refusals change nothing")
+        cur_link = os.path.join(managed, "current")
+
+        def refused_by(label: str, arc: dict | None, pin: str, want: str) -> None:
+            write(os.path.join(repo, ms.RELEASE), pin)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "--allow-empty", "-m", label)
+            sha_x = git(repo, "rev-parse", "HEAD")
+            before = (os.readlink(cur_link), os.readlink(mlink), open(etc_file).read(), sorted(os.listdir(market)))
+            try:
+                inst(sha_x, arc=arc)
+                said = ""
+            except ms.Failed as e:
+                said = str(e)
+            after = (os.readlink(cur_link), os.readlink(mlink), open(etc_file).read(), sorted(os.listdir(market)))
+            check(f"refused: {label}; current, the link, /etc and the marketplace directory as they were",
+                  want in said and "\n" not in said and after == before, (said, lines, before, after))
+        v4 = archive("v4.tar.gz", plugin_members(current, readme=b"readme, four\n"))
+        refused_by("an archive of another size than the pin's", v4, pin_text(v4, size=v4["size"] + 1),
+                   f"is {v4['size']} bytes, the pin's v4.tar.gz {v4['size'] + 1}")
+        refused_by("an archive of another digest than the pin's", v4, pin_text(v4, sha256="0" * 64),
+                   "does not hash to the pin's v4.tar.gz")
+        sym = archive("sym.tar.gz", plugin_members(current) + [(f"{CP}/interweave/bin/link", "sym", b"/etc/passwd", 0o777)])
+        refused_by("a symlink member", sym, pin_text(sym), "not a file or a directory (a link or a device)")
+        dots = archive("dots.tar.gz", plugin_members(current) + [(f"{CP}/../../evil", "file", b"x\n", 0o644)])
+        refused_by("a member with '..'", dots, pin_text(dots), "a member with '..'")
+        mf = archive("mf.tar.gz", plugin_members(current) + [(f"{CP}/MANIFEST", "file", b"x\n", 0o644)])
+        refused_by("a member named MANIFEST in claude-plugin/", mf, pin_text(mf), "no marketplace may hold")
+        older_plugin = archive("older.tar.gz", plugin_members("0.0.1"))
+        refused_by("a plugin.json of another version than the pin's current", older_plugin, pin_text(older_plugin),
+                   f"says version \"0.0.1\", the pin says {current}")
+        refused_by("a bridge of another digest than channel_bridge_sha256 (the directory in place is not reused)", v1,
+                   pin_text(v1, channel_bridge_sha256="f" * 64), "the pin's channel_bridge_sha256 is ffffffffffff")
+        check("…the directory in place for that archive is left as it was", os.path.isdir(os.path.join(market, v1["dir"])))
+        fifo = os.path.join(arcs, "fifo.tar.gz")
+        os.mkfifo(fifo)
+        refused_by("a FIFO named as the archive, never waited on", {"path": fifo}, pin_text(v4), "is not a regular file")
+        lnk = os.path.join(arcs, "link.tar.gz")
+        os.symlink(v4["path"], lnk)
+        refused_by("a link named as the archive", {"path": lnk}, pin_text(v4), "links not followed")
+        refused_by("no --plugin-archive while the pinned directory is not in place", None, pin_text(v4),
+                   f"gh release download {json.loads(release_text)['releases'][current]['tag']} -R BlueTeam-OU/InterWeave "
+                   f"-p v4.tar.gz -D <dir>, then sudo fabric-managed install --sha ")
+        sha_v4 = git(repo, "rev-parse", "HEAD")
+        r = cli("install", "--sha", sha_v4, "--repo", repo, env_extra=env)
+        check("…through the CLI: exit 1, one line naming --plugin-archive", r.returncode == 1
+              and len(r.stderr.strip().splitlines()) == 1 and "--plugin-archive" in r.stderr, r.stderr)
+        r = cli("install", "--sha", sha_v4, "--repo", repo, "--plugin-archive", v4["path"], env_extra=env)
+        check("…and with it: installed, the link on its directory", r.returncode == 0 and os.readlink(mlink) == v4["dir"],
+              r.stdout + r.stderr)
+
+        # A template older than the marketplace: nothing asks for an archive, no marketplace is made, and check is
+        # silent about one.
+        older = json.loads(tpl_text)
+        del older["extraKnownMarketplaces"], older["enabledPlugins"], older["pluginConfigs"]["@CHANNEL_PLUGIN_ID@"]
+        write(os.path.join(repo, ms.TEMPLATE), json.dumps(older, indent=2) + "\n")
+        sha_o = commit(repo, "a template from before the marketplace")
+        p2, e2 = os.path.join(tmp, "old-prefix"), os.path.join(tmp, "old-etc")
+        lines.clear()
+        ms.install(sha_o, repo, p2, e2, os.path.join(tmp, "no-rw", "x.rc"), say=lines.append)
+        st = ms.check(repo, sha_o, p2, e2, owner=me, top=tmp)
+        check("a template from before the marketplace: installed with no archive, no marketplace made, check in force",
+              not os.path.exists(os.path.join(p2, "marketplace")) and st["state"] == "in force"
+              and not any("marketplace" in w for w in st["reasons"]), (lines, st))
+        write(os.path.join(repo, ms.TEMPLATE), tpl_text)
 
         # A login owns its object store and can plant a loose object under the name of one the operator's sha
         # reaches; git reads it without re-hashing. The install hashes every object it reads.
@@ -659,6 +973,18 @@ def main() -> int:
         check("a pre-move commit (no operator/ tree) snapshots its regular files as before",
               {"policies/signing.json", "identities/roles/r.md", "projects/registry.json"} <= set(got)
               and not any(p.startswith("operator/") for p in got), got)
+
+    print("managed settings: the probe's claude is no session")
+    with tempfile.TemporaryDirectory() as tmp:
+        argv_file, fake = os.path.join(tmp, "argv"), os.path.join(tmp, "claude")
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{argv_file}"\n'
+                    'echo "--plugin-dir is disabled (disableSideloadFlags)" >&2\nexit 1\n')
+        os.chmod(fake, 0o755)
+        got = ms.probe(prefix=tmp, claude=fake)[-1]
+        argv = open(argv_file, encoding="utf-8").read().split("\n") if os.path.exists(argv_file) else []
+        check("the probe passes --strict-mcp-config (ADR-064 rule 15) and still reads the sideload refusal",
+              "--strict-mcp-config" in argv and got[0], (argv, got))
 
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0

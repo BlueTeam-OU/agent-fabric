@@ -100,10 +100,12 @@ class ListAndLogin(Base):
 
         def harness(cmd, **kw):
             seen.update(kw)
+            seen["cmd"] = cmd
             sign_in(target, ms("2026-09-24T20:00:00Z") + 8 * 3600e3)
             return subprocess.CompletedProcess(cmd, 0)
         code, _, err = self.capture(lambda: A.main(["login", "claude-a"], home=h, env=env, stdin_tty=True, spawn=harness))
         self.assertEqual(code, 0, err)
+        self.assertIn("--strict-mcp-config", seen["cmd"], "ADR-064 rule 15: the login harness is no session")
         self.assertEqual(seen["env"]["CLAUDE_CONFIG_DIR"], target)
         self.assertEqual(seen["cwd"], target)
         self.assertTrue("CLAUDE_CODE_OAUTH_TOKEN" not in seen["env"] and "ANTHROPIC_API_KEY" not in seen["env"], "an inherited token reached the login harness")

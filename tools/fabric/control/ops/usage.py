@@ -408,7 +408,9 @@ def read_account(directory: str, home: str | None = None, run: Callable[..., Any
     # carries no usage_report; with it the output is again the event array
     # (docs/live-checks/2026-10-24-account-metadata-from-api.md). The child's stdin is /dev/null (run_bounded's
     # default): a harness with an open stdin waits 3 s for it.
-    cmd = [bin, "-p", "/usage", "--output-format", "json", "--verbose", "--no-session-persistence"]
+    # --strict-mcp-config: a claude the fabric starts for anything but a session starts no MCP server (the channel plugin's bridge could win the endpoint lease).
+    cmd = [bin, "-p", "/usage", "--output-format", "json", "--verbose", "--no-session-persistence",
+           "--strict-mcp-config"]
     try:
         os.makedirs(cwd, mode=0o700, exist_ok=True)   # inside the try: a failure here must still release the lock
         env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"), "CLAUDE_CONFIG_DIR": directory,

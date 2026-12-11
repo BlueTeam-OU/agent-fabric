@@ -191,9 +191,9 @@ def main() -> int:
                     return self.doc
 
             jobs = [{"id": "j1", "state": "queued"}, {"id": "j2", "state": "active", "title": "x" * 80, "working_copy": "/w"},
-                    {"id": "j3", "state": "blocked"}, {"id": "j8", "state": "paused"}, {"id": "j4", "state": "delivered"}, {"id": "j5", "state": "done"}, "junk"]
+                    {"id": "j3", "state": "blocked"}, {"id": "j8", "state": "paused"}, {"id": "j4", "state": "delivered"}, {"id": "j5", "state": "done"}, {"id": "j6", "state": "handing-over"}, "junk"]
             s = status.jobs_summary(Fake({"jobs": jobs}), "a")
-            check("counts by state, done and junk left out", (s["queued"], s["blocked"], s["delivered"], s["paused"]) == (1, 1, 1, 1))
+            check("counts by state, done and junk left out, a handed-over job counted apart", (s["queued"], s["blocked"], s["delivered"], s["paused"], s["handing-over"]) == (1, 1, 1, 1, 1))
             check("the active job, its working copy, its title whole", s["active"] == {"id": "j2", "title": "x" * 80, "working_copy": "/w"})
             check("none active", status.jobs_summary(Fake({"jobs": []}), "a")["active"] is None)
             check("a refusal (SystemExit) is said, not raised", status.jobs_summary(Fake(exc=SystemExit("identity: bad")), "a") == {"error": "identity: bad"})
@@ -218,11 +218,14 @@ def main() -> int:
                 "  code-low     haiku", "routing      clean", "control plane /r"])
             check("channel_of: no launch stamp is no channel line", status.channel_of({}) is None)
             check("channel_of: the launch request is said, registration said unknown",
-                  status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "off"}) == {"asked": "off", "registered": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["registered"]}
+                  status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "off"}) == {"asked": "off", "source": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["source"], "registered": status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["registered"]}
                   and "unknown" in status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave"})["registered"])
-            report["channel"] = status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave"})
+            check("channel_of: the launcher's source is named, an unrecorded one is unknown and never a default source",
+                  [status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x", "AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE": src})["source"] for src in ("managed", "user", "none")] == ["managed", "user", "none"]
+                  and status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "x"})["source"].startswith("unknown"))
+            report["channel"] = status.channel_of({"AGENT_FABRIC_LAUNCH_CHANNEL": "plugin:interweave@interweave", "AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE": "managed"})
             check("the human report names the channel the launch asked for",
-                  any(l.startswith("channel        plugin:interweave@interweave (launch request); registered: unknown") for l in status.render(report, "")))
+                  any(l.startswith("channel        plugin:interweave@interweave (launch request; source: managed); registered: unknown") for l in status.render(report, "")))
             del report["channel"]
             report["engines"] = {"openai code-review": "gpt-6.1-sol (from capabilities.providers.openai) effort high (sent on --gateway chatgpt)"}
             check("an engine provider's class follows the capabilities, named as the Codex engine's",
@@ -274,6 +277,9 @@ def main() -> int:
             check("an unreadable job list is said", "jobs         unreadable: boom" in "\n".join(status.render(report, "")))
             report["jobs"] = {"active": {"id": "j9", "title": "t" * 70, "working_copy": None}, "queued": 1, "paused": 4, "blocked": 2, "delivered": 3}
             check("the active title is cut at 60", f"active j9 ({'t' * 60}); 1 queued, 4 paused, 2 blocked, 3 delivered" in "\n".join(status.render(report, "")))
+            report["jobs"]["handing-over"] = 2
+            check("a handed-over job is counted after the others, and only when there is one",
+                  "1 queued, 4 paused, 2 blocked, 3 delivered, 2 handing-over  (fabric-jobs list)" in "\n".join(status.render(report, "")))
         finally:
             os.environ.clear()
             os.environ.update(saved)
