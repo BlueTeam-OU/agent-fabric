@@ -294,30 +294,31 @@ def check(base: str, head: str, refuse_over: int | None = None, cwd: str | None 
     return 1 if bad else 0
 
 
+class OperatorUnreadable(Exception):
+    """The fleet's arming.json is the operator repository's, and it could not be read: ci() refuses."""
+
+
 def _base_refuse_over(top: str, base: str, environ) -> tuple[int, str]:
     """(refuse_over, where it came from) as the BASE holds the fleet's arming.json. Until move-plan step D the base
     commit holds it under operator/; after it the engine's base holds none, and the operator repository's main
     does (roots.operator_git: the checkout AGENT_FABRIC_OPERATOR_GIT names, else the login's clone). A file the
-    engine's base lacks is the built-in default as it always was; an operator repository that cannot be read is
-    said on stderr and in the source, so FLEET never stands in for the fleet's own limit without a word. Said,
-    not refused: CI's leg runs with no operator named, and the refusal belongs to the authority step."""
-    def unreadable(why: str) -> tuple[int, str]:
-        print(f"branch_size: {why}: judged by the built-in default instead", file=sys.stderr)
-        return FLEET["refuse_over"], "built-in default: the operator's arming.json is unreadable"
+    engine's base lacks is the built-in default as it always was. An operator repository that cannot be read, or
+    cannot be named, raises OperatorUnreadable: FLEET standing in would pass a branch over a limit the operator
+    lowered (review of #870, F1)."""
     try:
         og = roots.operator_git(top, base, environ)
         rel = og.path("policies", "arming.json")
     except ValueError as e:
-        return unreadable(f"cannot name the fleet's arming.json: {e}")
+        raise OperatorUnreadable(f"cannot name the fleet's arming.json: {e}") from None
     if og.foreign:
         try:
             r = subprocess.run(["git", "-C", og.git_dir, "show", f"{og.ref}:{rel}"], capture_output=True, text=True,
                                timeout=60, env=og.env())
         except (OSError, subprocess.SubprocessError) as e:
-            return unreadable(f"cannot read {rel} at {og.ref} in the operator repository {og.git_dir} ({e})")
+            raise OperatorUnreadable(f"cannot read {rel} at {og.ref} in the operator repository {og.git_dir} ({e})") from e
         if r.returncode != 0:
             why = (r.stderr.strip().splitlines() or [f"git exit {r.returncode}"])[-1]
-            return unreadable(f"cannot read {rel} at {og.ref} in the operator repository {og.git_dir} ({why})")
+            raise OperatorUnreadable(f"cannot read {rel} at {og.ref} in the operator repository {og.git_dir} ({why})")
         text, at = r.stdout, f"{rel} at {og.ref} in {og.git_dir}"
     else:
         try:
@@ -334,10 +335,14 @@ def _base_refuse_over(top: str, base: str, environ) -> tuple[int, str]:
 
 
 def ci(environ=os.environ) -> int:
-    """CI's leg: the PR's range from the event payload, judged against the fleet's refuse_over as the BASE commit holds it,
-    so a PR cannot raise its own limit. A workflow token cannot read a settings repository, so a repository's own
-    override is the gate's to hold (ADR-019 §5 rule 4). No range: said, and passed, as the attribution guard does."""
+    """CI's leg: the PR's range from the event payload, judged against the fleet's refuse_over, never as the PR's head
+    holds it, so a PR cannot raise its own limit: until move-plan step D as the BASE commit holds it (operator/ in
+    the engine), after it as the operator repository's main holds it (_base_refuse_over). That repository unread
+    is a refusal with the authority guards' status, common.OPERATOR_UNREADABLE (4), and a line naming what was
+    not read. A workflow token cannot read a settings repository, so a repository's own override is the gate's to
+    hold (ADR-019 §5 rule 4). No range: said, and passed, as the attribution guard does."""
     import ban_generated_by_attribution as attribution
+    import common  # OPERATOR_UNREADABLE; only CI's leg needs it, so the hook, gate and session-start load no more
     rng = attribution.resolve_range(environ)
     if rng is None:
         print("branch_size: no commit range to judge (not a pull request, or a shallow clone): NOT ENFORCED here")
@@ -350,7 +355,12 @@ def ci(environ=os.environ) -> int:
         if len(parents) == 2:
             head = parents[1]
     top = _git("rev-parse", "--show-toplevel").strip()
-    refuse, src = _base_refuse_over(top, base, environ)
+    try:
+        refuse, src = _base_refuse_over(top, base, environ)
+    except OperatorUnreadable as e:
+        print(f"branch_size: {e}: the fleet's refuse_over is unknown: refused, never judged by the built-in "
+              f"default (exit {common.OPERATOR_UNREADABLE})", file=sys.stderr)
+        return common.OPERATOR_UNREADABLE
     rows = walk(base, head)
     print(f"branch_size: {max((r.count for r in rows), default=0)} work commits in {base[:12]}..{head[:12]}, "
           f"refuse_over {refuse} ({src})")

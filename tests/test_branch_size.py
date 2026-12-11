@@ -340,8 +340,12 @@ def split_cases() -> list[tuple[str, bool]]:
         rc, o, _ = run({**env, "AGENT_FABRIC_OPERATOR_GIT": clone}, os.path.join(tmp, "nowhere"))
         out.append(("split: ...and by the checkout AGENT_FABRIC_OPERATOR_GIT names", rc == 1 and "refuse_over 2" in o))
         rc, o, e = run(env, os.path.join(tmp, "nowhere"))
-        out.append(("split: an operator it cannot read is said, never a silent built-in default",
-                    "unreadable" in o and "nowhere" in e and "built-in default" in o))
+        # The operator's 2 is unknown, and the built-in 32 would pass these 3 commits: exit 4, never 0 (#870 F1).
+        out.append(("split: an operator it cannot read is a refusal of its own (exit 4) naming it, never the built-in 32",
+                    rc == 4 and "nowhere" in e and "refuse_over 32" not in o))
+        rc, o, e = run({**env, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "elsewhere")}, home)
+        out.append(("split: an operator it cannot name (exported outside the engine) is refused alike (exit 4)",
+                    rc == 4 and "cannot name" in e and "refuse_over 32" not in o))
     finally:
         os.chdir(here)
     return out
