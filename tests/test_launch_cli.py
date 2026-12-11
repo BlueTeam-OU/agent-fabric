@@ -196,7 +196,7 @@ def main() -> int:
             shutil.copytree(f"{ROOT}/runtime/claude-code/agents", f"{fabric}/runtime/claude-code/agents")
             # The installer's MCP step reads its helper from the fabric.
             shutil.copytree(f"{ROOT}/runtime/mcp/websearch-locale", f"{fabric}/runtime/mcp/websearch-locale")
-            for server in ("fabric-memory", "fabric-review"):
+            for server in ("fabric-memory", "fabric-review", "remote"):
                 shutil.copytree(f"{ROOT}/runtime/mcp/{server}", f"{fabric}/runtime/mcp/{server}",
                                 ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(f"{ROOT}/runtime/mcp/stdio_entry.py", f"{fabric}/runtime/mcp/")

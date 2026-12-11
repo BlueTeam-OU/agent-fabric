@@ -373,7 +373,7 @@ class Installer:
         role = self.role()
         locale = self.locale or launch_locale.read(login())
         self.locale_worker(claude_home, role, locale)
-        rc = self.locale_search(claude_home, role, locale) or self.mcp_entry("fabric-memory") or self.mcp_entry("fabric-review")
+        rc = self.locale_search(claude_home, role, locale) or self.mcp_entry("fabric-memory") or self.mcp_entry("fabric-review") or self.remote_mcp(role, locale)
         if rc:
             return rc
         # The review class was installed as blind-reviewer.md until 2026-09-15; a
@@ -486,6 +486,30 @@ class Installer:
             # contract for an unusable .claude.json (step 5b, the locale step's remove path) is to say it on both
             # streams and go on with exit 0. Any other code, 1 included (an uncaught fault such as an unwritable
             # directory), is a real fault and fails the step.
+            for line in (ln for ln in r.stderr.split("\n") if ln != ""):
+                print(line, file=sys.stderr)
+                say(line)
+            return 0
+        if r.returncode != 0:
+            sys.stderr.write(r.stderr)
+            return r.returncode
+        for line in (ln for ln in r.stdout.split("\n") if ln != ""):
+            say(line)
+            if line.startswith("  +  ") and "would write" not in line:
+                self.changed += 1
+            if line.startswith("  =  "):
+                self.same += 1
+        return 0
+
+    def remote_mcp(self, role: str, locale: str) -> int:
+        # The fabric's remote (HTTP) MCP servers (runtime/mcp/remote/servers.json, ADR-043 A 2026-12-11): the installer
+        # writes the entry on a login whose role and locale are a holder and removes ours from every other, so it runs
+        # on every login. Exit 3 (UNUSABLE) is the login's own file: said on both streams, go on, as mcp_entry does.
+        claude_json = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or home(), ".claude.json")
+        call = [sys.executable, os.path.join(self.root, "runtime", "mcp", "remote", "install.py"), claude_json, "sync", role, locale,
+                *(["--dry-run"] if self.dry_run else [])]
+        r = subprocess.run(call, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+        if r.returncode == 3:
             for line in (ln for ln in r.stderr.split("\n") if ln != ""):
                 print(line, file=sys.stderr)
                 say(line)
