@@ -11,10 +11,13 @@ while the order holds, and nothing else in the tree notices when it stops:
       contributor's entry admits tools/ and tests/, so a python3 on them, a
       pip install (which puts the checkout first on sys.path) or `sudo
       python_pin.py` before it would run branch code beside the operator's
-      checkout. A run: there calls only commands of an allow-list, and git
-      only subcommands of one, since the
+      checkout. A run: there calls only commands of an allow-list, since the
       ways to reach the branch's code (an interpreter, a build tool, a cd into
-      the tree, a test runner) cannot all be listed;
+      the tree, a test runner) cannot all be listed; and git only as those
+      steps call it: `git fetch --no-tags origin` of the timestamp proofs'
+      notes ref into itself, and `git cat-file -e origin/main:<path>`, each
+      word of the argument list held, so no option, remote, refspec or object
+      they do not write passes;
   (b) no step at all lies between that checkout and the judging step;
   (c) a step before the checkout refuses a `.operator-main` that already
       exists (file or symlink), before the probe's early `exit 0`: the
@@ -276,10 +279,23 @@ _PATH = re.compile(r"(?<![\w/.:@-])(?:\./)?(?:%s)/" % "|".join(re.escape(d) for 
 ALLOWED_COMMANDS = frozenset({"git", "echo", "[", "exit"})
 # git runs other programs on request: an alias, a hook, core.fsmonitor or
 # core.sshCommand set by -c, a helper found by --exec-path, a repository or work
-# tree moved by -C or --git-dir. So git is held to the subcommands those steps
-# run, with no option before the subcommand; which git runs is held by refusing
-# any assignment before a command, and which paths it reads by _PATH below.
-ALLOWED_GIT = frozenset({"fetch", "cat-file"})
+# tree moved by -C or --git-dir; and after the subcommand too: fetch's
+# --upload-pack runs its value through the shell for a local-path remote (`.`,
+# `tools`, `./tools`). A fetch also writes refs: one into refs/remotes/origin/main
+# would make the judging step's `git archive origin/main` read the branch's own
+# guards. So git's whole argument list is held to what those steps write, word
+# for word (git_refusal), and which git runs by refusing any assignment before
+# a command. The scanner keeps quoted text verbatim, quotes included, so a
+# quoted word passes only where it equals one listed here as the step writes it.
+GIT_REMOTE = "origin"
+GIT_FETCH_OPTIONS = frozenset({"--no-tags"})
+# The timestamp proofs' notes ref into itself, bare or as ci.yml quotes it. No
+# refspec into refs/heads/ or refs/remotes/ is listed: none is fetched today.
+GIT_FETCH_REFSPECS = frozenset({"+refs/notes/fabric-ots:refs/notes/fabric-ots",
+                                "'+refs/notes/fabric-ots:refs/notes/fabric-ots'"})
+# The probe's existence test of a path in main: origin/main and a plain relative
+# path, unquoted, no segment starting with a dot.
+_GIT_MAIN_OBJECT = re.compile(r"origin/main:[\w-][\w.-]*(?:/[\w-][\w.-]*)*\Z")
 SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "fi", "!", "{", "}"})
 # A command inside a word is a command too, and the scan below reads no quoted text.
 _SUBSTITUTION = re.compile(r"\$\(|`|<<|[<>]\(")
@@ -289,8 +305,11 @@ _REDIRECT = re.compile(r"\d*(?:>>|>&|<&|>|<)(\S*)\Z")
 def _segments(run: str) -> list[list[str]] | None:
     """The words of each simple command, in one left-to-right pass as the shell
     reads them, so a quote inside a comment or an escaped one cannot pair with a
-    later quote and hide the commands between. Quoted text is one opaque word
-    piece. None for what this pass does not read: an unterminated quote, or a
+    later quote and hide the commands between. Quoted text is kept verbatim,
+    quotes included, and nothing inside it is read: it never equals an unquoted
+    word, so a quoted command, keyword or exit status counts as none, and
+    git_refusal passes it only where it equals a quoted word a step writes.
+    None for what this pass does not read: an unterminated quote, or a
     backslash outside quotes other than a line continuation."""
     segments: list[list[str]] = [[]]
     word = ""
@@ -313,7 +332,7 @@ def _segments(run: str) -> list[list[str]] | None:
             end = run.find("'", i + 1)
             if end < 0:
                 return None
-            word += "_quoted_"
+            word += run[i:end + 1]
             i = end + 1
         elif ch == '"':
             end = i + 1
@@ -321,7 +340,7 @@ def _segments(run: str) -> list[list[str]] | None:
                 end += 2 if run[end] == "\\" else 1
             if end >= len(run):
                 return None
-            word += "_quoted_"
+            word += run[i:end + 1]
             i = end + 1
         elif ch == "#" and not word:
             end = run.find("\n", i)
@@ -363,6 +382,35 @@ def _command(words: list[str]) -> list[str]:
     return words
 
 
+def git_refusal(args: list[str]) -> str | None:
+    """Why git with these words after `git` is not a command the steps before the
+    judging step run, or None. Redirects are dropped wherever they stand: they
+    route git's output and are not its arguments."""
+    words: list[str] = []
+    i = 0
+    while i < len(args):
+        redirect = _REDIRECT.match(args[i])
+        if redirect:
+            i += 1 if redirect.group(1) else 2
+        else:
+            words.append(args[i])
+            i += 1
+    sub, rest = (words[0], words[1:]) if words else ("", [])
+    if sub == "fetch":
+        n = 0
+        while n < len(rest) and rest[n] in GIT_FETCH_OPTIONS:
+            n += 1
+        refspecs = rest[n + 1:]
+        if rest[n:n + 1] != [GIT_REMOTE] or not refspecs or any(r not in GIT_FETCH_REFSPECS for r in refspecs):
+            return f"a git fetch other than the timestamp proofs' from origin: {' '.join(rest)!r}"
+        return None
+    if sub == "cat-file":
+        if len(rest) != 2 or rest[0] != "-e" or not _GIT_MAIN_OBJECT.match(rest[1]):
+            return f"a git cat-file other than -e of a path in origin/main: {' '.join(rest)!r}"
+        return None
+    return f"a git subcommand or option not on the allow-list: {sub!r}"
+
+
 def is_checkout(step: dict) -> bool:
     return str(step.get("uses", "")).startswith("actions/checkout@")
 
@@ -392,8 +440,10 @@ def branch_code(step: dict) -> str | None:
             continue
         if cmd[0] not in ALLOWED_COMMANDS:
             return f"a command not on the allow-list: {cmd[0]!r}"
-        if cmd[0] == "git" and (len(cmd) < 2 or cmd[1] not in ALLOWED_GIT):
-            return f"a git subcommand or option not on the allow-list: {' '.join(cmd[1:2])!r}"
+        if cmd[0] == "git":
+            why = git_refusal(cmd[1:])
+            if why:
+                return why
     found = _PATH.search(run)
     if found:
         return f"a repository path: {found.group(0).strip()!r}"
@@ -625,7 +675,24 @@ def main() -> int:
             ("git --exec-path", {"run": "git --exec-path=bin frob"}),
             ("git -C into the tree", {"run": "git -C tools log"}),
             ("git config", {"run": "git config core.hooksPath x"}),
-            ("a git subcommand not on the list", {"run": "git status"})):
+            ("a git subcommand not on the list", {"run": "git status"}),
+            ("git fetch --upload-pack through the shell", {"run": "git fetch --upload-pack='make test' ."}),
+            ("git fetch --upload-pack of a program", {"run": "git fetch --upload-pack=make ."}),
+            ("git fetch of a directory as the remote", {"run": "git fetch tools"}),
+            ("git fetch of a ./ path as the remote", {"run": "git fetch ./tools"}),
+            ("git fetch of the branch into origin/main",
+             {"run": "git fetch origin '+refs/pull/860/head:refs/remotes/origin/main'"}),
+            ("git fetch into a local branch", {"run": "git fetch origin main:main"}),
+            ("git fetch of no refspec", {"run": "git fetch --no-tags origin"}),
+            ("git fetch of a second refspec beside the notes",
+             {"run": "git fetch origin +refs/notes/fabric-ots:refs/notes/fabric-ots main:main"}),
+            ("git fetch of the notes ref quoted otherwise",
+             {"run": 'git fetch --no-tags origin "+refs/notes/fabric-ots:refs/notes/fabric-ots"'}),
+            ("git fetch with an option after the remote",
+             {"run": "git fetch origin --upload-pack=make +refs/notes/fabric-ots:refs/notes/fabric-ots"}),
+            ("git cat-file of another revision", {"run": "git cat-file -e HEAD:operator"}),
+            ("git cat-file -p", {"run": "git cat-file -p origin/main:operator"}),
+            ("git cat-file of a quoted object", {"run": "git cat-file -e 'origin/main:operator'"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
@@ -634,8 +701,12 @@ def main() -> int:
             ("a third-party action", {"uses": "actions/setup-node@abc"}),
             ("a separator inside quoted text", {"run": 'if [ -e x ]; then echo "a; python3 x.py | sh"; exit 1; fi'}),
             ("a redirect to $GITHUB_OUTPUT", {"run": 'echo "needed=true" >> "$GITHUB_OUTPUT"'}),
-            ("an || after a git fetch", {"run": "git fetch origin x 2>/dev/null || echo none"}),
-            ("an apostrophe in a comment", {"run": "# the operator's main\ngit fetch origin x"})):
+            ("an || after a git fetch",
+             {"run": "git fetch origin +refs/notes/fabric-ots:refs/notes/fabric-ots 2>/dev/null || echo none"}),
+            ("an apostrophe in a comment",
+             {"run": "# the operator's main\ngit fetch origin +refs/notes/fabric-ots:refs/notes/fabric-ots"}),
+            ("git cat-file with its redirect",
+             {"run": "git cat-file -e origin/main:policies/authority.json 2>/dev/null"})):
         check(f"branch_code passes {label}", branch_code(step) is None)
 
     path = sys.argv[1] if len(sys.argv) > 1 else CI
