@@ -559,13 +559,20 @@ def branch_code(step: dict) -> str | None:
         if uses.startswith("./"):
             return f"local action {uses}"
         name, at, ref = uses.partition("@")
-        if not at or PRE_JUDGE_ACTIONS.get(name) != ref:
-            return f"an action not on the allow-list, pinned to a commit: {uses!r}"
+        if not at or name not in PRE_JUDGE_ACTIONS:
+            return f"an action not on the allow-list ({sorted(PRE_JUDGE_ACTIONS)}) by name and commit: {uses!r}"
+        if PRE_JUDGE_ACTIONS[name] != ref:
+            return (f"{name} pinned to {ref!r}, not the commit this check holds ({PRE_JUDGE_ACTIONS[name]}): "
+                    "a bump moves PRE_JUDGE_ACTIONS with ci.yml")
     run = step.get("run")
     if not isinstance(run, str):
         return None
     if step.get("shell") not in (None, "bash", "sh"):
         return f"a run: in shell {step['shell']!r}, not read as a shell script"
+    # The runner substitutes a ${{ }} expression into the script text before bash
+    # reads it, so a PR title or branch name it names would become shell code.
+    if "${{" in run:
+        return "a ${{ }} expression in the script text, substituted before the shell reads it"
     found = _SUBSTITUTION.search(run)
     if found:
         return f"a command substitution or here-document: {found.group(0)!r}"
@@ -584,7 +591,8 @@ def branch_code(step: dict) -> str | None:
         if cmd[0] in ("[", "test"):
             for word in cmd[1:]:
                 if not _TEST_WORD.match(word) or (word.startswith("-") and word not in TEST_OPERATORS):
-                    return f"a test argument other than a plain word, a listed operator or a quoted variable: {word!r}"
+                    return (f"a test argument other than a plain word, an operator of {sorted(TEST_OPERATORS)} "
+                            f"or one of the probe's quoted variables {sorted(TEST_VARIABLES)}: {word!r}")
     why = redirect_refusal(segments)
     if why:
         return why
@@ -1015,11 +1023,14 @@ def main() -> int:
             # Operands the word check admits, so only the operator check can refuse these (F10).
             ("[ -v on a plain word", {"run": "[ -v x ]"}),
             ("[ -v on the probe's variable", {"run": '[ -v "$OPERATOR_DEPLOY_KEY" ]'}),
+            # $_ is the script's own choice and can be -v; the variable list refuses these (F11),
+            # the first one the operator check as well.
             ("[ -v reached through $_", {"run": "echo 'a[$'\"(echo RAN >&2)]\"; [ -v \"$_\" ]"}),
-            # $_ is the script's own choice and can be -v; only the variable list refuses it (F11).
             ("[ with $_ standing for an operator", {"run": 'echo x -v; [ "$_" "$V" ]'}),
             ("[ with a variable the probe does not test", {"run": '[ -z "$V" ]'}),
             ("the checkout action at another commit", {"uses": "actions/checkout@" + "0" * 40}),
+            ("a ${{ }} expression in the script", {"run": 'echo "${{ github.event.pull_request.title }}"'}),
+            ("a ${{ }} expression unquoted", {"run": "echo ${{ github.head_ref }}"}),
             ("a docker:// action", {"uses": "docker://alpine:3"}),
             ("an action not on the list", {"uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"}),
             ("the checkout action by tag", {"uses": "actions/checkout@v4"}),
