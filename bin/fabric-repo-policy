@@ -6,8 +6,12 @@
 #   fabric-repo-policy apply  <owner/repo> [--yes] [--fleet-default] [--json]
 #                                                     the plan; with --yes writes what differs, reads back (exit 1 if refused or differing);
 #                                                     refused (2) for a registered project whose policy file is missing
+#   fabric-repo-policy actions plan|verify <org> [--json]
+#   fabric-repo-policy actions apply <org> [--yes] [--json]
+#                                                     an organisation's Actions policies against orgs/<org>.json
 #
-# The full account is in tools/fabric/github/repo_policy.py.
+# The full account is in tools/fabric/github/repo_policy.py, and for actions in
+# tools/fabric/github/actions_policy.py.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 # readlink and dirname are not builtins: with them missing ROOT collapses
