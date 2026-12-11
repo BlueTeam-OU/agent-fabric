@@ -42,7 +42,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 1):
                (removed: ...)" ("would remove" on a dry run), the lines of
                runtime/mcp/websearch-locale/install.py and
                runtime/mcp/fabric-memory/install.py and
-               runtime/mcp/fabric-review/install.py, and last
+               runtime/mcp/fabric-review/install.py and
+               runtime/mcp/remote/install.py, and last
                "agent files (P): N written, M already current."
   stderr       the routing and install.py children's own, and the refusals
   exit         0; 1 when routing.py pins or efforts fails (nothing is
@@ -64,6 +65,10 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 1):
                through install.py), the fabric-memory MCP entry in
                .claude.json (every login, ADR-049; fabric-memory/install.py),
                the fabric-review MCP entry beside it (ADR-065; fabric-review/install.py),
+               the remote (HTTP) MCP entries of runtime/mcp/remote/servers.json
+               in .claude.json, written for a holder's role and locale and
+               removed from every other login (ADR-043 A 2026-12-11;
+               remote/install.py),
                and the removal of the retired
                blind-reviewer.md. All with mode 644. Nothing under
                --dry-run.
@@ -71,7 +76,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 1):
                --provider P; runtime/identity.py --role; install.py
                <claude.json> set|remove, <settings.json>
                deny-websearch|allow-websearch; fabric-memory/install.py and
-               fabric-review/install.py <claude.json> set
+               fabric-review/install.py <claude.json> set; remote/install.py
+               <claude.json> sync <role> <locale>
                The two routing calls run from the tree the dispatch guard
                reads (dispatch_guard_tree: the installed managed settings'
                agent-dispatch-guard hook, ADR-043 §5 rule 10) as
