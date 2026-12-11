@@ -402,15 +402,60 @@ def hygiene_substitute(text: str, where: str, patterns: list | None = None) -> t
     return text, notes
 
 
+OPERATOR_KEY_PREFIX = "operator/"
+# The fabric directories that sat at the engine's root as symlinks into operator/ (move-plan step B): a drain report
+# committed before that names a slice `memory/domains/...`, and it keeps resolving once no shim stands there.
+_MOVED_KEY_DIRS = ("memory/domains/", "memory/shared/", "memory/agents/")
+
+
+def operator_outside_engine() -> str | None:
+    """The operator's tree when it lies outside FABRIC_ROOT (AGENT_FABRIC_OPERATOR naming another repository: ADR-045 step D),
+    else None: inside it (operator/, the default) or equal to it, a path under the operator is already one under FABRIC_ROOT."""
+    engine = os.path.abspath(layout.FABRIC_ROOT)
+    operator = os.path.abspath(layout.roots.operator_root(engine=engine))
+    return None if os.path.commonpath([operator, engine]) == engine else operator
+
+
+def report_places(rel: str) -> list[tuple[str, str, str]]:
+    """Where a drain-report key may live, in the order to look: (full path, the root it is relative to, the key prefix
+    that root's files carry). Keys are the fabric's own spelling and do not change with where the operator's tree is: a
+    file of an outside operator is keyed `operator/<its path>` as the default layout keys it, and the pre-`operator/`
+    spelling of a moved directory resolves into the same tree."""
+    places: list[tuple[str, str, str]] = []
+    operator = operator_outside_engine()
+    if operator:
+        if rel == OPERATOR_KEY_PREFIX.rstrip("/") or rel.startswith(OPERATOR_KEY_PREFIX):
+            places.append((os.path.join(operator, rel[len(OPERATOR_KEY_PREFIX):]), operator, OPERATOR_KEY_PREFIX))
+        elif any((rel + "/").startswith(d) for d in _MOVED_KEY_DIRS):
+            places.append((os.path.join(operator, rel), operator, OPERATOR_KEY_PREFIX))
+    engine = os.path.abspath(layout.FABRIC_ROOT)
+    places.append((os.path.join(engine, rel), engine, ""))
+    return places
+
+
+def report_files(project: str, rel: str) -> list[str]:
+    """Every full path a report key may denote, the project's working copy first: what a caller walks to find the first file."""
+    wc = layout.working_copy_for(project)
+    return ([os.path.join(wc, rel)] if wc else []) + [p[0] for p in report_places(rel)]
+
+
 def report_rel(path: str, project: str | None) -> str:
     """A path as the drain report and its stderr name it: relative to the
     project's working copy for a project file, to the fabric root for a
-    fabric file. The report is committed into the project, and an
+    fabric file, and `operator/<path>` for a file of an operator tree outside the fabric root
+    (the key it has when that tree is the root's operator/). The report is committed into the project, and an
     absolute path pinned the directory one coordinator happened to drain
     in (a scratch checkout) into a file every clone reads."""
     path = os.path.abspath(path)
     wc = layout.working_copy_for(project) if project else None
-    for base in ([os.path.abspath(wc)] if wc else []) + [os.path.abspath(layout.FABRIC_ROOT)]:
+    wc = os.path.abspath(wc) if wc else None
+    operator = operator_outside_engine()
+    if operator and os.path.commonpath([path, operator]) == operator:
+        # The project's own `.agent-fabric/` stays the working copy's even when that working copy is the operator's tree.
+        own = wc and os.path.commonpath([path, wc]) == wc and os.path.relpath(path, wc).startswith(".agent-fabric")
+        if not own:
+            return os.path.normpath(os.path.join(OPERATOR_KEY_PREFIX, os.path.relpath(path, operator)))
+    for base in ([wc] if wc else []) + [os.path.abspath(layout.FABRIC_ROOT)]:
         if os.path.commonpath([path, base]) == base:
             return os.path.relpath(path, base)
     return os.path.basename(path)
