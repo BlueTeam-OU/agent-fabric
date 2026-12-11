@@ -27,6 +27,8 @@ LEAKS = [
     "egress 3fff:1::",
     # A range's second end, and seven groups before a trailing :: (#863 r1 F2).
     "range 5.6.7.8-5.6.7.20 here", "2a01:4f8:1:2:3:4:5:: ok",
+    # The hyphen lookbehind's two- and three-digit branches, and a one-digit one after a non-address (#863 round 3 F7).
+    "range 93.184.216.34-93.184.216.40", "x 93.184.216.134-5.6.7.8", "1.2.3-5.6.7.8",
 ]
 FINE = [
     # Versions and other dotted numbers.
@@ -49,6 +51,9 @@ SUBSTITUTED = {
     "dial /ip4/93.184.216.34/tcp/4001": "dial /ip4/an outside address/tcp/4001",
     "Done. 2a01:4f8::1 answered.": "Done. An outside address answered.",
     "range 5.6.7.8-5.6.7.20 here": "range an outside address-an outside address here",
+    "range 93.184.216.34-93.184.216.40": "range an outside address-an outside address",
+    "x 93.184.216.134-5.6.7.8": "x an outside address-an outside address",
+    "1.2.3-5.6.7.8": "1.2.3-an outside address",
 }
 
 
