@@ -1180,6 +1180,18 @@ class ActionsCli(unittest.TestCase):
         self.assertEqual(set(body), {"name", "enforcement", "conditions", "rules"})
         self.assertEqual(body["enforcement"], "active")
 
+    def test_a_put_keeps_a_live_rule_parameter_the_file_does_not_state(self):
+        # The fake's PUT replaces `rules` whole, as GitHub's may: what plan never showed must not be what apply drops.
+        rules = [{"type": "restrict_action_events",
+                  "parameters": {"allowed_events": ["push"], "unstated": ["kept"]}}]
+        g = OrgGithub(org_file(), [live_detail(7, enforcement="disabled", rules=rules)])
+        rc, _, err = self.cli(["apply", ORG, "--yes"], g)
+        self.assertEqual(rc, 0, err)
+        (_, _, body), = g.writes
+        self.assertEqual(g.live[7]["rules"], [{"type": "restrict_action_events", "parameters": {
+            "allowed_events": ["pull_request_target"], "unstated": ["kept"]}}])
+        self.assertEqual(body["rules"], g.live[7]["rules"])
+
     def test_apply_never_deletes_and_an_unmanaged_policy_is_not_a_failure(self):
         g = OrgGithub(org_file(), [live_detail(), live_detail(5, name="stray")])
         rc, out, _ = self.cli(["apply", ORG, "--yes"], g)

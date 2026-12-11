@@ -330,6 +330,23 @@ def blocking(found: list[str]) -> list[str]:
     return [line for line in found if not line.endswith(UNMANAGED)]
 
 
+def _put_rules(want: list[dict], have: Any) -> list[dict]:
+    """The rules a PUT sends: the file's rule types, each with the live rule's parameters overlaid by the file's.
+
+    differences() compares only the parameters the file states, so a live parameter the file does not state is never
+    shown by plan; sending the file's rules verbatim would drop it if GitHub's PUT replaces the rules, and apply would
+    write what plan never showed. The file's types still define the set: a live rule of a type the file does not name
+    is a difference plan shows, and the PUT removes it. The overlay is per key, the granularity differences() compares
+    at. POST has no live rule to keep, so it sends the file's verbatim."""
+    live = {r.get("type"): r for r in have or [] if isinstance(r, dict)}
+    out = []
+    for rule in want:
+        params = (live.get(rule["type"]) or {}).get("parameters")
+        merged = {**(params if isinstance(params, dict) else {}), **(rule.get("parameters") or {})}
+        out.append({"type": rule["type"], **({"parameters": merged} if merged or "parameters" in rule else {})})
+    return out
+
+
 def write(org: str, desired: list[dict], live: list[dict], written: list[str], possible: list[str],
           api: Callable[..., Any] = api) -> None:
     """POST each policy GitHub lacks and PUT each that differs, appending each call to `written` as it lands and a
@@ -343,6 +360,7 @@ def write(org: str, desired: list[dict], live: list[dict], written: list[str], p
             method, path = "POST", base
         elif _policy_differences(want, have[want["name"]]):
             method, path = "PUT", f"{base}/{have[want['name']]['id']}"
+            body["rules"] = _put_rules(want["rules"], have[want["name"]].get("rules"))
         else:
             continue
         label = f"{method} {path} ({want['name']})"
