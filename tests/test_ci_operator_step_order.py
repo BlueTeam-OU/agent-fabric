@@ -98,6 +98,9 @@ def _strip_comment(text: str) -> str:
 _ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", '"': '"'}
 
 
+_DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
 class UnreadableEscape(ValueError):
     """Not swallowed by _flow's fallback: a misread escape is never a string."""
 
@@ -192,6 +195,11 @@ def _flow(text: str):
         raise
     except (IndexError, ValueError):
         pass
+    # Given up on: the collection stays a string, but an escape in any of its
+    # double-quoted runs still refuses the file, whatever came before it that the
+    # tokeniser could not read ('it''s', 'x\').
+    for run in _DOUBLE_QUOTED.finditer(text):
+        re.sub(r"\\(.)", _escape, run.group(1))
     return text
 
 
@@ -1060,7 +1068,9 @@ def main() -> int:
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, text in (("a backtick as \\x60", 'run: "echo \\x60make test\\x60"\n'),
                         ("a brace as \\x7b", 'run: "echo $\\x7b{ github.head_ref }}"\n'),
-                        ("an escape in a flow collection", 'k: {a: "\\x60"}\n')):
+                        ("an escape in a flow collection", 'k: {a: "\\x60"}\n'),
+                        ("an escape after a scalar the flow reader cannot parse", 'k: {b: \'it\'\'s\', a: "\\x60"}\n'),
+                        ("an escape after an escaped backslash", 'k: {a: "x\\\\", b: "\\x60"}\n')):
         try:
             load_yaml(text)
             refused = False
@@ -1068,7 +1078,7 @@ def main() -> int:
             refused = True
         check(f"the loader refuses {label} rather than misread it", refused)
     # The escapes it does decode, as YAML does: a wrong decoding would hand the rules other text.
-    check("the loader decodes \\\\, \\\" , \\t and \\n as YAML does",
+    check("the loader decodes \\\\, \\\", \\t and \\n as YAML does",
           load_yaml('k: "a\\\\b\\"c\\td\\ne"\n') == {"k": 'a\\b"c\td\ne'})
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
