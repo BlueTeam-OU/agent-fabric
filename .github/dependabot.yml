@@ -2,7 +2,10 @@
 # it rewrites a pin and its "# vX.Y.Z" comment together. Its commits carry
 # no Fabric-Role trailer, and change only .github/workflows/, the one shape
 # check_agent_fabric_dir_authority.sh admits for it; fabric-coordinator
-# reviews and merges each PR.
+# reviews and merges each PR. A bump that touches ci.yml also needs PINNED in
+# tests/test_ci_operator_step_order.py moved, in a fabric-coordinator commit on
+# that PR: that test fails on any change of ci.yml until the change is read
+# against the rules it names.
 version: 2
 updates:
   - package-ecosystem: github-actions

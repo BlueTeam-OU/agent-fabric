@@ -8,6 +8,7 @@ commit is made with commit.gpgsign=false, the shape a plumbing rewrite takes.
 Exit codes: 0 all checks passed, 1 one or more failed."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +23,9 @@ GUARD = os.path.join(HERE, "tools", "fabric", "guards", "ban_unsigned_commits.py
 HOOKS = os.path.join(HERE, "policies", "githooks")
 T = tempfile.mkdtemp(prefix="test_unsigned.")
 REPO, REMOTE = f"{T}/repo", f"{T}/remote.git"
+# An operator of the test's own, named as CI names one: the checkout keeps none past ADR-045 step D, and a test that
+# judged by whatever operator/ sits beside it would pass or fail with the tree it happens to run in.
+OPERATOR = f"{T}/operator"
 fails = 0
 
 
@@ -38,7 +42,7 @@ def env(extra: dict | None = None) -> dict:
     e = {k: v for k, v in os.environ.items()
          if not k.startswith(("AGENT_FABRIC_", "GITHUB_", "CLAUDE_", "GIT_", "XDG_"))}
     e.update(HOME=f"{T}/home", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GNUPGHOME=GNUPG,
-             AGENT_FABRIC_STATE_DIR=f"{T}/state", **(extra or {}))
+             AGENT_FABRIC_STATE_DIR=f"{T}/state", AGENT_FABRIC_OPERATOR=OPERATOR, **(extra or {}))
     return e
 
 
@@ -62,8 +66,20 @@ def guard(base: str, cwd: str = REPO) -> subprocess.CompletedProcess:
                           capture_output=True, text=True)
 
 
+def write_operator() -> None:
+    """The two files the guard reads before it looks at a commit: an unconfigured policy (no `since`, so the ban on
+    unsigned commits is what is judged, not rule 5) and an empty project registry."""
+    os.makedirs(f"{OPERATOR}/policies")
+    os.makedirs(f"{OPERATOR}/projects")
+    with open(f"{OPERATOR}/policies/signing.json", "w", encoding="utf-8") as f:
+        json.dump({"default": {"format": "ssh", "since": None}, "repositories": {}, "forge_keys": {}}, f)
+    with open(f"{OPERATOR}/projects/registry.json", "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "projects": {}}, f)
+
+
 def run() -> None:
     os.makedirs(f"{T}/home")
+    write_operator()
     subprocess.run(["git", "init", "-q", "-b", "main", "--bare", REMOTE], env=env(), check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", REPO], env=env(), check=True)
     git("remote", "add", "origin", REMOTE)

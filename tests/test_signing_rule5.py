@@ -658,6 +658,43 @@ def run() -> None:
     r = guard()
     check("a policy that cannot be read: refused, never read as absent", refused(r, "signing policy cannot be read"), r.stderr)
     write_operator(since=old)
+    # j1431: CI's gate names the operator; a main that lost its signing.json must not admit every commit. The
+    # branch's commit is one rule 5 refuses, so a silent pass would show. The same tree reached unnamed (the engine's
+    # operator/ fallback) keeps "no file, nothing configured": the reading bootstrap and pre-push rely on.
+    git("checkout", "-q", "other-key")
+    os.remove(os.path.join(FABRIC, "policies", "signing.json"))
+    r = guard()
+    # Mutation: ban_unsigned_commits.main `required=roots.operator_named(env)` ->`required=False` (the silent pass).
+    check("a named operator with no policies/signing.json: refused, naming the file, never the unconfigured default",
+          refused(r, "signing policy cannot be read") and os.path.join(FABRIC, "policies", "signing.json") in r.stderr
+          and "does not exist" in r.stderr, r.stdout + r.stderr)
+    engine = os.path.join(T, "engine")
+    os.makedirs(engine)
+    os.symlink(FABRIC, os.path.join(engine, "operator"))
+    e = env(AGENT_FABRIC_ROOT=engine, AGENT_FABRIC_SIGNATURES_BASE="main")
+    r = subprocess.run([sys.executable, GUARD], cwd=REPO, env=e, capture_output=True, text=True, timeout=300)
+    # Mutation: the same line -> `required=True` (an unconfigured tree refused).
+    check("the same tree as the engine's unnamed operator/, no signing.json: unconfigured, rule 5 not applied, passes",
+          r.returncode == 0 and "rule 5 not applied" in r.stdout, r.stdout + r.stderr)
+    git("checkout", "-q", "main")
+    write_operator(since=old)
+    # j1432: no operator named and none under the engine (the suites' run past step D) is a status of its own, 4,
+    # which tests/run.py may set aside where CI's step is the gate; a named operator that is missing is never 4.
+    bare = os.path.join(T, "bare-engine")
+    os.makedirs(bare)
+    e = env(AGENT_FABRIC_ROOT=bare, AGENT_FABRIC_SIGNATURES_BASE="main")
+    r = subprocess.run([sys.executable, GUARD], cwd=REPO, env=e, capture_output=True, text=True, timeout=300)
+    # Mutation: ban_unsigned_commits.main's operator_named/isdir check dropped (the registry's exit 1 instead).
+    check("no operator named and the engine keeps none: exit 4 (common.OPERATOR_UNREADABLE), saying so",
+          r.returncode == 4 == guard_mod.common.OPERATOR_UNREADABLE and "no operator to judge by" in r.stderr,
+          (r.returncode, r.stdout + r.stderr))
+    nowhere = os.path.join(T, "no-operator-here")
+    e = env(AGENT_FABRIC_ROOT=bare, AGENT_FABRIC_OPERATOR=nowhere, AGENT_FABRIC_SIGNATURES_BASE="main")
+    r = subprocess.run([sys.executable, GUARD], cwd=REPO, env=e, capture_output=True, text=True, timeout=300)
+    # Mutation: `not roots.operator_named(env) and ` dropped (a named, missing operator read as no operator).
+    check("a named operator that does not exist: exit 1 naming its signing.json, never 4",
+          refused(r, "signing policy cannot be read") and os.path.join(nowhere, "policies", "signing.json") in r.stderr,
+          (r.returncode, r.stdout + r.stderr))
     os.remove(os.path.join(FABRIC, "policies", "authority.json"))
     j = guard_mod.Judge(env(AGENT_FABRIC_OPERATOR=FABRIC), "ssh")
     try:
