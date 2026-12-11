@@ -294,6 +294,45 @@ def check(base: str, head: str, refuse_over: int | None = None, cwd: str | None 
     return 1 if bad else 0
 
 
+def _base_refuse_over(top: str, base: str, environ) -> tuple[int, str]:
+    """(refuse_over, where it came from) as the BASE holds the fleet's arming.json. Until move-plan step D the base
+    commit holds it under operator/; after it the engine's base holds none, and the operator repository's main
+    does (roots.operator_git: the checkout AGENT_FABRIC_OPERATOR_GIT names, else the login's clone). A file the
+    engine's base lacks is the built-in default as it always was; an operator repository that cannot be read is
+    said on stderr and in the source, so FLEET never stands in for the fleet's own limit without a word. Said,
+    not refused: CI's leg runs with no operator named, and the refusal belongs to the authority step."""
+    def unreadable(why: str) -> tuple[int, str]:
+        print(f"branch_size: {why}: judged by the built-in default instead", file=sys.stderr)
+        return FLEET["refuse_over"], "built-in default: the operator's arming.json is unreadable"
+    try:
+        og = roots.operator_git(top, base, environ)
+        rel = og.path("policies", "arming.json")
+    except ValueError as e:
+        return unreadable(f"cannot name the fleet's arming.json: {e}")
+    if og.foreign:
+        try:
+            r = subprocess.run(["git", "-C", og.git_dir, "show", f"{og.ref}:{rel}"], capture_output=True, text=True,
+                               timeout=60, env=og.env())
+        except (OSError, subprocess.SubprocessError) as e:
+            return unreadable(f"cannot read {rel} at {og.ref} in the operator repository {og.git_dir} ({e})")
+        if r.returncode != 0:
+            why = (r.stderr.strip().splitlines() or [f"git exit {r.returncode}"])[-1]
+            return unreadable(f"cannot read {rel} at {og.ref} in the operator repository {og.git_dir} ({why})")
+        text, at = r.stdout, f"{rel} at {og.ref} in {og.git_dir}"
+    else:
+        try:
+            text, at = _git("show", f"{base}:{rel}"), f"{rel} at the base"
+        except RuntimeError:
+            text, at = None, ""
+    try:
+        doc = json.loads(text) if text is not None else None
+    except ValueError:
+        doc = None
+    commits = doc.get("commits", {}) if isinstance(doc, dict) else {}
+    pair = _pair({**FLEET, **{k: commits[k] for k in FLEET if k in commits}}) if isinstance(doc, dict) else None
+    return (pair[1], at) if pair else (FLEET["refuse_over"], "built-in default")
+
+
 def ci(environ=os.environ) -> int:
     """CI's leg: the PR's range from the event payload, judged against the fleet's refuse_over as the BASE commit holds it,
     so a PR cannot raise its own limit. A workflow token cannot read a settings repository, so a repository's own
@@ -311,14 +350,7 @@ def ci(environ=os.environ) -> int:
         if len(parents) == 2:
             head = parents[1]
     top = _git("rev-parse", "--show-toplevel").strip()
-    rel = os.path.relpath(roots.policy("arming.json", engine=top), top)
-    try:
-        doc = json.loads(_git("show", f"{base}:{rel}"))
-        commits = doc.get("commits", {}) if isinstance(doc, dict) else {}
-        pair = _pair({**FLEET, **{k: commits[k] for k in FLEET if k in commits}})
-    except (RuntimeError, ValueError):
-        pair = None
-    refuse, src = (pair[1], f"{rel} at the base") if pair else (FLEET["refuse_over"], "built-in default")
+    refuse, src = _base_refuse_over(top, base, environ)
     rows = walk(base, head)
     print(f"branch_size: {max((r.count for r in rows), default=0)} work commits in {base[:12]}..{head[:12]}, "
           f"refuse_over {refuse} ({src})")
