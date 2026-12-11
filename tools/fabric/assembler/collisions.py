@@ -11,7 +11,7 @@ from typing import Any
 from assembler.core import layout, CLASS_FILES, Run, in_report, memory_ref, note_superseded, dropped_rows, CARRIED_DROP
 from assembler.slices import read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, shares_cue, is_retire
 from assembler.shapes import corrected_here
-from assembler.targets import existing_sections, slice_candidates, is_carried, pointed
+from assembler.targets import existing_sections, slice_candidates, is_carried, pointed, topics_on_disk
 
 
 def observed_of(text: str) -> str:
@@ -208,6 +208,59 @@ def settle_same_run(run: Run, label: str, klass: str, topic: str, group: list[di
         if decision in ("supersede", "keep-both") and not carried:
             run.decided_claims.add(pivot_key)
         run.applied_decisions.append(row)
+
+
+def rewrite_across_topics(run: Run, groups: list[tuple[str | None, str, tuple[str, str], list[dict[str, Any]]]],
+                          notes: list[str]) -> None:
+    """ADR-050 rule 11 (A 2026-12-11): ONE MEMORY'S EVIDENCE UNDER A NEW TOPIC REPLACES ITS OWN SECTION.
+
+    A topic is the memory's name as the drain's hygiene substitution leaves it; the evidence id hashes the name before
+    substitution, so a substitution that changed between two drains brought the same memory again under another topic
+    (a project's drains of 2026-10-31 and 2026-12-07), and nothing compared the two: the same-agent rewrite looks inside one
+    topic. A claim whose evidence ids are the WHOLE `derived_from` of a file of its role and class in another topic, written
+    by the claim's agent alone and holding that one claim, is that file's claim rewritten. Not a partial overlap: budget parts
+    and multi-claim topics share ids, and a file's `derived_from` is the union of its claims', so only a file of one claim says
+    which memory it came from. The old file is found wherever it lives (its topic's file, the flat class file, the file the
+    layout migration moves the flat file to); the writer removes it, and the INDEX row follows from the disk.
+
+    Not applied where the old text is NEWER than the claim (ADR-014 rule 5), where a correction was applied into the file, where
+    the drain brings the old topic too (that file is being rewritten, not stale), or where the owner decided this claim's key.
+    The shared slices are not read: their origin is every co-owner's, never one agent's."""
+    taken: set[str] = set()
+    for role, _label, (klass, topic), group in groups:
+        if role is None:
+            continue
+        for claim in group:
+            evidence = frozenset(claim.get("evidence") or [])
+            agent = _agent(run, claim)
+            if is_retire(claim) or _target(claim) or not evidence or agent == "unresolved":
+                continue
+            heading = claim_heading(claim)
+            key_id = f"{role}/{klass}:{topic}#{heading}"
+            if key_id in run.decisions or f"{key_id}@{claim['evidence'][0][:12]}" in run.decisions:
+                continue
+            incoming_date = claim.get("observed_at") or ""
+            for old_topic, paths in topics_on_disk(run, role, klass).items():
+                if old_topic == topic or old_topic in run.arrived[(role, klass)]:
+                    continue
+                for path in paths:
+                    meta, sections = read_existing_slice(path)
+                    if path in taken or frozenset(meta.get("derived_from") or []) != evidence or not sections:
+                        continue
+                    if len({re.sub(r" \(\d+\)$", "", h) for h in sections}) != 1 or corrected_here(run, [path]):
+                        continue
+                    origins = meta.get("origin") or []
+                    if not origins or any((o.get("agent") if isinstance(o, dict) else None) != agent for o in origins):
+                        continue
+                    if incoming_date and any(observed_of(t) != "undated" and incoming_date < observed_of(t) for t in sections.values()):
+                        continue
+                    taken.add(path)
+                    run.cross_rewrites.append({"role": role, "klass": klass, "topic": old_topic, "headings": list(sections),
+                                               "evidence": sorted(evidence), "agent": agent, "slice": in_report(run, path)})
+                    notes.append(f"{key_id}  ({agent}; the same evidence stood under {old_topic!r})")
+                    run.retitles.extend({"key": key_id, "old_heading": h, "new_heading": heading, "agent": agent,
+                                         "project": run.project, "slice": in_report(run, path), "decided_by": "same-agent"}
+                                        for h in sections)
 
 
 def check_collisions(run: Run) -> int | None:
@@ -407,6 +460,7 @@ def check_collisions(run: Run) -> int | None:
             run.applied_decisions.append({"key": claim_key if claim_key in run.decisions or carried else key_id, "decision": decision,
                                       "agent": agent, "observed_at": claim.get("observed_at") or "",
                                       **({"rule": rule} if rule else {})})
+    rewrite_across_topics(run, groups_to_check, same_agent_supersedes)
     if same_agent_supersedes and not refused_collisions:
         print("SUPERSEDED, same agent (an agent's newer text replaces its own older text; the owner, 2026-09-26):",
               file=sys.stderr)
