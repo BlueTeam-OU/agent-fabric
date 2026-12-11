@@ -980,8 +980,9 @@ def main() -> int:
               rc == 1 and "under the worktree's own slug" in err and "fact.md" in err, err)
         # j317 F3: a slug directory or an entry the check cannot read is unknown, never "nothing stranded"; --no-memory must not lift it.
         # Permission bits do nothing for root, so the control proves the bits bite before the refusals are asserted.
-        for label, mode, want in (("dir", 0o000, "memory directory"), ("entry", 0o600, "could not be read")):
+        for label, mode, named in (("dir", 0o000, None), ("entry", 0o600, "fact.md")):
             w, wt = worktree_world(f"unreadable-{label}")
+            want = key(wt) if named is None else os.path.join(key(wt), named)
             os.makedirs(key(wt), exist_ok=True)
             with open(os.path.join(key(wt), "fact.md"), "w", encoding="utf-8") as fh:
                 fh.write("x")
