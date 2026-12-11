@@ -66,8 +66,10 @@ import sys
 # --- a block-YAML loader for the subset the workflow files use -----------------
 # Mappings, block sequences, plain and quoted scalars, `|`/`>` block scalars,
 # and flow collections on one line. Not YAML: no anchors, tags, multi-line
-# plain or quoted scalars, or documents. A flow collection it cannot read stays
-# a string; the rules read none of those.
+# plain or quoted scalars, or documents. A flow collection it cannot parse
+# stays a string, which a rule reading it as a mapping then refuses (env:) or
+# fails on loudly; an escape it cannot decode refuses the file, in a flow
+# collection too (UnreadableEscape).
 
 _KEY = re.compile(r"""^("[^"]*"|'[^']*'|[^\s:#'"\[{][^:]*?)\s*:(?:\s+(.*))?\Z""")
 _BLOCK_HEAD = re.compile(r"^([|>])([+-]?)(\d?)\Z")
@@ -96,9 +98,13 @@ def _strip_comment(text: str) -> str:
 _ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", '"': '"'}
 
 
+class UnreadableEscape(ValueError):
+    """Not swallowed by _flow's fallback: a misread escape is never a string."""
+
+
 def _escape(m: re.Match) -> str:
     if m.group(1) not in _ESCAPES:
-        raise ValueError(f"a double-quoted escape this loader does not decode: \\{m.group(1)}")
+        raise UnreadableEscape(f"a double-quoted escape this loader does not decode: \\{m.group(1)}")
     return _ESCAPES[m.group(1)]
 
 
@@ -182,6 +188,8 @@ def _flow(text: str):
         skip()
         if pos == len(text):
             return result
+    except UnreadableEscape:
+        raise
     except (IndexError, ValueError):
         pass
     return text
@@ -1051,13 +1059,17 @@ def main() -> int:
             ("an action with no ref", {"uses": "actions/checkout"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
     for label, text in (("a backtick as \\x60", 'run: "echo \\x60make test\\x60"\n'),
-                        ("a brace as \\x7b", 'run: "echo $\\x7b{ github.head_ref }}"\n')):
+                        ("a brace as \\x7b", 'run: "echo $\\x7b{ github.head_ref }}"\n'),
+                        ("an escape in a flow collection", 'k: {a: "\\x60"}\n')):
         try:
             load_yaml(text)
             refused = False
-        except ValueError:
+        except UnreadableEscape:
             refused = True
         check(f"the loader refuses {label} rather than misread it", refused)
+    # The escapes it does decode, as YAML does: a wrong decoding would hand the rules other text.
+    check("the loader decodes \\\\, \\\" , \\t and \\n as YAML does",
+          load_yaml('k: "a\\\\b\\"c\\td\\ne"\n') == {"k": 'a\\b"c\td\ne'})
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
             ("git cat-file on a main object", {"run": "git cat-file -e origin/main:policies/authority.json"}),
