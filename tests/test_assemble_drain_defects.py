@@ -1252,6 +1252,24 @@ def test_the_commit_body_names_a_retired_copy(tmp: str) -> None:
     assert "Retired" not in ta.read(msg), "control: nothing left to retire, no line"
 
 
+def test_a_cross_topic_rewrite_in_a_rehomed_pass_is_said(tmp: str) -> None:
+    """The note of a file the cross-topic rewrite removed (ADR-050 rule 11, A 2026-12-11) is carried out of the re-home pass
+    like the other notes of it; the control-plane's own corpus is where the file was."""
+    old = {**WF, "topic": "old-name", "title": "Moved", "evidence": ["h2"]}
+    keep = {**WF, "topic": "keep", "title": "Kept", "evidence": ["h3"]}
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, [old, keep])})
+    ta.with_agents(drain, {"h1": "dev-01", "h2": "dev-02", "h3": "dev-02"})
+    bind(out, "alpha")
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    assert os.path.isfile(fabric_proj(out, COORD, "workflow", "old-name.md")), str(sorted(ta.tree(out)))
+    ta.set_claims(claims_dir, COORD, [{**old, "topic": "new-name"}])
+    proc = ta.run_assemble(drain, claims_dir, out, "--stamp", "2026-01-02")
+    assert proc.returncode == 0, proc.stderr
+    assert not os.path.exists(fabric_proj(out, COORD, "workflow", "old-name.md")), "the old topic's file went"
+    assert os.path.isfile(fabric_proj(out, COORD, "workflow", "new-name.md"))
+    assert "REPLACED across topics" in proc.stderr and "old-name.md" in proc.stderr, proc.stderr
+
+
 def test_a_rehomed_claim_the_control_planes_pass_rejects_is_no_rehomed_row(tmp: str) -> None:
     """F1's other half: the rows are of what the control plane's pass kept. A claim it rejected (non-English prose) was not
     re-homed, and the report, the commit body and stderr must not say it was. Control: the English claim beside it is."""
@@ -1327,6 +1345,7 @@ def main() -> int:
         test_an_unreadable_report_of_the_drained_project_is_refused_and_left_as_it_is,
         test_the_commit_body_counts_what_was_rehomed,
         test_the_commit_body_names_a_retired_copy,
+        test_a_cross_topic_rewrite_in_a_rehomed_pass_is_said,
         test_a_rehomed_claim_the_control_planes_pass_rejects_is_no_rehomed_row,
     ]
     failures = 0

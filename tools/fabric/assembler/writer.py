@@ -12,7 +12,7 @@ from corrections import section_key
 from assembler.core import oversized_note, one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
 from assembler.slices import retire_in_siblings, sibling_parts, remove_sections, restamp, read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, is_retire
 from assembler.shapes import report_home
-from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried
+from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried, topics_on_disk
 
 
 def clip_description(run: Run, description: str, where: str) -> str:
@@ -606,6 +606,25 @@ def write_shared(run: Run) -> None:
         restore_part_one(run, shared_dir, f"{klass}-{topic}", topic, "shared", lambda p: p in run.written)
 
 
+def remove_rewritten_across_topics(run: Run, role: str, klass: str) -> None:
+    """The files another topic's claim replaces (collisions.rewrite_across_topics). Found again here, by topic, because the pre-pass
+    may have read the flat class file this run's layout migration has since moved to `<class>/<topic>.md`; a file whose sections or
+    evidence are no longer what the pre-pass read is left alone."""
+    for rec in [r for r in run.cross_rewrites if (r["role"], r["klass"]) == (role, klass)]:
+        for path in topics_on_disk(run, role, klass).get(rec["topic"], []):
+            meta, sections = read_existing_slice(path)
+            if list(sections) != rec["headings"] or sorted(meta.get("derived_from") or []) != rec["evidence"]:
+                continue
+            what = remove_sections(path, list(sections), list(sections), functools.partial(clip_description, run))
+            retire_writers(run, [f"{in_report(run, path)}#{h}" for h in rec["headings"]])
+            run.cross_notes.append(f"{in_report(run, path)}: {', '.join(map(repr, rec['headings']))} {what}")
+            if what == "removed":
+                run.emptied_slices.add((role, f"{klass}:{rec['topic']}"))
+            run.unchanged.discard(path)
+            if path in run.written:
+                run.written.remove(path)
+
+
 def write_role(run: Run, role: str) -> None:
     buckets = run.per_role.get(role, {})
     proj_dir = layout.project_dir(run.project, role)
@@ -652,6 +671,7 @@ def write_role(run: Run, role: str) -> None:
             if os.path.join(base, CLASS_FILES[klass], name) not in run.written:
                 run.written.append(os.path.join(base, CLASS_FILES[klass], name))   # rewritten, so this drain's
             run.moved_flat[(role, klass)] = name
+        remove_rewritten_across_topics(run, role, klass)
         for topic, claims in topics:
             if not claims:
                 continue   # every claim dropped by the owner: the slice stays as it was

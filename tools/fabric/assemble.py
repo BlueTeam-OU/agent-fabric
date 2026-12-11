@@ -222,7 +222,7 @@ def rehome(run: Run, claims: list) -> int:
     run.rehomed_files = [in_report(other, p) for p in files_changed(other)]
     for name in ("rejected_hygiene", "redactions", "problems", "oversized", "oversized_details", "clipped_descriptions", "migrated",
                  "unresolved_targets", "superseded_harvests", "obsolete_memories", "reharvested_replaced", "titles_one_lined", "anchors_kept",
-                 "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles", "dropped_collisions"):
+                 "anchors_lost", "retired_in", "empty_crossrefs", "applied_decisions", "retitles", "dropped_collisions", "cross_notes"):
         getattr(run, name).extend(getattr(other, name))
     if not rc:
         # A pass that stopped wrote no report, as the project's does not: its rerun is the replay.
