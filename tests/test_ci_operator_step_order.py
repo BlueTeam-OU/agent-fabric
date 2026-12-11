@@ -90,11 +90,23 @@ def _strip_comment(text: str) -> str:
     return text.rstrip()
 
 
+# A double-quoted scalar's escapes this loader decodes. YAML has more (\x60 is a
+# backtick, \x7b a brace), and dropping the backslash of one would hand the
+# rules other text than the runner runs, so an unknown escape refuses the file.
+_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", '"': '"'}
+
+
+def _escape(m: re.Match) -> str:
+    if m.group(1) not in _ESCAPES:
+        raise ValueError(f"a double-quoted escape this loader does not decode: \\{m.group(1)}")
+    return _ESCAPES[m.group(1)]
+
+
 def _scalar(text: str):
     if len(text) >= 2 and text[0] == text[-1] == "'":
         return text[1:-1].replace("''", "'")
     if len(text) >= 2 and text[0] == text[-1] == '"':
-        return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), text[1:-1])
+        return re.sub(r"\\(.)", _escape, text[1:-1])
     if text in ("true", "True", "TRUE"):
         return True
     if text in ("false", "False", "FALSE"):
@@ -1028,6 +1040,7 @@ def main() -> int:
             ("[ -v reached through $_", {"run": "echo 'a[$'\"(echo RAN >&2)]\"; [ -v \"$_\" ]"}),
             ("[ with $_ standing for an operator", {"run": 'echo x -v; [ "$_" "$V" ]'}),
             ("[ with a variable the probe does not test", {"run": '[ -z "$V" ]'}),
+            # Actions, held by name and commit; then a ${{ }} in the script text.
             ("the checkout action at another commit", {"uses": "actions/checkout@" + "0" * 40}),
             ("a ${{ }} expression in the script", {"run": 'echo "${{ github.event.pull_request.title }}"'}),
             ("a ${{ }} expression unquoted", {"run": "echo ${{ github.head_ref }}"}),
@@ -1037,6 +1050,14 @@ def main() -> int:
             ("a path inside the checkout action", {"uses": "actions/checkout/x@3d3c42e5aac5ba805825da76410c181273ba90b1"}),
             ("an action with no ref", {"uses": "actions/checkout"})):
         check(f"branch_code sees {label}", branch_code(step) is not None)
+    for label, text in (("a backtick as \\x60", 'run: "echo \\x60make test\\x60"\n'),
+                        ("a brace as \\x7b", 'run: "echo $\\x7b{ github.head_ref }}"\n')):
+        try:
+            load_yaml(text)
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"the loader refuses {label} rather than misread it", refused)
     for label, step in (
             ("git fetch", {"run": "git fetch --no-tags origin '+refs/notes/fabric-ots:refs/notes/fabric-ots'"}),
             ("git cat-file on a main object", {"run": "git cat-file -e origin/main:policies/authority.json"}),
