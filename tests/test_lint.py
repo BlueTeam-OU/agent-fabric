@@ -2067,8 +2067,6 @@ def case_arm_boundary_history_reads_the_operator_repository_after_step_d() -> No
     tree lint reads against the operator repository's main (roots.operator_git), not the engine's base, where
     no file is found and every rule passed in silence. Fixtures only: the login's home is a temporary directory."""
     import importlib.util
-    from contextlib import redirect_stderr
-    import io
     from instance_fixtures import git_commit, login_home_at, split_fabric
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test_step_d", LINT)
     lint = importlib.util.module_from_spec(spec)
@@ -2081,7 +2079,8 @@ def case_arm_boundary_history_reads_the_operator_repository_after_step_d() -> No
              "projects/clients.json": json.dumps({"version": 1, "clients": {"fixture-client": {"settings_repo": "o/s"}}})}
     with tempfile.TemporaryDirectory() as tmp:
         engine, home, clone = split_fabric(tmp, files)
-        saved = os.environ.get("AGENT_FABRIC_OPERATOR")
+        saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_OPERATOR_GIT",
+                                                      "AGENT_FABRIC_OPERATOR_REF")}
         os.environ["AGENT_FABRIC_OPERATOR"] = clone   # the tree lint reads: the operator's working tree
         try:
             with login_home_at(lint.roots, home):
@@ -2095,17 +2094,24 @@ def case_arm_boundary_history_reads_the_operator_repository_after_step_d() -> No
                 got = lint.arm_boundary_findings(engine, base_ref="origin/main")
                 assert any("deleted while projects/registry.json still names 'demo'" in f for f in got), \
                     ("an arm.json deleted against the operator's main while its project is registered", got)
-            err = io.StringIO()
-            with login_home_at(lint.roots, os.path.join(tmp, "nowhere")), redirect_stderr(err):
+            # The operator's base unread is a finding, never a pass with a stderr line (#870 F2): the read tree is
+            # no checkout of the repository named (no clone in this home), and then a clone whose ref has no
+            # merge-base (AGENT_FABRIC_OPERATOR_REF naming a ref it lacks).
+            with login_home_at(lint.roots, os.path.join(tmp, "nowhere")):
                 got = lint.arm_boundary_findings(engine, base_ref="origin/main")
-            assert not any("deleted while" in f or "changed with no new" in f for f in got), got
-            assert "nowhere" in err.getvalue(), ("no operator base to compare against is said, not a finding",
-                                                 err.getvalue())
+            assert any(f.startswith("arm.json history cannot be compared: ") and "nowhere" in f and
+                       "no checkout of the operator repository" in f for f in got), got
+            os.environ["AGENT_FABRIC_OPERATOR_REF"] = "refs/remotes/origin/gone"
+            with login_home_at(lint.roots, home):
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+            assert any(f.startswith("arm.json history cannot be compared: no base of the operator repository ")
+                       and "refs/remotes/origin/gone" in f for f in got), got
         finally:
-            if saved is None:
-                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
-            else:
-                os.environ["AGENT_FABRIC_OPERATOR"] = saved
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 def case_arm_boundary_cases_only_leave_retired() -> None:
