@@ -838,6 +838,14 @@ class ActionsProblems(unittest.TestCase):
         # Another rule type has no such demand.
         self.assertEqual(actions_policy.problems(self.with_policy(rules=[{"type": "other"}]), self.W), [])
 
+    def test_a_restrict_action_events_parameter_key_beside_allowed_events_is_refused(self):
+        rule = {"type": "restrict_action_events",
+                "parameters": {"allowed_events": ["push"], "allowed_event": ["pull_request_target"]}}
+        self.bad(self.with_policy(rules=[rule]), "unknown key(s) allowed_event")
+        # Another rule type's parameters are not ours to know, so they pass as stated.
+        other = {"type": "other", "parameters": {"anything": 1}}
+        self.assertEqual(actions_policy.problems(self.with_policy(rules=[other]), self.W), [])
+
     def test_every_problem_is_reported_not_the_first(self):
         d = self.with_policy(enforcement="x", rules=[], conditions={})
         d["description"] = ""

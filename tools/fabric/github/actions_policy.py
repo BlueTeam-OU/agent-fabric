@@ -22,7 +22,9 @@ apply refuses (exit 2, nothing written). --json carries "policy_file": "absent" 
 
 THE FILE. {"description": str, "actions_policies": [ {name, description, enforcement, conditions, rules} ]}, shape in
 problems(). `description` (the file's and each policy's) is ours: it is never sent to GitHub. Unknown keys are refused
-at every level, so a typo does not fall through to GitHub's default.
+at every level this module knows, so a typo does not fall through to GitHub's default: the file, each policy, its
+conditions, each rule, and the parameters of restrict_action_events (allowed_events only). Another rule type's
+parameters are GitHub's to define and are only checked to be an object.
 
 What is compared, matched by name: the policy's presence on GitHub and, GitHub's side, absence from the file; its
 enforcement; each of the conditions repository_name and workflow_path, include and exclude, as sets (an absent condition
@@ -114,8 +116,13 @@ def _rule_problems(rule: Any, where: str, out: list[str]) -> str | None:
     params = rule.get("parameters")
     if "parameters" in rule and not isinstance(params, dict):
         out.append(f"{where}: parameters is not an object")
-    elif kind == "restrict_action_events" and not _is_str_list((params or {}).get("allowed_events"), nonempty=True):
-        out.append(f"{where}: restrict_action_events needs parameters.allowed_events, a non-empty list of event names")
+    elif kind == "restrict_action_events":
+        if not _is_str_list((params or {}).get("allowed_events"), nonempty=True):
+            out.append(f"{where}: restrict_action_events needs parameters.allowed_events, a non-empty list of event "
+                       "names")
+        # A typo beside the real key would otherwise pass as stated and reach GitHub's default.
+        if params is not None:
+            _object_keys(params, ("allowed_events",), f"{where}: parameters", out)
     return kind
 
 
