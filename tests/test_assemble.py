@@ -3377,6 +3377,8 @@ def test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_t
     def landed(sub: str, first: list, agents: dict[str, str], later: dict[str, str] | None = None) -> tuple[str, str, str]:
         drain, claims_dir, out = build(os.path.join(tmp, sub), {"alpha": claims("alpha", first)})
         with_agents(drain, {"a9": "dev-01", **agents})
+        with open(os.path.join(drain, "references.json"), "w", encoding="utf-8") as fh:
+            json.dump({**REFERENCES, "x1": {"prs": ["#9"]}}, fh)   # the crossref names the old slice
         assert run_assemble(drain, claims_dir, out).returncode == 0
         if later:
             with_agents(drain, {"a9": "dev-01", **later})
@@ -3392,12 +3394,12 @@ def test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_t
     assert read(dom(out, "alpha", "domain", "named-outputs.md")).count("## ") == 1
     report = json.loads(read(report_path(out)))
     assert [(r["old_heading"], r["decided_by"]) for r in report["retitles"]] == [("outputs reproduce from cache", "same-agent")], report["retitles"]
-    assert not [k for k in report["section_writers"] if "redacted-outputs" in k or k.startswith("domain.md")], report["section_writers"]
-    for name in ("INDEX.md", "crossref.json"):
-        for dirpath, _d, fs in os.walk(dom(out, "alpha")):
-            for f in fs:
-                if f == name:
-                    assert "redacted-outputs" not in read(os.path.join(dirpath, f)), f"{name} still names the removed slice"
+    assert not [k for k in report["section_writers"] if "redacted-outputs" in k or "domain.md#" in k], report["section_writers"]
+    assert "REPLACED across topics" in proc.stderr and "RETIRED in another part" not in proc.stderr, proc.stderr
+    assert [(d["rule"], d["decision"]) for d in report["collision_decisions"]] == [("same-agent", "supersede")], report["collision_decisions"]
+    crossref, index = read(proj(out, "alpha", "crossref.json")), read(proj(out, "alpha", "INDEX.md"))
+    assert "domain:named-outputs" in crossref and "named-outputs" in index, "the files read are the live ones:\n" + crossref
+    assert "redacted-outputs" not in crossref and "redacted-outputs" not in index, crossref + index
     # a rerun of the same drain is a no-op
     assert run_assemble(drain, claims_dir, out).returncode == 0 and files(out) == ["named-outputs.md"]
 
@@ -3422,6 +3424,16 @@ def test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_t
     stays("wider", [{**old, "evidence": ["x1", "x2"]}], {"x1": "dev-01", "x2": "dev-01"}, {"x1": "dev-01"})   # [X, Y] against [X]
     stays("older", [old], {"x1": "dev-01"}, {"x1": "dev-01"}, {**new, "observed_at": "2026-11-01"})   # ADR-014 rule 5
     stays("two-claims", [old, {**old, "title": "second claim", "body": "Second."}], {"x1": "dev-01"}, {"x1": "dev-01"})
+    # the owner's word on the claim wins
+    drain, claims_dir, out = landed("decided", [old, other], {"x1": "dev-01"})
+    set_claims(claims_dir, "alpha", [new])
+    proc = run_assemble(drain, claims_dir, out, *keep_both(tmp, "alpha/domain:named-outputs#outputs reproduce from cache"))
+    assert proc.returncode == 0 and "the same evidence stood under" not in proc.stderr and "redacted-outputs.md" in files(out), proc.stderr
+    # a held old topic is left alone though the drain does not bring it
+    drain, claims_dir, out = landed("held", [old, other], {"x1": "dev-01"})
+    set_claims(claims_dir, "alpha", [new, {**old, "body": "Old text, extended."}])
+    proc = run_assemble(drain, claims_dir, out, "--hold", _hold_file(tmp, ["alpha/domain:redacted-outputs"]))
+    assert proc.returncode == 0 and "redacted-outputs.md" in files(out) and "Old text, extended." not in read(dom(out, "alpha", "domain", "redacted-outputs.md")), proc.stderr
     # a drain that brings the old topic too is rewriting that file, not leaving it stale
     drain, claims_dir, out = landed("both", [old, other], {"x1": "dev-01"})
     set_claims(claims_dir, "alpha", [{**old, "body": "Old text, extended."}, new])

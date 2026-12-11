@@ -618,6 +618,10 @@ def report(run: Run) -> int:
         print("\nREJECTED (hygiene — fix the memory, the corpus did not receive it; this run exits 1):", file=sys.stderr)
         for note in run.rejected_hygiene:
             print(f"  {note}", file=sys.stderr)
+    if run.cross_notes:
+        print("\nREPLACED across topics (one memory's evidence, now under another topic):", file=sys.stderr)
+        for note in run.cross_notes:
+            print(f"  {note}", file=sys.stderr)
     if run.retired_in:
         print("\nRETIRED in another part of the topic (a supersede reached the section where it lived):", file=sys.stderr)
         for note in run.retired_in:

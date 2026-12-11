@@ -199,6 +199,8 @@ def index_role(run: Run, role: str) -> None:
                     if h not in target["observations"]:
                         target["observations"].append(h)
                 for sl in node.get("slices", []):
+                    if (role, sl) in run.emptied_slices:
+                        continue
                     if sl not in target["slices"]:
                         target["slices"].append(sl)
 

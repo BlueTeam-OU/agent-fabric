@@ -227,6 +227,7 @@ def rewrite_across_topics(run: Run, groups: list[tuple[str | None, str, tuple[st
     the drain brings the old topic too (that file is being rewritten, not stale), or where the owner decided this claim's key.
     The shared slices are not read: their origin is every co-owner's, never one agent's."""
     taken: set[str] = set()
+    on_disk = {(r, k): topics_on_disk(run, r, k) for r, _l, (k, _t), _g in groups if r is not None}
     for role, _label, (klass, topic), group in groups:
         if role is None:
             continue
@@ -240,12 +241,14 @@ def rewrite_across_topics(run: Run, groups: list[tuple[str | None, str, tuple[st
             if key_id in run.decisions or f"{key_id}@{claim['evidence'][0][:12]}" in run.decisions:
                 continue
             incoming_date = claim.get("observed_at") or ""
-            for old_topic, paths in topics_on_disk(run, role, klass).items():
-                if old_topic == topic or old_topic in run.arrived[(role, klass)]:
+            for old_topic, paths in on_disk[(role, klass)].items():
+                # A held topic is not in `arrived` (hold_back removed it before the plan) and nothing of it is written or decided.
+                if old_topic == topic or old_topic in run.arrived[(role, klass)] or f"{role}/{klass}:{old_topic}" in run.held_back:
                     continue
                 for path in paths:
                     meta, sections = read_existing_slice(path)
-                    if path in taken or frozenset(meta.get("derived_from") or []) != evidence or not sections:
+                    # One file only: a topic's other budget parts would be left without their part one.
+                    if len(paths) != 1 or path in taken or frozenset(meta.get("derived_from") or []) != evidence or not sections:
                         continue
                     if len({re.sub(r" \(\d+\)$", "", h) for h in sections}) != 1 or corrected_here(run, [path]):
                         continue
@@ -258,6 +261,8 @@ def rewrite_across_topics(run: Run, groups: list[tuple[str | None, str, tuple[st
                     run.cross_rewrites.append({"role": role, "klass": klass, "topic": old_topic, "headings": list(sections),
                                                "evidence": sorted(evidence), "agent": agent, "slice": in_report(run, path)})
                     notes.append(f"{key_id}  ({agent}; the same evidence stood under {old_topic!r})")
+                    run.applied_decisions.append({"key": key_id, "decision": "supersede", "agent": agent,
+                                                  "observed_at": incoming_date, "rule": "same-agent"})
                     run.retitles.extend({"key": key_id, "old_heading": h, "new_heading": heading, "agent": agent,
                                          "project": run.project, "slice": in_report(run, path), "decided_by": "same-agent"}
                                         for h in sections)

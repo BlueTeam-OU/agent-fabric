@@ -617,7 +617,9 @@ def remove_rewritten_across_topics(run: Run, role: str, klass: str) -> None:
                 continue
             what = remove_sections(path, list(sections), list(sections), functools.partial(clip_description, run))
             retire_writers(run, [f"{in_report(run, path)}#{h}" for h in rec["headings"]])
-            run.retired_in.append(f"{in_report(run, path)}: {', '.join(map(repr, rec['headings']))} {what} (the same evidence is now under another topic)")
+            run.cross_notes.append(f"{in_report(run, path)}: {', '.join(map(repr, rec['headings']))} {what}")
+            if what == "removed":
+                run.emptied_slices.add((role, f"{klass}:{rec['topic']}"))
             run.unchanged.discard(path)
             if path in run.written:
                 run.written.remove(path)
