@@ -148,6 +148,20 @@ def main() -> int:
             check(f"{label}: refused on stderr with the reason, exit 1 (not 3), file unchanged",
                   rc == 1 and out == "" and "refused" in err and "Traceback" not in err and raw(path) == before, f"{rc} {out} {err}")
 
+        print("install.py: a server no longer declared")
+        orphan = {"type": "http", "url": "https://old.example/mcp", "headersHelper": mod.helper("old", "OLD_KEY")}
+        lookalike = {"type": "http", "url": "https://old.example/mcp", "headersHelper": "fabric-secret-run OLD_KEY -- my-own-helper old"}
+        path = config({"mcpServers": {"old": orphan, "lookalike": lookalike, "mine": MINE}})
+        rc, out, err = sync_with({"ok-1": good}, path, "--dry-run")
+        check("dry run says would remove, for the orphan only, and writes nothing",
+              rc == 0 and f"  -  {path} mcpServers.old (would remove: no longer declared in servers.json)\n" in out and "lookalike" not in out
+              and set(servers(path)) == {"old", "lookalike", "mine"}, out + err)
+        rc, out, err = sync_with({"ok-1": good}, path)
+        check("the orphan is removed, said with a -",
+              rc == 0 and f"  -  {path} mcpServers.old (removed: no longer declared in servers.json)\n" in out and "old" not in servers(path), out + err)
+        check("a same-shape entry without the marker is kept byte for byte, as is the login's own",
+              servers(path)["lookalike"] == lookalike and servers(path)["mine"] == MINE)
+
         print("install.py: unusable file")
         for label, doc in (("not JSON", "{nope"), ("top level not an object", "[]"), ("mcpServers not an object", '{"mcpServers": []}'),
                            ("mcpServers a string", '{"mcpServers": "x"}')):

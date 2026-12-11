@@ -123,6 +123,17 @@ def main(argv: list[str]) -> int:
                 del servers[name]
                 changed = True
                 print(f"  -  {where} (removed: {why})")
+    # A server taken out of servers.json (removed or renamed) is no longer walked above, and its entry would stay on
+    # every former holder for good; ours() is what keeps a login's own entry of the same name out of this.
+    for name in [n for n, entry in servers.items() if n not in declared and ours(entry)]:
+        where = f"{path} mcpServers.{name}"
+        why = "no longer declared in servers.json"
+        if dry:
+            print(f"  -  {where} (would remove: {why})")
+        else:
+            del servers[name]
+            changed = True
+            print(f"  -  {where} (removed: {why})")
     if changed:
         data["mcpServers"] = servers
         save(path, data)
