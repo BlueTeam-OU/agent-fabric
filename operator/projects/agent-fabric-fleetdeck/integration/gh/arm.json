@@ -1,10 +1,10 @@
 {
-  "description": "herdr's rules for fabric-pr arm. herdr is a public fork of a Rust terminal multiplexer and the operator's console: it runs the operator's shell sessions, speaks a socket API, and ships binaries that users install by piping a script. boundary.paths: CI, release and deploy workflows and their owner lists (.github/), the git hooks (.githooks/), the dependency and build surface (Cargo.toml and Cargo.lock at any depth, build.rs, .cargo/, rust-toolchain.toml, clippy.toml, the Nix flake and nix/, justfile), every script that builds, releases, vendors, packages or tests an installer (scripts/, packaging/), the installers and the release manifests they download from (distribution/install.*, distribution/latest.json, distribution/preview.json), the vendored third-party code, which is supply surface (vendor/), the harness and editor wiring that can load code or instructions (.claude/, .mcp.json, .agents/, .pi/, .zed/), and words where the boundary is a file anywhere (secret, credential, token, auth, signing, trust, api key, private key). The bare word key is not on it: a terminal's keyboard handling is its product, not its trust. boundary.exempt is dropped first, but never under .github/, .claude/, .agents/ or .pi/ (a skill or a command file is what the harness runs, not prose): Markdown and MDX prose, the documentation tree docs/, and .agent-fabric/. No classes. waiver_role is null: only the owner waives the boundary. Since 2026-12-11 (boundary.changes) a key or credential file (.env, .pem, .key, .p12, .pfx, .asc, .gpg, .kdbx, .ovpn, .ssh/, id_rsa/ecdsa/ed25519, .netrc, .pgpass) is boundary at any depth and never exempt, and so is a non-prose file or directory named for a secret, credential, token or API or private key, .agent-fabric/ included.",
+  "description": "herdr's rules for fabric-pr arm. herdr is a public fork of a Rust terminal multiplexer and the operator's console: it runs the operator's shell sessions, speaks a socket API, and ships binaries that users install by piping a script. boundary.paths: CI, release and deploy workflows and their owner lists (.github/), the git hooks (.githooks/), the dependency and build surface (Cargo.toml and Cargo.lock at any depth, build.rs, .cargo/, rust-toolchain.toml, clippy.toml, the Nix flake and nix/, justfile), every script that builds, releases, vendors, packages or tests an installer (scripts/, packaging/), the installers and the release manifests they download from (distribution/install.*, distribution/latest.json, distribution/preview.json), the vendored third-party code, which is supply surface (vendor/), the harness and editor wiring that can load code or instructions (.claude/, .mcp.json, .agents/, .pi/, .zed/), and words where the boundary is a file anywhere (secret, credential, token, auth, signing, trust, api key, private key). The bare word key is not on it: a terminal's keyboard handling is its product, not its trust. boundary.exempt is dropped first, but never under .github/, .claude/, .agents/ or .pi/ (a skill or a command file is what the harness runs, not prose): Markdown and MDX prose, the documentation tree docs/, and .agent-fabric/. No classes. waiver_role is null: only the owner waives the boundary. Since 2026-12-11 no key or credential file is exempt; boundary.changes (\"2026-12-11 sensitive files never exempt\") says what this file's exempt refuses, and where.",
   "boundary": {
-    "paths": "^\\.github/|^\\.githooks/|^\\.cargo/|(^|/)Cargo\\.(toml|lock)$|(^|/)build\\.rs$|^rust-toolchain(\\.toml)?$|^clippy\\.toml$|^flake\\.(nix|lock)$|^nix/|^justfile$|^scripts/|^packaging/|^distribution/(install\\.|latest\\.json$|preview\\.json$)|^vendor/|^\\.claude/|^\\.mcp\\.json$|^\\.agents/|^\\.pi/|^\\.zed/|secret|credential|token|auth|signing|trust|api[-_]?key|private[-_]?key|(?:^|/)\\.env|\\.(?:pem|key|p12|pfx|asc|gpg|kdbx|ovpn)$|(?:^|/)\\.ssh/|(?:^|/)id_(?:rsa|ecdsa|ed25519)|(?:^|/)\\.(?:netrc|pgpass)$",
-    "exempt": "^(?!(?i:\\.github|\\.claude|\\.agents|\\.pi)/)(?!.*(?i:(?:^|/)\\.env|\\.(?:pem|key|p12|pfx|asc|gpg|kdbx|ovpn)$|(?:^|/)\\.ssh/|(?:^|/)id_(?:rsa|ecdsa|ed25519)|(?:^|/)\\.(?:netrc|pgpass)$|(?:^|/)[^/]*(?:secret|credential|token|api[-_]?key|private[-_]?key)[^/]*/|(?:secret|credential|token|api[-_]?key|private[-_]?key)[^/]*(?<!\\.md)(?<!\\.mdx)$))(.*\\.mdx?$|docs/|\\.agent-fabric/)",
+    "paths": "^\\.github/|^\\.githooks/|^\\.cargo/|(^|/)Cargo\\.(toml|lock)$|(^|/)build\\.rs$|^rust-toolchain(\\.toml)?$|^clippy\\.toml$|^flake\\.(nix|lock)$|^nix/|^justfile$|^scripts/|^packaging/|^distribution/(install\\.|latest\\.json$|preview\\.json$)|^vendor/|^\\.claude/|^\\.mcp\\.json$|^\\.agents/|^\\.pi/|^\\.zed/|secret|credential|token|auth|signing|trust|api[-_]?key|private[-_]?key|(?:^|/)\\.env|\\.(?:pem|key|p12|pfx|asc|gpg|kdbx|ovpn|keystore|jks|ppk)$|(?:^|/)\\.ssh/|(?:^|/)id_(?:rsa|ecdsa|ed25519)|(?:^|/)\\.(?:netrc|pgpass)$",
+    "exempt": "^(?!(?i:\\.github|\\.claude|\\.agents|\\.pi)/)(?!.*(?i:(?:^|/)\\.env|\\.(?:pem|key|p12|pfx|asc|gpg|kdbx|ovpn|keystore|jks|ppk)$|(?:^|/)\\.ssh/|(?:^|/)id_(?:rsa|ecdsa|ed25519)|(?:^|/)\\.(?:netrc|pgpass)$|(?:^|/)[^/]*(?:secret|credential|token|api[-_]?key|private[-_]?key)[^/]*/|(?:secret|credential|token|api[-_]?key|private[-_]?key)[^/]*(?<!\\.md)(?<!\\.mdx)$))(.*\\.mdx?$|docs/|\\.agent-fabric/)",
     "changes": {
-      "2026-12-11 sensitive files never exempt": "Sensitive files never exempt (2026-12-11, j69, from REQUEST 01a24d81-da4a-7ca6-a368-bcdfc348d0ff, as PR #643 did for blueteam-accounting, its review F1/F2): the exempt no longer lets out a key or credential file (.env, .pem/.key/.p12/.pfx/.asc/.gpg/.kdbx/.ovpn, .ssh/, id_rsa/ecdsa/ed25519, .netrc/.pgpass) nor a non-prose file or directory named for a secret, credential, token or API or private key, wherever it sits, .agent-fabric/ included; its directory anchors read case-insensitively; paths gain the file alternatives it lacked. A prose file merely named for the word (memory/.../token-expiry.md) stays exempt. Measured on the default branch's tracked files: none leaves the boundary; a widening, which needs no owner's word."
+      "2026-12-11 sensitive files never exempt": "Key and credential files never exempt (2026-12-11, j69, from REQUEST 01a24d81-da4a-7ca6-a368-bcdfc348d0ff, as PR #643 did for blueteam-accounting, its review F1/F2; PR #869 review 9a4f9079 F1-F4): paths gains the key-file alternatives it lacked (.env at any depth, .pem/.key/.p12/.pfx/.asc/.gpg/.kdbx/.ovpn/.keystore/.jks/.ppk, .ssh/, id_rsa/ecdsa/ed25519, .netrc/.pgpass). The exempt never lets out a key file, anywhere, nor a non-prose file or a directory named for secret, credential, token, API key, private key, applied everywhere the exempt reaches (Markdown, docs/, .agent-fabric/); its directory anchors read case-insensitively. A Markdown file merely named for the word (memory/.../token-expiry.md) stays exempt. Each alternative is pinned by a case under an exempt prefix. Measured on the default branch's tracked files: none leaves the boundary; a widening, which needs no owner's word."
     },
     "cases": [
       ".github/workflows/release.yml",
@@ -28,20 +28,27 @@
       ".pi/extensions/github-issues-autocomplete/package.json",
       ".agent-fabric/.env",
       ".agent-fabric/x.pem",
+      ".agent-fabric/x.key",
+      ".agent-fabric/x.p12",
+      ".agent-fabric/x.pfx",
+      ".agent-fabric/x.asc",
+      ".agent-fabric/backup.gpg",
+      ".agent-fabric/vault.kdbx",
+      ".agent-fabric/office.ovpn",
+      ".agent-fabric/release.keystore",
+      ".agent-fabric/store.jks",
+      ".agent-fabric/putty.ppk",
+      ".agent-fabric/.ssh/config",
+      ".agent-fabric/id_rsa",
+      ".agent-fabric/id_ecdsa",
+      ".agent-fabric/id_ed25519",
+      ".agent-fabric/.netrc",
+      ".agent-fabric/.pgpass",
       "credentials/access.md",
       ".agent-fabric/secrets.json",
+      ".agent-fabric/token.json",
       ".agent-fabric/API_KEY",
-      "keys/signing.key",
-      ".ssh/config",
-      "deploy/id_rsa",
-      "x.p12",
-      "x.pfx",
-      "backup.gpg",
-      "x.asc",
-      "vault.kdbx",
-      "vpn/office.ovpn",
-      ".netrc",
-      ".pgpass",
+      ".agent-fabric/private_key",
       ".Claude/x.md"
     ]
   },
