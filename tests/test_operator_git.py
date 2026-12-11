@@ -28,6 +28,23 @@ def case_nested_reads_the_engine_under_operator() -> None:
         assert og.env() is None, "the repository asked about is read with the caller's environment"
 
 
+def case_a_repository_pointing_variable_does_not_answer_the_probe() -> None:
+    """A hook or a linked worktree exports GIT_DIR: the probe still reads `top`, not that repository."""
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = nested_fabric(tmp, KEYS)
+        engine, home, _ = split_fabric(os.path.join(tmp, "split"), KEYS)
+        saved = os.environ.get("GIT_DIR")
+        os.environ["GIT_DIR"] = os.path.join(engine, ".git")
+        try:
+            og = roots.operator_git(nested, "origin/main", {}, home=home)
+        finally:
+            if saved is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = saved
+        assert og == roots.OperatorGit(nested, "origin/main", "operator/", False), og
+
+
 def case_split_reads_the_login_clone() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         engine, home, clone = split_fabric(tmp, KEYS)

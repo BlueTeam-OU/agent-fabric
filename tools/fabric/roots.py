@@ -349,9 +349,12 @@ def login_home() -> str:
 
 
 def _git_has(top: str, spec: str) -> bool:
+    # None of the variables that point git elsewhere: a hook's or a linked worktree's GIT_DIR would otherwise
+    # answer for another repository than `top`, and the layout read would not be top's.
+    env = {k: v for k, v in os.environ.items() if k not in REPO_POINTING}
     try:
         return subprocess.run(["git", "-C", top, "cat-file", "-e", spec], capture_output=True,
-                              timeout=60, check=False).returncode == 0
+                              timeout=60, check=False, env=env).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
