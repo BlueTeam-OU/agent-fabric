@@ -105,10 +105,13 @@ that killed the host without privilege and without anything going stale.
    first workspace-trust dialog). A probe answers what a path is or it
    stops the run: only "no such file" (ENOENT, ENOTDIR) reads as absent,
    and any other error, a non-zero exit or a missing answer is a stop,
-   never a "no". The one probe that still reads every failure as "no",
-   the root `test -S` of the account's user-manager bus before the
-   carrier starts, leaves the account installed and says it is not
-   started, which a re-run completes.
+   never a "no". Two probes still read every failure as "no", both the
+   root `test -S` of the account's user-manager bus in
+   `tools/fabric/provisioning/carrier_step.py`: in `start`, before the
+   carrier starts, it leaves the account installed and says it is not
+   started, which a re-run completes; in `leave_dormant`, for a moved
+   account, a failed probe is read as no user manager, and the account
+   is left dormant without its units being stopped.
 7. GitHub's host keys are installed from the committed published set
    (`runtime/provisioning/github-host-keys` and its fingerprints, checked
    by `tests/static.sh`), never from `ssh-keyscan`; a rotation is a

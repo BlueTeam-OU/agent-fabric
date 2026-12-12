@@ -464,8 +464,10 @@ other error stops the run (`PATH_PROBE` in `tools/fabric/provisioning/worker.py`
 
 Two exceptions were left as they are and declined as jobs:
 
-- The root `test -S` of the user-manager bus in `carrier_step.py` still reads a failure as "no". Its "no" starts
-  nothing and says so, and a re-run completes the account, so rule 6 names it rather than hiding it.
+- The root `test -S` of the user-manager bus in `carrier_step.py` still reads a failure as "no", at two call
+  sites, and rule 6 names both rather than hiding them. In `start` its "no" starts nothing and says so, and a
+  re-run completes the account. In `leave_dormant`, for a moved account, a failed probe is read as no user
+  manager: the account is left dormant and its units are not stopped.
 - The test fixture still downgrades `bash -lc` to `-c`, so a real host's profile.d is not exercised by the suite.
 
 The live read-back on a real host is job j982, at j924's first run. It is not done in this amendment.
