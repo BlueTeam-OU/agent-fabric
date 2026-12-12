@@ -63,8 +63,8 @@ expertise and coordination each time something changes.
 
 ## 4. Rationale
 
-The separations — the six things `AGENTS.md` keeps apart (agent, role,
-project, working copy, host, session), and the model beside them — were
+The separations — the seven things `AGENTS.md` keeps apart (agent, role,
+project, working copy, host, session, capability class) — were
 drawn early and have held under pressure: a role moved
 between accounts, a model family replaced under running work, a host
 crash, a provider change. Each time what survived was exactly what had
