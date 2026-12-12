@@ -29,8 +29,9 @@ What each verb does:
                  hashes match (any case, words joined by any separator or none, a digit tail, any tail after two
                  words) with the literal in its `literals`, and the hashes with it: the one way a literal is added, so
                  the list and the hashes never learn it apart. Both are written to temporary files first and replaced
-                 only once both are written; a failure leaves both as they were. A literal already on the list adds no
-                 entry and still exports, so a rerun repairs hashes that fell behind the list.
+                 only once both are written, the hashes first: a failed write leaves both as they were; a failed
+                 second replace leaves the hashes ahead of the list, which a rerun repairs. A literal already on the
+                 list adds no entry and still exports, so a rerun repairs hashes that fell behind the list.
 
 Which literals: every project id and repository name (`remotes`, `moved_from`) in the registry, less agent-fabric's
 own and the operator's own (as project_name_findings exempts them); not an old id (`renamed_from`), which the literal

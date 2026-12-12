@@ -71,7 +71,8 @@ class HashesError(ValueError):
 
 
 def load(path: str) -> dict:
-    """{"max_words": int, "names": set, "projects": set, "programs": set}; HashesError naming what is wrong."""
+    """{"max_words": int, and each of KINDS ("names", "name_prefixes", "projects", "programs"): a frozenset of hex
+    digests}; HashesError naming what is wrong, a kind missing included."""
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
