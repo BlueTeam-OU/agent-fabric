@@ -316,8 +316,12 @@ def case_a_live_read_on_a_tree_without_the_data_fails_naming_the_path() -> None:
     """The helpers the converted tests read operator data through: a missing path, an empty directory's glob and an
     absent file each fail with the path in the message; each has its positive control on a tree that holds the data."""
     import tempfile
+    from unittest import mock
+    import instance_fixtures
     from instance_fixtures import live, live_glob, live_json
-    with tempfile.TemporaryDirectory() as tmp:
+    # The unmarked answer whatever this run's marker: on a run with no operator by design (CHECKS_ELSEWHERE) the
+    # helpers skip instead, which tests/test_operator_checks_elsewhere.py holds; this case is the failure's wording.
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(instance_fixtures, "CHECKS_ELSEWHERE", False):
         empty = os.path.join(tmp, "projects")
         os.mkdir(empty)
         for call in (lambda: live(os.path.join(tmp, "policies", "x.json")), lambda: live_json(os.path.join(tmp, "x.json")),
