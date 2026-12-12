@@ -522,6 +522,130 @@ def test_j207_a_source_accounts_root_named_by_the_environment_is_not_written(tmp
         sorted(set(tree_bytes(source)) - set(source_before))
 
 
+def _separate_operator_run(tmp: str, name: str, *flags: str):
+    """A drain by command line over a fixture with an engine that keeps no operator/ and an operator apart from it.
+    `out` (ta.build's tree, instance data at its top) is the operator; the engine is an empty directory."""
+    sub = os.path.join(tmp, name)
+    os.makedirs(sub)
+    drain, claims_dir, operator = ta.build(sub, {"alpha": ta.claims("alpha", [
+        {"class": "domain", "topic": "t", "title": "D", "body": "Domain text.", "evidence": ["h1"]},
+        {"class": "solution", "topic": "t", "title": "S", "body": "Solution text.", "evidence": ["h1"]},
+        {"class": "domain", "topic": "both", "title": "B", "body": "Shared text.", "evidence": ["h1"], "shared_with": ["beta"]},
+    ])})
+    engine = os.path.join(sub, "engine")
+    os.makedirs(engine)
+    wc = ta.working_copy(operator)
+    os.makedirs(os.path.join(wc, ".agent-fabric"))
+    with open(os.path.join(wc, ".agent-fabric", "hygiene.json"), "w", encoding="utf-8") as fh:
+        json.dump(ta.HYGIENE, fh)
+    env = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+    proc = subprocess.run(
+        [sys.executable, ta.ASSEMBLE, "--claims", claims_dir, "--drain", drain, "--project", ta.PROJECT,
+         "--working-copy", wc, "--stamp", "2026-01-01", *flags],
+        capture_output=True, text=True, env=env, cwd=sub)
+    return proc, engine, operator
+
+
+def test_j216_a_drain_names_an_operator_tree_apart_from_the_engine(tmp: str) -> None:
+    """ADR-045 step D: the engine keeps no operator/, the corpus is another repository. --operator names it beside
+    --fabric (the engine): the domain slice and the report land in the operator's tree, the engine is not written, and the
+    report has the keys a drain with both in one tree has (j215's)."""
+    base = os.path.join(tmp, "oneTree")
+    os.makedirs(base)
+    drain, claims_dir, out = ta.build(base, {"alpha": ta.claims("alpha", [
+        {"class": "domain", "topic": "t", "title": "D", "body": "Domain text.", "evidence": ["h1"]},
+        {"class": "solution", "topic": "t", "title": "S", "body": "Solution text.", "evidence": ["h1"]},
+    ])})
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    with open(os.path.join(ta.working_copy(out), ".agent-fabric", "memory", "last-drain-report.json"), encoding="utf-8") as fh:
+        baseline_keys = sorted(json.load(fh))
+    proc, engine, operator = _separate_operator_run(tmp, "apart", "--fabric", os.path.join(tmp, "apart", "engine"),
+                                                    "--operator", os.path.join(tmp, "apart", "roles"))
+    assert proc.returncode == 0, proc.stderr
+    assert os.path.exists(ta.dom(operator, "alpha", "domain.md")), "the domain slice is not in the operator tree"
+    assert os.path.exists(ta.proj(operator, "alpha", "solution.md"))
+    assert os.path.isdir(os.path.join(operator, "memory", "shared")), "no shared slice in the operator tree"
+    assert tree_bytes(engine) == {engine + os.sep: b""}, sorted(tree_bytes(engine))   # the empty directory the fixture made
+    reports = [os.path.join(dp, n) for dp, _d, ns in os.walk(operator) for n in ns if n == "last-drain-report.json"]
+    assert len(reports) == 1, "the report is not in the operator tree"
+    with open(reports[0], encoding="utf-8") as fh:
+        assert sorted(json.load(fh)) == baseline_keys
+
+
+def test_j216_an_exported_operator_stays_refused_unless_the_run_names_it(tmp: str) -> None:
+    """What intake's refusal guards (2026-10-31): domain and shared slices going to a tree the run did not name. An
+    exported AGENT_FABRIC_OPERATOR naming another tree still stops a run with no --fabric and no --operator, before it
+    writes; --operator naming it is the on-purpose spelling, and the login's own operator clone is no foreign tree (not exercised here: the clone is found through the password
+    database, never $HOME, so a fixture cannot place one)."""
+    sub = os.path.join(tmp, "refuse")
+    os.makedirs(sub)
+    drain, claims_dir, operator = ta.build(sub, {"alpha": ta.claims("alpha", [
+        {"class": "domain", "topic": "t", "title": "D", "body": "Domain text.", "evidence": ["h1"]}])})
+    wc = ta.working_copy(operator)
+    os.makedirs(os.path.join(wc, ".agent-fabric", "memory"))
+    cmd = [sys.executable, ta.ASSEMBLE, "--claims", claims_dir, "--drain", drain, "--project", ta.PROJECT,
+           "--working-copy", wc, "--stamp", "2026-01-01"]
+    env = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+    before = tree_bytes(operator)
+    refused = subprocess.run(cmd, capture_output=True, text=True, env={**env, "AGENT_FABRIC_OPERATOR": operator}, cwd=sub)
+    assert refused.returncode != 0 and f"AGENT_FABRIC_OPERATOR names {operator}" in refused.stderr, refused.stderr
+    assert f"pass --operator {operator}" in refused.stderr, refused.stderr
+    assert tree_bytes(operator) == before, "the run wrote before it refused"
+    notdir = subprocess.run([*cmd, "--operator", os.path.join(sub, "nope")], capture_output=True, text=True, env=env, cwd=sub)
+    assert notdir.returncode != 0 and "is not a directory" in notdir.stderr, notdir.stderr
+    # --operator names it: past the refusal (the run then fails or not on its own terms, never with the refusal).
+    named = subprocess.run([*cmd, "--operator", operator], capture_output=True, text=True,
+                           env={**env, "AGENT_FABRIC_OPERATOR": operator}, cwd=sub)
+    assert "names" not in named.stderr or "AGENT_FABRIC_OPERATOR names" not in named.stderr, named.stderr
+    assert os.path.exists(ta.dom(operator, "alpha", "domain.md")), named.stderr
+
+
+def test_j216_the_login_clone_is_the_operator_only_when_the_engine_keeps_none(tmp: str) -> None:
+    """After step D (engine without operator/) the login's own operator clone is the default operator and an exported
+    variable naming it passes the refusal; while the engine keeps operator/ it is neither (the run it formerly refused
+    would write domain and shared slices into a second tree). Another tree is refused either way. In process: the clone
+    is found through the password database, which a subprocess cannot be pointed away from."""
+    import argparse
+    from unittest import mock
+    from assembler import intake
+    from instance_fixtures import login_home_at, split_fabric
+    roots = intake.layout.roots
+    engine, home, clone = split_fabric(tmp, {})
+    kept = os.path.join(tmp, "kept-engine")
+    os.makedirs(os.path.join(kept, "operator"))
+    foreign = os.path.join(tmp, "foreign")
+    os.makedirs(foreign)
+    saved_root = intake.layout.FABRIC_ROOT
+
+    def run(root: str, exported: str | None):
+        env = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+        if exported:
+            env["AGENT_FABRIC_OPERATOR"] = exported
+        with login_home_at(roots, home), mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(roots, "code_root", lambda: root):
+            intake.layout.FABRIC_ROOT = root
+            try:
+                intake.refuse_foreign_root()
+                refused = False
+            except SystemExit:
+                refused = True
+            if not refused:
+                try:
+                    intake.open_layout(argparse.Namespace(fabric=None, operator=None, project="agent-fabric", working_copy=[], checkouts={}))
+                except SystemExit:
+                    pass   # the fixture has no registry; the operator is set before the project is looked up
+            return refused, os.environ.get("AGENT_FABRIC_OPERATOR")
+
+    try:
+        assert run(engine, None) == (False, clone), "step D: the login's clone is not the default operator"
+        assert run(engine, clone) == (False, clone), "step D: the exported own clone was refused"
+        assert run(engine, foreign)[0], "step D: another tree was accepted"
+        assert run(kept, None) == (False, None), "operator/ in the engine: a fallback to the clone"
+        assert run(kept, clone)[0], "operator/ in the engine: the exported own clone was accepted"
+    finally:
+        intake.layout.FABRIC_ROOT = saved_root
+
+
 def main() -> int:
     cases = [
         test_an_owner_named_only_in_shared_with_gets_its_index,
@@ -538,6 +662,9 @@ def main() -> int:
         test_j485_a_body_that_carries_its_own_observed_footer_gets_one_footer,
         test_j485_a_slice_re_rendered_from_a_body_with_its_footer_carries_one,
         test_j88_a_run_writes_only_into_the_fabric_and_working_copy_it_names,
+        test_j216_a_drain_names_an_operator_tree_apart_from_the_engine,
+        test_j216_an_exported_operator_stays_refused_unless_the_run_names_it,
+        test_j216_the_login_clone_is_the_operator_only_when_the_engine_keeps_none,
         test_j209_a_section_named_in_prose_that_its_target_lacks_is_reported_beside_the_links,
         test_j207_a_source_accounts_root_named_by_the_environment_is_not_written,
         test_j112_every_link_and_references_topic_that_resolves_to_no_slice_is_reported,
