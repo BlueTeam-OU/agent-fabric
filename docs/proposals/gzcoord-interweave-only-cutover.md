@@ -2,7 +2,7 @@
 
 **Status 2026-11-19.** The owner answered D1, D2, D4, D5 and D10 on 2026-11-13, and D6, D7 and
 D8 on 2026-11-15, each as recommended (§7). D3's first half is done: #573 merged on 2026-11-13.
-W1 is done: #573's real-carrier read-back is the 2026-11-15 drill's record. D9 is answered: the two-host read-back of 2026-11-29 passed, data and control (§7). Two records say what was decided: ADR-041 rule 7 (D4, with two conditions of fabric-coordinator's, §7)
+W1 is done: #573's real-carrier read-back is the 2026-11-15 drill's record. D9 is answered in part: the two-host read-back of 2026-11-29 passed, data and control, within the limits §7 names. Two records say what was decided: ADR-041 rule 7 (D4, with two conditions of fabric-coordinator's, §7)
 and ADR-064 §7 (D1, D2, D5, D10), both amended 2026-11-14. The other records in §4 change when
 each gate's word is given. W2 to W14, W17 and W18 are done (§5): W6, W7 and W8 merged as
 #613, W7's Stop-hook probe is on #612, W11 and W17's code are #623, W17's records
@@ -478,6 +478,9 @@ recommended:
   2026-11-14 (#597). A login there sends without dialling out: the 2026-11-29 two-host read-back
   carried messages both ways and fabric-ctl's control over the connection develop-qzapp opened, and
   fabric-h2 dials nobody (`docs/live-checks/2026-11-29-two-host-read-back-data.md`, `-control.md`).
+  Its limits: on fabric-h2 only a throwaway login (`fabric-probe-h2`) was read, and on
+  develop-qzapp only the coordinator's; an action signed by fabric-h2's own operator key, ordered
+  from fabric-h2, was not read; and the route of two `gateway` answers in the log was not traced.
 
 ## 8. What happens first
 
