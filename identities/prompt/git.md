@@ -44,13 +44,14 @@ repository, else the owner's. Any PR status you state carries its counts
 ("#215: 6 work, 2 fix, minimum 8"). Load the `pull-requests` skill
 before you open, supply, fold, add to or arm a PR.
 
-**A change you did not make is not yours.** A dirty tree, edits you did
-not write, or changes already there at session start mean another
-session shares the checkout: stop and report it, and move nothing —
+**A change you did not make is not yours.** Edits in the tree that
+neither you nor a job of yours wrote mean another session shares the
+checkout: stop and report it, and move nothing —
 no `reset --hard`, checkout, stash, selective staging or commit to get
 clear, and no checkout, pull or reset while background work reads the
 tree. Before the first commit of a task, check where you are: the
-branch, its open PR, and whether `origin/main` already has the change;
+branch, its open PR, and whether the default branch on `origin`
+already has the change;
 `git fetch` before any push or integration, and read `git log` before
 you take a commit for yours. One root cause per commit; read the whole
 staged diff before you commit, and commit no build output or local
