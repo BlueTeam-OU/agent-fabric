@@ -1010,6 +1010,15 @@ def main() -> int:
     check("root's copies held equal: ENGINE_MARKER and PRE_MOVE_MARKER are roots', OPERATOR_DIR is hook_entry's OPERATOR",
           (ms.ENGINE_MARKER, ms.PRE_MOVE_MARKER, ms.OPERATOR_DIR) == (roots.ENGINE_MARKER, roots.PRE_MOVE_MARKER,
                                                                       hook_entry.OPERATOR))
+    with open(os.path.join(ROOT, "runtime", "hosts", "README.md"), encoding="utf-8") as fh:
+        runbook = fh.read()
+    at = runbook.index("10. **The managed settings (ADR-043).**")
+    step10 = runbook[at:runbook.index("\n## ", at)]
+    check("the host runbook's step 10 teaches the split install: the operator's sha by ls-remote, --operator-sha, "
+          "the snapshot named by both shas",
+          "after ADR-045 step D" in step10
+          and "ls-remote origin refs/heads/main" in step10.split("blueteam-fabric", 1)[-1]
+          and "--operator-sha <that sha>" in step10 and "fabric-<engine>-<operator>" in step10, step10[-600:])
     check("the default operator repository beside an account's engine clone is roots.operator_clone",
           ms.default_operator_repo(roots.account_clone("/home/x")) == roots.operator_clone("/home/x"),
           ms.default_operator_repo(roots.account_clone("/home/x")))
