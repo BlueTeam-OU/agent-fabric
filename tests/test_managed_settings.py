@@ -35,7 +35,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from instance_fixtures import own_instance_tree  # noqa: E402
+from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line  # noqa: E402
 from git_env import git_env, scrub_process_env  # noqa: E402
 own_instance_tree()
 scrub_process_env()
@@ -931,10 +931,18 @@ def main() -> int:
           set(ms.SHIMMED) == set(roots._MOVING) - engine_side, sorted(set(ms.SHIMMED) ^ (set(roots._MOVING) - engine_side)))
     own = ms.snapshot_entries(ROOT, git(ROOT, "rev-parse", "HEAD"))
     own_paths = [p for _m, _o, p in own]
-    check("this checkout's own HEAD snapshots, and the operator's roles, policies, routing, registry and hosts are in it",
-          all(any(p.startswith(w) for p in own_paths) for w in (
-              "operator/identities/roles/", "operator/policies/", "operator/routing/",
-              "operator/projects/registry.json", "operator/runtime/hosts/registry.json")), own_paths[:5])
+    own_label = "this checkout's own HEAD snapshots, and the operator's roles, policies, routing, registry and hosts are in it"
+    # The operator's tree in this checkout is live data: with none here, the check fails naming it, or, where the run
+    # has no operator by design (after move-plan step D), says it was not read. The snapshot's shape is still judged.
+    try:
+        live(OPERATOR)
+        check(own_label, all(any(p.startswith(w) for p in own_paths) for w in (
+            "operator/identities/roles/", "operator/policies/", "operator/routing/",
+            "operator/projects/registry.json", "operator/runtime/hosts/registry.json")), own_paths[:5])
+    except OperatorAbsent as exc:
+        print(skip_line(own_label, exc))
+    except AssertionError as exc:
+        check(own_label, False, exc)
     check("...every entry a regular file: no shim link is carried into the snapshot",
           all(m in ("100644", "100755") for m, _o, _p in own))
 
