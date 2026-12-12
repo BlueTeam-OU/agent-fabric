@@ -31,7 +31,7 @@ from typing import Any
 import anchors
 import memory_check
 import roots
-from assembler.core import layout, Run
+from assembler.core import layout, operator_outside_engine, Run
 from assembler.slices import anchors_of, claim_heading, read_existing_slice
 from assembler.targets import slice_candidates
 
@@ -92,10 +92,12 @@ def corpus_of(run: Run, path: str) -> tuple[str, str | None]:
         corpus = project_root
     else:
         corpus = os.path.abspath(roots.memory_dir(engine=layout.FABRIC_ROOT))
-    # The fabric's anchors name engine paths: its tree is the engine, wherever the operator's memory/ is (memory_check.tree_of
-    # answers the operator's own repository for one outside the engine).
-    tree = memory_check.tree_of(corpus) if corpus == project_root else layout.FABRIC_ROOT
-    return tree or layout.FABRIC_ROOT, memory_check.own_project_of(corpus, None)
+    tree = memory_check.tree_of(corpus) or layout.FABRIC_ROOT
+    # The fabric's anchors name engine paths: with the operator's memory/ outside the engine, tree_of answers the operator's
+    # own repository, which holds none of them.
+    if corpus != project_root and operator_outside_engine():
+        tree = layout.FABRIC_ROOT
+    return tree, memory_check.own_project_of(corpus, None)
 
 
 def verdict(run: Run, anchor: str, path: str, meta: dict[str, Any], history: Any) -> str:
