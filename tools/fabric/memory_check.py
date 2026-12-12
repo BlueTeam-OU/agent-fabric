@@ -48,6 +48,11 @@ CONTRACT
            (working_copy), else one named for the id. That checkout absent, the anchor is `unchecked`.
            OBSERVED is the date in
            the section's `*Observed YYYY-MM-DD (role)*` tail.
+  TWO TREES  when the corpus is the operator's own repository (its parent is the AGENT_FABRIC_OPERATOR tree, which lies
+           outside the engine: ADR-045 move-plan step D), a path or anchor is judged in the tree that holds it: an
+           operator path (on_move_list) in the operator's tree, every other in the engine's (roots.engine_root()).
+           A path that is the engine's is never "gone" for being absent from the operator. Everywhere else, the
+           operator inside the engine or no operator at all, the corpus's one tree holds both and nothing changes.
   VERDICT  per path: `exists` (in the tree or an origin's checkout), `stale-hard`
            (in none of them, and every origin's checkout was here to look in),
            `unchecked` (absent where it was looked, and an origin's checkout is not
@@ -141,6 +146,31 @@ def tree_of(corpus: str) -> str | None:
     # its anchors name engine paths, so the checkout is the tree, not operator/.
     engine = os.path.dirname(parent)
     return engine if roots.operator_root(environ={}, engine=engine) == parent else parent
+
+
+def on_move_list(path: str) -> bool:
+    """Whether a repository-relative path is operator data, on or under an item of docs/split/move-plan.md's move list,
+    as roots says: git_path refuses what stays in the engine. `environ={}` and a base of its own make the answer the
+    list's, whatever AGENT_FABRIC_OPERATOR names."""
+    try:
+        roots.git_path(*path.rstrip("/").split("/"), base=os.curdir, environ={})
+    except ValueError:
+        return False
+    return True
+
+
+def engine_of(tree: str, environ=None) -> str | None:
+    """The engine's checkout when `tree` is the operator's own repository outside it (AGENT_FABRIC_OPERATOR naming it, step D
+    of docs/split/move-plan.md), else None: the tree holds the paths it is asked about. An operator inside the engine
+    (operator/) or the engine itself is one tree, and the unset variable names none."""
+    environ = os.environ if environ is None else environ
+    if not roots.operator_named(environ):
+        return None
+    engine = os.path.realpath(roots.engine_root(environ))
+    operator = os.path.realpath(tree)
+    if os.path.realpath(roots.operator_root(environ)) != operator or os.path.commonpath([operator, engine]) in (operator, engine):
+        return None
+    return engine
 
 
 def own_project_of(corpus: str, given: str | None) -> str | None:
@@ -532,14 +562,31 @@ def verdict_of(paths: list[dict], anchors: list[dict] | None = None, observed: s
     return "fresh" if paths or anchors else "no-anchor"
 
 
+_FROM_ENVIRONMENT = object()
+
+
 def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: str | None = None,
-          history: History | None = None) -> list[dict]:
+          history: History | None = None, engine=_FROM_ENVIRONMENT) -> list[dict]:
+    """`engine`: the engine's checkout when `tree` is the operator's repository apart from it (engine_of; the default
+    asks the environment), whose paths are then judged there, each in the tree that holds it; None for one tree."""
     if not os.path.isdir(corpus):
         raise Refused(f"no corpus at {corpus}")
     history = history or History()
     own = own_project_of(corpus, project)
+    if engine is _FROM_ENVIRONMENT:
+        engine = engine_of(tree)
+
+    def holder(path: str) -> str:
+        return engine if engine and not path.startswith("../") and not on_move_list(path) else tree
+
+    def held_in(path: str, where: list[str]) -> list[str]:
+        """`where` with the corpus's tree read as the tree that holds `path`."""
+        return [holder(path) if t_ == tree else t_ for t_ in where]
+
     rows = []
     tops: dict[str, set[str]] = {tree: known_dirs(tree)}      # a tree that cannot be read is a refusal, slices or none
+    if engine:
+        tops[engine] = known_dirs(engine)
     for sl in read_corpus(corpus):
         if "why" in sl:
             rows.append({"slice": sl["rel"], "heading": "", "verdict": "unreadable", "paths": [], "why": sl["why"]})
@@ -558,18 +605,18 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
                 usable.append(t_)
         trees = usable
         # What is a path is what any tree the slice may belong to has at its top level.
-        known = set(extra_dirs or []).union(tops[tree], *(tops[t_] for t_ in trees))
+        known = set(extra_dirs or []).union(tops[tree], *(tops[t_] for t_ in trees), *([tops[engine]] if engine else []))
         for heading, text in sl["sections"].items():
             paths = []
             for p in cited(text, known):
-                state, why = status(p, tree, trees, missing)
+                state, why = status(p, tree if p.startswith("../") else holder(p), held_in(p, trees), missing)
                 paths.append({"path": p, "status": state, **({"why": why} if why else {})})
             observed, role = observed_of(text)
             anchors = []
             for a in slices.anchors_of(text):
                 project = anchor_syntax.split(a)[0]
                 where, why = named_trees(project, sl["meta"], tree, own) if project else (trees, missing)
-                anchors.append(judge_anchor(a, where, why, observed, history))
+                anchors.append(judge_anchor(a, held_in(anchor_syntax.split(a)[1], where), why, observed, history))
             row = {"slice": sl["rel"], "heading": heading, "verdict": verdict_of(paths, anchors, observed), "paths": paths, "anchors": anchors,
                    **({"observed": observed} if observed else {}), **({"role": role} if role else {})}
             if anchors and observed is None and row["verdict"] == "unchecked" and not any(a["status"] == "unchecked" for a in anchors):
@@ -668,7 +715,8 @@ def main(argv: list[str]) -> int:
         tree = os.path.abspath(a.tree) if a.tree else tree_of(corpus)
         if tree is None:
             raise Refused(f"{corpus} is not a memory/ directory: name the tree its paths belong to with --tree")
-        rows = check(corpus, tree, a.known_dir, layout.current_project(a.project))
+        # --tree says where the paths are: one tree, however the environment names the operator.
+        rows = check(corpus, tree, a.known_dir, layout.current_project(a.project), **({"engine": None} if a.tree else {}))
     except Refused as e:
         print(f"fabric-memory-check: {e}", file=sys.stderr)
         return 2
