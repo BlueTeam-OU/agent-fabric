@@ -167,21 +167,26 @@ def dispatch_guard_tree(etc: str | None = None) -> str | None:
 
 def snapshot_environment(tree: str) -> dict[str, str] | None:
     """The environment hook_entry.main gives the guard: only the KEEP variables from this one, AGENT_FABRIC_ROOT=tree,
-    AGENT_FABRIC_PYTHON and PATH. KEEP and PATH are read from the SNAPSHOT'S OWN hook_entry.py, parsed and never run:
+    AGENT_FABRIC_OPERATOR=<tree>/<OPERATOR> where it names one, AGENT_FABRIC_PYTHON and PATH. KEEP, PATH and
+    OPERATOR are read from the SNAPSHOT'S OWN hook_entry.py, parsed and never run:
     a copy here would drift from the file the guard actually runs under (a KEEP that grows is the guard's environment
     changing), and an older snapshot has the older list. None when that file does not say them."""
     try:
         with open(os.path.join(tree, MANAGED_ENTRY), encoding="utf-8") as f:
             module = ast.parse(f.read())
         found = {t.id: ast.literal_eval(n.value) for n in module.body if isinstance(n, ast.Assign)
-                 for t in n.targets if isinstance(t, ast.Name) and t.id in ("KEEP", "PATH")}
+                 for t in n.targets if isinstance(t, ast.Name) and t.id in ("KEEP", "PATH", "OPERATOR")}
     except (OSError, SyntaxError, ValueError):
         return None
-    keep, path = found.get("KEEP"), found.get("PATH")
+    keep, path, operator = found.get("KEEP"), found.get("PATH"), found.get("OPERATOR")
     if not isinstance(keep, tuple) or not isinstance(path, str):
         return None
     env = {k: os.environ[k] for k in keep if k in os.environ}
     env.update(AGENT_FABRIC_ROOT=tree, AGENT_FABRIC_PYTHON=sys.executable, PATH=path)
+    # A hook_entry.py that names OPERATOR exports the snapshot's operator/ (ADR-043 rule 2, A 2026-12-12); an older
+    # one exports none, and its guards fall back to <tree>/operator as they did.
+    if isinstance(operator, str):
+        env["AGENT_FABRIC_OPERATOR"] = os.path.join(tree, operator)
     return env
 
 
@@ -189,7 +194,7 @@ def routing_run(sub: str, provider: str, root: str, tree: str | None, *, stderr=
                 timeout: float | None = None) -> subprocess.CompletedProcess:
     """`routing.py <sub> --me --provider P`. From the guard's tree where there is one, exactly as
     dispatch_guard.routing_map runs it under hook_entry.py: `-E -s ... --fabric <tree>`, and the environment
-    snapshot_environment builds, so an exported AGENT_FABRIC_OPERATOR or PYTHONPATH reaches neither answer. Else from
+    snapshot_environment builds, so the session's AGENT_FABRIC_OPERATOR or PYTHONPATH reaches neither answer. Else from
     the checkout as before, with this process's environment and AGENT_FABRIC_ROOT=<checkout>. A snapshot whose
     hook_entry.py cannot be read is a failed run, never the checkout's answer. `stderr` and `timeout` are
     subprocess.run's (a caller that must print nothing and not wait for ever: status's probe); the installer

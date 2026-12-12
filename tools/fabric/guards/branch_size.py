@@ -304,9 +304,11 @@ def _base_refuse_over(top: str, base: str, environ) -> tuple[int, str]:
     does (roots.operator_git: the checkout AGENT_FABRIC_OPERATOR_GIT names, else the login's clone). A file the
     engine's base lacks is the built-in default as it always was. An operator repository that cannot be read, or
     cannot be named, raises OperatorUnreadable: FLEET standing in would pass a branch over a limit the operator
-    lowered (review of #870, F1)."""
+    lowered (review of #870, F1). Asked with the operator git variables only, as lint._operator_base asks: an
+    exported AGENT_FABRIC_OPERATOR names a working tree, and git reads what git stores; inside the engine it once
+    passed on the built-in default, outside it refused a base whose operator/ was there (j1447)."""
     try:
-        og = roots.operator_git(top, base, environ)
+        og = roots.operator_git(top, base, roots.operator_git_environ(environ))
         rel = og.path("policies", "arming.json")
     except ValueError as e:
         raise OperatorUnreadable(f"cannot name the fleet's arming.json: {e}") from None

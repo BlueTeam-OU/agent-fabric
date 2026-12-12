@@ -258,6 +258,11 @@ def main() -> int:
             report["host_tools"]["managed"] = {"status": "drifted", "detail": "drifted (fabric-0123abcd): etc differs", "snapshot": "0123abcdef", "reasons": ["etc differs", "second"]}
             check("managed not in force carries its first reason only", "managed      drifted (fabric-0123abcd): etc differs\n" in "\n".join(status.render(report, "")) + "\n"
                   and "second" not in "\n".join(status.render(report, "")))
+            check("no operator half (before ADR-045 step D): no operator line", "  operator " not in "\n".join(status.render(report, "")))
+            report["host_tools"]["managed"]["operator"] = {"status": "drifted", "detail": "drifted (operator 89abcdef): moved"}
+            check("after step D the operator half is one line of its own under managed",
+                  "managed      drifted (fabric-0123abcd): etc differs\n  operator   drifted (operator 89abcdef): moved\n"
+                  in "\n".join(status.render(report, "")) + "\n")
             report["host_tools"]["managed"] = {"status": "unknown", "detail": "boom"}
             check("a managed check that could not run is UNKNOWN with its cause", "managed      UNKNOWN: boom" in "\n".join(status.render(report, "")))
             del report["host_tools"]["managed"]
@@ -270,6 +275,19 @@ def main() -> int:
                     fh.write('def check(**kw):\n    return {"state": "in force", "reasons": [], "snapshot": "0123456789abcdef", "ref": kw["ref"]}\n')
                 check("an in-force snapshot is named by its first eight, and the ref asked is origin/main",
                       status.managed_state(scratch)["detail"] == "in force (fabric-01234567)")
+                check("no operator_state from the checker: no operator entry", "operator" not in status.managed_state(scratch))
+                with open(os.path.join(scratch, "tools", "fabric", "managed_settings.py"), "w") as fh:
+                    fh.write('def check(**kw):\n    return {"state": "drifted", "reasons": ["the operator moved"], '
+                             '"snapshot": "0123456789abcdef", "operator_snapshot": "89abcdef01234567", '
+                             '"operator_state": "drifted", "operator_reasons": ["the operator moved", "two"]}\n')
+                check("the checker's operator_state is its own entry, named by the operator sha's first eight, first reason only",
+                      status.managed_state(scratch).get("operator")
+                      == {"status": "drifted", "detail": "drifted (operator 89abcdef): the operator moved"})
+                with open(os.path.join(scratch, "tools", "fabric", "managed_settings.py"), "w") as fh:
+                    fh.write('def check(**kw):\n    return {"state": "in force", "reasons": [], "snapshot": "0123456789abcdef", '
+                             '"operator_snapshot": "89abcdef01234567", "operator_state": "in force", "operator_reasons": []}\n')
+                check("an operator half in force is said in force", status.managed_state(scratch).get("operator")
+                      == {"status": "in force", "detail": "in force (operator 89abcdef)"})
                 os.remove(os.path.join(scratch, "tools", "fabric", "managed_settings.py"))
                 check("managed_state, given a root with no checker, is unknown rather than a default",
                       status.managed_state(scratch)["status"] == "unknown")
