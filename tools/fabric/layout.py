@@ -345,7 +345,8 @@ def project_hygiene_path(project: str) -> str | None:
     """A project's own banned-pattern list, in its working copy: what must
     never appear in a slice because it names the deployment, a sibling
     project, or anything else that is that project's to keep. The fabric
-    carries only the generic patterns (credentials, language)."""
+    carries only the generic patterns (credentials, language, and the
+    shapes in HYGIENE_GENERIC)."""
     wc = working_copy_for(project)
     return os.path.join(wc, PROJECT_DIRNAME, "hygiene.json") if wc else None
 

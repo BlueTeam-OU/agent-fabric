@@ -22,6 +22,7 @@ It never lets a reader list the names, and a keyed hash would need a secret in a
 request's code."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -48,8 +49,10 @@ def word_count(text: str) -> int:
     return len(WORD_RE.findall(text))
 
 
+@functools.lru_cache(maxsize=None)
 def token_hash(token: str) -> str:
-    """sha256 of the scheme and an already normalised token."""
+    """sha256 of the scheme and an already normalised token. Cached: a scan meets the same few thousand words again
+    and again, and the hash was most of the rule's time."""
     h = _PREFIX.copy()
     h.update(token.encode("utf-8"))
     return h.hexdigest()

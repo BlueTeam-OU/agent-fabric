@@ -268,7 +268,9 @@ tree; the words after it say what happens until it is.
     exemption it is. Lint refuses a run of words whose token is hashed
     in a generic file, and a name's in a launch-prompt section too,
     naming the file, the line and the words as they stand there, with
-    or without an operator (A 2026-12-12).
+    or without an operator; where the operator's list is absent, a
+    hashed name is refused in every text its patterns judge, a slice
+    and a payload too, by label and place only (A 2026-12-12).
     `fabric-hygiene export-hashes` is the one writer, deterministic and
     stamped with the operator commit that last touched its inputs;
     `fabric-project import` and `fabric-hygiene add` regenerate it, and

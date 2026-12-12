@@ -89,7 +89,7 @@ from fabric_lint_rules.docs import LENS_DESCRIPTION_CAP, LENS_NAME_RE, PROJECT_P
 from fabric_lint_rules.docs import SESSION_TEMP_REFERENCE, SKILL_CUE_RE, SKILL_DATE_RE  # noqa: E402, F401
 from fabric_lint_rules.docs import SKILL_PR_RE, adr_findings, agent_source_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import check_durable_references, class_doc_findings, doc_path_findings  # noqa: E402, F401
-from fabric_lint_rules.docs import fabric_ref_findings, harness_source_findings, hashed_findings, hygiene_findings  # noqa: E402, F401
+from fabric_lint_rules.docs import fabric_ref_findings, harness_source_findings, hashed_findings, hygiene_findings, load_hashed_names  # noqa: E402, F401
 from fabric_lint_rules.docs import client_findings, key_lineage_findings, license_findings, parse_frontmatter, project_tools_findings, settings_repo_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import payload_shape_findings, project_name_findings, project_rename_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import review_lens_findings, skill_findings  # noqa: E402, F401
@@ -845,6 +845,7 @@ def _main() -> int:
                                  for pid in hygiene_projects})
     except layout.HygieneError as exc:
         findings.append(str(exc))
+    load_hashed_names(root)
 
     # --- the role catalogue ------------------------------------------------
     known_roles: set[str] = set()

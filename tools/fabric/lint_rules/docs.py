@@ -26,6 +26,13 @@ BANNED_PATTERNS: list = []
 PROJECT_PATTERNS: dict[str, list] = {}   # project id -> the set its own slices are held to
 
 
+# The engine's hashes of the fleet list's names (lint_rules/hygiene_hashes.py), loaded in main() only where that list is
+# absent: there they stand in for its literal patterns in every text hygiene_findings judges (a slice, a payload, a
+# prompt section), which agent-fabric's own corpus still is after move-plan step D. Where the list is present, its
+# patterns judge those texts and this stays empty.
+HASHED_NAMES: dict = {}
+
+
 ITALIAN_MARKERS = re.compile(
     r"(?<![a-z])(perch[eé]|per[oò]|quindi|anche|questo|questa|quello|quella|"
     r"dovrebbe|bisogna|abbiamo|siamo|essere|molto|senza|nella|nelle|negli|"
@@ -212,6 +219,9 @@ def hygiene_findings(where: str, text: str, patterns: list | None = None) -> lis
     for pattern, label, _refer_as in (BANNED_PATTERNS if patterns is None else patterns):
         if pattern.search(text):
             out.append(f"{where}: {label}")
+    if HASHED_NAMES and any(hygiene_hashes.line_hits(line, HASHED_NAMES, ("names",)) for line in text.splitlines()):
+        out.append(f"{where}: a name or handle on the fleet's hygiene list, found by its hash in "
+                   f"{hygiene_hashes.HASHES_FILE}: name a person by role, an account by whose it is")
     italian = {w.lower() for w in ITALIAN_MARKERS.findall(text)}
     if len(italian) >= 3:
         out.append(
@@ -910,6 +920,18 @@ def project_name_findings(root: str) -> list[str]:
         except (OSError, UnicodeDecodeError):
             continue
     return findings
+
+
+def load_hashed_names(root: str) -> None:
+    """HASHED_NAMES from the engine's hashes, when the fleet's own list is absent; a missing or broken hashes file leaves
+    it empty, and hashed_findings says so."""
+    HASHED_NAMES.clear()
+    if os.path.lexists(roots.policy("hygiene.json", engine=root)):
+        return
+    try:
+        HASHED_NAMES.update(hygiene_hashes.load(os.path.join(root, hygiene_hashes.HASHES_FILE)))
+    except hygiene_hashes.HashesError:
+        pass
 
 
 def hashed_findings(root: str) -> list[str]:

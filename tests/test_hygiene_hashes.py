@@ -29,7 +29,7 @@ from lint_rules import docs  # noqa: E402
 from lint_rules import hygiene_hashes as hh  # noqa: E402
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
-from test_lint import make_base  # noqa: E402 — the lint suite's minimal fabric, operator/ included
+from test_lint import PROJECT as DEMO, SLICE, make_base, proj  # noqa: E402 — the lint suite's minimal fabric, operator/ included
 
 GIT = shutil.which("git") or "/usr/bin/git"
 LINT = os.path.join(ROOT, "tools", "fabric", "lint.py")
@@ -259,10 +259,24 @@ class CorpusLint(unittest.TestCase):
         shutil.rmtree(roots.operator_root(environ={}, engine=fabric))
         return fabric
 
-    def lint(self, fabric: str) -> tuple[int, str]:
-        p = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--no-siblings"], capture_output=True, text=True,
+    def lint(self, fabric: str, *extra: str) -> tuple[int, str]:
+        p = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--no-siblings", *extra], capture_output=True, text=True,
                            env=env(True), timeout=600, stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout + p.stderr
+
+    def test_a_slice_is_held_to_the_hashed_names_where_the_fleet_list_is_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fabric = self.fabric(tmp)
+            wc = f"{DEMO}={os.path.join(tmp, 'wc-demo')}"
+            said = "solution/who.md: a name or handle on the fleet's hygiene list, found by its hash"
+            write(proj(fabric, "solution", "who.md"), SLICE.replace("A claim with provenance.", "Ask the tester first."))
+            _code, out = self.lint(fabric, "--working-copy", wc)
+            self.assertNotIn(said, out, "the control: the same slice without the name")
+            write(proj(fabric, "solution", "who.md"), SLICE.replace("A claim with provenance.", "Ask Zorblax-Quindar first."))
+            code, out = self.lint(fabric, "--working-copy", wc)
+            self.assertEqual(code, 1, out)
+            self.assertIn(said, out)
+            self.assertNotIn("zorblax", out.casefold(), "a slice's finding names the label and the place, never the hit")
 
     def test_clean_then_a_hashed_literal_and_a_generic_shape_are_refused_with_no_operator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

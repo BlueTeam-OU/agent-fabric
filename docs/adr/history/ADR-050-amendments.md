@@ -130,8 +130,10 @@ repository name, and each program. A program is hashed as spelled. A
 normalised one named like its project would exempt the id in every
 spelling. Lint runs the rule with the operator present too: a rule
 run only without one would meet its first false positive as a red
-public CI. It judges the surfaces the literal rules judge in the
-engine's own text: the generic files and the prompt sections.
+public CI. It judges the engine's generic files and prompt sections, and
+where the operator's list is absent it stands in for that list's
+names in every text the list judges: agent-fabric's own slices stay
+in the public repository after step D.
 
 Words join across one `-`, `_` or `.`, and a name's across spaces too,
 never across a slash or a quote. That keeps legal, as before, a
