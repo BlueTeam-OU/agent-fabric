@@ -21,7 +21,9 @@ THE TREE A RUN WRITES is --fabric when given, else the checkout this file is in.
 AGENT_FABRIC_ROOT or AGENT_FABRIC_OPERATOR naming another tree is refused before anything is written (exit 1): it
 would take the domain and shared slices there while the project slices follow --working-copy. --operator DIR names
 the operator tree apart from the engine (ADR-045 step D: the corpus is its own repository); it is the on-purpose spelling
-for the variable too, and the login's own operator clone is accepted as the variable's value.
+for the variable too. With no operator/ in the engine (after step D) and neither --fabric nor --operator nor the
+variable given, the operator is this login's own clone (~/projects/blueteam-fabric) when it exists, and that clone is
+accepted as the variable's value; while operator/ is in the engine neither holds, and the variable is refused as above.
 
 Where a slice lands is decided by tools/fabric/layout.py from its class:
 domain knowledge under memory/domains/<role>/, everything learned about
