@@ -174,7 +174,8 @@ operator tree. Each one needs a design before it moves:
    `operator/` and the shims both. At step D, `link_rel` links a file of the operator's tree
    through the operator clone beside it (`../blueteam-fabric/identities/...`), the engine's
    own files keep `FABRIC_LINK_PREFIX`, every reader of an index link follows it
-   (`fabric_path`, the lint's two callers of `link_rel`, `memory_index.py`'s slice ids),
+   (`fabric_path`, the lint's two callers of `link_rel`, the lint's `_operator_link` and
+   `layout.resolve_link`, which know only `../agent-fabric/`, `memory_index.py`'s slice ids),
    and the first drain after step E
    re-renders every project's index (drains are held from step C until then, §4). Needed
    before step D.
