@@ -126,8 +126,11 @@ words in `literals`.
 
 `tools/fabric/hygiene-hashes.json` carries a sha256 of the scheme and
 the normalised token of each literal, each project id and
-repository name, and each program. An old id is not hashed: upstream's
-name for a fork stays writable, as the literal rule leaves it. A program is hashed as spelled. A
+repository name, and each program. An old id is not hashed as one:
+upstream's name for a fork stays writable, as the literal rule leaves
+it. An old id the registry also lists as a repository name, current
+or moved from, is hashed as that name and stays refused: the hashes
+judge a spelling, not which field it came from. A program is hashed as spelled. A
 normalised one named like its project would exempt the id in every
 spelling. Lint runs the rule with the operator present too: a rule
 run only without one would meet its first false positive as a red

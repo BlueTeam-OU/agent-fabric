@@ -34,9 +34,10 @@ What each verb does:
 
 Which literals: every project id and repository name (`remotes`, `moved_from`) in the registry, less agent-fabric's
 own and the operator's own (as project_name_findings exempts them); not an old id (`renamed_from`), which the literal
-rule does not count either: upstream's name for a fork stays writable (policies/repo-lifecycle/SKILL.md); every declared
-`programs` name, as the exemption it is (hashed as spelled, not normalised); and every `literals` word of the hygiene
-list's entries.
+rule does not count either: upstream's name for a fork stays writable (policies/repo-lifecycle/SKILL.md), unless it is
+also a repository name the registry lists (a `remotes` or `moved_from` entry's, any project's), which is hashed as that
+and stays refused; every declared `programs` name, as the exemption it is (hashed as spelled, not normalised); and every
+`literals` word of the hygiene list's entries.
 """
 from __future__ import annotations
 

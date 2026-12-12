@@ -264,8 +264,10 @@ tree; the words after it say what happens until it is.
     `agent-fabric-hygiene/v1:` and each literal's normalised token
     (words joined, case folded), for every literal of that list and
     every project id and repository name in the operator's
-    registry; a declared program is hashed as it is spelled, as the
-    exemption it is. Lint refuses a run of words whose token is hashed
+    registry; an old id is not, and stays writable unless the
+    registry also lists it as a repository name, current or moved
+    from, which stays refused; a declared program is hashed as it is
+    spelled, as the exemption it is. Lint refuses a run of words whose token is hashed
     in a generic file, and a name's in a launch-prompt section too,
     naming the file and the line, and a project's words as they stand
     there but never a name's, with or without an operator. A name of

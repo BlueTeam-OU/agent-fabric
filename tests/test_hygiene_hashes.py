@@ -60,11 +60,14 @@ def read_text(path: str) -> str:
         return fh.read()
 
 
-def operator_tree(tmp: str, programs: bool = True) -> str:
-    """An operator with one project (one extra repository name, its program) and a hygiene list naming one person."""
+def operator_tree(tmp: str, programs: bool = True, old_id_is_a_repository: bool = False) -> str:
+    """An operator with one project (one extra repository name, its program) and a hygiene list naming one person;
+    with `old_id_is_a_repository`, the project's old id is also one of its remotes' repository names."""
     op = os.path.join(tmp, "op")
     entry = {"client": "x", "remotes": [f"git@github.com:org/{PROJECT}.git", f"https://github.com/org/{REPO}"],
              "renamed_from": [UPSTREAM]}
+    if old_id_is_a_repository:
+        entry["remotes"].append(f"git@github.com:upstream/{UPSTREAM}.git")
     if programs:
         entry["programs"] = [PROGRAM]
     write(os.path.join(op, "projects", "registry.json"),
@@ -92,9 +95,9 @@ def lint_lines(eng: str) -> list[str]:
 class Spellings(unittest.TestCase):
     """The hashed rule on an engine with no operator anywhere: the hashes alone judge it."""
 
-    def leak(self, text: str) -> list[str]:
+    def leak(self, text: str, **tree) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
-            eng = engine_tree(tmp, operator_tree(tmp))
+            eng = engine_tree(tmp, operator_tree(tmp, **tree))
             shutil.rmtree(os.path.join(tmp, "op"))
             write(os.path.join(eng, "bin", "fabric-x"), f"#!/bin/sh\n{text}\n")
             return lint_lines(eng)
@@ -137,6 +140,12 @@ class Spellings(unittest.TestCase):
 
     def test_an_old_id_stays_writable(self) -> None:
         self.assertEqual(self.leak(f"echo built on {UPSTREAM}"), [], "renamed_from is not hashed: upstream's name stays")
+
+    def test_an_old_id_that_is_also_a_repository_name_is_refused(self) -> None:
+        # The hashes judge a spelling, not the field it came from: an old id the registry also lists as a repository
+        # name is hashed as that name (policies/repo-lifecycle/SKILL.md, ADR-050 rule 12).
+        found = self.leak(f"echo built on {UPSTREAM}", old_id_is_a_repository=True)
+        self.assertTrue(found and "a managed project or repository" in found[0], found)
 
     def test_a_declared_program_exempts_the_id_inside_it(self) -> None:
         self.assertEqual(self.leak("systemctl start frobnitz-widgets.service"), [])
