@@ -168,7 +168,7 @@ fabric-git-rules                          # this working copy's git, branch and 
 fabric-pr gate|arm|post-review|counts …   # a pull request's review gate, arming and work-commit counts (ADR-019, ADR-020)
 ```
 
-Every other `fabric-*` command is in `bin/`, and each answers `--help`.
+Every other `fabric-*` command is in `bin/`, and its header says its usage.
 
 ## Git
 
