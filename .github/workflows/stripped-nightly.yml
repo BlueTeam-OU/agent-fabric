@@ -127,7 +127,24 @@ jobs:
           # ADR-040 §5 rule 1 (A 2026-11-11): EL 10's python3 (3.12) is below the
           # floor and runs python_pin.py only, which the step before this one did.
           echo "host $(python3 -V) bootstraps the pin only"
+      # As ci.yml's platform-smoke: past move-plan step D the operator-data checks say each was skipped and run in
+      # the operator repository's CI (ADR-045, A 2026-12-12); before it the marker is empty and nothing changes.
+      - name: whether origin/main keeps the operator tree (move-plan step D)
+        id: operator
+        run: |
+          # Root in the container, the checkout owned by the runner: named safe for these reads alone.
+          g() { git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
+          g rev-parse --verify -q origin/main >/dev/null || { echo "::error::origin/main does not resolve here: cannot tell whether it keeps the operator tree"; exit 1; }
+          if g cat-file -e origin/main:operator 2>/dev/null || g cat-file -e origin/main:policies/authority.json 2>/dev/null; then
+            echo "origin/main keeps the operator tree: the operator-data checks run here"
+            echo "elsewhere=" >> "$GITHUB_OUTPUT"
+          else
+            echo "origin/main keeps no operator tree: the operator-data checks run in the operator repository's CI, and say so here"
+            echo "elsewhere=1" >> "$GITHUB_OUTPUT"
+          fi
       - name: the suites, as an unprivileged login (a host never runs the fabric as root)
+        env:
+          ELSEWHERE: ${{ steps.operator.outputs.elsewhere }}
         run: |
           set -e
           useradd -m ci && chown -R ci "$GITHUB_WORKSPACE"
@@ -141,4 +158,4 @@ jobs:
           # own suites run, and the gate is elsewhere: for main, CI's authority-and-signing step at merge; for a pull
           # request, that step in the same PR's ci.yml run; a dispatched branch merges nothing from this run.
           if [ "${{ matrix.shard }}" = 1 ]; then first="bash tests/run.sh static && "; last=" && AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1 bash tests/run.sh bash"; fi
-          su ci -c "${on_pin}cd '$GITHUB_WORKSPACE' && ${first}AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"
+          su ci -c "${on_pin}export AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE='$ELSEWHERE' && cd '$GITHUB_WORKSPACE' &&${first}AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"

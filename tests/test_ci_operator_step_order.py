@@ -43,7 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 # sha256 of ci.yml's bytes as last read against rules (a) to (c) above.
-PINNED = "0cd435a6df95f91f3e77961e5f2353e7495eedf3bebfc8b08fd710d40e1bb1c5"
+PINNED = "8372660cd18e82a50ab4fd0d93cd3f5a30c151bdafd049fb71bc8d58fe6b3642"
 
 RULES = """\
   (a) nothing before the step "the branch's authority and signatures" runs the branch's own code

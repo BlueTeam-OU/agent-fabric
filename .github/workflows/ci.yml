@@ -343,7 +343,28 @@ jobs:
             command -v "$t" >/dev/null || { echo "missing after install: $t"; exit 1; }
           done
           host_python_ok || { echo "the platform's python3 is older than $FABRIC_HOST_PYTHON_MIN"; exit 1; }
+      # After move-plan step D origin/main keeps no operator tree, and this job is handed none: the checks that read
+      # operator data (the corpus lint's operator rules, routing.py check's review grade, the tests that read it
+      # through tests/instance_fixtures' live helpers) then say each was skipped, and run in
+      # BlueTeam-OU/blueteam-fabric's own CI against the engine at its engine-ref (ADR-045, A 2026-12-12). The marker
+      # comes from this probe alone, read as guards-and-suites' reads it: while main keeps the tree it is empty and
+      # the job runs exactly as before. A main the probe cannot resolve fails here, never reads as "no tree".
+      - name: whether origin/main keeps the operator tree (move-plan step D)
+        id: operator
+        run: |
+          # Root in the container, the checkout owned by the runner: named safe for these reads alone.
+          g() { git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
+          g rev-parse --verify -q origin/main >/dev/null || { echo "::error::origin/main does not resolve here: cannot tell whether it keeps the operator tree"; exit 1; }
+          if g cat-file -e origin/main:operator 2>/dev/null || g cat-file -e origin/main:policies/authority.json 2>/dev/null; then
+            echo "origin/main keeps the operator tree: the operator-data checks run here"
+            echo "elsewhere=" >> "$GITHUB_OUTPUT"
+          else
+            echo "origin/main keeps no operator tree: the operator-data checks run in the operator repository's CI, and say so here"
+            echo "elsewhere=1" >> "$GITHUB_OUTPUT"
+          fi
       - name: the suites, as an unprivileged login (a host never runs the fabric as root)
+        env:
+          ELSEWHERE: ${{ steps.operator.outputs.elsewhere }}
         run: |
           set -e
           useradd -m ci && chown -R ci "$GITHUB_WORKSPACE"
@@ -352,7 +373,8 @@ jobs:
           first=""; last=""
           if [ "${{ matrix.shard }}" = 1 ]; then first="bash tests/run.sh static && "; last=" && AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1 bash tests/run.sh bash"; fi
           # The python step's per-suite times, for refreshing tests/suite_durations.json; in the workspace, which is ci's.
-          su ci -c "cd '$GITHUB_WORKSPACE' && ${first}AGENT_FABRIC_TEST_DURATIONS='$GITHUB_WORKSPACE/suite-durations.json' AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"
+          # The marker is exported in the login's own command: empty (before step D) is unset to every reader (roots.py).
+          su ci -c "export AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE='$ELSEWHERE' && cd '$GITHUB_WORKSPACE' && ${first}AGENT_FABRIC_TEST_DURATIONS='$GITHUB_WORKSPACE/suite-durations.json' AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"
       - name: per-suite durations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
