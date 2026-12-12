@@ -967,12 +967,19 @@ def hashed_findings(root: str) -> list[str]:
             for spelled in HASHED_SELF:
                 probe = probe.replace(spelled, "")
             hits = hygiene_hashes.line_hits(probe, doc, kinds)
-            if hits:
-                kind, text = hits[0]
-                what = ("a managed project or repository (projects/registry.json); project truth goes in projects/<id>/ "
-                        "or the project's .agent-fabric/ remit" if kind == "projects" else
-                        "a name or handle on the fleet's hygiene list; name a person by role, an account by whose it is")
-                findings.append(f"{relpath}:{n}: {text!r} is {what} (matched by its hash in {hygiene_hashes.HASHES_FILE})")
+            if not hits:
+                continue
+            kind, text = hits[0]
+            # A person's name is never echoed: lint output is a CI log, which outlives a force-push that takes the name
+            # off the branch. The line is enough to find it; a column is not given, as the hit's offsets are in the
+            # probe, which lost the exempt strings before it. A project's id is no person's and is said as written.
+            if kind == "projects":
+                findings.append(f"{relpath}:{n}: {text!r} is a managed project or repository (projects/registry.json); "
+                                "project truth goes in projects/<id>/ or the project's .agent-fabric/ remit "
+                                f"(matched by its hash in {hygiene_hashes.HASHES_FILE})")
+            else:
+                findings.append(f"{relpath}:{n}: a name or handle on the fleet's hygiene list; name a person by role, "
+                                f"an account by whose it is (matched by its hash in {hygiene_hashes.HASHES_FILE})")
     return findings
 
 

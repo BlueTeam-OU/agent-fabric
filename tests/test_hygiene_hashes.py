@@ -101,8 +101,9 @@ class Spellings(unittest.TestCase):
     def test_a_literal_in_engine_text_is_refused_by_its_hash(self) -> None:
         found = self.leak("echo signed by Zorblax")
         self.assertEqual(len(found), 1, found)
-        self.assertTrue(found[0].startswith("bin/fabric-x:2: 'Zorblax' is a name or handle"), found)
+        self.assertTrue(found[0].startswith("bin/fabric-x:2: a name or handle on the fleet's hygiene list"), found)
         self.assertIn(hh.HASHES_FILE, found[0])
+        self.assertNotIn("zorblax", found[0].casefold(), "a name's finding says the place, never the name: lint output is a CI log")
 
     def test_every_spelling_of_a_name_is_refused(self) -> None:
         for text in ("zorblax_quindar", "ZORBLAX-QUINDAR", "ZorblaxQuindar", "zorblaxquindar7", "Zorblax  Quindar",
@@ -289,7 +290,8 @@ class CorpusLint(unittest.TestCase):
                 fh.write("\nThe bridge listens on 10.20.30.40 here.\n")
             code, out = self.lint(fabric)
             self.assertEqual(code, 1, out)
-            self.assertIn("runtime/provisioning/notes.md:3: 'zorblax_quindar' is a name or handle on the fleet's hygiene list", out)
+            self.assertIn("runtime/provisioning/notes.md:3: a name or handle on the fleet's hygiene list", out)
+            self.assertNotIn("zorblax", out.casefold(), "a generic file's finding names the place, never the hit")
             self.assertIn("identities/prompt/team.md: private-network address (10.0.0.0/8)", out,
                           "the generic patterns are the engine's: they run with no operator")
 

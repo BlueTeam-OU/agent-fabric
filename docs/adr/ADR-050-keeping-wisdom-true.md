@@ -267,8 +267,8 @@ tree; the words after it say what happens until it is.
     registry; a declared program is hashed as it is spelled, as the
     exemption it is. Lint refuses a run of words whose token is hashed
     in a generic file, and a name's in a launch-prompt section too,
-    naming the file, the line and the words as they stand there, with
-    or without an operator; where the operator's list is absent, a
+    naming the file and the line, and a project's words as they stand
+    there but never a name's, with or without an operator; where the operator's list is absent, a
     hashed name is refused in every text its patterns judge, a slice
     and a payload too, by label and place only (A 2026-12-12).
     `fabric-hygiene export-hashes` is the one writer, deterministic and
