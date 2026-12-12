@@ -436,7 +436,9 @@ it, so a person's name in it is a privacy matter, not a style one
 (decided 2026-09-16). The same holds for the memory an agent writes for
 itself, since a drain carries it verbatim; and for a secret of any
 shape — a password, an API key, a token, key material — which is never
-knowledge. `policies/hygiene.json` (people) and the credential shapes
+knowledge. `policies/hygiene.json` (people), the engine's generic shapes
+in `tools/fabric/hygiene-generic.json` (addresses, home and scratch
+paths, private links) and the credential shapes
 in `tools/fabric/layout.py` are the fence, together with each project's
 `.agent-fabric/hygiene.json` for its own names — its city, its country,
 the sibling projects. **The assembler substitutes, it does not refuse:**

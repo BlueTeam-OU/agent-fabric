@@ -29,9 +29,11 @@ TOOL = os.path.join(ROOT, "tools", "fabric", "secret_store.py")
 sys.path.insert(0, os.path.dirname(TOOL))
 import secret_store  # noqa: E402 — the id helpers, beside the CLI under test
 from git_env import scrub_process_env  # noqa: E402 — tests/, the script's own directory
-from instance_fixtures import write_secrets_instance  # noqa: E402
+from instance_fixtures import own_instance_tree, write_secrets_instance  # noqa: E402
 from provisioning import host_platform  # noqa: E402 — which tools this platform has no package for
 scrub_process_env()
+# Each case names its fixture fabric as AGENT_FABRIC_OPERATOR; a runner's AGENT_FABRIC_OPERATOR_GIT would outrank it.
+own_instance_tree()
 SECRET = "s3cr3t-value-never-printed"
 
 

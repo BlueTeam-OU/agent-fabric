@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""policies/hygiene.json: an outside (public) IPv4 or global IPv6 address, as a connection log prints a peer, an egress
+"""tools/fabric/hygiene-generic.json (the engine's generic hygiene patterns): an outside (public) IPv4 or global IPv6 address, as a connection log prints a peer, an egress
 or a forward, never reaches a slice, skill or prompt section; the drain writes 'an outside address' in its place, as it
 writes 'a private-network address' for a private one. Four were redacted by hand in an InterWeave drain on the owner's
 word, and no pattern caught them (j191). Every special-use range, the documentation ranges, the well-known public
@@ -18,8 +18,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
-import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import json  # noqa: E402
+import layout  # noqa: E402 — the engine's own file, read where the loader reads it
 
 LEAKS = [
     "peer connected from 5.6.7.8:47132 at 00:16", "dial /ip4/93.184.216.34/tcp/4001/p2p/x", "egress is 81.2.69.x here",
@@ -68,12 +69,9 @@ def main() -> int:
 
     from fabric.assembler.core import hygiene_substitute
 
-    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
-    # SKIP line naming it and the file has nothing else to run.
-    try:
-        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
-    except OperatorAbsent:
-        return 0
+    # The engine's file, which ships with the code: judged with or without an operator (ADR-050 §5 rule 12).
+    with open(layout.HYGIENE_GENERIC, encoding="utf-8") as fh:
+        entries = json.load(fh)["patterns"]
     compiled = [(re.compile(e["pattern"], re.I if e.get("flags") == "i" else 0), e["label"], e.get("refer_as")) for e in entries]
     outside = [t for t in compiled if t[1].startswith("an outside ")]
     check("two patterns, IPv4 and IPv6, each refer_as 'an outside address'",

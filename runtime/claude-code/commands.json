@@ -41,6 +41,7 @@
     "fabric-genimage": "bin/fabric-genimage",
     "fabric-pr": "bin/fabric-pr",
     "fabric-project": "bin/fabric-project",
+    "fabric-hygiene": "bin/fabric-hygiene",
     "fabric-query": "bin/fabric-query",
     "fabric-fleet": "bin/fabric-fleet",
     "fabric-plan": "bin/fabric-plan",
@@ -130,6 +131,9 @@
       },
       "history": {
         "command": "fabric-history"
+      },
+      "hygiene": {
+        "command": "fabric-hygiene"
       },
       "host": {
         "command": "fabric-host"

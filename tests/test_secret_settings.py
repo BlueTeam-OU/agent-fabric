@@ -99,8 +99,10 @@ sys.path.insert(0, os.path.dirname(TOOL))
 import secret_store  # noqa: E402
 import secretstore.settings as S  # noqa: E402
 from git_env import scrub_process_env  # noqa: E402
-from instance_fixtures import write_secrets_instance  # noqa: E402
+from instance_fixtures import own_instance_tree, write_secrets_instance  # noqa: E402
 scrub_process_env()
+# Each case names its fixture fabric as AGENT_FABRIC_OPERATOR; a runner's AGENT_FABRIC_OPERATOR_GIT would outrank it.
+own_instance_tree()
 
 
 def main() -> int:

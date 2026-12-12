@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import project as pj  # noqa: E402
 import roots  # noqa: E402
+from lint_rules import hygiene_hashes as hh  # noqa: E402
 
 GIT = shutil.which("git") or "/usr/bin/git"
 PY = sys.executable
@@ -174,6 +175,8 @@ def main() -> int:
               and "was not found beside this one: pass --like-working-copy" in r.stderr, r.stdout[-300:] + r.stderr)
         check("dry run: a registry diff with the new entry and the date in its note",
               '+    "scratch.proj": {' in r.stdout and '+      "note": "imported 20' in r.stdout)
+        check("dry run: says it would regenerate the engine's hygiene hashes, and does not",
+              f"would regenerate {hh.HASHES_FILE}" in r.stdout and tree_state(base) == before, r.stdout[-300:])
 
         plain = imp(base, *ARGS, "--like", LIKE_FULL, "--role", "python-dev").stdout
         asked = imp(base, *ARGS, "--like", LIKE_FULL, "--role", "python-dev", "--with-trial").stdout
@@ -269,6 +272,10 @@ def main() -> int:
             finally:
                 os.umask(old_umask)
             check(f"--like {like} --write: exit 0, nothing committed", r.returncode == 0 and "nothing committed" in r.stdout, r.stderr)
+            hashes = json.load(open(os.path.join(tree, hh.HASHES_FILE), encoding="utf-8"))
+            check(f"--like {like} --write: the import regenerated the engine's hashes, the new id and repository in them",
+                  f"{hh.HASHES_FILE}: regenerated" in r.stdout and hh.literal_hash("scratch.proj") in hashes["projects"]
+                  and "scratch.proj" not in json.dumps(hashes), r.stdout[-300:])
             reg_text = open(op(tree, "projects", "registry.json"), encoding="utf-8").read()
             reg = json.loads(reg_text)["projects"]
             entry = reg.get("scratch.proj", {})

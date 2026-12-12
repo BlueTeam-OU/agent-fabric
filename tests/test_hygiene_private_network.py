@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""policies/hygiene.json: a private-network IPv4 address (10/8, 192.168/16, 172.16/12, also with a placeholder last octet
+"""tools/fabric/hygiene-generic.json (the engine's generic hygiene patterns): a private-network IPv4 address (10/8, 192.168/16, 172.16/12, also with a placeholder last octet
 such as 192.168.100.x) and a /home/<login>/ path never reach a slice, skill or prompt section, and a version or any other
 dotted number does. Plain script: prints ok/FAIL, exit 1 on any failure. Kills: dropping a range; a pattern loose enough to
 match a four-part version; a lookbehind that lets a longer dotted number through."""
@@ -11,8 +11,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
-import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import json  # noqa: E402
+import layout  # noqa: E402 — the engine's own file, read where the loader reads it
 
 LEAKS = [
     "Reach it at 10.137.0.2 over the bridge.", "10.0.0.1", "(10.255.255.255)", "The LAN is 192.168.100.x here.",
@@ -51,12 +52,9 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
-    # SKIP line naming it and the file has nothing else to run.
-    try:
-        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
-    except OperatorAbsent:
-        return 0
+    # The engine's file, which ships with the code: judged with or without an operator (ADR-050 §5 rule 12).
+    with open(layout.HYGIENE_GENERIC, encoding="utf-8") as fh:
+        entries = json.load(fh)["patterns"]
     fabric = [(re.compile(e["pattern"]), e["label"], e.get("refer_as")) for e in entries
               if e["label"].startswith(("private-network", "a private-network", "a /home/", "a bare /home/"))]
     check("six patterns, each with a label and a refer_as", len(fabric) == 6 and all(t[1] and t[2] for t in fabric))

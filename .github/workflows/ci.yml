@@ -376,7 +376,7 @@ jobs:
           first=""; last=""
           if [ "${{ matrix.shard }}" = 1 ]; then first="bash tests/run.sh static && "; last=" && AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1 bash tests/run.sh bash"; fi
           # The python step's per-suite times, for refreshing tests/suite_durations.json; in the workspace, which is ci's.
-          # The marker is exported in the login's own command: empty (before step D) is unset to every reader (roots.py).
+          # The marker is exported in the login's own command: empty (while origin/main and the head under test keep the tree) is unset to every reader (roots.py).
           su ci -c "export AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE='$ELSEWHERE' && cd '$GITHUB_WORKSPACE' && ${first}AGENT_FABRIC_TEST_DURATIONS='$GITHUB_WORKSPACE/suite-durations.json' AGENT_FABRIC_TEST_SHARD='${{ matrix.shard }}/3' bash tests/run.sh python${last}"
       - name: per-suite durations
         if: always()

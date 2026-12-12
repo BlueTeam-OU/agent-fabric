@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""policies/hygiene.json: a claude.ai artifact, share, chat, project or session link never reaches a slice, skill or prompt
+"""tools/fabric/hygiene-generic.json (the engine's generic hygiene patterns): a claude.ai artifact, share, chat, project or session link never reaches a slice, skill or prompt
 section. It is one account's and private by default, so every other reader of a slice finds a dead link; the gzapi.ge #27
 review found one in a drained slice that no pattern caught (j554). A ~/ path is not refused: it reads the same on every
 account, and the /home/<login>/ and ~/scratch/ patterns already take the paths that name one account.
@@ -15,8 +15,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
-import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import json  # noqa: E402
+import layout  # noqa: E402 — the engine's own file, read where the loader reads it
 
 LEAKS = [
     "explored in Claude Design: https://claude.ai/artifact/4vFfDYtCHgcsYLTiEmBJgM).", "claude.ai/share/0b1c2d3e-aaaa-bbbb",
@@ -46,12 +47,9 @@ def main() -> int:
 
     from fabric.assembler.core import hygiene_substitute
 
-    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
-    # SKIP line naming it and the file has nothing else to run.
-    try:
-        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
-    except OperatorAbsent:
-        return 0
+    # The engine's file, which ships with the code: judged with or without an operator (ADR-050 §5 rule 12).
+    with open(layout.HYGIENE_GENERIC, encoding="utf-8") as fh:
+        entries = json.load(fh)["patterns"]
     share = [(re.compile(e["pattern"], re.I if e.get("flags") == "i" else 0), e["label"], e.get("refer_as"))
              for e in entries if e["label"].startswith("a claude.ai ")]
     check("one pattern, with a label and a refer_as", len(share) == 1 and all(t[1] and t[2] for t in share))

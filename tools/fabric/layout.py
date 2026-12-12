@@ -345,7 +345,8 @@ def project_hygiene_path(project: str) -> str | None:
     """A project's own banned-pattern list, in its working copy: what must
     never appear in a slice because it names the deployment, a sibling
     project, or anything else that is that project's to keep. The fabric
-    carries only the generic patterns (credentials, language)."""
+    carries only the generic patterns (credentials, language, and the
+    shapes in HYGIENE_GENERIC)."""
     wc = working_copy_for(project)
     return os.path.join(wc, PROJECT_DIRNAME, "hygiene.json") if wc else None
 
@@ -357,17 +358,25 @@ class HygieneError(ValueError):
 
 
 HYGIENE_SCOPES = ("others", "own")
-HYGIENE_ENTRY_KEYS = {"pattern", "label", "flags", "refer_as", "scope"}
+HYGIENE_ENTRY_KEYS = {"pattern", "label", "flags", "refer_as", "scope", "literals"}
+# The engine's generic patterns (addresses, home and scratch paths, share links, GitHub owners): shapes, not anyone's
+# literals, so they ship with the code and hold with no operator present (ADR-050 §5 rule 12, A 2026-12-12). Beside this
+# file, never under policies/, which ADR-045 §5 rule 2 makes the operator's.
+HYGIENE_GENERIC = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hygiene-generic.json")
 
 
 def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | None = None,
                           carried_from: str | None = None) -> list[tuple]:
-    """Compiled (pattern, label, refer_as) triples: the generic ones, the
-    fabric's own list (policies/hygiene.json), then every listed project's
+    """Compiled (pattern, label, refer_as) triples: the credential ones, the
+    fabric's own list (policies/hygiene.json, the operator's), the engine's
+    generic patterns (HYGIENE_GENERIC), then every listed project's
     (from <working copy>/.agent-fabric/hygiene.json, when that working copy
     is known). Entries: {"pattern": <regex>, "label": <what it is>,
     "flags": "i"?, "refer_as": <what the corpus says instead>?,
-    "scope": "others" | "own"?}. The assembler replaces a hit with
+    "scope": "others" | "own"?, "literals": [<word>...]?}. `literals`, in
+    the fabric's own list only, names the words the entry bans, which
+    fabric-hygiene export-hashes hashes into the engine (ADR-050 §5 rule
+    12); the pattern alone is what this applies. The assembler replaces a hit with
     refer_as, or "[redacted]" without one; lint refuses a committed hit
     either way. Both scopes are for a project's list only (a "scope" in
     policies/hygiene.json raises HygieneError); no scope holds everywhere.
@@ -413,15 +422,22 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
     ]
     # The fabric's own list first (policies/hygiene.json: people by role,
     # never by name — a privacy rule, so it holds in every project), then
-    # each project's.
+    # the engine's generic patterns, then each project's. The order is the
+    # drain's substitution order, and it is the order these had while the
+    # generic ones sat at the end of the fabric's list: a handle in a home
+    # path is rewritten as the handle first, as it was.
     sources: list[tuple[str, str, str | None]] = [
-        (roots.policy("hygiene.json", engine=FABRIC_ROOT), "fabric hygiene", None)]
+        (roots.policy("hygiene.json", engine=FABRIC_ROOT), "fabric hygiene", None),
+        (HYGIENE_GENERIC, "generic hygiene", None)]
     for pid in projects or []:
         path = project_hygiene_path(pid)
         if path:
             sources.append((path, f"{pid} hygiene", pid))
     for path, default_label, owner in sources:
         if not os.path.lexists(path):
+            if path == HYGIENE_GENERIC:
+                # The engine's own file, shipped with this code: an absent one would pass every address and home path.
+                raise HygieneError(f"{path}: missing; the engine's generic hygiene patterns ship beside layout.py")
             continue
         try:
             with open(path, encoding="utf-8") as fh:
@@ -454,6 +470,12 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
                 raise HygieneError(f"{where}: scope is {scope!r}; the scopes are \"others\" and \"own\"")
             if scope is not None and owner is None:
                 raise HygieneError(f"{where}: scope {scope!r} belongs in a project's list, not the fabric's")
+            literals = entry.get("literals")
+            if literals is not None and (owner is not None or path == HYGIENE_GENERIC):
+                raise HygieneError(f"{where}: literals belong in the fabric's own list, whose hashes the engine keeps")
+            if literals is not None and (not isinstance(literals, list) or not literals
+                                         or not all(isinstance(x, str) and x.strip() for x in literals)):
+                raise HygieneError(f"{where}: literals is not a list of non-empty strings")
             try:
                 compiled = re.compile(pattern, re.I if "i" in (entry.get("flags") or "") else 0)
             except re.error as exc:

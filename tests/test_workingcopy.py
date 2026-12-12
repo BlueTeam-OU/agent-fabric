@@ -126,7 +126,7 @@ def test_blueteam_projects_resolve_under_both_github_orgs() -> None:
 
 
 def test_kutaisi_shop_transit_resolves_under_both_owners() -> None:
-    """The move from andreabenetton to gzapi-org (the owner, 2026-10-24): an
+    """The move to gzapi-org (the owner, 2026-10-24): an
     unmoved clone still resolves, the new name is first and the client is
     gzapi's, whose settings repository then holds the arming policy."""
     import json
@@ -138,10 +138,12 @@ def test_kutaisi_shop_transit_resolves_under_both_owners() -> None:
         return
     with open(path, encoding="utf-8") as fh:
         registry = json.load(fh)
-    for owner in ("andreabenetton", "gzapi-org"):
-        for url in (f"git@github.com:{owner}/kutaisi-shop-transit.git", f"https://github.com/{owner}/kutaisi-shop-transit"):
-            assert wc.project_for_remote(url, registry) == "kutaisi-shop-transit", url
     entry = registry["projects"]["kutaisi-shop-transit"]
+    # The previous owner is read from the registry's own moved_from, never written here.
+    assert entry["moved_from"], "the entry records where it moved from"
+    for url in (*entry["moved_from"], "git@github.com:gzapi-org/kutaisi-shop-transit.git",
+                "https://github.com/gzapi-org/kutaisi-shop-transit"):
+        assert wc.project_for_remote(url, registry) == "kutaisi-shop-transit", url
     assert entry["remotes"][0] == "git@github.com:gzapi-org/kutaisi-shop-transit.git"
     assert entry["client"] == "gzapi"
     assert all(u in entry["remotes"] for u in entry["moved_from"])

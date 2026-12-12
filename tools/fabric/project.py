@@ -24,13 +24,17 @@ CONTRACT
   exit      0 planned or written; 2 refused (a bad argument, an id or a remote
             already registered, an unknown client, sibling or role, a file
             that exists, anything it cannot read); 1 a write that failed
-            part-way (the files it had created are named)
+            part-way (the files it had created are named), or hashes that
+            could not be regenerated after the registry was written
 
-Writes (never commits, never pushes, never overwrites a file):
+Writes (never commits, never pushes, never overwrites a file but the hashes):
   projects/registry.json                one entry, inserted as text after the
                                         last one so every other byte stays
   projects/<id>/integration/...         the sibling's files, its id replaced
   <working copy>/.agent-fabric/taxonomy.json, roles/<role>.md, fabric-ref
+  tools/fabric/hygiene-hashes.json      in the engine, regenerated whole from the
+                                        registry just written (fabric-hygiene
+                                        export-hashes; ADR-050 §5 rule 12), last
 
 Choices a reader would otherwise have to guess:
   - the entry takes the sibling's keys in the sibling's order; client, remotes,
@@ -73,6 +77,7 @@ sys.path.insert(0, HERE)
 import roots  # noqa: E402
 import workingcopy  # noqa: E402
 
+HASHES_REL = "tools/fabric/hygiene-hashes.json"   # hygiene_hashes.HASHES_FILE, said before the write imports it
 ID_RE = re.compile(r"[a-z]([a-z0-9.-]*[a-z0-9])?")
 GIT_TIMEOUT_S = 30
 # Only where the sibling uses the verb, and only when asked (the skill: they
@@ -446,7 +451,18 @@ def run(argv: list[str], root: str = ROOT, today: str | None = None) -> int:
             print(f"  {line}")
     if args.write:
         write_all(files, reg_path, new_raw)
+        # The new id and its repository names reach the engine's hashes in the same import, or agent-fabric's CI
+        # (no operator after step D) would let them into a generic file until someone remembered to export.
+        import hygiene
+        try:
+            changed = hygiene.export(root, roots.operator_root(engine=root))
+        except hygiene.Refused as e:
+            raise OSError(f"the project is registered, but {hygiene.hh.HASHES_FILE} was not regenerated ({e}); "
+                          "run fabric-hygiene export-hashes") from None
+        print(f"{hygiene.hh.HASHES_FILE}: {'regenerated' if changed else 'unchanged'}")
         print("written; nothing committed or pushed")
+    else:
+        print(f"would regenerate {HASHES_REL} from the registry it writes")
     return 0
 
 

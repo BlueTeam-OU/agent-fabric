@@ -4338,6 +4338,35 @@ def test_a_name_scoped_own_is_withheld_in_its_own_projects_slices_only(tmp: str)
                 assert said in str(exc), exc
             else:
                 raise AssertionError(f"{doc} in policies/hygiene.json was accepted")
+        # A list's `literals` are what the engine's hashes are built from: only the fabric's own list may carry them,
+        # and only as non-empty strings; the engine's generic patterns ship with this code, so an absent file is no
+        # clean scan. Each case starts from a valid fabric list, so only the refusal under test can fire.
+        def refused(fabric_doc: dict, said: str, project_doc: dict | None = None, generic: str | None = None) -> None:
+            with open(policy, "w", encoding="utf-8") as fh:
+                json.dump(fabric_doc, fh)
+            with open(hyg, "w", encoding="utf-8") as fh:
+                json.dump(project_doc or {"patterns": []}, fh)
+            real_generic = layout.HYGIENE_GENERIC
+            layout.HYGIENE_GENERIC = generic or real_generic
+            try:
+                layout.load_hygiene_patterns([PROJECT])
+            except layout.HygieneError as exc:
+                assert said in str(exc), exc
+            else:
+                raise AssertionError(f"accepted: {said}")
+            finally:
+                layout.HYGIENE_GENERIC = real_generic
+        clean = {"patterns": [{"pattern": "x", "literals": ["x"]}]}
+        with open(policy, "w", encoding="utf-8") as fh:
+            json.dump(clean, fh)
+        assert "x" in [p.pattern for p, _l, _r in layout.load_hygiene_patterns([PROJECT])], \
+            "the control: the fabric's own list may carry literals"
+        refused({"patterns": []}, "literals belong in the fabric's own list",
+                project_doc={"patterns": [{"pattern": "x", "literals": ["x"]}]})
+        for bad in ([], ["x", " "], "x", [1]):
+            refused({"patterns": [{"pattern": "x", "literals": bad}]}, "literals is not a list of non-empty strings")
+        refused(clean, "missing; the engine's generic hygiene patterns ship beside layout.py",
+                generic=os.path.join(tmp, "no-such-hygiene-generic.json"))
     finally:
         layout.FABRIC_ROOT = saved[0]
         layout._WORKING_COPIES.clear()
