@@ -16,21 +16,31 @@ ROOT = os.path.dirname(HERE)
 from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
-SUBSTITUTED = [
-    ("export POSTERS='[\"andreabenetton\"]'", "export POSTERS='[\"the CEO's account\"]'"),
-    ("running on andrea-benetton-blueteam-ge a day", "running on the CEO's account a day"),
-    ("(claude-pzhuy-8alias-com or andrea-benetton).", "(claude-pzhuy-8alias-com or the CEO's account)."),
-    ("key CLAUDE_APIKEY_ANDREA_BENETTON_BLUETEAM_GE here", "key CLAUDE_APIKEY_the CEO's account here"),
-    ("asked Andrea Benetton twice", "asked the CEO twice"),
-    ("asked andrea twice", "asked the CEO twice"),
-    ("signed by Benetton", "signed by the CEO"),
-    # A suffix with no separator is an ordinary login or account form (review F1, #488 round 1).
-    ("login andreabenetton01 here", "login the CEO's account here"),
-    ("gh:AndreaBenetton2 x", "gh:the CEO's account x"),
-    ("as Andrea Benetton01 wrote", "as the CEO wrote"),
-    ("user andrea1 and benetton7", "user the CEO and the CEO"),
-]
-FINE = ["Andreas and Benettonia stay", "sandrea and andreab and xbenetton", "a CEO-owned account"]
+ACCOUNT, PERSON = "the CEO's account", "the CEO"
+
+
+def spellings(first: str, last: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """The cases, built from the person-name entry's own words: no literal of the name is in the engine's tests.
+    Returns (text, want) pairs and the texts that must stay unmatched."""
+    f, l = first.lower(), last.lower()
+    fc, lc = f.capitalize(), l.capitalize()
+    up = f"{f}_{l}".upper()
+    substituted = [
+        (f"export POSTERS='[\"{f}{l}\"]'", f"export POSTERS='[\"{ACCOUNT}\"]'"),
+        (f"running on {f}-{l}-blueteam-ge a day", f"running on {ACCOUNT} a day"),
+        (f"(claude-pzhuy-8alias-com or {f}-{l}).", f"(claude-pzhuy-8alias-com or {ACCOUNT})."),
+        (f"key CLAUDE_APIKEY_{up}_BLUETEAM_GE here", f"key CLAUDE_APIKEY_{ACCOUNT} here"),
+        (f"asked {fc} {lc} twice", f"asked {PERSON} twice"),
+        (f"asked {f} twice", f"asked {PERSON} twice"),
+        (f"signed by {lc}", f"signed by {PERSON}"),
+        # A suffix with no separator is an ordinary login or account form (review F1, #488 round 1).
+        (f"login {f}{l}01 here", f"login {ACCOUNT} here"),
+        (f"gh:{fc}{lc}2 x", f"gh:{ACCOUNT} x"),
+        (f"as {fc} {lc}01 wrote", f"as {PERSON} wrote"),
+        (f"user {f}1 and {l}7", f"user {PERSON} and {PERSON}"),
+    ]
+    fine = [f"{fc}s and {lc}ia stay", f"s{f} and {f}b and x{l}", "a CEO-owned account"]
+    return substituted, fine
 
 
 def main() -> int:
@@ -48,9 +58,16 @@ def main() -> int:
     except OperatorAbsent:
         return 0
     # In file order, as the assembler applies them: the account pattern must
-    # run before the bare name, or the name eats "andrea" and leaves the tail.
+    # run before the bare name, or the name eats the first word and leaves the tail.
     named = [(re.compile(e["pattern"], re.I if "i" in (e.get("flags") or "") else 0), e["refer_as"]) for e in entries
              if e["label"].startswith(("person's name", "an account or handle built from a person's name"))]
+    # The words come from the list under test: the account entry's literal is "<first> <last>".
+    words = next((e["literals"][0].split() for e in entries if e["label"].startswith("an account or handle")), [])
+    check("the account entry's literal is two words", len(words) == 2)
+    if len(words) != 2:
+        print("test_hygiene_person_name:", f"{fails} FAILED")
+        return 1
+    substituted, fine = spellings(*words)
     check("two patterns, each with a refer_as", len(named) == 2 and all(r for _p, r in named))
 
     def substitute(text: str) -> str:
@@ -58,11 +75,11 @@ def main() -> int:
             text = pattern.sub(refer_as, text)
         return text
 
-    for text, want in SUBSTITUTED:
-        got = substitute(text)
-        check(f"{text!r} -> {got!r}", got == want)
-    for text in FINE:
-        check(f"not matched: {text!r}", not any(p.search(text) for p, _r in named))
+    # Cases are named by number: the text is built from the person's name, and a run's log must not carry it.
+    for n, (text, want) in enumerate(substituted, 1):
+        check(f"case {n} is replaced by {want!r}", substitute(text) == want)
+    for n, text in enumerate(fine, 1):
+        check(f"not matched: case {n}", not any(p.search(text) for p, _r in named))
     print("test_hygiene_person_name:", "OK" if not fails else f"{fails} FAILED")
     return 1 if fails else 0
 
