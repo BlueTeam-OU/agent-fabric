@@ -3659,6 +3659,107 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
     assert [e["home"] for e in merged["replaced_sections"]] == [f"{new}/both.md"]
 
 
+def test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_inside_it(tmp: str) -> None:
+    """Step D of the split moves operator/ out of the engine checkout (AGENT_FABRIC_OPERATOR names the tree). A fabric slice then lies
+    outside FABRIC_ROOT: its key fell to the basename (two slices, one key), the existence check failed for every slice and the
+    merge dropped the section writers, applied corrections and replaced sections. The key is the one the default layout gives
+    (`operator/...`) and resolves into the operator's tree, as does the pre-`operator/` spelling a committed report may hold."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.core import layout, report_rel
+    from assembler.report import report_canonical, report_path_exists, report_section_held
+    from assembler.slices import merge_reports
+    engine, operator = os.path.join(tmp, "engine"), os.path.join(tmp, "operator-repo")
+    first = os.path.join(operator, "memory", "domains", "dev", "domain")
+    second = os.path.join(operator, "memory", "shared")
+    for directory in (engine, first, second, os.path.join(engine, "memory")):
+        os.makedirs(directory, exist_ok=True)
+    for path in (os.path.join(first, "same.md"), os.path.join(second, "same.md")):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("## Held\n\nText.\n")
+    with open(os.path.join(engine, "memory", "README.md"), "w", encoding="utf-8") as fh:
+        fh.write("engine\n")
+    wc = os.path.join(tmp, "wc-four")
+    os.makedirs(wc)
+    from assembler import shapes as shapes_module
+    saved_root, saved_op, saved_earlier = layout.FABRIC_ROOT, os.environ.get("AGENT_FABRIC_OPERATOR"), shapes_module._earlier
+    layout.FABRIC_ROOT = engine
+    os.environ["AGENT_FABRIC_OPERATOR"] = operator
+    layout._WORKING_COPIES["demo-four"] = wc
+    try:
+        one, two = (report_rel(os.path.join(d, "same.md"), "demo-four") for d in (first, second))
+        assert one == "operator/memory/domains/dev/domain/same.md" and two == "operator/memory/shared/same.md", (one, two)
+        assert report_rel(os.path.join(engine, "memory", "README.md"), "demo-four") == "memory/README.md", "the engine's own"
+        assert report_rel(os.path.join(wc, ".agent-fabric", "x.md"), "demo-four") == ".agent-fabric/x.md", "the project's own"
+        legacy = "memory/domains/dev/domain/same.md"
+        for key in (one, legacy, "memory/README.md"):
+            assert report_path_exists("demo-four", key), key
+        assert not report_path_exists("demo-four", "operator/memory/domains/dev/domain/none.md")
+        assert not report_path_exists("demo-four", "memory/domains/dev/domain/none.md")
+        assert report_canonical("demo-four", legacy) == one, "the old spelling keys as the new"
+        assert report_canonical("demo-four", "memory/shared/domain") == "operator/memory/shared/domain", "a stem, through its parent"
+        assert report_canonical("demo-four", "memory/README.md") == "memory/README.md"
+        assert report_section_held("demo-four", legacy, "Held") and not report_section_held("demo-four", one, "Gone")
+        writer = {"agent": "dev-01", "host": "hostA"}
+        previous = {"stamp": "s0", "section_writers": {f"{one}#Held": writer, f"{legacy}#Held": writer, f"{two}#Gone": writer,
+                                                       "operator/memory/shared/none.md#Held": writer},
+                    "applied_corrections": [{"slice": legacy, "heading": "Held", "applied_key": "k"}],
+                    "replaced_sections": [{"home": legacy, "heading": "Held", "key": "r"}]}
+        merged = merge_reports(previous, {"stamp": "s", "files": [one, two]}, lambda rel: report_path_exists("demo-four", rel),
+                               lambda rel, heading: report_section_held("demo-four", rel, heading),
+                               lambda rel: report_canonical("demo-four", rel))
+        assert sorted(merged["section_writers"]) == [f"{one}#Held"], merged["section_writers"]
+        assert [e["slice"] for e in merged["applied_corrections"]] == [one], merged["applied_corrections"]
+        assert [e["home"] for e in merged["replaced_sections"]] == [one], merged["replaced_sections"]
+        assert merged["files"] == [one, two]
+        # The readers that join a key back onto the roots: the link check, the replaced-heading scan, the anchor tree.
+        from assembler import links, anchorkeep, shapes
+        got = [p for p in links._candidates(one, [wc, engine]) if os.path.isfile(p)]
+        assert got == [os.path.join(first, "same.md")], (got)
+        assert [p for p in links._candidates(legacy, [engine]) if os.path.isfile(p)] == [os.path.join(first, "same.md")]
+        assert list(shapes._home_sections("operator/memory/shared/same", "demo-four")) == ["Held"], "the home's file is found"
+        assert list(shapes._home_sections("operator/memory/shared/none", "demo-four")) == []
+        run = type("R", (), {"project": "demo-four"})()
+        assert anchorkeep.corpus_of(run, os.path.join(first, "same.md"))[0] == engine, "the fabric's anchors name engine paths"
+        # The correction ledgers read the file the key denotes: the held-text check and the replaced-heading scan.
+        from assembler.report import correction_holds
+        from corrections import section_key
+        from assembler.slices import read_existing_slice
+        text = read_existing_slice(os.path.join(first, "same.md"))[1]["Held"]
+        entry = {"slice": legacy, "heading": "Held", "applied_key": section_key(text)}
+        assert correction_holds("demo-four", entry) and not correction_holds("demo-four", dict(entry, applied_key="other"))
+        shapes._earlier = lambda _run: {"applied_corrections": [{"slice": legacy, "heading": "Other", "replaced": "Held",
+                                                                  "stamp": "S", "memory": "m"}], "replaced_sections": []}
+        stand = type("R", (), {"project": "demo-four", "replacements": [], "reharvested_replaced": [],
+                               "args": type("A", (), {"stamp": "S"})()})()
+        assert shapes.verify_replacements(stand) == 1, "a replaced heading that stands in the operator's file is found there"
+        # The fabric's own project works in the engine, whose stale operator/ copy must not answer before the operator's tree.
+        stale = os.path.join(engine, "operator", "memory", "domains", "dev", "domain")
+        os.makedirs(stale)
+        with open(os.path.join(stale, "same.md"), "w", encoding="utf-8") as fh:
+            fh.write("## Other\n\nStale.\n")
+        assert report_section_held(layout.FABRIC_PROJECT_ID, one, "Held"), "the operator's file, not the engine's stale copy"
+        assert not report_section_held(layout.FABRIC_PROJECT_ID, one, "Other")
+        # A working copy that is the operator's tree: the old spelling keys as the new one, no twin ledger entry.
+        layout._WORKING_COPIES["opproj"] = operator
+        assert report_canonical("opproj", legacy) == one
+        # A project's own .agent-fabric/ file is its working copy's alone; an absolute key stays as written.
+        own = os.path.join(wc, ".agent-fabric", "x.md")
+        os.makedirs(os.path.dirname(own))
+        with open(own, "w", encoding="utf-8") as fh:
+            fh.write("## H\n")
+        assert shapes.report_files("demo-four", ".agent-fabric/x.md") == [own]
+        assert report_canonical("demo-four", own) == own
+    finally:
+        layout._WORKING_COPIES.pop("opproj", None)
+        shapes._earlier = saved_earlier
+        layout.FABRIC_ROOT = saved_root
+        layout._WORKING_COPIES.pop("demo-four", None)
+        if saved_op is None:
+            os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        else:
+            os.environ["AGENT_FABRIC_OPERATOR"] = saved_op
+
+
 def test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wrote(tmp: str) -> None:
     """A report of a stamp is merged run by run and an oversized entry carries its token count: a rewrite still over budget left
     the old count beside the new, one under budget left the old entry and a split request nobody needed (a project's drain of
@@ -4936,6 +5037,7 @@ def main() -> int:
         test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_the_directory_shape,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
         test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_lives,
+        test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_inside_it,
         test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wrote,
         test_an_oversized_entry_that_names_no_claim_heading_is_carried_by_the_same_stamp_merge,
         test_a_held_back_slice_is_neither_written_nor_reported_as_the_drains,

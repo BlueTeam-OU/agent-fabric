@@ -1901,6 +1901,67 @@ def case_a_cited_fabric_document_must_resolve() -> None:
         assert code == 1, "a dangling citation is a finding"
 
 
+def case_a_cited_operator_record_resolves_in_the_operator_tree() -> None:
+    """An engine file citing docs/live-checks/<x>.md or docs/adr/<x>.md cites an operator record: after move-plan
+    step D the engine has neither directory, nor a shim to them, and the record is found in the operator's tree
+    (roots.live_checks_dir, roots.adr_dir), never as "<engine>/docs/...". A citation in neither tree is still a
+    finding, and an engine record still resolves in the engine."""
+    import importlib.util
+    from instance_fixtures import split_fabric
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test_doc_paths", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, _, clone = split_fabric(tmp, {"docs/live-checks/2026-12-01-x.md": "# evidence\n",
+                                              "docs/adr/ADR-900-org.md": "# an organisational record\n"},
+                                        {"docs/adr/ADR-901-engine.md": "# an engine record\n",
+                                         "tools/fabric/cites.py": "# docs/live-checks/2026-12-01-x.md, "
+                                         "docs/adr/ADR-900-org.md, docs/adr/ADR-901-engine.md, "
+                                         "docs/live-checks/2026-12-02-gone.md, docs/adr/ADR-902-gone.md\n"})
+        saved = os.environ.get("AGENT_FABRIC_OPERATOR")
+        os.environ["AGENT_FABRIC_OPERATOR"] = clone   # operator_root() after step D: the operator's own tree
+        try:
+            got = lint.doc_path_findings(engine)
+        finally:
+            if saved is None:
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+            else:
+                os.environ["AGENT_FABRIC_OPERATOR"] = saved
+        cited = "tools/fabric/cites.py: cites "
+        assert cited + "docs/live-checks/2026-12-01-x.md, which does not exist" not in got, got
+        assert cited + "docs/adr/ADR-900-org.md, which does not exist" not in got, got
+        assert cited + "docs/adr/ADR-901-engine.md, which does not exist" not in got, got
+        assert cited + "docs/live-checks/2026-12-02-gone.md, which does not exist" in got, got
+        assert cited + "docs/adr/ADR-902-gone.md, which does not exist" in got, got
+
+
+def case_a_cited_operator_record_is_a_finding_while_the_engine_keeps_operator() -> None:
+    """#870 F5: with operator/ tracked in the engine (steps B to D) its docs/adr/ is its own and has no shim, so a
+    citation found only under operator/docs/ stays a finding, as before the operator-tree lookup."""
+    import importlib.util
+    from instance_fixtures import nested_fabric
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test_doc_paths_nested", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = nested_fabric(tmp, {"docs/live-checks/2026-12-01-x.md": "# evidence\n",
+                                     "docs/adr/ADR-900-org.md": "# an organisational record\n"},
+                               {"docs/adr/ADR-901-engine.md": "# an engine record\n",
+                                "tools/fabric/cites.py": "# docs/live-checks/2026-12-01-x.md, "
+                                "docs/adr/ADR-900-org.md, docs/adr/ADR-901-engine.md\n"})
+        saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+        try:
+            got = lint.doc_path_findings(nested)
+        finally:
+            for k, v in saved.items():
+                if v is not None:
+                    os.environ[k] = v
+        cited = "tools/fabric/cites.py: cites "
+        assert cited + "docs/live-checks/2026-12-01-x.md, which does not exist" in got, got
+        assert cited + "docs/adr/ADR-900-org.md, which does not exist" in got, got
+        assert cited + "docs/adr/ADR-901-engine.md, which does not exist" not in got, got
+
+
 def case_arm_direct_block() -> None:
     """arm.json's optional `direct` block: roles in the catalogue, a
     compilable pr_paths, and cases it matches; no block, no finding."""
@@ -1994,7 +2055,7 @@ def case_arm_boundary_history_reads_a_base_from_before_the_move() -> None:
 
 def case_arm_boundary_history_reads_the_stored_layout_with_an_operator_outside() -> None:
     """#692 F13: AGENT_FABRIC_OPERATOR names the tree lint reads, not where git stores it. An operator
-    outside the checkout made _prefix_at raise, and the history rules were skipped without a word."""
+    outside the checkout made the prefix read raise, and the history rules were skipped without a word."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test_f13_outside", LINT)
     lint = importlib.util.module_from_spec(spec)
@@ -2026,6 +2087,58 @@ def case_arm_boundary_history_reads_the_stored_layout_with_an_operator_outside()
                 os.environ["AGENT_FABRIC_OPERATOR"] = saved
         assert any("changed with no new boundary.changes entry" in f for f in got), \
             ("a pattern changed in an operator outside the checkout, unrecorded", got)
+
+
+def case_arm_boundary_history_reads_the_operator_repository_after_step_d() -> None:
+    """After move-plan step D the engine keeps no operator/: the arm.json history rules compare the operator
+    tree lint reads against the operator repository's main (roots.operator_git), not the engine's base, where
+    no file is found and every rule passed in silence. Fixtures only: the login's home is a temporary directory."""
+    import importlib.util
+    from instance_fixtures import git_commit, login_home_at, split_fabric
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test_step_d", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    rel = "projects/demo/integration/gh/arm.json"
+    doc = {"boundary": {"paths": "^src/|key", "exempt": "^docs/", "cases": ["src/a.rs", "lib/key.rs"]}}
+    files = {rel: json.dumps(doc),
+             "identities/roles/catalog.json": json.dumps({"roles": [{"id": "architect-cto"}, {"id": "devex-tooling"}]}),
+             "projects/registry.json": json.dumps(with_client({"version": 1, "projects": {"demo": {}}})),
+             "projects/clients.json": json.dumps({"version": 1, "clients": {"fixture-client": {"settings_repo": "o/s"}}})}
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, home, clone = split_fabric(tmp, files)
+        saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_OPERATOR_GIT",
+                                                      "AGENT_FABRIC_OPERATOR_REF")}
+        os.environ["AGENT_FABRIC_OPERATOR"] = clone   # the tree lint reads: the operator's working tree
+        try:
+            with login_home_at(lint.roots, home):
+                assert lint.arm_boundary_findings(engine, base_ref="origin/main") == [], "the base as it stands: clean"
+                git_commit(clone, {rel: json.dumps({**doc, "boundary": {**doc["boundary"], "paths": "^src/|key|^vendor/"}})},
+                           main=False)
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+                assert any("changed with no new boundary.changes entry" in f for f in got), \
+                    ("a pattern changed against the operator's main, unrecorded", got)
+                git_commit(clone, {rel: None}, main=False)
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+                assert any("deleted while projects/registry.json still names 'demo'" in f for f in got), \
+                    ("an arm.json deleted against the operator's main while its project is registered", got)
+            # The operator's base unread is a finding, never a pass with a stderr line (#870 F2): the read tree is
+            # no checkout of the repository named (no clone in this home), and then a clone whose ref has no
+            # merge-base (AGENT_FABRIC_OPERATOR_REF naming a ref it lacks).
+            with login_home_at(lint.roots, os.path.join(tmp, "nowhere")):
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+            assert any(f.startswith("arm.json history cannot be compared: ") and "nowhere" in f and
+                       "no checkout of the operator repository" in f for f in got), got
+            os.environ["AGENT_FABRIC_OPERATOR_REF"] = "refs/remotes/origin/gone"
+            with login_home_at(lint.roots, home):
+                got = lint.arm_boundary_findings(engine, base_ref="origin/main")
+            assert any(f.startswith("arm.json history cannot be compared: no base of the operator repository ")
+                       and "refs/remotes/origin/gone" in f for f in got), got
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 def case_arm_boundary_cases_only_leave_retired() -> None:
@@ -3361,10 +3474,13 @@ def main() -> int:
         case_arm_boundary_cases_only_leave_retired,
         case_arm_boundary_history_reads_a_base_from_before_the_move,
         case_arm_boundary_history_reads_the_stored_layout_with_an_operator_outside,
+        case_arm_boundary_history_reads_the_operator_repository_after_step_d,
         case_arm_direct_block,
         case_every_registered_project_declares_an_arm_json,
         case_every_registered_project_declares_a_gzcoord_config,
         case_a_cited_fabric_document_must_resolve,
+        case_a_cited_operator_record_resolves_in_the_operator_tree,
+        case_a_cited_operator_record_is_a_finding_while_the_engine_keeps_operator,
         case_a_committed_agent_key_needs_its_lineage,
         case_a_committed_agent_source_may_not_pin_effort,
         case_index_description_drift_is_caught,
