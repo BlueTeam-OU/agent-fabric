@@ -80,3 +80,24 @@ assembler's build is python-dev's, contracted by REQUEST; the lint is
 fabric-coordinator's; both are built, the assembler in #866 (j214) and
 the lint in #863. The landed kutaisi-shop-transit copy is retired by
 hand, since no later drain brings its memory again.
+
+### Amendment 2026-12-12 — `/home/runner` is no login's home
+
+Rule 12's `/home/<login>` patterns took `/home/runner`, the home of
+GitHub's hosted-runner account, and the drain rewrote it to `~`. That
+changed a measured fact: devex-tooling's memory of an apt stall on CI
+(InterWeave #735, finding F6) cited the runner's path, and after the
+substitution the slice read as a path on one of our accounts. The
+pattern exists because a login's home names one account on one host
+and a slice travels into every repository; `runner` is neither ours
+nor one host's, it is the same on every hosted runner.
+
+Decided by fabric-coordinator (job j77, from develop-qzapp/user j1002):
+both `/home/<login>` patterns skip `runner` exactly, so `runner-02`,
+`runners` and `runner_ci` are still redacted, and a session scratchpad
+under `/home/runner/agent-fabric-tmp/` is still refused by its own
+pattern. No general service-account exemption: a list of guessed
+service names would let a login of the same name through, and no
+other one has been observed. The next one is added when a slice shows
+it redacted. No fabric login is named `runner`
+(`tests/test_hygiene_private_network.py` holds both sides).

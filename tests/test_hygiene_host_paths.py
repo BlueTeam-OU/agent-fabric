@@ -22,6 +22,8 @@ LEAKS = [
     "rebuilt into ~/scratch/j97 for later", "(~/scratch/look-compare/both.png, and", "~/scratch/j97/*.orig",
     "a patch at ~/agent-fabric-tmp/f1f3.patch and", "review: ~/agent-fabric-tmp/claude-1030/-home-x/63b6/scratchpad/r.md.",
     "in /home/legal-expert-ge/agent-fabric-tmp/claude-1030/x.md",
+    # The /home/runner exemption is for CI paths; a session scratchpad under it is still one session's (j77).
+    "in /home/runner/agent-fabric-tmp/claude-1001/x.md",
 ]
 FINE = [
     "Not /var/tmp, where that decision put it.", "the old /var/tmp/agent-fabric-<login> filled it",
