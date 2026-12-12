@@ -38,7 +38,6 @@ SCANNED = ("tests", "communication/gzcoord/tests")
 # fixtures (fabric-coordinator's request 01a11d15-2dc2-7cc9-8e7b-770a36dcf895).
 DELIBERATE = {
     "tests/memory_expand_measure.py": "the linked-sections measurement (ADR-049 follow-up) reads the operator's own committed corpus on purpose: not a test, a report of that corpus",
-    "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",
 }
 
 # These check a fact of the operator's own data and read it through tests/instance_fixtures (OPERATOR, live, live_json,
@@ -63,6 +62,7 @@ THROUGH_ROOTS = {
     "tests/test_hygiene_outside_address.py": "the committed policies/hygiene.json keeps an outside (public) IPv4 or IPv6 address out of a slice: the operator's own list",
     "tests/test_hygiene_private_network.py": "the committed policies/hygiene.json keeps private-network addresses and /home/<login>/ paths out of a slice: the operator's own list",
     "tests/test_registry_id.py": "every id the committed projects/registry.json holds matches the registry-id grammar, so the two cannot drift: the operator's own file",
+    "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",
 }
 
 # What a stripped run (tests/stripped_run.py) reports as red on purpose: the
