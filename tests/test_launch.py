@@ -51,6 +51,7 @@ def fake_routing(**over) -> types.SimpleNamespace:
         ADAPTERS={"openrouter": types.SimpleNamespace(is_runtime=lambda c: True)},
         exports=lambda provider, role, agent, local: {"ANTHROPIC_DEFAULT_OPUS_MODEL": {"model": "vendor/m@preset/s"}},
         resolve_session=lambda role, agent, local, provider: {"composite": "vendor/s", "source": "defaults"},
+        merged_provider=lambda provider, role, agent, local: {"session_effort": None},
         load_review_grade=lambda: {"capability": "code-review"},
         review_grade_ok=lambda model: True,
         effort_phrase=lambda e: "effort high")
@@ -322,6 +323,21 @@ def main() -> int:
         check("a session the merge skipped is said, with the layer used instead",
               "  (the merged session z-ai/glm-5.3 is not an Anthropic model; the agents layer's is used on plain "
               "claude)\n" in out.getvalue())
+
+        # The session's level is said with the layer that decided it: a role layer's effort.session outranks
+        # routing/effort.json's, and --print once named the file for both (review 6312407153 F5).
+        for over, said in ((None, "  effort  : high  (routing/effort.json)\n"),
+                           ({"level": "high", "source": "role"}, "  effort  : high  (the role layer)\n")):
+            put(local, "{}")
+            layered = launch.resolve(fake_routing(merged_provider=lambda provider, role, agent, local, o=over:
+                                                  {"session_effort": o}), aliases, local, "r", "a", "openrouter")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                launch.print_report(layered, fake_routing(), label="r/a", agent="a", role="r", provider="openrouter",
+                                    session="vendor/s", effective_session="vendor/s", session_effort="high",
+                                    caller_effort=False, prompt_file=prompt, prompt_flag="--append-system-prompt-file")
+            check(f"the session's level names the layer that decided it ({said.strip()})", said in out.getvalue(),
+                  out.getvalue())
 
         print("TMPDIR")
         old_umask = os.umask(0o022)
