@@ -205,67 +205,12 @@
       ]
     },
     "effort_layer": {
-      "description": "Levels for this layer in routing/effort.json's vocabulary (its `levels`): `session` for the main conversation, a class for that class. The adapter fits a class's level to its model; a session level is never fitted.",
+      "description": "This layer's session level, in routing/effort.json's vocabulary (its `levels`), never fitted to its model. A class's level is routing/effort.json's (ADR-006 rule 1), never a committed layer's; the login's own local layer (fabric-model), which this schema does not read, may move it.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "session": {
           "description": "The session's own level for this layer, outranking routing/effort.json's `session` (the owner, 2026-12-12); routing.py check refuses a level the layer's session model does not take as it is.",
-          "enum": [
-            "none",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        },
-        "code-low": {
-          "enum": [
-            "none",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        },
-        "code-medium": {
-          "enum": [
-            "none",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        },
-        "code-high": {
-          "enum": [
-            "none",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        },
-        "code-plan": {
-          "enum": [
-            "none",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        },
-        "code-review": {
           "enum": [
             "none",
             "minimal",

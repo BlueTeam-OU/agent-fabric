@@ -594,6 +594,23 @@ def test_the_capability_column_validates_against_its_schema() -> None:
     assert validate_json(schema, doc, "capabilities") != []
 
 
+
+def test_a_profile_layer_names_its_session_level_and_no_class_level() -> None:
+    """ADR-006 rule 1: a class's level is routing/effort.json's, and a
+    profile layer may name only its session's own. The schema admitted the
+    five classes beside `session` in every layer, and lint and check() were
+    then silent on a committed class level (review 6312407153 F2)."""
+    from lint_rules.schema import validate_json
+    schema = json.load(open(os.path.join(ROOT, "routing", "schemas", "model-profiles.schema.json"), encoding="utf-8"))
+    doc = json.load(open(os.path.join(instance_fixtures._ROUTING_FIXTURE, "profiles.json"), encoding="utf-8"))
+    assert validate_json(schema, doc, "profiles") == [], validate_json(schema, doc, "profiles")
+    for provider in ("anthropic", "openrouter"):
+        doc.setdefault("roles", {})["r1"] = {"providers": {provider: {"effort": {"session": "high"}}}}
+        assert validate_json(schema, doc, "profiles") == [], (provider, validate_json(schema, doc, "profiles"))
+        doc["roles"]["r1"]["providers"][provider]["effort"]["code-high"] = "max"
+        bad = validate_json(schema, doc, "profiles")
+        assert bad and any("code-high" in f for f in bad), (provider, bad)
+
 def test_resolve_names_why_it_cannot_answer(tmp: str) -> None:
     """`routing.py resolve` is what a caller quotes when it refuses: one line
     and exit 1, never a traceback."""
@@ -829,6 +846,7 @@ def main() -> int:
         test_codex_spells_a_level_on_its_command_line,
         test_an_engine_layer_names_only_what_the_engine_runs,
         test_the_capability_column_validates_against_its_schema,
+        test_a_profile_layer_names_its_session_level_and_no_class_level,
         test_resolve_names_why_it_cannot_answer,
         test_composite_is_derived_not_stored,
         test_a_non_glm_model_gets_no_shim,
