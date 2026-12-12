@@ -263,7 +263,7 @@ tree; the words after it say what happens until it is.
     `tools/fabric/hygiene-hashes.json`, the sha256 of
     `agent-fabric-hygiene/v1:` and each literal's normalised token
     (words joined, case folded), for every literal of that list and
-    every project id, old id and repository name in the operator's
+    every project id and repository name in the operator's
     registry; a declared program is hashed as it is spelled, as the
     exemption it is. Lint refuses a run of words whose token is hashed
     in a generic file, and a name's in a launch-prompt section too,

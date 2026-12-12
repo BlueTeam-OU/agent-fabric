@@ -134,7 +134,7 @@ renaming it keeps the old one resolvable. In the project's registry entry:
   as naming the project; an id that is not declared, or that continues a declared name (`proj.part` after a program
   `proj`), is still refused, and a program may not be another project's id.
 - Either change is followed by `fabric-hygiene export-hashes`, as a move is (step 2 above): the engine's hashes carry every
-  id, old id, repository name and program.
+  id, repository name and program, and no old id.
 
 The old id is not added to the generic-file rule: upstream's name for a fork stays writable.
 

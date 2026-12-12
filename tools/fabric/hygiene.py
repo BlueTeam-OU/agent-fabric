@@ -29,8 +29,9 @@ What each verb does:
                  `literals`, then exports the hashes: the one way a literal is added, so the list and the hashes never
                  learn it apart. A literal already on the list writes nothing.
 
-Which literals: every project id, old id (`renamed_from`) and repository name (`remotes`, `moved_from`) in the
-registry, less agent-fabric's own and the operator's own (as project_name_findings exempts them); every declared
+Which literals: every project id and repository name (`remotes`, `moved_from`) in the registry, less agent-fabric's
+own and the operator's own (as project_name_findings exempts them); not an old id (`renamed_from`), which the literal
+rule does not count either: upstream's name for a fork stays writable (policies/repo-lifecycle/SKILL.md); every declared
 `programs` name, as the exemption it is (hashed as spelled, not normalised); and every `literals` word of the hygiene
 list's entries.
 """
@@ -90,7 +91,7 @@ def literals(operator: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {"names": [], "projects": [], "programs": []}
     for pid, entry in projects.items():
         entry = entry if isinstance(entry, dict) else {}
-        found = [pid, *(entry.get("renamed_from") or [])]
+        found = [pid]
         found += [repo_name(r) for r in (entry.get("remotes") or []) + (entry.get("moved_from") or []) if isinstance(r, str)]
         out["projects"] += [x for x in found if isinstance(x, str) and x and x not in EXEMPT_IDS]
         out["programs"] += [p for p in (entry.get("programs") or []) if isinstance(p, str) and p]

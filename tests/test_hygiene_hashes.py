@@ -39,6 +39,7 @@ NAME = "Zorblax Quindar"
 PROJECT = "frobnitz-widgets"
 REPO = "widgetry-core"          # a repository name that is no project id
 PROGRAM = "frobnitz-widgets"    # the project's own binary, named as the project
+UPSTREAM = "quuxforge"          # the project's old id, a fork's upstream name: writable, as the literal rule leaves it
 LITERALS = ("zorblax", "quindar", "frobnitz", "widgetry")
 
 
@@ -62,7 +63,8 @@ def read_text(path: str) -> str:
 def operator_tree(tmp: str, programs: bool = True) -> str:
     """An operator with one project (one extra repository name, its program) and a hygiene list naming one person."""
     op = os.path.join(tmp, "op")
-    entry = {"client": "x", "remotes": [f"git@github.com:org/{PROJECT}.git", f"https://github.com/org/{REPO}"]}
+    entry = {"client": "x", "remotes": [f"git@github.com:org/{PROJECT}.git", f"https://github.com/org/{REPO}"],
+             "renamed_from": [UPSTREAM]}
     if programs:
         entry["programs"] = [PROGRAM]
     write(os.path.join(op, "projects", "registry.json"),
@@ -118,6 +120,9 @@ class Spellings(unittest.TestCase):
         for text in ("zorblaxian", "the quindars", "frobnitz alone", "widgets", "frobnitz/widgets is a path",
                      '"frobnitz" + "-widgets"', "frobnitz widgets", "widgetry core", "frobnitz-widgets7"):
             self.assertEqual(self.leak(f"echo {text}"), [], text)
+
+    def test_an_old_id_stays_writable(self) -> None:
+        self.assertEqual(self.leak(f"echo built on {UPSTREAM}"), [], "renamed_from is not hashed: upstream's name stays")
 
     def test_a_declared_program_exempts_the_id_inside_it(self) -> None:
         self.assertEqual(self.leak("systemctl start frobnitz-widgets.service"), [])
