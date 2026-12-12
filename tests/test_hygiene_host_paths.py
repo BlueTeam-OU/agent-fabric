@@ -4,7 +4,8 @@
 slice, skill or prompt section, while a path with a placeholder in it (a convention, /var/tmp/agent-fabric-<login>,
 ~/scratch/<job>/) and /var/tmp named alone do. The InterWeave drain of 2026-10-18 carried nine such paths, most of them
 already gone in a wipe of the volume (review of InterWeave #302). Plain script: prints ok/FAIL, exit 1 on any failure.
-Kills: dropping any of the three patterns; a pattern without the placeholder lookahead; one that matches /var/tmp alone."""
+Kills: dropping any of the three patterns; a pattern without the placeholder lookahead; one that matches /var/tmp alone;
+one that ends a path at the comma of a brace expansion."""
 from __future__ import annotations
 
 import json
@@ -42,7 +43,13 @@ REFER_AS = {"/var/tmp/x.apk was": "a host scratch path was", "~/scratch/j97 was"
             "in /var/tmp/j9/out. Next": "in a host scratch path. Next", "at ~/scratch/x: then": "at a scratch path: then",
             "(/var/tmp/review-*)": "(a host scratch path)", "at /var/tmp/j9/out: then": "at a host scratch path: then",
             "at ~/agent-fabric-tmp/f1f3.patch and": "at a session scratch path and",
-            "in ~/agent-fabric-tmp/c/r.md. Next": "in a session scratch path. Next"}
+            "in ~/agent-fabric-tmp/c/r.md. Next": "in a session scratch path. Next",
+            # A brace expansion is one path, its comma included: stopping at the comma left ',a40}/run.log' behind
+            # (InterWeave #735 F12, j79).
+            "~/scratch/j229/{pixel,a40}/run.log was": "a scratch path was",
+            "in /var/tmp/j9/{a,b}.log, then": "in a host scratch path, then",
+            "at ~/agent-fabric-tmp/c/{a,b}. Next": "at a session scratch path. Next",
+            "both ~/scratch/x/{a,b}: then": "both a scratch path: then"}
 
 
 def main() -> int:
