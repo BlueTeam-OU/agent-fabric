@@ -36,10 +36,13 @@ launcher reads the environment of the session it builds, not its own),
 --root names the tree it means) and `engine` (the engine tree the caller
 was handed; it stands in for the environment's engine root, and an
 exported AGENT_FABRIC_OPERATOR still outranks it). A helper never creates
-or reads anything; it returns a path. The one exception is operator_git(),
+or reads anything; it returns a path. The exceptions are operator_git(),
 which asks git whether a commit holds the operator's tree: what a git-object
-reader reads depends on the commit, not on any tree on disk. A missing root
-is a path that does not exist, not a fallback to another tree.
+reader reads depends on the commit, not on any tree on disk; and
+managed_install_line(), which asks the engine's commit the same to name
+the install command a message prints, never reading the operator's
+repository. A missing root is a path that does not exist, not a fallback
+to another tree.
 
 The instance data (the lists are the owner's, 2026-10-07):
     identities/roles/catalog.json, identities/roles/<role>/
@@ -62,6 +65,7 @@ from __future__ import annotations
 import os
 import pwd
 import subprocess
+import time
 from collections.abc import Mapping
 from typing import NamedTuple
 
@@ -348,14 +352,23 @@ def login_home() -> str:
         raise ValueError("this login has no home directory in the password database") from None
 
 
-def _git_has(top: str, spec: str) -> bool:
+def _git_probe(top: str, spec: str, timeout: float) -> bool:
+    """Whether git at `top` holds `spec`; False when git cannot run. subprocess.TimeoutExpired is raised, for a
+    caller with a budget to tell "no" from "no answer in time"."""
     # None of the variables that point git elsewhere: a hook's or a linked worktree's GIT_DIR would otherwise
     # answer for another repository than `top`, and the layout read would not be top's.
     env = {k: v for k, v in os.environ.items() if k not in REPO_POINTING}
     try:
         return subprocess.run(["git", "-C", top, "cat-file", "-e", spec], capture_output=True,
-                              timeout=60, check=False, env=env).returncode == 0
-    except (OSError, subprocess.SubprocessError):
+                              timeout=timeout, check=False, env=env).returncode == 0
+    except OSError:
+        return False
+
+
+def _git_has(top: str, spec: str) -> bool:
+    try:
+        return _git_probe(top, spec, 60)
+    except subprocess.SubprocessError:
         return False
 
 
@@ -363,7 +376,8 @@ def operator_repository(environ: Mapping[str, str] | None = None, *, home: str |
     """The operator's own repository, wherever an engine stands: the checkout AGENT_FABRIC_OPERATOR_GIT names,
     else the login's clone (operator_clone(<home>), `home` standing in for login_home()), at
     AGENT_FABRIC_OPERATOR_REF else origin/main, its paths at its root. For a reader handed no engine to ask, or
-    one that does not exist; operator_git answers the same for an engine that keeps no operator tree."""
+    the operator/ of an engine checkout that keeps none (reads_operator_repository); operator_git answers the
+    same for an engine commit that keeps no operator tree."""
     env = _env(environ)
     named = env.get(ENV_OPERATOR_GIT)
     where = os.path.abspath(named) if named else operator_clone(login_home() if home is None else home)
@@ -372,11 +386,25 @@ def operator_repository(environ: Mapping[str, str] | None = None, *, home: str |
 
 def reads_operator_repository(root: str, environ: Mapping[str, str] | None = None) -> bool:
     """Whether a reader handed the operator `root` reads operator_repository() instead: AGENT_FABRIC_OPERATOR_GIT
-    is named (CI's checkout), or `root` does not exist and no AGENT_FABRIC_OPERATOR names it (operator_root() is
-    <engine>/operator, absent after move-plan step D). An exported operator that does not exist is not that
-    case: the reader's git says so, and the login's clone never stands in for the tree it names."""
+    is named (CI's checkout), or `root` is <engine>/operator, absent, of an engine checkout that is there (holds
+    ENGINE_MARKER) and no AGENT_FABRIC_OPERATOR names it: an engine whose tree lacks operator/, after move-plan
+    step D. An exported operator that does not exist is not that case: the reader's git says so, and the login's
+    clone never stands in for the tree it names. Nor is a root missing for another reason, an AGENT_FABRIC_ROOT
+    naming a directory that is not there, or empty: ValueError, said, never read as "after step D", where the
+    login's clone would answer for an engine nobody has."""
     env = _env(environ)
-    return bool(env.get(ENV_OPERATOR_GIT)) or not (env.get(ENV_OPERATOR) or os.path.exists(root))
+    if env.get(ENV_OPERATOR_GIT):
+        return True
+    if env.get(ENV_OPERATOR) or (root and os.path.exists(root)):
+        return False
+    if not root:
+        raise ValueError("no operator root to read: the engine root is empty (AGENT_FABRIC_ROOT set to nothing?)")
+    # Before abspath: "" would be the working directory, which could be an engine.
+    engine, leaf = os.path.split(os.path.abspath(root))
+    if leaf == "operator" and os.path.isfile(os.path.join(engine, ENGINE_MARKER)):
+        return True
+    raise ValueError(f"{root} does not exist and is not the operator/ of an engine checkout "
+                     f"(AGENT_FABRIC_ROOT naming a directory that is not there?)")
 
 
 def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *,
@@ -407,9 +435,69 @@ def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *
     if env.get(ENV_OPERATOR_GIT):
         return operator_repository(environ, home=home)
     prefix = operator_prefix(top, environ)
-    # The common case first, one git process: the ref holds the operator's tree.
-    if env.get(ENV_OPERATOR) or _git_has(top, f"{ref}:{prefix.rstrip('/')}") or not _git_has(top, f"{ref}^{{commit}}"):
+    if env.get(ENV_OPERATOR):
         return OperatorGit(top, ref, prefix, False)
-    if not _git_has(top, f"{ref}:{ENGINE_MARKER}") or _git_has(top, f"{ref}:{PRE_MOVE_MARKER}"):
-        return OperatorGit(top, ref, "", False)
-    return operator_repository(environ, home=home)
+    layout = _layout(ref, prefix, lambda spec: _git_has(top, spec))
+    if layout == "split":
+        return operator_repository(environ, home=home)
+    return OperatorGit(top, ref, prefix if layout == "nested" else "", False)
+
+
+def _layout(ref: str, prefix: str, has) -> str:
+    """Which layout the engine commit `ref` keeps, `has(spec)` answering whether git holds `spec`: "nested"
+    (operator/ under `prefix`, steps B to D, or a ref that does not resolve, whose reader's own read says so),
+    "flat" (no engine, or the pre-move layout) or "split" (an engine with no operator tree: after step D).
+    operator_git and managed_install_line both ask it, so the line printed and the tree read cannot disagree."""
+    # The common case first, one git process: the ref holds the operator's tree.
+    if has(f"{ref}:{prefix.rstrip('/')}") or not has(f"{ref}^{{commit}}"):
+        return "nested"
+    if not has(f"{ref}:{ENGINE_MARKER}") or has(f"{ref}:{PRE_MOVE_MARKER}"):
+        return "flat"
+    return "split"
+
+
+# The variables that name the operator's repository as git objects: the only ones a reader of what git STORES
+# takes from the environment (lint._operator_base, branch_size). AGENT_FABRIC_OPERATOR names a working tree, which
+# says nothing about what a commit holds.
+OPERATOR_GIT_VARS = (ENV_OPERATOR_GIT, ENV_OPERATOR_REF)
+
+
+def operator_git_environ(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment with only OPERATOR_GIT_VARS, each when set and non-empty."""
+    env = _env(environ)
+    return {k: env[k] for k in OPERATOR_GIT_VARS if env.get(k)}
+
+
+# What a printed install line says in place of the operator's sha: ADR-043 rule 9 has the operator read it from the
+# remote, as the engine's, never from a clone the login can write (#874 F2).
+OPERATOR_SHA_PLACEHOLDER = "<the operator repository's main sha, by git ls-remote>"
+# The whole of managed_install_line's git, every call together: `engine` is the login's clone, whose config the
+# login writes (an [include] of a FIFO blocks git), and the line is printed on a refusal path with its own bound
+# (#874 F1).
+INSTALL_LINE_BUDGET_S = 2.0
+
+
+def managed_install_line(engine: str, command: str = "fabric-managed", sha: str = "<main sha>") -> str:
+    """The `fabric-managed install` an operator runs as root (ADR-043 rule 9), for a message that tells them to:
+    `sudo <command> install --sha <sha>` while the engine at `engine`'s origin/main keeps operator/ (until ADR-045
+    step D), and with `--operator-sha <OPERATOR_SHA_PLACEHOLDER>` once it keeps none, without which the install
+    refuses. Both shas stay placeholders: rule 9 has the operator name each from its remote's main, and a sha read
+    from a clone here would be one the login can move. No operator repository is read.
+
+    Step D is decided from the engine's commit alone, no variable asked: CI's AGENT_FABRIC_OPERATOR_GIT would
+    answer "after" before it, and the snapshot's AGENT_FABRIC_OPERATOR hook_entry sets for a guard "before"
+    after it. Git that does not answer within INSTALL_LINE_BUDGET_S gives the line with --operator-sha: install
+    takes it on either side of step D (before it, the operator sha is said and not read)."""
+    line = f"sudo {command} install --sha {sha}"
+    deadline = time.monotonic() + INSTALL_LINE_BUDGET_S
+
+    def has(spec: str) -> bool:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired("git", INSTALL_LINE_BUDGET_S)
+        return _git_probe(engine, spec, left)
+    try:
+        split = _layout(OPERATOR_REF, operator_prefix(engine, {}), has) == "split"
+    except subprocess.SubprocessError:
+        split = True
+    return f"{line} --operator-sha {OPERATOR_SHA_PLACEHOLDER}" if split else line

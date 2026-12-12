@@ -238,9 +238,21 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       Once the pinned version is in place, `--plugin-archive` may be left out. The marketplace install is made only
       from a main that carries #832 (ADR-043 rule 1): its first session withdraws the accounts' user-scope record.
 
+    - After ADR-045 step D the engine's main keeps no `operator/`, and the install also takes the operator
+      repository's main, read the same way from its remote. Without `--operator-sha` it refuses, exit 2,
+      before anything is written:
+
+      ```sh
+      fabric-host <host> run -- bash -c 'cd ~/projects/blueteam-fabric && git fetch -q origin'
+      fabric-host <host> run -- git -C /home/<op>/projects/blueteam-fabric ls-remote origin refs/heads/main
+      fabric-host <host> run -- sudo -n /home/<op>/projects/agent-fabric/bin/fabric-managed install --sha <engine sha> --operator-sha <that sha> --plugin-archive <dir>/<asset>
+      ```
+
+      The snapshot is then named by both shas, `fabric-<engine>-<operator>`, in the lines below too.
     - Without the managed-settings install, `new_agent.py` stops at step 2, before claude is
       installed, even with `--no-claude-account`.
-    - The install prints `installed: managed settings in force from fabric-<sha>`.
+    - The install prints `installed: managed settings in force from fabric-<sha>`
+      (`fabric-<engine>-<operator>` after ADR-045 step D).
     - Check: `fabric-host <host> run -- /home/<op>/projects/agent-fabric/bin/fabric-managed check`
       prints `managed settings: in force (fabric-<sha>)`, exit 0. `drifted` also stops step 2 for an
       account that still needs claude installed. Re-run the install after

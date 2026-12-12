@@ -204,6 +204,20 @@ class Malformed(Exception):
     pass
 
 
+# roots.OPERATOR_SHA_PLACEHOLDER, spelled here so the deny path imports nothing (tests/test_dispatch_guard.py
+# holds the two equal).
+OPERATOR_SHA_PLACEHOLDER = "<the operator repository's main sha, by git ls-remote>"
+
+
+def install_line() -> str:
+    """The managed install the owner is asked to run: both shas as
+    placeholders the owner reads from the remotes (ADR-043 rule 9). --operator-sha is always named: install takes
+    it on either side of ADR-045 step D (said and not read before it), and the remedy is for main's sha, whose
+    layout this guard cannot see from an older snapshot without git, which the deny path must not run, a killed
+    hook being an allow (#874 F1, F5)."""
+    return f"sudo agent-fabric/bin/fabric-managed install --sha <sha> --operator-sha {OPERATOR_SHA_PLACEHOLDER}"
+
+
 def stale_file(file: str) -> str:
     """The causes of an agent file that disagrees with this guard's routing, each with its remedy (j810)."""
     # Four causes. Since ADR-043 rule 10 the installer routes a file from the tree this guard reads (the managed
@@ -217,7 +231,7 @@ def stale_file(file: str) -> str:
             "snapshot), or relaunch, or the fleet's `fabric-ctl all upgrade fabric`, which reruns bootstrap. Or the "
             f"file was written by an installer older than ADR-043 rule 10 from a checkout ahead of {FABRIC}, which "
             "apply cannot clear: run fabric-managed check, and if it says drifted, ask the owner to install main's "
-            "sha (sudo agent-fabric/bin/fabric-managed install --sha <sha>). ")
+            f"sha ({install_line()}). ")
 
 
 def decision(kind: str, reason: str, **extra) -> dict:

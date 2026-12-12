@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from git_env import scrub_process_env  # noqa: E402
 scrub_process_env()
 from secretstore import core, entries, trust  # noqa: E402
+import roots  # noqa: E402
 from secretstore.core import StoreError  # noqa: E402
 
 AID = "0194a000-0000-7000-8000-000000000001"
@@ -237,10 +238,11 @@ def main() -> int:
         # signature step is stubbed (test_store_signing proves it with real
         # keys); what is under test is that the tree is judged after it.
         import contextlib
-        saved = {n: getattr(trust, n) for n in ("trusted_base", "writers", "_keyring", "_unsigned_reason",
+        saved = {n: getattr(trust, n) for n in ("trusted_base", "_writers", "_keyring", "_unsigned_reason",
                                                 "_record_refusal", "own_agent_id")}
         trust.trusted_base = lambda store: base
-        trust.writers = lambda *a, **k: {}
+        # The writers and the main they were read from, which names that main in an unknown-key refusal.
+        trust._writers = lambda *a, **k: (roots.OperatorGit(repo, "origin/main", "operator/", False), {})
         trust._keyring = lambda keys: contextlib.nullcontext(({}, {}))
         trust._unsigned_reason = lambda *a, **k: None
         trust.own_agent_id = lambda store: AID

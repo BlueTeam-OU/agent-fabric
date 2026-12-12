@@ -245,6 +245,28 @@ def main() -> int:
     finally:
         dg.subprocess.run = real_run
 
+    print("the stale-file remedy names main's install with both shas, from no tree and no git")
+    import roots
+    want = ("(sudo agent-fabric/bin/fabric-managed install --sha <sha> "
+            f"--operator-sha {roots.OPERATOR_SHA_PLACEHOLDER}). ")
+    check("the guard's placeholder is roots'", dg.OPERATOR_SHA_PLACEHOLDER == roots.OPERATOR_SHA_PLACEHOLDER)
+    spawned: list = []
+
+    def no_process(*a, **k):
+        spawned.append(a[0] if a else k.get("args"))
+        raise AssertionError("the deny path started a process")
+    real_run, real_popen = subprocess.run, subprocess.Popen
+    try:
+        subprocess.run = subprocess.Popen = no_process
+        said = dg.stale_file("f")
+        # Main's layout is not this guard's to see: a snapshot installed before step D must still be told the
+        # install that works after it (#874 F5), and install takes --operator-sha on both sides.
+        check("the remedy names --operator-sha whatever the guard's own tree"
+              + ("" if want in said else f" -- said: {said[-160:]}"), want in said)
+        check(f"...and no process started on the deny path {spawned}", spawned == [])
+    finally:
+        subprocess.run, subprocess.Popen = real_run, real_popen
+
     print(f"\n{'FAILED' if fails else 'all passed'}")
     return 1 if fails else 0
 

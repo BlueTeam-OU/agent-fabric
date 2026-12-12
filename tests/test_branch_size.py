@@ -314,7 +314,7 @@ def split_cases() -> list[tuple[str, bool]]:
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import roots
-    from instance_fixtures import login_home_at, split_fabric
+    from instance_fixtures import login_home_at, nested_fabric, split_fabric
     out = []
     tmp = scratch("branch-size-split-")
     engine, home, clone = split_fabric(tmp, {"policies/arming.json": json.dumps({"commits": {"advice_over": 1, "refuse_over": 2}})})
@@ -343,9 +343,29 @@ def split_cases() -> list[tuple[str, bool]]:
         # The operator's 2 is unknown, and the built-in 32 would pass these 3 commits: exit 4, never 0 (#870 F1).
         out.append(("split: an operator it cannot read is a refusal of its own (exit 4) naming it, never the built-in 32",
                     rc == 4 and "nowhere" in e and "refuse_over 32" not in o))
+        # An exported AGENT_FABRIC_OPERATOR names a working tree, which says nothing of what git stores: read as
+        # lint._operator_base reads it, with the operator git variables only (j1447, review of #870).
         rc, o, e = run({**env, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "elsewhere")}, home)
-        out.append(("split: an operator it cannot name (exported outside the engine) is refused alike (exit 4)",
-                    rc == 4 and "cannot name" in e and "refuse_over 32" not in o))
+        out.append(("split: an exported operator outside the engine is not asked: the clone's 2 judges, never exit 4",
+                    rc == 1 and "refuse_over 2" in o, (rc, o, e)))
+        rc, o, e = run({**env, "AGENT_FABRIC_OPERATOR": os.path.join(engine, "operator")}, home)
+        out.append(("split: an exported operator inside the engine is not asked: the clone's 2 judges, never the "
+                    "built-in 32", rc == 1 and "refuse_over 2" in o and "refuse_over 32" not in o, (rc, o, e)))
+    finally:
+        os.chdir(here)
+    nested = nested_fabric(os.path.join(tmp, "n"),
+                           {"policies/arming.json": json.dumps({"commits": {"advice_over": 1, "refuse_over": 2}})})
+    nbase = git(nested, "rev-parse", "HEAD")
+    git(nested, "switch", "-q", "-c", "pr")
+    for i in range(3):
+        commit(nested, f"p{i}", "Kind: work")
+    with open(event, "w") as f:
+        json.dump({"pull_request": {"base": {"sha": nbase}, "head": {"sha": git(nested, "rev-parse", "HEAD")}}}, f)
+    os.chdir(nested)
+    try:
+        rc, o, e = run({**env, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "elsewhere")}, os.path.join(tmp, "nowhere"))
+        out.append(("nested: an exported operator outside the engine is not asked: the base's operator/ 2 judges, "
+                    "never exit 4", rc == 1 and "refuse_over 2" in o, (rc, o, e)))
     finally:
         os.chdir(here)
     return out
@@ -353,9 +373,9 @@ def split_cases() -> list[tuple[str, bool]]:
 
 def main() -> int:
     results = cases() + split_cases()
-    fails = sum(not ok for _, ok in results)
-    for label, ok in results:
-        print(f"  {'ok  ' if ok else 'FAIL'} {label}")
+    fails = sum(not ok for _, ok, *_ in results)
+    for label, ok, *why in results:
+        print(f"  {'ok  ' if ok else 'FAIL'} {label}" + (f": {why[0]}" if why and not ok else ""))
     print(f"{len(results) - fails}/{len(results)} passed")
     return 1 if fails else 0
 
