@@ -43,7 +43,9 @@ DELIBERATE = {
 
 # These check a fact of the operator's own data and read it through tests/instance_fixtures (OPERATOR, live, live_json,
 # live_glob over roots helpers), never a join on the checkout: they fail, naming the path, when no operator tree is found,
-# and a glob that matches nothing fails (ADR-045 step D readiness, R2a). Not in ALLOWED: the scan has nothing to allow.
+# and a glob that matches nothing fails (ADR-045 step D readiness, R2a). The one exception is a run marked as having no
+# operator by design (AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1, ADR-045 rule 9): there a live read with no operator tree
+# is a skip that names the path (instance_fixtures.OperatorAbsent). Not in ALLOWED: the scan has nothing to allow.
 THROUGH_ROOTS = {
     "tests/test_availability_policy.py": "one case pins the committed policy's shape (OpenAI the less tolerant): the operator's own data",
     "tests/test_operator_data.py": "the committed operator keys parse as the daemons read them, and every locale carries its reminder: the operator's own data",
