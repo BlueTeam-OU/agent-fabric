@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """`fabric-ctl <login> session` says which model and effort the running session was launched with (read from its
 argv in /proc), what routing resolves for the account now, and whether the two differ (tools/fabric/control/launched.py).
-The process table is a built directory; routing is a stub except in the one case that asks the real resolver."""
+The process table is a built directory; routing is a stub except in the one case that asks the real resolver, on
+a scratch copy of the routing files (tests/test_routing.py scratch_root)."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -15,6 +17,10 @@ import unittest.mock
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from control import ctl, launched, ops  # noqa: E402
+import roots  # noqa: E402
+from instance_fixtures import own_instance_tree  # noqa: E402 - tests/, this script's own directory
+from test_routing import scratch_root  # noqa: E402
+own_instance_tree()
 
 WHO = {"agent": "python-dev-02", "role": "python-dev"}
 NOW = {"model": "claude-sonnet-5-5", "effort": "medium", "source": "roles.python-dev"}
@@ -167,6 +173,31 @@ class Launched(unittest.TestCase):
         rs.assert_called_once_with("python-dev", "python-dev-02", local, root="/r", provider="anthropic")
         se.assert_called_once_with("anthropic", "python-dev", "python-dev-02", local, "/r")
 
+
+    def test_resolved_now_through_the_real_resolver_names_the_role_layer_and_the_logins_local_level(self):
+        tmp = tempfile.mkdtemp(prefix="launched-routing-")
+        self.addCleanup(shutil.rmtree, tmp)
+        root = scratch_root(tmp)
+        # The local layer's path comes from the tree's own identity resolver (routing.local_override_path).
+        shutil.copy2(os.path.join(HERE, "runtime", "identity.py"), os.path.join(root, "runtime", "identity.py"))
+        prof = roots.routing_profiles(engine=root)
+        with open(prof, encoding="utf-8") as fh:
+            p = json.load(fh)
+        p.setdefault("roles", {})["lawyer"] = {"providers": {"anthropic": {"session": "claude-opus-5-5",
+                                                                           "effort": {"session": "low"}}}}
+        with open(prof, "w", encoding="utf-8") as fh:
+            json.dump(p, fh)
+        state = os.path.join(tmp, "state")
+        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_STATE_DIR": state}):
+            self.assertEqual(launched.resolved_now("anthropic", "lawyer", "lawyer-01", root=root),
+                             {"model": "claude-opus-5-5", "effort": "low", "source": "roles.lawyer"})
+            self.assertNotEqual(launched.resolved_now("anthropic", "someone-else", "lawyer-01", root=root)["effort"], "low",
+                                "control: another role keeps routing/effort.json's level")
+            os.makedirs(os.path.join(state, "agents", "lawyer-01"))
+            with open(os.path.join(state, "agents", "lawyer-01", "model-profile.local.json"), "w", encoding="utf-8") as fh:
+                json.dump({"providers": {"anthropic": {"effort": {"session": "high"}}}}, fh)
+            self.assertEqual(launched.resolved_now("anthropic", "lawyer", "lawyer-01", root=root)["effort"], "high",
+                             "the login's own local layer is part of what routing resolves")
 
 class Table(unittest.TestCase):
     def row(self, sec: dict) -> str:
