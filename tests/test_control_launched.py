@@ -107,7 +107,18 @@ class Launched(unittest.TestCase):
         f.session(7, "--model", "claude-sonnet-5-5", "--effort", "medium")
         f.session(8, "--model", "claude-opus-5-5")
         s = session(f.ctx([7, 8]))
-        self.assertEqual((s["model"], s["effort"], s["drift"]), ("claude-opus-5-5,claude-sonnet-5-5", "medium,none", True))
+        self.assertEqual((s["model"], s["effort"], s["drift"]), ("claude-opus-5-5,claude-sonnet-5-5", "-,medium", True))
+
+    def test_the_level_none_is_not_no_level(self):
+        f = Fixture(self)
+        f.session(7, "--model", "claude-sonnet-5-5", "--effort", "none")
+        s = session(f.ctx([7], resolve=lambda *a, **k: {**NOW, "effort": None}))
+        self.assertEqual((s["effort"], s["resolved"]["effort"], s["drift"]), ("none", None, True))
+        f.session(7, "--model", "claude-sonnet-5-5")
+        s = session(f.ctx([7], resolve=lambda *a, **k: {**NOW, "effort": "none"}))
+        self.assertEqual((s["effort"], s["resolved"]["effort"], s["drift"]), (None, "none", True))
+        self.assertIsNone(launched._join([None, None]))
+        self.assertEqual(launched._join(["none", None]), "-,none")
 
     def test_no_session_carries_none_of_the_keys_and_an_unreadable_argv_or_routing_is_not_guessed(self):
         f = Fixture(self)
@@ -169,6 +180,18 @@ class Table(unittest.TestCase):
         self.assertTrue(self.row({"model": "claude-sonnet-5-5", "effort": None}).endswith("  claude-sonnet-5-5 no effort"))
         r = self.row({"model": "claude-opus-5-5", "effort": "high", "drift": True, "resolved": NOW})
         self.assertTrue(r.endswith("  claude-opus-5-5 high  DRIFT: routing now claude-sonnet-5-5 medium (relaunch)"), r)
+
+    def test_a_drift_notice_never_shows_the_same_text_twice(self):
+        x = {**NOW, "model": "claude-x"}
+        r = self.row({"model": "claude-x", "effort": "none", "drift": True, "resolved": {**x, "effort": None}})
+        self.assertTrue(r.endswith("  claude-x none  DRIFT: routing now claude-x no effort (relaunch)"), r)
+        r = self.row({"model": "claude-x", "effort": None, "drift": True, "resolved": {**x, "effort": "none"}})
+        self.assertTrue(r.endswith("  claude-x no effort  DRIFT: routing now claude-x none (relaunch)"), r)
+        r = self.row({"model": "claude-x", "effort": "-,medium", "drift": True, "resolved": {**x, "effort": "medium"}})
+        self.assertTrue(r.endswith("  claude-x no effort,medium  DRIFT: routing now claude-x medium (relaunch)"), r)
+        # Two sessions, each drifted against the other's resolution: the joined lists agree, so the notice names none.
+        r = self.row({"model": "a,b", "effort": "medium", "drift": True, "resolved": {**NOW, "model": "a,b", "effort": "medium"}})
+        self.assertTrue(r.endswith("  a,b medium  DRIFT (relaunch)"), r)
 
     def test_an_account_with_no_session_or_an_older_daemon_shows_nothing(self):
         for sec in ({"claude_processes": 0}, {}, {"model": None}):

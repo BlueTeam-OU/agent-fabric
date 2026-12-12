@@ -71,11 +71,18 @@ def resolved_now(provider: str, role: str | None, agent: str | None, root: str |
             "source": _source(now["source"], role, agent)}
 
 
+# "No level" in a joined list. Outside the level vocabulary on purpose: `none` is a level a model may take (DeepSeek
+# V4), so spelling no level "none" made `--effort none` and a launch with no --effort one value.
+NO_LEVEL = "-"
+
+
 def _join(values: list[str | None]) -> str | None:
     """One value, or the distinct ones sorted and joined with "," as `provider` does, since an account may run more
-    than one session and the first would hide the rest."""
-    distinct = sorted({"none" if v is None else v for v in values})
-    return None if distinct == ["none"] else ",".join(distinct)
+    than one session and the first would hide the rest. None only when every value is None; beside a value, a None
+    is NO_LEVEL."""
+    if all(v is None for v in values):
+        return None
+    return ",".join(sorted({NO_LEVEL if v is None else v for v in values}))
 
 
 def section(pids: Sequence[int], proc: str, provider_of: Callable[[int], str | None], role: str | None, agent: str | None,
