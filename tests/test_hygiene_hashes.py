@@ -7,7 +7,7 @@ Every tree is a fixture and every literal invented (zorblax, quindar, frobnitz):
 the rule is for. Kills: a hashed rule that needs the operator; one blind to a spelling the name rule refuses (joined,
 -, _, any case, a digit tail, a first and last name glued to further letters); one that gives a one-word name a tail; one that joins words across a path's slash or a string concatenation; a program that no
 longer exempts its project's id; a generator whose bytes change between two runs or carry anything but the hashed content; a drift check that
-prints a literal or a hash; an `add` that writes the list without the hashes, or twice, or whose rerun leaves hashes behind the list; generic patterns that still
+prints a literal or a hash; a prefix test whose memory grows with the square of a word's length; an `add` that writes the list without the hashes, or twice, or whose rerun leaves hashes behind the list; generic patterns that still
 need the operator's list."""
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -296,6 +297,31 @@ def env(marker: bool) -> dict[str, str]:
     if marker:
         e[MARKER] = "1"
     return e
+
+
+class PrefixTest(unittest.TestCase):
+    """glued_to_name's incremental hash against the rule it implements, and its cost."""
+
+    def test_the_same_digests_as_hashing_each_prefix_whole(self) -> None:
+        for name, token, before in (("zorblaxquindar", "zorblaxquindarge", 7), ("zorblaxquindar", "zorblaxquindar", 7),
+                                    ("zörblaxquindar", "zörblaxquindarx", 7), ("zorblaxquindar", "zorblaxquindarge", 14),
+                                    ("zorblax", "zorblaxquindarge", 7)):
+            prefixes = frozenset({hh.literal_hash(name)})
+            whole = any(hh.token_hash(token[:k]) in prefixes for k in range(before + 1, len(token)))
+            self.assertEqual(hh.glued_to_name(token, before, prefixes), whole, (token, before))
+        self.assertTrue(hh.glued_to_name("zörblaxquindarx", 7, frozenset({hh.literal_hash("zörblaxquindar")})),
+                        "a character of two UTF-8 bytes is hashed as token_hash hashes it")
+
+    def test_a_long_run_costs_memory_linear_in_its_length(self) -> None:
+        # Every prefix hashed whole through token_hash's cache kept each as a key: about 200 MB for 20,000 characters.
+        run = "".join("0123456789abcdef"[(i * 7919) % 16] for i in range(20000)) + "q"
+        tracemalloc.start()
+        try:
+            hh.glued_to_name(run, 0, frozenset({hh.literal_hash("zorblaxquindar")}))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 2 << 20, f"{peak} bytes for a 20,000-character run")
 
 
 class CorpusLint(unittest.TestCase):

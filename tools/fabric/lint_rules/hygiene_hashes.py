@@ -105,10 +105,19 @@ NAME_GAP = re.compile(r"[-_.]|[^\S\n]+")
 
 @functools.lru_cache(maxsize=1 << 16)
 def glued_to_name(token: str, before: int, prefixes: frozenset) -> bool:
-    """Whether a prefix of `token` that ends past `before` and short of its end is a `name_prefixes` hash. Cached on
-    the token: the scan meets the same runs of words on line after line, and testing every prefix of each was more than
-    the rest of the rule's time together."""
-    return any(token_hash(token[:k]) in prefixes for k in range(before + 1, len(token)))
+    """Whether a prefix of `token` that ends past `before` and short of its end is a `name_prefixes` hash. One hasher
+    fed a character at a time and copied for each prefix's digest, so a run costs time and memory linear in its length,
+    and no prefix is kept: hashing each prefix whole through token_hash's cache kept every prefix of every word as a
+    key, memory quadratic in a word's length (a 20,000-character hex run was about 200 MB). The digests are
+    token_hash's own: the same scheme prefix, the same UTF-8 bytes. Cached on the whole run, bounded: the scan meets
+    the same runs line after line, and the cache holds each run once, never its prefixes."""
+    h = _PREFIX.copy()
+    h.update(token[:before].encode("utf-8"))
+    for ch in token[before:-1]:
+        h.update(ch.encode("utf-8"))
+        if h.copy().hexdigest() in prefixes:
+            return True
+    return False
 
 
 def line_hits(line: str, doc: dict, kinds: tuple[str, ...]) -> list[tuple[str, str]]:
