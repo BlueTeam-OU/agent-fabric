@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""The engine's hashes of the operator's hygiene literals (agent-fabric ADR-050 §5 rule 12, A 2026-12-12): the
+generator (tools/fabric/hygiene.py, `fabric-hygiene`), the lint rule that reads them (lint_rules/docs.py
+hashed_findings, over lint_rules/hygiene_hashes.py), and the engine's generic patterns, which hold with no operator.
+
+Every tree is a fixture and every literal invented (zorblax, quindar, frobnitz): a real name in a test would be the leak
+the rule is for. Kills: a hashed rule that needs the operator; one blind to a spelling the name rule refuses (joined,
+-, _, any case, a digit tail); one that joins words across a path's slash or a string concatenation; a program that no
+longer exempts its project's id; a generator whose bytes change between two runs or carry no stamp; a drift check that
+prints a literal or a hash; an `add` that writes the list without the hashes, or twice; generic patterns that still
+need the operator's list."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import roots  # noqa: E402
+import hygiene  # noqa: E402
+from lint_rules import docs  # noqa: E402
+from lint_rules import hygiene_hashes as hh  # noqa: E402
+from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+own_instance_tree()
+from test_lint import make_base  # noqa: E402 — the lint suite's minimal fabric, operator/ included
+
+GIT = shutil.which("git") or "/usr/bin/git"
+LINT = os.path.join(ROOT, "tools", "fabric", "lint.py")
+TOOL = os.path.join(ROOT, "tools", "fabric", "hygiene.py")
+MARKER = roots.ENV_CHECKS_ELSEWHERE
+
+NAME = "Zorblax Quindar"
+PROJECT = "frobnitz-widgets"
+REPO = "widgetry-core"          # a repository name that is no project id
+PROGRAM = "frobnitz-widgets"    # the project's own binary, named as the project
+LITERALS = ("zorblax", "quindar", "frobnitz", "widgetry")
+
+
+def write(path: str, text: str) -> str:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return path
+
+
+def read_json(path: str):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def read_text(path: str) -> str:
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def operator_tree(tmp: str, programs: bool = True) -> str:
+    """An operator with one project (one extra repository name, its program) and a hygiene list naming one person."""
+    op = os.path.join(tmp, "op")
+    entry = {"client": "x", "remotes": [f"git@github.com:org/{PROJECT}.git", f"https://github.com/org/{REPO}"]}
+    if programs:
+        entry["programs"] = [PROGRAM]
+    write(os.path.join(op, "projects", "registry.json"),
+          json.dumps({"projects": {"agent-fabric": {"remotes": ["git@github.com:org/agent-fabric.git"]}, PROJECT: entry}}))
+    write(os.path.join(op, "policies", "hygiene.json"),
+          '{\n  "description": "fixture",\n  "patterns": [\n'
+          '    {"pattern": "(?<![a-z0-9])zorblax[0-9]*(?![a-z0-9])", "flags": "i", "label": "person\'s name", '
+          '"refer_as": "the tester", "literals": ["zorblax", "quindar", "Zorblax Quindar"]}\n  ]\n}\n')
+    return op
+
+
+def engine_tree(tmp: str, op: str) -> str:
+    """An engine checkout: the marker module, a generic file to leak into, and the hashes built from `op`."""
+    eng = os.path.join(tmp, "eng")
+    write(os.path.join(eng, roots.ENGINE_MARKER), "# the engine marker\n")
+    write(os.path.join(eng, "bin", "fabric-x"), "#!/bin/sh\necho clean\n")
+    hygiene.export(eng, op)
+    return eng
+
+
+def lint_lines(eng: str) -> list[str]:
+    return docs.hashed_findings(eng)
+
+
+class Spellings(unittest.TestCase):
+    """The hashed rule on an engine with no operator anywhere: the hashes alone judge it."""
+
+    def leak(self, text: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = engine_tree(tmp, operator_tree(tmp))
+            shutil.rmtree(os.path.join(tmp, "op"))
+            write(os.path.join(eng, "bin", "fabric-x"), f"#!/bin/sh\n{text}\n")
+            return lint_lines(eng)
+
+    def test_a_literal_in_engine_text_is_refused_by_its_hash(self) -> None:
+        found = self.leak("echo signed by Zorblax")
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("bin/fabric-x:2: 'Zorblax' is a name or handle"), found)
+        self.assertIn(hh.HASHES_FILE, found[0])
+
+    def test_every_spelling_of_a_name_is_refused(self) -> None:
+        for text in ("zorblax_quindar", "ZORBLAX-QUINDAR", "ZorblaxQuindar", "zorblaxquindar7", "Zorblax  Quindar",
+                     "quindar.zorblax", "gh:zorblax01", "KEY_ZORBLAX_QUINDAR_X"):
+            self.assertTrue(self.leak(f"echo {text}"), text)
+
+    def test_a_project_and_a_repository_in_every_spelling(self) -> None:
+        for text in ("FROBNITZ_WIDGETS_PORT", "Frobnitz.Widgets", "frobnitz_widgets", "widgetry-core", "WIDGETRY_CORE"):
+            found = self.leak(f"echo {text}")
+            self.assertTrue(found and "a managed project or repository" in found[0], (text, found))
+
+    def test_words_that_do_not_match_pass(self) -> None:
+        for text in ("zorblaxian", "the quindars", "frobnitz alone", "widgets", "frobnitz/widgets is a path",
+                     '"frobnitz" + "-widgets"', "frobnitz widgets", "widgetry core", "frobnitz-widgets7"):
+            self.assertEqual(self.leak(f"echo {text}"), [], text)
+
+    def test_a_declared_program_exempts_the_id_inside_it(self) -> None:
+        self.assertEqual(self.leak("systemctl start frobnitz-widgets.service"), [])
+        self.assertTrue(self.leak("export FROBNITZ_WIDGETS_PORT=1"), "the program is its exact spelling, not every one")
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = engine_tree(tmp, operator_tree(tmp, programs=False))
+            write(os.path.join(eng, "bin", "fabric-x"), "#!/bin/sh\nsystemctl start frobnitz-widgets.service\n")
+            self.assertTrue(lint_lines(eng), "without the program the same line is refused: the exemption is the program's")
+
+    def test_a_tree_with_the_engines_code_and_no_hashes_is_a_finding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = engine_tree(tmp, operator_tree(tmp))
+            os.remove(os.path.join(eng, hh.HASHES_FILE))
+            self.assertEqual(len(lint_lines(eng)), 1)
+            self.assertIn("missing", lint_lines(eng)[0])
+            write(os.path.join(eng, hh.HASHES_FILE), json.dumps({"scheme": "other/v0"}))
+            self.assertIn("is not scheme", lint_lines(eng)[0])
+            os.remove(os.path.join(eng, roots.ENGINE_MARKER))
+            os.remove(os.path.join(eng, hh.HASHES_FILE))
+            self.assertEqual(lint_lines(eng), [], "a data tree with no engine code has no hashes to keep")
+
+
+class Generator(unittest.TestCase):
+
+    def test_deterministic_sorted_and_free_of_literals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            op = operator_tree(tmp)
+            eng = engine_tree(tmp, op)
+            with open(os.path.join(eng, hh.HASHES_FILE), encoding="utf-8") as fh:
+                first = fh.read()
+            self.assertFalse(hygiene.export(eng, op), "a second run over the same operator changes nothing")
+            doc = json.loads(first)
+            self.assertEqual(doc["scheme"], hh.SCHEME)
+            self.assertEqual(doc["max_words"], 2)
+            for kind in hh.KINDS:
+                self.assertEqual(doc[kind], sorted(set(doc[kind])), kind)
+            self.assertEqual(doc["names"], sorted({hh.literal_hash(x) for x in ("zorblax", "quindar", "zorblaxquindar")}))
+            self.assertEqual(doc["projects"], sorted({hh.literal_hash(PROJECT), hh.literal_hash(REPO)}),
+                             "agent-fabric's own id and repository are not hashed")
+            self.assertEqual(doc["programs"], [hh.token_hash(PROGRAM)], "a program is hashed as it is spelled")
+            for word in LITERALS:
+                self.assertNotIn(word, first.casefold())
+            self.assertEqual(doc["built_from"], {"operator_commit": None, "differs": None}, "no git checkout: no commit")
+
+    def test_stamped_with_the_commit_that_last_touched_the_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            op = operator_tree(tmp)
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull,
+                   "GIT_CONFIG_SYSTEM": os.devnull}
+            for argv in (["init", "-q"], ["add", "-A"],
+                         ["-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "op"]):
+                subprocess.run([GIT, "-C", op, *argv], check=True, env=env, capture_output=True)
+            sha = subprocess.run([GIT, "-C", op, "rev-parse", "HEAD"], check=True, env=env, capture_output=True,
+                                 text=True).stdout.strip()
+            write(os.path.join(op, "unrelated.txt"), "x")
+            subprocess.run([GIT, "-C", op, "add", "-A"], check=True, env=env)
+            subprocess.run([GIT, "-C", op, "-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false",
+                            "commit", "-q", "-m", "later"], check=True, env=env)
+            self.assertEqual(hygiene.build(op)["built_from"], {"operator_commit": sha, "differs": False},
+                             "a later commit that leaves the inputs alone does not move the stamp")
+            with open(os.path.join(op, "policies", "hygiene.json"), "a", encoding="utf-8") as fh:
+                fh.write(" ")
+            self.assertEqual(hygiene.build(op)["built_from"], {"operator_commit": sha, "differs": True})
+
+
+def tool(*argv: str) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in (roots.ENV_OPERATOR, MARKER)}
+    return subprocess.run([sys.executable, TOOL, *argv], capture_output=True, text=True, env=env, timeout=120)
+
+
+class Commands(unittest.TestCase):
+
+    def test_check_hashes_says_counts_and_never_a_literal_or_a_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            op = operator_tree(tmp)
+            eng = engine_tree(tmp, op)
+            r = tool("check-hashes", "--engine", eng, "--operator", op)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, f"{hh.HASHES_FILE}: missing 0, stale 0"), r.stderr)
+            reg = os.path.join(op, "projects", "registry.json")
+            doc = read_json(reg)
+            doc["projects"]["quuxnet"] = {"remotes": ["git@github.com:org/quuxnet.git"]}
+            doc["projects"].pop(PROJECT)
+            write(reg, json.dumps(doc))
+            r = tool("check-hashes", "--engine", eng, "--operator", op)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("missing 1, stale 3", r.stdout, "quuxnet is new; the project, its repository and its program are gone")
+            out = (r.stdout + r.stderr).casefold()
+            for word in (*LITERALS, "quuxnet"):
+                self.assertNotIn(word, out)
+            self.assertIsNone(re.search(r"[0-9a-f]{64}", out), "no hash either")
+            r = tool("check-hashes", "--engine", os.path.join(tmp, "nowhere"), "--operator", op)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_add_writes_the_entry_and_the_hashes_together_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            op = operator_tree(tmp)
+            eng = engine_tree(tmp, op)
+            listed = os.path.join(op, "policies", "hygiene.json")
+            r = tool("add", "Vexwell Ombry", "--refer-as", "the auditor", "--engine", eng, "--operator", op)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("vexwell", (r.stdout + r.stderr).casefold())
+            doc = read_json(listed)
+            entry = doc["patterns"][-1]
+            self.assertEqual((len(doc["patterns"]), entry["literals"], entry["refer_as"], entry["flags"]),
+                             (2, ["Vexwell Ombry"], "the auditor", "i"))
+            pattern = re.compile(entry["pattern"], re.I)
+            for text in ("vexwell ombry", "VEXWELL_OMBRY", "VexwellOmbry2", "vexwell-ombry-ge"):
+                self.assertTrue(pattern.search(text), text)
+            for text in ("vexwellian ombry", "vexwell/ombry"):
+                self.assertFalse(pattern.search(text), text)
+            with open(listed, encoding="utf-8") as fh:
+                self.assertEqual(fh.read().count("\n"), 7, "one line per entry: the list keeps its hand format")
+            hashes = read_json(os.path.join(eng, hh.HASHES_FILE))
+            self.assertIn(hh.literal_hash("vexwell ombry"), hashes["names"])
+            self.assertEqual(tool("check-hashes", "--engine", eng, "--operator", op).returncode, 0)
+            before = read_text(listed)
+            r = tool("add", "VEXWELL-OMBRY", "--engine", eng, "--operator", op)
+            self.assertEqual((r.returncode, "already" in r.stdout), (0, True), r.stdout + r.stderr)
+            self.assertEqual(read_text(listed), before, "a spelling of a listed literal writes nothing")
+
+
+def env(marker: bool) -> dict[str, str]:
+    e = {k: v for k, v in os.environ.items() if k not in (roots.ENV_OPERATOR, MARKER)}
+    if marker:
+        e[MARKER] = "1"
+    return e
+
+
+class CorpusLint(unittest.TestCase):
+    """The whole lint, as agent-fabric's CI runs it after step D: no operator, the marker set."""
+
+    def fabric(self, tmp: str) -> str:
+        fabric = make_base(tmp)
+        shutil.copy2(os.path.join(ROOT, "REUSE.toml"), os.path.join(fabric, "REUSE.toml"))
+        shutil.copytree(os.path.join(ROOT, "LICENSES"), os.path.join(fabric, "LICENSES"))
+        op = operator_tree(tmp)
+        os.makedirs(os.path.join(fabric, "tools", "fabric"))
+        hygiene.export(fabric, op)
+        shutil.rmtree(roots.operator_root(environ={}, engine=fabric))
+        return fabric
+
+    def lint(self, fabric: str) -> tuple[int, str]:
+        p = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--no-siblings"], capture_output=True, text=True,
+                           env=env(True), timeout=600, stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout + p.stderr
+
+    def test_clean_then_a_hashed_literal_and_a_generic_shape_are_refused_with_no_operator(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fabric = self.fabric(tmp)
+            code, out = self.lint(fabric)
+            self.assertEqual(code, 0, out)
+            self.assertIn("corpus lint: SKIPPED the fleet's hygiene list's own patterns", out)
+            write(os.path.join(fabric, "runtime", "provisioning", "notes.md"), "# Notes\n\nAsk zorblax_quindar first.\n")
+            with open(os.path.join(fabric, "identities", "prompt", "team.md"), "a", encoding="utf-8") as fh:
+                fh.write("\nThe bridge listens on 10.20.30.40 here.\n")
+            code, out = self.lint(fabric)
+            self.assertEqual(code, 1, out)
+            self.assertIn("runtime/provisioning/notes.md:3: 'zorblax_quindar' is a name or handle on the fleet's hygiene list", out)
+            self.assertIn("identities/prompt/team.md: private-network address (10.0.0.0/8)", out,
+                          "the generic patterns are the engine's: they run with no operator")
+
+
+if __name__ == "__main__":
+    unittest.main()

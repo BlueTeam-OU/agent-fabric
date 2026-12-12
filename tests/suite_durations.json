@@ -185,6 +185,7 @@
   "test_hosts_registry_shell": 0.9,
   "test_httpsafe": 1.6,
   "test_hygiene_github_owner": 0.1,
+  "test_hygiene_hashes": 6.0,
   "test_hygiene_host_paths": 0.0,
   "test_hygiene_person_name": 0.0,
   "test_hygiene_private_network": 0.0,

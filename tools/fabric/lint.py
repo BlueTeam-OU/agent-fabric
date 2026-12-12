@@ -34,7 +34,12 @@ Checks:
              agent by its login — policies/hygiene.json), no city or
              country names, no external project names (each project's
              .agent-fabric/hygiene.json), no credentials, no non-English
-             prose
+             prose; no address, home or scratch path, share link or
+             personal GitHub owner (tools/fabric/hygiene-generic.json, with
+             or without an operator)
+  hashed     no managed project, repository or listed name in the engine's
+             generic files and prompt sections, judged by its hash in
+             tools/fabric/hygiene-hashes.json, with or without an operator
   agentd     runtime/control/agent-fabric-agentd.service has one ExecStart,
              and it runs tools/fabric/control/agentd.py
   prompt     the launch-prompt sections (identities/prompt/) exist, carry
@@ -84,7 +89,7 @@ from fabric_lint_rules.docs import LENS_DESCRIPTION_CAP, LENS_NAME_RE, PROJECT_P
 from fabric_lint_rules.docs import SESSION_TEMP_REFERENCE, SKILL_CUE_RE, SKILL_DATE_RE  # noqa: E402, F401
 from fabric_lint_rules.docs import SKILL_PR_RE, adr_findings, agent_source_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import check_durable_references, class_doc_findings, doc_path_findings  # noqa: E402, F401
-from fabric_lint_rules.docs import fabric_ref_findings, harness_source_findings, hygiene_findings  # noqa: E402, F401
+from fabric_lint_rules.docs import fabric_ref_findings, harness_source_findings, hashed_findings, hygiene_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import client_findings, key_lineage_findings, license_findings, parse_frontmatter, project_tools_findings, settings_repo_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import payload_shape_findings, project_name_findings, project_rename_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import review_lens_findings, skill_findings  # noqa: E402, F401
@@ -596,6 +601,9 @@ CONTRIBUTOR_NEVER = (
                                          "state-writers", "transport-calls", "work-writes")),
     # Loaded by lint by path: a contributor who made one answer clean would
     # weaken lint without touching it (review of #106).
+    # The engine's generic hygiene patterns and its hashes of the operator's literals, which layout.py and lint read: an
+    # emptied one passes every address, or every name, with no operator to catch it (ADR-050 §5 rule 12).
+    "tools/fabric/hygiene-generic.json", "tools/fabric/hygiene-hashes.json",
     "tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py", "tests/run.sh", "tests/static.sh",
     "tests/run.py", "tests/static.py", "tests/run_python_suites.py",
     "tools/fabric/secretstore/lineage.py", "tests/test_lineage_fence.py",
@@ -825,8 +833,8 @@ def _main() -> int:
     # clean against it (layout.HygieneError names the file and the entry).
     hygiene_projects = sorted(set(layout.list_projects()) | set(layout.explicit_working_copies()))
     if op.elsewhere:
-        op.say("the fleet's hygiene list (texts are judged against the working copies' lists alone)",
-               "policies/hygiene.json")
+        op.say("the fleet's hygiene list's own patterns (texts are judged against the engine's generic patterns, "
+               "its hashes of the list's literals and the working copies' lists)", "policies/hygiene.json")
     try:
         BANNED_PATTERNS[:] = layout.load_hygiene_patterns(hygiene_projects)
         # A project's own slices are held to its set: its "scope": "others"
@@ -942,6 +950,8 @@ def _main() -> int:
     # --- no project's name in a generic file --------------------------------
     findings += op.run("no project's name in a generic file", "projects/registry.json and identities/roles/",
                        lambda: project_name_findings(root))
+    # The same names, and the hygiene list's, by their hashes in the engine's own text: run marker or not (docs.py).
+    findings += hashed_findings(root)
 
     # --- bash is a forwarder or on the allowlist's stays/ports (ADR-040 §5 r2) ---------
     findings += bash_shape_findings(root)
