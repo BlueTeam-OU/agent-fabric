@@ -25,6 +25,11 @@ def parse_args() -> argparse.Namespace:
                     help="logical project id the project-scoped classes are filed under")
     ap.add_argument("--fabric", default=None,
                     help="agent-fabric root (default: this checkout; an exported AGENT_FABRIC_ROOT or AGENT_FABRIC_OPERATOR naming another tree is refused)")
+    ap.add_argument("--operator", default=None,
+                    help="the operator tree (the repository holding the fleet's memory/, identities/, policies/; ADR-045 step D), "
+                         "read and written beside the engine: this run's domain and shared slices go there. Default: the tree "
+                         "--fabric names (a bare --fabric is engine and operator at once), else the engine's operator/, else "
+                         "this login's operator clone when the engine keeps no operator/")
     ap.add_argument("--working-copy", action="append", default=[], metavar="[PROJECT=]DIR",
                     help="the project's checkout; its .agent-fabric/memory/ receives the "
                          "project-scoped classes (default: the agent's binding, or this checkout "
@@ -85,13 +90,21 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def refuse_foreign_root() -> None:
+def refuse_foreign_root(operator_named: bool = False) -> None:
     """Without --fabric the drain's tree is the checkout this assemble.py is in. An exported AGENT_FABRIC_ROOT or
     AGENT_FABRIC_OPERATOR naming another tree (a source account's checkout, in the 2026-10-31 incident: only the
     domain slices went there, the project ones followed --working-copy) would take the domain and shared slices
-    to it unasked, so the run stops before it writes. --fabric is how a run names a tree on purpose."""
+    to it unasked, so the run stops before it writes. --fabric is how a run names a tree on purpose; --operator is
+    how a run names an operator tree apart from the engine (which then overrides the variable, so none is refused),
+    and the login's own operator clone is no foreign tree either: it is where this account's instance data is."""
     here = os.path.realpath(layout.roots.code_root())
+    try:
+        own_clone = os.path.realpath(layout.roots.operator_clone(layout.roots.login_home()))
+    except ValueError:
+        own_clone = None   # a login with no home has no clone: the variable is judged as any other
     for name, value in (("AGENT_FABRIC_ROOT", layout.FABRIC_ROOT), ("AGENT_FABRIC_OPERATOR", os.environ.get(layout.roots.ENV_OPERATOR))):
+        if name == "AGENT_FABRIC_OPERATOR" and (operator_named or (value and os.path.realpath(value) == own_clone)):
+            continue
         if value and os.path.realpath(value) != here:
             sys.exit(f"assemble: {name} names {value}, not the checkout this assemble.py is in ({here}); "
                      f"the drain would write its domain and shared slices there. Unset it, or pass --fabric {value} "
@@ -101,6 +114,8 @@ def refuse_foreign_root() -> None:
 def open_layout(args: argparse.Namespace) -> str:
     """The project, with the layout told where the fabric and every
     working copy are, and the hygiene lists of all of them loaded."""
+    if args.operator and not os.path.isdir(args.operator):
+        sys.exit(f"assemble: --operator {args.operator} is not a directory")
     if args.fabric:
         layout.FABRIC_ROOT = os.path.abspath(args.fabric)
         # roots.operator_root() lets an exported AGENT_FABRIC_OPERATOR outrank the engine tree a caller was
@@ -109,7 +124,20 @@ def open_layout(args: argparse.Namespace) -> str:
         # children (fabric-ctl, gzcoord-send) inherit it, so they read the fleet from --fabric too.
         os.environ[layout.roots.ENV_OPERATOR] = layout.FABRIC_ROOT
     else:
-        refuse_foreign_root()
+        refuse_foreign_root(operator_named=bool(args.operator))
+    if args.operator:
+        # After the branches above, so --operator outranks the --fabric default and an exported variable alike: it is
+        # the one on-purpose spelling of a tree apart from the engine, as --fabric is for the engine.
+        os.environ[layout.roots.ENV_OPERATOR] = os.path.abspath(args.operator)
+    elif not args.fabric and not layout.roots.operator_named() and not os.path.isdir(layout.roots.operator_root(engine=layout.FABRIC_ROOT)):
+        # Step D: the engine keeps no operator/, and the instance data is the login's own clone of the operator
+        # repository. Only with no --fabric: a fixture or a run that names its engine tree names its operator too.
+        try:
+            clone = layout.roots.operator_clone(layout.roots.login_home())
+        except ValueError:
+            clone = ""
+        if clone and os.path.isdir(clone):
+            os.environ[layout.roots.ENV_OPERATOR] = clone
     project = layout.current_project(args.project)
     args.project = project
     if args.working_copy:
