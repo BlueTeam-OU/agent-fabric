@@ -11,14 +11,15 @@ from typing import Any, Callable, Sequence
 
 import session_proc
 
+LAUNCH_FLAGS = ("--model", "--effort")
+
 # The routing layers' names (routing.LAYERS), as the owner's request spells them.
 SOURCE = {"defaults": "defaults", "role": "roles.{role}", "agent": "agents.{agent}", "local": "local"}
 
 
-def launched_flags(argv: Sequence[str]) -> tuple[str | None, str | None]:
-    """(model, effort) the argv names, each None where it names none. The last one wins, spaced or `=`; a flag with no
-    value (trailing, or followed by another option) names none, and the words after `--` are the session's prompt."""
-    found: dict[str, str | None] = {"--model": None, "--effort": None}
+def _flags(argv: Sequence[str]) -> dict[str, str | None]:
+    """The launch flags the argv carries, each with its value (None where it names none); a flag absent is no key."""
+    found: dict[str, str | None] = {}
     take: str | None = None
     for arg in argv[1:]:
         if take:
@@ -28,13 +29,29 @@ def launched_flags(argv: Sequence[str]) -> tuple[str | None, str | None]:
             continue
         if arg == "--":
             break
-        if arg in found:
+        if arg in LAUNCH_FLAGS:
+            found[arg] = None
             take = arg
             continue
         flag, eq, value = arg.partition("=")
-        if eq and flag in found:
+        if eq and flag in LAUNCH_FLAGS:
             found[flag] = value or None
-    return found["--model"], found["--effort"]
+    return found
+
+
+def launched_flags(argv: Sequence[str]) -> tuple[str | None, str | None]:
+    """(model, effort) the argv names, each None where it names none. The last one wins, spaced or `=`; a flag with no
+    value (trailing, or followed by another option) names none, and the words after `--` are the session's prompt."""
+    found = _flags(argv)
+    return found.get("--model"), found.get("--effort")
+
+
+def is_launch(argv: Sequence[str]) -> bool:
+    """Whether the argv is a launch the launcher exec'd: it carries --model or --effort. A process kept as a session
+    whose argv carries neither (a comm-`claude` `claude daemon`, a claimed spare's `claude bg-spare --bg-spare <sock>`,
+    session_proc.py) tells nothing of what it runs with: it adds no effort, where a null would claim a launch that set no
+    level."""
+    return bool(_flags(argv))
 
 
 def _source(layer: str, role: str | None, agent: str | None) -> str:
@@ -64,8 +81,9 @@ def _join(values: list[str | None]) -> str | None:
 def section(pids: Sequence[int], proc: str, provider_of: Callable[[int], str | None], role: str | None, agent: str | None,
             resolve: Callable[..., dict[str, Any]] = resolved_now, root: str | None = None) -> dict[str, Any]:
     """The additive `session` keys for the running sessions `pids`: model and effort as launched, `resolved` and `drift`.
-    Absent with no session. Per key, absent where it cannot be told: no readable argv, or no --model in it, leaves
-    model (and the drift that needs it) out; no `--effort` is effort None, said as null, because the launch is
+    Absent with no session. Per key, absent where it cannot be told: no readable argv, or one with neither --model nor
+    --effort (no launch: a daemon, a claimed spare, is_launch), leaves model and effort out; no --model leaves model
+    (and the drift that needs it) out; no `--effort` is effort None, said as null, because the launch is
     then known to have set no level. A session whose provider cannot be read has no resolved."""
     models: list[str | None] = []
     efforts: list[str | None] = []
@@ -73,8 +91,9 @@ def section(pids: Sequence[int], proc: str, provider_of: Callable[[int], str | N
     drift: list[bool] = []
     for pid in pids:
         argv = session_proc.read_argv(pid, proc)
-        model, effort = launched_flags(argv) if argv else (None, None)
-        if argv:
+        launch = bool(argv) and is_launch(argv)
+        model, effort = launched_flags(argv) if launch else (None, None)
+        if launch:
             efforts.append(effort)
             if model:
                 models.append(model)
@@ -89,7 +108,7 @@ def section(pids: Sequence[int], proc: str, provider_of: Callable[[int], str | N
         except (KeyError, ValueError, OSError):
             continue   # routing says nothing for this account: unknown stays unknown
         resolved.append(res)
-        if argv and model:
+        if launch and model:
             drift.append(model != res["model"] or effort != res["effort"])
     out: dict[str, Any] = {}
     if models:

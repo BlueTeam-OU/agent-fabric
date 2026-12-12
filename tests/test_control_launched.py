@@ -25,11 +25,11 @@ class Fixture:
         self.proc = tempfile.mkdtemp(prefix="launched-proc-")
         test.addCleanup(shutil.rmtree, self.proc)
 
-    def session(self, pid: int, *args: str, comm: str = "claude") -> None:
+    def session(self, pid: int, *args: str, comm: str = "claude", argv0: str = "claude") -> None:
         d = os.path.join(self.proc, str(pid))
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "cmdline"), "wb") as fh:
-            fh.write(b"\0".join(a.encode() for a in ("claude", *args)) + b"\0")
+            fh.write(b"\0".join(a.encode() for a in (argv0, *args)) + b"\0")
 
     def ctx(self, pids: list[int], resolve=lambda *a, **k: dict(NOW), provider: str | None = "anthropic") -> dict:
         env = f"PATH=/usr/bin\0{'AGENT_FABRIC_LAUNCH_PROVIDER=' + provider + chr(0) if provider else ''}".encode()
@@ -125,6 +125,22 @@ class Launched(unittest.TestCase):
         self.assertEqual(s["model"], "claude-sonnet-5-5")
         self.assertNotIn("resolved", s)
         self.assertNotIn("drift", s)
+
+    def test_a_process_kept_as_a_session_whose_argv_is_no_launch_says_nothing_of_model_or_effort(self):
+        # The argv shapes of tests/test_session_proc.py: the 2026-11-13 tree's comm-`claude` daemon, and a claimed
+        # spare under 2.1.332, whose argv stays the spare's. Neither carries --model or --effort.
+        spare = ["--bg-spare", "/tmp/cc-daemon-1/abc/spare/claimed.sock"]
+        f = Fixture(self)
+        f.session(9, *spare, argv0="claude bg-spare")
+        s = session(f.ctx([9]))
+        self.assertNotIn("effort", s, "a claimed spare's argv tells no level")
+        self.assertNotIn("model", s)
+        self.assertNotIn("drift", s)
+        self.assertEqual(s["resolved"], NOW, "routing is still asked for the account")
+        f.session(10, "daemon")
+        f.session(7, "--model", "claude-sonnet-5-5", "--effort", "medium")
+        s = session(f.ctx([10, 7, 9]))
+        self.assertEqual((s["model"], s["effort"], s["drift"]), ("claude-sonnet-5-5", "medium", False))
 
     def test_resolved_now_asks_routing_with_the_login_local_layer_and_names_the_layer_that_won(self):
         import routing
