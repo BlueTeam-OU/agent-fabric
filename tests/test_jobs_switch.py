@@ -978,6 +978,27 @@ def main() -> int:
         rc, out, err = w.sw("switch", "--no-memory", "nothing to write", cwd=wt)
         check("a dangling link beside a fresh file in the worktree's slug does not hide it, and --no-memory does not lift it",
               rc == 1 and "under the worktree's own slug" in err and "fact.md" in err, err)
+        # j317 F3: a slug directory or an entry the check cannot read is unknown, never "nothing stranded"; --no-memory must not lift it.
+        # Permission bits do nothing for root, so the control proves the bits bite before the refusals are asserted.
+        for label, mode, named in (("dir", 0o000, None), ("entry", 0o600, "fact.md")):
+            w, wt = worktree_world(f"unreadable-{label}")
+            want = key(wt) if named is None else os.path.join(key(wt), named)
+            os.makedirs(key(wt), exist_ok=True)
+            with open(os.path.join(key(wt), "fact.md"), "w", encoding="utf-8") as fh:
+                fh.write("x")
+            os.chmod(key(wt), mode)
+            try:
+                try:
+                    os.stat(os.path.join(key(wt), "fact.md"))
+                    bites = False
+                except PermissionError:
+                    bites = True
+                check(f"(control) mode {mode:o} on the slug directory makes its {label} unreadable here", bites)
+                rc, out, err = w.sw("switch", "--no-memory", "nothing to write", cwd=wt)
+            finally:
+                os.chmod(key(wt), 0o700)
+            check(f"an unreadable {label} under the worktree's slug is refused as unknown, and --no-memory does not lift it",
+                  rc == 1 and want in err and "could not be read" in err and "has not changed" not in err, err)
         w, wt = worktree_world("main")
         w.memory_of = w.repo
         rc, out, err = w.switch(cwd=wt)
