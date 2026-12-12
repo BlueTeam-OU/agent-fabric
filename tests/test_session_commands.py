@@ -17,7 +17,8 @@ import re
 import subprocess
 import sys
 import tempfile
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, live_glob, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 own_instance_tree()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +33,7 @@ EXPANDED_PATH = re.compile(r"\$\{?AGENT_FABRIC_ROOT\}?/|(?:\.\./)?agent-fabric/b
 SESSION_FACING = (
     glob.glob(os.path.join(ROOT, "communication", "gzcoord", "skills", "*", "SKILL.md"))
     + [os.path.join(ROOT, "policies", "subagent-dispatch", "SKILL.md")]
-    + glob.glob(os.path.join(ROOT, "projects", "*", "integration", "gzcoord", "CLAUDE*.md"))
+    + live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gzcoord", "CLAUDE*.md"))
     + glob.glob(os.path.join(ROOT, "identities", "prompt", "*.md"))
     + [os.path.join(ROOT, "AGENTS.md"), os.path.join(ROOT, "CLAUDE.md")]
     # What the scripts PRINT into a session's context (the replay hint of a
@@ -45,7 +46,7 @@ SESSION_FACING = (
 def test_the_projects_session_texts_are_among_those_read() -> None:
     """The glob above matches the projects' own CLAUDE files; on a tree without
     its instance data it matches none and every check below passes on less."""
-    assert glob.glob(os.path.join(ROOT, "projects", "*", "integration", "gzcoord", "CLAUDE*.md")), "no project CLAUDE file: the scan reads the fabric's texts alone"
+    assert live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gzcoord", "CLAUDE*.md")), "no project CLAUDE file: the scan reads the fabric's texts alone"
 
 
 def test_every_command_is_an_executable_with_a_shebang() -> None:
@@ -125,8 +126,7 @@ def test_every_project_snippet_reruns_the_watch_after_a_quiet_end() -> None:
     """Each project's snippet has the watch run again after a quiet end at its deadline (ADR-022 rule 2): one that
     still said "when the relay is back" left an idle session deaf for days (j1044). Exit 5 is gone with the inbox's
     relay half (A 2026-12-10), so no snippet names it."""
-    snippets = glob.glob(os.path.join(ROOT, "projects", "*", "integration", "gzcoord", "CLAUDE.snippet.md"))
-    assert snippets, "no project snippet found"
+    snippets = live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gzcoord", "CLAUDE.snippet.md"))
     for path in snippets:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()

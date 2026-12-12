@@ -28,7 +28,8 @@ import urllib.error
 import urllib.request
 from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
 scrub_process_env()
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, live_json, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 own_instance_tree()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -410,8 +411,7 @@ def main() -> int:
         check("...and one that stays on https is followed (positive control)", follows is not None and follows.full_url == "https://cdn.example.invalid/b", follows)
 
         print("codex — the pin the registry carries (ADR-053 rule 7)")
-        with open(os.path.join(ROOT, "projects", "registry.json")) as fh:  # this tree's, not the account's resolved one
-            real = json.load(fh)
+        real = live_json(roots.projects_registry(root=OPERATOR))  # the operator tree's, not the account's resolved one
         decl = tools_install.declarations(real, "codex")
         check("agent-fabric declares codex as an account tool", [pid for pid, _ in decl] == ["agent-fabric"], decl)
         if not decl:   # codex_reg and the size-bound cases below index decl[0]: stop here, the failure above says why
@@ -1354,8 +1354,7 @@ esac
                     os.environ[k] = v
 
         print("ruff — the pin the registry carries (j309), and CI's")
-        with open(os.path.join(ROOT, "projects", "registry.json")) as fh:
-            ruff_reg = json.load(fh)
+        ruff_reg = live_json(roots.projects_registry(root=OPERATOR))
         ruff_decl = tools_install.declarations(ruff_reg, "ruff")
         check("agent-fabric declares ruff as an account tool", [pid for pid, _ in ruff_decl] == ["agent-fabric"], ruff_decl)
         if not ruff_decl:

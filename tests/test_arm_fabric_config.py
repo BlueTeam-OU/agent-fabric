@@ -8,16 +8,17 @@ radicle-spike's (whose PRs could not be armed without one, 2026-10-08)."""
 from __future__ import annotations
 
 import ast
-import glob
 import os
 import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "github"))
+from instance_fixtures import OPERATOR, live, live_glob  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 import arm  # noqa: E402
 
-CONFIG = os.path.join(HERE, "projects", "agent-fabric", "integration", "gh", "arm.json")
+CONFIG = live(roots.project_integration("agent-fabric", "gh", "arm.json", root=OPERATOR))
 
 
 def arm_closure() -> set[str]:
@@ -101,14 +102,14 @@ def main() -> int:
           len(under) > len(inside))
     for f in under:
         check(f"{f}: in arm.py's import closure, boundary", boundary(f))
-    for cfg in sorted(glob.glob(os.path.join(HERE, "projects", "*", "integration", "gh", "arm.json"))):
-        rel = os.path.relpath(cfg, HERE)
+    for cfg in (live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gh", "arm.json"))):
+        rel = os.path.relpath(cfg, OPERATOR)
         try:
             arm.load_config(cfg)
             check(f"{rel} loads, its cases boundary", True)
         except Exception as e:  # noqa: BLE001 - the case says which and why
             check(f"{rel} loads, its cases boundary ({type(e).__name__}: {e})", False)
-    gw = os.path.join(HERE, "projects", "agent-fabric-gateway", "integration", "gh", "arm.json")
+    gw = live(roots.project_integration("agent-fabric-gateway", "gh", "arm.json", root=OPERATOR))
     gp, ge, _, gw_waiver = arm.load_config(gw)
 
     def gw_boundary(f: str) -> bool:
@@ -121,7 +122,7 @@ def main() -> int:
               ".agent-fabric/taxonomy.json", "README.md"):
         check(f"gateway {f}: not boundary", not gw_boundary(f))
     check("gateway: no role waives the boundary", gw_waiver is None)
-    rs = os.path.join(HERE, "projects", "radicle-spike", "integration", "gh", "arm.json")
+    rs = live(roots.project_integration("radicle-spike", "gh", "arm.json", root=OPERATOR))
     rp, re_, _, rs_waiver = arm.load_config(rs)
 
     def rs_boundary(f: str) -> bool:

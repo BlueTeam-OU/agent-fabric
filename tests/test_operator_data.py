@@ -19,22 +19,24 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+from instance_fixtures import OPERATOR, live, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 
 def test_the_committed_key_parses_as_a_daemon_reads_it() -> None:
     """A key the schema admitted but publicKeyFrom refused would disable
     every action with a refusal that blames the signature, not the registry."""
     from control import agentd  # the daemons' own parser (sign.public_key_from)
-    keys = sorted(agentd.operator_keys(os.path.join(ROOT, "runtime", "hosts", "registry.json")))
-    with open(os.path.join(ROOT, "runtime", "hosts", "registry.json"), encoding="utf-8") as fh:
-        reg = json.load(fh)
+    registry = live(roots.hosts_registry(root=OPERATOR))
+    keys = sorted(agentd.operator_keys(registry))
+    reg = live_json(registry)
     keyed = sorted(f"{h}/{e.get('operator', 'user')}" for h, e in reg["hosts"].items() if e.get("operator_key"))
     assert keyed, "no host carries an operator_key: this case would compare two empty lists and exercise no parser"
     assert keys == keyed, (keys, keyed)
 
 
 def test_every_language_culture_locale_carries_its_reminder() -> None:
-    base = os.path.join(ROOT, "identities", "roles", "language-culture", "locale")
+    base = live(os.path.join(roots.role_dir("language-culture", root=OPERATOR), "locale"))
     locales = sorted(d for d in os.listdir(base) if d != "en" and os.path.isdir(os.path.join(base, d)))
     assert locales, "no locale besides the default: this case would check nothing"
     for s in locales:

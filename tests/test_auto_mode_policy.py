@@ -5,12 +5,13 @@ which runs on a fixture policy). Reads the checkout's live file on purpose,
 so it is one of the cases a stripped run reports as the instance's own."""
 from __future__ import annotations
 
-import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-POLICY = json.load(open(os.path.join(HERE, "policies", "auto-mode.json"), encoding="utf-8"))
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
+POLICY = live_json(roots.policy("auto-mode.json", root=OPERATOR))
 
 
 def main() -> int:

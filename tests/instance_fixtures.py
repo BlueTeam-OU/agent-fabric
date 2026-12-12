@@ -3,9 +3,11 @@
 one place. Each fixture holds only what its readers read."""
 from __future__ import annotations
 
+import glob
 import json
 import os
 import shutil
+import sys
 
 # The project ids tools/fabric/adr.py reads from projects/registry.json, to
 # tell another project's cited ADR ("gzapp's ADR-075") from this one's. The
@@ -71,6 +73,39 @@ SECRETS_REGISTRY = {
 # A hosts registry: one host, one placed login, the logins' kinds as ADR-044
 # reads them (a login `kinds` does not name is an agent).
 HOSTS_REGISTRY = {"version": 1, "hosts": {}, "placement": {"fixture-login": "fixture-host"}, "kinds": {}}
+
+
+# The operator tree the runner named, read once at import: own_instance_tree() pops AGENT_FABRIC_OPERATOR for
+# the suites that hand a tool a fixture fabric, and a case that checks the operator's own data must still find it.
+# The first import is before any such pop (the importer calls it after importing this module).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "fabric"))
+import roots as _roots  # noqa: E402
+
+OPERATOR = _roots.operator_root()
+
+
+def live(path: str) -> str:
+    """`path` (built with a roots helper on OPERATOR) when it exists; else the failure a live-data case needs:
+    it names the path and the tree it looked in. A live-data case never passes on a tree without the data."""
+    if not os.path.exists(path):
+        raise AssertionError(f"operator data not found: {path} (operator tree {OPERATOR!r}; "
+                             f"AGENT_FABRIC_OPERATOR names the tree that holds the live instance data)")
+    return path
+
+
+def live_glob(directory: str, pattern: str) -> list[str]:
+    """The sorted matches of `pattern` in `directory`, which must exist and match something: a glob that
+    matches nothing is a missing tree, not a clean scan."""
+    found = sorted(glob.glob(os.path.join(live(directory), pattern)))
+    if not found:
+        raise AssertionError(f"operator data not found: {os.path.join(directory, pattern)} matches nothing "
+                             f"(operator tree {OPERATOR!r})")
+    return found
+
+
+def live_json(path: str):
+    with open(live(path), encoding="utf-8") as fh:
+        return json.load(fh)
 
 
 def own_instance_tree() -> None:

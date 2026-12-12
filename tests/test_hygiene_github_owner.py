@@ -12,7 +12,6 @@ listed name through; an owner list that differs between the four; a lost case-in
 GitHub's own routes, its API root or another of its sites read as owners; the handle after sponsors/ or users/ left in."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -20,6 +19,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 LEAKS = [
     "Source: https://github.com/someperson/overgraph and its ROADMAP", "git@github.com:someperson/tool.git",
@@ -107,8 +108,7 @@ def main() -> int:
 
     from fabric.assembler.core import hygiene_substitute
 
-    with open(os.path.join(ROOT, "policies", "hygiene.json"), encoding="utf-8") as fh:
-        entries = json.load(fh)["patterns"]
+    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
     owner = [e for e in entries if "owner that is no listed organization" in e["label"]]
     check("four patterns, each with refer_as <owner> and the case-insensitive flag",
           len(owner) == 4 and all(e.get("refer_as") == "<owner>" and e.get("flags") == "i" for e in owner))
