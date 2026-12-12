@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-10-13, in the session ("record adr accepted", answering which Proposed records to accept)
 **Decision Makers:** the owner (distributed judgement with a central assist); drafted by fabric-coordinator
-**Scope:** `tools/fabric/memory_check.py` and `tools/fabric/lint_rules/slices.py`; `tools/fabric/harvest_memory.py` (`parse_memory`), `tools/fabric/assembler/slices.py` (`claim_block`, `remove_sections`), `tools/fabric/assembler/writer.py`, `tools/fabric/assemble.py`, `identities/schemas/claims.schema.json`; `runtime/claude-code/hooks/memory-write-check.py`; `memory/RUBRIC.md`, `memory/README.md`, `identities/prompt/memory.md`; the drain report and the `memory` op of the control plane; `policies/hygiene.json`
+**Scope:** `tools/fabric/memory_check.py` and `tools/fabric/lint_rules/slices.py`; `tools/fabric/harvest_memory.py` (`parse_memory`), `tools/fabric/assembler/slices.py` (`claim_block`, `remove_sections`), `tools/fabric/assembler/writer.py`, `tools/fabric/assemble.py`, `identities/schemas/claims.schema.json`; `runtime/claude-code/hooks/memory-write-check.py`; `memory/RUBRIC.md`, `memory/README.md`, `identities/prompt/memory.md`; the drain report and the `memory` op of the control plane; `policies/hygiene.json`, `tools/fabric/hygiene-generic.json`, `tools/fabric/hygiene-hashes.json`, `tools/fabric/hygiene.py`, `tools/fabric/lint_rules/hygiene_hashes.py`
 **Pillar:** P2
 **Class:** engine
 
@@ -252,6 +252,31 @@ tree; the words after it say what happens until it is.
     every hosted runner, names no account of ours, and a CI path under it
     is a measured fact. Another service account's home is exempted only
     once one is observed redacted (A 2026-12-12).
+    The generic patterns, the shapes that place a host, name an account
+    or carry an account's private link whoever runs the fabric (private
+    and outside addresses, home and scratch paths, claude.ai links, a
+    GitHub owner off the organisations' list), are the engine's, in
+    `tools/fabric/hygiene-generic.json`, applied after the operator's
+    list, and hold with no operator present. The operator's list keeps
+    its literals, the names and handles of people, each entry naming
+    them in `literals`. The engine keeps, in
+    `tools/fabric/hygiene-hashes.json`, the sha256 of
+    `agent-fabric-hygiene/v1:` and each literal's normalised token
+    (words joined, case folded), for every literal of that list and
+    every project id, old id and repository name in the operator's
+    registry; a declared program is hashed as it is spelled, as the
+    exemption it is. Lint refuses a run of words whose token is hashed
+    in a generic file, and a name's in a launch-prompt section too,
+    naming the file, the line and the words as they stand there, with
+    or without an operator (A 2026-12-12).
+    `fabric-hygiene export-hashes` is the one writer, deterministic and
+    stamped with the operator commit that last touched its inputs;
+    `fabric-project import` and `fabric-hygiene add` regenerate it, and
+    `add` is how a literal is added. `fabric-hygiene check-hashes`, for
+    blueteam-fabric's CI, says only how many hashes are missing and
+    stale. An unkeyed hash lets anyone holding a guess confirm it, and
+    never lists a name: the owner accepted that, since a keyed one needs
+    a secret in a CI that runs a pull request's code.
 13. **The drain runs per project.** The assembler has no domain-only mode;
     a drain is one run per project, and a run that lacks a project's
     working copy writes nothing for it.
@@ -327,3 +352,4 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | 2026-12-05 | The single-claim rewrite is built, with its two exceptions | §5 rule 11: built (#780, j184); a corrected file and a drain bringing more than one claim keep the cue test |
 | 2026-12-11 | The same evidence under a new topic replaces its own section | §5 rule 11: a single-agent section whose `derived_from` is a claim's whole evidence is replaced across topics and the flat migration; lint refuses one `derived_from` set twice; built (assembler #866, j214; lint #863, j197) |
 | 2026-12-12 | `/home/runner` is no login's home | §5 rule 12: GitHub's hosted-runner home stays in a slice; any other `/home/<login>` is still redacted (InterWeave #735 F6, j77) |
+| 2026-12-12 | The generic patterns are the engine's, and its hashes judge the operator's literals | §5 rule 12: the address, path, link and owner patterns move to `tools/fabric/hygiene-generic.json`; `tools/fabric/hygiene-hashes.json` holds unkeyed hashes of the operator's names and project and repository names, which lint judges the engine's generic files and prompt sections by, operator or not; `fabric-hygiene` writes, adds and checks them (j1453) |
