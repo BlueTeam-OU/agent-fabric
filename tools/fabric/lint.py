@@ -137,6 +137,8 @@ BOUNDARY_LOCATOR = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 # description decodes to (a YAML `\n`) one space (assembler/core.one_line), so
 # lint reads it the same way or calls the entry drift (j670). Copied, not
 # imported, because lint loads no assembler module; a test pins the two equal.
+LINE_BREAK_RE = re.compile(r"\s*[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]+\s*")
+
 # Where a project index's link reaches the operator's tree (the fabric-side slices it lists), as the link spells it:
 # after its ../agent-fabric/ lead, if any. The move list's corpus and roles (docs/split/move-plan.md §1).
 OPERATOR_LINK_PREFIXES = ("identities/roles/", "memory/domains/", "memory/shared/", "memory/agents/")
@@ -145,9 +147,6 @@ OPERATOR_LINK_PREFIXES = ("identities/roles/", "memory/domains/", "memory/shared
 def _operator_link(target: str) -> bool:
     rel = target[len("../agent-fabric/"):] if target.startswith("../agent-fabric/") else target
     return rel.startswith(OPERATOR_LINK_PREFIXES)
-
-
-LINE_BREAK_RE = re.compile(r"\s*[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]+\s*")
 
 
 def _boundary_record_ok(value: object) -> bool:
