@@ -137,6 +137,16 @@ BOUNDARY_LOCATOR = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 # description decodes to (a YAML `\n`) one space (assembler/core.one_line), so
 # lint reads it the same way or calls the entry drift (j670). Copied, not
 # imported, because lint loads no assembler module; a test pins the two equal.
+# Where a project index's link reaches the operator's tree (the fabric-side slices it lists), as the link spells it:
+# after its ../agent-fabric/ lead, if any. The move list's corpus and roles (docs/split/move-plan.md §1).
+OPERATOR_LINK_PREFIXES = ("identities/roles/", "memory/domains/", "memory/shared/", "memory/agents/")
+
+
+def _operator_link(target: str) -> bool:
+    rel = target[len("../agent-fabric/"):] if target.startswith("../agent-fabric/") else target
+    return rel.startswith(OPERATOR_LINK_PREFIXES)
+
+
 LINE_BREAK_RE = re.compile(r"\s*[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]+\s*")
 
 
@@ -723,6 +733,34 @@ def contributor_findings(root: str) -> list[str]:
     return findings
 
 
+# The rules that read operator data (roles, policies, the registries, routing's overlays, the corpus): where the run
+# has no operator by design (roots.operator_checks_elsewhere: agent-fabric's CI after move-plan step D), each is
+# skipped with one line naming it and what it would read, and the operator repository's CI runs it against the engine
+# at its engine-ref (ADR-045, A 2026-12-12). Never a silent pass: a rule that would find nothing on a missing file
+# says so here instead. The engine's rules run whatever the marker says.
+SKIPPED_PREFIX = "corpus lint: SKIPPED"
+
+
+class OperatorRules:
+    """Asked once per run: `elsewhere` (no operator tree, and the marker set), and the labels said skipped."""
+
+    def __init__(self, root: str) -> None:
+        self.elsewhere = roots.operator_checks_elsewhere(engine=root)
+        self.skipped: list[str] = []
+
+    def say(self, label: str, reads: str) -> None:
+        self.skipped.append(label)
+        print(f"{SKIPPED_PREFIX} {label}: reads {reads}; this run has no operator tree and "
+              f"{roots.ENV_CHECKS_ELSEWHERE}=1, so the operator repository's CI runs it", flush=True)
+
+    def run(self, label: str, reads: str, rule) -> list[str]:
+        """rule()'s findings, or none and the line saying it was skipped."""
+        if self.elsewhere:
+            self.say(label, reads)
+            return []
+        return rule()
+
+
 def main() -> int:
     begin_run()
     try:
@@ -780,12 +818,16 @@ def _main() -> int:
                 layout.set_working_copy(pid, path)
 
     findings: list[str] = []
+    op = OperatorRules(root)
     schemas = os.path.join("identities", "schemas")
     # Every project whose working copy this run knows contributes its
     # hygiene list — whether or not that working copy holds memory yet.
     # A broken list withholds nothing: a finding, and nothing is judged
     # clean against it (layout.HygieneError names the file and the entry).
     hygiene_projects = sorted(set(layout.list_projects()) | set(layout.explicit_working_copies()))
+    if op.elsewhere:
+        op.say("the fleet's hygiene list (texts are judged against the working copies' lists alone)",
+               "policies/hygiene.json")
     try:
         BANNED_PATTERNS[:] = layout.load_hygiene_patterns(hygiene_projects)
         # A project's own slices are held to its set: its "scope": "others"
@@ -802,7 +844,9 @@ def _main() -> int:
     catalog: dict[str, Any] | None = None   # stays None when the catalogue is missing; the candidate check then has nothing to judge
     catalog_schema = load_schema(root, schemas, "catalog")
     catalog_path = layout.catalog_path()
-    if os.path.exists(catalog_path):
+    if op.elsewhere:
+        op.say("the role catalogue", "identities/roles/catalog.json")
+    elif os.path.exists(catalog_path):
         catalog = load_json(catalog_path, "identities/roles/catalog.json", findings)
         if catalog is not None:
             if catalog_schema:
@@ -822,6 +866,9 @@ def _main() -> int:
     taxonomy_roles: dict[str, set[str]] = {}   # project id -> the roles its taxonomy binds
     registry_ids: list[str] = []
     aliases: dict[str, list[str]] = {}   # project id -> the ids it was renamed from
+    if op.elsewhere:
+        op.say("the project bindings of registered projects (a working copy named to this run is still judged)",
+               "projects/registry.json and projects/<id>/taxonomy.json")
     try:
         registry_doc = json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
         registry_ids = sorted((registry_doc.get("projects") or {}).keys())
@@ -862,27 +909,40 @@ def _main() -> int:
                                         "paths must be repository-relative")
 
     # --- a candidate that a project binds and a login holds is proved ------
-    findings += candidate_role_findings(root, catalog, taxonomy_roles)
+    findings += op.run("a candidate role's proof", "runtime/hosts/registry.json and the role catalogue",
+                       lambda: candidate_role_findings(root, catalog, taxonomy_roles))
 
     # --- licenses ----------------------------------------------------------
-    findings += license_findings(root)
-    findings += client_findings(root)
-    findings += project_rename_findings(root)
-    findings += settings_repo_findings(root)
-    findings += project_tools_findings(root)
+    if op.elsewhere:
+        op.say("each project's stated license (this repository's own licence is still judged)",
+               "projects/registry.json")
+    findings += license_findings(root, registry=not op.elsewhere)
+    findings += op.run("the projects' clients", "projects/registry.json and projects/clients.json",
+                       lambda: client_findings(root))
+    findings += op.run("the projects' renames", "projects/registry.json", lambda: project_rename_findings(root))
+    findings += op.run("the clients' settings repositories", "projects/registry.json and projects/clients.json",
+                       lambda: settings_repo_findings(root))
+    findings += op.run("the projects' tools", "projects/registry.json and the role catalogue",
+                       lambda: project_tools_findings(root))
 
     # --- the class list a reader sees --------------------------------------
     findings += class_doc_findings(root)
+    if op.elsewhere:
+        op.say("the language-culture locale workers among the agent sources (the engine's agent files are still judged)",
+               "identities/roles/language-culture/locale/")
+        op.say("the placed logins a skill must not name (the skills are still judged)",
+               "runtime/hosts/registry.json placement")
     findings += agent_source_findings(root)
     findings += skill_findings(root)
 
     # --- the hosts and where each account lives -----------------------------
-    findings += host_registry_findings(root)
+    findings += op.run("the hosts registry", "runtime/hosts/registry.json", lambda: host_registry_findings(root))
     findings += agentd_unit_findings(root)
-    findings += key_lineage_findings(root)
+    findings += op.run("the agent keys' lineage", "identities/keys/", lambda: key_lineage_findings(root))
 
     # --- no project's name in a generic file --------------------------------
-    findings += project_name_findings(root)
+    findings += op.run("no project's name in a generic file", "projects/registry.json and identities/roles/",
+                       lambda: project_name_findings(root))
 
     # --- bash is a forwarder or on the allowlist's stays/ports (ADR-040 §5 r2) ---------
     findings += bash_shape_findings(root)
@@ -897,10 +957,14 @@ def _main() -> int:
     findings += transport_call_findings(root)
     findings += roots_bypass_findings(root)
     findings += operator_shim_findings(root)
-    findings += arm_boundary_findings(root)
-    findings += arm_direct_findings(root)
-    findings += arm_declared_findings(root)
-    findings += gzcoord_declared_findings(root)
+    findings += op.run("the arm.json boundary and its history", "projects/<id>/integration/gh/arm.json and the registry",
+                       lambda: arm_boundary_findings(root))
+    findings += op.run("the arm.json direct paths", "projects/<id>/integration/gh/arm.json",
+                       lambda: arm_direct_findings(root))
+    findings += op.run("every registered project declares its arm.json", "projects/registry.json",
+                       lambda: arm_declared_findings(root))
+    findings += op.run("every registered project declares its GZCoord config", "projects/registry.json",
+                       lambda: gzcoord_declared_findings(root))
 
     # --- a session started in this clone gets the workspace's hooks ---------
     findings += fabric_settings_findings(root)
@@ -912,14 +976,14 @@ def _main() -> int:
     findings += schema_keyword_findings(root)
 
     # --- a contributor's entry never reaches a definition (ADR-018) ---------
-    findings += contributor_findings(root)
+    findings += op.run("the contributors' entries", "policies/authority.json", lambda: contributor_findings(root))
 
     # --- the review lenses ---------------------------------------------------
     findings += review_lens_findings(root)
 
     findings += i18n_default_dictionary_findings()
     findings += shared_prompt_locale_findings()
-    findings += locale_coverage_findings(layout.roles_dir())
+    findings += op.run("the roles' locale coverage", "identities/roles/", lambda: locale_coverage_findings(layout.roles_dir()))
 
     # --- the capability column, against its schema ---------------------------
     # routing.py check judges each cell through its provider's adapter; the
@@ -936,19 +1000,26 @@ def _main() -> int:
     # --- routing profiles --------------------------------------------------
     profiles_schema = load_schema(root, os.path.join("routing", "schemas"), "model-profiles")
     profiles_path = roots.routing_profiles(engine=root)
-    if profiles_schema and os.path.exists(profiles_path):
+    if op.elsewhere:
+        op.say("the routing profiles", "routing/profiles.json")
+    elif profiles_schema and os.path.exists(profiles_path):
         profiles = load_json(profiles_path, "routing/profiles.json", findings)
         if profiles is not None:
             schema_findings = validate_json(profiles_schema, profiles, "routing/profiles.json")
             findings += schema_findings
             if not schema_findings:
                 findings += model_profile_findings(root, profiles, known_roles)
-    findings += account_switch_findings(root, roots.routing_policy("account-switch.json", engine=root))
-    findings += availability_findings(root, roots.routing_policy("availability.json", engine=root))
+    findings += op.run("the account-switch policy", "routing/policies/account-switch.json",
+                       lambda: account_switch_findings(root, roots.routing_policy("account-switch.json", engine=root)))
+    findings += op.run("the availability policy", "routing/policies/availability.json",
+                       lambda: availability_findings(root, roots.routing_policy("availability.json", engine=root)))
     lineage_path = os.path.join(roots.keys_dir(engine=root), "lineage.json")
-    findings += personas_findings(roots.personas("surnames.json", engine=root), roots.personas("claims.json", engine=root),
-                                  lineage_path)
-    findings += signing_findings(root, roots.policy("signing.json", engine=root), roots.projects_registry(engine=root))
+    findings += op.run("the personas", "identities/personas/ and identities/keys/lineage.json",
+                       lambda: personas_findings(roots.personas("surnames.json", engine=root),
+                                                 roots.personas("claims.json", engine=root), lineage_path))
+    findings += op.run("the signing policy", "policies/signing.json, policies/forge-keys/ and the registry",
+                       lambda: signing_findings(root, roots.policy("signing.json", engine=root),
+                                                roots.projects_registry(engine=root)))
 
     # --- no hidden Unicode in text an agent reads (j305) ---------------------
     findings += hidden_unicode_findings(root)
@@ -963,6 +1034,9 @@ def _main() -> int:
     roles_dir = layout.roles_dir()
     role_ids = [d for d in sorted(os.listdir(roles_dir))
                 if os.path.isdir(os.path.join(roles_dir, d))] if os.path.isdir(roles_dir) else []
+    if op.elsewhere:
+        op.say("the roles as adapted", "identities/roles/<role>/")
+        role_ids = []
     for role in role_ids:
         role_path = os.path.join(roles_dir, role)
         if known_roles and role not in known_roles:
@@ -996,7 +1070,9 @@ def _main() -> int:
     # --- domain memory -----------------------------------------------------
     domain_slices: dict[str, list[str]] = {}
     domains_root = roots.memory_dir("domains", engine=root)
-    if os.path.isdir(domains_root):
+    if op.elsewhere:
+        op.say("the domain memory", "memory/domains/")
+    elif os.path.isdir(domains_root):
         for domain in sorted(os.listdir(domains_root)):
             base = os.path.join(domains_root, domain)
             if not os.path.isdir(base):
@@ -1012,6 +1088,9 @@ def _main() -> int:
     # reach back through ../agent-fabric/, which resolve_link maps onto
     # this checkout.
     indexed_domains: set[str] = set()
+    if op.elsewhere:
+        op.say("a project index's links to the fabric's slices (the project's own slices are still judged)",
+               ", ".join(OPERATOR_LINK_PREFIXES))
     for pid in layout.list_projects():
         pbase = layout.project_memory_root(pid)
         plabel = f"{pid}:{layout.PROJECT_MEMORY_SUBDIR}"
@@ -1053,6 +1132,8 @@ def _main() -> int:
                 if rel not in linked:
                     findings.append(f"{label}/INDEX.md: does not list {rel} — the index has drifted")
             for target in linked:
+                if op.elsewhere and _operator_link(target):
+                    continue
                 if not os.path.exists(layout.resolve_link(target, pid)):
                     findings.append(f"{label}/INDEX.md: links {target}, which does not exist")
 
@@ -1115,7 +1196,9 @@ def _main() -> int:
 
     # --- shared ----------------------------------------------------------------
     shared_root = layout.shared_dir()
-    if os.path.isdir(shared_root):
+    if op.elsewhere:
+        op.say("the shared memory", "memory/shared/")
+    elif os.path.isdir(shared_root):
         lint_slices(shared_root, "memory/shared", template_schema, findings, shared_owner_count, descriptions)
     for where, owners in shared_owner_count.items():
         if len(owners) < 2:
@@ -1123,17 +1206,28 @@ def _main() -> int:
                             "fold it back into its single owner")
 
     # --- staleness (ADR-050 rule 2) and dead links: warnings, never findings ---
-    staleness_warnings(roots.memory_dir(engine=root), "memory")
-    link_warnings(roots.memory_dir(engine=root), "memory", root, "",
-                  [layout.project_memory_root(p) for p in layout.list_projects()])
+    if op.elsewhere:
+        op.say("the corpus's staleness and dead-link warnings", "memory/")
+    else:
+        staleness_warnings(roots.memory_dir(engine=root), "memory")
+        link_warnings(roots.memory_dir(engine=root), "memory", root, "",
+                      [layout.project_memory_root(p) for p in layout.list_projects()])
 
     # --- launch prompt sections --------------------------------------------
     findings += prompt_template_findings()
-    findings += harness_source_findings()
+    if op.elsewhere:
+        op.say("the harness capture's live-check note (the capture's shape is still judged)", "docs/live-checks/")
+    findings += harness_source_findings(live_checks=not op.elsewhere)
 
     # --- decision records and the paths that cite documents ----------------
-    findings += adr_findings()
-    findings += doc_path_findings()
+    # The records are one numbering over the operator's tree and the engine's (adr_findings), which this run cannot
+    # judge alone: adr_findings answers nothing without the operator's records, so the line says what was not checked.
+    findings += op.run("the decision records", "docs/adr/ (the operator's records, one numbering with the engine's)",
+                       adr_findings)
+    if op.elsewhere:
+        op.say("a citation of a live check not in this tree (every other cited path is still judged)",
+               "docs/live-checks/")
+    findings += doc_path_findings(operator_absent=op.elsewhere)
 
     for warning in WARNINGS:
         print(f"  warning: {warning}", file=sys.stderr)
@@ -1144,7 +1238,8 @@ def _main() -> int:
         return 1
     print(f"corpus lint: clean ({len(role_ids)} roles, {len(domain_slices)} domains, "
           f"{len(layout.list_projects())} project(s)"
-          + (f", {len(WARNINGS)} warning(s)" if WARNINGS else "") + ")")
+          + (f", {len(WARNINGS)} warning(s)" if WARNINGS else "")
+          + (f", {len(op.skipped)} operator rule(s) SKIPPED, run by the operator's CI" if op.skipped else "") + ")")
     return 0
 
 

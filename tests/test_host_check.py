@@ -45,12 +45,17 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tests"))
-from instance_fixtures import OPERATOR, live, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 own_instance_tree()
 
-HOST_CHECK = os.path.abspath(os.environ.get("HOST_CHECK") or live(roots.project_integration(
-    "gzapp", "provisioning", "host-check.sh", root=OPERATOR)))
+# Every case runs the operator's script: where the run has no operator by design, live has printed the SKIP line
+# naming it, and the file has no case left to run.
+try:
+    HOST_CHECK = os.path.abspath(os.environ.get("HOST_CHECK") or live(roots.project_integration(
+        "gzapp", "provisioning", "host-check.sh", root=OPERATOR)))
+except OperatorAbsent:
+    sys.exit(0)
 if not os.path.isfile(HOST_CHECK):
     sys.exit(f"test: script under test not found at {HOST_CHECK}")
 

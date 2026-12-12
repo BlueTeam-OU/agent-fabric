@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 LEAKS = [
@@ -108,7 +108,12 @@ def main() -> int:
 
     from fabric.assembler.core import hygiene_substitute
 
-    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
+    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
+    # SKIP line naming it and the file has nothing else to run.
+    try:
+        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
+    except OperatorAbsent:
+        return 0
     owner = [e for e in entries if "owner that is no listed organization" in e["label"]]
     check("four patterns, each with refer_as <owner> and the case-insensitive flag",
           len(owner) == 4 and all(e.get("refer_as") == "<owner>" and e.get("flags") == "i" for e in owner))

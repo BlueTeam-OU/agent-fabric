@@ -36,9 +36,11 @@ launcher reads the environment of the session it builds, not its own),
 --root names the tree it means) and `engine` (the engine tree the caller
 was handed; it stands in for the environment's engine root, and an
 exported AGENT_FABRIC_OPERATOR still outranks it). A helper never creates
-or reads anything; it returns a path. The one exception is operator_git(),
-which asks git whether a commit holds the operator's tree: what a git-object
-reader reads depends on the commit, not on any tree on disk. A missing root
+or reads anything; it returns a path. Two exceptions: operator_git(),
+which asks git whether a commit holds the operator's tree (what a git-object
+reader reads depends on the commit, not on any tree on disk), and
+operator_checks_elsewhere(), which asks whether the operator tree is a
+directory where the run's marker says the operator's checks run elsewhere. A missing root
 is a path that does not exist, not a fallback to another tree.
 
 The instance data (the lists are the owner's, 2026-10-07):
@@ -72,6 +74,10 @@ ENV_HOSTS_REGISTRY = "AGENT_FABRIC_HOSTS_REGISTRY"
 ENV_OPERATOR_GIT = "AGENT_FABRIC_OPERATOR_GIT"
 ENV_OPERATOR_REF = "AGENT_FABRIC_OPERATOR_REF"
 OPERATOR_REF = "origin/main"
+# Set to "1" by agent-fabric's own CI alone, once origin/main keeps no operator tree (after move-plan step D): this run
+# has no operator by design, and the checks that read operator data run in the operator repository's CI against the
+# engine at its engine-ref (ADR-045, the owner's choice A of 2026-12-12). operator_checks_elsewhere() is its one reader.
+ENV_CHECKS_ELSEWHERE = "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"
 # The engine's own code at a fixed path: what agent-fabric keeps after move-plan step D, when it holds no operator
 # tree, and what the operator repository and no managed project carries.
 ENGINE_MARKER = "tools/fabric/roots.py"
@@ -152,6 +158,20 @@ def operator_named(environ: Mapping[str, str] | None = None) -> bool:
     engine's operator/ fallback: for a reader that holds a named operator to
     more than a tree it merely fell back on (ban_unsigned_commits, CI's gate)."""
     return bool(_env(environ).get(ENV_OPERATOR))
+
+
+def operator_checks_elsewhere(environ: Mapping[str, str] | None = None, *, root: str | None = None,
+                              engine: str | None = None) -> bool:
+    """Whether a check that reads operator data is to say it was skipped rather than run or fail: the marker
+    (ENV_CHECKS_ELSEWHERE) is exactly "1" AND the operator tree (`root`, else operator_root()) is no directory.
+    Keyed on the tree, never on one file: with an operator present, a file it lacks is still the check's failure,
+    marker or not; with no marker, an absent operator is still the loud failure it was. An exported
+    AGENT_FABRIC_OPERATOR that does not exist counts as absent here, unlike reads_operator_repository(): this asks
+    whether there is a tree to read, not which repository a git reader asks. The one helper besides operator_git
+    that looks at the disk."""
+    if _env(environ).get(ENV_CHECKS_ELSEWHERE) != "1":
+        return False
+    return not os.path.isdir(operator_root(environ, engine=engine) if root is None else root)
 
 
 def _under(root: str | None, environ: Mapping[str, str] | None, engine: str | None, *parts: str) -> str:

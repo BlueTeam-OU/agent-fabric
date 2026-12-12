@@ -14,11 +14,16 @@ import sys
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "github"))
-from instance_fixtures import OPERATOR, live, live_glob  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, live_glob  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 import arm  # noqa: E402
 
-CONFIG = live(roots.project_integration("agent-fabric", "gh", "arm.json", root=OPERATOR))
+# Where the run has no operator by design, live has printed the SKIP line naming the file: the cases that read an
+# arm.json are skipped, and the import closure's own cases (engine code alone) still run.
+try:
+    CONFIG = live(roots.project_integration("agent-fabric", "gh", "arm.json", root=OPERATOR))
+except OperatorAbsent:
+    CONFIG = None
 
 
 def arm_closure() -> set[str]:
@@ -68,6 +73,24 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
+    closure = arm_closure()
+    gh_dir = os.path.join("tools", "fabric", "github") + os.sep
+    fabric_dir = os.path.join("tools", "fabric") + os.sep
+    inside = sorted(f for f in closure if f.startswith(gh_dir))
+    check(f"arm.py's import closure reaches into github/ ({len(inside)} modules)", len(inside) >= 10)
+    # The whole closure under tools/fabric/, not github/ alone (#437 F3: errors.py and review_lines.py could leave
+    # the pattern unseen). The general modules arm.json's arm-import-closure note keeps out are named here, each
+    # checked still in the closure, so the exception cannot outlive the import it excuses.
+    general = {os.path.join("tools", "fabric", f) for f in ("git.py", "roots.py", "workingcopy.py")}
+    for f in sorted(general):
+        check(f"{f}: in arm.py's import closure, a named exception (arm.json arm-import-closure)", f in closure)
+    under = sorted(f for f in closure if f.startswith(fabric_dir) and f not in general)
+    check(f"arm.py's import closure under tools/fabric/ ({len(under)} modules) holds more than github/",
+          len(under) > len(inside))
+    if CONFIG is None:
+        print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
+        return 1 if fails else 0
+
     paths, exempt, classes, waiver = arm.load_config(CONFIG)
 
     def boundary(f: str) -> bool:
@@ -86,20 +109,6 @@ def main() -> int:
         check(f"{f}: not boundary", not boundary(f))
     check("no classes", classes == {})
     check("no role waives the boundary: the owner arms it", waiver is None)
-    closure = arm_closure()
-    gh_dir = os.path.join("tools", "fabric", "github") + os.sep
-    fabric_dir = os.path.join("tools", "fabric") + os.sep
-    inside = sorted(f for f in closure if f.startswith(gh_dir))
-    check(f"arm.py's import closure reaches into github/ ({len(inside)} modules)", len(inside) >= 10)
-    # The whole closure under tools/fabric/, not github/ alone (#437 F3: errors.py and review_lines.py could leave
-    # the pattern unseen). The general modules arm.json's arm-import-closure note keeps out are named here, each
-    # checked still in the closure, so the exception cannot outlive the import it excuses.
-    general = {os.path.join("tools", "fabric", f) for f in ("git.py", "roots.py", "workingcopy.py")}
-    for f in sorted(general):
-        check(f"{f}: in arm.py's import closure, a named exception (arm.json arm-import-closure)", f in closure)
-    under = sorted(f for f in closure if f.startswith(fabric_dir) and f not in general)
-    check(f"arm.py's import closure under tools/fabric/ ({len(under)} modules) holds more than github/",
-          len(under) > len(inside))
     for f in under:
         check(f"{f}: in arm.py's import closure, boundary", boundary(f))
     for cfg in (live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gh", "arm.json"))):

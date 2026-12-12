@@ -16,7 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
-from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json, skip_line  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 import jobs as jobs_tool  # noqa: E402
 import registry_id  # noqa: E402
@@ -58,15 +58,18 @@ def test_jobs_add_checks_a_dotted_project_and_refuses_a_bad_one() -> None:
 
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    failed = 0
+    failed = skipped = 0
     for t in tests:
         try:
             t()
             print(f"  ok   {t.__name__}")
+        except OperatorAbsent as exc:
+            skipped += 1
+            print(skip_line(t.__name__, exc))
         except AssertionError as exc:
             failed += 1
             print(f"  FAIL {t.__name__}: {exc}")
-    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    print(f"\n{len(tests) - failed - skipped}/{len(tests)} passed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if failed else 0
 
 

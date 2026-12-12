@@ -19,7 +19,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
-from instance_fixtures import OPERATOR, live, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, live_json, skip_line  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 
@@ -52,6 +52,8 @@ def main() -> int:
         try:
             fn()
             print(f"  ok   {name}")
+        except OperatorAbsent as e:
+            print(skip_line(name, e))
         except Exception as e:  # noqa: BLE001 — a failed check is reported, the next runs
             fails += 1
             print(f"  FAIL {name}: {type(e).__name__}: {e}")
