@@ -28,7 +28,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from typing import Any
-from assembler.core import layout, CLASS_FILES, Run, in_report, hygiene_substitute, patterns_for, memory_ref, note_superseded
+from assembler.core import layout, report_files, CLASS_FILES, Run, in_report, hygiene_substitute, patterns_for, memory_ref, note_superseded
 from corrections import demote_headings, section_key
 from assembler.slices import parse_slice, read_existing_slice, claim_heading, claim_block, undated, is_retire
 from assembler.targets import existing_sections, slice_candidates, topic_stem
@@ -159,9 +159,8 @@ def verify_replacements(run: Run) -> int | None:
             continue
         if entry["replaced"] == entry.get("heading") or entry["replaced"] in reverted:
             continue
-        for base in [layout.working_copy_for(run.project), layout.FABRIC_ROOT]:
-            path = os.path.join(base, entry["slice"]) if base else ""
-            if path and os.path.isfile(path):
+        for path in report_files(run.project, entry["slice"]):
+            if os.path.isfile(path):
                 if (path, entry["replaced"]) not in seen and entry["replaced"] in _sections_around(path):
                     standing.append(f"{entry['slice']}#{entry['replaced']}@{entry.get('memory', '?')}   "
                                     "(rule: replaced heading stands after the write)\n"
@@ -203,10 +202,7 @@ def _in_home(home: str, path: str) -> bool:
 def _home_sections(home: str, project: str) -> dict[str, list[str]]:
     """Every section of the class's files at `home`, by heading, as the files hold them now."""
     found: dict[str, list[str]] = defaultdict(list)
-    for base in [layout.working_copy_for(project), layout.FABRIC_ROOT]:
-        if not base:
-            continue
-        stem = os.path.join(base, home)
+    for stem in report_files(project, home):
         for path in sorted({*glob.glob(glob.escape(stem) + ".md"), *glob.glob(glob.escape(stem) + "/*.md"), *glob.glob(glob.escape(stem) + "-*.md")}):
             try:
                 for heading, text in read_existing_slice(path)[1].items():

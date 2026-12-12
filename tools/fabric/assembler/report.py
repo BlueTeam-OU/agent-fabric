@@ -11,7 +11,7 @@ import sys
 from typing import Any
 import roots
 import memory_horizons
-from assembler.core import CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
+from assembler.core import report_candidates, report_files, CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
@@ -236,26 +236,32 @@ def report_path_exists(project: str, rel: str) -> bool:
 
 
 def report_path_found(project: str, rel: str) -> str | None:
-    wc = layout.working_copy_for(project)
-    roots_ = [wc] if rel.startswith(".agent-fabric/") else [wc, layout.FABRIC_ROOT]
-    return next((full for full in (os.path.join(root, rel) for root in roots_ if root) if os.path.exists(full)), None)
+    found = report_place_found(project, rel)
+    return None if found is None else found[0]
+
+
+def report_place_found(project: str, rel: str) -> tuple[str, str, str] | None:
+    """(the file a report path names, the root it is relative to, that root's key prefix), the first that exists."""
+    return next((p for p in report_candidates(project, rel) if os.path.exists(p[0])), None)
 
 
 def report_canonical(project: str, rel: str) -> str:
     """The path a report path lives at once symlinks are followed, keyed as `report_rel` keys it. A slice that moved leaves
     its old directory as a compatibility symlink (memory/domains -> operator/memory/domains): the old key resolved, passed
-    the existence check and stayed beside the new one. A path nothing resolves, or one whose target lies outside the root it
+    the existence check and stayed beside the new one; with the operator's tree outside the fabric root the old key resolves
+    into it the same way, and keys as `operator/...`. A path nothing resolves, or one whose target lies outside the root it
     was found under, is returned as it is: unknown stays unknown. A path that does not exist itself (a replaced section's
     home is a stem, `memory/shared/domain`) is resolved through its parent and keeps its last component."""
-    full = report_path_found(project, rel)
-    if full is None:
+    place = report_place_found(project, rel)
+    if place is None:
         parent, name = os.path.split(rel)
         return os.path.join(report_canonical(project, parent), name) if parent else rel
-    root = full[:len(full) - len(rel)].rstrip(os.sep)
+    full, root, prefix = place
     real_root, real = os.path.realpath(root or "/"), os.path.realpath(full)
-    if not root or os.path.commonpath([real, real_root]) != real_root:
+    # An absolute key joins to itself under any root: it names no place relative to one, and stays as written.
+    if not root or os.path.isabs(rel) or os.path.commonpath([real, real_root]) != real_root:
         return rel
-    return os.path.relpath(real, real_root)
+    return os.path.normpath(os.path.join(prefix, os.path.relpath(real, real_root))) if prefix else os.path.relpath(real, real_root)
 
 
 def report_section_held(project: str, rel: str, heading: str) -> bool:
@@ -271,9 +277,8 @@ def report_section_held(project: str, rel: str, heading: str) -> bool:
 
 def correction_holds(project: str, entry: dict[str, Any]) -> bool:
     """Whether the slice an applied correction names still holds the text it applied."""
-    for base in [layout.working_copy_for(project), layout.FABRIC_ROOT]:
-        path = os.path.join(base, entry["slice"]) if base else ""
-        if path and os.path.isfile(path):
+    for path in report_files(project, entry["slice"]):
+        if os.path.isfile(path):
             try:
                 _meta, sections = read_existing_slice(path)
             except (OSError, UnicodeDecodeError):
