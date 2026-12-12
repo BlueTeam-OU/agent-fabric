@@ -1156,6 +1156,28 @@ class ManagedGate(unittest.TestCase):
             self.assertFalse(os.path.exists(U.marker_path(f.dir)))
             self.assertEqual(seen, [(("ref", "origin/main"), ("repo", f.root))])
 
+    def test_after_step_d_the_install_line_names_the_operators_sha_or_says_it_cannot(self):
+        """ADR-045 step D: an engine main with no operator/ installs only with --operator-sha; the printed line
+        carries the operator repository's main, read where roots names it, and never a line that would refuse."""
+        from instance_fixtures import login_home_at, split_fabric
+        import roots
+        with tempfile.TemporaryDirectory() as tmp:
+            engine, home, clone = split_fabric(tmp, {"policies/authority.json": "{}\n"})
+            op = subprocess.run(["git", "-C", clone, "rev-parse", "origin/main"], capture_output=True, text=True,
+                                check=True).stdout.strip()
+            gate, _seen = self.gate("missing")
+            with login_home_at(roots, home), mock.patch.dict(os.environ):
+                for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF"):
+                    os.environ.pop(k, None)
+                self.assertIn(f"sudo {engine}/bin/fabric-managed install --sha <main sha> --operator-sha {op}; "
+                              "nothing stopped", gate(engine))
+            with login_home_at(roots, os.path.join(tmp, "no-home")), mock.patch.dict(os.environ):
+                for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF"):
+                    os.environ.pop(k, None)
+                said = gate(engine)
+                self.assertIn("no install command can be named", said)
+                self.assertNotIn("install --sha <main sha>;", said)
+
     def test_below_the_floor_the_gate_is_not_asked(self):
         f = Fx(self, installed="2.1.280")
 

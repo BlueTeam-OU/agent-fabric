@@ -245,6 +245,29 @@ def main() -> int:
     finally:
         dg.subprocess.run = real_run
 
+    print("the stale-file remedy names the install as ADR-045 step D needs it")
+    sys.path.insert(0, os.path.join(HERE, "tests"))
+    from instance_fixtures import nested_fabric, split_fabric
+    saved = {k: os.environ.pop(k) for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF") if k in os.environ}
+    scratch = tempfile.mkdtemp(prefix="test_dispatch_guard.")
+    try:
+        keys = {"policies/authority.json": "{}\n"}
+        nested = nested_fabric(scratch, keys)
+        engine, home, clone = split_fabric(os.path.join(scratch, "split"), keys)
+        op = subprocess.run(["git", "-C", clone, "rev-parse", "origin/main"], capture_output=True, text=True,
+                            check=True).stdout.strip()
+        check("before step D: the line as it was",
+              "(sudo agent-fabric/bin/fabric-managed install --sha <sha>). " in dg.stale_file("f", nested, home))
+        check("after step D: the operator's main beside it",
+              f"(sudo agent-fabric/bin/fabric-managed install --sha <sha> --operator-sha {op}). "
+              in dg.stale_file("f", engine, home))
+        said = dg.stale_file("f", engine, os.path.join(scratch, "no-home"))
+        check("after step D with no clone: said, no command that would refuse",
+              "no install command can be named" in said and "install --sha <sha>). " not in said)
+    finally:
+        os.environ.update(saved)
+        shutil.rmtree(scratch, ignore_errors=True)
+
     print(f"\n{'FAILED' if fails else 'all passed'}")
     return 1 if fails else 0
 

@@ -499,10 +499,12 @@ def managed_refusal(root: str, check: Callable[..., dict] | None = None) -> str 
     if state == "in force":
         return None
     why = f": {reasons[0]}" if reasons else ""
-    # <main sha> stays a placeholder: ADR-043 rule 9 has the operator name it from the remote's main, not from this checkout.
+    import roots
+    # <main sha> stays a placeholder: ADR-043 rule 9 has the operator name it from the remote's main, not from this
+    # checkout. After ADR-045 step D the line carries the operator's sha too, or says why it cannot (roots).
     return (f"the managed settings (ADR-043 rules 1-2) are {state} on this host{why}; Claude Code "
             f"{'.'.join(map(str, MANAGED_FLOOR))} or later needs them in force; as root: "
-            f"sudo {root}/bin/fabric-managed install --sha <main sha>; nothing stopped or installed")
+            f"{roots.managed_install_line(root, f'{root}/bin/fabric-managed')}; nothing stopped or installed")
 
 
 def _alive(pid: int) -> bool:
