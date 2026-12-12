@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""`fabric-ctl <login> session` says which model and effort the running session was launched with (read from its
+argv in /proc), what routing resolves for the account now, and whether the two differ (tools/fabric/control/launched.py).
+The process table is a built directory; routing is a stub except in the one case that asks the real resolver."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+from control import ctl, launched, ops  # noqa: E402
+
+WHO = {"agent": "python-dev-02", "role": "python-dev"}
+NOW = {"model": "claude-sonnet-5-5", "effort": "medium", "source": "roles.python-dev"}
+
+
+class Fixture:
+    def __init__(self, test: unittest.TestCase) -> None:
+        self.proc = tempfile.mkdtemp(prefix="launched-proc-")
+        test.addCleanup(shutil.rmtree, self.proc)
+
+    def session(self, pid: int, *args: str, comm: str = "claude") -> None:
+        d = os.path.join(self.proc, str(pid))
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "cmdline"), "wb") as fh:
+            fh.write(b"\0".join(a.encode() for a in ("claude", *args)) + b"\0")
+
+    def ctx(self, pids: list[int], resolve=lambda *a, **k: dict(NOW), provider: str | None = "anthropic") -> dict:
+        env = f"PATH=/usr/bin\0{'AGENT_FABRIC_LAUNCH_PROVIDER=' + provider + chr(0) if provider else ''}".encode()
+        run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "")  # noqa: E731
+        return {"uid": 1, "run": run, "who": WHO, "resolve": resolve, "home": self.proc,
+                "session_opts": {"pids": pids, "env_of": lambda _p: env, "proc": self.proc}}
+
+
+def session(ctx: dict) -> dict:
+    return ops.collect("session", ctx)["session"]
+
+
+PROMPT = ["--append-system-prompt-file", "/x/launch-prompt.md", "--", "--model", "evil", "--effort", "max"]
+
+
+class Launched(unittest.TestCase):
+    def test_model_and_effort_are_the_argv_the_launcher_exec_d_and_nothing_after_the_prompt_separator(self):
+        f = Fixture(self)
+        f.session(7, "--model", "claude-sonnet-5-5", "--effort", "medium", *PROMPT)
+        s = session(f.ctx([7]))
+        self.assertEqual((s["model"], s["effort"]), ("claude-sonnet-5-5", "medium"))
+
+    def test_the_equals_spelling_and_the_last_flag_win_as_the_callers_own_replaces_the_launchers(self):
+        f = Fixture(self)
+        f.session(7, "--model=claude-fable-5-2", "--effort", "low", "--model", "claude-opus-5-5", "--effort=high")
+        s = session(f.ctx([7]))
+        self.assertEqual((s["model"], s["effort"]), ("claude-opus-5-5", "high"))
+
+    def test_a_launch_with_no_effort_says_none_and_a_launch_with_no_model_says_nothing_of_the_model(self):
+        f = Fixture(self)
+        f.session(7, "--model", "claude-sonnet-5-5", "--channels", "x", *PROMPT)
+        s = session(f.ctx([7], resolve=lambda *a, **k: {**NOW, "effort": None}))
+        self.assertIsNone(s["effort"])
+        self.assertIn("effort", s)
+        self.assertFalse(s["drift"], "no level asked, none resolved")
+        f.session(8, "--effort", "high")
+        s = session(f.ctx([8]))
+        self.assertNotIn("model", s)
+        self.assertNotIn("drift", s, "no launched model: unknown, not a difference")
+        self.assertEqual(s["effort"], "high")
+        self.assertEqual(s["resolved"], NOW)
+
+    def test_a_flag_with_no_value_names_nothing(self):
+        for argv in (["--model"], ["--model", "--effort", "high"], ["--model="]):
+            self.assertEqual(launched.launched_flags(["claude", *argv])[0], None, argv)
+
+    def test_resolved_is_what_routing_says_now_with_the_role_login_and_provider_of_the_session(self):
+        f = Fixture(self)
+        f.session(7, "--model", "claude-sonnet-5-5", "--effort", "medium")
+        seen: list = []
+
+        def resolve(provider, role, agent, root=None):
+            seen.append((provider, role, agent))
+            return dict(NOW)
+        s = session(f.ctx([7], resolve=resolve, provider="openrouter"))
+        self.assertEqual(seen, [("openrouter", "python-dev", "python-dev-02")])
+        self.assertEqual(s["resolved"], NOW)
+        self.assertIs(s["drift"], False)
+
+    def test_drift_is_a_difference_in_either_the_model_or_the_effort(self):
+        f = Fixture(self)
+        for argv, want in ((["--model", "claude-sonnet-5-5", "--effort", "medium"], False),
+                           (["--model", "claude-opus-5-5", "--effort", "medium"], True),
+                           (["--model", "claude-sonnet-5-5", "--effort", "high"], True),
+                           (["--model", "claude-sonnet-5-5"], True)):
+            f.session(7, *argv)
+            self.assertIs(session(f.ctx([7]))["drift"], want, argv)
+
+    def test_the_source_is_spelled_as_the_layer_names_it(self):
+        self.assertEqual([launched._source(k, "python-dev", "python-dev-02") for k in ("defaults", "role", "agent", "local")],
+                         ["defaults", "roles.python-dev", "agents.python-dev-02", "local"])
+
+    def test_two_sessions_that_differ_are_both_said_and_drift_if_either_does(self):
+        f = Fixture(self)
+        f.session(7, "--model", "claude-sonnet-5-5", "--effort", "medium")
+        f.session(8, "--model", "claude-opus-5-5")
+        s = session(f.ctx([7, 8]))
+        self.assertEqual((s["model"], s["effort"], s["drift"]), ("claude-opus-5-5,claude-sonnet-5-5", "medium,none", True))
+
+    def test_no_session_carries_none_of_the_keys_and_an_unreadable_argv_or_routing_is_not_guessed(self):
+        f = Fixture(self)
+        s = session(f.ctx([]))
+        for k in ("model", "effort", "resolved", "drift"):
+            self.assertNotIn(k, s)
+        s = session(f.ctx([7]))   # a pid with no cmdline
+        for k in ("model", "effort", "drift"):
+            self.assertNotIn(k, s)
+
+        def broken(*a, **k):
+            raise KeyError("no session model")
+        f.session(7, "--model", "claude-sonnet-5-5", "--effort", "medium")
+        s = session(f.ctx([7], resolve=broken))
+        self.assertEqual(s["model"], "claude-sonnet-5-5")
+        self.assertNotIn("resolved", s)
+        self.assertNotIn("drift", s)
+
+    def test_resolved_now_asks_routing_with_the_login_local_layer_and_names_the_layer_that_won(self):
+        import routing
+        local = {"session": "claude-opus-5-5"}
+        with unittest.mock.patch.object(routing, "load_local", return_value=local) as ll, \
+                unittest.mock.patch.object(routing, "normalize_layer") as nl, \
+                unittest.mock.patch.object(routing, "resolve_session", return_value={"composite": "claude-opus-5-5", "model": "m", "source": "local"}) as rs, \
+                unittest.mock.patch.object(routing, "session_effort", return_value="high") as se:
+            res = launched.resolved_now("anthropic", "python-dev", "python-dev-02", root="/r")
+        self.assertEqual(res, {"model": "claude-opus-5-5", "effort": "high", "source": "local"})
+        ll.assert_called_once_with("python-dev-02", root="/r")
+        nl.assert_called_once_with(local, "local", "/r")
+        rs.assert_called_once_with("python-dev", "python-dev-02", local, root="/r", provider="anthropic")
+        se.assert_called_once_with("anthropic", "python-dev", "python-dev-02", local, "/r")
+
+
+class Table(unittest.TestCase):
+    def row(self, sec: dict) -> str:
+        reply = {"kind": "reply", "from": "h/db-admin", "op": "status", "latency_ms": 1,
+                 "data": {"identity": {"role": "db-admin", "claude_account": {"email": "x@y.z"}}, "session": sec,
+                          "fabric": {"status": "ok", "head": "abc1234", "behind": 0, "dirty": False}}}
+        return ctl.table("status", ctl.rows([{"login": "db-admin", "host": "h", "address": "h/db-admin"}], [reply])).splitlines()[1]
+
+    def test_model_and_effort_show_and_drift_says_relaunch(self):
+        self.assertTrue(self.row({"model": "claude-sonnet-5-5", "effort": "medium", "drift": False}).endswith("  claude-sonnet-5-5 medium"))
+        self.assertTrue(self.row({"model": "claude-sonnet-5-5", "effort": None}).endswith("  claude-sonnet-5-5 no effort"))
+        r = self.row({"model": "claude-opus-5-5", "effort": "high", "drift": True, "resolved": NOW})
+        self.assertTrue(r.endswith("  claude-opus-5-5 high  DRIFT: routing now claude-sonnet-5-5 medium (relaunch)"), r)
+
+    def test_an_account_with_no_session_or_an_older_daemon_shows_nothing(self):
+        for sec in ({"claude_processes": 0}, {}, {"model": None}):
+            self.assertTrue(self.row(sec).endswith("abc1234"), sec)
+
+
+if __name__ == "__main__":
+    unittest.main()
