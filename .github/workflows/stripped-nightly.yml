@@ -128,7 +128,8 @@ jobs:
           # floor and runs python_pin.py only, which the step before this one did.
           echo "host $(python3 -V) bootstraps the pin only"
       # As ci.yml's platform-smoke: past move-plan step D the operator-data checks say each was skipped and run in
-      # the operator repository's CI (ADR-045, A 2026-12-12); before it the marker is empty and nothing changes.
+      # the operator repository's CI (ADR-045, A 2026-12-12); while origin/main and the head both keep the tree the
+      # marker is empty and nothing changes, and a run on step D's own branch is marked.
       - name: whether origin/main and this head keep the operator tree (move-plan step D)
         id: operator
         run: |
