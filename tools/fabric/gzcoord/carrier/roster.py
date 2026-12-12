@@ -128,6 +128,8 @@ class GitMainKeys:
     def __init__(self, root: str, timeout: float = 30.0) -> None:
         self.root, self.timeout = root, timeout
         self._files: dict[str, bytes] | None = None
+        # Where the files were read, for a message: this checkout's origin/main, or the operator repository's.
+        self._read_from = "on origin/main"
 
     def _git(self, *a: str, stdin: bytes | None = None, at: roots.OperatorGit | None = None) -> subprocess.CompletedProcess:
         try:
@@ -171,10 +173,12 @@ class GitMainKeys:
         except ValueError as e:
             raise RosterError(f"cannot name {rel} in {og.git_dir}: {e}") from None
         at = og if og.foreign else None
+        if at is not None:
+            self._read_from = f"at {og.ref} in the operator repository {og.git_dir}"
         if at is not None and self._git("rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}", at=at).returncode:
             # A RosterError, so the carrier carries nothing (rule 2), and says which repository it could not read.
-            raise RosterError(f"{self.root} keeps no operator tree to read, and the operator repository {og.git_dir} "
-                              f"has no {og.ref} to read the keys from: clone or fetch it")
+            raise RosterError(f"the operator repository {og.git_dir} has no {og.ref} to read the keys from: "
+                              "clone or fetch it")
         listing = self._git("ls-tree", "-z", "--full-tree", og.ref, "--", directory + "/", at=at)
         if listing.returncode:
             return {}
@@ -217,7 +221,7 @@ class GitMainKeys:
         except ValueError:
             doc = None
         if not isinstance(doc, dict):
-            raise RosterError("identities/keys/lineage.json on origin/main is missing or not JSON")
+            raise RosterError(f"identities/keys/lineage.json {self._read_from} is missing or not JSON")
         return doc
 
     def public_key(self, agent_id: str) -> bytes | None:

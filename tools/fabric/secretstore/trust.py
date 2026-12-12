@@ -263,8 +263,8 @@ def _operator_ref(og: roots.OperatorGit, root: str) -> roots.OperatorGit:
     never answered by the engine's tree, and never read as "no writer known"."""
     if _run(["git", "-C", og.git_dir, "rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}"],
             check=False, env=og.env()).returncode:
-        raise StoreError(f"{root} keeps no operator tree to read, and the operator repository {og.git_dir} has no "
-                         f"{og.ref} to read the store's writers from: clone or fetch it")
+        raise StoreError(f"the operator repository {og.git_dir} has no {og.ref} to read the store's writers "
+                         "from: clone or fetch it")
     return og
 
 
@@ -278,38 +278,50 @@ def _show(og: roots.OperatorGit, rel: str) -> bytes | None:
     return r.stdout if r.returncode == 0 else None
 
 
-def _main_show(rel: str, fabric: str | None = None) -> bytes | None:
-    """A file as the fabric's origin/main has it (after move-plan step D, the operator repository's main); None
-    when main has no such file."""
-    return _show(_main_source(fabric), rel)
-
-
 def _fetch(og: roots.OperatorGit) -> str:
     """The remedy for a writer not yet on main, naming the repository whose main was read."""
     return f"fetch the operator repository {og.git_dir}" if og.foreign else "fetch the fabric"
 
 
-def writers(agent_id: str, fabric: str | None = None) -> dict[str, bytes]:
-    """{primary fingerprint: its armored public key} for the keys allowed to
-    write this agent's store (ADR-042 rule 2), from the fabric's main."""
+def _main_of(og: roots.OperatorGit) -> str:
+    """The main `og` reads, as a message names it: after move-plan step D the operator repository's, never the
+    fabric's."""
+    return f"the operator repository's {og.ref} ({og.git_dir})" if og.foreign else "the fabric's main"
+
+
+def _at(og: roots.OperatorGit) -> str:
+    """Where a file of `og` was read, as a message names it."""
+    return f"at {og.ref} in the operator repository {og.git_dir}" if og.foreign else "on origin/main"
+
+
+def _writers(agent_id: str, fabric: str | None = None) -> tuple[roots.OperatorGit, dict[str, bytes]]:
+    """writers() and the repository it read them from, for a message that names it."""
     og = _main_source(fabric)
     raw = _show(og, "identities/keys/lineage.json")
     try:
         doc = json.loads(raw) if raw is not None else {}
     except ValueError as e:
-        raise StoreError(f"identities/keys/lineage.json on origin/main is not JSON: {e}") from None
+        raise StoreError(f"identities/keys/lineage.json {_at(og)} is not JSON: {e}") from None
     rec = doc.get(agent_id) if isinstance(doc, dict) else None
     if not isinstance(rec, dict):
-        raise StoreError(f"agent {agent_id} is not yet on the fabric's main (lineage.json at {og.ref if og.foreign else 'origin/main'}): "
+        where = f"lineage.json at {og.ref} in {og.git_dir}" if og.foreign else "lineage.json at origin/main"
+        raise StoreError(f"agent {agent_id} is not yet on {_main_of(og)} ({where}): "
                          f"its writers cannot be known — {_fetch(og)}")
     out: dict[str, bytes] = {}
     for who in [agent_id] + ([rec["parent"]] if rec.get("parent") else []):
         r = doc.get(who) if isinstance(doc.get(who), dict) else {}
         fpr, key = r.get("fingerprint"), _show(og, f"identities/keys/{who}.asc")
         if not fpr or key is None:
-            raise StoreError(f"agent {who}'s key is not yet on the fabric's main: {_fetch(og)}")
+            raise StoreError(f"agent {who}'s key is not yet on {_main_of(og)}: {_fetch(og)}")
         out[fpr] = key
-    return out
+    return og, out
+
+
+def writers(agent_id: str, fabric: str | None = None) -> dict[str, bytes]:
+    """{primary fingerprint: its armored public key} for the keys allowed to
+    write this agent's store (ADR-042 rule 2), from the fabric's main (after move-plan step D, the operator
+    repository's)."""
+    return _writers(agent_id, fabric)[1]
 
 
 def parent_writer(agent_id: str, fabric: str | None = None) -> dict[str, bytes]:
@@ -317,15 +329,16 @@ def parent_writer(agent_id: str, fabric: str | None = None) -> dict[str, bytes]:
     alone — the one signer of what only the parent installs (ADR-060 rule
     3), the agent's own key excluded. From the fabric's main as writers()
     reads it; the root agent has no parent, and so no such writer."""
-    allowed = writers(agent_id, fabric)
-    raw = _main_show("identities/keys/lineage.json", fabric)
+    og, allowed = _writers(agent_id, fabric)
+    raw = _show(og, "identities/keys/lineage.json")
     rec = json.loads(raw or b"{}").get(agent_id) or {}
     parent = rec.get("parent")
     if not parent:
-        raise StoreError(f"agent {agent_id} has no parent in lineage.json at origin/main: nobody may install its addenda")
+        where = f"at {og.ref} in the operator repository {og.git_dir}" if og.foreign else "at origin/main"
+        raise StoreError(f"agent {agent_id} has no parent in lineage.json {where}: nobody may install its addenda")
     fpr = (json.loads(raw)[parent] or {}).get("fingerprint")
     if fpr not in allowed:
-        raise StoreError(f"agent {parent}'s key is not among the writers of {agent_id}: fetch the fabric")
+        raise StoreError(f"agent {parent}'s key is not among the writers of {agent_id}: {_fetch(og)}")
     return {fpr: allowed[fpr]}
 
 
@@ -483,8 +496,14 @@ def _keyring(keys):
             _run(["gpgconf", "--homedir", tmp, "--kill", "all"], check=False)
 
 
-_UNKNOWN_KEY = ("signed by a key that is no writer of this store on the fabric's main "
-                "(a new or rotated key not yet merged: fetch the fabric)")
+def _unknown_key(og: roots.OperatorGit) -> str:
+    """Why a commit signed by a key outside the writers `og`'s main lists is refused, naming that main."""
+    return (f"signed by a key that is no writer of this store on {_main_of(og)} "
+            f"(a new or rotated key not yet merged: {_fetch(og)})")
+
+
+# Before move-plan step D, and for a caller that names no repository: the fabric's main.
+_UNKNOWN_KEY = _unknown_key(roots.OperatorGit("", "origin/main", "operator/", False))
 
 
 def _unsigned_reason(store: str, c: str, allowed: dict[str, bytes], subkeys: dict[str, str], env: dict,
@@ -625,7 +644,7 @@ def _verify_incoming(store: str, tip: str, agent_id: str | None = None, fabric: 
         return StoreError(f"commit {commit[:12]} refused: {reason}; nothing applied (ADR-042){lost} — "
                           "the store's parent or the owner repairs it")
     try:
-        allowed = writers(aid, fabric)
+        og, allowed = _writers(aid, fabric)
     except StoreError as e:
         # The writers are not known yet (a new child before its keys merge,
         # a fabric not fetched): the operation stops, nothing applied, but
@@ -634,7 +653,7 @@ def _verify_incoming(store: str, tip: str, agent_id: str | None = None, fabric: 
         raise StoreError(f"{e}; nothing applied") from None
     with _keyring(allowed.values()) as (subkeys, env):
         for c in revs:
-            reason = _unsigned_reason(store, c, allowed, subkeys, env)
+            reason = _unsigned_reason(store, c, allowed, subkeys, env, _unknown_key(og))
             if reason:
                 raise refuse(c, reason)
     # A writer's signature vouches for who wrote the tree, not for what is in
@@ -650,12 +669,14 @@ FIRST_CONTACT_KEY = "agent-fabric.firstcontact"
 
 
 def on_main(agent_id: str, fabric: str | None = None) -> bool:
-    """Whether the fabric's main records this agent (its keys PR merged)."""
-    raw = _main_show("identities/keys/lineage.json", fabric)
+    """Whether the fabric's main records this agent (its keys PR merged; after move-plan step D, the operator
+    repository's main)."""
+    og = _main_source(fabric)
+    raw = _show(og, "identities/keys/lineage.json")
     try:
         doc = json.loads(raw) if raw is not None else {}
     except ValueError as e:
-        raise StoreError(f"identities/keys/lineage.json on origin/main is not JSON: {e}") from None
+        raise StoreError(f"identities/keys/lineage.json {_at(og)} is not JSON: {e}") from None
     return isinstance(doc, dict) and isinstance(doc.get(agent_id), dict)
 
 

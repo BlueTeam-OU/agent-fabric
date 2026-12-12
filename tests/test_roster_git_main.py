@@ -155,6 +155,18 @@ def main() -> int:
                 except R.RosterError as e:
                     check("split: a login with no operator clone is a RosterError naming it, never the engine's tree",
                           "nowhere" in str(e), e)
+                    check("split: ...naming the operator repository, not an engine that keeps no operator tree (j1447)",
+                          "the operator repository" in str(e) and "keeps no operator tree" not in str(e), e)
+            bad, bad_home, bad_clone = split_fabric(os.path.join(tmp, "split-bad"),
+                                                    {"identities/keys/lineage.json": "not json"})
+            with login_home_at(roots, bad_home):
+                try:
+                    R.GitMainKeys(bad).lineage()
+                    check("split: a lineage that is not JSON names the operator repository's main, not origin/main of "
+                          "the fabric", False)
+                except R.RosterError as e:
+                    check("split: a lineage that is not JSON names the operator repository's main, not origin/main of "
+                          "the fabric", f"at origin/main in the operator repository {bad_clone}" in str(e), e)
 
             # The production entry (#870 F3): carrier/main.py hands GitMainKeys paths.operator_root(), which after
             # step D is <engine>/operator and does not exist. The engine is AGENT_FABRIC_ROOT, as a session's.
