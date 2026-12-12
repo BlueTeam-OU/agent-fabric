@@ -129,17 +129,20 @@ jobs:
           echo "host $(python3 -V) bootstraps the pin only"
       # As ci.yml's platform-smoke: past move-plan step D the operator-data checks say each was skipped and run in
       # the operator repository's CI (ADR-045, A 2026-12-12); before it the marker is empty and nothing changes.
-      - name: whether origin/main keeps the operator tree (move-plan step D)
+      - name: whether origin/main and this head keep the operator tree (move-plan step D)
         id: operator
         run: |
           # Root in the container, the checkout owned by the runner: named safe for these reads alone.
           g() { git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
           g rev-parse --verify -q origin/main >/dev/null || { echo "::error::origin/main does not resolve here: cannot tell whether it keeps the operator tree"; exit 1; }
-          if g cat-file -e origin/main:operator 2>/dev/null || g cat-file -e origin/main:policies/authority.json 2>/dev/null; then
-            echo "origin/main keeps the operator tree: the operator-data checks run here"
+          # HEAD too: step D's own pull request removes the tree while main still keeps it. Only fabric-coordinator
+          # commits under operator/ (main's authority step refuses another role there), so no other branch gets here.
+          keeps() { g cat-file -e "$1:operator" 2>/dev/null || g cat-file -e "$1:policies/authority.json" 2>/dev/null; }
+          if keeps origin/main && keeps HEAD; then
+            echo "origin/main and this head keep the operator tree: the operator-data checks run here"
             echo "elsewhere=" >> "$GITHUB_OUTPUT"
           else
-            echo "origin/main keeps no operator tree: the operator-data checks run in the operator repository's CI, and say so here"
+            echo "origin/main or this head keeps no operator tree: the operator-data checks run in the operator repository's CI, and say so here"
             echo "elsewhere=1" >> "$GITHUB_OUTPUT"
           fi
       - name: the suites, as an unprivileged login (a host never runs the fabric as root)

@@ -349,17 +349,20 @@ jobs:
       # BlueTeam-OU/blueteam-fabric's own CI against the engine at its engine-ref (ADR-045, A 2026-12-12). The marker
       # comes from this probe alone, read as guards-and-suites' reads it: while main keeps the tree it is empty and
       # the job runs exactly as before. A main the probe cannot resolve fails here, never reads as "no tree".
-      - name: whether origin/main keeps the operator tree (move-plan step D)
+      - name: whether origin/main and this head keep the operator tree (move-plan step D)
         id: operator
         run: |
           # Root in the container, the checkout owned by the runner: named safe for these reads alone.
           g() { git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
           g rev-parse --verify -q origin/main >/dev/null || { echo "::error::origin/main does not resolve here: cannot tell whether it keeps the operator tree"; exit 1; }
-          if g cat-file -e origin/main:operator 2>/dev/null || g cat-file -e origin/main:policies/authority.json 2>/dev/null; then
-            echo "origin/main keeps the operator tree: the operator-data checks run here"
+          # HEAD too: step D's own pull request removes the tree while main still keeps it. Only fabric-coordinator
+          # commits under operator/ (main's authority step refuses another role there), so no other branch gets here.
+          keeps() { g cat-file -e "$1:operator" 2>/dev/null || g cat-file -e "$1:policies/authority.json" 2>/dev/null; }
+          if keeps origin/main && keeps HEAD; then
+            echo "origin/main and this head keep the operator tree: the operator-data checks run here"
             echo "elsewhere=" >> "$GITHUB_OUTPUT"
           else
-            echo "origin/main keeps no operator tree: the operator-data checks run in the operator repository's CI, and say so here"
+            echo "origin/main or this head keeps no operator tree: the operator-data checks run in the operator repository's CI, and say so here"
             echo "elsewhere=1" >> "$GITHUB_OUTPUT"
           fi
       - name: the suites, as an unprivileged login (a host never runs the fabric as root)
