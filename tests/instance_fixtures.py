@@ -88,6 +88,12 @@ import roots as _roots  # noqa: E402
 # engine=code_root(): with no operator exported, this checkout's operator/, as the tests read it before this module; a session
 # that exports AGENT_FABRIC_ROOT at another checkout must not move the data under test.
 OPERATOR = _roots.operator_root(engine=_roots.code_root())
+# The operator repository and its ref the runner exported (AGENT_FABRIC_OPERATOR_GIT, _REF: the operator repository's CI
+# after move-plan step D), read here for the same reason, else None: own_instance_tree() pops them too, and a case
+# that reads the live operator's committed data as install does (test_managed_settings' own-HEAD snapshot) must still
+# ask the repository the runner named, not fall back to the login's clone.
+OPERATOR_GIT = os.environ.get(_roots.ENV_OPERATOR_GIT) or None
+OPERATOR_REF = os.environ.get(_roots.ENV_OPERATOR_REF) or None
 
 
 # Read once at import, as OPERATOR is: a suite may drop AGENT_FABRIC_* from its own environment before a case reads.
@@ -150,8 +156,9 @@ def own_instance_tree() -> None:
     all three (tests/test_own_instance_tree.py finds the first kind by scan and holds the
     helper to all three); a case that means an operator sets it itself (tests/test_roots_seam.py
     `operator`). The cases that read the operator's own data on purpose go through live*,
-    on OPERATOR, read above before any pop (test_hosts_registry's committed key,
-    test_workingcopy's registry): they need a real operator tree when one is exported."""
+    on OPERATOR (and OPERATOR_GIT, OPERATOR_REF), read above before any pop (test_hosts_registry's
+    committed key, test_workingcopy's registry, test_managed_settings' own-HEAD snapshot): they need
+    a real operator when one is exported."""
     for name in (_roots.ENV_OPERATOR, _roots.ENV_OPERATOR_GIT, _roots.ENV_OPERATOR_REF):
         os.environ.pop(name, None)
 

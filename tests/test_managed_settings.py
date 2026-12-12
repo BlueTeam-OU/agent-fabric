@@ -35,7 +35,8 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line, split_fabric  # noqa: E402
+from instance_fixtures import (OPERATOR, OPERATOR_GIT, OPERATOR_REF, OperatorAbsent, live, own_instance_tree,  # noqa: E402
+                               skip_line, split_fabric)
 from git_env import git_env, scrub_process_env  # noqa: E402
 own_instance_tree()
 scrub_process_env()
@@ -106,12 +107,17 @@ def head_snapshot(engine: str, sha: str, environ: dict | None = None,
 
 
 def operator_named_by_runner() -> dict | None:
-    """The environment head_snapshot reads the live operator through: an operator tree the runner exported
-    (AGENT_FABRIC_OPERATOR, which own_instance_tree took out of this process; the operator's CI names its checkout so)
-    is that repository at its HEAD; else None, the process's own (CI's AGENT_FABRIC_OPERATOR_GIT, or the clone)."""
+    """The environment head_snapshot reads the live operator through. own_instance_tree took all three runner
+    variables out of this process, so they come from instance_fixtures, read before it did. In roots.operator_git's
+    order: the operator repository the runner exported (AGENT_FABRIC_OPERATOR_GIT, at its _REF when set: the operator
+    repository's CI after step D); else an operator tree it exported (AGENT_FABRIC_OPERATOR: that repository at its
+    HEAD); else, with only a ref exported, the login's clone at that ref; else None, the login's clone at origin/main."""
+    runner = {k: v for k, v in ((roots.ENV_OPERATOR_GIT, OPERATOR_GIT), (roots.ENV_OPERATOR_REF, OPERATOR_REF)) if v}
+    if OPERATOR_GIT:
+        return {**os.environ, **runner}
     if OPERATOR != os.path.join(ROOT, "operator") and os.path.isdir(OPERATOR):
         return {**os.environ, roots.ENV_OPERATOR_GIT: OPERATOR, roots.ENV_OPERATOR_REF: "HEAD"}
-    return None
+    return {**os.environ, **runner} if runner else None
 
 
 def hooks_of(doc: dict):
@@ -966,8 +972,8 @@ def main() -> int:
     own_label = ("this checkout's own HEAD snapshots (after step D with the operator repository's commit, as install "
                  "reads it), and the operator's roles, policies, routing, registry and hosts are in it")
     # The operator's data is live: before step D this checkout's operator/ tree, after it the operator repository a
-    # reader of this HEAD reads (the login's clone, or CI's AGENT_FABRIC_OPERATOR_GIT). With none, the check fails
-    # naming it, or, where the run has no operator by design (the marker), says it was not read.
+    # reader of this HEAD reads (the runner's, as operator_named_by_runner says, or the login's clone). With none, the
+    # check fails naming it, or, where the run has no operator by design (the marker), says it was not read.
     try:
         if ms.split_layout(engine_half):
             own, _op_sha = head_snapshot(ROOT, head, operator_named_by_runner())
