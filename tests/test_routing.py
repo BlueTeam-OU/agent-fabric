@@ -365,6 +365,15 @@ def test_a_profile_layer_names_its_sessions_level(tmp: str) -> None:
     json.dump(p, open(prof, "w", encoding="utf-8"))
     bad = [f for f in routing.check(root) if "roles.lawyer.providers.anthropic.effort.session" in f]
     assert len(bad) == 1 and "'none'" in bad[0] and "'low'" in bad[0], routing.check(root)
+    # The defaults' layer is judged too, with no role or agent: its level outranks the file's (review 6312407153 F3).
+    del p["roles"]["lawyer"]
+    p["defaults"]["providers"]["anthropic"].setdefault("effort", {})["session"] = "none"
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    bad = [f for f in routing.check(root) if "defaults.providers.anthropic.effort.session" in f]
+    assert len(bad) == 1 and "'none'" in bad[0] and "'low'" in bad[0], routing.check(root)
+    p["defaults"]["providers"]["anthropic"]["effort"]["session"] = "high"
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    assert not [f for f in routing.check(root) if "effort.session" in f], routing.check(root)
     # The class levels stay classes: a session key is not walked as one.
     assert "session" not in routing.merged_provider("anthropic", "lawyer", root=root)["effort"]
     # An engine has no session to give a level to.

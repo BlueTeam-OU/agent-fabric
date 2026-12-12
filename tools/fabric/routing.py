@@ -1037,33 +1037,35 @@ def check(root: str | None = None) -> list[str]:
                         f"routing/effort.json: the session asks for {sess_want!r}; {model} on {provider} gives "
                         f"{served!r}. Write providers.{provider}.session: {'null' if served is None else repr(served)} with a note in "
                         f"providers.{provider}.notes, or change the session's level or model.")
-    # A role's or agent's own session level is a decision for the session
-    # model that layer resolves to, so it is judged as a `chosen` level is:
-    # the model takes it exactly, or check refuses. A layer has no
-    # acknowledgement to write; the fix is the level or the model. An
-    # agent's layer is judged over the defaults alone: which role it holds
-    # is its binding's, not the profile's, so a role's session model under
-    # it is not known here.
+    # A profile layer's own session level (the defaults', a role's or an
+    # agent's) is a decision for the session model that layer resolves to,
+    # so it is judged as a `chosen` level is: the model takes it exactly,
+    # or check refuses. A layer has no acknowledgement to write; the fix is
+    # the level or the model. The defaults' layer is judged with no role or
+    # agent, and an agent's over the defaults alone: which role it holds is
+    # its binding's, not the profile's, so a role's session model under it
+    # is not known here.
     profiles = load_profiles(root)
-    for kind, table in (("roles", profiles.get("roles") or {}), ("agents", profiles.get("agents") or {})):
-        for name, body in table.items():
-            for provider, pbody in ((body or {}).get("providers") or {}).items():
-                want = ((pbody or {}).get("effort") or {}).get("session")
-                if want is None or provider not in ADAPTERS or not ADAPTERS[provider].launch:
-                    continue
-                role, agent = (name, None) if kind == "roles" else (None, name)
-                try:
-                    model = resolve_session(role, agent, root=root, provider=provider).get("model")
-                except (KeyError, ValueError) as exc:
-                    findings.append(f"routing/profiles.json: {kind}.{name}.providers.{provider}.effort.session: "
-                                    f"no session model to judge it on ({exc})")
-                    continue
-                served, _ = adapter(provider).effort_for(model, want, scale)
-                if served != want:
-                    findings.append(
-                        f"routing/profiles.json: {kind}.{name}.providers.{provider}.effort.session asks for "
-                        f"{want!r}, and {model} on {provider} gives {served!r}; a layer's session level is one "
-                        "its model takes as it is — change the level or the model.")
+    layers = [("defaults", None, None, profiles.get("defaults") or {})]
+    layers += [(f"roles.{name}", name, None, body) for name, body in (profiles.get("roles") or {}).items()]
+    layers += [(f"agents.{name}", None, name, body) for name, body in (profiles.get("agents") or {}).items()]
+    for label, role, agent, body in layers:
+        for provider, pbody in ((body or {}).get("providers") or {}).items():
+            want = ((pbody or {}).get("effort") or {}).get("session")
+            if want is None or provider not in ADAPTERS or not ADAPTERS[provider].launch:
+                continue
+            try:
+                model = resolve_session(role, agent, root=root, provider=provider).get("model")
+            except (KeyError, ValueError) as exc:
+                findings.append(f"routing/profiles.json: {label}.providers.{provider}.effort.session: "
+                                f"no session model to judge it on ({exc})")
+                continue
+            served, _ = adapter(provider).effort_for(model, want, scale)
+            if served != want:
+                findings.append(
+                    f"routing/profiles.json: {label}.providers.{provider}.effort.session asks for "
+                    f"{want!r}, and {model} on {provider} gives {served!r}; a layer's session level is one "
+                    "its model takes as it is — change the level or the model.")
     return findings
 
 
