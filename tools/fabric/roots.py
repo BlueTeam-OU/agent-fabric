@@ -78,7 +78,8 @@ ENV_HOSTS_REGISTRY = "AGENT_FABRIC_HOSTS_REGISTRY"
 ENV_OPERATOR_GIT = "AGENT_FABRIC_OPERATOR_GIT"
 ENV_OPERATOR_REF = "AGENT_FABRIC_OPERATOR_REF"
 OPERATOR_REF = "origin/main"
-# Set to "1" by agent-fabric's own CI alone, once origin/main keeps no operator tree (after move-plan step D): this run
+# Set to "1" by agent-fabric's own CI alone, once origin/main or the head under test keeps no operator tree
+# (move-plan step D, its own pull request included): this run
 # has no operator by design, and the checks that read operator data run in the operator repository's CI against the
 # engine at its engine-ref (ADR-045, the owner's choice A of 2026-12-12). operator_checks_elsewhere() is its one reader.
 ENV_CHECKS_ELSEWHERE = "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"

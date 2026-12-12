@@ -347,8 +347,8 @@ jobs:
       # operator data (the corpus lint's operator rules, routing.py check's review grade, the tests that read it
       # through tests/instance_fixtures' live helpers) then say each was skipped, and run in
       # BlueTeam-OU/blueteam-fabric's own CI against the engine at its engine-ref (ADR-045, A 2026-12-12). The marker
-      # comes from this probe alone, read as guards-and-suites' reads it: while main keeps the tree it is empty and
-      # the job runs exactly as before. A main the probe cannot resolve fails here, never reads as "no tree".
+      # comes from this probe alone: while origin/main and the head under test both keep the tree it is empty and
+      # the job runs exactly as before; step D's own pull request, whose head has none, is marked. A main the probe cannot resolve fails here, never reads as "no tree".
       - name: whether origin/main and this head keep the operator tree (move-plan step D)
         id: operator
         run: |

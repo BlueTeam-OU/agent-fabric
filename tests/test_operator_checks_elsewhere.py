@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The marker that says a run has no operator by design (roots.ENV_CHECKS_ELSEWHERE, set only by agent-fabric's CI
-once origin/main keeps no operator tree: ADR-045, A 2026-12-12), and its three readers: the live-data helpers of
+once origin/main or the head under test keeps no operator tree: ADR-045, A 2026-12-12), and its three readers: the live-data helpers of
 tests/instance_fixtures, the corpus lint and `routing.py check`. Each in the three cases the owner's choice names:
 
   marker set, no operator tree     the operator-data check says it was skipped, one line naming it, and the run passes
