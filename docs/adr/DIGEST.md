@@ -214,6 +214,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-12 — `code-plan` is Fable 5.2 and the review class stays Opus 5.5, both at high effort; read-back pending (§2).
 - A 2026-11-27 — a `code-high` dispatch is no longer asked; `code-plan` still is (§5 rule 2).
 - A 2026-12-07 — a `fork` dispatch is denied without `isolation: "worktree"`; its model is not checked (§5 rule 12).
+- A 2026-12-12 — the legal-expert role's session is Fable 5.2, a role layer (§2).
 - Keywords: model, routing, capability class, alias, provider, OpenRouter,
   broker, review-grade, shim, preset, Opus 5.5, Sonnet 5.5, Fable 5.2, DeepSeek, GLM, profile.
 
@@ -236,6 +237,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-10 — `CLAUDE_CODE_SUBAGENT_EFFORT` is refused like
   `CLAUDE_CODE_EFFORT_LEVEL`: it moves the level of every subagent whose file names none (§5 rule 6).
 - A 2026-11-12 — plain claude's `code-plan` and `code-review` ask `high`, the rest `medium` (§2).
+- A 2026-12-12 — a profile layer may name its session's level (`providers.<p>.effort.session`), judged exact on its model; legal-expert asks `high` (§2, §5 rules 1, 3).
 - Keywords: effort, reasoning, thinking, level, clamp, medium, high,
   --effort, agent file, CLAUDE_EFFORT, Opus 5.5 default, CLAUDE_CODE_SUBAGENT_EFFORT.
 

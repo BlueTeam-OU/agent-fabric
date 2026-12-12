@@ -534,7 +534,16 @@ def normalize_layer(layer: Any, where: str = "", root: str | None = None) -> dic
                 ad.model(model, f"{p}.capabilities.{name}")
         # Effort is layered like a model (the owner, 2026-09-23), but its
         # vocabulary is the fabric's — a level, never a provider spelling.
+        # `effort.session` is the session's own level for this layer (the
+        # owner, 2026-12-12: the legal-expert role at high), kept apart
+        # from the class levels so nothing that walks `effort` as classes
+        # meets a key that is not one.
         for name, lvl in _object(body.get("effort"), p + ".effort").items():
+            if name == "session":
+                if not ad.launch:
+                    raise ValueError(f"{p}.effort.session: {provider} launches no session; it is a review engine")
+                out[provider]["session_effort"] = level(lvl, f"{p}.effort.session")
+                continue
             out[provider]["effort"][served(name, p + ".effort")] = level(lvl, f"{p}.effort.{name}")
     return out
 
@@ -556,11 +565,13 @@ def merged_provider(provider: str, role: str | None = None, agent: str | None = 
     Per key, the nearest layer naming it wins. A malformed layer raises
     ValueError (normalize_layer)."""
     adapter(provider)
-    out: dict[str, Any] = {"session": None, "capabilities": {}, "effort": {}}
+    out: dict[str, Any] = {"session": None, "session_effort": None, "capabilities": {}, "effort": {}}
     for name, body in layers(role, agent, local, root):
         norm = normalize_layer(body, name, root)[provider]
         if "session" in norm:
             out["session"] = {"model": norm["session"], "source": name}
+        if "session_effort" in norm:
+            out["session_effort"] = {"level": norm["session_effort"], "source": name}
         for klass, model in norm["capabilities"].items():
             out["capabilities"][klass] = {"model": model, "source": name}
         for klass, lvl in norm.get("effort", {}).items():
@@ -714,11 +725,17 @@ def session_effort(provider: str = "anthropic", role: str | None = None, agent: 
     `session` in routing/effort.json names a level or a capability class
     whose level to take, as routing/profiles.json's own `session` may name
     a class. Naming the class keeps the session's thinking with the
-    session's model, so one edit moves both."""
+    session's model, so one edit moves both. A profile layer's
+    `providers.<p>.effort.session` outranks it, nearest layer first, as a
+    layer's session model outranks the default's: a role whose session
+    rides another model may think at another level too."""
     if not adapter(provider).launch:
         return None
     doc = load_effort(root)
     want = doc.get("session")
+    over = merged_provider(provider, role, agent, local, root).get("session_effort")
+    if over:
+        want = over["level"]
     if not want:
         return None
     if want in (doc.get("classes") or {}):
@@ -1020,6 +1037,33 @@ def check(root: str | None = None) -> list[str]:
                         f"routing/effort.json: the session asks for {sess_want!r}; {model} on {provider} gives "
                         f"{served!r}. Write providers.{provider}.session: {'null' if served is None else repr(served)} with a note in "
                         f"providers.{provider}.notes, or change the session's level or model.")
+    # A role's or agent's own session level is a decision for the session
+    # model that layer resolves to, so it is judged as a `chosen` level is:
+    # the model takes it exactly, or check refuses. A layer has no
+    # acknowledgement to write; the fix is the level or the model. An
+    # agent's layer is judged over the defaults alone: which role it holds
+    # is its binding's, not the profile's, so a role's session model under
+    # it is not known here.
+    profiles = load_profiles(root)
+    for kind, table in (("roles", profiles.get("roles") or {}), ("agents", profiles.get("agents") or {})):
+        for name, body in table.items():
+            for provider, pbody in ((body or {}).get("providers") or {}).items():
+                want = ((pbody or {}).get("effort") or {}).get("session")
+                if want is None or provider not in ADAPTERS or not ADAPTERS[provider].launch:
+                    continue
+                role, agent = (name, None) if kind == "roles" else (None, name)
+                try:
+                    model = resolve_session(role, agent, root=root, provider=provider).get("model")
+                except (KeyError, ValueError) as exc:
+                    findings.append(f"routing/profiles.json: {kind}.{name}.providers.{provider}.effort.session: "
+                                    f"no session model to judge it on ({exc})")
+                    continue
+                served, _ = adapter(provider).effort_for(model, want, scale)
+                if served != want:
+                    findings.append(
+                        f"routing/profiles.json: {kind}.{name}.providers.{provider}.effort.session asks for "
+                        f"{want!r}, and {model} on {provider} gives {served!r}; a layer's session level is one "
+                        "its model takes as it is — change the level or the model.")
     return findings
 
 

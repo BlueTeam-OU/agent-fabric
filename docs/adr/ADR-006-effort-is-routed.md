@@ -54,7 +54,8 @@ stamped as `AGENT_FABRIC_LAUNCH_EFFORT`.
 
 **Today** every class and every session asks
 `medium`, except plain claude's `code-plan` and `code-review`, which ask
-`high` (A 2026-11-12). On plain claude `code-high` is Opus 5.5 at medium, its
+`high` (A 2026-11-12), and the legal-expert role's session, Fable 5.2 at
+`high` through its profile layer (A 2026-12-12). On plain claude `code-high` is Opus 5.5 at medium, its
 own default, `code-plan` is Fable 5.2 at high, where its guidance starts it, `code-review` is Opus 5.5 at high, and the lower two are Sonnet 5.5 at medium, which it
 admits; on the broker `code-low` is committed at `low` (GLM-5.3-Flash has
 no medium), and the other classes are served `high` by their models'
@@ -89,7 +90,10 @@ move: Opus 5.5 at `high` because routing asked for it.
 ## 5. Binding Rules
 
 1. `routing/effort.json` holds each class's level and the session's, in
-   the seven-level vocabulary; no other file decides it.
+   the seven-level vocabulary; no other committed file decides it, except
+   that a profile layer may name its session's own level
+   (`providers.<p>.effort.session`), which outranks the file's
+   (A 2026-12-12).
 2. A provider's adapter declares, per model, the levels it admits; the
    clamp is computed by the fabric before the request leaves.
 3. A clamp that loses a level, or raises one to the model's floor, makes
@@ -100,7 +104,9 @@ move: Opus 5.5 at `high` because routing asked for it.
    computation; a vendor's own documented mapping is applied as
    documented. The session's level is judged the same way on the
    session's model, acknowledged at `providers.<p>.session` with its
-   note in `providers.<p>.notes.session` (A 2026-09-28).
+   note in `providers.<p>.notes.session` (A 2026-09-28). A profile
+   layer's session level has no acknowledgement: its model takes it as
+   it is, or `check()` fails (A 2026-12-12).
 4. A class's level reaches its subagent only through its agent file's
    `effort:` line, written by `install-agent-files.sh`; a hand-written
    `effort:` in a committed source is a lint finding. A model with no
@@ -170,3 +176,4 @@ The body above reads current; each change's full note is in [history/ADR-006-ame
 | 2026-09-28 | The session's level is judged like a class's | §5 rule 3: `check()` judges the session on its own model; `providers.<p>.session` |
 | 2026-11-10 | `CLAUDE_CODE_SUBAGENT_EFFORT` is refused like `CLAUDE_CODE_EFFORT_LEVEL` | §5 rule 6: the launcher refuses it in any value; the committed-settings guard refuses it in `env` |
 | 2026-11-12 | plan and review ask high on plain claude | §2 and §8: on plain claude `code-plan` (Fable 5.2) and `code-review` (Opus 5.5) ask `high` through `providers.anthropic.classes`; the other classes and providers stay as they were |
+| 2026-12-12 | A profile layer may name the session's level | §2, §5 rules 1 and 3: `providers.<p>.effort.session` in a profile layer outranks `routing/effort.json`'s `session`, and `check()` refuses one the layer's session model does not take exactly; the legal-expert role asks `high` |

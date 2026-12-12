@@ -66,7 +66,9 @@ The current mapping:
   `code-plan` is `claude-fable-5-2` (A 2026-11-12);
   `architect-cto-01`'s session is `claude-fable-5-2` (an agent layer),
   since the pinned harness knows the id (A 2026-11-10), and the python-dev
-  role's is `claude-sonnet-5-5` (a role layer) (A 2026-10-09).
+  role's is `claude-sonnet-5-5` (a role layer) (A 2026-10-09), and the
+  legal-expert role's is `claude-fable-5-2` (a role layer, at `high`)
+  (A 2026-12-12).
   `anthropic/claude-opus-5-5` is admitted to review-grade without the
   `[1m]` marker (Opus 5.5's context is natively 1M). The aliases stay:
   they are how the harness spells a class; `haiku` binds to Haiku 5.5,
@@ -222,3 +224,4 @@ The body above reads current; each change's full note is in [history/ADR-005-ame
 | 2026-11-12 | code-plan on Fable 5.2, plan and review at high effort | §2's current mapping: `code-plan` is `claude-fable-5-2`, the `fable` alias binds to it, the review class stays `claude-opus-5-5`; plan and review ask `high`; the read-back of both dispatches is pending (rule 10) |
 | 2026-11-27 | A code-high dispatch is no longer asked | §5 rule 2: the guard still checks a code-high dispatch's alias and isolation and then allows it; `code-plan` still asks |
 | 2026-12-07 | A fork is worktree-isolated or denied | §5 rule 12: the dispatch guard denies a `fork` without `isolation: "worktree"`; read back on 2.1.332 |
+| 2026-12-12 | The legal-expert role's session is Fable 5.2, a role layer | §2's current mapping names `roles.legal-expert`'s Fable 5.2 session, at `high` through the same layer (ADR-006 A 2026-12-12); the classes are unchanged; the read-back is pending (rule 10) |

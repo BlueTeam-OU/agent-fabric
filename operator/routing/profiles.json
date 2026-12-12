@@ -20,6 +20,17 @@
         }
       },
       "notes": "python-dev's session runs on Sonnet 5.5 (the owner, 2026-10-08, after the pilot: docs/live-checks/2026-10-08-python-dev-sonnet-pilot.md); its code-high, code-plan and review classes stay on the column's models."
+    },
+    "legal-expert": {
+      "providers": {
+        "anthropic": {
+          "session": "claude-fable-5-2",
+          "effort": {
+            "session": "high"
+          }
+        }
+      },
+      "notes": "Every legal-expert holder (-ge, -ch, -ee-eu) runs its session on Fable 5.2 at high (the owner, 2026-12-12): legal reading is the difficult reasoning where Fable 5.2's high pays, as for code-plan (routing/effort.json providers.anthropic.notes). Only the session moves; its classes stay on the column's models and levels. Read-back pending: docs/live-checks/."
     }
   },
   "agents": {

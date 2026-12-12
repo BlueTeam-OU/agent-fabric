@@ -86,6 +86,9 @@
         },
         "capabilities": {
           "$ref": "#/$defs/openrouter_capabilities"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort_layer"
         }
       }
     },
@@ -147,6 +150,9 @@
               "$ref": "#/$defs/native_id"
             }
           }
+        },
+        "effort": {
+          "$ref": "#/$defs/effort_layer"
         }
       }
     },
@@ -197,6 +203,80 @@
         "code-plan",
         "code-review"
       ]
+    },
+    "effort_layer": {
+      "description": "Levels for this layer in routing/effort.json's vocabulary (its `levels`): `session` for the main conversation, a class for that class. The adapter fits a class's level to its model; a session level is never fitted.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "description": "The session's own level for this layer, outranking routing/effort.json's `session` (the owner, 2026-12-12); routing.py check refuses a level the layer's session model does not take as it is.",
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "code-low": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "code-medium": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "code-high": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "code-plan": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "code-review": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      }
     }
   },
   "properties": {
