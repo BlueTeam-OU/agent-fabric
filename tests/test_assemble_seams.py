@@ -574,16 +574,14 @@ def test_j216_a_drain_names_an_operator_tree_apart_from_the_engine(tmp: str) -> 
 def test_j216_an_exported_operator_stays_refused_unless_the_run_names_it(tmp: str) -> None:
     """What intake's refusal guards (2026-10-31): domain and shared slices going to a tree the run did not name. An
     exported AGENT_FABRIC_OPERATOR naming another tree still stops a run with no --fabric and no --operator, before it
-    writes; --operator naming it is the on-purpose spelling, and the login's own operator clone is no foreign tree."""
+    writes; --operator naming it is the on-purpose spelling, and the login's own operator clone is no foreign tree (not exercised here: the clone is found through the password
+    database, never $HOME, so a fixture cannot place one)."""
     sub = os.path.join(tmp, "refuse")
     os.makedirs(sub)
     drain, claims_dir, operator = ta.build(sub, {"alpha": ta.claims("alpha", [
         {"class": "domain", "topic": "t", "title": "D", "body": "Domain text.", "evidence": ["h1"]}])})
     wc = ta.working_copy(operator)
     os.makedirs(os.path.join(wc, ".agent-fabric", "memory"))
-    home = os.path.join(sub, "home")
-    os.makedirs(os.path.join(home, "projects", "blueteam-fabric"))
-    clone = os.path.join(home, "projects", "blueteam-fabric")
     cmd = [sys.executable, ta.ASSEMBLE, "--claims", claims_dir, "--drain", drain, "--project", ta.PROJECT,
            "--working-copy", wc, "--stamp", "2026-01-01"]
     env = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
