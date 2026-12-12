@@ -243,6 +243,12 @@ def case_an_allowance_that_no_longer_applies_is_removed() -> None:
     assert not stale, "allowed, but reads no live instance file now: " + ", ".join(stale)
 
 
+def calls_a_live_helper(src: str) -> bool:
+    """A call of live, live_json or live_glob by that name: not alive(), not a mention in a comment or a string."""
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("live", "live_json", "live_glob")
+               for n in ast.walk(ast.parse(src)))
+
+
 def case_a_through_roots_entry_still_reads_through_the_helpers() -> None:
     """THROUGH_ROOTS is not ALLOWED, so nothing else notices an entry whose file went or stopped reading through live*."""
     stale = []
@@ -253,9 +259,14 @@ def case_a_through_roots_entry_still_reads_through_the_helpers() -> None:
             continue
         with open(path, encoding="utf-8") as fh:
             src = fh.read()
-        if not any(f"{name}(" in src for name in ("live", "live_json", "live_glob")):
+        if not calls_a_live_helper(src):
             stale.append(f"{rel} (calls none of live, live_json, live_glob)")
     assert not stale, "in THROUGH_ROOTS, but: " + ", ".join(stale)
+
+
+def case_the_helper_call_check_tells_a_call_from_a_lookalike() -> None:
+    assert calls_a_live_helper("x = live_json(p)") and calls_a_live_helper("live(p)") and calls_a_live_helper("live_glob(d, 'x')")
+    assert not calls_a_live_helper("alive(p)\nself.live(p)\n# live(p)\ns = 'live_json(p)'\nis_alive(p)")
 
 
 def case_the_scan_sees_each_form() -> None:
