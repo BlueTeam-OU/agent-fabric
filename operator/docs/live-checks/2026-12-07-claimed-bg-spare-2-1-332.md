@@ -9,15 +9,15 @@ under 2.1.322.
 
 **Result.**
 - Under Claude Code 2.1.332 the daemon starts a background session by
-  claiming a spare that is already running. The claimed process keeps
+  claiming a spare that is already running. The claimed process has
   comm `2.1.332` and argv[0] `claude bg-spare`, the spare's title.
   Its argv and parent (bg-pty-host) are an idle spare's. The two
   were read side by side, one claimed and one idle; no one process was
   read before and after its claim, and no environment was read.
-- Two things set the claimed spare apart. The claim socket named in argv
-  (`--bg-spare <dir>/<id>.claim.sock`) is removed, and the process's
-  cwd moves from `<dir>` to the session's. An idle spare keeps the
-  socket, listening, and has no children.
+- Two things set the claimed spare apart. The claim socket named in its
+  argv (`--bg-spare <dir>/<id>.claim.sock`) is not on disk, and its cwd
+  is the session's. An idle spare's socket is on disk, listening, its
+  cwd is `<dir>`, and it has no children.
 - `session_proc` on main at 28ea6adf0 (#804) found none of these
   sessions: `nearest_session`, fabric-fresh's `session_pid` and the
   review brief's `dispatching_session_pid` all returned None for the
