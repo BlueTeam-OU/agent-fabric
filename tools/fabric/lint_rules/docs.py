@@ -124,6 +124,12 @@ def doc_path_findings(root: str | None = None) -> list[str]:
     except ValueError:
         pass
     exempt = DOC_PATH_EXEMPT + tuple(pre + p for pre in sorted(prefixes - {""}) for p in DOC_PATH_EXEMPT)
+    # A cited live check or decision record may be the operator's: after move-plan step D the engine keeps
+    # neither directory nor a shim to them, so such a citation also resolves in the operator's tree. Only then:
+    # while the engine tracks operator/, its docs/adr/ is its own, and a citation found only under operator/
+    # stays a finding as it always was (review of #870, F5).
+    operator_dirs = () if any(f.startswith("operator/") for f in files) else (
+        ("docs/live-checks/", roots.live_checks_dir(engine=root)), ("docs/adr/", roots.adr_dir(engine=root)))
     out: list[str] = []
     for rel in files:
         if rel.startswith(exempt) or "/test_" in f"/{rel}" or "/tests/" in f"/{rel}":
@@ -138,7 +144,9 @@ def doc_path_findings(root: str | None = None) -> list[str]:
         here = os.path.dirname(os.path.join(root, rel))
         for m in DOC_PATH_RE.finditer(text):
             target = m.group(1)
-            if not (os.path.exists(os.path.join(root, target)) or os.path.exists(os.path.join(here, target))):
+            if not (os.path.exists(os.path.join(root, target)) or os.path.exists(os.path.join(here, target))
+                    or any(target.startswith(lead) and os.path.exists(os.path.join(where, target[len(lead):]))
+                           for lead, where in operator_dirs)):
                 out.append(f"{rel}: cites {target}, which does not exist")
         for m in FABRIC_ADR_RE.finditer(text):
             if m.group(1) not in numbers:

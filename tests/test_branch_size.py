@@ -305,8 +305,54 @@ def hook_cases() -> list[tuple[str, bool]]:
     return out
 
 
+def split_cases() -> list[tuple[str, bool]]:
+    """CI's leg after move-plan step D: the engine keeps no operator/, so the fleet's arming.json is the operator
+    repository's (the login's clone, or the checkout AGENT_FABRIC_OPERATOR_GIT names). Fixtures only: the login's
+    home is a scratch directory, never the live clone."""
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import roots
+    from instance_fixtures import login_home_at, split_fabric
+    out = []
+    tmp = scratch("branch-size-split-")
+    engine, home, clone = split_fabric(tmp, {"policies/arming.json": json.dumps({"commits": {"advice_over": 1, "refuse_over": 2}})})
+    base = git(engine, "rev-parse", "HEAD")
+    git(engine, "switch", "-q", "-c", "pr")
+    for i in range(3):
+        commit(engine, f"p{i}", "Kind: work")
+    event = os.path.join(tmp, "event.json")
+    with open(event, "w") as f:
+        json.dump({"pull_request": {"base": {"sha": base}, "head": {"sha": git(engine, "rev-parse", "HEAD")}}}, f)
+    env = {"GITHUB_EVENT_PATH": event}
+    here = os.getcwd()
+    os.chdir(engine)
+    try:
+        def run(environ: dict, at: str) -> tuple[int, str, str]:
+            o, e = io.StringIO(), io.StringIO()
+            with login_home_at(roots, at), redirect_stdout(o), redirect_stderr(e):
+                rc = branch_size.ci(environ)
+            return rc, o.getvalue(), e.getvalue()
+        rc, o, _ = run(env, home)
+        out.append(("split: ci() judges by the operator clone's arming.json (refuse_over 2), not the built-in 32",
+                    rc == 1 and "refuse_over 2" in o))
+        rc, o, _ = run({**env, "AGENT_FABRIC_OPERATOR_GIT": clone}, os.path.join(tmp, "nowhere"))
+        out.append(("split: ...and by the checkout AGENT_FABRIC_OPERATOR_GIT names", rc == 1 and "refuse_over 2" in o))
+        rc, o, e = run(env, os.path.join(tmp, "nowhere"))
+        # The operator's 2 is unknown, and the built-in 32 would pass these 3 commits: exit 4, never 0 (#870 F1).
+        out.append(("split: an operator it cannot read is a refusal of its own (exit 4) naming it, never the built-in 32",
+                    rc == 4 and "nowhere" in e and "refuse_over 32" not in o))
+        rc, o, e = run({**env, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "elsewhere")}, home)
+        out.append(("split: an operator it cannot name (exported outside the engine) is refused alike (exit 4)",
+                    rc == 4 and "cannot name" in e and "refuse_over 32" not in o))
+    finally:
+        os.chdir(here)
+    return out
+
+
 def main() -> int:
-    results = cases()
+    results = cases() + split_cases()
     fails = sum(not ok for _, ok in results)
     for label, ok in results:
         print(f"  {'ok  ' if ok else 'FAIL'} {label}")

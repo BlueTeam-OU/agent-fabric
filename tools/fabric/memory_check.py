@@ -346,17 +346,25 @@ class History:
         if self._ready[tree]:
             raise NoHistory(self._ready[tree])
 
-    @staticmethod
-    def stored_path(tree: str, path: str) -> str:
+    def stored_path(self, tree: str, path: str) -> str:
         """`path` as git in `tree` records its history. An anchor names a file where a reader finds it, which
         for the engine's moved instance data (ADR-045 step B) is a symlink shim: the history of that name is
         only the shim's, and the file's commits are under operator/. A same-named path in a project's checkout
-        is no shim (it resolves to itself), so it is left alone."""
+        is no shim (it resolves to itself), so it is left alone, and so is every path of a tree whose HEAD
+        keeps no operator tree (the engine after move-plan step D, the operator repository itself): there the
+        name is its own history in that tree, and roots.operator_git says so."""
         parts = [p for p in path.split("/") if p]
-        try:
+        at = self.__dict__.setdefault("_operator_git", {})
+        if tree not in at:
             # `{}`: where this checkout's git stores the file, not where an exported operator would read it;
-            # with one outside the checkout the shim's own history was judged instead (#692 F13).
-            stored = roots.git_path(*parts, base=tree, environ={})
+            # with one outside the checkout the shim's own history was judged instead (#692 F13). Asked once
+            # per tree. `home`: only whether the answer is this repository matters, never which clone it is.
+            at[tree] = roots.operator_git(tree, "HEAD", {}, home=tree)
+        og = at[tree]
+        if og.foreign or not og.prefix:
+            return path
+        try:
+            stored = og.path(*parts)
         except ValueError:
             # Not on roots' move list, yet moved all the same (identities/agents is a shim, the list names its README):
             # where the link leads is where git stores it, so long as that is the checkout's operator/.
