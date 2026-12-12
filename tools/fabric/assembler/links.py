@@ -24,7 +24,7 @@ import re
 
 import adr
 import roots
-from assembler.core import CLASS_FILES
+from assembler.core import CLASS_FILES, layout, report_places
 from assembler.slices import parse_slice, without_code, cited_outside_code
 
 # The same reading as harvest_memory.WIKILINK_RE: a terminal escape written `^[[` is no link.
@@ -98,12 +98,24 @@ def _is_field(path: str, fabric_root: str) -> bool:
     return os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir(engine=fabric_root)) + os.sep)
 
 
+def _candidates(rel: str, bases: list[str]) -> list[str]:
+    """The files a report name may denote under `bases`; the fabric root's share is where its keys resolve (an operator's
+    tree outside it included: core.report_places)."""
+    paths: list[str] = []
+    for base in bases:
+        if os.path.abspath(base) == os.path.abspath(layout.FABRIC_ROOT):
+            paths += [p[0] for p in report_places(rel)]
+        else:
+            paths.append(os.path.join(base, rel))
+    return paths
+
+
 def _slice_texts(files: list[str], bases: list[str]):
     """(rel, path, text) for each slice of `files` (named as the report names them) found under one of `bases`, once, in order."""
     for rel in sorted(set(files)):
         if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":
             continue
-        path = next((p for p in (os.path.join(b, rel) for b in bases) if os.path.isfile(p)), None)
+        path = next((p for p in _candidates(rel, bases) if os.path.isfile(p)), None)
         if path is None:
             continue
         try:
