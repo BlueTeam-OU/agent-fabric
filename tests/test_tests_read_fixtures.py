@@ -65,6 +65,7 @@ THROUGH_ROOTS = {
     "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",
     "tests/test_launch_prompt.py": "every role of the real catalogue renders under the prompt ceiling: the operator's own roles",
     "tests/test_managed_settings.py": "one check snapshots the checkout's own HEAD and expects the operator's tree in it: the operator's own data (j168)",
+    "tests/test_memory_expected_hits.py": "the offline expected-hit set is run against the operator's own committed corpus (ADR-049 rule 7: the hits are a fact of that corpus)",
 }
 
 # What a stripped run (tests/stripped_run.py) reports as red on purpose: the
@@ -74,9 +75,6 @@ THROUGH_ROOTS = {
 STRIPPED_RED = {
     **DELIBERATE,
     **THROUGH_ROOTS,
-    # Reads the operator's committed corpus through roots.memory_dir, which the source scan follows to no live path: not an
-    # allowance, but a stripped copy has no corpus, so it is red there on purpose (ADR-049 rule 7: the hits are a fact of that corpus).
-    "tests/test_memory_expected_hits.py": "the offline expected-hit set is run against the operator's own committed corpus",
     # Reads what the committed authority.json grants devex-tooling through roots.policy, which the source scan follows to no live
     # path: not an allowance, but a stripped copy has no policy, so it is red there on purpose.
     "tests/test_contributors.py": "one case reads what the committed authority.json grants devex-tooling (j574): the operator's own policy; skipped on a stripped copy",

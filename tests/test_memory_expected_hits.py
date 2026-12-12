@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import memory_index  # noqa: E402
 import roots  # noqa: E402
+from instance_fixtures import OperatorAbsent, live, skip_line  # noqa: E402 — tests/, the script's own directory
 
 FIXTURE = os.path.join(HERE, "tests", "fixtures", "memory-expected-hits.json")
 ORDER = {"none": 0, "weak": 1, "strong": 2}
@@ -41,28 +42,7 @@ def check_expected(index: memory_index.Index, queries: list[dict]) -> list[str]:
     return problems
 
 
-def main() -> int:
-    fails = 0
-
-    def check(label: str, good: bool, detail: str = "") -> None:
-        nonlocal fails
-        print(f"  {'ok  ' if good else 'FAIL'} {label}")
-        if not good and detail:
-            print("      " + detail.replace("\n", "\n      "))
-        fails += not good
-
-    with open(FIXTURE, encoding="utf-8") as fh:
-        queries = json.load(fh)["queries"]
-    # The fabric's corpus where the server finds it (roots.memory_dir), not HERE/memory: since move-plan step B that is
-    # operator/memory, and the committed tree at HERE/memory holds only the shims, which git does not follow.
-    index = memory_index.build(roots.memory_dir(engine=HERE), HERE)
-    check("the corpus at HEAD is readable (both roots served)", index.unread == [] and len(index.sections) > 100,
-          f"{index.unread} {len(index.sections)} sections")
-    print("the set, against the corpus committed at HEAD")
-    problems = check_expected(index, queries)
-    check(f"all {sum(len(q.get('expect', [])) for q in queries)} expected sections and {sum('no_better_than' in q for q in queries)} "
-          f"claims of nothing hold", not problems, "\n".join(problems))
-
+def check_floor(index: memory_index.Index, queries: list[dict], check) -> None:
     # The floor (memory_index.STRONG_SCORE) was measured on this set: the lowest expected-strong hit is at or above it
     # (18.51 on the 1956-section corpus), and each topic with nothing on it stays under the score floor or under the
     # coverage floor ("how do I bake a sourdough bread" with no role: 16.54, held weak by coverage 0.33). Natural-language
@@ -83,6 +63,47 @@ def main() -> int:
           bool(right) and bool(wrong) and min(right) >= memory_index.STRONG_SCORE
           and all(sc < memory_index.STRONG_SCORE or cov < memory_index.STRONG_COVERAGE for sc, cov in wrong),
           f"expected-strong min {min(right, default=0):.2f}, floor {memory_index.STRONG_SCORE}/{memory_index.STRONG_COVERAGE}, nothing-on-it {wrong}")
+
+
+def main() -> int:
+    fails = 0
+
+    def check(label: str, good: bool, detail: str = "") -> None:
+        nonlocal fails
+        print(f"  {'ok  ' if good else 'FAIL'} {label}")
+        if not good and detail:
+            print("      " + detail.replace("\n", "\n      "))
+        fails += not good
+
+    with open(FIXTURE, encoding="utf-8") as fh:
+        queries = json.load(fh)["queries"]
+    # The fabric's corpus where the server finds it (roots.memory_dir), not HERE/memory: since move-plan step B that is
+    # operator/memory, and the committed tree at HERE/memory holds only the shims, which git does not follow.
+    fabric_memory = roots.memory_dir(engine=HERE)
+    index = memory_index.build(fabric_memory, HERE)
+    # The fabric's corpus is the operator's data, and the set and the floor were measured on it and the working copy's
+    # together: absent, they fail naming it, or, where the run has no operator by design, are said not judged. Judged
+    # on the working copy's slices alone they would be another measurement (each score moves with the corpus).
+    try:
+        live(fabric_memory)
+        whole = True
+    except OperatorAbsent as exc:
+        print(skip_line("the set and the floor (the fabric's corpus with the working copy's)", exc))
+        whole = False
+    except AssertionError as exc:
+        check("the fabric's corpus is in this tree", False, str(exc))
+        whole = True
+    if not whole:
+        check("the working copy's corpus at HEAD is readable", index.unread == [] and len(index.sections) > 0,
+              f"{index.unread} {len(index.sections)} sections")
+    else:
+        check("the corpus at HEAD is readable (both roots served)", index.unread == [] and len(index.sections) > 100,
+              f"{index.unread} {len(index.sections)} sections")
+        print("the set, against the corpus committed at HEAD")
+        problems = check_expected(index, queries)
+        check(f"all {sum(len(q.get('expect', [])) for q in queries)} expected sections and {sum('no_better_than' in q for q in queries)} "
+              f"claims of nothing hold", not problems, "\n".join(problems))
+        check_floor(index, queries, check)
 
     print("the checker can fail")
     wanted = queries[0]["expect"][0]
