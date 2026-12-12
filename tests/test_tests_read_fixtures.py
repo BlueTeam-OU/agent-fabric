@@ -63,6 +63,7 @@ THROUGH_ROOTS = {
     "tests/test_hygiene_private_network.py": "the committed policies/hygiene.json keeps private-network addresses and /home/<login>/ paths out of a slice: the operator's own list",
     "tests/test_registry_id.py": "every id the committed projects/registry.json holds matches the registry-id grammar, so the two cannot drift: the operator's own file",
     "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",
+    "tests/test_launch_prompt.py": "every role of the real catalogue renders under the prompt ceiling: the operator's own roles",
 }
 
 # What a stripped run (tests/stripped_run.py) reports as red on purpose: the
@@ -78,8 +79,6 @@ STRIPPED_RED = {
     # Reads what the committed authority.json grants devex-tooling through roots.policy, which the source scan follows to no live
     # path: not an allowance, but a stripped copy has no policy, so it is red there on purpose.
     "tests/test_contributors.py": "one case reads what the committed authority.json grants devex-tooling (j574): the operator's own policy; skipped on a stripped copy",
-    # Reads the real role catalogue through roots.role_catalog, which the source scan follows to no live path: red on a stripped copy on purpose.
-    "tests/test_launch_prompt.py": "every role of the real catalogue renders under the prompt ceiling: the operator's own roles",
     "tests/test_adr.py": "the decision records are checked as the corpus they are (the records are instance data, ADR-045 §5 rule 2)",
     # One case snapshots this checkout's own HEAD and asserts operator/'s roles, policies, routing and registries are in it: a stripped
     # copy has no operator/, so that case is red there on purpose (the file's other cases pass on one).
