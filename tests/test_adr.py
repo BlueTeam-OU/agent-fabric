@@ -18,20 +18,22 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 import adr  # noqa: E402
 from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
 from instance_fixtures import write_registry  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 scrub_process_env()
 
-OPERATOR = os.path.join(ROOT, "operator")   # the live organisational records, until step D
+# The live organisational records (instance_fixtures.OPERATOR, read before own_instance_tree dropped an exported one).
 ZERO = "docs/adr/ADR-000-the-enduring-organization.md"
 ONE = "docs/adr/ADR-001-decision-records.md"
 
 
-def merge_operator_records(root: str) -> None:
+def merge_operator_records(root: str, src: str | None = None) -> None:
     """The fixture is the pre-step-B whole fabric: every record in one docs/adr. The live organisational
     records sit in operator/docs/adr (their numbers reserved in the engine's), so the copy takes them
-    back, entry by entry in the DIGEST, and drops the reservations they now fill."""
-    src, dst = os.path.join(OPERATOR, "docs", "adr"), os.path.join(root, "docs", "adr")
+    back, entry by entry in the DIGEST, and drops the reservations they now fill. `src`: another records
+    directory to take them from (stand_in_records')."""
+    src = src or os.path.join(OPERATOR, "docs", "adr")
+    dst = os.path.join(root, "docs", "adr")
     for sub in ("", "history"):
         os.makedirs(os.path.join(dst, sub), exist_ok=True)
         d = os.path.join(src, sub)
@@ -53,16 +55,59 @@ def merge_operator_records(root: str) -> None:
     os.remove(os.path.join(dst, "reserved.json"))   # every number it held is a record again
 
 
+def stand_in_records(tmp: str, numbers) -> str:
+    """A records directory holding one minimal Proposed record and DIGEST entry for each of `numbers`: what the
+    fixture merges where the run has no operator by design, in place of the operator's records its reserved.json
+    names. The cases judge adr.py's rules on a whole numbering, not what those records say. Its path."""
+    d = os.path.join(tmp, "stand-in", "docs", "adr")
+    os.makedirs(d)
+    body = "".join(f"## {s}\n\nA stand-in.\n\n" for s in adr.SECTIONS)
+    digest = ""
+    for num in sorted(numbers):
+        with open(os.path.join(d, f"ADR-{num}-stand-in-{num}.md"), "w", encoding="utf-8") as fh:
+            fh.write(f"# ADR-{num} — Stand-in {num}\n\n**Date:** 2026-01-01\n**Status:** Proposed\n"
+                     "**Decision Makers:** the fixture\n**Scope:** a record the operator holds\n**Pillar:** P1\n"
+                     f"**Class:** organisational\n\n{body}")
+        digest += f"### ADR-{num} — Stand-in {num} (Proposed)\n\n- A stand-in.\n\n"
+    with open(os.path.join(d, "DIGEST.md"), "w", encoding="utf-8") as fh:
+        fh.write(digest)
+    return d
+
+
+def operator_records_here() -> bool:
+    """The operator's records are here to merge; False where the run has no operator by design (said once, by live());
+    with no operator and no marker, the failure naming them, in every case that builds the fixture."""
+    global _RECORDS_HERE
+    if _RECORDS_HERE is None:
+        try:
+            live(os.path.join(OPERATOR, "docs", "adr", "DIGEST.md"))
+            _RECORDS_HERE = True
+        except OperatorAbsent:
+            _RECORDS_HERE = False
+    return _RECORDS_HERE
+
+
+_RECORDS_HERE: bool | None = None
+
+
 def fixture(tmp: str) -> str:
     root = os.path.join(tmp, "fabric")
     shutil.copytree(os.path.join(ROOT, "docs", "adr"), os.path.join(root, "docs", "adr"))
-    merge_operator_records(root)
-    # A record's Evidence paths must exist (adr.check), so the copy carries them.
+    if operator_records_here():
+        merge_operator_records(root)
+    else:
+        merge_operator_records(root, stand_in_records(tmp, adr.reserved(os.path.join(root, "docs", "adr"))[0]))
+    # A record's Evidence paths must exist (adr.check), so the copy carries them. Where the run has no operator by
+    # design the live checks they name are not here either: an empty file stands in (the cases judge adr.py's rules,
+    # not that evidence; the real records' own is case_the_real_records_are_clean's).
     adrs, _ = adr.load(root)
     for ev in {e.strip() for a in adrs for e in a["fields"].get("Evidence", "").split(",") if e.strip()}:
         src = next((p for p in (os.path.join(ROOT, ev), os.path.join(OPERATOR, ev)) if os.path.exists(p)), os.path.join(ROOT, ev))
         dst = os.path.join(root, ev)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if not operator_records_here() and not os.path.exists(src):
+            open(dst, "w", encoding="utf-8").close()
+            continue
         (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, dst)
     write_registry(os.path.join(root, "projects"))   # the fixture's, never the live one
     give_class(root)
@@ -98,7 +143,18 @@ def only(root: str, needle: str) -> None:
 
 def case_the_real_records_are_clean(tmp: str) -> None:
     # The real records, copied with their Evidence, checked against the
-    # fixture registry rather than the live one (ADR-045 §5 rule 3).
+    # fixture registry rather than the live one (ADR-045 §5 rule 3). The
+    # operator's records are live data: absent, this fails naming them, or,
+    # where the run has no operator by design, the engine's own records are
+    # judged alone as lint judges them there (adr.check's operator_absent).
+    if not operator_records_here():
+        print(skip_line(case_the_real_records_are_clean.__name__, OperatorAbsent(
+            "the operator's records not merged: the engine's own judged alone, as lint judges them with no operator")))
+        engine = os.path.join(tmp, "engine")
+        shutil.copytree(os.path.join(ROOT, "docs", "adr"), os.path.join(engine, "docs", "adr"))
+        found = adr.check(engine, operator_absent=True)
+        assert found == [], found
+        return
     root = fixture(tmp)
     assert adr.check(root) == [], adr.check(root)
 
