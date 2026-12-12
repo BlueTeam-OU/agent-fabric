@@ -1047,6 +1047,29 @@ def case_adr_lint_checks_both_trees_of_a_split(tmp: str) -> None:
             os.environ["AGENT_FABRIC_OPERATOR"] = saved
 
 
+def case_operator_absent_leaves_out_only_what_needs_the_operator(tmp: str) -> None:
+    """adr.check's operator_absent (ADR-045 rule 9): the engine's records alone, with no live checks and no registry
+    beside them. A live-check Evidence and a possessive project citation are left out; any other Evidence and an
+    unnamed or non-possessive citation are still judged, and so is everything else about the records."""
+    root = os.path.join(tmp, "engine")
+    shutil.copytree(os.path.join(ROOT, "docs", "adr"), os.path.join(root, "docs", "adr"))
+    give_class(root)
+    edit(root, ONE, "**Pillar:** P2", "**Pillar:** P2\n**Evidence:** docs/live-checks/2099-01-01-nowhere.md")
+    found = adr.check(root)
+    assert any("docs/live-checks/2099-01-01-nowhere.md does not exist" in f for f in found), found
+    assert any("cites ADR-075, which does not exist" in f for f in found), "the control: gzapp's ADR-075 needs a registry"
+    assert adr.check(root, operator_absent=True) == [], adr.check(root, operator_absent=True)
+    edit(root, ONE, "## 6. Consequences", "## 6. Consequences\n\nSee ADR-998 and gzapp ADR-997.\n")
+    edit(root, ONE, "docs/live-checks/2099-01-01-nowhere.md", "docs/live-checks/2099-01-01-nowhere.md, docs/elsewhere.md")
+    adr.write_index(root)
+    found = adr.check(root, operator_absent=True)
+    assert any("cites ADR-998, which does not exist" in f for f in found), found
+    assert any("cites ADR-997, which does not exist" in f for f in found), found
+    assert any("docs/elsewhere.md does not exist" in f for f in found), found
+    edit(root, "docs/adr/index.json", '"Decision records"', '"Decision notes"')
+    assert any("index.json: stale" in f for f in adr.check(root, operator_absent=True)), "the engine's rules still run"
+
+
 def main() -> int:
     cases = [v for k, v in globals().items() if k.startswith("case_")]
     failures = 0

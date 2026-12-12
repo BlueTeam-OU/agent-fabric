@@ -48,9 +48,11 @@ HARNESS_PLACEHOLDER = "{memory_dir}"
 BOTH_TREES = re.compile(r"ADR-\d{3} has a record in both trees ")
 
 
-def adr_findings(root: str | None = None) -> list[str]:
+def adr_findings(root: str | None = None, operator_absent: bool = False) -> list[str]:
     """docs/adr/: tools/fabric/adr.py's check, as lint findings (agent-fabric
-    ADR-001). Absent in a fixture fabric that has no records, which is fine."""
+    ADR-001). Absent in a fixture fabric that has no records, which is fine.
+    `operator_absent`: the run has no operator by design (roots.operator_checks_elsewhere): the engine's own records
+    are checked alone, less the two judgements that need the operator's data (adr.check's `operator_absent`)."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import adr  # noqa: E402 — a sibling module, loaded only when there are records
     import roots  # noqa: E402
@@ -58,6 +60,10 @@ def adr_findings(root: str | None = None) -> list[str]:
     # when one is exported, else the fabric this lint was handed.
     engine = root or layout.FABRIC_ROOT
     tree = roots.operator_root(engine=engine)
+    if operator_absent:
+        if not os.path.isdir(roots.adr_dir(root=engine)):
+            return []
+        return [f"adr (engine tree): {f}" for f in adr.check(engine, operator_absent=True)]
     if not os.path.isdir(roots.adr_dir(root=tree)):
         return []
     if not os.path.isdir(roots.adr_dir(root=engine)) or (

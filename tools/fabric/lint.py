@@ -1220,10 +1220,14 @@ def _main() -> int:
     findings += harness_source_findings(live_checks=not op.elsewhere)
 
     # --- decision records and the paths that cite documents ----------------
-    # The records are one numbering over the operator's tree and the engine's (adr_findings), which this run cannot
-    # judge alone: adr_findings answers nothing without the operator's records, so the line says what was not checked.
-    findings += op.run("the decision records", "docs/adr/ (the operator's records, one numbering with the engine's)",
-                       adr_findings)
+    # The records are one numbering over the operator's tree and the engine's (adr_findings). With no operator by
+    # design the engine's own records are still judged (ADR-045 rule 9: the marker sets no engine check aside), their
+    # reserved numbers standing for the operator's; only what needs the operator's data is said skipped.
+    if op.elsewhere:
+        op.say("the decision records' operator half: the operator's records, and the engine records' live-check "
+               "Evidence and project-named citations (the engine's own records are still judged)",
+               "docs/adr/ and docs/live-checks/ in the operator's tree, and projects/registry.json")
+    findings += adr_findings(operator_absent=op.elsewhere)
     if op.elsewhere:
         op.say("a citation of a live check not in this tree (every other cited path is still judged)",
                "docs/live-checks/")

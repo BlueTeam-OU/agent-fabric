@@ -189,6 +189,24 @@ class CorpusLint(unittest.TestCase):
             self.assertIn("REUSE.toml: assigns 'MIT' to x", out, "the licence's engine half runs with the registry's skipped")
             self.assertIn("corpus lint: SKIPPED the role catalogue", out)
 
+    def test_the_engines_own_decision_records_are_judged_under_the_marker(self) -> None:
+        # The engine's records as committed (docs/adr is the engine's own; the operator's are under operator/): their
+        # live-check Evidence and "gzapp's ADR-075" need the operator's data and are said skipped; the rest is judged.
+        with tempfile.TemporaryDirectory() as tmp:
+            fabric = self.fabric(tmp, operator=False)
+            shutil.copytree(roots.engine_adr_dir(engine=ROOT), os.path.join(fabric, "docs", "adr"))
+            code, out = self.lint(fabric, True)
+            self.assertEqual(code, 0, out)
+            self.assertIn("corpus lint: SKIPPED the decision records' operator half", out)
+            index = os.path.join(fabric, "docs", "adr", "index.json")
+            with open(index, encoding="utf-8") as fh:
+                text = fh.read()
+            with open(index, "w", encoding="utf-8") as fh:
+                fh.write(text.replace('"Decision records"', '"Decision notes"', 1))
+            code, out = self.lint(fabric, True)
+            self.assertEqual(code, 1, out)
+            self.assertIn("adr (engine tree): docs/adr/index.json: stale", out)
+
 
 class RoutingCheck(unittest.TestCase):
     """scratch_root's engine routing files, with the operator's half (profiles, review grade) at <root>/operator."""
