@@ -22,6 +22,8 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+from instance_fixtures import OPERATOR, live, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 import gh  # noqa: E402
 from github import arm, arm_policy, pr_gate, repo_policy, repo_settings  # noqa: E402
 from lint_rules import schema as lint_schema  # noqa: E402
@@ -213,7 +215,9 @@ class RealFiles(unittest.TestCase):
             cls.SCHEMA = json.load(fh)
 
     def test_the_fleet_default_file_loads_through_arm_policy_and_is_the_built_in_default(self):
-        self.assertEqual(arm_policy.fleet_policy(HERE), arm_policy.default())
+        # fleet_policy answers the built-in default for an absent file, so the file is required first.
+        live(roots.policy("arming.json", root=OPERATOR))
+        self.assertEqual(arm_policy.fleet_policy(OPERATOR), arm_policy.default())
 
     def test_the_schema_and_the_loader_agree_on_the_documents_where_they_can(self):
         queue = {"mode": "queue", "method": "squash", "queue": {"grouping": "headgreen", "build": 5, "merge_max": 5, "merge_min": 1,
@@ -235,8 +239,7 @@ class RealFiles(unittest.TestCase):
                    {"protect": {"deletion": 1}}, {"required_checks": ["ci-ok"]}, {"$schema": "x"}, {"description": 5}, {"description": ""},
                    {"commits": {"classes": {"docs": "^docs/"}}}, {"commits": {"classes": {"docs": {"paths": "^d"}}}},
                    {"armed_status": ""}, {"armed_status": " x"}, {"armed_status": "gate/armed"}, {"armed_status": 3}, {"armed_status": ["fabric/armed"]}]
-        with open(os.path.join(HERE, "policies", "arming.json"), encoding="utf-8") as fh:
-            valid.append(json.load(fh))
+        valid.append(live_json(roots.policy("arming.json", root=OPERATOR)))
         for doc in valid:
             self.assertEqual(lint_schema.validate_json(self.SCHEMA, doc, "x"), [], doc)
             arm_policy.validate(doc)

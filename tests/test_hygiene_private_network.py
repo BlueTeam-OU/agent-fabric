@@ -5,13 +5,14 @@ dotted number does. Plain script: prints ok/FAIL, exit 1 on any failure. Kills: 
 match a four-part version; a lookbehind that lets a longer dotted number through."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 LEAKS = [
     "Reach it at 10.137.0.2 over the bridge.", "10.0.0.1", "(10.255.255.255)", "The LAN is 192.168.100.x here.",
@@ -45,8 +46,7 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    with open(os.path.join(ROOT, "policies", "hygiene.json"), encoding="utf-8") as fh:
-        entries = json.load(fh)["patterns"]
+    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
     fabric = [(re.compile(e["pattern"]), e["label"], e.get("refer_as")) for e in entries
               if e["label"].startswith(("private-network", "a private-network", "a /home/", "a bare /home/"))]
     check("six patterns, each with a label and a refer_as", len(fabric) == 6 and all(t[1] and t[2] for t in fabric))

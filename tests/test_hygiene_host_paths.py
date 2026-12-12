@@ -7,13 +7,14 @@ already gone in a wipe of the volume (review of InterWeave #302). Plain script: 
 Kills: dropping any of the three patterns; a pattern without the placeholder lookahead; one that matches /var/tmp alone."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 LEAKS = [
     "The APK is at `/var/tmp/j94-292/j94-292-0057924e.apk`, sha256 91819bbe.",
@@ -51,8 +52,7 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    with open(os.path.join(ROOT, "policies", "hygiene.json"), encoding="utf-8") as fh:
-        entries = json.load(fh)["patterns"]
+    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
     host = [(re.compile(e["pattern"]), e["label"], e.get("refer_as")) for e in entries
             if e["label"].startswith(("host scratch path", "one account's scratch path", "a session scratch path"))]
     check("three patterns, each with a label and a refer_as", len(host) == 3 and all(t[1] and t[2] for t in host))

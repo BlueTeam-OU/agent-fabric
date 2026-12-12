@@ -11,7 +11,6 @@ reads a longer dotted number, a section number or a 'v' version; an IPv6 shape t
 substitution that eats the port or the sentence around the address."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -19,6 +18,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 LEAKS = [
     "peer connected from 5.6.7.8:47132 at 00:16", "dial /ip4/93.184.216.34/tcp/4001/p2p/x", "egress is 81.2.69.x here",
@@ -67,8 +68,7 @@ def main() -> int:
 
     from fabric.assembler.core import hygiene_substitute
 
-    with open(os.path.join(ROOT, "policies", "hygiene.json"), encoding="utf-8") as fh:
-        entries = json.load(fh)["patterns"]
+    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
     compiled = [(re.compile(e["pattern"], re.I if e.get("flags") == "i" else 0), e["label"], e.get("refer_as")) for e in entries]
     outside = [t for t in compiled if t[1].startswith("an outside ")]
     check("two patterns, IPv4 and IPv6, each refer_as 'an outside address'",

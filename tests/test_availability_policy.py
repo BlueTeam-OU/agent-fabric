@@ -16,6 +16,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 sys.dont_write_bytecode = True
 from lint_rules.schema import availability_findings  # noqa: E402
 
@@ -70,8 +72,7 @@ class AvailabilityPolicy(unittest.TestCase):
         # set the two must answer alike, native ids and openrouter ids, admitted and not.
         import routing as routing_mod
         from lint_rules.schema import _review_grade
-        with open(os.path.join(HERE, "routing", "policies", "review-grade.json"), encoding="utf-8") as fh:
-            doc = json.load(fh)
+        doc = live_json(roots.routing_policy("review-grade.json", root=OPERATOR))
         graded = set(doc["models"])
         self.assertTrue(graded, "the committed review-grade set is empty: this case would compare nothing")
         for provider, model in (("anthropic", "claude-opus-5-5"), ("anthropic", "claude-haiku-4-5-20251001"),
@@ -81,11 +82,7 @@ class AvailabilityPolicy(unittest.TestCase):
                              routing_mod.review_grade_ok(model, provider=provider), (provider, model))
 
     def test_the_committed_policy_keeps_openai_the_less_tolerant(self) -> None:
-        live_path = os.path.join(HERE, "routing", "policies", "availability.json")
-        if not os.path.exists(live_path):
-            self.skipTest("no committed policy here (a stripped copy: routing/policies is instance data)")
-        with open(live_path, encoding="utf-8") as fh:
-            live = json.load(fh)["providers"]
+        live = live_json(roots.routing_policy("availability.json", root=OPERATOR))["providers"]
         oa = live["openai"]
         self.assertEqual((oa["on_allowance"], len(oa["seats"]), len(oa["models"]["code-review"])), ("report", 1, 1))
         self.assertEqual(live["anthropic"]["on_allowance"], "next-seat")

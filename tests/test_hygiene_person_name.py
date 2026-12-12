@@ -7,13 +7,14 @@ an underscore defeats; a tail with no separator left unmatched; the name pattern
 eat a longer word."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 SUBSTITUTED = [
     ("export POSTERS='[\"andreabenetton\"]'", "export POSTERS='[\"the CEO's account\"]'"),
@@ -40,8 +41,7 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    with open(os.path.join(ROOT, "policies", "hygiene.json"), encoding="utf-8") as fh:
-        entries = json.load(fh)["patterns"]
+    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
     # In file order, as the assembler applies them: the account pattern must
     # run before the bare name, or the name eats "andrea" and leaves the tail.
     named = [(re.compile(e["pattern"], re.I if "i" in (e.get("flags") or "") else 0), e["refer_as"]) for e in entries
