@@ -142,14 +142,24 @@ marketplace follows `current`. W9's dry install is the check.
 
 | gate | holds when | read-back |
 |---|---|---|
-| G1 code is inert | W1 to W5 merged and distributed | `fabric-ctl all status`: the fabric column at the merge on 32/32. `fabric-ctl all interweave`: 0.4.0, pinned, channel ok. `fabric-ctl all interweave-start`: `already_running` 32 times, no `rerendered`. |
+| G1 code is inert | W1 to W5 merged and distributed, in the steps below | Each upgrade row: `upgraded`, `carrier: restarted`, no `roster:` note (the render equals the file). `fabric-ctl all interweave`: 0.4.0, pinned, channel ok. `fabric-ctl all ping`: 32/32 by InterWeave. |
 | G2 pin entry | W7 merged and distributed, `current` 0.4.0 | `fabric-ctl all interweave`: pinned on 32/32. |
 | G3 rehearsal | §6 passed, record filed | `docs/live-checks/<date>-interweave-0.5.0-rehearsal.md`, with each step's seconds. |
 | G4 keys and roster (A) | `interweave-prepare` on 32, W8 merged and distributed | `fabric-ctl all interweave --json`: three ids per account, equal to the roster's. `fabric-ctl all ping`: 32/32 by InterWeave. |
 | G5 T-60 min | everything below | `fabric-host develop-qzapp check`, `fabric-host fabric-h2 check`. `fabric-host <host> run -- uptime`: no suite or build, load under 10 (installs failed at 20 and passed at 7). `fabric-ctl all disk`. `fabric-managed check` in force on both hosts. `fabric-pr arm --dry-run` on W9: green, reviewed, waiting for the word. No other distribution open. Owner present for root; architect-cto on call. |
 
 W5 before W8 and W1 to W4 before W9 are hard: either order reversed takes the fleet down
-(facts 9, 10). Between W9's merge and the window's end no `upgrade fabric` runs but the plan's.
+(facts 9, 10). W7 has no such order: today's readers take an unknown top-level key
+(`carrier_install.py` `pin_problem` judges `version`, `current` and each release;
+`managed_settings.py` `channel_pin` reads `current`'s build), but every release under `releases`
+is judged, so the 0.5.0 entry lands whole. Between W9's merge and the window's end no `upgrade
+fabric` runs but the plan's.
+
+**The inert code is itself a distribution to 32 working accounts** (fact 9), and a render that
+differs is put back only when the restart fails, not when the check after it does
+(`carrier_install.py` `_rerender_running`). So W1 to W5 go out in steps: R0 on the two probes
+from the branch before it merges (D5); after the merge `fabric-ctl <login> upgrade fabric` to the
+probes, then to two working accounts, then `all`.
 
 ## 5. Preconditions outside the tree
 
@@ -160,14 +170,15 @@ The v0.5.0 tag and its release run; Q1 to Q8 answered (§10); D1 to D7 (§11).
 Accounts: `fabric-probe` on develop-qzapp, given placement and a roster row (already owed), and a
 throwaway re-provisioned on fabric-h2 as `fabric-probe-h2` was (`new_agent.py <login> python-dev
 --no-claude-account --host fabric-h2`, `docs/live-checks/2026-11-29-two-host-read-back-data.md`).
-Both start on 0.4.0. Their checkouts are switched to a pushed branch that is main plus one commit,
+Both are provisioned on 0.4.0 before W1 to W5 merge, and run R0 from that branch first (§4).
+For R1 onwards their checkouts are switched to a pushed branch that is main plus one commit,
 `current: "0.5.0"`, so every check in their agentd and `fabric-op` reads the pin the fleet will
 (D5). All steps are fabric-coordinator's, through `fabric-ctl <login> …` and `fabric-host <host>
 run --as <login>`.
 
 | # | step | passes when |
 |---|---|---|
-| R0 | Baseline on 0.4.0: one INFO each way between the two hosts, a control ping to each. | Receipts both ways. |
+| R0 | Baseline on 0.4.0, on the W1 to W5 branch and again on main after its merge: one INFO each way between the two hosts, a control ping to each. | Receipts both ways; `config.yaml` unchanged by the new renderer. |
 | R1 | A: `interweave-prepare` on both, 0.4.0 running. | Ids replied; the 0.4.0 units never restarted; channel ok. |
 | R2 | Cross the develop-qzapp probe alone: stop, install, start. | `store: copied`; units active on 0.5.0; `adopt`'s id is R1's. |
 | R3 | Across the break: send each way between the 0.5.0 probe and the 0.4.0 probe. | Neither arrives; each stays in its sender's outbox; the code is recorded. |
@@ -202,9 +213,16 @@ plan allows 2.5 minutes an account. G3's record replaces them.
 | 65 | C, O | **Go or roll back** (§8). | |
 | 65 | O | develop-qzapp: the root install, as at 40. | in force |
 | 70 | C | The other 29, serial, W10's loop. A refused start for `TIME_WAIT` is retried after the rest. | `fabric-ctl all interweave`: 0.5.0, pinned, channel ok, 32/32. `fabric-ctl all ping`: 32/32 by InterWeave. |
-| 145 | C | B only: collect ids, W8, review, the word, 32 upgrades `--via hostexec`. | as G4 |
-| 150 | C | `fabric-ctl all harness-restart`, one at a time. | 31 `restarted`, own `skipped`. |
+| 145 | C | B only: collect ids, W8, review, the word, 32 upgrades `--via hostexec`; then the pings and edge-hosting's `harness-restart` that A ran at 55 and 70. | as G4 |
+| 150 | C | `fabric-ctl all harness-restart`, one at a time. | `restarted` for each idle session; `refused` is expected for an account with no session or a stopped unit; own `skipped`. |
 | 180 | C | `fabric-ctl all unhold`; DECISION lifting the hold, "arm your watch again". C relaunches itself last. | 32 `released`. Next day: the operator's `control-arrivals.jsonl` by op and carrier. |
+
+**Variant B differs before T+145.** No peer's ids are in the roster, so nothing rides the
+control link: `ping`, `states` and `presence` do not answer, and `harness-restart`, which reads
+them, cannot run; `fabric-op` admits actions and the carrier's read only. At 55 and 70 the
+read-backs are then `fabric-ctl all interweave` alone (it falls back to hostexec), and the
+decision at 65 rests on the receipt of C's INFO to a fabric-h2 login and on the bridge driven
+over stdio as in R5, through `fabric-host fabric-h2 run --as edge-hosting`.
 
 ## 8. Rollback, and the point of no return
 
@@ -220,7 +238,7 @@ outbound and unread proposals; the fleet has none by construction (`pending: fal
 | Before T+30 | Nothing changed. Unhold. |
 | F merged, no install | Revert F by PR on the owner's word; 32 times `fabric-ctl <login> upgrade fabric --via hostexec`; root reinstall on a host already moved. About 40 min, estimated. |
 | Some accounts on 0.5.0 (the decision at T+65) | The revert as above, then per crossed account stop, install (`store: restored`), start; root reinstall on both hosts; harness-restart. Mixed versions exchange nothing, so the whole fleet returns, never a part. |
-| After the unhold | The same, as a second window of the same length. It loses nothing of the fabric's record. |
+| After the unhold | The same, as a second window of the same length. It loses nothing of the fabric's record. No account is provisioned or moved to another host before D7: such an account has no copy, and on a rollback would start 0.4.0 on a fresh store and a fresh `fabric-control` key, as a new account did. |
 | **After D7** | **None.** The copies are pruned and W11 removes the code that speaks to 0.4.0. D7 is asked no sooner than seven days after the window. |
 
 Roll back at T+65 when, on fabric-h2 or on `user`: a daemon does not start on the rendered file,
@@ -283,8 +301,9 @@ cause of its own (a port, a missing key) is a straggler, not a rollback.
 - **D4.** Endpoint ids in a roster row are covered by the coordinator's countersignature, as
   `endpoint`, `port` and `host` are, with no new login signature.
 - **D5.** The two rehearsal accounts run, agentd included, from a pushed branch that is not main.
-- **D6.** The words on the day: W9's arming under its minimum, the two root installs, go or
-  roll back at T+65, and a revert's arming if it comes to that. fabric-h2 goes first.
+- **D6.** The arming words: W7, W8 and W9 are each one commit, under the arming minimum, as a
+  revert would be. On the day: W9's word, the two root installs, and go or roll back at T+65.
+  fabric-h2 goes first.
 - **D7.** The point of no return: pruning the copies and merging W11, on a word given no sooner
   than seven days after the window.
 
