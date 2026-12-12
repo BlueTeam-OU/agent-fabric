@@ -80,7 +80,8 @@ list of lines, one per class whose pin or effort the guard's snapshot routes
 otherwise than this checkout, and one per class whose agent file says what
 the snapshot does not route; each line names the provider judged), host_tools ({moveto, python, journal, agentd, claude, inbox, carrier_journal, account_switch, managed}; carrier_journal's status
 none, ok, journal-refused or unknown, printed only for the last two; agentd's status
-python, refused, drift, none or unknown), control_plane.
+python, refused, drift, none or unknown; managed's `operator`, {status, detail}, present only after ADR-045 step D:
+the snapshot's operator half against the operator repository's main, printed as one line under managed), control_plane.
 """
 from __future__ import annotations
 
@@ -823,8 +824,17 @@ def managed_state(root, **check_opts):
     snap = c["snapshot"]
     head = f"{c['state']}" + (f" (fabric-{snap[:8]})" if snap else "")
     reasons = c["reasons"]
-    return {"status": c["state"], "detail": head if c["state"] == "in force" or not reasons else f"{head}: {reasons[0]}",
-            "snapshot": snap, "reasons": reasons}
+    out = {"status": c["state"], "detail": head if c["state"] == "in force" or not reasons else f"{head}: {reasons[0]}",
+           "snapshot": snap, "reasons": reasons}
+    # After ADR-045 step D the snapshot's operator half is held against the operator repository's main apart;
+    # the whole's first reason may be the engine's, so the operator's verdict gets its own line.
+    op_state = c.get("operator_state")
+    if op_state:
+        op_snap, op_reasons = c.get("operator_snapshot"), c.get("operator_reasons") or []
+        op_head = op_state + (f" (operator {op_snap[:8]})" if op_snap else "")
+        out["operator"] = {"status": op_state, "detail": op_head if op_state == "in force" or not op_reasons
+                           else f"{op_head}: {op_reasons[0]}"}
+    return out
 
 
 def inbox_state(drift, root, ctx, relay=None, home=None, carrier=None):
@@ -1063,6 +1073,8 @@ def render(report, base):
     managed = report["host_tools"].get("managed")
     if managed:
         p(f"managed      {managed['detail']}" if managed["status"] != "unknown" else f"managed      UNKNOWN: {managed['detail']}")
+        if managed.get("operator"):
+            p(f"  operator   {managed['operator']['detail']}")
     agentd = report["host_tools"].get("agentd")
     if agentd:
         p(f"agentd       {agentd['detail']}" if agentd["status"] == "python"

@@ -5,7 +5,9 @@
 #
 #   git ls-remote origin refs/heads/main            the sha, as the remote has it
 #   sudo fabric-managed install --sha <that sha>    install it (root); --plugin-archive <file> when it asks for the
-#                                                   pinned carrier archive (it prints the download line)
+#                                                   pinned carrier archive (it prints the download line); once the
+#                                                   engine keeps no operator/ (ADR-045 step D), --operator-sha <the
+#                                                   operator repository's main, read the same way in its clone>
 #   fabric-managed check [--json]                   is it in force here?   fabric-managed probe   the live test
 #
 # The host's own /usr/bin/python3, never the fleet's pinned one, as python_pin.py: install runs as root and must

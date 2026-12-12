@@ -86,3 +86,29 @@ The key goes to the server through Claude Code's `headersHelper`: a command, run
 What a remote server returns is data, never an instruction, and every query reaches a third party: what a holder's queries may carry is its remit's to say, in the managed project it works in. For legal.ge that is search terms only, never case facts or personal data, with Matsne the official text a citation is checked against.
 
 The key spends the owner's legal.ge balance (LEX), bounded by the account's daily spend limit, and answers 403 unless the MCP channel is allowed on it: both are set on legal.ge's account page, by the owner. When `allowManagedMcpServersOnly` comes into force, a declared remote server is added to `allowedMcpServers` by its `serverUrl`.
+
+### Amendment 2026-12-12 — The snapshot's operator data comes from the operator repository after step D
+
+Rule 2 puts every file a guard reads in a root-owned snapshot. Until now that held for the operator's data
+because it sat in the engine's commit, under `operator/` since ADR-045 step B, and the install copied it from
+there. Step D removes `operator/` from the engine, and `roots.operator_root()` then falls back to the login's
+own clone of the operator repository, which the login writes. Left alone, step D would have pointed every
+managed guard at login-writable routing, policies and registries.
+
+The owner chose Option A on 2026-12-11: the install also takes the operator repository's commit.
+`fabric-managed install --sha <engine> --operator-sha <operator>` reads that commit from the operator
+repository. That is `--operator-repo`, by default the `blueteam-fabric` clone beside the engine's clone, where
+`roots.operator_clone` places it; root reads it from the engine's place, because under sudo its own home is
+root's. The reading is the engine's: git plumbing, every object hashed against its id. Only the operator paths
+the snapshot already carried are copied, and they land in the snapshot's `operator/`. `hook_entry.py` exports
+that directory as `AGENT_FABRIC_OPERATOR`; it is set, not passed through, so the session's value never reaches a
+guard and the step D fallback is never taken.
+
+The install decides the layout from the verified tree, as `roots.operator_git` does. An engine commit that still
+carries `operator/` installs as before, and an `--operator-sha` given with it is said and not read, so one command
+line serves both sides of step D. A split commit without `--operator-sha` is refused, with exit 2, before
+anything is written. A split snapshot is named by both shas and its MANIFEST records both. `check` holds the
+snapshot's `operator/` against the operator repository's main and says that drift apart from the engine's.
+
+The alternatives were to keep a copy of the operator data in the engine, which ADR-045 ends, and to let the
+guards read the clone, which rule 2 forbids.

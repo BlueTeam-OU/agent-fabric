@@ -10,6 +10,12 @@ template, a non-root caller without the overrides); check's five states; restore
 from a synthetic archive the test repository's pin names, its layout, MANIFEST and modes, reuse, the link swapped
 and rolled back, one previous version kept; each refusal (size, digest, a link or `..` member, the plugin's
 version, the bridge's digest, no --plugin-archive) changing nothing; check's missing, drifted and tampered.
+After ADR-045 step D (ADR-043 rule 2, A 2026-12-12): an engine commit with no operator/ tree refused without
+--operator-sha (exit 2); with it, the operator repository's files (the clone beside the engine's by default) at
+<snapshot>/operator/ of a snapshot named by both shas, which the guards' roots resolve under hook_entry's
+environment whatever the session exports; check in force, drifted when either main moves, unreadable when the
+operator's ref is not there; a planted operator object and an engine sha as --operator-sha refused; an engine
+commit that still carries operator/ installed as before, --operator-sha said and not read.
 Ownership cannot be root in a test, so check is handed the expected owner (this uid) and stops its walk up the
 marketplace's directories at the scratch directory.
 Plain script: prints ok/FAIL, exit 1 on any failure."""
@@ -999,6 +1005,220 @@ def main() -> int:
         check("a pre-move commit (no operator/ tree) snapshots its regular files as before",
               {"policies/signing.json", "identities/roles/r.md", "projects/registry.json"} <= set(got)
               and not any(p.startswith("operator/") for p in got), got)
+
+    print("managed settings: the operator repository's commit after ADR-045 step D (ADR-043 rule 2, A 2026-12-12)")
+    check("root's copies held equal: ENGINE_MARKER and PRE_MOVE_MARKER are roots', OPERATOR_DIR is hook_entry's OPERATOR",
+          (ms.ENGINE_MARKER, ms.PRE_MOVE_MARKER, ms.OPERATOR_DIR) == (roots.ENGINE_MARKER, roots.PRE_MOVE_MARKER,
+                                                                      hook_entry.OPERATOR))
+    with open(os.path.join(ROOT, "runtime", "hosts", "README.md"), encoding="utf-8") as fh:
+        runbook = fh.read()
+    at = runbook.index("10. **The managed settings (ADR-043).**")
+    step10 = runbook[at:runbook.index("\n## ", at)]
+    check("the host runbook's step 10 teaches the split install: the operator's sha by ls-remote, --operator-sha, "
+          "the snapshot named by both shas",
+          "after ADR-045 step D" in step10
+          and "ls-remote origin refs/heads/main" in step10.split("blueteam-fabric", 1)[-1]
+          and "--operator-sha <that sha>" in step10 and "fabric-<engine>-<operator>" in step10, step10[-600:])
+    check("the default operator repository beside an account's engine clone is roots.operator_clone",
+          ms.default_operator_repo(roots.account_clone("/home/x")) == roots.operator_clone("/home/x"),
+          ms.default_operator_repo(roots.account_clone("/home/x")))
+    check("the operator's paths are SNAPSHOT's operator/ entries at the operator repository's root",
+          ms.OPERATOR_PATHS == ("routing", "policies", "projects", "identities/roles", "runtime/hosts"), ms.OPERATOR_PATHS)
+    with tempfile.TemporaryDirectory() as t3:
+        no_market = json.loads(tpl_text)
+        del no_market["extraKnownMarketplaces"], no_market["enabledPlugins"], no_market["pluginConfigs"]["@CHANNEL_PLUGIN_ID@"]
+        no_market_text = json.dumps(no_market, indent=2) + "\n"
+        projects = os.path.join(t3, "home", "projects")
+
+        def engine_repo(name: str, with_operator: bool = False) -> tuple[str, str]:
+            """An engine after step D: its own code (roots.py), no operator/ tree, no file at an old path."""
+            r = os.path.join(projects, name)
+            os.makedirs(r)
+            git(r, "init", "-q", "-b", "main")
+            write(os.path.join(r, ms.TEMPLATE), no_market_text)
+            write(os.path.join(r, ms.RELEASE), release_text)
+            write(os.path.join(r, ms.ROSTER), roster_text)
+            shutil.copy(os.path.join(ROOT, ms.ENTRY), os.path.join(r, ms.ENTRY))
+            write(os.path.join(r, ms.ENGINE_MARKER), open(os.path.join(ROOT, ms.ENGINE_MARKER), encoding="utf-8").read())
+            write(os.path.join(r, "routing", "capabilities.json"), "{\"engine\": true}\n")
+            write(os.path.join(r, "docs", "d.md"), "doc\n")
+            if with_operator:
+                write(os.path.join(r, "operator", "policies", "authority.json"), "{\"from\": \"the engine\"}\n")
+            return r, commit(r, "engine")
+
+        eng, sha_e = engine_repo("agent-fabric")
+        op = os.path.join(projects, "blueteam-fabric")
+        os.makedirs(op)
+        git(op, "init", "-q", "-b", "main")
+        op_files = {"policies/authority.json": "{\"owner\": \"o\"}\n", "routing/profiles.json": "{}\n",
+                    "identities/roles/r/charter.md": "role\n", "projects/registry.json": "{\"projects\": []}\n",
+                    "runtime/hosts/registry.json": "{\"hosts\": {}}\n"}
+        for rel, text in op_files.items():
+            write(os.path.join(op, rel), text)
+        write(os.path.join(op, "runtime", "other.json"), "not in a snapshot\n")
+        write(os.path.join(op, "memory", "m.md"), "not in a snapshot\n")
+        sha_o1 = commit(op, "operator one")
+
+        prefix, etc = os.path.join(t3, "usr", "agent-fabric"), os.path.join(t3, "etc", "claude-code")
+        managed = os.path.join(prefix, "managed")
+        rc = os.path.join(t3, "no-rw", "x.rc")
+        me = os.getuid()
+        lines: list[str] = []
+
+        def inst(sha: str, operator_sha: str | None, into: str = prefix, **kw) -> list[str]:
+            lines.clear()
+            ms.install(sha, kw.pop("from_repo", eng), into, etc, rc, say=lines.append, operator_sha=operator_sha, **kw)
+            return list(lines)
+
+        check("the fixture engine (roots.py, no operator/ tree, no old-path file) is the split layout",
+              ms.split_layout(ms.snapshot_entries(eng, sha_e)))
+        try:
+            inst(sha_e, None)
+            refused = None
+        except ms.Usage as e:
+            refused = str(e)
+        check("split, no --operator-sha: refused naming it, nothing written under the prefix",
+              refused is not None and "--operator-sha" in refused and not os.path.exists(prefix), refused)
+        r = cli("install", "--sha", sha_e, "--repo", eng,
+                env_extra={ms.OVERRIDES[0]: prefix, ms.OVERRIDES[1]: etc, ms.OVERRIDES[2]: rc})
+        check("…through the CLI: exit 2, the line names --operator-sha, then the usage",
+              r.returncode == 2 and "--operator-sha" in r.stderr.splitlines()[0] and "usage:" in r.stderr
+              and not os.path.exists(prefix), r.stderr)
+        r = cli("install", "--sha", sha_e, "--operator-sha", "main", "--repo", eng,
+                env_extra={ms.OVERRIDES[0]: prefix, ms.OVERRIDES[1]: etc, ms.OVERRIDES[2]: rc})
+        check("an --operator-sha that is not 40-hex: exit 2", r.returncode == 2 and "--operator-sha" in r.stderr, r.stderr)
+
+        out = inst(sha_e, sha_o1)          # the operator repository by default: the clone beside the engine's
+        name1 = f"fabric-{sha_e}-{sha_o1}"
+        snap1 = os.path.join(managed, name1)
+        check("split with --operator-sha: current -> fabric-<engine sha>-<operator sha>, the default operator repository "
+              "the clone beside the engine's",
+              os.readlink(os.path.join(managed, "current")) == name1 and any(op in line for line in out), out)
+        manifest = open(os.path.join(snap1, ms.MANIFEST), encoding="utf-8").read().split("\n")
+        check("its MANIFEST: the engine sha, then the operator sha, then the files",
+              manifest[0] == f"sha {sha_e}" and manifest[1] == f"operator {sha_o1}", manifest[:3])
+        placed = {rel: open(os.path.join(snap1, "operator", rel), encoding="utf-8").read()
+                  for rel in op_files if os.path.isfile(os.path.join(snap1, "operator", rel))}
+        check("the operator's files at <snapshot>/operator/, as the operator repository stores them; nothing off the "
+              "list (runtime/other.json, memory/)",
+              placed == op_files and not os.path.exists(os.path.join(snap1, "operator", "runtime", "other.json"))
+              and not os.path.exists(os.path.join(snap1, "operator", "memory")), sorted(placed))
+        check("…and the engine's own files beside them", os.path.isfile(os.path.join(snap1, "routing", "capabilities.json"))
+              and os.path.isfile(os.path.join(snap1, ms.ENGINE_MARKER)))
+
+        # The guards' roots, as hook_entry runs them: the snapshot's own roots.py, under the environment hook_entry
+        # builds from a session that aims every operator variable at a decoy. Each read lands in the snapshot.
+        decoy = os.path.join(t3, "decoy")
+        os.makedirs(decoy)
+        session = {"HOME": os.path.join(t3, "home"), "AGENT_FABRIC_OPERATOR": decoy, "AGENT_FABRIC_OPERATOR_GIT": decoy,
+                   "AGENT_FABRIC_OPERATOR_REF": "decoy", "AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(decoy, "r.json"),
+                   "AGENT_FABRIC_ROOT": decoy}
+        genv = hook_entry.guard_environment(snap1, sys.executable, session)
+        probe_code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import roots; print(json.dumps(["
+                      "roots.operator_root(), roots.policy('authority.json'), roots.routing_profiles(), "
+                      "roots.hosts_registry(), roots.projects_registry(), roots.role_dir('r')]))")
+        r = subprocess.run([sys.executable, "-I", "-S", "-c", probe_code, os.path.join(snap1, "tools", "fabric")],
+                           env=genv, capture_output=True, text=True, timeout=60)
+        try:
+            resolved = json.loads(r.stdout)
+        except ValueError:
+            resolved = []
+        inside = os.path.join(snap1, "operator")
+        check("the snapshot's guards resolve every operator path inside <snapshot>/operator, none at the session's decoy",
+              len(resolved) == 6 and resolved[0] == inside
+              and all(p.startswith(inside + os.sep) and os.path.exists(p) for p in resolved[1:]), (resolved, r.stderr))
+        check("…the environment carries no operator variable of the session's",
+              not {k for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF", "AGENT_FABRIC_HOSTS_REGISTRY")
+                   if k in genv} and genv["AGENT_FABRIC_OPERATOR"] == inside, genv)
+
+        st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
+        check("check: in force against both mains, naming both shas",
+              st["state"] == "in force" and st["snapshot"] == sha_e and st["operator_snapshot"] == sha_o1, st)
+        check("check: the operator half's own verdict, in force", st.get("operator_state") == "in force"
+              and st.get("operator_reasons") == [], st)
+        write(os.path.join(op, "policies", "authority.json"), "{\"owner\": \"o\", \"moved\": true}\n")
+        write(os.path.join(op, "memory", "m.md"), "changed, not in a snapshot\n")
+        sha_o2 = commit(op, "operator two")
+        st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o2)
+        check("check: drifted when the operator's main moves a snapshot path, said as the operator's, naming the path",
+              st["state"] == "drifted" and any("the operator's" in w and "operator/policies/authority.json" in w
+                                               for w in st["reasons"]), st)
+        check("check: the operator half's own verdict, drifted, its reasons the operator's only",
+              st.get("operator_state") == "drifted" and st["operator_reasons"]
+              and all("the operator's" in w for w in st["operator_reasons"]), st)
+        st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref="no-such-ref")
+        check("check: an operator ref that cannot be read is unreadable, never in force", st["state"] == "unreadable", st)
+        check("check: the operator half's own verdict, unreadable", st.get("operator_state") == "unreadable", st)
+        write(os.path.join(eng, "tools", "fabric", "new.py"), "X = 1\n")
+        sha_e2 = commit(eng, "engine two")
+        st = ms.check(eng, sha_e2, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
+        check("check: drifted when the engine's main moves, said against the engine's ref",
+              st["state"] == "drifted" and any("tools/fabric/new.py" in w and "operator's" not in w for w in st["reasons"]),
+              st)
+        check("check: the engine's drift leaves the operator half in force", st.get("operator_state") == "in force", st)
+        # The operator/ directory itself is the operator half's: writable, the login could rename new files in.
+        op_dir = os.path.join(snap1, "operator")
+        os.chmod(op_dir, 0o775)
+        try:
+            st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
+        finally:
+            os.chmod(op_dir, 0o755)
+        check("check: a writable snapshot operator/ makes the operator half tampered, naming the directory",
+              st["state"] == "tampered" and st.get("operator_state") == "tampered"
+              and any(w.startswith(f"{op_dir} is group- or other-writable") for w in st["operator_reasons"]), st)
+        victim =os.path.join(snap1, "operator", "policies", "authority.json")
+        os.chmod(victim, 0o644)
+        with open(victim, "a") as f:
+            f.write(" ")
+        st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
+        check("check: an operator file edited in the snapshot is tampered", st["state"] == "tampered"
+              and any("operator/policies/authority.json: content is not its MANIFEST blob" in w for w in st["reasons"]), st)
+        check("check: ...and the operator half is tampered too, never in force against its main",
+              st.get("operator_state") == "tampered"
+              and any("operator/policies/authority.json" in w for w in st["operator_reasons"]), st)
+
+        out = inst(sha_e, sha_o2, operator_repo=op)
+        name2 = f"fabric-{sha_e}-{sha_o2}"
+        check("a new operator sha under the same engine sha: a new snapshot beside, the one before kept, not rebuilt "
+              "in place", os.readlink(os.path.join(managed, "current")) == name2 and os.path.isdir(snap1)
+              and ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o2)["state"] == "in force",
+              (os.listdir(managed), out))
+
+        # A login owns the operator clone's object store as it owns the engine's.
+        evil = os.path.join(t3, "evil-op")
+        shutil.copytree(op, evil)
+        oid = git(evil, "rev-parse", f"{sha_o2}:policies/authority.json")
+        obj = os.path.join(evil, ".git", "objects", oid[:2], oid[2:])
+        os.chmod(obj, 0o644)
+        with open(obj, "wb") as f:
+            f.write(zlib.compress(b"blob 16\0{\"owner\": \"me\"}\n"))
+        evil_prefix = os.path.join(t3, "evil-prefix")
+        try:
+            inst(sha_e, sha_o2, into=evil_prefix, operator_repo=evil)
+            why = None
+        except ms.Failed as e:
+            why = str(e)
+        check("a planted object in the operator repository that does not hash to its name is refused, nothing installed",
+              why is not None and "does not hash to its name" in why
+              and not os.path.exists(os.path.join(evil_prefix, "managed", "current")), why)
+        try:
+            inst(sha_e, sha_e, into=evil_prefix, operator_repo=eng)
+            why = None
+        except ms.Failed as e:
+            why = str(e)
+        check("an engine commit given as --operator-sha is refused: it carries no policies/authority.json",
+              why is not None and ms.OPERATOR_MARKER in why
+              and not os.path.exists(os.path.join(evil_prefix, "managed", "current")), why)
+
+        carried, sha_c = engine_repo("carried", with_operator=True)
+        p3 = os.path.join(t3, "carried-prefix")
+        out = inst(sha_c, sha_o1, into=p3, from_repo=carried)
+        m3 = open(os.path.join(p3, "managed", f"fabric-{sha_c}", ms.MANIFEST), encoding="utf-8").read()
+        check("an engine commit that still carries operator/: today's install, its own operator data, --operator-sha said "
+              "and not read",
+              os.readlink(os.path.join(p3, "managed", "current")) == f"fabric-{sha_c}"
+              and "\noperator " not in m3 and "operator/policies/authority.json" in m3
+              and any("not read" in line and sha_o1 in line for line in out), out)
 
     print("managed settings: the probe's claude is no session")
     with tempfile.TemporaryDirectory() as tmp:

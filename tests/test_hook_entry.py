@@ -122,8 +122,10 @@ def main() -> int:
               (r.stdout, r.stderr))
         check("…isolated and without site (-I -S)", got.get("isolated") == 1 and got.get("no_site") == 1, got)
         genv = got.get("env", {})
-        want = {**kept, "AGENT_FABRIC_ROOT": snap, "AGENT_FABRIC_PYTHON": sys.executable,
-                "PATH": "/usr/local/bin:/usr/bin:/bin"}
+        # AGENT_FABRIC_OPERATOR is the snapshot's operator/, never the session's (hostile_root above): after
+        # ADR-045 step D roots' fallback is the login's own operator clone (ADR-043 rule 2, A 2026-12-12).
+        want = {**kept, "AGENT_FABRIC_ROOT": snap, "AGENT_FABRIC_OPERATOR": os.path.join(snap, "operator"),
+                "AGENT_FABRIC_PYTHON": sys.executable, "PATH": "/usr/local/bin:/usr/bin:/bin"}
         check("its environment: the carried variables and the fixed ones, nothing else",
               {k: v for k, v in genv.items() if k != "LC_CTYPE"} == want, sorted(set(genv) ^ set(want)))
         check("stdin passed through", got.get("stdin") == json.dumps(payload), got.get("stdin"))

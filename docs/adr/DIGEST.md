@@ -1217,6 +1217,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   and locales, its own secret), the key to a `headersHelper` through
   `fabric-secret-run` only, its output data; first legal.ge for
   legal-expert/ge (§5 rule 8).
+- A 2026-12-12 — after ADR-045 step D the snapshot's operator data comes
+  from the operator repository at a pinned commit, hashed object by object,
+  in the snapshot's `operator/` that hook_entry exports; install takes both
+  shas, refuses without the operator's; check reads both mains (owner's
+  Option A, 2026-12-11; §5 rules 2, 9).
 - Keywords: mods, plugin, managed settings, allowManagedModsOnly,
   disableSideloadFlags, prependPlugins, sec-default, guard, redaction,
   MCP server, sandbox, fabric-managed, hook_entry.py, session seal,

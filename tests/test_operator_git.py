@@ -6,6 +6,7 @@ an exported AGENT_FABRIC_OPERATOR, and a base from before step B. Every reposito
 home is a temporary directory, never the live operator clone."""
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 import tempfile
@@ -126,6 +127,109 @@ def case_path_refuses_engine_paths() -> None:
         raise AssertionError("an engine path is refused")
     except ValueError:
         pass
+
+
+def case_reads_operator_repository_only_for_an_engine_without_operator() -> None:
+    """After step D is an engine checkout that is there and lacks operator/; a root missing because the engine
+    root names nothing (a missing directory, or empty) is an error, never "after step D" (j1447)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, _, clone = split_fabric(tmp, KEYS)
+        nested = nested_fabric(tmp, KEYS)
+        r = roots.reads_operator_repository
+        assert r(os.path.join(engine, "operator"), {}) is True
+        assert r(os.path.join(nested, "operator"), {}) is False
+        assert r(engine, {}) is False, "a handed engine that is there is asked by operator_git"
+        assert r(os.path.join(tmp, "x"), {"AGENT_FABRIC_OPERATOR_GIT": clone}) is True
+        assert r(os.path.join(tmp, "x"), {"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "x")}) is False
+        for root in (os.path.join(tmp, "missing-engine", "operator"), os.path.join(tmp, "missing"), ""):
+            try:
+                got = r(root, {})
+            except ValueError as e:
+                assert (root or "empty") in str(e), e
+            else:
+                raise AssertionError(f"a missing root {root!r} read as after step D: {got}")
+        # The engine root the environment names is a directory that is not there: operator_root() under it.
+        missing = roots.operator_root({"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")})
+        try:
+            r(missing, {"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")})
+            raise AssertionError("AGENT_FABRIC_ROOT naming a missing directory read as after step D")
+        except ValueError:
+            pass
+
+
+LINE = "sudo fabric-managed install --sha <main sha>"
+
+
+@contextlib.contextmanager
+def _exported(env: dict[str, str]):
+    """os.environ with only `env` of the operator variables, as a CI job or hook_entry would export them."""
+    names = ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF")
+    saved = {k: os.environ.pop(k) for k in names if k in os.environ}
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        for k in names:
+            os.environ.pop(k, None)
+        os.environ.update(saved)
+
+
+def _main_sha(repo: str) -> str:
+    import subprocess
+    return subprocess.run(["git", "-C", repo, "rev-parse", "origin/main"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def case_install_line_before_step_d_is_unchanged() -> None:
+    """An engine whose main keeps operator/, and a tree that is no repository at all: the line as it always was,
+    whatever operator variable a CI job or hook_entry exports."""
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = nested_fabric(tmp, KEYS)
+        _, _home, clone = split_fabric(os.path.join(tmp, "split"), KEYS)
+        for env in ({}, {"AGENT_FABRIC_OPERATOR_GIT": clone}, {"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "x")}):
+            with _exported(env):
+                got = roots.managed_install_line(nested)
+            assert got == LINE, (env, got)
+        assert roots.managed_install_line(os.path.join(tmp, "nowhere")) == LINE
+
+
+OPERATOR_SHA = "<the operator repository's main sha, by git ls-remote>"
+
+
+def case_install_line_after_step_d_names_the_operator_sha_as_a_placeholder() -> None:
+    """ADR-043 rule 9: the operator names both shas from the remotes. A sha read from the login's clone, whose
+    origin/main the login can move, would be a ready-to-paste command for data the login chose (#874 F2)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, home, clone = split_fabric(tmp, KEYS)
+        want = f"sudo /x/bin/fabric-managed install --sha <s> --operator-sha {OPERATOR_SHA}"
+        ci = os.path.join(tmp, "ci")
+        git_commit(ci, KEYS)
+        for env in ({}, {"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "snap")}, {"AGENT_FABRIC_OPERATOR_GIT": ci}):
+            with _exported(env), login_home_at(roots, home):
+                got = roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>")
+            assert got == want, (env, got)
+            assert _main_sha(clone) not in got and _main_sha(ci) not in got, got
+        # No clone at all changes nothing: the line reads no operator repository.
+        with login_home_at(roots, os.path.join(tmp, "empty-home")):
+            assert roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>") == want
+
+
+def case_install_line_probe_is_held_to_its_budget() -> None:
+    """The login writes its own clone's config: an [include] of a FIFO blocks every git there. The probe gives
+    up within its budget and names both shas as placeholders, which install takes on either side of step D
+    (#874 F1); it never waits out a 60 s git per question."""
+    import time
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = nested_fabric(tmp, KEYS)
+        fifo = os.path.join(tmp, "fifo")
+        os.mkfifo(fifo)
+        with open(os.path.join(nested, ".git", "config"), "a", encoding="utf-8") as fh:
+            fh.write(f"[include]\n\tpath = {fifo}\n")
+        began = time.monotonic()
+        got = roots.managed_install_line(nested, "/x/bin/fabric-managed", "<s>")
+        took = time.monotonic() - began
+        assert got == f"sudo /x/bin/fabric-managed install --sha <s> --operator-sha {OPERATOR_SHA}", got
+        assert took < roots.INSTALL_LINE_BUDGET_S + 1, f"{took:.1f} s"
 
 
 def main() -> int:
