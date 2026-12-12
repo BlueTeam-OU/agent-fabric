@@ -26,9 +26,11 @@ What each verb does:
                  for blueteam-fabric's CI: `missing N` (in the operator, not in the engine's file), `stale M` (in the
                  file, in no operator literal). Counts only: a CI log is no place for which name drifted.
   add            appends one entry to the operator's list, a pattern built from the literal in the spellings the
-                 hashes match (any case, words joined by any separator or none, a digit tail) with the literal in its
-                 `literals`, then exports the hashes: the one way a literal is added, so the list and the hashes never
-                 learn it apart. A literal already on the list writes nothing.
+                 hashes match (any case, words joined by any separator or none, a digit tail, any tail after two
+                 words) with the literal in its `literals`, and the hashes with it: the one way a literal is added, so
+                 the list and the hashes never learn it apart. Both are written to temporary files first and replaced
+                 only once both are written; a failure leaves both as they were. A literal already on the list adds no
+                 entry and still exports, so a rerun repairs hashes that fell behind the list.
 
 Which literals: every project id and repository name (`remotes`, `moved_from`) in the registry, less agent-fabric's
 own and the operator's own (as project_name_findings exempts them); not an old id (`renamed_from`), which the literal
@@ -84,8 +86,9 @@ def repo_name(remote: str) -> str:
     return re.sub(r"\.git$", "", remote.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1])
 
 
-def literals(operator: str) -> dict[str, list[str]]:
-    """{kind: [literal, ...]} as the operator's two files hold them, before hashing."""
+def literals(operator: str, hygiene: dict | None = None) -> dict[str, list[str]]:
+    """{kind: [literal, ...]} as the operator's two files hold them, before hashing; `hygiene` stands for the list
+    when given (add's list with the new entry, not yet on disk)."""
     projects = _read_json(roots.projects_registry(root=operator), "the projects registry").get("projects")
     if not isinstance(projects, dict):
         raise Refused("the projects registry has no \"projects\" object")
@@ -96,7 +99,8 @@ def literals(operator: str) -> dict[str, list[str]]:
         found += [repo_name(r) for r in (entry.get("remotes") or []) + (entry.get("moved_from") or []) if isinstance(r, str)]
         out["projects"] += [x for x in found if isinstance(x, str) and x and x not in EXEMPT_IDS]
         out["programs"] += [p for p in (entry.get("programs") or []) if isinstance(p, str) and p]
-    hygiene = _read_json(roots.policy("hygiene.json", root=operator), "the fleet's hygiene list")
+    if hygiene is None:
+        hygiene = _read_json(roots.policy("hygiene.json", root=operator), "the fleet's hygiene list")
     patterns = hygiene.get("patterns")
     if not isinstance(patterns, list):
         raise Refused("the fleet's hygiene list has no \"patterns\" list")
@@ -115,8 +119,8 @@ def literals(operator: str) -> dict[str, list[str]]:
     return out
 
 
-def build(operator: str) -> dict:
-    found = literals(operator)
+def build(operator: str, hygiene: dict | None = None) -> dict:
+    found = literals(operator, hygiene)
     doc: dict = {
         "_comment": ("Written by fabric-hygiene export-hashes, never by hand (agent-fabric ADR-050 §5 rule 12): the sha256 of "
                      "\"<scheme>:<normalised literal>\" for each project, repository and program name in the operator's "
@@ -180,14 +184,15 @@ def literal_pattern(literal: str) -> str:
     return r"(?<![^\W_])" + r"(?:[-_.]|[^\S\n]+)?".join(re.escape(w) for w in words) + tail
 
 
-def add(literal: str, label: str, refer_as: str | None, engine: str, operator: str) -> bool:
-    """Append the entry and export; False (nothing written) when the literal's token is already listed."""
+def add(literal: str, label: str, refer_as: str | None, engine: str, operator: str) -> tuple[bool, bool]:
+    """Append the entry and write the hashes with it: (entry added, hashes file changed). A literal whose token is
+    already listed adds nothing and is still exported, so a rerun after hashes that fell behind the list repairs them."""
     if not hh.normalise(literal):
         raise Refused("the literal has no letter or digit")
     path = roots.policy("hygiene.json", root=operator)
     found = literals(operator)
     if hh.literal_hash(literal) in {hh.literal_hash(v) for v in found["names"]}:
-        return False
+        return False, export(engine, operator)
     with open(path, encoding="utf-8") as fh:
         raw = fh.read()
     doc = json.loads(raw)
@@ -212,12 +217,25 @@ def add(literal: str, label: str, refer_as: str | None, engine: str, operator: s
             raise ValueError("changed beyond the new entry")
     except ValueError as exc:
         raise Refused(f"{path}: the insertion would not parse as the list plus one entry ({exc}); nothing written") from None
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(new_raw)
-    os.replace(tmp, os.path.realpath(path))
-    export(engine, operator)
-    return True
+    # Both files are written beside their places before either is replaced: an engine whose file cannot be written
+    # must not leave the list holding a literal the hashes do not, as a rerun would then find it listed. The hashes go
+    # in first; should the list's replace fail after, a rerun adds the entry again and rewrites the same hashes.
+    targets = [(hashes_path(engine), render(build(operator, expected))), (os.path.realpath(path), new_raw)]
+    written: list[str] = []
+    try:
+        for target, text in targets:
+            tmp = target + ".tmp"
+            written.append(tmp)
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        for target, _text in targets:
+            os.replace(target + ".tmp", target)
+    finally:
+        for tmp in written:
+            # A list's leftover temporary file holds the literal, untracked: it is never left behind.
+            if os.path.lexists(tmp):
+                os.remove(tmp)
+    return True, True
 
 
 def parser() -> argparse.ArgumentParser:
@@ -250,10 +268,11 @@ def run(argv: list[str]) -> int:
             print(f"out of step with the operator: {PROG} export-hashes in the engine, then commit the file there")
             return 1
         return 0
-    if add(args.literal, args.label, args.refer_as, engine, operator):
+    added, changed = add(args.literal, args.label, args.refer_as, engine, operator)
+    if added:
         print(f"added one entry to the operator's policies/hygiene.json; {hh.HASHES_FILE} regenerated; nothing committed")
     else:
-        print(f"already on the operator's policies/hygiene.json; nothing written")
+        print(f"already on the operator's policies/hygiene.json; {hh.HASHES_FILE}: {'written' if changed else 'unchanged'}")
     return 0
 
 

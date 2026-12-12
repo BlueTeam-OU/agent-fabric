@@ -7,7 +7,7 @@ Every tree is a fixture and every literal invented (zorblax, quindar, frobnitz):
 the rule is for. Kills: a hashed rule that needs the operator; one blind to a spelling the name rule refuses (joined,
 -, _, any case, a digit tail, a first and last name glued to further letters); one that gives a one-word name a tail; one that joins words across a path's slash or a string concatenation; a program that no
 longer exempts its project's id; a generator whose bytes change between two runs or carry anything but the hashed content; a drift check that
-prints a literal or a hash; an `add` that writes the list without the hashes, or twice; generic patterns that still
+prints a literal or a hash; an `add` that writes the list without the hashes, or twice, or whose rerun leaves hashes behind the list; generic patterns that still
 need the operator's list."""
 from __future__ import annotations
 
@@ -239,6 +239,36 @@ class Commands(unittest.TestCase):
             r = tool("add", "VEXWELL-OMBRY", "--engine", eng, "--operator", op)
             self.assertEqual((r.returncode, "already" in r.stdout), (0, True), r.stdout + r.stderr)
             self.assertEqual(read_text(listed), before, "a spelling of a listed literal writes nothing")
+
+    def test_add_whose_hashes_cannot_be_written_leaves_both_files_as_they_were(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            op = operator_tree(tmp)
+            listed = os.path.join(op, "policies", "hygiene.json")
+            before = read_text(listed)
+            nowhere = os.path.join(tmp, "no-engine")    # no tools/fabric/ to write the hashes into
+            r = tool("add", "Vexwell Ombry", "--engine", nowhere, "--operator", op)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertEqual(read_text(listed), before, "the list is not written ahead of hashes that failed")
+            self.assertEqual(os.listdir(os.path.dirname(listed)), ["hygiene.json"],
+                             "no temporary file is left holding the literal")
+            eng = engine_tree(tmp, op)
+            r = tool("add", "Vexwell Ombry", "--engine", eng, "--operator", op)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("added one entry", r.stdout)
+            self.assertEqual(tool("check-hashes", "--engine", eng, "--operator", op).returncode, 0)
+
+    def test_a_rerun_repairs_hashes_that_fell_behind_the_list(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            op = operator_tree(tmp)
+            eng = engine_tree(tmp, op)
+            stale = read_text(os.path.join(eng, hh.HASHES_FILE))
+            self.assertEqual(tool("add", "Vexwell Ombry", "--engine", eng, "--operator", op).returncode, 0)
+            write(os.path.join(eng, hh.HASHES_FILE), stale)    # the list holds the literal, the hashes do not
+            self.assertEqual(tool("check-hashes", "--engine", eng, "--operator", op).returncode, 1)
+            r = tool("add", "Vexwell Ombry", "--engine", eng, "--operator", op)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(f"already on the operator's policies/hygiene.json; {hh.HASHES_FILE}: written", r.stdout)
+            self.assertEqual(tool("check-hashes", "--engine", eng, "--operator", op).returncode, 0)
 
 
 def env(marker: bool) -> dict[str, str]:
