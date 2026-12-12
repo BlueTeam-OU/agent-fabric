@@ -2179,6 +2179,7 @@ def _drift_cells(r: dict) -> str:
             out += "  managed in force"
         else:
             out += f"  managed {esc(st).upper()}"
+    out += _launched_cell(r.get("session"))
     n = dig(r.get("session"), "on_old_sign_in")
     if isinstance(n, int) and not isinstance(n, bool) and n > 0:
         out += f"  OLD ACCOUNT: {n} session{'s' if n != 1 else ''} (relaunch)"
@@ -2197,6 +2198,21 @@ def _drift_cells(r: dict) -> str:
         blocked = i.get("blocked")
         if isinstance(blocked, dict) and blocked:
             out += f"  outbox BLOCKED {S(sum(n for n in blocked.values() if isinstance(n, int) and not isinstance(n, bool)))}"
+    return out
+
+
+def _launched_cell(sec: Any) -> str:
+    """The session's launched model and effort, and a relaunch notice where routing now resolves otherwise. A cell of
+    the row, not a column: the fabric column before it has no fixed width. Nothing for an account with no session or
+    a reply of an older daemon, which carries neither key."""
+    if not isinstance(sec, dict) or not isinstance(sec.get("model"), str):
+        return ""
+    effort = sec.get("effort")
+    out = f"  {esc(sec['model'])} {esc(effort) if isinstance(effort, str) else 'no effort'}"
+    res = sec.get("resolved")
+    if sec.get("drift") is True and isinstance(res, dict):
+        now = f"{esc(res.get('model'))} {esc(res['effort']) if isinstance(res.get('effort'), str) else 'no effort'}"
+        out += f"  DRIFT: routing now {now} (relaunch)"
     return out
 
 

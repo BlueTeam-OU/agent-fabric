@@ -170,7 +170,8 @@ def _session(ctx: Mapping[str, Any]) -> Any:
     (`on_old_sign_in`, absent where that cannot be told, and `old_sign_in_started`, their start times): a status reader sees an `assign --no-restart` not yet
     taken up; and `harness_server_replaced`, how many harness servers run an executable replaced since they started (absent when none or unknown). Additive to the frozen reply. A context that injects `run` has faked the process table, and the
     count reads the real one, so it is left out there unless the context gives its own `session_opts`."""
-    from control import secrets
+    from control import launched, secrets
+    from gzcoord import gzmsg
     out = session(ctx.get("uid"), **_run_kw(ctx))
     opts = ctx.get("session_opts")
     if ctx.get("run") and opts is None:
@@ -189,10 +190,19 @@ def _session(ctx: Mapping[str, Any]) -> Any:
         old = secrets.old_sign_in_pids(ctx.get("home"), **{"uid": ctx.get("uid"), **opts})
         started = sorted(t for t in (secrets.process_started(p, proc) for p in old or []) if t)
         provider = secrets.running_provider(**{"uid": ctx.get("uid"), **opts})
+        who = ctx.get("who") or gzmsg.whoami()
+
+        def provider_of(pid: int) -> str | None:
+            env = secrets.session_env(pid, opts.get("env_of"))
+            # A gateway session routes as plain claude on anthropic: the transport is not a provider of its own.
+            return "anthropic" if env["transport"] == "gateway" else env["provider"]
+        launched_out = launched.section(opts["pids"], proc, provider_of, who.get("role"), who.get("agent"),
+                                        root=ctx.get("root"), **({"resolve": ctx["resolve"]} if ctx.get("resolve") else {}))
     except Exception:  # noqa: BLE001 — the additive keys never cost the frozen ones
-        old, started, provider = None, [], None
+        old, started, provider, launched_out = None, [], None, {}
     if provider:
         out["provider"] = provider   # absent with no session: the status table's "-"
+    out.update(launched_out)   # model, effort, resolved, drift: each absent where it cannot be told
     if old is not None:
         out["on_old_sign_in"] = len(old)
         if started:
