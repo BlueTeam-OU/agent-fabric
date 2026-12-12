@@ -433,10 +433,27 @@ def report_places(rel: str) -> list[tuple[str, str, str]]:
     return places
 
 
-def report_files(project: str, rel: str) -> list[str]:
-    """Every full path a report key may denote, the project's working copy first: what a caller walks to find the first file."""
+def report_candidates(project: str, rel: str) -> list[tuple[str, str, str]]:
+    """Where a report key may live, in the order to look: (full path, the root it is relative to, that root's key prefix).
+    A project's own `.agent-fabric/` file is its working copy's alone. Any other key is looked for in an operator tree
+    outside the engine first (a key that names it), then in the working copy, then in the engine; the working copy
+    is the engine for the fabric's own project and is not listed twice, or its stale operator/ would answer before the
+    operator's tree does."""
     wc = layout.working_copy_for(project)
-    return ([os.path.join(wc, rel)] if wc else []) + [p[0] for p in report_places(rel)]
+    own = [(os.path.join(wc, rel), wc, "")] if wc else []
+    if rel.startswith(".agent-fabric/"):
+        return own
+    places = report_places(rel)
+    outside = [p for p in places if p[2]]
+    engine = [p for p in places if not p[2]]
+    if wc and os.path.abspath(wc) == os.path.abspath(layout.FABRIC_ROOT):
+        own = []
+    return outside + own + engine
+
+
+def report_files(project: str, rel: str) -> list[str]:
+    """Every full path a report key may denote: what a caller walks to find the first file."""
+    return [p[0] for p in report_candidates(project, rel)]
 
 
 def report_rel(path: str, project: str | None) -> str:

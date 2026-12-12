@@ -11,7 +11,7 @@ import sys
 from typing import Any
 import roots
 import memory_horizons
-from assembler.core import report_files, report_places, CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
+from assembler.core import report_candidates, report_files, CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
@@ -242,11 +242,7 @@ def report_path_found(project: str, rel: str) -> str | None:
 
 def report_place_found(project: str, rel: str) -> tuple[str, str, str] | None:
     """(the file a report path names, the root it is relative to, that root's key prefix), the first that exists."""
-    wc = layout.working_copy_for(project)
-    places = [(os.path.join(wc, rel), wc, "")] if wc else []
-    if not rel.startswith(".agent-fabric/"):
-        places += report_places(rel)
-    return next((p for p in places if os.path.exists(p[0])), None)
+    return next((p for p in report_candidates(project, rel) if os.path.exists(p[0])), None)
 
 
 def report_canonical(project: str, rel: str) -> str:
@@ -262,7 +258,8 @@ def report_canonical(project: str, rel: str) -> str:
         return os.path.join(report_canonical(project, parent), name) if parent else rel
     full, root, prefix = place
     real_root, real = os.path.realpath(root or "/"), os.path.realpath(full)
-    if not root or os.path.commonpath([real, real_root]) != real_root:
+    # An absolute key joins to itself under any root: it names no place relative to one, and stays as written.
+    if not root or os.path.isabs(rel) or os.path.commonpath([real, real_root]) != real_root:
         return rel
     return os.path.normpath(os.path.join(prefix, os.path.relpath(real, real_root))) if prefix else os.path.relpath(real, real_root)
 

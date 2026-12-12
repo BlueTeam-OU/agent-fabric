@@ -3680,7 +3680,8 @@ def test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_ins
         fh.write("engine\n")
     wc = os.path.join(tmp, "wc-four")
     os.makedirs(wc)
-    saved_root, saved_op = layout.FABRIC_ROOT, os.environ.get("AGENT_FABRIC_OPERATOR")
+    from assembler import shapes as shapes_module
+    saved_root, saved_op, saved_earlier = layout.FABRIC_ROOT, os.environ.get("AGENT_FABRIC_OPERATOR"), shapes_module._earlier
     layout.FABRIC_ROOT = engine
     os.environ["AGENT_FABRIC_OPERATOR"] = operator
     layout._WORKING_COPIES["demo-four"] = wc
@@ -3719,7 +3720,38 @@ def test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_ins
         assert list(shapes._home_sections("operator/memory/shared/none", "demo-four")) == []
         run = type("R", (), {"project": "demo-four"})()
         assert anchorkeep.corpus_of(run, os.path.join(first, "same.md"))[0] == engine, "the fabric's anchors name engine paths"
+        # The correction ledgers read the file the key denotes: the held-text check and the replaced-heading scan.
+        from assembler.report import correction_holds
+        from corrections import section_key
+        from assembler.slices import read_existing_slice
+        text = read_existing_slice(os.path.join(first, "same.md"))[1]["Held"]
+        entry = {"slice": legacy, "heading": "Held", "applied_key": section_key(text)}
+        assert correction_holds("demo-four", entry) and not correction_holds("demo-four", dict(entry, applied_key="other"))
+        shapes._earlier = lambda _run: {"applied_corrections": [{"slice": legacy, "heading": "Other", "replaced": "Held",
+                                                                  "stamp": "S", "memory": "m"}], "replaced_sections": []}
+        stand = type("R", (), {"project": "demo-four", "replacements": [], "reharvested_replaced": [],
+                               "args": type("A", (), {"stamp": "S"})()})()
+        assert shapes.verify_replacements(stand) == 1, "a replaced heading that stands in the operator's file is found there"
+        # The fabric's own project works in the engine, whose stale operator/ copy must not answer before the operator's tree.
+        stale = os.path.join(engine, "operator", "memory", "domains", "dev", "domain")
+        os.makedirs(stale)
+        with open(os.path.join(stale, "same.md"), "w", encoding="utf-8") as fh:
+            fh.write("## Other\n\nStale.\n")
+        assert report_section_held(layout.FABRIC_PROJECT_ID, one, "Held"), "the operator's file, not the engine's stale copy"
+        assert not report_section_held(layout.FABRIC_PROJECT_ID, one, "Other")
+        # A working copy that is the operator's tree: the old spelling keys as the new one, no twin ledger entry.
+        layout._WORKING_COPIES["opproj"] = operator
+        assert report_canonical("opproj", legacy) == one
+        # A project's own .agent-fabric/ file is its working copy's alone; an absolute key stays as written.
+        own = os.path.join(wc, ".agent-fabric", "x.md")
+        os.makedirs(os.path.dirname(own))
+        with open(own, "w", encoding="utf-8") as fh:
+            fh.write("## H\n")
+        assert shapes.report_files("demo-four", ".agent-fabric/x.md") == [own]
+        assert report_canonical("demo-four", own) == own
     finally:
+        layout._WORKING_COPIES.pop("opproj", None)
+        shapes._earlier = saved_earlier
         layout.FABRIC_ROOT = saved_root
         layout._WORKING_COPIES.pop("demo-four", None)
         if saved_op is None:
