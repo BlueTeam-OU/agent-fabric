@@ -615,6 +615,17 @@ def main() -> int:
                   and "AGENT_FABRIC_OPERATOR" not in e and "PYTHONPATH" not in e
                   and "AGENT_FABRIC_MANAGED_ETC" not in e for e in envs), r.stderr + str(envs))
         os.unlink(os.path.join(stub_snap, "tools", "fabric", "env.log"))
+        # A hook_entry.py that names OPERATOR (ADR-043 rule 2, A 2026-12-12) exports the snapshot's operator/, never the
+        # session's: the guard's routing reads the root-owned copy after ADR-045 step D too.
+        put(stub_snap, "runtime/claude-code/managed/hook_entry.py",
+            'KEEP = ("HOME", "CLAUDE_CONFIG_DIR", "SNAPSHOT_KEPT")\nPATH = "/snap/bin:/bin"\nOPERATOR = "operator"\n')
+        r = run(root, home, cfg, AGENT_FABRIC_MANAGED_ETC=etc, AGENT_FABRIC_OPERATOR=os.path.join(base, "other-op"))
+        envs = [json.loads(x) for x in read(os.path.join(stub_snap, "tools", "fabric", "env.log")).splitlines()]
+        check("a snapshot whose hook_entry.py names OPERATOR: its routing.py sees AGENT_FABRIC_OPERATOR=<snapshot>/operator",
+              r.returncode == 0 and len(envs) == 2 and all(
+                  e.get("AGENT_FABRIC_OPERATOR") == os.path.join(os.path.realpath(stub_snap), "operator") for e in envs),
+              r.stderr + str(envs))
+        os.unlink(os.path.join(stub_snap, "tools", "fabric", "env.log"))
         os.unlink(os.path.join(stub_snap, "tools", "fabric", "argv.log"))
         os.unlink(os.path.join(stub_snap, "runtime/claude-code/managed/hook_entry.py"))
         r = run(root, home, cfg, AGENT_FABRIC_MANAGED_ETC=etc)

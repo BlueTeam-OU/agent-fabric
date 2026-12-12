@@ -14,8 +14,9 @@ Claude Code 2.1.316 spawns a managed hook with the session's own environment
 AGENT_FABRIC_PYTHON are the login's to choose. Nothing here trusts them. The interpreter is named by its absolute
 path and runs -I -S (no PYTHON* variable, no user site, no script directory on sys.path, no site); no shell runs
 anywhere; and the guard runs on that same interpreter with a cleared environment: the variables in KEEP, the
-snapshot as AGENT_FABRIC_ROOT, the pin as AGENT_FABRIC_PYTHON and PATH the root-owned directories, so whatever a
-guard itself runs by name is the host's.
+snapshot as AGENT_FABRIC_ROOT, its operator/ as AGENT_FABRIC_OPERATOR, the pin as AGENT_FABRIC_PYTHON and PATH the
+root-owned directories, so whatever a guard itself runs by name is the host's and whatever operator data it reads
+is the snapshot's.
 
 The snapshot is resolved ONCE, from this file's real path: an install that swaps `current` mid-call cannot hand the
 guard half of one snapshot and half of the next.
@@ -50,6 +51,10 @@ KEEP = ("HOME", "USER", "LOGNAME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "XDG_CON
         "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_ENV_FILE", "CLAUDE_PROJECT_DIR",
         "AGENT_FABRIC_LAUNCH_PROVIDER", "AGENT_FABRIC_LAUNCH_PROFILE", "TMPDIR", "TERM", "LANG")
 SUFFIX = "/runtime/claude-code/managed"
+# The operator's data inside the snapshot (managed_settings.OPERATOR_DIR), exported as AGENT_FABRIC_OPERATOR and never
+# left to roots.operator_root's fallback: after ADR-045 step D that fallback is the login's own operator clone, which
+# the login writes (agent-fabric ADR-043 rule 2, A 2026-12-12). Not in KEEP: the session's value never passes.
+OPERATOR = "operator"
 SKILL = "See the subagent-dispatch skill (agent-fabric policies/subagent-dispatch/SKILL.md)."
 
 # name: (module under the snapshot, event, the approval the ask asks for; None: never refuses, exec'd)
@@ -110,6 +115,14 @@ def interpreter(snap: str, environ) -> str:
     return PY
 
 
+def guard_environment(snap: str, py: str, environ) -> dict[str, str]:
+    """What a guard runs with: the KEEP variables, and the snapshot as both the engine and the operator root."""
+    env = {k: environ[k] for k in KEEP if k in environ}
+    env.update(AGENT_FABRIC_ROOT=snap, AGENT_FABRIC_OPERATOR=os.path.join(snap, OPERATOR), AGENT_FABRIC_PYTHON=py,
+               PATH=PATH)
+    return env
+
+
 def main(argv: list[str], environ=os.environ) -> int:
     name = argv[1] if len(argv) == 2 else None
     if name not in GUARDS:
@@ -131,8 +144,7 @@ def main(argv: list[str], environ=os.environ) -> int:
     py = interpreter(snap, environ)
     if not os.access(py, os.X_OK):
         return cannot_run(f"the fleet's pinned Python is missing ({py})")
-    env = {k: environ[k] for k in KEEP if k in environ}
-    env.update(AGENT_FABRIC_ROOT=snap, AGENT_FABRIC_PYTHON=py, PATH=PATH)
+    env = guard_environment(snap, py, environ)
     args = [py, "-I", "-S", module]
     if event is None:
         sys.stdout.flush()
