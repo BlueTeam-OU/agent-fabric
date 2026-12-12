@@ -1315,6 +1315,10 @@ def _drift(snapshot: str, mine: set, theirs: set, where: str) -> list[tuple[str,
                         f"{', '.join(paths[:5])}" + (" …" if len(paths) > 5 else ""))]
 
 
+def _state(found: list[tuple[str, str]]) -> str:
+    return next((s for s in SEVERITY if any(k == s for k, _w in found)), "in force")
+
+
 def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, etc: str = ETC, owner: int = 0,
           fabric_python: str = FABRIC_PYTHON, jq_dirs: tuple[str, ...] = JQ_DIRS, top: str = "/",
           machine: str | None = None, operator_repo: str | None = None, operator_ref: str = "origin/main") -> dict:
@@ -1323,8 +1327,12 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
     `probe`). `top` is where the marketplace's walk up its directories stops: / on a host, a scratch directory
     in a test. Where the engine at `ref` keeps no operator tree (after ADR-045 step D), the snapshot's operator/
     is held against `operator_ref` in `operator_repo` (default: the clone beside `repo`), and its drift is said
-    apart from the engine's."""
+    apart from the engine's: `operator_state` (in force, tampered, drifted or unreadable: the snapshot's problems
+    with the operator's files, then its drift from that main) and `operator_reasons`, keys present only then."""
     found: list[tuple[str, str]] = []
+    # The operator half's own verdict against the operator's main, after step D only: (state, reasons).
+    operator: tuple[str, list[str]] | None = None
+    op_problems: list[tuple[str, str]] = []
     etc_file = os.path.join(etc, "managed-settings.json")
     managed = os.path.join(prefix, "managed")
     snapshot = None
@@ -1385,6 +1393,11 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
                     found.append(("tampered", why))
             for why in snapshot_problems(snap, snapshot, None, owner, operator_snapshot):
                 found.append(("unreadable" if "MANIFEST unreadable" in why else "tampered", why))
+                # A problem of the operator's files is the operator half's too: compared with its main alone, a
+                # copy edited in place would read as in force.
+                if (why.startswith(OPERATOR_DIR + "/") or why.startswith(os.path.join(snap, OPERATOR_DIR) + os.sep)
+                        or why.startswith(f"{snap}/{MANIFEST} names operator ")):
+                    op_problems.append(found[-1])
             try:
                 with open(os.path.join(snap, MANIFEST), encoding="utf-8") as f:
                     _sha, _op, mine = parse_manifest(f.read())
@@ -1395,13 +1408,17 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
                     ours = {e for e in mine if not e[2].startswith(OPERATOR_DIR + "/")}
                     found += _drift(target, ours, set(theirs), ref)
                     op_repo = operator_repo or default_operator_repo(repo)
+                    op_found = list(op_problems)
                     try:
                         op = {(m_, o, f"{OPERATOR_DIR}/{p}")
                               for m_, o, p in listed_entries(op_repo, operator_ref, OPERATOR_PATHS)}
                     except Failed as e:
-                        found.append(("unreadable", f"the operator's paths at {operator_ref} in {op_repo}: {e}"))
+                        drift = [("unreadable", f"the operator's paths at {operator_ref} in {op_repo}: {e}")]
                     else:
-                        found += _drift(target, set(mine) - ours, op, f"the operator's {operator_ref} ({op_repo})")
+                        drift = _drift(target, set(mine) - ours, op, f"the operator's {operator_ref} ({op_repo})")
+                    found += drift
+                    op_found += drift
+                    operator = _state(op_found), [w for _k, w in op_found]
             except (OSError, ValueError):
                 pass   # an unreadable MANIFEST is reported by snapshot_problems above
             except Failed as e:
@@ -1412,13 +1429,17 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
         found.append(("missing", f"{fabric_python} is absent: every guard runs on it"))
     if not any(os.access(os.path.join(d, "jq"), os.X_OK) for d in jq_dirs):
         found.append(("missing", f"no jq in {' or '.join(jq_dirs)}: the guards ask without it"))
-    state = next((s for s in SEVERITY if any(k == s for k, _w in found)), "in force")
+    state = _state(found)
     # A snapshot altered wholesale names every file; the first lines say what it is, the count the rest.
     reasons = [w for _k, w in found]
     if len(reasons) > MAX_REASONS:
         reasons = reasons[:MAX_REASONS] + [f"… and {len(reasons) - MAX_REASONS} more"]
-    return {"state": state, "reasons": reasons, "snapshot": snapshot, "operator_snapshot": operator_snapshot,
-            "etc": etc_file, "ref": ref, "prefix": prefix}
+    out = {"state": state, "reasons": reasons, "snapshot": snapshot, "operator_snapshot": operator_snapshot,
+           "etc": etc_file, "ref": ref, "prefix": prefix}
+    if operator is not None:
+        # Said apart, since the whole's first reason may be the engine's: in force, drifted or unreadable.
+        out["operator_state"], out["operator_reasons"] = operator[0], operator[1][:MAX_REASONS]
+    return out
 
 
 # --- probe ---------------------------------------------------------------------------------------------------------

@@ -1125,6 +1125,8 @@ def main() -> int:
         st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
         check("check: in force against both mains, naming both shas",
               st["state"] == "in force" and st["snapshot"] == sha_e and st["operator_snapshot"] == sha_o1, st)
+        check("check: the operator half's own verdict, in force", st.get("operator_state") == "in force"
+              and st.get("operator_reasons") == [], st)
         write(os.path.join(op, "policies", "authority.json"), "{\"owner\": \"o\", \"moved\": true}\n")
         write(os.path.join(op, "memory", "m.md"), "changed, not in a snapshot\n")
         sha_o2 = commit(op, "operator two")
@@ -1132,14 +1134,19 @@ def main() -> int:
         check("check: drifted when the operator's main moves a snapshot path, said as the operator's, naming the path",
               st["state"] == "drifted" and any("the operator's" in w and "operator/policies/authority.json" in w
                                                for w in st["reasons"]), st)
+        check("check: the operator half's own verdict, drifted, its reasons the operator's only",
+              st.get("operator_state") == "drifted" and st["operator_reasons"]
+              and all("the operator's" in w for w in st["operator_reasons"]), st)
         st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref="no-such-ref")
         check("check: an operator ref that cannot be read is unreadable, never in force", st["state"] == "unreadable", st)
+        check("check: the operator half's own verdict, unreadable", st.get("operator_state") == "unreadable", st)
         write(os.path.join(eng, "tools", "fabric", "new.py"), "X = 1\n")
         sha_e2 = commit(eng, "engine two")
         st = ms.check(eng, sha_e2, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
         check("check: drifted when the engine's main moves, said against the engine's ref",
               st["state"] == "drifted" and any("tools/fabric/new.py" in w and "operator's" not in w for w in st["reasons"]),
               st)
+        check("check: the engine's drift leaves the operator half in force", st.get("operator_state") == "in force", st)
         victim = os.path.join(snap1, "operator", "policies", "authority.json")
         os.chmod(victim, 0o644)
         with open(victim, "a") as f:
@@ -1147,6 +1154,9 @@ def main() -> int:
         st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
         check("check: an operator file edited in the snapshot is tampered", st["state"] == "tampered"
               and any("operator/policies/authority.json: content is not its MANIFEST blob" in w for w in st["reasons"]), st)
+        check("check: ...and the operator half is tampered too, never in force against its main",
+              st.get("operator_state") == "tampered"
+              and any("operator/policies/authority.json" in w for w in st["operator_reasons"]), st)
 
         out = inst(sha_e, sha_o2, operator_repo=op)
         name2 = f"fabric-{sha_e}-{sha_o2}"
