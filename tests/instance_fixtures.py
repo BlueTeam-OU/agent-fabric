@@ -1,6 +1,8 @@
 """Instance data a test builds for itself, never the checkout's live files
 (agent-fabric ADR-045 §5 rules 2-3): what more than one test needs, kept in
-one place. Each fixture holds only what its readers read."""
+one place. Each fixture holds only what its readers read. The live readers
+(OPERATOR, live, live_json, live_glob) are the one way a test reads the
+operator's own data, and they fail naming the path when it is absent."""
 from __future__ import annotations
 
 import glob
@@ -81,7 +83,9 @@ HOSTS_REGISTRY = {"version": 1, "hosts": {}, "placement": {"fixture-login": "fix
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "fabric"))
 import roots as _roots  # noqa: E402
 
-OPERATOR = _roots.operator_root()
+# engine=code_root(): with no operator exported, this checkout's operator/, as the tests read it before this module; a session
+# that exports AGENT_FABRIC_ROOT at another checkout must not move the data under test.
+OPERATOR = _roots.operator_root(engine=_roots.code_root())
 
 
 def live(path: str) -> str:

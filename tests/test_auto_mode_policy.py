@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The operator's own policies/auto-mode.json, as it is: a fact about the
 operator's data, not about the writer (tests/test_user_settings_auto_mode.py,
-which runs on a fixture policy). Reads the checkout's live file on purpose,
+which runs on a fixture policy). Reads the operator tree's live file on purpose (tests/instance_fixtures.live_json), failing naming the path when absent;
 so it is one of the cases a stripped run reports as the instance's own."""
 from __future__ import annotations
 

@@ -64,7 +64,7 @@ THROUGH_ROOTS = {
 }
 
 # What a stripped run (tests/stripped_run.py) reports as red on purpose: the
-# deliberate files, and three that read the operator's data in a way the scan
+# deliberate files, the ones that read through roots (THROUGH_ROOTS), and three that read the operator's data in a way the scan
 # does not follow (docs/adr: the engine's corpus is checked on purpose; one
 # case of each other reads a registry or the roles as the operator keeps them).
 STRIPPED_RED = {
@@ -241,6 +241,21 @@ def case_an_allowance_that_no_longer_applies_is_removed() -> None:
             if not findings(fh.read()):
                 stale.append(f"{rel} ({why})")
     assert not stale, "allowed, but reads no live instance file now: " + ", ".join(stale)
+
+
+def case_a_through_roots_entry_still_reads_through_the_helpers() -> None:
+    """THROUGH_ROOTS is not ALLOWED, so nothing else notices an entry whose file went or stopped reading through live*."""
+    stale = []
+    for rel in THROUGH_ROOTS:
+        path = os.path.join(ROOT, rel)
+        if not os.path.isfile(path):
+            stale.append(f"{rel} (no such file)")
+            continue
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        if not any(f"{name}(" in src for name in ("live", "live_json", "live_glob")):
+            stale.append(f"{rel} (calls none of live, live_json, live_glob)")
+    assert not stale, "in THROUGH_ROOTS, but: " + ", ".join(stale)
 
 
 def case_the_scan_sees_each_form() -> None:

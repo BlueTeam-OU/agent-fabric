@@ -2,7 +2,7 @@
 """Two facts about the operator's own data, read as it is: the committed
 operator keys parse as the daemons read them, and every language-culture
 locale other than the default carries its reminder. Both are checked on
-purpose against the checkout's live files, so a stripped run
+purpose against the operator tree's live files, so a stripped run
 (tests/stripped_run.py) reports this file as red on purpose
 (tests/test_tests_read_fixtures.py STRIPPED_RED); the readers' behaviour
 is tested on fixtures in tests/test_hosts_registry.py and
@@ -27,7 +27,8 @@ def test_the_committed_key_parses_as_a_daemon_reads_it() -> None:
     """A key the schema admitted but publicKeyFrom refused would disable
     every action with a refusal that blames the signature, not the registry."""
     from control import agentd  # the daemons' own parser (sign.public_key_from)
-    registry = live(roots.hosts_registry(root=OPERATOR))
+    # environ={}: an exported AGENT_FABRIC_HOSTS_REGISTRY would outrank root= and name another file than the operator's.
+    registry = live(roots.hosts_registry(root=OPERATOR, environ={}))
     keys = sorted(agentd.operator_keys(registry))
     reg = live_json(registry)
     keyed = sorted(f"{h}/{e.get('operator', 'user')}" for h, e in reg["hosts"].items() if e.get("operator_key"))

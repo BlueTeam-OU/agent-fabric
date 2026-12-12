@@ -45,7 +45,7 @@ SESSION_FACING = (
 
 def test_the_projects_session_texts_are_among_those_read() -> None:
     """The glob above matches the projects' own CLAUDE files; on a tree without
-    its instance data it matches none and every check below passes on less."""
+    its instance data live_glob raises at import, naming the path, before any case runs."""
     assert live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gzcoord", "CLAUDE*.md")), "no project CLAUDE file: the scan reads the fabric's texts alone"
 
 
