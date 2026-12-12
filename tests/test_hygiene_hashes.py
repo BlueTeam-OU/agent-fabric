@@ -60,9 +60,10 @@ def read_text(path: str) -> str:
         return fh.read()
 
 
-def operator_tree(tmp: str, programs: bool = True, old_id_is_a_repository: bool = False) -> str:
-    """An operator with one project (one extra repository name, its program) and a hygiene list naming one person;
-    with `old_id_is_a_repository`, the project's old id is also one of its remotes' repository names."""
+def operator_tree(tmp: str, programs: bool = True, old_id_is_a_repository: bool = False,
+                  names: tuple[str, ...] = ("zorblax", "quindar", NAME)) -> str:
+    """An operator with one project (one extra repository name, its program) and a hygiene list naming one person
+    in `names`; with `old_id_is_a_repository`, the project's old id is also one of its remotes' repository names."""
     op = os.path.join(tmp, "op")
     entry = {"client": "x", "remotes": [f"git@github.com:org/{PROJECT}.git", f"https://github.com/org/{REPO}"],
              "renamed_from": [UPSTREAM]}
@@ -75,7 +76,7 @@ def operator_tree(tmp: str, programs: bool = True, old_id_is_a_repository: bool 
     write(os.path.join(op, "policies", "hygiene.json"),
           '{\n  "description": "fixture",\n  "patterns": [\n'
           '    {"pattern": "(?<![a-z0-9])zorblax[0-9]*(?![a-z0-9])", "flags": "i", "label": "person\'s name", '
-          '"refer_as": "the tester", "literals": ["zorblax", "quindar", "Zorblax Quindar"]}\n  ]\n}\n')
+          '"refer_as": "the tester", "literals": ' + json.dumps(list(names)) + '}\n  ]\n}\n')
     return op
 
 
@@ -126,6 +127,16 @@ class Spellings(unittest.TestCase):
                      "Zorblax QuindarX2"):
             found = self.leak(f"echo {text}")
             self.assertTrue(found and "a name or handle" in found[0], (text, found))
+
+    def test_a_two_word_name_listed_alone_is_refused_glued_across_its_separator(self) -> None:
+        # What `fabric-hygiene add` writes for a first and last name: the joined literal only, neither word listed on
+        # its own. No one-word run matches here, so only the two-word prefix test refuses these.
+        joined = (NAME,)
+        for text in ("zorblax-quindarxy", "Zorblax Quindarxy", "zorblax_QuindarGE", "KEY_ZORBLAX_QUINDARXY"):
+            found = self.leak(f"echo {text}", names=joined)
+            self.assertTrue(found and "a name or handle" in found[0], (text, found))
+        for text in ("zorblax", "quindarxy", "zorblaxian quindar"):
+            self.assertEqual(self.leak(f"echo {text}", names=joined), [], text)
 
     def test_a_glued_tail_is_a_two_word_names_alone(self) -> None:
         # The controls: a one-word name glued to letters is another word, as the name patterns' boundary says; a tail
