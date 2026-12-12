@@ -106,18 +106,26 @@ def head_snapshot(engine: str, sha: str, environ: dict | None = None,
     return ms.snapshot_entries(engine, sha) + ms.operator_entries(og.git_dir, op_sha), op_sha
 
 
+def runner_operator_env(operator: str, operator_git: str | None, operator_ref: str | None,
+                        environ: dict) -> dict | None:
+    """The environment head_snapshot reads the live operator through, from what the runner exported: `operator`
+    (instance_fixtures.OPERATOR, this checkout's operator/ unless one was exported), `operator_git` and
+    `operator_ref` (AGENT_FABRIC_OPERATOR_GIT, _REF, else None). In roots.operator_git's order: the operator
+    repository the runner exported, at its ref when set (the operator repository's CI after step D); else an operator
+    tree it exported (that repository at its HEAD); else, with only a ref exported, the login's clone at that ref;
+    else None, the login's clone at origin/main. Pure, so a case can hold it to that order."""
+    runner = {k: v for k, v in ((roots.ENV_OPERATOR_GIT, operator_git), (roots.ENV_OPERATOR_REF, operator_ref)) if v}
+    if operator_git:
+        return {**environ, **runner}
+    if operator != os.path.join(ROOT, "operator") and os.path.isdir(operator):
+        return {**environ, roots.ENV_OPERATOR_GIT: operator, roots.ENV_OPERATOR_REF: "HEAD"}
+    return {**environ, **runner} if runner else None
+
+
 def operator_named_by_runner() -> dict | None:
-    """The environment head_snapshot reads the live operator through. own_instance_tree took all three runner
-    variables out of this process, so they come from instance_fixtures, read before it did. In roots.operator_git's
-    order: the operator repository the runner exported (AGENT_FABRIC_OPERATOR_GIT, at its _REF when set: the operator
-    repository's CI after step D); else an operator tree it exported (AGENT_FABRIC_OPERATOR: that repository at its
-    HEAD); else, with only a ref exported, the login's clone at that ref; else None, the login's clone at origin/main."""
-    runner = {k: v for k, v in ((roots.ENV_OPERATOR_GIT, OPERATOR_GIT), (roots.ENV_OPERATOR_REF, OPERATOR_REF)) if v}
-    if OPERATOR_GIT:
-        return {**os.environ, **runner}
-    if OPERATOR != os.path.join(ROOT, "operator") and os.path.isdir(OPERATOR):
-        return {**os.environ, roots.ENV_OPERATOR_GIT: OPERATOR, roots.ENV_OPERATOR_REF: "HEAD"}
-    return {**os.environ, **runner} if runner else None
+    """runner_operator_env on what the runner exported. own_instance_tree took all three variables out of this
+    process, so they come from instance_fixtures, read at its import, before it did."""
+    return runner_operator_env(OPERATOR, OPERATOR_GIT, OPERATOR_REF, dict(os.environ))
 
 
 def hooks_of(doc: dict):
@@ -1283,6 +1291,35 @@ def main() -> int:
               os.readlink(os.path.join(p3, "managed", "current")) == f"fabric-{sha_c}"
               and "\noperator " not in m3 and "operator/policies/authority.json" in m3
               and any("not read" in line and sha_o1 in line for line in out), out)
+
+    print("managed settings: the own-HEAD check asks the operator the runner named")
+    base, own_tree = {"KEEP": "1"}, os.path.join(ROOT, "operator")
+    G, R = roots.ENV_OPERATOR_GIT, roots.ENV_OPERATOR_REF
+    with tempfile.TemporaryDirectory() as exported:
+        order = {
+            "the runner's repository at its ref": (runner_operator_env(own_tree, "/ci/op", "origin/main", base),
+                                                   {**base, G: "/ci/op", R: "origin/main"}),
+            "the runner's repository before an exported tree": (runner_operator_env(exported, "/ci/op", None, base),
+                                                                {**base, G: "/ci/op"}),
+            "an exported tree at its HEAD": (runner_operator_env(exported, None, None, base),
+                                            {**base, G: exported, R: "HEAD"}),
+            "a lone ref for the login's clone": (runner_operator_env(own_tree, None, "origin/x", base), {**base, R: "origin/x"}),
+            "nothing exported: None, the login's clone at origin/main": (runner_operator_env(own_tree, None, None, base), None),
+        }
+    for label, (got, want) in order.items():
+        check(f"runner_operator_env: {label}", got == want, got)
+    # End to end through the import order the fix depends on: instance_fixtures reads _GIT and _REF before
+    # own_instance_tree() pops them, and operator_named_by_runner() hands them back from there.
+    probe_env = {k: v for k, v in os.environ.items() if k != roots.ENV_OPERATOR}
+    probe_env.update({G: "/ci/operator-checkout", R: "origin/main"})
+    probe = subprocess.run(
+        [sys.executable, "-c", "import json, os, sys; sys.path.insert(0, sys.argv[1]); import test_managed_settings as t; "
+         "e = t.operator_named_by_runner() or {}; "
+         "print(json.dumps([e.get(sys.argv[2]), e.get(sys.argv[3]), sys.argv[2] in os.environ, sys.argv[3] in os.environ]))",
+         HERE, G, R], capture_output=True, text=True, env=probe_env, timeout=120)
+    check("a runner exporting only _GIT and _REF: the suite's process loses both, operator_named_by_runner keeps them",
+          probe.returncode == 0 and probe.stdout.strip().splitlines()[-1:] ==
+          [json.dumps(["/ci/operator-checkout", "origin/main", False, False])], (probe.stdout, probe.stderr[-400:]))
 
     print("managed settings: the probe's claude is no session")
     with tempfile.TemporaryDirectory() as tmp:
