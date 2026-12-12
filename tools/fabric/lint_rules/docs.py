@@ -48,9 +48,11 @@ HARNESS_PLACEHOLDER = "{memory_dir}"
 BOTH_TREES = re.compile(r"ADR-\d{3} has a record in both trees ")
 
 
-def adr_findings(root: str | None = None) -> list[str]:
+def adr_findings(root: str | None = None, operator_absent: bool = False) -> list[str]:
     """docs/adr/: tools/fabric/adr.py's check, as lint findings (agent-fabric
-    ADR-001). Absent in a fixture fabric that has no records, which is fine."""
+    ADR-001). Absent in a fixture fabric that has no records, which is fine.
+    `operator_absent`: the run has no operator by design (roots.operator_checks_elsewhere): the engine's own records
+    are checked alone, less the two judgements that need the operator's data (adr.check's `operator_absent`)."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import adr  # noqa: E402 — a sibling module, loaded only when there are records
     import roots  # noqa: E402
@@ -58,6 +60,10 @@ def adr_findings(root: str | None = None) -> list[str]:
     # when one is exported, else the fabric this lint was handed.
     engine = root or layout.FABRIC_ROOT
     tree = roots.operator_root(engine=engine)
+    if operator_absent:
+        if not os.path.isdir(roots.adr_dir(root=engine)):
+            return []
+        return [f"adr (engine tree): {f}" for f in adr.check(engine, operator_absent=True)]
     if not os.path.isdir(roots.adr_dir(root=tree)):
         return []
     if not os.path.isdir(roots.adr_dir(root=engine)) or (
@@ -95,7 +101,10 @@ FABRIC_ADR_RE = re.compile(r"agent-fabric ADR-(\d{3})(?!\d)")
 DOC_PATH_EXEMPT = ("docs/live-checks/", "docs/adr/history/", "docs/adr/ADR-TEMPLATE.md", "memory/", ".agent-fabric/memory/", "tests/", "communication/gzcoord/history/")
 
 
-def doc_path_findings(root: str | None = None) -> list[str]:
+def doc_path_findings(root: str | None = None, operator_absent: bool = False) -> list[str]:
+    """`operator_absent`: the run has no operator by design (roots.operator_checks_elsewhere). A citation of a
+    live check that is not in this tree then cannot be judged, since past move-plan step D the live checks are the
+    operator's alone; it is left out here and lint says so. Every other citation is judged as always."""
     root = root or layout.FABRIC_ROOT
     try:
         files = subprocess.run(["git", "-C", root, "ls-files"], capture_output=True, text=True, check=True).stdout.split()
@@ -146,7 +155,8 @@ def doc_path_findings(root: str | None = None) -> list[str]:
             target = m.group(1)
             if not (os.path.exists(os.path.join(root, target)) or os.path.exists(os.path.join(here, target))
                     or any(target.startswith(lead) and os.path.exists(os.path.join(where, target[len(lead):]))
-                           for lead, where in operator_dirs)):
+                           for lead, where in operator_dirs)
+                    or (operator_absent and target.startswith("docs/live-checks/"))):
                 out.append(f"{rel}: cites {target}, which does not exist")
         for m in FABRIC_ADR_RE.finditer(text):
             if m.group(1) not in numbers:
@@ -154,11 +164,13 @@ def doc_path_findings(root: str | None = None) -> list[str]:
     return sorted(set(out))
 
 
-def harness_source_findings(root: str | None = None) -> list[str]:
+def harness_source_findings(root: str | None = None, live_checks: bool = True) -> list[str]:
     """The capture's shape: frontmatter with its class, the build and model
     it was captured on, the date, and the live check it came from (which must
     exist — the capture is a claim about a build, and the live check is
-    its evidence); the memory-directory placeholder exactly once; hygiene."""
+    its evidence); the memory-directory placeholder exactly once; hygiene. Without `live_checks` (no operator
+    here by design, roots.operator_checks_elsewhere) the live check's existence is not judged, and lint says so;
+    the rest of the shape still is."""
     root = root or layout.FABRIC_ROOT   # at call time: --fabric may have moved it
     path = os.path.join(root, HARNESS_SOURCE)
     if not os.path.isfile(path):
@@ -175,7 +187,7 @@ def harness_source_findings(root: str | None = None) -> list[str]:
         if not meta.get(key):
             out.append(f"{HARNESS_SOURCE}: no `{key}` — the build and model it was captured on, when, and the live check that shows it")
     source = str(meta.get("source") or "")
-    if source and (not source.startswith("docs/live-checks/") or not os.path.isfile(os.path.join(roots.live_checks_dir(engine=root), source[len("docs/live-checks/"):]))):
+    if source and (not source.startswith("docs/live-checks/") or live_checks and not os.path.isfile(os.path.join(roots.live_checks_dir(engine=root), source[len("docs/live-checks/"):]))):
         out.append(f"{HARNESS_SOURCE}: source {source!r} is not an existing docs/live-checks/ note")
     body = FRONTMATTER_RE.sub("", text)
     n = body.count(HARNESS_PLACEHOLDER)
@@ -576,7 +588,7 @@ def settings_repo_findings(root: str) -> list[str]:
     return findings
 
 
-def license_findings(root: str) -> list[str]:
+def license_findings(root: str, registry: bool = True) -> list[str]:
     """This repository is one license, Apache-2.0, throughout — REUSE.toml
     assigns nothing else, but for code ported from elsewhere, which keeps
     its upstream notice beside ours: `Apache-2.0 AND <its license>`, with
@@ -589,13 +601,15 @@ def license_findings(root: str) -> list[str]:
     findings: list[str] = []
     reg_path = roots.projects_registry(engine=root)
     reuse_path = os.path.join(root, "REUSE.toml")
-    if not os.path.exists(reg_path):
+    # Without `registry` (no operator here by design, roots.operator_checks_elsewhere) the registry's half is
+    # lint's to say skipped, and this repository's own licence below is still judged.
+    if registry and not os.path.exists(reg_path):
         return findings
     try:
-        registry = json.load(open(reg_path, encoding="utf-8"))
+        registry_doc = json.load(open(reg_path, encoding="utf-8")) if registry else {}
     except (OSError, ValueError):
         return findings  # the registry's own parse is reported elsewhere
-    for pid, entry in sorted((registry.get("projects") or {}).items()):
+    for pid, entry in sorted((registry_doc.get("projects") or {}).items()):
         lic = entry.get("license")
         if not isinstance(lic, str) or not lic:
             findings.append(f"projects/registry.json: project {pid!r} names no license")

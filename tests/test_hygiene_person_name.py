@@ -13,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 SUBSTITUTED = [
@@ -41,7 +41,12 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
+    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
+    # SKIP line naming it and the file has nothing else to run.
+    try:
+        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
+    except OperatorAbsent:
+        return 0
     # In file order, as the assembler applies them: the account pattern must
     # run before the bare name, or the name eats "andrea" and leaves the tail.
     named = [(re.compile(e["pattern"], re.I if "i" in (e.get("flags") or "") else 0), e["refer_as"]) for e in entries

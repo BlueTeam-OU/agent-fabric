@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 import pwd
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 import roots  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 LOGIN = pwd.getpwuid(os.geteuid()).pw_name   # the agent is the login, never $USER (unset in a container)
 
@@ -349,7 +349,10 @@ def case_every_catalogue_role_renders_under_the_ceiling() -> None:
     account's launch. Every role in the REAL catalogue renders here, for
     a plain (non-locale) agent, under the ceiling; a failure names the
     role and the size, the way the launcher does."""
-    roles = [r["id"] for r in json.load(open(roots.role_catalog(engine=ROOT)))["roles"]]
+    # The operator's catalogue through the live helper (absent: a failure naming it, or a skip where the run has no
+    # operator by design), and the same operator tree handed to the launcher, so the roles and their charters are one
+    # tree's: own_instance_tree() dropped the exported one from this process, not from what OPERATOR read first.
+    roles = [r["id"] for r in live_json(roots.role_catalog(root=OPERATOR))["roles"]]
     assert roles, "the catalogue names roles"
     code = ("import importlib.util, sys, json; "
             "spec = importlib.util.spec_from_file_location('lp', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
@@ -362,7 +365,8 @@ def case_every_catalogue_role_renders_under_the_ceiling() -> None:
             "sys.stdout.write(json.dumps({'max': m.MAX_CHARS, 'sizes': out}))")
     # The tree under test, not whatever AGENT_FABRIC_ROOT names in a session's environment.
     r = subprocess.run([sys.executable, "-c", code, os.path.join(ROOT, "tools", "fabric", "launch_prompt.py"), *roles],
-                       env={**os.environ, "AGENT_FABRIC_ROOT": ROOT}, capture_output=True, text=True)
+                       env={**os.environ, "AGENT_FABRIC_ROOT": ROOT, "AGENT_FABRIC_OPERATOR": OPERATOR},
+                       capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     over = [f"{role}: {size}" for role, size in got["sizes"].items() if not isinstance(size, int) or size > got["max"]]
@@ -532,15 +536,18 @@ def main() -> int:
         case_holder_georgian_addendum_is_kept_as_written,
         case_holder_locale_chooses_the_rendering_not_the_suffix,
         case_shared_pieces_render_per_language_for_every_role]
-    failures = 0
+    failures = skipped = 0
     for case in cases:
         try:
             case()
             print(f"  ok   {case.__name__}")
+        except OperatorAbsent as exc:   # before AssertionError's clause: a skip is neither a pass nor a failure
+            skipped += 1
+            print(skip_line(case.__name__, exc))
         except AssertionError as exc:
             failures += 1
             print(f"  FAIL {case.__name__}: {exc}")
-    print(f"\n{len(cases) - failures}/{len(cases)} passed")
+    print(f"\n{len(cases) - failures - skipped}/{len(cases)} passed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if failures else 0
 
 

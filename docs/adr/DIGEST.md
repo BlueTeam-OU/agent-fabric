@@ -1265,12 +1265,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
 - A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - A 2026-12-10 — CI's signing check reads the operator checkout too, same step; with no operator it answers exit 4, set aside where gated elsewhere; a named operator without signing.json refuses, exit 1 (r7).
+- A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
   step B, operator/, forge keys, fallback, deploy key,
   authority guard, narrow, step D, engine pin, engine-ref,
-  fabric-ref.
+  fabric-ref, operator checks elsewhere,
+  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand, read-only (Accepted)
 

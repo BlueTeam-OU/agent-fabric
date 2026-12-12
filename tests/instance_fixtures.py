@@ -2,7 +2,8 @@
 (agent-fabric ADR-045 §5 rules 2-3): what more than one test needs, kept in
 one place. Each fixture holds only what its readers read. The live readers
 (OPERATOR, live, live_json, live_glob) are the one way a test reads the
-operator's own data, and they fail naming the path when it is absent."""
+operator's own data, and they fail naming the path when it is absent, except
+where the run says the operator's checks run elsewhere (OperatorAbsent)."""
 from __future__ import annotations
 
 import glob
@@ -10,6 +11,7 @@ import json
 import os
 import shutil
 import sys
+import unittest
 
 # The project ids tools/fabric/adr.py reads from projects/registry.json, to
 # tell another project's cited ADR ("gzapp's ADR-075") from this one's. The
@@ -88,10 +90,34 @@ import roots as _roots  # noqa: E402
 OPERATOR = _roots.operator_root(engine=_roots.code_root())
 
 
+# Read once at import, as OPERATOR is: a suite may drop AGENT_FABRIC_* from its own environment before a case reads.
+# True only with roots.ENV_CHECKS_ELSEWHERE=1 (agent-fabric's CI after move-plan step D) AND no operator tree at all.
+CHECKS_ELSEWHERE = _roots.operator_checks_elsewhere(root=OPERATOR)
+
+
+class OperatorAbsent(unittest.SkipTest):
+    """A live-data read in a run that has no operator by design (CHECKS_ELSEWHERE): the case is skipped, never
+    passed. A SkipTest, so unittest counts it as a skip; a hand runner catches it by name (skip_line) before its
+    AssertionError or Exception, or the case would read as a failure."""
+
+
+def skip_line(case: str, exc: OperatorAbsent) -> str:
+    """The line a hand runner prints for a case that raised OperatorAbsent."""
+    return f"  SKIP {case}: {exc}"
+
+
 def live(path: str) -> str:
     """`path` (built with a roots helper on OPERATOR) when it exists; else the failure a live-data case needs:
-    it names the path and the tree it looked in. A live-data case never passes on a tree without the data."""
+    it names the path and the tree it looked in. A live-data case never passes on a tree without the data.
+    The one other answer is OperatorAbsent, where CHECKS_ELSEWHERE: there is no operator tree here by design and
+    the operator repository's CI reads the data. It prints the path first, so the run's log names what was
+    not read (unittest prints no skip reason unless verbose)."""
     if not os.path.exists(path):
+        if CHECKS_ELSEWHERE:
+            why = (f"operator data not read: {path} (no operator tree at {OPERATOR!r}; {_roots.ENV_CHECKS_ELSEWHERE}=1: "
+                   "the operator repository's CI runs this check)")
+            print(f"SKIP {why}", flush=True)
+            raise OperatorAbsent(why)
         raise AssertionError(f"operator data not found: {path} (operator tree {OPERATOR!r}; "
                              f"AGENT_FABRIC_OPERATOR names the tree that holds the live instance data)")
     return path

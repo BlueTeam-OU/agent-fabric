@@ -983,6 +983,10 @@ NOT_FOUND = arm.gh.GhError("gh api GET repos/O/R/contents/.github/workflows", "H
 class ArmRun(unittest.TestCase):
     """arm.arm() in process, with everything it reads replaced: the rules are the policy's."""
     HEAD = "abcdef1234567890abcdef1234567890abcdef12"
+    # The role catalogue arm.catalogue_roles reads to judge an authority or a waiver role: a fixture holding the roles
+    # these cases name, never the operator's (ArmRun is the arm's logic; the live catalogue is lint's and the operator
+    # repository's to judge). "no-such-role" stays out of it on purpose: a case needs a role the catalogue lacks.
+    CATALOGUE_ROLES = ("architect-cto", "brand-comms", "devex-tooling", "fabric-coordinator", "python-dev", "web-dev")
 
     def run_arm(self, policy, work, files=("docs/a.md",), basis="reviewed", body="", boundary_re=r"^policies/", classes=None,
                 load_error=None, extra=(), load_fn=None, drift=(), drift_error=None, role_trailers=None, checks="green", live=None,
@@ -1050,6 +1054,11 @@ class ArmRun(unittest.TestCase):
             st.enter_context(mock.patch.object(arm, "run_reader", side_effect=reader))
             st.enter_context(mock.patch.object(arm.arm_policy, "load", load))
             st.enter_context(mock.patch.object(arm.repo_policy, "check", check))
+            # roots' helper, not arm.catalogue_roles: a case that replaces catalogue_roles itself must still win.
+            catalogue = os.path.join(st.enter_context(tempfile.TemporaryDirectory()), "catalog.json")
+            with open(catalogue, "w", encoding="utf-8") as fh:
+                json.dump({"roles": [{"id": r} for r in ArmRun.CATALOGUE_ROLES]}, fh)
+            st.enter_context(mock.patch.object(arm.roots, "role_catalog", return_value=catalogue))
             st.enter_context(contextlib.redirect_stdout(out))
             st.enter_context(contextlib.redirect_stderr(err))
             try:

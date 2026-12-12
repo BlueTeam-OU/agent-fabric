@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from instance_fixtures import OPERATOR, live_glob, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_glob, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 own_instance_tree()
 
@@ -29,11 +29,22 @@ EXPANDED_PATH = re.compile(r"\$\{?AGENT_FABRIC_ROOT\}?/|(?:\.\./)?agent-fabric/b
 # ...or by a path to the fabric's bin/: no `Bash(<name> *)` rule matches a
 # path, so the session is asked anyway (review of #42, 2026-09-26).
 
+
+
+def _project_texts() -> list[str]:
+    """The projects' own CLAUDE files, or none where the run has no operator by design (live_glob has printed the
+    SKIP line naming them): the scan of the fabric's own texts below still runs."""
+    try:
+        return live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gzcoord", "CLAUDE*.md"))
+    except OperatorAbsent:
+        return []
+
+
 # The texts a session reads and runs commands from.
 SESSION_FACING = (
     glob.glob(os.path.join(ROOT, "communication", "gzcoord", "skills", "*", "SKILL.md"))
     + [os.path.join(ROOT, "policies", "subagent-dispatch", "SKILL.md")]
-    + live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gzcoord", "CLAUDE*.md"))
+    + _project_texts()
     + glob.glob(os.path.join(ROOT, "identities", "prompt", "*.md"))
     + [os.path.join(ROOT, "AGENTS.md"), os.path.join(ROOT, "CLAUDE.md")]
     # What the scripts PRINT into a session's context (the replay hint of a
@@ -144,15 +155,18 @@ def main() -> int:
         test_the_watch_the_hook_prescribes_is_a_bare_command,
         test_every_project_snippet_reruns_the_watch_after_a_quiet_end,
     ]
-    failed = 0
+    failed = skipped = 0
     for case in cases:
         try:
             case()
             print(f"  ok   {case.__name__}")
+        except OperatorAbsent as exc:
+            skipped += 1
+            print(skip_line(case.__name__, exc))
         except AssertionError as exc:
             failed += 1
             print(f"  FAIL {case.__name__}: {exc}")
-    print(f"\n{len(cases) - failed}/{len(cases)} passed")
+    print(f"\n{len(cases) - failed - skipped}/{len(cases)} passed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if failed else 0
 
 

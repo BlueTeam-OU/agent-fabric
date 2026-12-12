@@ -764,8 +764,24 @@ def review_grade_ok(model: str, root: str | None = None, provider: str | None = 
     return model in (load_review_grade(root).get("models") or [])
 
 
+# What `check` cannot judge where the run has no operator by design (roots.operator_checks_elsewhere: agent-fabric's
+# CI after move-plan step D): the operator's routing data. `check` leaves those rules out and `main` says each
+# skipped, one line apiece; the operator repository's CI runs them against the engine at its engine-ref (ADR-045,
+# A 2026-12-12). The engine's own files (capabilities, shims, aliases, effort) are judged whatever the marker says.
+CHECK_SKIPPED_PREFIX = "routing: SKIPPED"
+OPERATOR_CHECKS = (
+    ("the review grade (the review class's models, and that grade's own entries)", "routing/policies/review-grade.json"),
+    ("the profiles overlay (each class resolves on the engine's capabilities and effort alone)", "routing/profiles.json"),
+)
+
+
+def operator_checks_elsewhere(root: str | None = None) -> bool:
+    return roots.operator_checks_elsewhere(engine=root or FABRIC_ROOT)
+
+
 def check(root: str | None = None) -> list[str]:
-    """Consistency findings across the canonical files; empty means clean."""
+    """Consistency findings across the canonical files; empty means clean. Where operator_checks_elsewhere, the
+    rules on the operator's data (OPERATOR_CHECKS) are left out: main() says so."""
     findings: list[str] = []
     caps = load_capabilities(root)
     classes = set(caps.get("classes") or {})
@@ -803,15 +819,18 @@ def check(root: str | None = None) -> list[str]:
                 findings.append(f"shims.json: {entry.get('shim')!r} has no source under routing/shims/{slug}/ "
                                 "(tools/fabric/shim.py pull <slug>)")
     grade = load_review_grade(root)
-    if grade.get("capability") not in classes:
+    # Without the operator's file, load_review_grade answers its default (no models): every review model would read as
+    # ungraded, which says nothing about the engine. Left out there, and said by main().
+    grade_here = not operator_checks_elsewhere(root)
+    if grade_here and grade.get("capability") not in classes:
         findings.append(f"review-grade.json: gates unknown capability {grade.get('capability')!r}")
-    for model in grade.get("models") or []:
+    for model in (grade.get("models") or []) if grade_here else []:
         if not MODEL_ID.fullmatch(model):
             findings.append(f"review-grade.json: {model!r} is not a model id")
     # The review class must be review-grade wherever the fabric names its
     # model: on every model-id provider, and on the harness provider when
     # the column pins a native id (an alias is the harness's choice, ungated).
-    for name, prov in (caps.get("providers") or {}).items():
+    for name, prov in (caps.get("providers") or {}).items() if grade_here else ():
         model = (prov.get("models") or {}).get(grade.get("capability"))
         if model and name in ADAPTERS and ADAPTERS[name].is_model(model):
             if not review_grade_ok(model, root, name):
@@ -1173,6 +1192,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "check":
         findings = check(root)
+        if operator_checks_elsewhere(root):
+            for label, reads in OPERATOR_CHECKS:
+                print(f"{CHECK_SKIPPED_PREFIX} {label}: reads {reads}; this run has no operator tree and "
+                      f"{roots.ENV_CHECKS_ELSEWHERE}=1, so the operator repository's CI runs it")
         for f in findings:
             print(f"  {f}", file=sys.stderr)
         print("routing: clean" if not findings else f"routing: {len(findings)} finding(s)")

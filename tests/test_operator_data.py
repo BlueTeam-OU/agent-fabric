@@ -19,7 +19,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
-from instance_fixtures import OPERATOR, live, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, live_json, skip_line  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 
@@ -47,15 +47,20 @@ def test_every_language_culture_locale_carries_its_reminder() -> None:
 
 
 def main() -> int:
-    fails = 0
+    fails = passed = skipped = 0
     for name, fn in sorted((n, f) for n, f in globals().items() if n.startswith("test_") and callable(f)):
         try:
             fn()
+            passed += 1
             print(f"  ok   {name}")
+        except OperatorAbsent as e:
+            skipped += 1
+            print(skip_line(name, e))
         except Exception as e:  # noqa: BLE001 — a failed check is reported, the next runs
             fails += 1
             print(f"  FAIL {name}: {type(e).__name__}: {e}")
-    print(f"\n{'FAILED' if fails else 'all passed'}")
+    # The last line counts what was skipped: "all passed" over skipped cases reads as checked (#875 F3).
+    print(f"\n{'FAILED' if fails else 'all passed' if not skipped else f'{passed} passed, {skipped} skipped'}")
     return 1 if fails else 0
 
 

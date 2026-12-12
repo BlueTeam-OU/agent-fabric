@@ -11,7 +11,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 
 LEAKS = [
@@ -51,7 +51,12 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
+    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
+    # SKIP line naming it and the file has nothing else to run.
+    try:
+        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
+    except OperatorAbsent:
+        return 0
     fabric = [(re.compile(e["pattern"]), e["label"], e.get("refer_as")) for e in entries
               if e["label"].startswith(("private-network", "a private-network", "a /home/", "a bare /home/"))]
     check("six patterns, each with a label and a refer_as", len(fabric) == 6 and all(t[1] and t[2] for t in fabric))

@@ -86,6 +86,8 @@ DIGEST_BULLET_WORDS = 60
 INDEX_START, INDEX_END = "<!-- adr-index:start -->", "<!-- adr-index:end -->"
 # A bare ADR-NNN inside docs/adr is this repository's; another project's is
 # named with it ("<project>'s ADR-075", "<project> ADR-059") and is not checked here.
+# Where a record's Evidence that is the operator's lives (roots: docs/live-checks/ moves with the operator).
+LIVE_CHECKS = "docs/live-checks/"
 CITE_RE = re.compile(r"(?<![\w-])(?:([A-Za-z][\w.-]*?)(?:'s|’s)?\s+)?ADR-(\d{3})(?!\d)")
 
 
@@ -406,9 +408,16 @@ def replace_table(readme: str, table: str) -> str | None:
     return head + table + tail
 
 
-def check(root: str | None = None, other: str | None = None) -> list[str]:
+def check(root: str | None = None, other: str | None = None, *, operator_absent: bool = False) -> list[str]:
     """`other` is the root of the counterpart tree whose numbers and pillar
-    table count as present (see other_tree); alone, a root is only itself."""
+    table count as present (see other_tree); alone, a root is only itself.
+
+    `operator_absent`: the run has no operator by design (roots.operator_checks_elsewhere, agent-fabric ADR-045
+    rule 9), and `root` is the engine's tree. Two judgements then need the operator's data and are left out, as
+    lint says: an Evidence path under docs/live-checks/ that is not here (the live checks are the operator's), and a
+    citation named with a project ("<project>'s ADR-NNN": which ids are another project's is the operator's registry).
+    Everything else about the engine's own records is judged as always (ADR-045 rule 9: the marker never sets an
+    engine check aside)."""
     d = adr_dir(root)
     adrs, findings = load(root)
     if not adrs:
@@ -493,7 +502,7 @@ def check(root: str | None = None, other: str | None = None) -> list[str]:
         for ev in [x.strip() for x in f.get("Evidence", "").split(",") if x.strip()]:
             if not within(repo, ev):
                 findings.append(f"{rel(a)}: **Evidence:** {ev} is not a path inside the repository")
-            elif not os.path.exists(os.path.join(repo, ev)):
+            elif not os.path.exists(os.path.join(repo, ev)) and not (operator_absent and ev.startswith(LIVE_CHECKS)):
                 findings.append(f"{rel(a)}: **Evidence:** {ev} does not exist")
         secs = [s for s in a["sections"] if s != "Amendments"]
         if secs != list(SECTIONS):
@@ -528,6 +537,12 @@ def check(root: str | None = None, other: str | None = None) -> list[str]:
             findings.append(f"{rel(a)}: an inline attribution {att!r} — who decided and when belong in the header and the history")
         for m in cites(a["text"]):
             if m.group(1) and m.group(1).lower() in foreign:
+                continue
+            # Only the registry tells a project's id from any word before the number ("see ADR-001" captures
+            # "see"), so with none here just the possessive form a project citation takes is left out
+            # ("<project>'s ADR-NNN"); every other citation is still judged.
+            if operator_absent and m.group(1) and m.group(1).lower() != "agent-fabric" and \
+                    m.group(0)[len(m.group(1)):].startswith(("'s", "’s")):
                 continue
             if m.group(2) not in known:
                 findings.append(f"{rel(a)}: cites ADR-{m.group(2)}, which does not exist")

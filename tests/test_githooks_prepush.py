@@ -24,7 +24,8 @@ import tempfile
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS = os.path.join(HERE, "policies", "githooks")
 sys.path.insert(0, os.path.join(HERE, "tests"))
-from instance_fixtures import own_instance_tree, write_json, write_registry  # noqa: E402
+from instance_fixtures import OPERATOR as LIVE_OPERATOR, OperatorAbsent, live_json, own_instance_tree, skip_line, write_json, write_registry  # noqa: E402
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 from signing_fixture import drop_key, make_key  # noqa: E402
 own_instance_tree()
 
@@ -432,8 +433,13 @@ def shipped_patterns() -> None:
                 "auth.json", "AuthKey_X.p8", "android/release.keystore", "config/credentials.json",
                 "content/API-KEY.md", "slack_token", "github-token.json"]
     for project in ("blueteam.ee", "gzapi.ge", "gzapp.decks", "gzapi.brand"):
-        with open(f"{HERE}/projects/{project}/integration/gh/arm.json", encoding="utf-8") as fh:
-            d = json.load(fh)["direct"]
+        # The operator's shipped arm.json, read through the live helper: absent, the case fails naming the path, or,
+        # where the run has no operator by design, says it was not read; run() below takes its fixtures either way.
+        try:
+            d = live_json(roots.project_integration(project, "gh", "arm.json", root=LIVE_OPERATOR))["direct"]
+        except OperatorAbsent as exc:
+            print(skip_line(f"{project}: the shipped pr_paths", exc))
+            continue
         rx = re.compile(d["pr_paths"], re.I)
         print(f"{project}: the shipped pr_paths")
         wrong = [n for n in direct_names if rx.search(n)]

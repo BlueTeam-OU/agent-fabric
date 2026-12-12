@@ -2,19 +2,27 @@
 """The operator's own policies/auto-mode.json, as it is: a fact about the
 operator's data, not about the writer (tests/test_user_settings_auto_mode.py,
 which runs on a fixture policy). Reads the operator tree's live file on purpose (tests/instance_fixtures.live_json), failing naming the path when absent;
-so it is one of the cases a stripped run reports as the instance's own."""
+so it is one of the cases a stripped run reports as the instance's own. In a run marked as having no operator by design
+(ADR-045 rule 9) it is skipped instead, with the line naming the file."""
 from __future__ import annotations
 
 import os
 import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
-POLICY = live_json(roots.policy("auto-mode.json", root=OPERATOR))
+# Every check here is of the operator's file: where the run has no operator by design, live_json prints the SKIP line
+# naming it and the file has nothing else to run.
+try:
+    POLICY = live_json(roots.policy("auto-mode.json", root=OPERATOR))
+except OperatorAbsent:
+    POLICY = None
 
 
 def main() -> int:
+    if POLICY is None:
+        return 0
     fails = 0
 
     def check(label: str, good: bool, detail: object = "") -> None:

@@ -28,11 +28,22 @@ import urllib.error
 import urllib.request
 from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
 scrub_process_env()
-from instance_fixtures import OPERATOR, live_json, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json, own_instance_tree  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 own_instance_tree()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The installer's tree-pin cases build on the codex row's shape (a vendor root, its members, an entrypoint). Where the
+# run has no operator by design they take it from this frozen copy of the operator's row (2026-12-12), so no engine
+# case leaves with the operator's own: the cases that judge the operator's pins are skipped there, never run on this.
+CODEX_FIXTURE = {"projects": {"agent-fabric": {"tools": [{
+    "name": "codex", "proof": "codex --version", "version": "0.162.1", "where": "account",
+    "install": {"version": "0.162.1", "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.162.1-linux-x64.tgz",
+                "sha256": "7417711678b464eee70664126e39e88bb3c84c2928da0e71f14b56e04ff5c09f",
+                "root": "package/vendor/x86_64-unknown-linux-musl",
+                "members": ["bin/codex", "bin/codex-code-mode-host", "codex-package.json", "codex-path/rg",
+                            "codex-resources/bwrap", "codex-resources/zsh/bin/zsh"],
+                "entrypoint": "bin/codex"}}]}}}
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 import tools_check  # noqa: E402
 import tools_install  # noqa: E402
@@ -411,9 +422,15 @@ def main() -> int:
         check("...and one that stays on https is followed (positive control)", follows is not None and follows.full_url == "https://cdn.example.invalid/b", follows)
 
         print("codex — the pin the registry carries (ADR-053 rule 7)")
-        real = live_json(roots.projects_registry(root=OPERATOR))  # the operator tree's, not the account's resolved one
-        decl = tools_install.declarations(real, "codex")
-        check("agent-fabric declares codex as an account tool", [pid for pid, _ in decl] == ["agent-fabric"], decl)
+        try:
+            real = live_json(roots.projects_registry(root=OPERATOR))  # the operator tree's, not the account's resolved one
+        except OperatorAbsent:
+            # No operator here by design: live_json has printed the SKIP line naming the registry. The cases on the
+            # operator's pins (codex, zig, ruff) are skipped; the installer's own cases run on CODEX_FIXTURE.
+            real = None
+        decl = tools_install.declarations(CODEX_FIXTURE if real is None else real, "codex")
+        if real is not None:
+            check("agent-fabric declares codex as an account tool", [pid for pid, _ in decl] == ["agent-fabric"], decl)
         if not decl:   # codex_reg and the size-bound cases below index decl[0]: stop here, the failure above says why
             print(f"{fails} FAILED")
             return 1
@@ -422,15 +439,16 @@ def main() -> int:
         # Measured on the pinned tarball (2026-10-12): Codex spawns bin/codex-code-mode-host beside its resolved
         # executable for every tool call, and uses codex-path/rg (bwrap where the host has none) only through
         # codex-package.json. Installed as bin/codex alone it ran no command at all.
-        check("the pin is a tree: the vendor directory, its entrypoint the binary the gateway's CI runs (its CODEX_BIN)",
-              pin.get("root") == root and pin.get("entrypoint") == "bin/codex" and "member" not in pin, pin)
-        check("the tree holds the tool host, the layout manifest and the helpers it names",
-              {"bin/codex", "bin/codex-code-mode-host", "codex-package.json", "codex-path/rg", "codex-resources/bwrap"}
-              <= set(pin.get("members") or []), pin.get("members"))
-        check("…and not the voice resources a review never uses",
-              not any("voice" in m for m in pin.get("members") or []), pin.get("members"))
-        check("the pin is one the installer can act on, at the released version",
-              tools_install.check_pin(pin) is None and pin.get("version") == "0.162.1" and decl[0][1].get("version") == "0.162.1", pin)
+        if real is not None:
+            check("the pin is a tree: the vendor directory, its entrypoint the binary the gateway's CI runs (its CODEX_BIN)",
+                  pin.get("root") == root and pin.get("entrypoint") == "bin/codex" and "member" not in pin, pin)
+            check("the tree holds the tool host, the layout manifest and the helpers it names",
+                  {"bin/codex", "bin/codex-code-mode-host", "codex-package.json", "codex-path/rg", "codex-resources/bwrap"}
+                  <= set(pin.get("members") or []), pin.get("members"))
+            check("…and not the voice resources a review never uses",
+                  not any("voice" in m for m in pin.get("members") or []), pin.get("members"))
+            check("the pin is one the installer can act on, at the released version",
+                  tools_install.check_pin(pin) is None and pin.get("version") == "0.162.1" and decl[0][1].get("version") == "0.162.1", pin)
         check("the proof's first line, as Codex prints it, is the pinned version",
               tools_install.prints_version("codex-cli 0.162.1", pin.get("version", "")) and not tools_install.prints_version("codex-cli 0.162.10", pin.get("version", "")))
 
@@ -651,15 +669,16 @@ def main() -> int:
         finally:
             tools_install.urllib.request.build_opener, tools_install.MAX_ASSET_BYTES = real_opener, real_bound
 
-        print("zig — the pin the registry carries (j45)")
-        zdecl = tools_install.declarations(real, "zig")
-        check("the deck (agent-fabric-fleetdeck) declares zig as an account tool", [pid for pid, _ in zdecl] == ["agent-fabric-fleetdeck"], zdecl)
-        zpin = zdecl[0][1]["install"] if zdecl else {}
-        check("the pin is the whole 0.16.0 tree from ziglang.org, by the digest ziglang.org's index.json gives",
-              tools_install.check_pin(zpin) is None and zpin.get("version") == "0.16.0" and zpin.get("whole") is True
-              and zpin.get("url") == "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
-              and zpin.get("sha256") == "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
-              and zpin.get("root") == "zig-x86_64-linux-0.16.0" and zpin.get("entrypoint") == "zig" and "members" not in zpin, zpin)
+        if real is not None:
+            print("zig — the pin the registry carries (j45)")
+            zdecl = tools_install.declarations(real, "zig")
+            check("the deck (agent-fabric-fleetdeck) declares zig as an account tool", [pid for pid, _ in zdecl] == ["agent-fabric-fleetdeck"], zdecl)
+            zpin = zdecl[0][1]["install"] if zdecl else {}
+            check("the pin is the whole 0.16.0 tree from ziglang.org, by the digest ziglang.org's index.json gives",
+                  tools_install.check_pin(zpin) is None and zpin.get("version") == "0.16.0" and zpin.get("whole") is True
+                  and zpin.get("url") == "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
+                  and zpin.get("sha256") == "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
+                  and zpin.get("root") == "zig-x86_64-linux-0.16.0" and zpin.get("entrypoint") == "zig" and "members" not in zpin, zpin)
 
         print("archives — the format is the url's, and the bytes must agree")
 
@@ -1353,95 +1372,96 @@ esac
                 else:
                     os.environ[k] = v
 
-        print("ruff — the pin the registry carries (j309), and CI's")
-        ruff_reg = live_json(roots.projects_registry(root=OPERATOR))
-        ruff_decl = tools_install.declarations(ruff_reg, "ruff")
-        check("agent-fabric declares ruff as an account tool", [pid for pid, _ in ruff_decl] == ["agent-fabric"], ruff_decl)
-        if not ruff_decl:
-            print(f"{fails} FAILED")
-            return 1
-        ruff_entry = ruff_decl[0][1]
-        ruff_pin = ruff_entry.get("install") or {}
-        ruff_member = "ruff-x86_64-unknown-linux-musl/ruff"
-        check("the pin is the release's static musl tarball, its member the binary, the version the entry's",
-              ruff_pin.get("version") == ruff_entry.get("version") and ruff_pin.get("member") == ruff_member
-              and ruff_pin.get("url") == f"https://github.com/astral-sh/ruff/releases/download/{ruff_pin.get('version')}/ruff-x86_64-unknown-linux-musl.tar.gz"
-              and tools_install.check_pin(ruff_pin) is None, ruff_pin)
+        if real is not None:
+            print("ruff — the pin the registry carries (j309), and CI's")
+            ruff_reg = live_json(roots.projects_registry(root=OPERATOR))
+            ruff_decl = tools_install.declarations(ruff_reg, "ruff")
+            check("agent-fabric declares ruff as an account tool", [pid for pid, _ in ruff_decl] == ["agent-fabric"], ruff_decl)
+            if not ruff_decl:
+                print(f"{fails} FAILED")
+                return 1
+            ruff_entry = ruff_decl[0][1]
+            ruff_pin = ruff_entry.get("install") or {}
+            ruff_member = "ruff-x86_64-unknown-linux-musl/ruff"
+            check("the pin is the release's static musl tarball, its member the binary, the version the entry's",
+                  ruff_pin.get("version") == ruff_entry.get("version") and ruff_pin.get("member") == ruff_member
+                  and ruff_pin.get("url") == f"https://github.com/astral-sh/ruff/releases/download/{ruff_pin.get('version')}/ruff-x86_64-unknown-linux-musl.tar.gz"
+                  and tools_install.check_pin(ruff_pin) is None, ruff_pin)
 
-        def workflow_ruff_pins(root: str) -> dict[str, list[str]]:
-            """Every `ruff==X` in the workflows, by file: the pip pins CI installs."""
-            found: dict[str, list[str]] = {}
-            wf = os.path.join(root, ".github", "workflows")
-            for name in sorted(os.listdir(wf)):
-                if name.endswith((".yml", ".yaml")):
-                    with open(os.path.join(wf, name), encoding="utf-8") as fh:
-                        text = fh.read()
-                    found[name] = re.findall(r"\bruff==([0-9][\w.]*)", text)
-            return found
+            def workflow_ruff_pins(root: str) -> dict[str, list[str]]:
+                """Every `ruff==X` in the workflows, by file: the pip pins CI installs."""
+                found: dict[str, list[str]] = {}
+                wf = os.path.join(root, ".github", "workflows")
+                for name in sorted(os.listdir(wf)):
+                    if name.endswith((".yml", ".yaml")):
+                        with open(os.path.join(wf, name), encoding="utf-8") as fh:
+                            text = fh.read()
+                        found[name] = re.findall(r"\bruff==([0-9][\w.]*)", text)
+                return found
 
-        def drifted(pins: dict[str, list[str]], version: str) -> list[str]:
-            return sorted({f"{n}: {v}" for n, vs in pins.items() for v in vs if v != version})
+            def drifted(pins: dict[str, list[str]], version: str) -> list[str]:
+                return sorted({f"{n}: {v}" for n, vs in pins.items() for v in vs if v != version})
 
-        wf_pins = workflow_ruff_pins(ROOT)
-        check("positive control: the workflows pin ruff where the search looks", sum(len(v) for v in wf_pins.values()) >= 3, wf_pins)
-        check("no workflow pins a ruff other than the registry's (the two cannot drift)",
-              drifted(wf_pins, ruff_entry.get("version")) == [], drifted(wf_pins, ruff_entry.get("version")))
-        check("negative control: a workflow one patch apart is reported",
-              drifted({"ci.yml": ["0.16.8"], "x.yml": ["0.16.7"]}, "0.16.7") == ["ci.yml: 0.16.8"])
+            wf_pins = workflow_ruff_pins(ROOT)
+            check("positive control: the workflows pin ruff where the search looks", sum(len(v) for v in wf_pins.values()) >= 3, wf_pins)
+            check("no workflow pins a ruff other than the registry's (the two cannot drift)",
+                  drifted(wf_pins, ruff_entry.get("version")) == [], drifted(wf_pins, ruff_entry.get("version")))
+            check("negative control: a workflow one patch apart is reported",
+                  drifted({"ci.yml": ["0.16.8"], "x.yml": ["0.16.7"]}, "0.16.7") == ["ci.yml: 0.16.8"])
 
-        fake_ruff = b'#!/bin/sh\necho "ruff ' + ruff_pin["version"].encode() + b'"\n'
-        ruff_body = tgz({ruff_member: fake_ruff})
-        blocker = os.path.join(tmp, "no-ruff")
-        os.makedirs(blocker)
-        with open(os.path.join(blocker, "ruff"), "w") as fh:
-            fh.write("#!/bin/sh\nexit 127\n")
-        os.chmod(os.path.join(blocker, "ruff"), 0o755)
+            fake_ruff = b'#!/bin/sh\necho "ruff ' + ruff_pin["version"].encode() + b'"\n'
+            ruff_body = tgz({ruff_member: fake_ruff})
+            blocker = os.path.join(tmp, "no-ruff")
+            os.makedirs(blocker)
+            with open(os.path.join(blocker, "ruff"), "w") as fh:
+                fh.write("#!/bin/sh\nexit 127\n")
+            os.chmod(os.path.join(blocker, "ruff"), 0o755)
 
-        def without_ruff(home: str) -> None:
-            """PATH for an install that must not find a ruff already there: CI's jobs pip-install ruff==0.16.7 into
-            /usr/local/bin, and a proof that finds it answers "current" before any fetch (review of #836, F1). A
-            failing ruff ahead of the rest, not a PATH with the directories that hold one removed: a distribution's
-            ruff sits in the directory that holds git (F3). The home's own bin stays first, so an install still wins."""
-            os.environ["PATH"] = ":".join([os.path.join(home, ".local", "bin"), blocker, scrubbed_path])
+            def without_ruff(home: str) -> None:
+                """PATH for an install that must not find a ruff already there: CI's jobs pip-install ruff==0.16.7 into
+                /usr/local/bin, and a proof that finds it answers "current" before any fetch (review of #836, F1). A
+                failing ruff ahead of the rest, not a PATH with the directories that hold one removed: a distribution's
+                ruff sits in the directory that holds git (F3). The home's own bin stays first, so an install still wins."""
+                os.environ["PATH"] = ":".join([os.path.join(home, ".local", "bin"), blocker, scrubbed_path])
 
-        ruff_home = account("agent-fabric")
-        without_ruff(ruff_home)
-        check("precondition: the first ruff on the install's PATH is the failing one, and git is still found",
-              shutil.which("ruff", path=os.environ["PATH"]) == os.path.join(blocker, "ruff")
-              and shutil.which("git", path=os.environ["PATH"]) is not None, os.environ["PATH"])
-        # The registry's own entry, with the digest of the fake tarball: the member, the proof and the layout are the real row's.
-        fake_pin = {"projects": {"agent-fabric": {"tools": [{**ruff_entry, "install": {**ruff_pin, "sha256": sha(ruff_body)}}]}}}
-        r = tools_install.install("ruff", reg=fake_pin, home=ruff_home, fetch=serving(ruff_body))
-        check("the registry's row installs ruff as ~/.local/bin/ruff",
-              r.get("status") == "installed" and listing(ruff_home) == ["ruff"], r)
-        other_home = account("agent-fabric")
-        without_ruff(other_home)
-        r = tools_install.install("ruff", reg=ruff_reg, home=other_home, fetch=serving(ruff_body))
-        check("the real digest refuses a tarball that is not the release's, and places nothing",
-              r.get("status") == "failed" and "not the pinned one" in r.get("reason", "") and listing(other_home) == [],
-              (r, listing(other_home)))
+            ruff_home = account("agent-fabric")
+            without_ruff(ruff_home)
+            check("precondition: the first ruff on the install's PATH is the failing one, and git is still found",
+                  shutil.which("ruff", path=os.environ["PATH"]) == os.path.join(blocker, "ruff")
+                  and shutil.which("git", path=os.environ["PATH"]) is not None, os.environ["PATH"])
+            # The registry's own entry, with the digest of the fake tarball: the member, the proof and the layout are the real row's.
+            fake_pin = {"projects": {"agent-fabric": {"tools": [{**ruff_entry, "install": {**ruff_pin, "sha256": sha(ruff_body)}}]}}}
+            r = tools_install.install("ruff", reg=fake_pin, home=ruff_home, fetch=serving(ruff_body))
+            check("the registry's row installs ruff as ~/.local/bin/ruff",
+                  r.get("status") == "installed" and listing(ruff_home) == ["ruff"], r)
+            other_home = account("agent-fabric")
+            without_ruff(other_home)
+            r = tools_install.install("ruff", reg=ruff_reg, home=other_home, fetch=serving(ruff_body))
+            check("the real digest refuses a tarball that is not the release's, and places nothing",
+                  r.get("status") == "failed" and "not the pinned one" in r.get("reason", "") and listing(other_home) == [],
+                  (r, listing(other_home)))
 
-        # An account without ruff: what the control agent's `tools` report is made of says it is missing.
-        bare = os.path.join(tmp, "ruff-bare")
-        os.makedirs(os.path.join(bare, "home"))
-        os.makedirs(os.path.join(bare, "bin"))
-        ruff_env = {"PATH": os.path.join(bare, "bin"), "HOME": os.path.join(bare, "home"), "AGENT_FABRIC_ROOT": ROOT,
-                    # The subprocess reads the registry the converted reads above read, not the engine's own operator/.
-                    "AGENT_FABRIC_OPERATOR": OPERATOR, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        ruff_cli = [sys.executable, os.path.join(ROOT, "tools", "fabric", "tools_check.py"), "--project", "agent-fabric", "--json"]
+            # An account without ruff: what the control agent's `tools` report is made of says it is missing.
+            bare = os.path.join(tmp, "ruff-bare")
+            os.makedirs(os.path.join(bare, "home"))
+            os.makedirs(os.path.join(bare, "bin"))
+            ruff_env = {"PATH": os.path.join(bare, "bin"), "HOME": os.path.join(bare, "home"), "AGENT_FABRIC_ROOT": ROOT,
+                        # The subprocess reads the registry the converted reads above read, not the engine's own operator/.
+                        "AGENT_FABRIC_OPERATOR": OPERATOR, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            ruff_cli = [sys.executable, os.path.join(ROOT, "tools", "fabric", "tools_check.py"), "--project", "agent-fabric", "--json"]
 
-        def ruff_row() -> dict:
-            out = subprocess.run(ruff_cli, capture_output=True, text=True, env=ruff_env, timeout=120, stdin=subprocess.DEVNULL)
-            rows = [t for t in json.loads(out.stdout)["tools"] if t["name"] == "ruff"]
-            return rows[0] if rows else {}
+            def ruff_row() -> dict:
+                out = subprocess.run(ruff_cli, capture_output=True, text=True, env=ruff_env, timeout=120, stdin=subprocess.DEVNULL)
+                rows = [t for t in json.loads(out.stdout)["tools"] if t["name"] == "ruff"]
+                return rows[0] if rows else {}
 
-        row = ruff_row()
-        check("an account without ruff is reported ruff: missing, optional", (row.get("status"), row.get("optional")) == ("missing", True), row)
-        with open(os.path.join(bare, "bin", "ruff"), "wb") as fh:
-            fh.write(fake_ruff)
-        os.chmod(os.path.join(bare, "bin", "ruff"), 0o755)
-        row = ruff_row()
-        check("...and ok once it is there (positive control)", row.get("status") == "ok", row)
+            row = ruff_row()
+            check("an account without ruff is reported ruff: missing, optional", (row.get("status"), row.get("optional")) == ("missing", True), row)
+            with open(os.path.join(bare, "bin", "ruff"), "wb") as fh:
+                fh.write(fake_ruff)
+            os.chmod(os.path.join(bare, "bin", "ruff"), 0o755)
+            row = ruff_row()
+            check("...and ok once it is there (positive control)", row.get("status") == "ok", row)
 
         print("fabric-tools --install — the command")
         os.environ["PATH"] = saved_path

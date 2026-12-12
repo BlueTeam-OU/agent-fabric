@@ -38,12 +38,13 @@ SCANNED = ("tests", "communication/gzcoord/tests")
 # fixtures (fabric-coordinator's request 01a11d15-2dc2-7cc9-8e7b-770a36dcf895).
 DELIBERATE = {
     "tests/memory_expand_measure.py": "the linked-sections measurement (ADR-049 follow-up) reads the operator's own committed corpus on purpose: not a test, a report of that corpus",
-    "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",
 }
 
 # These check a fact of the operator's own data and read it through tests/instance_fixtures (OPERATOR, live, live_json,
 # live_glob over roots helpers), never a join on the checkout: they fail, naming the path, when no operator tree is found,
-# and a glob that matches nothing fails (ADR-045 step D readiness, R2a). Not in ALLOWED: the scan has nothing to allow.
+# and a glob that matches nothing fails (ADR-045 step D readiness, R2a). The one exception is a run marked as having no
+# operator by design (AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1, ADR-045 rule 9): there a live read with no operator tree
+# is a skip that names the path (instance_fixtures.OperatorAbsent). Not in ALLOWED: the scan has nothing to allow.
 THROUGH_ROOTS = {
     "tests/test_availability_policy.py": "one case pins the committed policy's shape (OpenAI the less tolerant): the operator's own data",
     "tests/test_operator_data.py": "the committed operator keys parse as the daemons read them, and every locale carries its reminder: the operator's own data",
@@ -61,29 +62,24 @@ THROUGH_ROOTS = {
     "tests/test_hygiene_outside_address.py": "the committed policies/hygiene.json keeps an outside (public) IPv4 or IPv6 address out of a slice: the operator's own list",
     "tests/test_hygiene_private_network.py": "the committed policies/hygiene.json keeps private-network addresses and /home/<login>/ paths out of a slice: the operator's own list",
     "tests/test_registry_id.py": "every id the committed projects/registry.json holds matches the registry-id grammar, so the two cannot drift: the operator's own file",
+    "tests/test_githooks_prepush.py": "the brand projects' committed direct.pr_paths send secret-shaped files to a pull request and design files direct: the operator's own files",
+    "tests/test_launch_prompt.py": "every role of the real catalogue renders under the prompt ceiling: the operator's own roles",
+    "tests/test_managed_settings.py": "one check snapshots the checkout's own HEAD and expects the operator's tree in it: the operator's own data (j168)",
+    "tests/test_memory_expected_hits.py": "the offline expected-hit set is run against the operator's own committed corpus (ADR-049 rule 7: the hits are a fact of that corpus)",
+    "tests/test_roots_readers.py": "lint over a copy of the operator's data prints what it prints without one, and reads the role files an engine lacks from it: the operator's roles",
+    "tests/test_adr.py": "the decision records are checked as the corpus they are (the records are instance data, ADR-045 §5 rule 2)",
 }
 
 # What a stripped run (tests/stripped_run.py) reports as red on purpose: the
-# deliberate files, the ones that read through roots (THROUGH_ROOTS), and three that read the operator's data in a way the scan
-# does not follow (docs/adr: the engine's corpus is checked on purpose; one
-# case of each other reads a registry or the roles as the operator keeps them).
+# deliberate files, the ones that read through roots (THROUGH_ROOTS), and two that read the operator's data in a way the scan
+# does not follow (one case of each reads a policy or a registry as the operator keeps them).
 STRIPPED_RED = {
     **DELIBERATE,
     **THROUGH_ROOTS,
-    # Reads the operator's committed corpus through roots.memory_dir, which the source scan follows to no live path: not an
-    # allowance, but a stripped copy has no corpus, so it is red there on purpose (ADR-049 rule 7: the hits are a fact of that corpus).
-    "tests/test_memory_expected_hits.py": "the offline expected-hit set is run against the operator's own committed corpus",
     # Reads what the committed authority.json grants devex-tooling through roots.policy, which the source scan follows to no live
     # path: not an allowance, but a stripped copy has no policy, so it is red there on purpose.
     "tests/test_contributors.py": "one case reads what the committed authority.json grants devex-tooling (j574): the operator's own policy; skipped on a stripped copy",
-    # Reads the real role catalogue through roots.role_catalog, which the source scan follows to no live path: red on a stripped copy on purpose.
-    "tests/test_launch_prompt.py": "every role of the real catalogue renders under the prompt ceiling: the operator's own roles",
-    "tests/test_adr.py": "the decision records are checked as the corpus they are (the records are instance data, ADR-045 §5 rule 2)",
-    # One case snapshots this checkout's own HEAD and asserts operator/'s roles, policies, routing and registries are in it: a stripped
-    # copy has no operator/, so that case is red there on purpose (the file's other cases pass on one).
-    "tests/test_managed_settings.py": "one case snapshots the checkout's own HEAD and expects the operator's tree in it: the operator's own data (j168)",
     "tests/test_workingcopy.py": "the moved BlueTeam projects resolve under both organizations: a fact of the operator's registry",
-    "tests/test_roots_readers.py": "lint over a copy of the operator's data prints what it prints without one: the operator's roles",
 }
 
 # Read the live instance files in a way no source scan follows — a whole
@@ -320,8 +316,12 @@ def case_a_live_read_on_a_tree_without_the_data_fails_naming_the_path() -> None:
     """The helpers the converted tests read operator data through: a missing path, an empty directory's glob and an
     absent file each fail with the path in the message; each has its positive control on a tree that holds the data."""
     import tempfile
+    from unittest import mock
+    import instance_fixtures
     from instance_fixtures import live, live_glob, live_json
-    with tempfile.TemporaryDirectory() as tmp:
+    # The unmarked answer whatever this run's marker: on a run with no operator by design (CHECKS_ELSEWHERE) the
+    # helpers skip instead, which tests/test_operator_checks_elsewhere.py holds; this case is the failure's wording.
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(instance_fixtures, "CHECKS_ELSEWHERE", False):
         empty = os.path.join(tmp, "projects")
         os.mkdir(empty)
         for call in (lambda: live(os.path.join(tmp, "policies", "x.json")), lambda: live_json(os.path.join(tmp, "x.json")),

@@ -16,7 +16,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric", "github"))
-from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 from lint_rules import schema as lint_schema  # noqa: E402
 import arm_policy  # noqa: E402
@@ -74,27 +74,33 @@ def mutated(base: dict, *path: str, value: object) -> dict:
 
 check("the fleet default", DEFAULT, True)
 check("a queue policy", QUEUE, True)
-REAL = live_json(roots.policy("arming.json", root=OPERATOR))
-check("the committed policies/arming.json", REAL, True)
+# The committed policy's cases need the operator's file; where the run has no operator by design (OperatorAbsent:
+# live_json has printed the SKIP line naming it) they are skipped, and every fixture case below still runs.
 try:
-    applied = arm_policy.validate(REAL, "policies/arming.json")
-    # The file equals the built-in default on today's keys, so a reader that ignored its document would answer the same
-    # for the file itself: the control is a copy with one value moved, which only a reader that applies it reflects.
-    moved = arm_policy.validate({**REAL, "commits": {**REAL["commits"], "min": REAL["commits"]["min"] + 1}}, "moved")
-    ok = (applied["mode"] == REAL["mode"] and applied["commits"]["min"] == REAL["commits"]["min"]
-          and moved["commits"]["min"] == REAL["commits"]["min"] + 1)
-    detail = {"applied": applied, "moved": moved}
-except arm_policy.PolicyError as e:
-    ok, detail = False, e
-print(f"  {'ok  ' if ok else 'FAIL'} the committed policies/arming.json [arm_policy.validate]" + ("" if ok else f": {detail}"))
-failures += not ok
-try:   # the control: the reader refuses what the schema refuses, so the line above can fail
-    arm_policy.validate({**REAL, "autoo": True}, "policies/arming.json")
-    ok = False
-except arm_policy.PolicyError as e:
-    ok = "autoo" in str(e)
-print(f"  {'ok  ' if ok else 'FAIL'} arm_policy.validate refuses an unknown key in the committed policy")
-failures += not ok
+    REAL = live_json(roots.policy("arming.json", root=OPERATOR))
+except OperatorAbsent:
+    REAL = None
+if REAL is not None:
+    check("the committed policies/arming.json", REAL, True)
+    try:
+        applied = arm_policy.validate(REAL, "policies/arming.json")
+        # The file equals the built-in default on today's keys, so a reader that ignored its document would answer the same
+        # for the file itself: the control is a copy with one value moved, which only a reader that applies it reflects.
+        moved = arm_policy.validate({**REAL, "commits": {**REAL["commits"], "min": REAL["commits"]["min"] + 1}}, "moved")
+        ok = (applied["mode"] == REAL["mode"] and applied["commits"]["min"] == REAL["commits"]["min"]
+              and moved["commits"]["min"] == REAL["commits"]["min"] + 1)
+        detail = {"applied": applied, "moved": moved}
+    except arm_policy.PolicyError as e:
+        ok, detail = False, e
+    print(f"  {'ok  ' if ok else 'FAIL'} the committed policies/arming.json [arm_policy.validate]" + ("" if ok else f": {detail}"))
+    failures += not ok
+    try:   # the control: the reader refuses what the schema refuses, so the line above can fail
+        arm_policy.validate({**REAL, "autoo": True}, "policies/arming.json")
+        ok = False
+    except arm_policy.PolicyError as e:
+        ok = "autoo" in str(e)
+    print(f"  {'ok  ' if ok else 'FAIL'} arm_policy.validate refuses an unknown key in the committed policy")
+    failures += not ok
 check("an empty policy (every field optional)", {}, True)
 check("auto with an unknown key", {"mode": "auto", "autoo": True}, False, "autoo")
 check("an unknown key nested", mutated(QUEUE, "queue", "depth", value=3), False, "depth")
@@ -121,9 +127,10 @@ check("armed_status another name", mutated(DEFAULT, "armed_status", value="gate/
 check("armed_status empty", mutated(DEFAULT, "armed_status", value=""), False, "")
 check("armed_status padded", mutated(DEFAULT, "armed_status", value="fabric/armed "), False, "")
 check("armed_status a list", mutated(DEFAULT, "armed_status", value=["fabric/armed"]), False, "")
-ok = REAL.get("armed_status") == "fabric/armed"
-print(f"  {'ok  ' if ok else 'FAIL'} the committed policies/arming.json sets armed_status to fabric/armed" + ("" if ok else f": {REAL.get('armed_status')!r}"))
-failures += not ok
+if REAL is not None:
+    ok = REAL.get("armed_status") == "fabric/armed"
+    print(f"  {'ok  ' if ok else 'FAIL'} the committed policies/arming.json sets armed_status to fabric/armed" + ("" if ok else f": {REAL.get('armed_status')!r}"))
+    failures += not ok
 
 print(f"\n{'all passed' if not failures else f'{failures} failed'}")
 sys.exit(1 if failures else 0)

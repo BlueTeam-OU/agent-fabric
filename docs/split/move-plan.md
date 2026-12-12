@@ -304,7 +304,10 @@ falls back to the account's operator clone, `<home>/projects/blueteam-fabric`, b
 `checkout_root` already takes it. It is never read from the session's environment. Rule 1's transition ends here as
 the record says: `engine_root()` stops honouring `AGENT_FABRIC_ROOT`. Whether that lands in
 step D or in a pull request right after it is the owner's choice. Engine CI reads its
-instance data from the operator's `main` (§4).
+instance data from the operator's `main` (§4). The checks that read operator data (the corpus lint's operator rules, `routing.py check`'s review grade, the
+live-data tests) run from then on in blueteam-fabric's CI against `engine-ref`, and agent-fabric's CI, finding no
+operator tree on `origin/main` or the head under test, sets `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, so each says it was skipped
+(ADR-045 rule 9).
 
 **Step E: distribution.** One account first: pull both checkouts, relaunch, run
 `fabric-status`, `fabric-adr lookup`, a dispatch and a commit (signing reads the moved
@@ -328,6 +331,9 @@ exist").
   and loudly.
 - **The authority guard can narrow without a word** (precondition 6). Of everything that
   breaks, this is the one that would pass rather than fail.
+- **An operator-data check could pass on nothing after step D.** It is set aside only where the run is marked
+  `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1` and no operator tree is found, with a line naming it, and runs in
+  blueteam-fabric's CI instead (ADR-045 rule 9); unmarked, a missing operator still fails.
 - **Two copies between steps C and D.** After step C the operator's `main` holds a copy of
   data agent-fabric still writes. A reader that takes the clone first reads it stale
   (precondition 7), and a §1 change made there would conflict with step D's re-run. Until
