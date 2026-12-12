@@ -78,3 +78,7 @@ Denying forks outright was rejected: a fork is the one dispatch that
 carries the session's context, which a brief cannot always restate. The
 guard runs from the managed snapshot, so the rule holds on a host once
 its operator installs main's managed settings.
+
+### Amendment 2026-12-12 — The legal-expert role's session is Fable 5.2, a role layer
+
+The owner, 2026-12-12: every holder of the legal-expert role (legal-expert-ge, legal-expert-ch, legal-expert-ee-eu) runs its session on Fable 5.2 at high effort. The role, not each login, is the unit, so the choice is a role layer in `operator/routing/profiles.json` (`roles.legal-expert.providers.anthropic.session`), as python-dev's Sonnet 5.5 is, and a new holder takes it without an edit. The level rides the same layer (ADR-006, A 2026-12-12). The id is the one architect-cto-01 has run on since the pin moved to Claude Code 2.1.322 (A 2026-11-10), so no new id enters routing. Each holder's own session at the next launch is still to be read back into `docs/live-checks/` (rule 10). The capability classes are unchanged.

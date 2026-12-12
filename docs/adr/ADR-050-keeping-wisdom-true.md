@@ -248,6 +248,10 @@ tree; the words after it say what happens until it is.
 12. **Hygiene patterns.** `policies/hygiene.json` has patterns for
     private-network addresses and for `/home/<login>/` paths, applied in
     every project as ADR-013 rule 10 applies the existing ones.
+    `/home/runner` is exempt: GitHub's hosted-runner account, the same on
+    every hosted runner, names no account of ours, and a CI path under it
+    is a measured fact. Another service account's home is exempted only
+    once one is observed redacted (A 2026-12-12).
 13. **The drain runs per project.** The assembler has no domain-only mode;
     a drain is one run per project, and a run that lacks a project's
     working copy writes nothing for it.
@@ -322,3 +326,4 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | 2026-12-04 | A memory rewritten under a new heading replaces its own claim | §5 rule 11: a same-agent claim of a single-claim topic replaces it with no shared cue (not yet built) |
 | 2026-12-05 | The single-claim rewrite is built, with its two exceptions | §5 rule 11: built (#780, j184); a corrected file and a drain bringing more than one claim keep the cue test |
 | 2026-12-11 | The same evidence under a new topic replaces its own section | §5 rule 11: a single-agent section whose `derived_from` is a claim's whole evidence is replaced across topics and the flat migration; lint refuses one `derived_from` set twice; built (assembler #866, j214; lint #863, j197) |
+| 2026-12-12 | `/home/runner` is no login's home | §5 rule 12: GitHub's hosted-runner home stays in a slice; any other `/home/<login>` is still redacted (InterWeave #735 F6, j77) |

@@ -2179,6 +2179,7 @@ def _drift_cells(r: dict) -> str:
             out += "  managed in force"
         else:
             out += f"  managed {esc(st).upper()}"
+    out += _launched_cell(r.get("session"))
     n = dig(r.get("session"), "on_old_sign_in")
     if isinstance(n, int) and not isinstance(n, bool) and n > 0:
         out += f"  OLD ACCOUNT: {n} session{'s' if n != 1 else ''} (relaunch)"
@@ -2197,6 +2198,35 @@ def _drift_cells(r: dict) -> str:
         blocked = i.get("blocked")
         if isinstance(blocked, dict) and blocked:
             out += f"  outbox BLOCKED {S(sum(n for n in blocked.values() if isinstance(n, int) and not isinstance(n, bool)))}"
+    return out
+
+
+# launched.NO_LEVEL: a session with no level among several in a joined effort. Repeated, not imported: the reply is
+# another host's daemon's, and the client renders what it was sent.
+_NO_LEVEL = "-"
+
+
+def _effort_text(effort: Any) -> str:
+    """An effort as the cell says it: no level (null, or NO_LEVEL in a joined list) is "no effort", and the level
+    `none` stays "none"."""
+    if not isinstance(effort, str):
+        return "no effort"
+    return ",".join("no effort" if part == _NO_LEVEL else esc(part) for part in effort.split(","))
+
+
+def _launched_cell(sec: Any) -> str:
+    """The session's launched model and effort, and a relaunch notice where routing now resolves otherwise. A cell of
+    the row, not a column: the fabric column before it has no fixed width. Nothing for an account with no session or
+    a reply of an older daemon, which carries neither key. Where the joined lists of several sessions read the same
+    on both sides, the notice names no values rather than two identical ones."""
+    if not isinstance(sec, dict) or not isinstance(sec.get("model"), str):
+        return ""
+    launched = f"{esc(sec['model'])} {_effort_text(sec.get('effort'))}"
+    out = f"  {launched}"
+    res = sec.get("resolved")
+    if sec.get("drift") is True and isinstance(res, dict):
+        now = f"{esc(res.get('model'))} {_effort_text(res.get('effort'))}"
+        out += "  DRIFT (relaunch)" if now == launched else f"  DRIFT: routing now {now} (relaunch)"
     return out
 
 

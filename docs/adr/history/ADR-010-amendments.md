@@ -436,3 +436,40 @@ What still bypasses the shim, accepted as `/usr/bin/cargo` named by path is (202
   build runs unleased on Fedora's cargo, not the rustup one (`install_cpu_shims.py`).
 
 Written by fabric-coordinator as job j1397.
+
+### Amendment 2026-12-12 — Provisioning's privileged surface: batching only inside the account's own shell; a probe error stops the run
+
+§5 rule 6 and a new rule 17. They record what BlueTeam-OU/agent-fabric#663 (j168, built by python-dev-03,
+merged 2026-11-18) decided about provisioning's privileged calls, which until now only the PR and a rationale
+slice said.
+
+python-dev-03 measured `new_agent.py` at 50 sudo calls per new account, 18 of them login shells (REPLY
+01a1eff2). The owner's REQUEST 01a1eff3, with the correction 01a1eff4, offered four items, and the
+decision of 2026-11-18 was:
+
+- **Item 1, built.** Step 4's git reads and writes, and step 10's read-backs, are each one login shell as the
+  account, with a tag or a frame per check; a missing, repeated or malformed one stops the step.
+- **Item 2, built.** The path probes are one `fabric-python -I` call as the account, not eight `sudo test`
+  calls as root. The account owns every path asked about, so the probe needs no root.
+- **Item 3, declined.** One root helper for the account setup (`useradd` through `chown`) would widen the root
+  surface to save about six execs.
+- **Item 4, declined.** One root batch for the whole run would run the account's network fetches and installers
+  as root.
+
+In the fixture the run went from 50 sudo calls to 41, and from 18 login shells to 12.
+
+The behaviour change in item 2 was said in the PR and accepted (REQUEST 01a1f04e). `sudo test` had read every
+failure as "no", so an unreadable path counted as a missing one. Now only ENOENT and ENOTDIR mean absent, and any
+other error stops the run (`PATH_PROBE` in `tools/fabric/provisioning/worker.py`).
+
+Two exceptions were left as they are and declined as jobs:
+
+- The root `test -S` of the user-manager bus in `carrier_step.py` still reads a failure as "no", at two call
+  sites, and rule 6 names both rather than hiding them. In `start` its "no" starts nothing and says so, and a
+  re-run completes the account. In `leave_dormant`, for a moved account, a failed probe is read as no user
+  manager: the account is left dormant and its units are not stopped.
+- The test fixture still downgrades `bash -lc` to `-c`, so a real host's profile.d is not exercised by the suite.
+
+The live read-back on a real host is job j982, at j924's first run. It is not done in this amendment.
+
+Written by fabric-coordinator as job j73 (moved from develop-qzapp/user's j981, REQUEST 01a24d81).

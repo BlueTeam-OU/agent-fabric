@@ -335,6 +335,56 @@ def test_the_session_level_is_judged_like_a_class(tmp: str) -> None:
     assert any("providers.anthropic.session: null" in f for f in routing.check(root)), routing.check(root)
 
 
+def test_a_profile_layer_names_its_sessions_level(tmp: str) -> None:
+    """A role layer moved its session's model and never its level, because
+    session_effort() read routing/effort.json alone (the owner, 2026-12-12:
+    the legal-expert role at high). `providers.<p>.effort.session` is the
+    layer's own level: nearest layer first, judged exact on the layer's
+    session model, and refused where a provider launches no session."""
+    root = scratch_root(tmp)
+    prof = roots.routing_profiles(engine=root)
+    p = json.load(open(prof, encoding="utf-8"))
+    base = routing.session_effort("anthropic", root=root)
+    p.setdefault("roles", {})["lawyer"] = {"providers": {"anthropic": {"session": "claude-opus-5-5",
+                                                                       "effort": {"session": "low"}}}}
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    assert base != "low", f"the control must differ from the layer's level: {base}"
+    assert routing.session_effort("anthropic", "lawyer", root=root) == "low"
+    assert routing.session_effort("anthropic", "someone-else", root=root) == base, "another role keeps the file's"
+    assert routing.session_effort("openrouter", "lawyer", root=root) == routing.session_effort("openrouter", root=root), \
+        "an anthropic layer says nothing about the broker's session"
+    assert not [f for f in routing.check(root) if "effort.session" in f], routing.check(root)
+    # The nearest layer wins, as for a model: an agent's own level over its role's.
+    p.setdefault("agents", {})["lawyer-01"] = {"providers": {"anthropic": {"effort": {"session": "xhigh"}}}}
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    assert routing.session_effort("anthropic", "lawyer", "lawyer-01", root=root) == "xhigh"
+    local = {"providers": {"anthropic": {"effort": {"session": "max"}}}}
+    assert routing.session_effort("anthropic", "lawyer", "lawyer-01", local, root=root) == "max"
+    # A level the layer's model does not take as it is is a finding naming the layer.
+    p["roles"]["lawyer"]["providers"]["anthropic"]["effort"]["session"] = "none"
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    bad = [f for f in routing.check(root) if "roles.lawyer.providers.anthropic.effort.session" in f]
+    assert len(bad) == 1 and "'none'" in bad[0] and "'low'" in bad[0], routing.check(root)
+    # The defaults' layer is judged too, with no role or agent: its level outranks the file's (review 6312407153 F3).
+    del p["roles"]["lawyer"]
+    p["defaults"]["providers"]["anthropic"].setdefault("effort", {})["session"] = "none"
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    bad = [f for f in routing.check(root) if "defaults.providers.anthropic.effort.session" in f]
+    assert len(bad) == 1 and "'none'" in bad[0] and "'low'" in bad[0], routing.check(root)
+    p["defaults"]["providers"]["anthropic"]["effort"]["session"] = "high"
+    json.dump(p, open(prof, "w", encoding="utf-8"))
+    assert not [f for f in routing.check(root) if "effort.session" in f], routing.check(root)
+    # The class levels stay classes: a session key is not walked as one.
+    assert "session" not in routing.merged_provider("anthropic", "lawyer", root=root)["effort"]
+    # An engine has no session to give a level to.
+    try:
+        routing.normalize_layer({"providers": {"openai": {"effort": {"session": "high"}}}}, "local", root)
+    except ValueError as exc:
+        assert "launches no session" in str(exc), exc
+    else:
+        raise AssertionError("an openai layer's effort.session was accepted")
+
+
 def test_an_agent_layer_outranks_a_committed_acknowledgement(tmp: str) -> None:
     """The acknowledgement is the committed INTENT for a column, so it sits
     UNDER the profile and agent layers exactly as a model id does. It sat
@@ -552,6 +602,23 @@ def test_the_capability_column_validates_against_its_schema() -> None:
     doc["providers"]["openai"]["resolution"] = "codex"
     assert validate_json(schema, doc, "capabilities") != []
 
+
+
+def test_a_profile_layer_names_its_session_level_and_no_class_level() -> None:
+    """ADR-006 rule 1: a class's level is routing/effort.json's, and a
+    profile layer may name only its session's own. The schema admitted the
+    five classes beside `session` in every layer, and lint and check() were
+    then silent on a committed class level (review 6312407153 F2)."""
+    from lint_rules.schema import validate_json
+    schema = json.load(open(os.path.join(ROOT, "routing", "schemas", "model-profiles.schema.json"), encoding="utf-8"))
+    doc = json.load(open(os.path.join(instance_fixtures._ROUTING_FIXTURE, "profiles.json"), encoding="utf-8"))
+    assert validate_json(schema, doc, "profiles") == [], validate_json(schema, doc, "profiles")
+    for provider in ("anthropic", "openrouter"):
+        doc.setdefault("roles", {})["r1"] = {"providers": {provider: {"effort": {"session": "high"}}}}
+        assert validate_json(schema, doc, "profiles") == [], (provider, validate_json(schema, doc, "profiles"))
+        doc["roles"]["r1"]["providers"][provider]["effort"]["code-high"] = "max"
+        bad = validate_json(schema, doc, "profiles")
+        assert bad and any("code-high" in f for f in bad), (provider, bad)
 
 def test_resolve_names_why_it_cannot_answer(tmp: str) -> None:
     """`routing.py resolve` is what a caller quotes when it refuses: one line
@@ -776,6 +843,7 @@ def main() -> int:
         test_a_vendor_that_remaps_upward_is_not_clamped_down,
         test_a_downgrade_is_refused_until_it_is_written_down,
         test_the_session_level_is_judged_like_a_class,
+        test_a_profile_layer_names_its_sessions_level,
         test_an_agent_layer_outranks_a_committed_acknowledgement,
         test_a_level_below_the_models_floor_is_raised_not_dropped,
         test_no_model_pinned_is_not_a_claim_about_a_model,
@@ -787,6 +855,7 @@ def main() -> int:
         test_codex_spells_a_level_on_its_command_line,
         test_an_engine_layer_names_only_what_the_engine_runs,
         test_the_capability_column_validates_against_its_schema,
+        test_a_profile_layer_names_its_session_level_and_no_class_level,
         test_resolve_names_why_it_cannot_answer,
         test_composite_is_derived_not_stored,
         test_a_non_glm_model_gets_no_shim,

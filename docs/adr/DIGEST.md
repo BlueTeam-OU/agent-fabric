@@ -214,6 +214,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-12 — `code-plan` is Fable 5.2 and the review class stays Opus 5.5, both at high effort; read-back pending (§2).
 - A 2026-11-27 — a `code-high` dispatch is no longer asked; `code-plan` still is (§5 rule 2).
 - A 2026-12-07 — a `fork` dispatch is denied without `isolation: "worktree"`; its model is not checked (§5 rule 12).
+- A 2026-12-12 — the legal-expert role's session is Fable 5.2, a role layer (§2).
 - Keywords: model, routing, capability class, alias, provider, OpenRouter,
   broker, review-grade, shim, preset, Opus 5.5, Sonnet 5.5, Fable 5.2, DeepSeek, GLM, profile.
 
@@ -236,6 +237,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-10 — `CLAUDE_CODE_SUBAGENT_EFFORT` is refused like
   `CLAUDE_CODE_EFFORT_LEVEL`: it moves the level of every subagent whose file names none (§5 rule 6).
 - A 2026-11-12 — plain claude's `code-plan` and `code-review` ask `high`, the rest `medium` (§2).
+- A 2026-12-12 — a profile layer may name its session's level (`providers.<p>.effort.session`), judged exact on its model; legal-expert asks `high` (§2, §5 rules 1, 3).
 - Keywords: effort, reasoning, thinking, level, clamp, medium, high,
   --effort, agent file, CLAUDE_EFFORT, Opus 5.5 default, CLAUDE_CODE_SUBAGENT_EFFORT.
 
@@ -328,11 +330,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-08 — the harness unit carries `OOMPolicy=continue`, so an OOM-killed build leaves the session; no `MemoryHigh`/`MemoryMax` on the unit and no oomd on user slices; the bound is the account quota (§5 rule 16).
 - A 2026-12-08 — the account quota: `MemoryMax`, per host from the operator's `host-load.json`, on every account slice, no `MemoryHigh`, oomd off, persisted by `fabric-host persist`; the cargo shim keeps `cpu` and passes a `--need-mem` floor (§2, §5 rules 9 and 15).
 - A 2026-12-09 — on a rustup account, tools_install's `~/.local/bin/cargo` is a wrapper that hands cargo to the cpu shim with `AGENT_FABRIC_CPU_TOOLS=~/.cargo/bin`, so the rustup cargo runs leased. This narrows the October rejection of a per-login shim: the wrapper forwards and takes no slot itself (§5 rule 9).
+- A 2026-12-12 — provisioning batches calls only inside the account's own shell; no new root helper and never one root batch to save calls; a probe's error stops the run, only ENOENT/ENOTDIR read as absent (§5 rules 6 and 17).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
   harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
-  wrapper.
+  wrapper, sudo, batch, probe, root.
 
 ### ADR-011 — Managed projects consume the fabric at a pinned ref (Accepted)
 
@@ -535,11 +538,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-14 — under the minimum, bundle queued jobs of any topic first; a word only for what cannot wait (rule 4).
 - A 2026-11-21 — settings and operator repositories name no arming authority; the no-CI word stays the owner's, never an authority's (rule 4).
 - A 2026-11-21 — waiting on a word: REQUEST the arming authority, never the owner; a job in another repository meanwhile (rule 4).
-- A 2026-11-21 — the almalinux:10 leg runs nightly in stripped-nightly.yml, outside `ci-ok`; an EL 10 break merges green; scheduled-red's one job per workflow hides it behind an open stripped job until scheduled-red's marker is scoped per job (§6).
+- A 2026-11-21 — the almalinux:10 leg runs nightly in stripped-nightly.yml, outside `ci-ok`; an EL 10 break merges green and is filed at the next scheduled-red read (§6).
 - A 2026-11-24 — a branch counts from its first commit, folds included: warned at `advice_over`, past `refuse_over` a commit needs an `Owner-Word:` trailer (hook, CI, gate) (rule 4).
 - A 2026-11-25 — git rules are `git.md` by hook: repository, operator, engine layers; placeholders from the repository's policy; `fabric-git-rules` (rule 9).
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
+- A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -1374,6 +1378,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-04 — a same-agent claim of a single-claim topic replaces it, cue or no cue (§5 r11).
 - A 2026-12-05 — that rewrite is built; a file a correction was applied into, and a drain bringing the topic more than one claim, keep the cue test (§5 r11).
 - A 2026-12-11 — the same evidence under a new topic (the drain's substitution changed the name) replaces that agent's section across topics and the flat migration; lint refuses one `derived_from` set twice in a role and class (§5 r11).
+- A 2026-12-12 — `/home/runner`, GitHub's hosted-runner home, is no login's: it stays in a slice; any other `/home/<login>` is still redacted, and a service account is exempted only once observed (§5 r12).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report.
 
@@ -1690,7 +1695,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-08 — the sending carrier rings the recipient's `claude`
   endpoint after the receipt of a direct `TO`: a doorbell, best effort,
   never the message; no local delivery in InterWeave (§5 rule 15).
-- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel.
+- A 2026-12-12 — a roster change reaches a running pair at the next
+  `upgrade fabric`: re-rendered and restarted when the render differs,
+  then checked; the old file put back only on a failed restart (§5 rules 2 and 14).
+- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel, re-render.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
 

@@ -215,6 +215,13 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
    `interweave_address`, and no entry at all for a peer on the
    coordinator's host when it is rendered on a second host, which
    cannot dial back (rule 1); its connectivity server roles off.
+   A profile renders at its start, and a running pair is rendered again
+   by the account's next `upgrade fabric` when the checkout's roster
+   renders a different file, both units restarted then, under the
+   account's install, start and stop lock (ADR-029 rule 18): a daemon
+   trusts only the peers its `config.yaml` was rendered from, so a row
+   merged since the pair started reaches it then, never by hand. A pair
+   not both running is left for its next start (A 2026-12-12).
 3. A transport key is minted in its own account by `transportctl identity
    init` and never leaves that account; the roster records the PeerId the
    command prints and nothing secret. A re-keyed login's old PeerId is
@@ -411,7 +418,12 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     back: the check is the pinned programs' version, and the reply says
     that no unit was running. The same check is the control plane's read
     of every account's InterWeave state, run after any restart of those
-    units. An account the check cannot confirm is reported as off the
+    units, the roster re-render's (rule 2) included. A re-render puts
+    back the `config.yaml` it replaced only when a restart fails, so the
+    next upgrade finds the file stale and tries again; a re-render whose
+    check fails is reported failed and keeps the new file, since no
+    program changed and the old file trusts a roster no longer committed
+    (A 2026-12-12). An account the check cannot confirm is reported as off the
     InterWeave channel. Nothing else carries for it meanwhile, in any
     mode since W15, and each sender's carrier retries its deliveries until
     their receipts (rule 7) (A 2026-11-28).
@@ -591,3 +603,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-12-07 | An agent moves to a second host on the owner's word for that move, by the move tool, its keyring carried | §5 rule 1: a word per move, not the parity word; `move_agent.py` carries keyring, agent id, store and jobs; transport and `fabric-control` keys minted on the target |
 | 2026-12-08 | The profile gains the claude endpoint for a session's channel | §5 rule 12: the render adds a `claude` endpoint (client kind `claude-channel`) for a session's channel; the default endpoint stays `gzcoord`; nothing delivers to it yet |
 | 2026-12-08 | The sending carrier rings a session's claude endpoint after its receipt | §5 rule 15: a doorbell per direct `TO` delivery, best effort, after the receipt; `TO-ROLE`, broadcast, self and presence ring nothing; a `claude` process that is no session passes `--strict-mcp-config`; the inbox stays the delivery of record. §6: a channel session's second turn and a third direct message per delivery |
+| 2026-12-12 | A roster change reaches a running pair at the next upgrade fabric | §5 rule 2: a running pair re-rendered and restarted by `upgrade fabric` when the roster's render differs, under the install/start/stop lock; a pair not both running renders at its next start (ADR-029 rule 18, #727). Rule 14: the re-render's restart is checked; the old file put back only on a failed restart, a failed check reported and the new file kept |

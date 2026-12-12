@@ -81,9 +81,12 @@ def resolve(routing, aliases_path: str, local_path: str, role: str, agent: str, 
         for var, entry in routing.exports(provider, role, agent, local).items():
             out["exports"][var] = entry["model"]
         session = routing.resolve_session(role, agent, local, provider=provider)
+        # The layer that names the session's level, for --print: routing/effort.json when none does.
+        over = routing.merged_provider(provider, role, agent, local).get("session_effort")
     except (KeyError, ValueError) as exc:
         raise ResolveError("merged profile: %s" % exc) from None
     out["session"] = session
+    out["session_effort_source"] = over["source"] if over else None
     grade = routing.load_review_grade()
     review = out["classes"].get(grade.get("capability", "code-review"))
     if review and not routing.review_grade_ok(review["model"]):

@@ -226,8 +226,9 @@ def print_report(d: dict, routing, *, label: str, agent: str, role: str, provide
     if effective_session != session:
         print(f"  (overridden by --model on the command line: {effective_session})")
     if session_effort:
+        layer = d.get("session_effort_source")
         print(f"  effort  : {session_effort}" + ("  (--effort on the command line)" if caller_effort
-                                                 else "  (routing/effort.json)"))
+                                                 else f"  (the {layer} layer)" if layer else "  (routing/effort.json)"))
     # Never "the model expresses none" without knowing that: a caller's
     # valueless --effort empties this too (re-review, N4).
     elif caller_effort:

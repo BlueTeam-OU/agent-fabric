@@ -63,8 +63,8 @@ expertise and coordination each time something changes.
 
 ## 4. Rationale
 
-The separations — the six things `AGENTS.md` keeps apart (agent, role,
-project, working copy, host, session), and the model beside them — were
+The separations — the seven things `AGENTS.md` keeps apart (agent, role,
+project, working copy, host, session, capability class) — were
 drawn early and have held under pressure: a role moved
 between accounts, a model family replaced under running work, a host
 crash, a provider change. Each time what survived was exactly what had
@@ -276,7 +276,7 @@ it.
 - `docs/adr/sources/ADR-000-the-owners-statement.md` — the owner's statement of
   the vision, 2026-09-27, verbatim.
 - ADR-001, the decision records themselves.
-- `AGENTS.md` §"Six things that are kept apart" and `README.md` — the
+- `AGENTS.md` §"Seven things that are kept apart" and `README.md` — the
   separations this principle names.
 
 ## Amendments

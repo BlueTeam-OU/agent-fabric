@@ -70,7 +70,7 @@ changes your context and never your name. Another login in the same
 working copy is another agent. Never derive who you are from the
 directory, the repository, the branch or the session.
 
-## Six things that are kept apart
+## Seven things that are kept apart
 
 | dimension | what it is | where it is |
 |---|---|---|
@@ -80,9 +80,7 @@ directory, the repository, the branch or the session.
 | working copy | the checkout in use | your cwd's git toplevel; a label, not an identity |
 | host | the machine | recorded beside the agent; where each account lives is `runtime/hosts/registry.json`, reached through `runtime/hostexec/` |
 | session | this conversation | the harness session id, in your runtime binding |
-
-The seventh, how much reasoning a task needs and which model serves it,
-is the capability class below (ADR-002, ADR-005).
+| capability class | how much reasoning a task needs, and which model and effort serve it | `routing/`, decided at launch (ADR-002, ADR-005) |
 
 ## Working here
 
@@ -113,8 +111,9 @@ is the capability class below (ADR-002, ADR-005).
   secret) and the owner gets `! <path>`; no heredoc, no continuation.
   Run every part you can in your own session before handing it over,
   checking a secret's shape without printing it, and say which part
-  you could not run. Never a command your own safety check refused:
-  that is a finding, not a task for the owner. Report the command and
+  you could not run.
+- **A command your own safety check refused is a finding, never a task
+  for the owner.** Report the command and
   the refusal text, propose the change to fabric-coordinator
   (`tools/fabric/bash-allowlist.json`, `policies/auto-mode.json`), and go
   on with what you can run.
@@ -166,7 +165,10 @@ fabric-lease <name> -- <cmd>              # one holder per host resource across 
 fabric-branches [--sweep]                 # local branches against origin/main; --sweep deletes what is on it, pushed worktrees, ended sessions' scratch, your merged branches on origin (ADR-022)
 fabric-jobs add|list|pause|switch|show … # your job list; switch says: fabric-fresh --job, or in place if none worked yet and you stand in its copy (ADR-037)
 fabric-git-rules                          # this working copy's git, branch and PR rules, rendered from its policy (ADR-019)
+fabric-pr gate|arm|post-review|counts …   # a pull request's review gate, arming and work-commit counts (ADR-019, ADR-020)
 ```
+
+Every other `fabric-*` command is in `bin/`, and its header says its usage.
 
 ## Git
 

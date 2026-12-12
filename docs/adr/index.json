@@ -59,7 +59,7 @@
       "date": "2026-09-13",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 10
+      "amendments": 11
     },
     {
       "number": "006",
@@ -69,7 +69,7 @@
       "date": "2026-09-23",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 3
+      "amendments": 4
     },
     {
       "number": "007",
@@ -109,7 +109,7 @@
       "date": "2026-09-16",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 14
+      "amendments": 15
     },
     {
       "number": "011",
@@ -199,7 +199,7 @@
       "date": "2026-09-18",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 24
+      "amendments": 25
     },
     {
       "number": "020",
@@ -509,7 +509,7 @@
       "date": "2026-10-10",
       "pillar": "P2",
       "class": "engine",
-      "amendments": 4
+      "amendments": 5
     },
     {
       "number": "051",
@@ -649,7 +649,7 @@
       "date": "2026-10-23",
       "pillar": "P5",
       "class": "engine",
-      "amendments": 30
+      "amendments": 31
     },
     {
       "number": "065",

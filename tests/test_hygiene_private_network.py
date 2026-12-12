@@ -22,6 +22,8 @@ LEAKS = [
     "(cwd /home/user), not", 'started in /home/user". The', "[[proxmox-host-192-168-1-2]]",
     # The dashed form covers all three ranges, as the dotted ones do (#658 full review, F10).
     "[[qubes-vm-10-137-0-2]]", "[[nas-172-16-4-9]]", "ip-10-0-0-1.ec2.internal",
+    # The runner exemption is that one home, whole: a longer name beside it is a login like any other (j77).
+    "in /home/runner-02/x", "cwd /home/runners)", "/home/runnerx/", "at /home/runner_ci",
 ]
 FINE = [
     "Version 1.10.0.1 and 2.10.0.0.5 shipped.", "Public 8.8.8.8, 1.1.1.1 and 172.15.0.1 and 172.32.0.1 and 192.169.0.1.",
@@ -35,6 +37,9 @@ FINE = [
     "2026-11-10-12-30-45 and build-2026-11-10-1-2-3",
     # A section number is no address (a gzapp slice cited §10.2.1.4, 2026-10-14).
     "fix the §10.2.1.4 sites, see §192.168.1.1 and §172.16.0.1",
+    # GitHub's hosted-runner account is the same on every hosted runner: a CI log's path under it is a measured fact,
+    # not one account on one host (InterWeave #735 F6, j77).
+    "apt lists under /home/runner/work/interweave/x stalled", "(cwd /home/runner), and", "HOME=/home/runner.",
 ]
 
 

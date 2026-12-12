@@ -452,3 +452,32 @@ branch's line and each is judged. j1275.
 ### Amendment 2026-12-10 — A record of documents commits straight to main too
 
 §5 rule 1. The owner, 2026-12-10, while the first pull request of a legal record repository waited on its gates: "this policy is good for software (many concurrent access) but for this repo is like configuration repo, direct commit and no minimum maximum". Rule 1 had declared `direct` for brand repositories, where one agent writes copy a commit at a time; a repository that one role keeps as a record of documents (opinions, drafts, the advice they rest on), with no build, has the same shape: one writer, no concurrent branches, a band and a gate that cost more than they catch. It declares `direct` the same way. Its `pr_paths` keep the brand projects' anchored secret-shaped words, scripts, CI, hooks, `.env*` and `.gitignore`, and add two things: the instruction files at any depth (CLAUDE.md, CLAUDE.local.md, AGENTS.md), which steer every session there and which such a repository's boundary already names, and `.agent-fabric/`, which only fabric-coordinator writes and which the boundary exempts, but which arrives by pull request whoever pushes. Its key and certificate extensions are those its boundary names, beside the brand list; that is the project's arm.json, not this rule. No band and no minimum follow without a new rule: the branch-size hook counts nothing when HEAD is the default branch, and its count excludes commits already on it, so a direct push is counted by nothing. The repository's own settings move to mode `direct` in its settings repository, which is devex-tooling's and the owner's word; the boundary keeps governing what a pull request there needs to arm.
+
+### Amendment 2026-12-12 — an EL 10 red is filed while another stripped job is open
+
+What changed: §6, the 2026-11-21 note's "What follows". That note said
+scheduled-red files one job per workflow, so while a job for a red of
+either `stripped-nightly.yml` job (`stripped`, `platform-almalinux`) is
+open, a red of the other files nothing. python-dev-02's j176 (REQUEST
+01a1ffc0-ed0a, review F1 on #679) scoped the marker to the failed job:
+`tools/fabric/github/scheduled_red.py` reads the run's failed jobs from
+the jobs API, marks each `[scheduled-red:<repo>/<file>#<job>]`, and
+files only the failed jobs with no open job carrying their marker. A red
+of `platform-almalinux` is filed while a job for `stripped` is open, and
+the other way round. Two edges stay: a red run whose jobs name none
+failed is filed under its own marker, `#*`; and an open job carrying the
+bare workflow-wide marker of the earlier version still covers every job,
+as it did when it was filed.
+
+Why: the 2026-11-21 note recorded the gap as open until j176 merged; it
+merged as #681 on 2026-11-21, fourteen minutes after #679, and the note,
+the `stripped-nightly.yml` header and the DIGEST entry went on saying it
+was open. Read back live: the coordinator's job j3 (2026-12-03) was
+filed under `[scheduled-red:BlueTeam-OU/agent-fabric/stripped-nightly.yml#stripped]`,
+the per-job marker; no open job on `fabric-h2`'s list carries the bare
+one.
+
+What follows: an EL 10 break still merges green (`platform-almalinux`
+stays outside `ci-ok`), and is filed at the next 17:00 UTC read whatever
+else is open for the stripped run. j80 (from develop-qzapp/user j1037,
+REQUEST 01a24d81).

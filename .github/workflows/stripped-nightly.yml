@@ -16,9 +16,9 @@ name: stripped-nightly
 # ci.yml: it made every PR's CI 6 minutes longer (16 -> 22 min median on main,
 # 2026-11-04..11-12) and the owner put it nightly on 2026-11-12. It is outside
 # ci-ok, so an EL 10 break merges green. scheduled-red reads this run at 17:00
-# UTC (runtime/control/) and files one job per workflow: while a job for either
-# job's red is open, the other's red files nothing (python-dev-02's j176 scopes
-# it per job). A branch that changes the profile can run the leg first:
+# UTC (runtime/control/) and files one job per failed job (#681), so an open job
+# for the stripped run never hides this leg's red. A branch that changes the
+# profile can run the leg first:
 # gh workflow run stripped-nightly.yml --ref <branch>.
 on:
   schedule:
