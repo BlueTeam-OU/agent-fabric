@@ -44,11 +44,27 @@ repository, else the owner's. Any PR status you state carries its counts
 ("#215: 6 work, 2 fix, minimum 8"). Load the `pull-requests` skill
 before you open, supply, fold, add to or arm a PR.
 
+**A change you did not make is not yours.** Edits in the tree that
+neither you nor a job of yours wrote mean another session shares the
+checkout: stop and report it, and move nothing —
+no `reset --hard`, checkout, stash, selective staging or commit to get
+clear, and no checkout, pull or reset while background work reads the
+tree. Before the first commit of a task, check where you are: the
+branch, its open PR, and whether the default branch on `origin`
+already has the change;
+`git fetch` before any push or integration, and read `git log` before
+you take a commit for yours. One root cause per commit; read the whole
+staged diff before you commit, and commit no build output or local
+runtime state. Never force-push or rewrite published history, and make
+no release, remote or repository-settings change, unless asked.
+
 **No machine attribution, anywhere.** No `Co-authored-by:` trailer, no
-`Claude-Session:` trailer, no session URL and no "Generated with …"
-footer — not in a commit message, not in a pull-request description. The
-`commit-msg` hook and CI refuse it; write the message right the first
-time.
+`Claude-Session:` trailer, no session URL, no "Generated with …"
+footer and no emoji signature — not in a commit message, not in a
+pull-request title or description. The `commit-msg` hook and CI
+refuse the trailers, the footer and the session URL in a commit message
+or a pull-request description; nothing checks the rest, so write it
+right the first time.
 
 **A commit message with shell metacharacters** (`` ` ``, `$`, `×`, `()`)
 is passed through a quoted heredoc (`<<'EOF' … EOF`), never an inline
