@@ -835,19 +835,33 @@ class TwoTrees(unittest.TestCase):
                           "runtime/x.sh": "exists", "runtime/gone.sh": "stale-hard"})
 
     def test_with_no_operator_named_the_corpus_tree_judges_everything_as_before(self):
+        # a control (passes before the change too): the old findings stay
         rows = self.report(operator=False)["anchors"]["anchors"]
         self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/layout.py::x"], "stale-hard")
         self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/only_in_operator.py"], "exists")
 
     def test_an_operator_inside_the_engine_is_one_tree(self):
-        self.assertIsNone(memory_check.engine_of(self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.operator}))
+        self.assertIsNone(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.operator}))
         inside = os.path.join(self.engine, "operator")
         os.makedirs(inside)
-        self.assertIsNone(memory_check.engine_of(inside, {"AGENT_FABRIC_OPERATOR": inside, "AGENT_FABRIC_ROOT": self.engine}))
-        self.assertEqual(memory_check.engine_of(self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.engine}),
+        self.assertIsNone(memory_check.engine_of(os.path.join(inside, 'memory'), inside, {"AGENT_FABRIC_OPERATOR": inside, "AGENT_FABRIC_ROOT": self.engine}))
+        self.assertEqual(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.engine}),
                          os.path.realpath(self.engine))
 
+    def test_the_operators_own_project_memory_is_judged_in_its_own_tree(self):
+        self.write(self.operator, ".agent-fabric/memory/domains/d/domain/b.md", slice_text(
+            ("p", anchored("t", ["scripts/only_op.sh", "tools/fabric/layout.py"], observed=None))))
+        self.write(self.operator, "scripts/only_op.sh", "x\n")
+        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}
+        r = subprocess.run([sys.executable, TOOL, os.path.join(self.operator, ".agent-fabric", "memory"), "--json"], capture_output=True,
+                           text=True, env=env, timeout=60, stdin=subprocess.DEVNULL, check=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r)
+        (row,) = json.loads(r.stdout)["sections"]
+        self.assertEqual({a["anchor"]: a["status"] for a in row["anchors"]},
+                         {"scripts/only_op.sh": "exists", "tools/fabric/layout.py": "stale-hard"})
+
     def test_an_explicit_tree_is_the_one_tree(self):
+        # a control (passes before the change too): --tree names where the paths are
         rows = self.report("--tree", self.operator)["anchors"]["anchors"]
         self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/layout.py::x"], "stale-hard")
 

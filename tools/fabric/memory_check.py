@@ -51,7 +51,8 @@ CONTRACT
   TWO TREES  when the corpus is the operator's own repository (its parent is the AGENT_FABRIC_OPERATOR tree, which lies
            outside the engine: ADR-045 move-plan step D), a path or anchor is judged in the tree that holds it: an
            operator path (on_move_list) in the operator's tree, every other in the engine's (roots.engine_root()).
-           A path that is the engine's is never "gone" for being absent from the operator. Everywhere else, the
+           A path that is the engine's is never "gone" for being absent from the operator. Known gap: the operator's
+           organisational ADRs (docs/adr/, not yet an item of roots' move list) are judged in the engine until the list names them. Everywhere else, the
            operator inside the engine or no operator at all, the corpus's one tree holds both and nothing changes.
   VERDICT  per path: `exists` (in the tree or an origin's checkout), `stale-hard`
            (in none of them, and every origin's checkout was here to look in),
@@ -159,8 +160,8 @@ def on_move_list(path: str) -> bool:
     return True
 
 
-def engine_of(tree: str, environ=None) -> str | None:
-    """The engine's checkout when `tree` is the operator's own repository outside it (AGENT_FABRIC_OPERATOR naming it, step D
+def engine_of(corpus: str, tree: str, environ=None) -> str | None:
+    """The engine's checkout when `corpus` is the memory/ of the operator's own repository `tree`, outside the engine (AGENT_FABRIC_OPERATOR naming it, step D
     of docs/split/move-plan.md), else None: the tree holds the paths it is asked about. An operator inside the engine
     (operator/) or the engine itself is one tree, and the unset variable names none."""
     environ = os.environ if environ is None else environ
@@ -168,6 +169,9 @@ def engine_of(tree: str, environ=None) -> str | None:
         return None
     engine = os.path.realpath(roots.engine_root(environ))
     operator = os.path.realpath(tree)
+    # The operator's own project memory (<operator>/.agent-fabric/memory) records the operator project's paths, in its own tree.
+    if os.path.basename(os.path.abspath(corpus)) != "memory" or os.path.realpath(os.path.dirname(os.path.abspath(corpus))) != operator:
+        return None
     if os.path.realpath(roots.operator_root(environ)) != operator or os.path.commonpath([operator, engine]) in (operator, engine):
         return None
     return engine
@@ -574,7 +578,7 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
     history = history or History()
     own = own_project_of(corpus, project)
     if engine is _FROM_ENVIRONMENT:
-        engine = engine_of(tree)
+        engine = engine_of(corpus, tree)
 
     def holder(path: str) -> str:
         return engine if engine and not path.startswith("../") and not on_move_list(path) else tree
