@@ -61,9 +61,10 @@ no release, remote or repository-settings change, unless asked.
 **No machine attribution, anywhere.** No `Co-authored-by:` trailer, no
 `Claude-Session:` trailer, no session URL, no "Generated with …"
 footer and no emoji signature — not in a commit message, not in a
-pull-request title or description. The
-`commit-msg` hook and CI refuse it; write the message right the first
-time.
+pull-request title or description. The `commit-msg` hook and CI
+refuse the trailers, the footer and the session URL in a commit message
+or a pull-request description; nothing checks the rest, so write it
+right the first time.
 
 **A commit message with shell metacharacters** (`` ` ``, `$`, `×`, `()`)
 is passed through a quoted heredoc (`<<'EOF' … EOF`), never an inline
