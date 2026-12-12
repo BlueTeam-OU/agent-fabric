@@ -436,8 +436,8 @@ def report_places(rel: str) -> list[tuple[str, str, str]]:
 def report_candidates(project: str, rel: str) -> list[tuple[str, str, str]]:
     """Where a report key may live, in the order to look: (full path, the root it is relative to, that root's key prefix).
     A project's own `.agent-fabric/` file is its working copy's alone. Any other key is looked for in an operator tree
-    outside the engine first (a key that names it), then in the working copy, then in the engine; the working copy
-    is the engine for the fabric's own project and is not listed twice, or its stale operator/ would answer before the
+    outside the engine first (a key that names it), then in the working copy, then in the engine. The order matters
+    for the fabric's own project, whose working copy is the engine: its stale operator/ must not answer before the
     operator's tree does."""
     wc = layout.working_copy_for(project)
     own = [(os.path.join(wc, rel), wc, "")] if wc else []
@@ -446,8 +446,6 @@ def report_candidates(project: str, rel: str) -> list[tuple[str, str, str]]:
     places = report_places(rel)
     outside = [p for p in places if p[2]]
     engine = [p for p in places if not p[2]]
-    if wc and os.path.abspath(wc) == os.path.abspath(layout.FABRIC_ROOT):
-        own = []
     return outside + own + engine
 
 
