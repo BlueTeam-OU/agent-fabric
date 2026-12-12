@@ -234,12 +234,16 @@ def _main_source(fabric: str | None = None) -> roots.OperatorGit:
     no origin/main is an error, never a fallback."""
     root = fabric or roots.operator_root()
     # The operator repository CI names, or no root to ask after move-plan step D (review of #870, F3).
-    if roots.reads_operator_repository(root):
+    try:
+        foreign = roots.reads_operator_repository(root)
+    except ValueError as e:
+        raise StoreError(f"cannot read the store's writers: {e}") from None
+    if foreign:
         try:
             og = roots.operator_repository()
         except ValueError as e:
             raise StoreError(f"cannot name the operator repository to read the store's writers from: {e}") from None
-        return _operator_ref(og, root)
+        return _operator_ref(og)
     if _run(["git", "-C", root, "rev-parse", "-q", "--verify", "refs/remotes/origin/main"], check=False).returncode:
         raise StoreError(f"{root} has no origin/main to read the store's writers from: fetch the fabric")
     # `git show <rev>:<path>` spells the path from the repository's top whatever -C names, so the
@@ -255,10 +259,10 @@ def _main_source(fabric: str | None = None) -> roots.OperatorGit:
         og = roots.operator_git(os.fsdecode(top.stdout).strip(), main)
     except ValueError as e:
         raise StoreError(f"cannot name the operator's tree on origin/main of {root}: {e}") from None
-    return _operator_ref(og, root) if og.foreign else og
+    return _operator_ref(og) if og.foreign else og
 
 
-def _operator_ref(og: roots.OperatorGit, root: str) -> roots.OperatorGit:
+def _operator_ref(og: roots.OperatorGit) -> roots.OperatorGit:
     """`og`, the operator's own repository, once its ref is a commit there: one that cannot be read is said,
     never answered by the engine's tree, and never read as "no writer known"."""
     if _run(["git", "-C", og.git_dir, "rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}"],

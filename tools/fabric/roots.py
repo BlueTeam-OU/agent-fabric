@@ -365,7 +365,8 @@ def operator_repository(environ: Mapping[str, str] | None = None, *, home: str |
     """The operator's own repository, wherever an engine stands: the checkout AGENT_FABRIC_OPERATOR_GIT names,
     else the login's clone (operator_clone(<home>), `home` standing in for login_home()), at
     AGENT_FABRIC_OPERATOR_REF else origin/main, its paths at its root. For a reader handed no engine to ask, or
-    one that does not exist; operator_git answers the same for an engine that keeps no operator tree."""
+    the operator/ of an engine checkout that keeps none (reads_operator_repository); operator_git answers the
+    same for an engine commit that keeps no operator tree."""
     env = _env(environ)
     named = env.get(ENV_OPERATOR_GIT)
     where = os.path.abspath(named) if named else operator_clone(login_home() if home is None else home)
@@ -374,11 +375,25 @@ def operator_repository(environ: Mapping[str, str] | None = None, *, home: str |
 
 def reads_operator_repository(root: str, environ: Mapping[str, str] | None = None) -> bool:
     """Whether a reader handed the operator `root` reads operator_repository() instead: AGENT_FABRIC_OPERATOR_GIT
-    is named (CI's checkout), or `root` does not exist and no AGENT_FABRIC_OPERATOR names it (operator_root() is
-    <engine>/operator, absent after move-plan step D). An exported operator that does not exist is not that
-    case: the reader's git says so, and the login's clone never stands in for the tree it names."""
+    is named (CI's checkout), or `root` is <engine>/operator, absent, of an engine checkout that is there (holds
+    ENGINE_MARKER) and no AGENT_FABRIC_OPERATOR names it: an engine whose tree lacks operator/, after move-plan
+    step D. An exported operator that does not exist is not that case: the reader's git says so, and the login's
+    clone never stands in for the tree it names. Nor is a root missing for another reason, an AGENT_FABRIC_ROOT
+    naming a directory that is not there, or empty: ValueError, said, never read as "after step D", where the
+    login's clone would answer for an engine nobody has."""
     env = _env(environ)
-    return bool(env.get(ENV_OPERATOR_GIT)) or not (env.get(ENV_OPERATOR) or os.path.exists(root))
+    if env.get(ENV_OPERATOR_GIT):
+        return True
+    if env.get(ENV_OPERATOR) or (root and os.path.exists(root)):
+        return False
+    if not root:
+        raise ValueError("no operator root to read: the engine root is empty (AGENT_FABRIC_ROOT set to nothing?)")
+    # Before abspath: "" would be the working directory, which could be an engine.
+    engine, leaf = os.path.split(os.path.abspath(root))
+    if leaf == "operator" and os.path.isfile(os.path.join(engine, ENGINE_MARKER)):
+        return True
+    raise ValueError(f"{root} does not exist and is not the operator/ of an engine checkout "
+                     f"(AGENT_FABRIC_ROOT naming a directory that is not there?)")
 
 
 def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *,

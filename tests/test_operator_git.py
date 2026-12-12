@@ -128,6 +128,34 @@ def case_path_refuses_engine_paths() -> None:
         pass
 
 
+def case_reads_operator_repository_only_for_an_engine_without_operator() -> None:
+    """After step D is an engine checkout that is there and lacks operator/; a root missing because the engine
+    root names nothing (a missing directory, or empty) is an error, never "after step D" (j1447)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        engine, _, clone = split_fabric(tmp, KEYS)
+        nested = nested_fabric(tmp, KEYS)
+        r = roots.reads_operator_repository
+        assert r(os.path.join(engine, "operator"), {}) is True
+        assert r(os.path.join(nested, "operator"), {}) is False
+        assert r(engine, {}) is False, "a handed engine that is there is asked by operator_git"
+        assert r(os.path.join(tmp, "x"), {"AGENT_FABRIC_OPERATOR_GIT": clone}) is True
+        assert r(os.path.join(tmp, "x"), {"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "x")}) is False
+        for root in (os.path.join(tmp, "missing-engine", "operator"), os.path.join(tmp, "missing"), ""):
+            try:
+                got = r(root, {})
+            except ValueError as e:
+                assert (root or "empty") in str(e), e
+            else:
+                raise AssertionError(f"a missing root {root!r} read as after step D: {got}")
+        # The engine root the environment names is a directory that is not there: operator_root() under it.
+        missing = roots.operator_root({"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")})
+        try:
+            r(missing, {"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")})
+            raise AssertionError("AGENT_FABRIC_ROOT naming a missing directory read as after step D")
+        except ValueError:
+            pass
+
+
 LINE = "sudo fabric-managed install --sha <main sha>"
 
 

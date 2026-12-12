@@ -143,7 +143,11 @@ class GitMainKeys:
 
     def _read_all(self) -> dict[str, bytes]:
         # The operator repository CI names, or no root to ask after move-plan step D (review of #870, F3).
-        if roots.reads_operator_repository(self.root):
+        try:
+            foreign = roots.reads_operator_repository(self.root)
+        except ValueError as e:
+            raise RosterError(f"cannot read the keys: {e}") from None
+        if foreign:
             try:
                 return self._read_at(roots.operator_repository(), "identities/keys")
             except ValueError as e:

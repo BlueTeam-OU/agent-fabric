@@ -197,6 +197,17 @@ def main() -> int:
                         got = e
                     check("split, production entry: an exported operator that does not exist is an error, not the clone",
                           isinstance(got, R.RosterError) and "missing-operator" in str(got), got)
+                # An engine root that names a directory not there is no engine after step D: said, never the
+                # login's clone, which holds the keys here (j1447).
+                os.environ.pop("AGENT_FABRIC_OPERATOR")
+                os.environ["AGENT_FABRIC_ROOT"] = os.path.join(tmp, "gone")
+                with login_home_at(roots, home):
+                    try:
+                        got = R.GitMainKeys(roots.operator_root()).public_key(ID)
+                    except R.RosterError as e:
+                        got = e
+                    check("split, production entry: AGENT_FABRIC_ROOT naming a missing directory is an error, not the clone",
+                          isinstance(got, R.RosterError) and "gone" in str(got), got)
             finally:
                 for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR"):
                     os.environ.pop(k, None)
