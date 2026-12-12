@@ -66,6 +66,7 @@ THROUGH_ROOTS = {
     "tests/test_launch_prompt.py": "every role of the real catalogue renders under the prompt ceiling: the operator's own roles",
     "tests/test_managed_settings.py": "one check snapshots the checkout's own HEAD and expects the operator's tree in it: the operator's own data (j168)",
     "tests/test_memory_expected_hits.py": "the offline expected-hit set is run against the operator's own committed corpus (ADR-049 rule 7: the hits are a fact of that corpus)",
+    "tests/test_roots_readers.py": "lint over a copy of the operator's data prints what it prints without one, and reads the role files an engine lacks from it: the operator's roles",
 }
 
 # What a stripped run (tests/stripped_run.py) reports as red on purpose: the
@@ -80,7 +81,6 @@ STRIPPED_RED = {
     "tests/test_contributors.py": "one case reads what the committed authority.json grants devex-tooling (j574): the operator's own policy; skipped on a stripped copy",
     "tests/test_adr.py": "the decision records are checked as the corpus they are (the records are instance data, ADR-045 §5 rule 2)",
     "tests/test_workingcopy.py": "the moved BlueTeam projects resolve under both organizations: a fact of the operator's registry",
-    "tests/test_roots_readers.py": "lint over a copy of the operator's data prints what it prints without one: the operator's roles",
 }
 
 # Read the live instance files in a way no source scan follows — a whole

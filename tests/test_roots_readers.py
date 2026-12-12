@@ -14,7 +14,7 @@ import tempfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
-from instance_fixtures import code_tree  # noqa: E402
+from instance_fixtures import OperatorAbsent, code_tree, live, skip_line  # noqa: E402
 import roots  # noqa: E402
 from test_roots_seam import operator  # noqa: E402
 
@@ -222,6 +222,10 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
     import re
     import shutil
     import subprocess
+    # The operator tree here is this checkout's own, cloned below, and the probe slice is its: live data. Absent, the
+    # case fails naming it, or, where the run has no operator by design, is said not run.
+    live(roots.memory_dir("domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md",
+                          root=roots.operator_root(engine=ROOT, environ={})))
     base = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR")}
     def among_neighbours(box: str) -> str:
         """The path of a tree to clone into `box`, named as this checkout is and with this checkout's neighbours linked beside it. The
@@ -348,6 +352,9 @@ def case_lint_reads_role_files_only_the_operator_holds() -> None:
     operator's tree (re-review of #125, P3 2). What stays is what an engine
     must hold itself: the prompt templates and the harness text."""
     import subprocess
+    # The operator here is this checkout's own: with no role files there, every assertion below holds vacuously, so
+    # the tree is asked for first (a failure naming it, or a skip where the run has no operator by design).
+    live(roots.roles_dir(root=roots.operator_root(engine=ROOT, environ={})))
     base = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR")}
     with tempfile.TemporaryDirectory() as engine:
         os.makedirs(os.path.join(engine, "identities"))
@@ -484,15 +491,18 @@ def case_the_drain_report_and_anchor_keeper_read_the_operators_corpus() -> None:
 
 def main() -> int:
     cases = [v for k, v in globals().items() if k.startswith("case_")]
-    failures = 0
+    failures = skipped = 0
     for case in cases:
         try:
             case()
             print(f"  ok   {case.__name__}", flush=True)
+        except OperatorAbsent as exc:   # before AssertionError's clause: a skip is neither a pass nor a failure
+            skipped += 1
+            print(skip_line(case.__name__, exc), flush=True)
         except AssertionError as exc:
             failures += 1
             print(f"  FAIL {case.__name__}: {exc}", flush=True)
-    print(f"\n{len(cases) - failures}/{len(cases)} passed")
+    print(f"\n{len(cases) - failures - skipped}/{len(cases)} passed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if failures else 0
 
 
