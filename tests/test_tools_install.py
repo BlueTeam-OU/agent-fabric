@@ -1426,7 +1426,8 @@ esac
         os.makedirs(os.path.join(bare, "home"))
         os.makedirs(os.path.join(bare, "bin"))
         ruff_env = {"PATH": os.path.join(bare, "bin"), "HOME": os.path.join(bare, "home"), "AGENT_FABRIC_ROOT": ROOT,
-                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+                    # The subprocess reads the registry the converted reads above read, not the engine's own operator/.
+                    "AGENT_FABRIC_OPERATOR": OPERATOR, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         ruff_cli = [sys.executable, os.path.join(ROOT, "tools", "fabric", "tools_check.py"), "--project", "agent-fabric", "--json"]
 
         def ruff_row() -> dict:

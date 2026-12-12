@@ -38,7 +38,7 @@ def test_the_committed_key_parses_as_a_daemon_reads_it() -> None:
 def test_every_language_culture_locale_carries_its_reminder() -> None:
     base = live(os.path.join(roots.role_dir("language-culture", root=OPERATOR), "locale"))
     locales = sorted(d for d in os.listdir(base) if d != "en" and os.path.isdir(os.path.join(base, d)))
-    assert locales, "no locale besides the default: this case would check nothing"
+    assert locales, f"no locale besides the default in {base}: this case would check nothing"
     for s in locales:
         with open(os.path.join(base, s, "locale.json"), encoding="utf-8") as fh:
             r = json.load(fh).get("reminder")
