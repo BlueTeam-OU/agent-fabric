@@ -15,7 +15,8 @@ CONTRACT
 
 What each verb does:
   export-hashes  reads the operator's projects/registry.json and policies/hygiene.json and writes the engine's
-                 tools/fabric/hygiene-hashes.json whole: per kind (names, projects, programs) the sorted sha256 of each
+                 tools/fabric/hygiene-hashes.json whole: per kind (names, name_prefixes -- the names of two words or
+                 more, which also match glued to a tail --, projects, programs) the sorted sha256 of each
                  literal's normalised token (a program's exact spelling) (lint_rules/hygiene_hashes.py, the one
                  definition the lint reads too), the longest literal's word count and the scheme. Nothing else: no
                  commit, time, host or path, so the bytes are a function of the hashed content alone, and a re-export
@@ -88,7 +89,7 @@ def literals(operator: str) -> dict[str, list[str]]:
     projects = _read_json(roots.projects_registry(root=operator), "the projects registry").get("projects")
     if not isinstance(projects, dict):
         raise Refused("the projects registry has no \"projects\" object")
-    out: dict[str, list[str]] = {"names": [], "projects": [], "programs": []}
+    out: dict[str, list[str]] = {"names": [], "name_prefixes": [], "projects": [], "programs": []}
     for pid, entry in projects.items():
         entry = entry if isinstance(entry, dict) else {}
         found = [pid]
@@ -106,6 +107,7 @@ def literals(operator: str) -> dict[str, list[str]]:
         if not isinstance(lits, list) or not all(isinstance(x, str) for x in lits):
             raise Refused(f"the fleet's hygiene list: patterns[{i}].literals is not a list of strings")
         out["names"] += lits
+        out["name_prefixes"] += [x for x in lits if hh.word_count(x) >= 2]
     for kind, values in out.items():
         for v in values:
             if not hh.normalise(v):
@@ -170,10 +172,12 @@ def check(engine: str, operator: str) -> tuple[int, int, list[str]]:
 
 def literal_pattern(literal: str) -> str:
     """The spellings the hashed rule matches for a name, as a pattern the literal rule applies with the "i" flag: the
-    words, joined by one `-`, `_` or `.`, by spaces or by nothing (hygiene_hashes.NAME_GAP), a digit tail, and no letter
-    or digit on either side."""
+    words, joined by one `-`, `_` or `.`, by spaces or by nothing (hygiene_hashes.NAME_GAP), no letter or digit before;
+    after a one-word name a digit tail and no letter or digit, after a longer one any tail of letters and digits
+    (hygiene_hashes `name_prefixes`)."""
     words = hh.WORD_RE.findall(literal)
-    return r"(?<![^\W_])" + r"(?:[-_.]|[^\S\n]+)?".join(re.escape(w) for w in words) + r"[0-9]*(?![^\W_])"
+    tail = r"[^\W_]*" if len(words) >= 2 else r"[0-9]*(?![^\W_])"
+    return r"(?<![^\W_])" + r"(?:[-_.]|[^\S\n]+)?".join(re.escape(w) for w in words) + tail
 
 
 def add(literal: str, label: str, refer_as: str | None, engine: str, operator: str) -> bool:

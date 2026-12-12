@@ -13,9 +13,11 @@ what the name rule's `[-_.]?` and case flag and the project rule's case flag and
 spellings of that family they do not (an id's `-` written as `.`).
 Two words join only across one `-`, `_` or `.` (PROJECT_GAP), and for a name across spaces too ("Ab Cd", the name
 pattern's `\\s+`, NAME_GAP); any other gap ends the run. A name's token also matches with a tail of digits (`ab1`,
-`AbCd01`), as the name patterns' `[0-9]*` does; a project's does not, as the project rule's boundary does not. Not caught
-here: a literal glued to further letters with no separator (`abcdxyz`), which only the operator's own regex (its CI)
-refuses.
+`AbCd01`), as the name patterns' `[0-9]*` does; a project's does not, as the project rule's boundary does not. A name of
+two words or more also matches glued to further letters or digits (`AbCdXy`, `KEY_ABCDXY`, `ab-cdxy`), as the operator's
+pattern for a first and last name joined takes any tail (`[a-z0-9]*`): such a name's hash is kept again under
+`name_prefixes`, and a run whose token starts with it, from the start of a word, is refused. A one-word name is not
+(`abxy` is another word, as the name patterns' boundary says), so this adds no match the operator's patterns would not.
 
 The trade-off, accepted by the owner: an unkeyed hash lets anyone holding a guess confirm it against the public file.
 It never lets a reader list the names, and a keyed hash would need a secret in agent-fabric's CI, which runs a pull
@@ -32,8 +34,10 @@ HASHES_FILE = "tools/fabric/hygiene-hashes.json"
 # The kinds the file keeps apart: each is judged on its own surfaces (lint_rules/docs.py hashed_findings), and
 # `programs` exempts, as a project's declared program does in project_name_findings. A program is hashed as it is
 # spelled (token_hash of the exact name), not normalised: a program named as its project would otherwise exempt the
-# project's id in every spelling.
-KINDS = ("names", "projects", "programs")
+# project's id in every spelling. `name_prefixes` is the subset of `names` of two words or more, judged with `names`:
+# the ones that also match with a letter tail. A kind of its own, not a length floor on `names`: a long one-word name
+# would then take a tail the operator's patterns do not give it.
+KINDS = ("names", "name_prefixes", "projects", "programs")
 WORD_RE = re.compile(r"[^\W_]+")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 # The prefix hashed once and copied per token: the scan hashes every run of words of every line it reads.
@@ -83,9 +87,11 @@ def load(path: str) -> dict:
     out: dict = {"max_words": max_words}
     for kind in KINDS:
         values = doc.get(kind)
+        if values is None:
+            raise HashesError(f"has no {kind}; regenerate it with fabric-hygiene export-hashes")
         if not isinstance(values, list) or not all(isinstance(v, str) and HEX64.fullmatch(v) for v in values):
             raise HashesError(f"{kind} is not a list of sha256 hex digests")
-        out[kind] = set(values)
+        out[kind] = frozenset(values)   # frozen: a hashable key for glued_to_name()'s cache
     return out
 
 
@@ -97,13 +103,24 @@ PROJECT_GAP = re.compile(r"[-_.]")
 NAME_GAP = re.compile(r"[-_.]|[^\S\n]+")
 
 
+@functools.lru_cache(maxsize=1 << 16)
+def glued_to_name(token: str, before: int, prefixes: frozenset) -> bool:
+    """Whether a prefix of `token` that ends past `before` and short of its end is a `name_prefixes` hash. Cached on
+    the token: the scan meets the same runs of words on line after line, and testing every prefix of each was more than
+    the rest of the rule's time together."""
+    return any(token_hash(token[:k]) in prefixes for k in range(before + 1, len(token)))
+
+
 def line_hits(line: str, doc: dict, kinds: tuple[str, ...]) -> list[tuple[str, str]]:
     """(kind, the run's text as it stands in the line) for each run of words whose token is in doc[kind], one pass over
     the line for every kind, the longest run at each place and none inside one already said. A `projects` run lying
     wholly inside a run spelled exactly as a declared program is not one; a `names` run also matches with its digit tail
-    dropped."""
+    dropped, and, where its token starts with a `name_prefixes` hash, with any tail."""
     words = [(m.start(), m.end(), m.group(0).casefold()) for m in WORD_RE.finditer(line)]
-    runs: list[tuple[int, int, str, str | None, bool]] = []   # start, end, hash, hash less a digit tail, project-joined
+    prefixes = doc.get("name_prefixes") if "names" in kinds else None
+    prefixes = prefixes if isinstance(prefixes, frozenset) or not prefixes else frozenset(prefixes)
+    # start, end, hash, hash less a digit tail, project-joined, glued to a two-word name
+    runs: list[tuple[int, int, str, str | None, bool, bool]] = []
     for i in range(len(words)):
         token, narrow = "", True
         for j in range(i, min(i + doc["max_words"], len(words))):
@@ -112,20 +129,26 @@ def line_hits(line: str, doc: dict, kinds: tuple[str, ...]) -> list[tuple[str, s
                 if not NAME_GAP.fullmatch(gap):
                     break
                 narrow = narrow and bool(PROJECT_GAP.fullmatch(gap))
+            before = len(token)
             token += words[j][2]
             bare = token.rstrip("0123456789")
+            # Only the prefixes that end inside this run's last word: one that ends at an earlier word's end is a
+            # shorter run's whole token, judged there, and one that is the whole token is `names`' own.
+            glued = bool(prefixes) and glued_to_name(token, before, prefixes)
             runs.append((words[i][0], words[j][1], token_hash(token),
-                         token_hash(bare) if bare and bare != token else None, narrow))
+                         token_hash(bare) if bare and bare != token else None, narrow, glued))
     found: list[tuple[int, int, str]] = []
     if "projects" in kinds:
-        for a, b, h, _bare, narrow in runs:
+        for a, b, h, _bare, narrow, _glued in runs:
             # A program's hash is of its exact spelling, as project_name_findings' program pattern is case-sensitive:
             # hashed only around a project hit, which is rare, never for every run of every line.
             if narrow and h in doc["projects"] and not any(
-                    pn and pa <= a and b <= pb and token_hash(line[pa:pb]) in doc["programs"] for pa, pb, _h, _b, pn in runs):
+                    pn and pa <= a and b <= pb and token_hash(line[pa:pb]) in doc["programs"]
+                    for pa, pb, _h, _b, pn, _g in runs):
                 found.append((a, b, "projects"))
     if "names" in kinds:
-        found += [(a, b, "names") for a, b, h, bare, _narrow in runs if h in doc["names"] or bare in doc["names"]]
+        found += [(a, b, "names") for a, b, h, bare, _narrow, glued in runs
+                  if glued or h in doc["names"] or bare in doc["names"]]
     hits: list[tuple[str, str]] = []
     said: list[tuple[int, int]] = []
     for a, b, kind in sorted(found, key=lambda x: (x[0], -x[1])):

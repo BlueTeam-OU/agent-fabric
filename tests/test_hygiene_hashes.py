@@ -5,7 +5,7 @@ hashed_findings, over lint_rules/hygiene_hashes.py), and the engine's generic pa
 
 Every tree is a fixture and every literal invented (zorblax, quindar, frobnitz): a real name in a test would be the leak
 the rule is for. Kills: a hashed rule that needs the operator; one blind to a spelling the name rule refuses (joined,
--, _, any case, a digit tail); one that joins words across a path's slash or a string concatenation; a program that no
+-, _, any case, a digit tail, a first and last name glued to further letters); one that gives a one-word name a tail; one that joins words across a path's slash or a string concatenation; a program that no
 longer exempts its project's id; a generator whose bytes change between two runs or carry anything but the hashed content; a drift check that
 prints a literal or a hash; an `add` that writes the list without the hashes, or twice; generic patterns that still
 need the operator's list."""
@@ -116,6 +116,20 @@ class Spellings(unittest.TestCase):
             found = self.leak(f"echo {text}")
             self.assertTrue(found and "a managed project or repository" in found[0], (text, found))
 
+    def test_a_two_word_name_glued_to_further_letters_is_refused(self) -> None:
+        # The operator's pattern for a first and last name joined takes any tail: a CamelCase or run-together handle
+        # built from it, with or without a separator inside the name, at the start of a word.
+        for text in ("ZorblaxQuindarGE", "zorblaxquindarblueteam", "CLAUDE_APIKEY_ZORBLAXQUINDARGE", "zorblax-quindarge",
+                     "Zorblax QuindarX2"):
+            found = self.leak(f"echo {text}")
+            self.assertTrue(found and "a name or handle" in found[0], (text, found))
+
+    def test_a_glued_tail_is_a_two_word_names_alone(self) -> None:
+        # The controls: a one-word name glued to letters is another word, as the name patterns' boundary says; a tail
+        # on the other order of the words, or letters before the name, is no spelling the operator's pattern refuses.
+        for text in ("zorblaxian", "Quindarberg", "quindarzorblaxge", "xzorblaxquindar", "prezorblaxquindar"):
+            self.assertEqual(self.leak(f"echo {text}"), [], text)
+
     def test_words_that_do_not_match_pass(self) -> None:
         for text in ("zorblaxian", "the quindars", "frobnitz alone", "widgets", "frobnitz/widgets is a path",
                      '"frobnitz" + "-widgets"', "frobnitz widgets", "widgetry core", "frobnitz-widgets7"):
@@ -160,6 +174,7 @@ class Generator(unittest.TestCase):
             for kind in hh.KINDS:
                 self.assertEqual(doc[kind], sorted(set(doc[kind])), kind)
             self.assertEqual(doc["names"], sorted({hh.literal_hash(x) for x in ("zorblax", "quindar", "zorblaxquindar")}))
+            self.assertEqual(doc["name_prefixes"], [hh.literal_hash("zorblaxquindar")], "the two-word name alone")
             self.assertEqual(doc["projects"], sorted({hh.literal_hash(PROJECT), hh.literal_hash(REPO)}),
                              "agent-fabric's own id and repository are not hashed")
             self.assertEqual(doc["programs"], [hh.token_hash(PROGRAM)], "a program is hashed as it is spelled")
@@ -210,9 +225,10 @@ class Commands(unittest.TestCase):
             self.assertEqual((len(doc["patterns"]), entry["literals"], entry["refer_as"], entry["flags"]),
                              (2, ["Vexwell Ombry"], "the auditor", "i"))
             pattern = re.compile(entry["pattern"], re.I)
-            for text in ("vexwell ombry", "VEXWELL_OMBRY", "VexwellOmbry2", "vexwell-ombry-ge"):
+            for text in ("vexwell ombry", "VEXWELL_OMBRY", "VexwellOmbry2", "vexwell-ombry-ge", "VexwellOmbryGE",
+                         "KEY_VEXWELLOMBRYX"):
                 self.assertTrue(pattern.search(text), text)
-            for text in ("vexwellian ombry", "vexwell/ombry"):
+            for text in ("vexwellian ombry", "vexwell/ombry", "xvexwellombry"):
                 self.assertFalse(pattern.search(text), text)
             with open(listed, encoding="utf-8") as fh:
                 self.assertEqual(fh.read().count("\n"), 7, "one line per entry: the list keeps its hand format")

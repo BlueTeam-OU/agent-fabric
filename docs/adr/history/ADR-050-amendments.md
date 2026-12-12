@@ -142,6 +142,13 @@ runtime path whose two directories spell a project's id, and a module
 that builds a binary's name from two strings. One engine variable reads as a repository name and is exempt
 as exactly that string (`HASHED_SELF`).
 
+A name of two or more words, which the operator's pattern refuses
+with any tail of letters and digits (a CamelCase or run-together
+handle), is hashed again under `name_prefixes`. A run of words whose
+token starts with such a hash is refused. A one-word name keeps its
+digit tail only, as the operator's patterns give it, so the prefixes
+add no match those patterns would not make (PR #876 review, F1).
+
 The trade-off is the owner's: an unkeyed hash confirms a guess and
 lists nothing. A keyed one would put a secret into a CI that runs a
 pull request's code. Built in j1453, from fabric-coordinator's brief.
