@@ -229,10 +229,17 @@ def _carries_pgp_signature(store: str, commit: str) -> bool:
     return name is not None and any(h.startswith(name + b"-----BEGIN PGP SIGNATURE-----") for h in headers)
 
 
-def _main_show(rel: str, fabric: str | None = None) -> bytes | None:
-    """A file as the fabric's origin/main has it; None when main has no such
-    file. A checkout with no origin/main is an error, never a fallback."""
+def _main_source(fabric: str | None = None) -> roots.OperatorGit:
+    """Where the operator's committed files are read: `git -C <git_dir> show <ref>:<path(...)>`. A checkout with
+    no origin/main is an error, never a fallback."""
     root = fabric or roots.operator_root()
+    # The operator repository CI names, or no root to ask after move-plan step D (review of #870, F3).
+    if roots.reads_operator_repository(root):
+        try:
+            og = roots.operator_repository()
+        except ValueError as e:
+            raise StoreError(f"cannot name the operator repository to read the store's writers from: {e}") from None
+        return _operator_ref(og, root)
     if _run(["git", "-C", root, "rev-parse", "-q", "--verify", "refs/remotes/origin/main"], check=False).returncode:
         raise StoreError(f"{root} has no origin/main to read the store's writers from: fetch the fabric")
     # `git show <rev>:<path>` spells the path from the repository's top whatever -C names, so the
@@ -241,33 +248,66 @@ def _main_show(rel: str, fabric: str | None = None) -> bytes | None:
     top = _run(["git", "-C", root, "rev-parse", "-q", "--show-toplevel"], check=False)
     if top.returncode or not top.stdout.strip():
         raise StoreError(f"{root} is not a git working tree: fetch the fabric")
+    main = "refs/remotes/origin/main"
     try:
-        # A symlink shim would not serve `git show`: the path is the one main stores.
-        rel = roots.git_path(*rel.split("/"), base=os.fsdecode(top.stdout).strip())
+        # A symlink shim would not serve `git show`: the path is the one main stores, and after move-plan
+        # step D it is the operator repository's, not this checkout's (roots.operator_git).
+        og = roots.operator_git(os.fsdecode(top.stdout).strip(), main)
     except ValueError as e:
-        raise StoreError(f"cannot name {rel} on origin/main of {root}: {e}") from None
-    r = _run(["git", "-C", root, "show", f"refs/remotes/origin/main:{rel}"], check=False)
+        raise StoreError(f"cannot name the operator's tree on origin/main of {root}: {e}") from None
+    return _operator_ref(og, root) if og.foreign else og
+
+
+def _operator_ref(og: roots.OperatorGit, root: str) -> roots.OperatorGit:
+    """`og`, the operator's own repository, once its ref is a commit there: one that cannot be read is said,
+    never answered by the engine's tree, and never read as "no writer known"."""
+    if _run(["git", "-C", og.git_dir, "rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}"],
+            check=False, env=og.env()).returncode:
+        raise StoreError(f"{root} keeps no operator tree to read, and the operator repository {og.git_dir} has no "
+                         f"{og.ref} to read the store's writers from: clone or fetch it")
+    return og
+
+
+def _show(og: roots.OperatorGit, rel: str) -> bytes | None:
+    """`rel` as `og` stores it; None when its ref has no such file."""
+    try:
+        stored = og.path(*rel.split("/"))
+    except ValueError as e:
+        raise StoreError(f"cannot name {rel} in {og.git_dir}: {e}") from None
+    r = _run(["git", "-C", og.git_dir, "show", f"{og.ref}:{stored}"], check=False, env=og.env())
     return r.stdout if r.returncode == 0 else None
+
+
+def _main_show(rel: str, fabric: str | None = None) -> bytes | None:
+    """A file as the fabric's origin/main has it (after move-plan step D, the operator repository's main); None
+    when main has no such file."""
+    return _show(_main_source(fabric), rel)
+
+
+def _fetch(og: roots.OperatorGit) -> str:
+    """The remedy for a writer not yet on main, naming the repository whose main was read."""
+    return f"fetch the operator repository {og.git_dir}" if og.foreign else "fetch the fabric"
 
 
 def writers(agent_id: str, fabric: str | None = None) -> dict[str, bytes]:
     """{primary fingerprint: its armored public key} for the keys allowed to
     write this agent's store (ADR-042 rule 2), from the fabric's main."""
-    raw = _main_show("identities/keys/lineage.json", fabric)
+    og = _main_source(fabric)
+    raw = _show(og, "identities/keys/lineage.json")
     try:
         doc = json.loads(raw) if raw is not None else {}
     except ValueError as e:
         raise StoreError(f"identities/keys/lineage.json on origin/main is not JSON: {e}") from None
     rec = doc.get(agent_id) if isinstance(doc, dict) else None
     if not isinstance(rec, dict):
-        raise StoreError(f"agent {agent_id} is not yet on the fabric's main (lineage.json at origin/main): "
-                         "its writers cannot be known — fetch the fabric")
+        raise StoreError(f"agent {agent_id} is not yet on the fabric's main (lineage.json at {og.ref if og.foreign else 'origin/main'}): "
+                         f"its writers cannot be known — {_fetch(og)}")
     out: dict[str, bytes] = {}
     for who in [agent_id] + ([rec["parent"]] if rec.get("parent") else []):
         r = doc.get(who) if isinstance(doc.get(who), dict) else {}
-        fpr, key = r.get("fingerprint"), _main_show(f"identities/keys/{who}.asc", fabric)
+        fpr, key = r.get("fingerprint"), _show(og, f"identities/keys/{who}.asc")
         if not fpr or key is None:
-            raise StoreError(f"agent {who}'s key is not yet on the fabric's main: fetch the fabric")
+            raise StoreError(f"agent {who}'s key is not yet on the fabric's main: {_fetch(og)}")
         out[fpr] = key
     return out
 

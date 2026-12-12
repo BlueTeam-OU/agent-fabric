@@ -694,6 +694,47 @@ class Anchors(Tree):
             memory_check.History(run=lambda argv, **kw: Done("", 128)).changed_after("/t", "a", "2026-03-10")
 
 
+class StoredPath(unittest.TestCase):
+    """History.stored_path in each layout of docs/split/move-plan.md, through roots.operator_git: the engine's
+    operator/ behind a shim (steps B to D) names the stored path; the engine with no operator/ (after step D)
+    and the operator repository itself name the path as written, their own history. Fixtures only."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(HERE, "tests"))
+        from instance_fixtures import nested_fabric, split_fabric
+        self.tmp = tempfile.mkdtemp(prefix="stored-path-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.nested = nested_fabric(self.tmp, {"policies/authority.json": "{}\n"})
+        os.makedirs(os.path.join(self.nested, "policies"), exist_ok=True)
+        os.symlink("../operator/policies/authority.json", os.path.join(self.nested, "policies", "authority.json"))
+        self.engine, _, self.clone = split_fabric(os.path.join(self.tmp, "split"), {"policies/authority.json": "{}\n"})
+
+    def test_nested_names_the_stored_path_behind_the_shim(self):
+        h = memory_check.History()
+        self.assertEqual(h.stored_path(self.nested, "policies/authority.json"), "operator/policies/authority.json")
+        self.assertEqual(h.stored_path(self.nested, "tools/fabric/roots.py"), "tools/fabric/roots.py")
+
+    def test_split_engine_and_operator_name_the_path_as_written(self):
+        h = memory_check.History()
+        self.assertEqual(h.stored_path(self.engine, "policies/authority.json"), "policies/authority.json")
+        self.assertEqual(h.stored_path(self.clone, "policies/authority.json"), "policies/authority.json")
+        self.assertEqual(h.stored_path(self.engine, "tools/fabric/roots.py"), "tools/fabric/roots.py")
+
+    def test_split_engine_with_a_leftover_operator_names_the_path_as_written(self):
+        # #870 F4: HEAD keeps no operator/, but the working tree still holds one, untracked, and the shim to it
+        # (a checkout pulled past step D). git's history of the file is the path as written; the shim's target
+        # under operator/ has none here, and the pre-range stored_path answered it.
+        sys.path.insert(0, os.path.join(HERE, "tests"))
+        from instance_fixtures import split_fabric
+        engine, _, _ = split_fabric(os.path.join(self.tmp, "leftover"), {"policies/authority.json": "{}\n"})
+        os.makedirs(os.path.join(engine, "operator", "policies"))
+        with open(os.path.join(engine, "operator", "policies", "authority.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}\n")
+        os.makedirs(os.path.join(engine, "policies"))
+        os.symlink("../operator/policies/authority.json", os.path.join(engine, "policies", "authority.json"))
+        self.assertEqual(memory_check.History().stored_path(engine, "policies/authority.json"), "policies/authority.json")
+
+
 class Output(Tree):
     def setUp(self):
         super().setUp()

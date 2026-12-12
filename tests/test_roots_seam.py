@@ -373,12 +373,15 @@ def case_no_reader_hands_the_engine_root_to_roots_as_the_operator_root() -> None
 ENV_READING_CALLS = {
     ("tools/fabric/lint_rules/docs.py", "roots.operator_prefix(root)"):
         "the exported operator's own records prefix, checked beside the stored one on the line above",
-    ("tools/fabric/gzcoord/carrier/roster.py", "roots.git_path(*rel.split('/'), base=os.fsdecode(top.stdout).strip())"):
-        "the keys' checkout may itself be the exported operator's repository (step D); a prefix outside raises into a RosterError",
-    ("tools/fabric/secretstore/trust.py", "roots.git_path(*rel.split('/'), base=os.fsdecode(top.stdout).strip())"):
-        "the root handed in may be the exported operator's own repository (step D); a prefix outside raises into a StoreError",
+    ("tools/fabric/gzcoord/carrier/roster.py", "roots.operator_git(os.fsdecode(top.stdout).strip(), 'refs/remotes/origin/main')"):
+        "the keys' checkout may itself be the exported operator's repository, and CI names the operator's checkout by "
+        "AGENT_FABRIC_OPERATOR_GIT (step D); a prefix outside raises into a RosterError",
+    ("tools/fabric/secretstore/trust.py", "roots.operator_git(os.fsdecode(top.stdout).strip(), main)"):
+        "the root handed in may be the exported operator's own repository, and CI names the operator's checkout by "
+        "AGENT_FABRIC_OPERATOR_GIT (step D); a prefix outside raises into a StoreError",
 }
-PREFIX_CALLS = {"operator_prefix": 1, "git_path": None}   # name -> positional index of environ, if it has one
+# name -> positional index of environ, if it has one
+PREFIX_CALLS = {"operator_prefix": 1, "git_path": None, "operator_git": 2}
 
 
 def operator_prefix_calls_without_environ(rel: str, src: str) -> list[tuple[int, str]]:
