@@ -4,9 +4,10 @@ snapshot of the guards it runs, and the root-owned marketplace of the carrier's 
 (agent-fabric ADR-043 rules 1, 2 and 3).
 
     managed_settings.py render [--prefix P]                      the managed file for this host, on stdout
-    managed_settings.py install --sha <40-hex> [--repo R] [--plugin-archive A]
-                                                                 (root) install the snapshot of that commit
-    managed_settings.py check [--repo R] [--ref REF] [--json]    in force | missing | drifted | tampered | unreadable
+    managed_settings.py install --sha <40-hex> [--operator-sha <40-hex>] [--repo R] [--operator-repo O]
+                                [--plugin-archive A]             (root) install the snapshot of that commit
+    managed_settings.py check [--repo R] [--ref REF] [--operator-repo O] [--operator-ref REF] [--json]
+                                                                 in force | missing | drifted | tampered | unreadable
     managed_settings.py probe                                    the live test (rule 6), as the login
     managed_settings.py restore                                  (root) the boot path: the kept file back to /etc
 
@@ -27,7 +28,11 @@ THE LAYOUT, under <prefix> (/usr/local/lib/agent-fabric, which survives a Qubes 
     managed/fabric-<sha>/        runtime/ tools/ routing/ policies/ projects/ identities/roles/ and their operator/ counterparts at <sha>, with a
                                  MANIFEST (the sha, then `<mode> <blob>\\t<path>` per file); root:root, files 0644
                                  (0755 where git says 100755), dirs 0755; compiled with checked-hash .pyc files
-    managed/current              a link to fabric-<sha>, swapped by one os.replace: the only moment the guards change
+    managed/fabric-<sha>-<operator sha>/
+                                 the same for an engine commit that keeps no operator/ tree (after ADR-045 step D):
+                                 the engine's files at <sha>, and under operator/ the operator repository's at
+                                 <operator sha>; its MANIFEST's second line is `operator <operator sha>`
+    managed/current              a link to either, swapped by one os.replace: the only moment the guards change
     managed/managed-settings.json   the rendered file, kept for `restore` and the AppVM's boot script
     marketplace/<m>-<version>-<archive sha256[:12]>/
                                  the pinned carrier archive's <root>/claude-plugin/ tree and its MANIFEST (a
@@ -66,7 +71,22 @@ The overrides (AGENT_FABRIC_MANAGED_PREFIX, _ETC, _RC) are for a non-root test; 
 python_pin.py ignores its own, whatever `sudo -E` carried in. Without root and without an override, install
 and restore refuse.
 
-exit 0 done (check: in force), 1 failed or not in force (one line), 2 usage.
+THE OPERATOR'S DATA AFTER ADR-045 STEP D (ADR-043 rule 2, A 2026-12-12; the owner's Option A, 2026-12-11). Step D
+takes operator/ out of the engine, and roots.operator_root() then falls back to the login's clone of the operator
+repository, which the login writes. The guards must still read root-owned copies, so install takes the operator
+repository's commit too (--operator-sha, from --operator-repo, by default the clone beside the engine's:
+<home>/projects/blueteam-fabric, as roots.operator_clone places it) and reads its files exactly as the engine's:
+plumbing only, every object hashed against its id. They land at <snapshot>/operator/, the paths the guards read
+today, and hook_entry.py exports AGENT_FABRIC_OPERATOR=<snapshot>/operator, so the clone is never the fallback.
+Which layout a commit has is decided from its verified tree as roots.operator_git decides it: no operator/ tree,
+the engine's own code (ENGINE_MARKER) and not the pre-move layout (PRE_MOVE_MARKER). An engine commit that still
+carries operator/ is installed as before, and an --operator-sha given with it is said and not read: one command
+line serves both sides of step D, and the MANIFEST records only what was read. The snapshot of a split commit is
+named by both shas, so a new operator commit under the same engine sha is a new directory beside the one in force,
+never the one in force rebuilt in place.
+
+exit 0 done (check: in force), 1 failed or not in force (one line), 2 usage (an install of a split engine commit
+without --operator-sha among them).
 """
 from __future__ import annotations
 
@@ -125,11 +145,24 @@ ARCHIVE_TMP = re.compile(r"\.archive-[0-9a-f]{12}", re.ASCII)
 # project registry, aliases.json and the role catalogue. A guard that comes to read outside these fails closed
 # in the snapshot (a missing file), which is the signal to add its path here.
 # The operator's counterparts ride at their stored paths: a guard installed from the snapshot resolves
-# `<snapshot>/operator` (roots.operator_root with no operator exported). A pre-move commit has no operator/ tree,
-# and those entries then simply list nothing.
+# `<snapshot>/operator`, which hook_entry.py exports as AGENT_FABRIC_OPERATOR (hook_entry.OPERATOR, held equal to
+# OPERATOR_DIR by a test). A pre-move commit has no operator/ tree, and those entries then simply list nothing.
 SNAPSHOT = ("runtime", "tools", "routing", "policies", "projects", "identities/roles",
             "operator/routing", "operator/policies", "operator/projects", "operator/identities/roles",
             "operator/runtime/hosts")
+# After step D the operator/ entries come from the operator repository, which stores them at its root: the same list,
+# prefix off, so only runtime/hosts of the operator's runtime/ is read, as before.
+OPERATOR_DIR = "operator"
+OPERATOR_PATHS = tuple(p[len(OPERATOR_DIR) + 1:] for p in SNAPSHOT if p.startswith(OPERATOR_DIR + "/"))
+# Copies of roots.ENGINE_MARKER and roots.PRE_MOVE_MARKER (root imports nothing of the checkout), held equal by a test:
+# an engine commit with neither operator/ nor the old layout keeps its operator data in the operator repository.
+ENGINE_MARKER = "tools/fabric/roots.py"
+PRE_MOVE_MARKER = "policies/authority.json"
+# What an operator commit must hold: the authority policy every fence reads. An --operator-sha that names an engine
+# commit (the likeliest slip, two shas on one line) holds none at its root after step D, and is refused.
+OPERATOR_MARKER = "policies/authority.json"
+# The operator clone's directory beside the engine's (roots.operator_clone), held equal by a test.
+OPERATOR_CLONE = "blueteam-fabric"
 # The old paths ADR-045 step B left as symlink shims over operator/. Root runs this file alone and never imports
 # the login's checkout, so the list is a copy of tools/fabric/roots.py's move list, held equal by a test.
 SHIMMED = (
@@ -144,7 +177,7 @@ FABRIC_PYTHON = "/usr/local/bin/fabric-python"
 JQ_DIRS = ("/usr/bin", "/usr/local/bin")
 GIT = "/usr/bin/git"
 SHA = re.compile(r"[0-9a-f]{40}", re.ASCII)
-SNAP_NAME = re.compile(r"fabric-([0-9a-f]{40})", re.ASCII)
+SNAP_NAME = re.compile(r"fabric-([0-9a-f]{40})(?:-([0-9a-f]{40}))?", re.ASCII)
 
 _AS_ROOT = os.geteuid() == 0
 OVERRIDES = ("AGENT_FABRIC_MANAGED_PREFIX", "AGENT_FABRIC_MANAGED_ETC", "AGENT_FABRIC_MANAGED_RC")
@@ -168,6 +201,10 @@ GIT_CONFIG = ("-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "-c", "
 
 class Failed(Exception):
     """The whole answer, in one line."""
+
+
+class Usage(Failed):
+    """A refusal that is the caller's to fix on the command line: exit 2, with the usage."""
 
 
 # --- render ----------------------------------------------------------------------------------------------------
@@ -392,9 +429,9 @@ def without_shims(entries: list[tuple[str, str, str]]) -> list[tuple[str, str, s
     return [e for e in entries if not shim(e[0], e[2])]
 
 
-def listed_entries(repo: str, rev: str) -> list[tuple[str, str, str]]:
-    """git's own `ls-tree` of SNAPSHOT at `rev`, shims dropped as snapshot_entries drops them, sorted by path."""
-    listed = _git(repo, "ls-tree", "-r", "-z", "--full-tree", rev, "--", *SNAPSHOT)
+def listed_entries(repo: str, rev: str, paths: tuple[str, ...] = SNAPSHOT) -> list[tuple[str, str, str]]:
+    """git's own `ls-tree` of `paths` at `rev`, shims dropped as snapshot_entries drops them, sorted by path."""
+    listed = _git(repo, "ls-tree", "-r", "-z", "--full-tree", rev, "--", *paths)
     theirs = []
     for rec in listed.split(b"\0"):
         if rec:
@@ -406,8 +443,8 @@ def listed_entries(repo: str, rev: str) -> list[tuple[str, str, str]]:
     return theirs
 
 
-def snapshot_entries(repo: str, sha: str) -> list[tuple[str, str, str]]:
-    """(mode, blob id, path) for every file under SNAPSHOT at commit `sha`, read through a verified walk from
+def verified_entries(repo: str, sha: str, paths: tuple[str, ...]) -> list[tuple[str, str, str]]:
+    """(mode, blob id, path) for every file under `paths` at commit `sha`, read through a verified walk from
     the commit object down, then checked against git's own `ls-tree` of the same paths."""
     if not SHA.fullmatch(sha):
         raise Failed(f"{sha!r} is not a 40-hex commit id")
@@ -418,7 +455,7 @@ def snapshot_entries(repo: str, sha: str) -> list[tuple[str, str, str]]:
         first = commit.split(b"\n", 1)[0].split()
         if len(first) != 2 or first[0] != b"tree" or not SHA.fullmatch(first[1].decode("ascii", "replace")):
             raise Failed(f"commit {sha} names no tree")
-        wanted = {tuple(p.split("/")) for p in SNAPSHOT}
+        wanted = {tuple(p.split("/")) for p in paths}
 
         def walk(oid: str, at: tuple[str, ...]) -> None:
             for mode, raw, child in _tree_entries(store.read(oid, "tree")):
@@ -441,29 +478,72 @@ def snapshot_entries(repo: str, sha: str) -> list[tuple[str, str, str]]:
             raise Failed(f"{path} at {sha} is a {'link' if mode == SHIM_MODE else 'submodule'} "
                          f"(mode {mode}): a snapshot holds regular files only")
     out.sort(key=lambda e: e[2].encode())
-    theirs = listed_entries(repo, sha)
+    theirs = listed_entries(repo, sha, paths)
     if theirs != out:
         raise Failed(f"git ls-tree and the verified walk of {sha} disagree; nothing installed")
+    return out
+
+
+def snapshot_entries(repo: str, sha: str) -> list[tuple[str, str, str]]:
+    """The engine's half: every file under SNAPSHOT at commit `sha`, verified (verified_entries)."""
+    out = verified_entries(repo, sha, SNAPSHOT)
     if not {TEMPLATE, ENTRY} <= {p for _m, _o, p in out}:
         raise Failed(f"commit {sha} carries no {TEMPLATE} or no {ENTRY}: it predates ADR-043's install")
     return out
 
 
-def manifest_text(sha: str, entries: list[tuple[str, str, str]]) -> str:
-    return f"sha {sha}\n" + "".join(f"{m} {o}\t{p}\n" for m, o, p in entries)
+def split_layout(entries: list[tuple[str, str, str]]) -> bool:
+    """Does the engine commit these entries list keep its operator data in the operator repository (after ADR-045
+    step D)? As roots.operator_git reads it: no operator/ tree, the engine's own code, not the pre-move layout. A
+    commit that is none of these (a fixture laid out as the old tree) keeps its data at its old paths."""
+    paths = {p for _m, _o, p in entries}
+    return (not any(p.startswith(OPERATOR_DIR + "/") for p in paths)
+            and ENGINE_MARKER in paths and PRE_MOVE_MARKER not in paths)
 
 
-def parse_manifest(text: str) -> tuple[str, list[tuple[str, str, str]]]:
+def operator_entries(repo: str, sha: str) -> list[tuple[str, str, str]]:
+    """The operator's half: every file under OPERATOR_PATHS at the operator repository's commit `sha`, verified as
+    the engine's are, at its snapshot path under operator/."""
+    out = verified_entries(repo, sha, OPERATOR_PATHS)
+    if OPERATOR_MARKER not in {p for _m, _o, p in out}:
+        raise Failed(f"operator commit {sha} carries no {OPERATOR_MARKER}: it is not the operator repository's "
+                     f"(an engine sha given as --operator-sha?); nothing installed")
+    return [(m, o, f"{OPERATOR_DIR}/{p}") for m, o, p in out]
+
+
+def default_operator_repo(repo: str) -> str:
+    """The operator clone beside the engine clone `repo`: <home>/projects/blueteam-fabric beside
+    <home>/projects/agent-fabric, as roots.operator_clone places it. Read from the engine's place, never from a
+    home: under sudo the process's own home is root's, and $HOME is the caller's to set."""
+    return os.path.join(os.path.dirname(os.path.abspath(repo)), OPERATOR_CLONE)
+
+
+def snapshot_name(sha: str, operator_sha: str | None) -> str:
+    return f"fabric-{sha}" + (f"-{operator_sha}" if operator_sha else "")
+
+
+def manifest_text(sha: str, entries: list[tuple[str, str, str]], operator_sha: str | None = None) -> str:
+    return (f"sha {sha}\n" + (f"operator {operator_sha}\n" if operator_sha else "")
+            + "".join(f"{m} {o}\t{p}\n" for m, o, p in entries))
+
+
+def parse_manifest(text: str) -> tuple[str, str | None, list[tuple[str, str, str]]]:
+    """(the engine sha, the operator sha or None, the entries)."""
     lines = text.split("\n")
     if not lines or not lines[0].startswith("sha ") or lines[-1] != "":
         raise ValueError("no sha line")
     sha = lines[0][4:]
+    operator_sha = None
+    body = lines[1:-1]
+    if body and body[0].startswith("operator "):
+        operator_sha = body[0][len("operator "):]
+        body = body[1:]
     entries = []
-    for line in lines[1:-1]:
+    for line in body:
         meta, path = line.split("\t", 1)
         mode, oid = meta.split(" ")
         entries.append((mode, oid, path))
-    return sha, entries
+    return sha, operator_sha, entries
 
 
 # --- install -------------------------------------------------------------------------------------------------------
@@ -531,19 +611,23 @@ def _ensure_dir(path: str, root: bool) -> None:
     _own(path, root)
 
 
-def snapshot_problems(snap: str, sha: str, entries: list[tuple[str, str, str]] | None, owner: int) -> list[str]:
+def snapshot_problems(snap: str, sha: str, entries: list[tuple[str, str, str]] | None, owner: int,
+                      operator_sha: str | None = None) -> list[str]:
     """What is wrong with the snapshot at `snap` against its own MANIFEST (and `entries`, when given): an owner
     other than `owner`, anything group- or other-writable, a file whose content or mode is not its MANIFEST
-    line's, a file the MANIFEST does not hold (a .pyc in __pycache__ aside), a MANIFEST of another sha."""
+    line's, a file the MANIFEST does not hold (a .pyc in __pycache__ aside), a MANIFEST of another sha or of
+    another operator sha (none for a snapshot whose operator data came with the engine's commit)."""
     problems: list[str] = []
     try:
         with open(os.path.join(snap, MANIFEST), encoding="utf-8") as f:
             text = f.read()
-        msha, mentries = parse_manifest(text)
+        msha, mop, mentries = parse_manifest(text)
     except (OSError, ValueError, UnicodeDecodeError) as e:
         return [f"{snap}/{MANIFEST} unreadable: {e}"]
     if msha != sha:
         problems.append(f"{snap}/{MANIFEST} names {msha}, not {sha}")
+    if mop != operator_sha:
+        problems.append(f"{snap}/{MANIFEST} names operator {mop or '(none)'}, not {operator_sha or '(none)'}")
     if entries is not None and mentries != entries:
         problems.append(f"{snap}/{MANIFEST} does not list the files of {sha}")
     listed = {p: (m, o) for m, o, p in mentries}
@@ -614,31 +698,36 @@ def _compile(tree: str, final: str, root: bool) -> str:
     return f"compiled with {FABRIC_PYTHON} (checked-hash .pyc)"
 
 
-def _build(repo: str, sha: str, entries, managed: str, root: bool) -> tuple[str, str]:
-    """The snapshot written under a temporary name beside its final one; (that name, how it was compiled)."""
-    final = os.path.join(managed, f"fabric-{sha}")
+def _build(sources: list[tuple[str, list[tuple[str, str, str]]]], sha: str, operator_sha: str | None,
+           entries, managed: str, root: bool) -> tuple[str, str]:
+    """The snapshot written under a temporary name beside its final one; (that name, how it was compiled).
+    `sources` pairs each repository with the entries read from it (the engine's, and the operator's when split);
+    `entries` is all of them, the MANIFEST's."""
+    final = os.path.join(managed, snapshot_name(sha, operator_sha))
     tmp = f"{final}.tmp-{os.urandom(6).hex()}"
     _mkdir(tmp, root)
     os.chmod(tmp, 0o700)          # nothing reads a half-written snapshot
-    store = Store(repo)
+    made = {tmp}
     try:
-        made = {tmp}
-        for mode, oid, path in entries:
-            parts = path.split("/")
-            d = tmp
-            for p in parts[:-1]:
-                d = os.path.join(d, p)
-                if d not in made:
-                    _mkdir(d, root)
-                    made.add(d)
-            _write_new(os.path.join(d, parts[-1]), store.read(oid, "blob"), 0o755 if mode == "100755" else 0o644,
-                       root)
+        for repo, part in sources:
+            store = Store(repo)
+            try:
+                for mode, oid, path in part:
+                    parts = path.split("/")
+                    d = tmp
+                    for p in parts[:-1]:
+                        d = os.path.join(d, p)
+                        if d not in made:
+                            _mkdir(d, root)
+                            made.add(d)
+                    _write_new(os.path.join(d, parts[-1]), store.read(oid, "blob"),
+                               0o755 if mode == "100755" else 0o644, root)
+            finally:
+                store.close()
     except BaseException:
-        store.close()
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    store.close()
-    _write_new(os.path.join(tmp, MANIFEST), manifest_text(sha, entries).encode(), 0o644, root)
+    _write_new(os.path.join(tmp, MANIFEST), manifest_text(sha, entries, operator_sha).encode(), 0o644, root)
     try:
         compiled = _compile(tmp, final, root)
     except BaseException:
@@ -958,7 +1047,7 @@ def _build_marketplace(pin: dict, archive: str, mk: str, root: bool, say) -> str
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _marketplace_ready(pin: dict, archive: str | None, prefix: str, root: bool, sha: str, say) -> str:
+def _marketplace_ready(pin: dict, archive: str | None, prefix: str, root: bool, again: str, say) -> str:
     """The pin's version directory in place under <prefix>/marketplace, reused when its MANIFEST matches, else
     built from `archive`; its name. The link is not touched here."""
     mk = os.path.join(prefix, "marketplace")
@@ -973,7 +1062,7 @@ def _marketplace_ready(pin: dict, archive: str | None, prefix: str, root: bool, 
     if archive is None:
         raise Failed(f"the channel plugin's marketplace {name} is not in place and needs --plugin-archive: as the login, "
                      f"gh release download {pin['tag']} -R {pin['repo']} -p {pin['name']} -D <dir>, then "
-                     f"sudo fabric-managed install --sha {sha} --plugin-archive <dir>/{pin['name']}")
+                     f"sudo fabric-managed install {again} --plugin-archive <dir>/{pin['name']}")
     built = _build_marketplace(pin, archive, mk, root, say)
     if os.path.lexists(final):
         bad = f"{final}.bad-{os.urandom(6).hex()}"
@@ -996,23 +1085,45 @@ def _repoint(link: str, before: str | None, root: bool) -> None:
 
 
 def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, rc: str = RC,
-            say=print, plugin_archive: str | None = None, machine: str | None = None) -> None:
-    """Install the snapshot of commit `sha`, the channel plugin's marketplace where its template asks for it (from
-    `plugin_archive` unless the pinned version is already in place), and the managed file it renders, step by
-    step, each said in a line."""
+            say=print, plugin_archive: str | None = None, machine: str | None = None,
+            operator_sha: str | None = None, operator_repo: str | None = None) -> None:
+    """Install the snapshot of commit `sha` (with the operator repository's commit `operator_sha` under operator/
+    when the engine commit keeps no operator tree), the channel plugin's marketplace where its template asks for
+    it (from `plugin_archive` unless the pinned version is already in place), and the managed file it renders,
+    step by step, each said in a line."""
     root = os.geteuid() == 0
     os.umask(0o022)
-    entries = snapshot_entries(repo, sha)
-    say(f"read {len(entries)} files at {sha}, every object hashed against its id")
+    engine = snapshot_entries(repo, sha)
+    say(f"read {len(engine)} files at {sha}, every object hashed against its id")
+    sources = [(repo, engine)]
+    if split_layout(engine):
+        if operator_sha is None:
+            # Raised before anything is written: the operator data would otherwise be missing from the snapshot,
+            # and the guards would fall back to the login's clone.
+            raise Usage(f"commit {sha} keeps no {OPERATOR_DIR}/ tree (after ADR-045 step D): name the operator "
+                        f"repository's commit with --operator-sha (git -C <operator clone> ls-remote origin "
+                        f"refs/heads/main); nothing installed")
+        op_repo = operator_repo or default_operator_repo(repo)
+        ops = operator_entries(op_repo, operator_sha)
+        say(f"read {len(ops)} operator files at {operator_sha} in {op_repo}, every object hashed against its id")
+        sources.append((op_repo, ops))
+    else:
+        if operator_sha is not None:
+            say(f"commit {sha} carries the operator's data in its own {OPERATOR_DIR}/ tree; "
+                f"--operator-sha {operator_sha} not read")
+        operator_sha = None
+    entries = sorted((e for _r, part in sources for e in part), key=lambda e: e[2].encode())
+    again = f"--sha {sha}" + (f" --operator-sha {operator_sha}" if operator_sha else "")
     managed = os.path.join(prefix, "managed")
     _ensure_dir(prefix, root)
     _ensure_dir(managed, root)
-    final = os.path.join(managed, f"fabric-{sha}")
+    final = os.path.join(managed, snapshot_name(sha, operator_sha))
     owner = 0 if root else os.geteuid()
-    if os.path.isdir(final) and not os.path.islink(final) and not snapshot_problems(final, sha, entries, owner):
+    if (os.path.isdir(final) and not os.path.islink(final)
+            and not snapshot_problems(final, sha, entries, owner, operator_sha)):
         say(f"snapshot {final} already in place, its MANIFEST matching")
     else:
-        built, compiled = _build(repo, sha, entries, managed, root)
+        built, compiled = _build(sources, sha, operator_sha, entries, managed, root)
         say(compiled)
         if os.path.lexists(final):
             # A snapshot under this name that does not match (altered, or cut off mid-build by an older layout):
@@ -1040,7 +1151,7 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
     if template_asks_marketplace(template_text):
         pin = channel_pin(release_text, machine)
         market = (os.path.join(prefix, "marketplace"), pin["marketplace"],
-                  _marketplace_ready(pin, plugin_archive, prefix, root, sha, say))
+                  _marketplace_ready(pin, plugin_archive, prefix, root, again, say))
     elif plugin_archive is not None:
         say(f"the template at {sha} names no marketplace; --plugin-archive not read")
     _ensure_dir(etc, root)
@@ -1093,7 +1204,8 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
     for name in sorted(os.listdir(managed)):
         path = os.path.join(managed, name)
         keep = name in (os.path.basename(final), before, "current", "managed-settings.json")
-        stale = SNAP_NAME.fullmatch(name) or re.fullmatch(r"fabric-[0-9a-f]{40}\.(tmp|bad)-[0-9a-f]{12}", name)
+        stale = SNAP_NAME.fullmatch(name) or re.fullmatch(r"fabric-[0-9a-f]{40}(-[0-9a-f]{40})?\.(tmp|bad)-[0-9a-f]{12}",
+                                                          name)
         if not keep and stale and os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path, ignore_errors=True)
             say(f"removed {path}")
@@ -1107,7 +1219,7 @@ def install(sha: str, repo: str = FABRIC, prefix: str = PREFIX, etc: str = ETC, 
             if not keep and stale and os.path.isdir(path) and not os.path.islink(path):
                 shutil.rmtree(path, ignore_errors=True)
                 say(f"removed {path}")
-    say(f"installed: managed settings in force from fabric-{sha}"
+    say(f"installed: managed settings in force from {os.path.basename(final)}"
         + (f", the channel plugin from {market[2]}" if market else ""))
 
 
@@ -1195,17 +1307,28 @@ def marketplace_findings(prefix: str, pin: dict, owner: int, top: str = "/", ref
     return found
 
 
+def _drift(snapshot: str, mine: set, theirs: set, where: str) -> list[tuple[str, str]]:
+    if mine == theirs:
+        return []
+    paths = sorted({p for _m, _o, p in mine ^ theirs})
+    return [("drifted", f"the snapshot {snapshot} differs from {where} in {len(paths)} path(s): "
+                        f"{', '.join(paths[:5])}" + (" …" if len(paths) > 5 else ""))]
+
+
 def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, etc: str = ETC, owner: int = 0,
           fabric_python: str = FABRIC_PYTHON, jq_dirs: tuple[str, ...] = JQ_DIRS, top: str = "/",
-          machine: str | None = None) -> dict:
+          machine: str | None = None, operator_repo: str | None = None, operator_ref: str = "origin/main") -> dict:
     """Is ADR-043 rules 1-2's install in force on this host against `ref`, with the channel plugin's marketplace
     where that ref's template asks for it? Cheap: files and git plumbing only, no session is started (that is
     `probe`). `top` is where the marketplace's walk up its directories stops: / on a host, a scratch directory
-    in a test."""
+    in a test. Where the engine at `ref` keeps no operator tree (after ADR-045 step D), the snapshot's operator/
+    is held against `operator_ref` in `operator_repo` (default: the clone beside `repo`), and its drift is said
+    apart from the engine's."""
     found: list[tuple[str, str]] = []
     etc_file = os.path.join(etc, "managed-settings.json")
     managed = os.path.join(prefix, "managed")
     snapshot = None
+    operator_snapshot = None
     have = None
     if not os.path.lexists(etc_file):
         found.append(("missing", f"{etc_file} is absent"))
@@ -1254,24 +1377,31 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
         elif not os.path.isdir(snap) or os.path.islink(snap):
             found.append(("missing", f"{link} points at {target}, which is not a snapshot directory"))
         else:
-            snapshot = m.group(1)
+            snapshot, operator_snapshot = m.group(1), m.group(2)
             for p in (prefix, managed, link):
                 why = _owned_safely(p, owner) if p != link else (
                     None if os.lstat(p).st_uid == owner else f"{p} is owned by uid {os.lstat(p).st_uid}, not {owner}")
                 if why:
                     found.append(("tampered", why))
-            for why in snapshot_problems(snap, snapshot, None, owner):
+            for why in snapshot_problems(snap, snapshot, None, owner, operator_snapshot):
                 found.append(("unreadable" if "MANIFEST unreadable" in why else "tampered", why))
             try:
                 with open(os.path.join(snap, MANIFEST), encoding="utf-8") as f:
-                    _sha, mine = parse_manifest(f.read())
+                    _sha, _op, mine = parse_manifest(f.read())
                 theirs = listed_entries(repo, ref)
-                a, b = set(mine), set(theirs)
-                if a != b:
-                    paths = sorted({p for _m, _o, p in a ^ b})
-                    found.append(("drifted", f"the snapshot fabric-{snapshot} differs from {ref} in "
-                                             f"{len(paths)} path(s): {', '.join(paths[:5])}"
-                                             + (" …" if len(paths) > 5 else "")))
+                if not split_layout(theirs):
+                    found += _drift(target, set(mine), set(theirs), ref)
+                else:
+                    ours = {e for e in mine if not e[2].startswith(OPERATOR_DIR + "/")}
+                    found += _drift(target, ours, set(theirs), ref)
+                    op_repo = operator_repo or default_operator_repo(repo)
+                    try:
+                        op = {(m_, o, f"{OPERATOR_DIR}/{p}")
+                              for m_, o, p in listed_entries(op_repo, operator_ref, OPERATOR_PATHS)}
+                    except Failed as e:
+                        found.append(("unreadable", f"the operator's paths at {operator_ref} in {op_repo}: {e}"))
+                    else:
+                        found += _drift(target, set(mine) - ours, op, f"the operator's {operator_ref} ({op_repo})")
             except (OSError, ValueError):
                 pass   # an unreadable MANIFEST is reported by snapshot_problems above
             except Failed as e:
@@ -1287,8 +1417,8 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
     reasons = [w for _k, w in found]
     if len(reasons) > MAX_REASONS:
         reasons = reasons[:MAX_REASONS] + [f"… and {len(reasons) - MAX_REASONS} more"]
-    return {"state": state, "reasons": reasons, "snapshot": snapshot, "etc": etc_file, "ref": ref,
-            "prefix": prefix}
+    return {"state": state, "reasons": reasons, "snapshot": snapshot, "operator_snapshot": operator_snapshot,
+            "etc": etc_file, "ref": ref, "prefix": prefix}
 
 
 # --- probe ---------------------------------------------------------------------------------------------------------
@@ -1328,13 +1458,17 @@ def probe(prefix: str = PREFIX, claude: str = "claude") -> list[tuple[bool, str]
 # --- the command -----------------------------------------------------------------------------------------------------
 
 USAGE = """usage: fabric-managed render [--prefix P]
-       fabric-managed install --sha <40-hex> [--repo <path>] [--plugin-archive <file>]   (root)
-       fabric-managed check [--repo <path>] [--ref origin/main] [--json]
+       fabric-managed install --sha <40-hex> [--operator-sha <40-hex>] [--repo <path>] [--operator-repo <path>]
+                              [--plugin-archive <file>]   (root)
+       fabric-managed check [--repo <path>] [--ref origin/main] [--operator-repo <path>]
+                            [--operator-ref origin/main] [--json]
        fabric-managed probe
        fabric-managed restore                                   (root)
 The sha is main's as the remote has it, read by the operator: git ls-remote origin refs/heads/main
-(then: sudo fabric-managed install --sha <that sha>). --plugin-archive is the carrier's pinned release archive,
-downloaded as the login; install says when it needs one and how to fetch it."""
+(then: sudo fabric-managed install --sha <that sha>). Once the engine keeps no operator/ tree (ADR-045 step D),
+--operator-sha is the operator repository's main read the same way in its clone (--operator-repo, by default
+the blueteam-fabric clone beside the engine's), and install refuses without it. --plugin-archive is the
+carrier's pinned release archive, downloaded as the login; install says when it needs one and how to fetch it."""
 
 
 class _Parser(argparse.ArgumentParser):
@@ -1355,10 +1489,14 @@ def main(argv: list[str]) -> int:
     i = sub.add_parser("install", add_help=False)
     i.add_argument("--sha", required=True)
     i.add_argument("--repo", default=FABRIC)
+    i.add_argument("--operator-sha")
+    i.add_argument("--operator-repo")
     i.add_argument("--plugin-archive")
     c = sub.add_parser("check", add_help=False)
     c.add_argument("--repo", default=FABRIC)
     c.add_argument("--ref", default="origin/main")
+    c.add_argument("--operator-repo")
+    c.add_argument("--operator-ref", default="origin/main")
     c.add_argument("--json", action="store_true")
     sub.add_parser("probe", add_help=False)
     sub.add_parser("restore", add_help=False)
@@ -1370,14 +1508,18 @@ def main(argv: list[str]) -> int:
                                         _read_optional(os.path.join(FABRIC, ROSTER))))
             return 0
         if args.cmd == "install":
-            if not SHA.fullmatch(args.sha):
-                print(f"fabric-managed: --sha {args.sha!r} is not a 40-hex commit id\n{USAGE}", file=sys.stderr)
-                return 2
+            for flag, value in (("--sha", args.sha), ("--operator-sha", args.operator_sha)):
+                if value is not None and not SHA.fullmatch(value):
+                    print(f"fabric-managed: {flag} {value!r} is not a 40-hex commit id\n{USAGE}", file=sys.stderr)
+                    return 2
             if not _may_write():
                 raise Failed(f"install writes {PREFIX}, {ETC} and {RC}: run it as root "
-                             f"(sudo fabric-managed install --sha {args.sha})")
+                             f"(sudo fabric-managed install --sha {args.sha}"
+                             + (f" --operator-sha {args.operator_sha})" if args.operator_sha else ")"))
             install(args.sha, os.path.abspath(args.repo),
-                    plugin_archive=os.path.abspath(args.plugin_archive) if args.plugin_archive else None)
+                    plugin_archive=os.path.abspath(args.plugin_archive) if args.plugin_archive else None,
+                    operator_sha=args.operator_sha,
+                    operator_repo=os.path.abspath(args.operator_repo) if args.operator_repo else None)
             return 0
         if args.cmd == "restore":
             if not _may_write():
@@ -1385,11 +1527,14 @@ def main(argv: list[str]) -> int:
             restore()
             return 0
         if args.cmd == "check":
-            res = check(os.path.abspath(args.repo), args.ref)
+            res = check(os.path.abspath(args.repo), args.ref,
+                        operator_repo=os.path.abspath(args.operator_repo) if args.operator_repo else None,
+                        operator_ref=args.operator_ref)
             if args.json:
                 print(json.dumps(res, sort_keys=True))
             else:
-                print(f"managed settings: {res['state']}" + (f" (fabric-{res['snapshot']})" if res["snapshot"] else ""))
+                name = snapshot_name(res["snapshot"], res["operator_snapshot"]) if res["snapshot"] else None
+                print(f"managed settings: {res['state']}" + (f" ({name})" if name else ""))
                 for why in res["reasons"]:
                     print(f"  {why}")
             return 0 if res["state"] == "in force" else 1
@@ -1400,6 +1545,9 @@ def main(argv: list[str]) -> int:
             for good, line in results:
                 print(f"  {'ok  ' if good else 'FAIL'} {line}")
             return 0 if all(g for g, _l in results) else 1
+    except Usage as e:
+        print(f"fabric-managed: {e}\n{USAGE}", file=sys.stderr)
+        return 2
     except Failed as e:
         print(f"fabric-managed: {e}", file=sys.stderr)
         return 1
