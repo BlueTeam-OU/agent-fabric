@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""policies/hygiene.json: a GitHub URL, an <owner>/<repo>#N reference, a --repo, gh repo or uses: argument, and a gh api
+"""tools/fabric/hygiene-generic.json (the engine's generic hygiene patterns): a GitHub URL, an <owner>/<repo>#N reference, a --repo, gh repo or uses: argument, and a gh api
 repos/ path never carry a personal handle into a slice, skill or prompt section: an owner that is no listed organization is refused by lint and
 becomes <owner> in a drain (j533). A personal handle in a distilled slice travels into every project's repository, a privacy
 matter as a name is. Each pattern matches the owner alone, so the drain's substitution leaves the URL or reference readable
@@ -19,8 +19,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from instance_fixtures import OPERATOR, OperatorAbsent, live_json  # noqa: E402 — tests/, the script's own directory
-import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import json  # noqa: E402
+import layout  # noqa: E402 — the engine's own file, read where the loader reads it
 
 LEAKS = [
     "Source: https://github.com/someperson/overgraph and its ROADMAP", "git@github.com:someperson/tool.git",
@@ -108,12 +109,9 @@ def main() -> int:
 
     from fabric.assembler.core import hygiene_substitute
 
-    # Every case judges the operator's list: where the run has no operator by design, live_json has printed the
-    # SKIP line naming it and the file has nothing else to run.
-    try:
-        entries = live_json(roots.policy("hygiene.json", root=OPERATOR))["patterns"]
-    except OperatorAbsent:
-        return 0
+    # The engine's file, which ships with the code: judged with or without an operator (ADR-050 §5 rule 12).
+    with open(layout.HYGIENE_GENERIC, encoding="utf-8") as fh:
+        entries = json.load(fh)["patterns"]
     owner = [e for e in entries if "owner that is no listed organization" in e["label"]]
     check("four patterns, each with refer_as <owner> and the case-insensitive flag",
           len(owner) == 4 and all(e.get("refer_as") == "<owner>" and e.get("flags") == "i" for e in owner))

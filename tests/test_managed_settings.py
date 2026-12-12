@@ -35,7 +35,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line  # noqa: E402
+from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line, split_fabric  # noqa: E402
 from git_env import git_env, scrub_process_env  # noqa: E402
 own_instance_tree()
 scrub_process_env()
@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.join(ROOT, "runtime", "claude-code", "managed"))
 import managed_settings as ms  # noqa: E402
 import hook_entry  # noqa: E402
 import fabric_settings  # noqa: E402
+import roots  # noqa: E402
 
 TOOL = os.path.join(ROOT, "tools", "fabric", "managed_settings.py")
 TEMPLATE = os.path.join(ROOT, ms.TEMPLATE)
@@ -81,6 +82,36 @@ def commit(repo: str, msg: str) -> str:
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", msg)
     return git(repo, "rev-parse", "HEAD")
+
+
+# What the live operator's data must put in a snapshot, at its snapshot paths.
+OPERATOR_SNAPSHOT_HEADS = ("operator/identities/roles/", "operator/policies/", "operator/routing/",
+                           "operator/projects/registry.json", "operator/runtime/hosts/registry.json")
+
+
+def head_snapshot(engine: str, sha: str, environ: dict | None = None,
+                  home: str | None = None) -> tuple[list[tuple[str, str, str]], str]:
+    """The entries `install --sha <sha> --operator-sha <op>` reads for an engine commit that keeps no operator/ tree
+    (ADR-045 step D), and <op>: the engine's half, and the operator's half from the repository a reader of `engine`
+    at `sha` reads (roots.operator_git: AGENT_FABRIC_OPERATOR_GIT, else the login's clone, `home` standing in for
+    the login's) at its ref. That repository is live data, so it is reached through live()."""
+    og = roots.operator_git(engine, sha, environ, home=home)
+    try:
+        live(og.git_dir)
+    except AssertionError as exc:
+        raise AssertionError(f"{exc}; after step D the operator repository is read: {roots.ENV_OPERATOR_GIT}, "
+                             f"else the login's clone (roots.operator_clone)") from None
+    op_sha = git(og.git_dir, "rev-parse", "--verify", f"{og.ref}^{{commit}}")
+    return ms.snapshot_entries(engine, sha) + ms.operator_entries(og.git_dir, op_sha), op_sha
+
+
+def operator_named_by_runner() -> dict | None:
+    """The environment head_snapshot reads the live operator through: an operator tree the runner exported
+    (AGENT_FABRIC_OPERATOR, which own_instance_tree took out of this process; the operator's CI names its checkout so)
+    is that repository at its HEAD; else None, the process's own (CI's AGENT_FABRIC_OPERATOR_GIT, or the clone)."""
+    if OPERATOR != os.path.join(ROOT, "operator") and os.path.isdir(OPERATOR):
+        return {**os.environ, roots.ENV_OPERATOR_GIT: OPERATOR, roots.ENV_OPERATOR_REF: "HEAD"}
+    return None
 
 
 def hooks_of(doc: dict):
@@ -923,28 +954,47 @@ def main() -> int:
                   and not os.path.exists(os.path.join(tmp, "evil-prefix", "managed", "current")), e)
 
     print("managed settings: the operator's tree and the shims at the old paths")
-    import roots  # noqa: E402
     engine_side = {("identities", "personas"), ("identities", "keys"), ("identities", "agents", "README.md"),
                    ("identities", "recovery.asc"), ("memory", "domains"), ("memory", "shared"), ("memory", "agents"),
                    ("docs", "live-checks"), ("docs", "legal")}
     check("SHIMMED is roots' move list less what no guard reads (root cannot import roots, so the copy is pinned)",
           set(ms.SHIMMED) == set(roots._MOVING) - engine_side, sorted(set(ms.SHIMMED) ^ (set(roots._MOVING) - engine_side)))
-    own = ms.snapshot_entries(ROOT, git(ROOT, "rev-parse", "HEAD"))
-    own_paths = [p for _m, _o, p in own]
-    own_label = "this checkout's own HEAD snapshots, and the operator's roles, policies, routing, registry and hosts are in it"
-    # The operator's tree in this checkout is live data: with none here, the check fails naming it, or, where the run
-    # has no operator by design (after move-plan step D), says it was not read. The snapshot's shape is still judged.
+    head = git(ROOT, "rev-parse", "HEAD")
+    engine_half = ms.snapshot_entries(ROOT, head)
+    check("...every entry a regular file: no shim link is carried into the snapshot",
+          all(m in ("100644", "100755") for m, _o, _p in engine_half))
+    own_label = ("this checkout's own HEAD snapshots (after step D with the operator repository's commit, as install "
+                 "reads it), and the operator's roles, policies, routing, registry and hosts are in it")
+    # The operator's data is live: before step D this checkout's operator/ tree, after it the operator repository a
+    # reader of this HEAD reads (the login's clone, or CI's AGENT_FABRIC_OPERATOR_GIT). With none, the check fails
+    # naming it, or, where the run has no operator by design (the marker), says it was not read.
     try:
-        live(OPERATOR)
-        check(own_label, all(any(p.startswith(w) for p in own_paths) for w in (
-            "operator/identities/roles/", "operator/policies/", "operator/routing/",
-            "operator/projects/registry.json", "operator/runtime/hosts/registry.json")), own_paths[:5])
+        if ms.split_layout(engine_half):
+            own, _op_sha = head_snapshot(ROOT, head, operator_named_by_runner())
+        else:
+            live(OPERATOR)
+            own = engine_half
+        own_paths = [p for _m, _o, p in own]
+        check(own_label, all(any(p.startswith(w) for p in own_paths) for w in OPERATOR_SNAPSHOT_HEADS), own_paths[:5])
     except OperatorAbsent as exc:
         print(skip_line(own_label, exc))
-    except AssertionError as exc:
+    except (AssertionError, ms.Failed, subprocess.CalledProcessError) as exc:
         check(own_label, False, exc)
-    check("...every entry a regular file: no shim link is carried into the snapshot",
-          all(m in ("100644", "100755") for m, _o, _p in own))
+    with tempfile.TemporaryDirectory() as t1:
+        # The split branch above runs live only where HEAD has no operator/ tree; this is it on a fixture, so the
+        # build it does is proven on every tree: the operator's half at the clone's origin/main, read as install
+        # reads it, under operator/, and nothing of the operator's outside OPERATOR_PATHS.
+        fx_engine, fx_home, fx_clone = split_fabric(
+            t1, {"policies/authority.json": "{}\n", "identities/roles/r.md": "role\n", "routing/aliases.json": "{}\n",
+                 "projects/registry.json": "{}\n", "runtime/hosts/registry.json": "{}\n", "memory/m.md": "memory\n"},
+            {ms.TEMPLATE: tpl_text, ms.ENTRY: open(os.path.join(ROOT, ms.ENTRY), encoding="utf-8").read()})
+        fx_sha = git(fx_engine, "rev-parse", "HEAD")
+        fx, fx_op = head_snapshot(fx_engine, fx_sha, environ={}, home=fx_home)
+        fx_paths = [p for _m, _o, p in fx]
+        check("after step D (fixture): the snapshot is the engine's commit and the operator clone's origin/main",
+              ms.split_layout(ms.snapshot_entries(fx_engine, fx_sha)) and fx_op == git(fx_clone, "rev-parse", "origin/main")
+              and all(any(p.startswith(w) for p in fx_paths) for w in OPERATOR_SNAPSHOT_HEADS)
+              and "operator/memory/m.md" not in fx_paths and ms.TEMPLATE in fx_paths, (fx_op, fx_paths))
 
     with tempfile.TemporaryDirectory() as t2:
         def mk(name: str) -> str:

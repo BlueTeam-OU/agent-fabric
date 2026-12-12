@@ -79,7 +79,7 @@ SECRETS_REGISTRY = {
 HOSTS_REGISTRY = {"version": 1, "hosts": {}, "placement": {"fixture-login": "fixture-host"}, "kinds": {}}
 
 
-# The operator tree the runner named, read once at import: own_instance_tree() pops AGENT_FABRIC_OPERATOR for
+# The operator tree the runner named, read once at import: own_instance_tree() pops AGENT_FABRIC_OPERATOR (and _GIT, _REF) for
 # the suites that hand a tool a fixture fabric, and a case that checks the operator's own data must still find it.
 # The first import is before any such pop (the importer calls it after importing this module).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "fabric"))
@@ -143,12 +143,17 @@ def own_instance_tree() -> None:
     instance data (ADR-045 rule 3): an AGENT_FABRIC_OPERATOR the runner exports
     outranks the engine tree the tool is handed (tools/fabric/roots.py: AGENT_FABRIC_ROOT,
     --fabric, --root), so the tool would read, and write, the operator's data, not the
-    fixture's. A suite that hands a tool such a tree starts without it
-    (tests/test_own_instance_tree.py finds them by scan); a case that means an
-    operator sets it itself (tests/test_roots_seam.py `operator`). The cases that
-    read the operator's own data on purpose (test_hosts_registry's committed key,
-    test_workingcopy's registry) need a real operator tree when one is exported."""
-    os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+    fixture's. AGENT_FABRIC_OPERATOR_GIT (with its _REF) outranks even an operator the
+    case names itself: a git reader then asks that repository (roots.reads_operator_repository),
+    which is how the operator repository's CI runs these suites after move-plan step D. A
+    suite that hands a tool such a tree, or names its own fixture operator, starts without
+    all three (tests/test_own_instance_tree.py finds the first kind by scan and holds the
+    helper to all three); a case that means an operator sets it itself (tests/test_roots_seam.py
+    `operator`). The cases that read the operator's own data on purpose go through live*,
+    on OPERATOR, read above before any pop (test_hosts_registry's committed key,
+    test_workingcopy's registry): they need a real operator tree when one is exported."""
+    for name in (_roots.ENV_OPERATOR, _roots.ENV_OPERATOR_GIT, _roots.ENV_OPERATOR_REF):
+        os.environ.pop(name, None)
 
 
 def write_json(path: str, doc: dict) -> str:

@@ -13,6 +13,7 @@ import sys
 import warnings
 from typing import Any
 
+from . import hygiene_hashes
 from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout, lint_environ, roots
 
 
@@ -23,6 +24,13 @@ BANNED_PATTERNS: list = []
 
 
 PROJECT_PATTERNS: dict[str, list] = {}   # project id -> the set its own slices are held to
+
+
+# The engine's hashes of the fleet list's names (lint_rules/hygiene_hashes.py), loaded in main() only where that list is
+# absent: there they stand in for its literal patterns in every text hygiene_findings judges (a slice, a payload, a
+# prompt section), which agent-fabric's own corpus still is after move-plan step D. Where the list is present, its
+# patterns judge those texts and this stays empty.
+HASHED_NAMES: dict = {}
 
 
 ITALIAN_MARKERS = re.compile(
@@ -211,6 +219,9 @@ def hygiene_findings(where: str, text: str, patterns: list | None = None) -> lis
     for pattern, label, _refer_as in (BANNED_PATTERNS if patterns is None else patterns):
         if pattern.search(text):
             out.append(f"{where}: {label}")
+    if HASHED_NAMES and any(hygiene_hashes.line_hits(line, HASHED_NAMES, ("names",)) for line in text.splitlines()):
+        out.append(f"{where}: a name or handle on the fleet's hygiene list, found by its hash in "
+                   f"{hygiene_hashes.HASHES_FILE}: name a person by role, an account by whose it is")
     italian = {w.lower() for w in ITALIAN_MARKERS.findall(text)}
     if len(italian) >= 3:
         out.append(
@@ -741,6 +752,12 @@ GENERIC_FILES = ("policies/*/SKILL.md",)
 FABRIC_SELF = ("gzapi-org/agent-fabric", "BlueTeam-OU/agent-fabric")
 
 
+# An engine name the hashed rule (hashed_findings) reads as a repository's, which it is not: the variable is the
+# arming guard's (guards/model_pins.py), named for agent-fabric's own settings file before any repository took the
+# spelling. As FABRIC_SELF, exempt as exactly this string, so the repository's name anywhere else is still refused.
+HASHED_SELF = ("AGENT_FABRIC_SETTINGS_FILE",)
+
+
 # The fabric's own operator (agent-fabric ADR-045 §8): the engine clones it
 # beside itself and resolves the hosts registry through it, so its name is
 # the fabric's own, as agent-fabric's is, until a later step of the move
@@ -827,6 +844,40 @@ def declared_programs(root: str) -> list[re.Pattern]:
     return [re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9])") for p in sorted(out)]
 
 
+def generic_files(root: str, roles: bool = True):
+    """(path, root-relative path) of every generic file project_name_findings reads: GENERIC_DIRS and GENERIC_FILES, less
+    GENERIC_SKIP, the tests and the binaries. `roles=False` leaves out identities/roles, the operator's since move-plan
+    step B: the hashed rule judges the engine's own text, and the operator's is its literal rules' to judge."""
+    def walked():
+        for rel in GENERIC_DIRS:
+            if rel == "identities/roles" and not roles:
+                continue
+            # The roles are the operator's (move-plan step B), read where roots puts them, not through a shim.
+            base = roots.roles_dir(engine=root) if rel == "identities/roles" else os.path.join(root, rel)
+            if not os.path.isdir(base):
+                continue
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if d not in ("node_modules", "__pycache__", ".git"))
+                for name in sorted(filenames):
+                    yield dirpath, name
+        for pattern in GENERIC_FILES:
+            for full in sorted(glob.glob(os.path.join(root, pattern))):
+                yield os.path.dirname(full), os.path.basename(full)
+    for dirpath, name in walked():
+        full = os.path.join(dirpath, name)
+        relpath = os.path.relpath(full, root)
+        if any(x in relpath + ("/" if os.path.isdir(full) else "") for x in GENERIC_SKIP) or name.startswith("test_") or name.endswith((".png", ".jpg", ".txt", ".lock")):
+            continue
+        yield full, relpath
+
+
+def generic_probe(line: str) -> str:
+    """The line less the fabric's own remote and the carrier's fence paths, which name a project as the fabric's own."""
+    for exempt in FABRIC_SELF + CARRIER_FENCE:
+        line = line.replace(exempt, "")
+    return line
+
+
 def project_name_findings(root: str) -> list[str]:
     """A managed project's id (projects/registry.json) must not appear in
     a generic file: a role's skills, the provisioning, the harness
@@ -852,30 +903,11 @@ def project_name_findings(root: str) -> list[str]:
     for pid in ids:
         pats.append(re.compile(r"(?<![A-Za-z0-9])" + re.escape(pid) + r"(?![A-Za-z0-9.])", re.I))
         pats.append(re.compile(r"\b" + re.escape(re.sub(r"[^A-Za-z0-9]", "_", pid).upper()) + r"_"))
-    def walked():
-        for rel in GENERIC_DIRS:
-            # The roles are the operator's (move-plan step B), read where roots puts them, not through a shim.
-            base = roots.roles_dir(engine=root) if rel == "identities/roles" else os.path.join(root, rel)
-            if not os.path.isdir(base):
-                continue
-            for dirpath, dirnames, filenames in os.walk(base):
-                dirnames[:] = sorted(d for d in dirnames if d not in ("node_modules", "__pycache__", ".git"))
-                for name in sorted(filenames):
-                    yield dirpath, name
-        for pattern in GENERIC_FILES:
-            for full in sorted(glob.glob(os.path.join(root, pattern))):
-                yield os.path.dirname(full), os.path.basename(full)
-    for dirpath, name in walked():
-        full = os.path.join(dirpath, name)
-        relpath = os.path.relpath(full, root)
-        if any(x in relpath + ("/" if os.path.isdir(full) else "") for x in GENERIC_SKIP) or name.startswith("test_") or name.endswith((".png", ".jpg", ".txt", ".lock")):
-            continue
+    for full, relpath in generic_files(root):
         try:
             with open(full, encoding="utf-8") as fh:
                 for n, line in enumerate(fh, 1):
-                    probe = line
-                    for exempt in FABRIC_SELF + CARRIER_FENCE:
-                        probe = probe.replace(exempt, "")
+                    probe = generic_probe(line)
                     spans = [m.span() for rx in programs for m in rx.finditer(probe)]
                     for pat in pats:
                         # Every match, not the first: an exempt one must not hide a later one on the line.
@@ -887,6 +919,60 @@ def project_name_findings(root: str) -> list[str]:
                             break
         except (OSError, UnicodeDecodeError):
             continue
+    return findings
+
+
+def load_hashed_names(root: str) -> None:
+    """HASHED_NAMES from the engine's hashes, when the fleet's own list is absent; a missing or broken hashes file leaves
+    it empty, and hashed_findings says so."""
+    HASHED_NAMES.clear()
+    if os.path.lexists(roots.policy("hygiene.json", engine=root)):
+        return
+    try:
+        HASHED_NAMES.update(hygiene_hashes.load(os.path.join(root, hygiene_hashes.HASHES_FILE)))
+    except hygiene_hashes.HashesError:
+        pass
+
+
+def hashed_findings(root: str) -> list[str]:
+    """The operator's literals in the engine's own text, found by their hashes (lint_rules/hygiene_hashes.py; agent-fabric
+    ADR-050 §5 rule 12, A 2026-12-12): a project id or repository name in a generic file, as project_name_findings reads
+    one, and a name or handle from the fleet's hygiene list there or in the launch-prompt sections. Run with the operator
+    present too, not only where its checks run elsewhere: every account has an operator, so a rule run only without one
+    would meet its first false positive as a red public CI, and blueteam-fabric's CI would never judge what agent-fabric's
+    does. A tree that carries the engine's code and no hashes file, or a broken one, is a finding: it judges nothing."""
+    path = os.path.join(root, hygiene_hashes.HASHES_FILE)
+    if not os.path.lexists(path):
+        if os.path.isfile(os.path.join(root, roots.ENGINE_MARKER)):
+            return [f"{hygiene_hashes.HASHES_FILE}: missing; the engine's text is judged against it "
+                    "(fabric-hygiene export-hashes writes it from the operator's tree)"]
+        return []
+    try:
+        doc = hygiene_hashes.load(path)
+    except hygiene_hashes.HashesError as exc:
+        return [f"{hygiene_hashes.HASHES_FILE}: {exc}"]
+    findings: list[str] = []
+    prompt_dir = os.path.join(root, "identities", "prompt")
+    prompts = [(os.path.join(d, n), os.path.relpath(os.path.join(d, n), root))
+               for d, _dirs, names in sorted(os.walk(prompt_dir)) for n in sorted(names)] if os.path.isdir(prompt_dir) else []
+    for full, relpath, kinds in [*((f, r, ("projects", "names")) for f, r in generic_files(root, roles=False)),
+                                 *((f, r, ("names",)) for f, r in prompts)]:
+        try:
+            with open(full, encoding="utf-8") as fh:
+                lines = fh.readlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for n, line in enumerate(lines, 1):
+            probe = generic_probe(line)
+            for spelled in HASHED_SELF:
+                probe = probe.replace(spelled, "")
+            hits = hygiene_hashes.line_hits(probe, doc, kinds)
+            if hits:
+                kind, text = hits[0]
+                what = ("a managed project or repository (projects/registry.json); project truth goes in projects/<id>/ "
+                        "or the project's .agent-fabric/ remit" if kind == "projects" else
+                        "a name or handle on the fleet's hygiene list; name a person by role, an account by whose it is")
+                findings.append(f"{relpath}:{n}: {text!r} is {what} (matched by its hash in {hygiene_hashes.HASHES_FILE})")
     return findings
 
 

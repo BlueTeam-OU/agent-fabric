@@ -50,6 +50,12 @@ ruleset, the arm refuses on drift).
      `tests/test_workingcopy.py`).
    - `client`, when the organisation changes.
    - the `note`: one line saying the project moved.
+   - then `fabric-hygiene export-hashes` from the same checkout, into the
+     same PR: the new repository name reaches the engine's
+     `tools/fabric/hygiene-hashes.json`, by which lint keeps it out of
+     agent-fabric's generic files where no operator is present (agent-fabric
+     ADR-050 §5 rule 12). `fabric-hygiene check-hashes --engine .` says
+     whether the file is in step, in counts.
 3. **fabric-coordinator**, same PR, `projects/clients.json`: the new client
    has `settings_repo` (lint refuses a client with projects and none),
    `secrets_store` and `channel`. If the project's work used a credential
@@ -127,6 +133,8 @@ renaming it keeps the old one resolvable. In the project's registry entry:
   program's name is the usual case). The generic-file rule (agent-fabric ADR-004 §5 rule 2) does not count a declared program name
   as naming the project; an id that is not declared, or that continues a declared name (`proj.part` after a program
   `proj`), is still refused, and a program may not be another project's id.
+- Either change is followed by `fabric-hygiene export-hashes`, as a move is (step 2 above): the engine's hashes carry every
+  id, old id, repository name and program.
 
 The old id is not added to the generic-file rule: upstream's name for a fork stays writable.
 
@@ -149,7 +157,8 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    checkout: the linked `fabric-project` writes into the checkout
    bootstrap linked. Without `--working-copy` it writes no step 4 file
    and says nothing of it. It prints the plan; `--write` writes the
-   files (never commits, never overwrites). What it leaves to you is in
+   files (never commits, never overwrites) and regenerates the engine's
+   `tools/fabric/hygiene-hashes.json`. What it leaves to you is in
    each step below and in the lines it lists as still naming the
    sibling.
 2. **fabric-coordinator**, `projects/registry.json`, one new entry

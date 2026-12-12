@@ -101,3 +101,46 @@ service names would let a login of the same name through, and no
 other one has been observed. The next one is added when a slice shows
 it redacted. No fabric login is named `runner`
 (`tests/test_hygiene_private_network.py` holds both sides).
+
+### Amendment 2026-12-12 — The generic patterns are the engine's, and its hashes judge the operator's literals
+
+After move-plan step D the fleet's hygiene list and the projects
+registry live only in the private operator repository, and
+agent-fabric's CI sets aside the lint rules that read them (ADR-045
+rule 9). A name, a handle, a host path, an address or a project's
+name in an engine pull request would then merge into the public
+repository before blueteam-fabric's CI saw it.
+
+The owner approved the design on 2026-12-12. Of the list's eighteen
+patterns, sixteen are shapes that mean the same whoever runs the
+fabric: the three private ranges and their dashed form, outside IPv4
+and IPv6, the two home-path forms, the host, account and session
+scratch paths, claude.ai links, and the four GitHub-owner patterns
+with their organisations' list. They move, unchanged and in order,
+to `tools/fabric/hygiene-generic.json`, beside the code, not under
+`policies/`, which ADR-045 rule 2 makes the operator's. The loader
+applies them after the operator's list, the order the drain had. Two
+patterns are literals, a person's name and the handles built from
+it. They stay in the operator's list, and their entries name the
+words in `literals`.
+
+`tools/fabric/hygiene-hashes.json` carries a sha256 of the scheme and
+the normalised token of each literal, each project id, old id and
+repository name, and each program. A program is hashed as spelled. A
+normalised one named like its project would exempt the id in every
+spelling. Lint runs the rule with the operator present too: a rule
+run only without one would meet its first false positive as a red
+public CI. It judges the engine's generic files and prompt sections, and
+where the operator's list is absent it stands in for that list's
+names in every text the list judges: agent-fabric's own slices stay
+in the public repository after step D.
+
+Words join across one `-`, `_` or `.`, and a name's across spaces too,
+never across a slash or a quote. That keeps legal, as before, a
+runtime path whose two directories spell a project's id, and a module
+that builds a binary's name from two strings. One engine variable reads as a repository name and is exempt
+as exactly that string (`HASHED_SELF`).
+
+The trade-off is the owner's: an unkeyed hash confirms a guess and
+lists nothing. A keyed one would put a secret into a CI that runs a
+pull request's code. Built in j1453, from fabric-coordinator's brief.

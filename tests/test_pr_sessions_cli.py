@@ -140,9 +140,9 @@ def main() -> int:
             # #30 — one unresolved thread, reviewer spoke last  → "1!"
             # #29 — one unresolved thread, PR AUTHOR spoke last → "1" (no bang)
             # #28 — threads exist but all resolved              → "-"
-            write("graphql.json", gql({30: ("andreabenetton", [thread(False, "some-reviewer")]),
-                                       29: ("andreabenetton", [thread(False, "andreabenetton")]),
-                                       28: ("andreabenetton", [thread(True, "some-reviewer")])}))
+            write("graphql.json", gql({30: ("ada-testperson", [thread(False, "some-reviewer")]),
+                                       29: ("ada-testperson", [thread(False, "ada-testperson")]),
+                                       28: ("ada-testperson", [thread(True, "some-reviewer")])}))
 
         print("pr-sessions: default scope, the text table")
         default_pr_list()
@@ -204,7 +204,7 @@ def main() -> int:
             pr(43, "OPEN", "renovate/npm/vite-6.x", "bump", ago(hours=4))])
         write("graphql.json", gql({40: ("app/dependabot", []),
                                    41: ("app/dependabot", [thread(False, "reviewer[bot]")]),
-                                   42: ("andreabenetton", []), 43: ("app/renovate", [])}))
+                                   42: ("ada-testperson", []), 43: ("app/renovate", [])}))
 
         def plant_role(role: str) -> str:
             d = f"{sandbox}/state-{role}"

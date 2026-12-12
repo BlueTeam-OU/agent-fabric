@@ -7,7 +7,11 @@ instead of the fixture's. A suite that names AGENT_FABRIC_ROOT, hands a tool a
 tree as --fabric or --root, or is named in EXTRA builds or points at such a
 tree, so each one either calls own_instance_tree() as a module-level statement
 before the entry guard, or names AGENT_FABRIC_OPERATOR itself (it sets or
-clears it for the cases that mean one). The rule is discovered, with EXTRA for
+clears it for the cases that mean one). The helper clears AGENT_FABRIC_OPERATOR_GIT
+and _REF as well: either outranks even an operator the case names itself (a git
+reader then asks that repository), and the operator repository's CI exports them
+after move-plan step D; check_fixture_wins holds that the fixture is what a reader
+gets with all three exported. The rule is discovered, with EXTRA for
 what a scan cannot see (a tree handed in-process, or built by a helper): a
 suite added tomorrow that hands a tool a tree the usual ways is held to it.
 Running every suite with an operator exported costs most of the suite's run
@@ -20,11 +24,18 @@ import ast
 import glob
 import os
 import re
+import shutil
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from instance_fixtures import own_instance_tree  # noqa: E402
+from instance_fixtures import ENGINE_MARKER, own_instance_tree  # noqa: E402
+import roots  # noqa: E402 — tools/fabric, on the path instance_fixtures put it on
+
+# What a runner exports to name the operator: CI's step-D form (the repository and its ref) and the tree form.
+RUNNER_OPERATOR = {roots.ENV_OPERATOR: "/nonexistent/operator", roots.ENV_OPERATOR_GIT: "/nonexistent/operator-git",
+                   roots.ENV_OPERATOR_REF: "origin/main"}
 
 
 def starts_without_operator(src: str) -> bool:
@@ -54,6 +65,44 @@ EXTRA = {
 }
 
 
+def check_fixture_wins(check) -> None:
+    """With the runner's three exported, a fixture engine with an operator/ of its own is read only once
+    own_instance_tree() ran: before, the tree form names another operator and the git form sends every git
+    reader to another repository (the controls that show the check bites)."""
+    saved = {k: os.environ.get(k) for k in RUNNER_OPERATOR}
+    engine = tempfile.mkdtemp(prefix="own-instance-tree-")
+    try:
+        os.makedirs(os.path.join(engine, "operator"))
+        os.makedirs(os.path.dirname(os.path.join(engine, ENGINE_MARKER)))
+        open(os.path.join(engine, ENGINE_MARKER), "w").close()
+        fixture = os.path.join(engine, "operator")
+        os.environ.update(RUNNER_OPERATOR)
+        check("control: exported, the runner's operator outranks the fixture's",
+              roots.operator_root(engine=engine) == RUNNER_OPERATOR[roots.ENV_OPERATOR])
+        check("control: exported, a git reader asks the runner's operator repository",
+              roots.reads_operator_repository(fixture))
+        own_instance_tree()
+        check("the helper drops all three", not any(k in os.environ for k in RUNNER_OPERATOR),
+              {k: os.environ.get(k) for k in RUNNER_OPERATOR})
+        check("…and the fixture's operator tree is the one read", roots.operator_root(engine=engine) == fixture,
+              roots.operator_root(engine=engine))
+        check("…and a git reader reads the fixture, not an operator repository",
+              not roots.reads_operator_repository(fixture))
+        # A case that names its own fixture operator (the secret-store suites, test_gzcoord_protocol) after the helper.
+        os.environ[roots.ENV_OPERATOR] = fixture
+        check("a fixture the case names after the helper is not outranked by the runner's repository",
+              roots.operator_root() == fixture and not roots.reads_operator_repository(fixture))
+        own_instance_tree()
+        check("…and the helper is fine with none exported", not any(k in os.environ for k in RUNNER_OPERATOR))
+    finally:
+        shutil.rmtree(engine, ignore_errors=True)
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def main() -> int:
     fails = 0
 
@@ -62,18 +111,7 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}" + ("" if good else f": {detail}"))
         fails += not good
 
-    saved = os.environ.get("AGENT_FABRIC_OPERATOR")
-    try:
-        os.environ["AGENT_FABRIC_OPERATOR"] = "/nonexistent/operator"
-        own_instance_tree()
-        check("the helper drops an exported operator", "AGENT_FABRIC_OPERATOR" not in os.environ)
-        own_instance_tree()
-        check("…and is fine with none", "AGENT_FABRIC_OPERATOR" not in os.environ)
-    finally:
-        if saved is None:
-            os.environ.pop("AGENT_FABRIC_OPERATOR", None)
-        else:
-            os.environ["AGENT_FABRIC_OPERATOR"] = saved
+    check_fixture_wins(check)
 
     ok_src = "import os\nfrom instance_fixtures import own_instance_tree\nown_instance_tree()\n\ndef main():\n    pass\n"
     check("positive control: the call before any definition is accepted", starts_without_operator(ok_src))

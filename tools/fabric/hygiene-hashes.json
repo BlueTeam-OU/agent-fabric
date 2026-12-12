@@ -1,0 +1,38 @@
+{
+ "_comment": "Written by fabric-hygiene export-hashes, never by hand (agent-fabric ADR-050 §5 rule 12): the sha256 of \"<scheme>:<normalised literal>\" for each project, repository and program name in the operator's registry and each literal of its hygiene list, read by lint (lint_rules/hygiene_hashes.py). An unkeyed hash confirms a guess and lists nothing; the owner accepted that trade.",
+ "scheme": "agent-fabric-hygiene/v1",
+ "built_from": {
+  "operator_commit": "8dd610f93230f0858923454a3242fe5aad81504c",
+  "differs": false
+ },
+ "max_words": 3,
+ "names": [
+  "833ab8bfa7b89f3a0ace28d6b24fa84f948d07a8a61193d930b5bf571e5f9dbb",
+  "9e6513e95b3ded1d79e988a82b7dc087ac00633368d658a02241c489931c03e0",
+  "de45e2695ede531b9cf6a55357e5c0ad64c90e6b9d5730f81527a8f9a537fd48"
+ ],
+ "projects": [
+  "07300e9c00bbccb2d34a7f6329fafaf6013bd6a84ef9b81ea41614b9ca78cb09",
+  "213d61817c55f88acfe5627f09c5bbcc7c345daa30756da50eff543c8ee0d1df",
+  "3ca6a77754eac708d63b4e2fd53732e86b4e1150c4e6ec5fa5fc3b51ee978e68",
+  "44e648a688b637e70e4425228bcfbed6483b2f5ed2d6731247dbbbfa2b9ef811",
+  "4efc6c1442e8f4ae493306858035e766a36df536c706dae184b49a7d0b226f03",
+  "5c251a0d26c11de72da423d112e86a33086e32a94c622d82c2f3a09eb76e3fdf",
+  "788b8a94ce70007342c66664f722f08d84121cd2029a83d3ba2c4ef26d8f4aed",
+  "80dd63d952dd25cb12a16a29334f99f47b753e49cd5f2ce493c60b0d690c93c3",
+  "833ffc8a00c9faa80d2fe7526d30c9c956c2727fa6f7ec68dfa4188b9a0ab14b",
+  "983349000f1dd2b18d0f414240ed803fed521c7bd5022e9930695dd4a1ca302e",
+  "9b138b6ff7dd9f274367f5ac5d6442d2d911f7d10e4be138dd80e1b6ff925eb8",
+  "9d4ce8bf1794c2aca6e9a09808ee024fcc95bb6f583cd916d7fdae43bb8e1a27",
+  "9e6dfb13c43a111ea9951adc597949f025c159f5032363bf4a0527b1c20806d6",
+  "b1c78db7905c9a279f8ba0a45ef38dcba67f382c2af948f88010d936bb5d8cd8",
+  "b57c0d6b68f8ed7ea53acd05fe5ab77a210d06e8b879ca5bb6c77931f96d2c58",
+  "bf9f4a261f82f8bb009436c0fe0d97f5a460d2d510d6a929107fef3a7b12f1ad",
+  "cb7db57ea94c47664142e05c3c9756b5c57bc7f453d0fb8300e7611871d0c7ed",
+  "e908f2455fed88e87b8fa84847f7642c8e00be6fcad7fbc98ff43dd8be9ad456",
+  "eb5e9ccb337ee64c04f37f21391bcc4324984ca1a30a93efe66ed99857a47c62"
+ ],
+ "programs": [
+  "4c584901a9b479a0957ad557ae3b9903e7a72f86bf5cff8ee996cfea02e9b4aa"
+ ]
+}

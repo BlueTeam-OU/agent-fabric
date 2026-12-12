@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from gzcoord import gzmsg, i18n, inbox, send  # noqa: E402
 from gzcoord import jsvalues  # noqa: E402
 from gzcoord.carrier import CARRIER_NAME, control_link, server as carrier_server  # noqa: E402
+from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 
 GZCOORD = os.path.join(HERE, "communication", "gzcoord")
 # The operator's instance data is a fixture tree (ADR-045 §5 rule 3), never
@@ -56,6 +57,9 @@ SCRATCH.append(OPERATOR)
 for _rel in ("identities/roles/catalog.json", "projects/gzapp/integration/gzcoord/config.json"):
     os.makedirs(os.path.dirname(os.path.join(OPERATOR, _rel)), exist_ok=True)
     shutil.copy(os.path.join(FIXTURE_OPERATOR, _rel), os.path.join(OPERATOR, _rel))
+# Before naming it: a runner's AGENT_FABRIC_OPERATOR_GIT would outrank it for every git reader the commands run,
+# here and in the suites that take this environment (test_gzcoord_carrier_process).
+own_instance_tree()
 os.environ["AGENT_FABRIC_OPERATOR"] = OPERATOR
 
 
