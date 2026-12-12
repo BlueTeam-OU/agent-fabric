@@ -6,7 +6,7 @@ hashed_findings, over lint_rules/hygiene_hashes.py), and the engine's generic pa
 Every tree is a fixture and every literal invented (zorblax, quindar, frobnitz): a real name in a test would be the leak
 the rule is for. Kills: a hashed rule that needs the operator; one blind to a spelling the name rule refuses (joined,
 -, _, any case, a digit tail); one that joins words across a path's slash or a string concatenation; a program that no
-longer exempts its project's id; a generator whose bytes change between two runs or carry no stamp; a drift check that
+longer exempts its project's id; a generator whose bytes change between two runs or carry anything but the hashed content; a drift check that
 prints a literal or a hash; an `add` that writes the list without the hashes, or twice; generic patterns that still
 need the operator's list."""
 from __future__ import annotations
@@ -31,7 +31,6 @@ from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the sc
 own_instance_tree()
 from test_lint import PROJECT as DEMO, SLICE, make_base, proj  # noqa: E402 — the lint suite's minimal fabric, operator/ included
 
-GIT = shutil.which("git") or "/usr/bin/git"
 LINT = os.path.join(ROOT, "tools", "fabric", "lint.py")
 TOOL = os.path.join(ROOT, "tools", "fabric", "hygiene.py")
 MARKER = roots.ENV_CHECKS_ELSEWHERE
@@ -161,27 +160,8 @@ class Generator(unittest.TestCase):
             self.assertEqual(doc["programs"], [hh.token_hash(PROGRAM)], "a program is hashed as it is spelled")
             for word in LITERALS:
                 self.assertNotIn(word, first.casefold())
-            self.assertEqual(doc["built_from"], {"operator_commit": None, "differs": None}, "no git checkout: no commit")
-
-    def test_stamped_with_the_commit_that_last_touched_the_inputs(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            op = operator_tree(tmp)
-            env = {"PATH": os.environ.get("PATH", ""), "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull,
-                   "GIT_CONFIG_SYSTEM": os.devnull}
-            for argv in (["init", "-q"], ["add", "-A"],
-                         ["-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "op"]):
-                subprocess.run([GIT, "-C", op, *argv], check=True, env=env, capture_output=True)
-            sha = subprocess.run([GIT, "-C", op, "rev-parse", "HEAD"], check=True, env=env, capture_output=True,
-                                 text=True).stdout.strip()
-            write(os.path.join(op, "unrelated.txt"), "x")
-            subprocess.run([GIT, "-C", op, "add", "-A"], check=True, env=env)
-            subprocess.run([GIT, "-C", op, "-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false",
-                            "commit", "-q", "-m", "later"], check=True, env=env)
-            self.assertEqual(hygiene.build(op)["built_from"], {"operator_commit": sha, "differs": False},
-                             "a later commit that leaves the inputs alone does not move the stamp")
-            with open(os.path.join(op, "policies", "hygiene.json"), "a", encoding="utf-8") as fh:
-                fh.write(" ")
-            self.assertEqual(hygiene.build(op)["built_from"], {"operator_commit": sha, "differs": True})
+            self.assertEqual(set(doc), {"_comment", "scheme", "max_words", *hh.KINDS},
+                             "nothing but the hashed content: no commit, time, host or path to change the bytes")
 
 
 def tool(*argv: str) -> subprocess.CompletedProcess:

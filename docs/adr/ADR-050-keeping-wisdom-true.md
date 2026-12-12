@@ -271,8 +271,8 @@ tree; the words after it say what happens until it is.
     there but never a name's, with or without an operator; where the operator's list is absent, a
     hashed name is refused in every text its patterns judge, a slice
     and a payload too, by label and place only (A 2026-12-12).
-    `fabric-hygiene export-hashes` is the one writer, deterministic and
-    stamped with the operator commit that last touched its inputs;
+    `fabric-hygiene export-hashes` is the one writer, deterministic,
+    its bytes a function of the hashed content alone;
     `fabric-project import` and `fabric-hygiene add` regenerate it, and
     `add` is how a literal is added. `fabric-hygiene check-hashes`, for
     blueteam-fabric's CI, says only how many hashes are missing and

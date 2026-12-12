@@ -1,10 +1,6 @@
 {
  "_comment": "Written by fabric-hygiene export-hashes, never by hand (agent-fabric ADR-050 §5 rule 12): the sha256 of \"<scheme>:<normalised literal>\" for each project, repository and program name in the operator's registry and each literal of its hygiene list, read by lint (lint_rules/hygiene_hashes.py). An unkeyed hash confirms a guess and lists nothing; the owner accepted that trade.",
  "scheme": "agent-fabric-hygiene/v1",
- "built_from": {
-  "operator_commit": "8dd610f93230f0858923454a3242fe5aad81504c",
-  "differs": false
- },
  "max_words": 3,
  "names": [
   "833ab8bfa7b89f3a0ace28d6b24fa84f948d07a8a61193d930b5bf571e5f9dbb",

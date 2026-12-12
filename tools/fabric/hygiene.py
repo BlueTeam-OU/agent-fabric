@@ -6,8 +6,7 @@ CONTRACT
   argv      export-hashes [--operator DIR] [--engine DIR]
             check-hashes --engine DIR [--operator DIR]
             add LITERAL [--label TEXT] [--refer-as TEXT] [--operator DIR] [--engine DIR]
-  env       AGENT_FABRIC_OPERATOR (through roots: the operator tree when --operator is not given), PATH (git, for the
-            stamp). GIT_* is dropped at the start: a hook's GIT_DIR would stamp another repository's commit.
+  env       AGENT_FABRIC_OPERATOR (through roots: the operator tree when --operator is not given)
   stdin     not read
   stdout    what was written, or the counts check-hashes compares; never a literal, never a hash
   stderr    every refusal, prefixed `fabric-hygiene: `
@@ -17,14 +16,14 @@ CONTRACT
 What each verb does:
   export-hashes  reads the operator's projects/registry.json and policies/hygiene.json and writes the engine's
                  tools/fabric/hygiene-hashes.json whole: per kind (names, projects, programs) the sorted sha256 of each
-                 literal's normalised token (a program's exact spelling) (lint_rules/hygiene_hashes.py, the one definition the lint reads too), the
-                 longest literal's word count, the scheme, and a stamp: the operator commit that last touched the two
-                 files, and whether either differs from it. No time, no host, no path: the same operator files give
-                 the same bytes.
+                 literal's normalised token (a program's exact spelling) (lint_rules/hygiene_hashes.py, the one
+                 definition the lint reads too), the longest literal's word count and the scheme. Nothing else: no
+                 commit, time, host or path, so the bytes are a function of the hashed content alone, and a re-export
+                 after the operator's change is committed writes the same file. No commit stamp: both writers export
+                 before the change they make is committed, so a stamp would always name the commit before it.
   check-hashes   builds the same document from the operator tree and compares its hashes with the engine's file,
                  for blueteam-fabric's CI: `missing N` (in the operator, not in the engine's file), `stale M` (in the
-                 file, in no operator literal). Counts only: a CI log is no place for which name drifted. The stamp is
-                 not compared, so an unrelated registry commit does not turn it red.
+                 file, in no operator literal). Counts only: a CI log is no place for which name drifted.
   add            appends one entry to the operator's list, a pattern built from the literal in the spellings the
                  hashes match (any case, words joined by any separator or none, a digit tail) with the literal in its
                  `literals`, then exports the hashes: the one way a literal is added, so the list and the hashes never
@@ -41,7 +40,6 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -54,7 +52,6 @@ from lint_rules.docs import OPERATOR_PROJECT_ID  # noqa: E402
 PROG = "fabric-hygiene"
 EXEMPT_IDS = (layout.FABRIC_PROJECT_ID, OPERATOR_PROJECT_ID)
 DEFAULT_LABEL = "a name on the fleet's hygiene list -- name a person by role, an account by whose it is"
-GIT_TIMEOUT_S = 30
 
 
 class Refused(Exception):
@@ -115,27 +112,6 @@ def literals(operator: str) -> dict[str, list[str]]:
     return out
 
 
-def _git(operator: str, *argv: str) -> str | None:
-    try:
-        p = subprocess.run(["git", "-C", operator, *argv], capture_output=True, text=True, timeout=GIT_TIMEOUT_S,
-                           stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return p.stdout.strip() if p.returncode == 0 else None
-
-
-def stamp(operator: str) -> dict:
-    """The operator commit that last touched the two files read, and whether the tree differs from it there. Not HEAD:
-    before step D the operator sits inside agent-fabric, whose HEAD moves on every commit, and the file would never be
-    the same twice. A tree that is no git checkout (a fixture) stamps no commit."""
-    inputs = [os.path.relpath(p, operator) for p in (roots.projects_registry(root=operator), roots.policy("hygiene.json", root=operator))]
-    commit = _git(operator, "log", "-1", "--format=%H", "--", *inputs)
-    if not commit:
-        return {"operator_commit": None, "differs": None}
-    status = _git(operator, "status", "--porcelain", "--", *inputs)
-    return {"operator_commit": commit, "differs": bool(status)}
-
-
 def build(operator: str) -> dict:
     found = literals(operator)
     doc: dict = {
@@ -144,7 +120,6 @@ def build(operator: str) -> dict:
                      "registry and each literal of its hygiene list, read by lint (lint_rules/hygiene_hashes.py). An unkeyed "
                      "hash confirms a guess and lists nothing; the owner accepted that trade."),
         "scheme": hh.SCHEME,
-        "built_from": stamp(operator),
         "max_words": max([hh.word_count(v) for values in found.values() for v in values] or [1]),
     }
     for kind in hh.KINDS:
@@ -278,8 +253,6 @@ def run(argv: list[str]) -> int:
 
 
 def main() -> int:
-    for name in [k for k in os.environ if k.startswith("GIT_")]:
-        del os.environ[name]
     try:
         return run(sys.argv[1:])
     except Refused as exc:
