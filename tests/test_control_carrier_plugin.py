@@ -163,23 +163,26 @@ class Retire(Base):
         self.assertIn("absent", r["reason"])
         self.untouched()
 
-    def test_after_step_d_the_reinstall_names_the_operators_sha_from_the_accounts_clone(self):
-        """An engine main with no operator/ (ADR-045 step D) installs only with --operator-sha: the remedy names
-        the operator repository's main as the account's clone has it, or says it cannot."""
+    def test_after_step_d_the_reinstall_names_the_operator_sha_as_a_placeholder(self):
+        """An engine main with no operator/ (ADR-045 step D) installs only with --operator-sha: the remedy names it
+        as a placeholder the operator reads from the remote (ADR-043 rule 9), never the account's clone's sha."""
         from instance_fixtures import ENGINE_MARKER, git_commit
         with open(os.path.join(self.root, iw.PIN_REL), encoding="utf-8") as fh:
             pin = fh.read()
         git_commit(self.root, {ENGINE_MARKER: "# the engine\n", iw.PIN_REL: pin})
+        want = ("(sudo fabric-managed install --sha <main's sha> "
+                "--operator-sha <the operator repository's main sha, by git ls-remote>)")
         with unittest.mock.patch.dict(os.environ):
             for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF"):
                 os.environ.pop(k, None)
             r = self.go()
             self.assertEqual(r["status"], "refused")
-            self.assertIn("no install command can be named", r["reason"])
+            self.assertIn(want, r["reason"])
             clone = os.path.join(self.home, "projects", "blueteam-fabric")
             op = git_commit(clone, {"policies/authority.json": "{}\n"})
             r = self.go()
-        self.assertIn(f"(sudo fabric-managed install --sha <main's sha> --operator-sha {op})", r["reason"])
+        self.assertIn(want, r["reason"])
+        self.assertNotIn(op, r["reason"])
         self.assertEqual(self.claude.mutating(), [])
 
     def test_neither_is_refused_too_and_has_no_claude_calls_at_all(self):

@@ -6,6 +6,7 @@ an exported AGENT_FABRIC_OPERATOR, and a base from before step B. Every reposito
 home is a temporary directory, never the live operator clone."""
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 import tempfile
@@ -159,6 +160,20 @@ def case_reads_operator_repository_only_for_an_engine_without_operator() -> None
 LINE = "sudo fabric-managed install --sha <main sha>"
 
 
+@contextlib.contextmanager
+def _exported(env: dict[str, str]):
+    """os.environ with only `env` of the operator variables, as a CI job or hook_entry would export them."""
+    names = ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF")
+    saved = {k: os.environ.pop(k) for k in names if k in os.environ}
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        for k in names:
+            os.environ.pop(k, None)
+        os.environ.update(saved)
+
+
 def _main_sha(repo: str) -> str:
     import subprocess
     return subprocess.run(["git", "-C", repo, "rev-parse", "origin/main"], capture_output=True, text=True,
@@ -170,36 +185,33 @@ def case_install_line_before_step_d_is_unchanged() -> None:
     whatever operator variable a CI job or hook_entry exports."""
     with tempfile.TemporaryDirectory() as tmp:
         nested = nested_fabric(tmp, KEYS)
-        _, home, clone = split_fabric(os.path.join(tmp, "split"), KEYS)
+        _, _home, clone = split_fabric(os.path.join(tmp, "split"), KEYS)
         for env in ({}, {"AGENT_FABRIC_OPERATOR_GIT": clone}, {"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "x")}):
-            got = roots.managed_install_line(nested, environ=env, home=home)
+            with _exported(env):
+                got = roots.managed_install_line(nested)
             assert got == LINE, (env, got)
-        assert roots.managed_install_line(os.path.join(tmp, "nowhere"), home=home) == LINE
+        assert roots.managed_install_line(os.path.join(tmp, "nowhere")) == LINE
 
 
-def case_install_line_after_step_d_names_the_operators_main() -> None:
+OPERATOR_SHA = "<the operator repository's main sha, by git ls-remote>"
+
+
+def case_install_line_after_step_d_names_the_operator_sha_as_a_placeholder() -> None:
+    """ADR-043 rule 9: the operator names both shas from the remotes. A sha read from the login's clone, whose
+    origin/main the login can move, would be a ready-to-paste command for data the login chose (#874 F2)."""
     with tempfile.TemporaryDirectory() as tmp:
         engine, home, clone = split_fabric(tmp, KEYS)
-        want = f"sudo /x/bin/fabric-managed install --sha <s> --operator-sha {_main_sha(clone)}"
-        assert roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>", environ={}, home=home) == want
-        # The snapshot's AGENT_FABRIC_OPERATOR (a guard's environment) does not make it "before step D".
-        got = roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>",
-                                         environ={"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "snap")}, home=home)
-        assert got == want, got
-        # CI's checkout named as git objects is the one read.
+        want = f"sudo /x/bin/fabric-managed install --sha <s> --operator-sha {OPERATOR_SHA}"
         ci = os.path.join(tmp, "ci")
         git_commit(ci, KEYS)
-        got = roots.managed_install_line(engine, environ={"AGENT_FABRIC_OPERATOR_GIT": ci}, home=home)
-        assert got == f"{LINE} --operator-sha {_main_sha(ci)}", got
-
-
-def case_install_line_after_step_d_without_the_clone_is_no_command() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        engine, _, _ = split_fabric(tmp, KEYS)
-        empty = os.path.join(tmp, "empty-home")
-        got = roots.managed_install_line(engine, environ={}, home=empty)
-        assert got.startswith("no install command can be named"), got
-        assert roots.operator_clone(empty) in got and "clone or fetch it" in got, got
+        for env in ({}, {"AGENT_FABRIC_OPERATOR": os.path.join(tmp, "snap")}, {"AGENT_FABRIC_OPERATOR_GIT": ci}):
+            with _exported(env), login_home_at(roots, home):
+                got = roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>")
+            assert got == want, (env, got)
+            assert _main_sha(clone) not in got and _main_sha(ci) not in got, got
+        # No clone at all changes nothing: the line reads no operator repository.
+        with login_home_at(roots, os.path.join(tmp, "empty-home")):
+            assert roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>") == want
 
 
 def main() -> int:

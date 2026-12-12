@@ -62,12 +62,11 @@ CARRIER_PLUGIN_BUDGET_S = 3 * LIST_TIMEOUT_S + 2 * CLAUDE_TIMEOUT_S + 30
 MAX_JSON_BYTES = 4 * 1024 * 1024
 
 
-def reinstall(root: str, home: str) -> str:
-    """The remedy for a host whose managed settings do not carry the plugin: the install line from the engine at
-    `root`, with the operator's sha after ADR-045 step D read from the clone in `home`, the account's
-    (roots.managed_install_line)."""
+def reinstall(root: str) -> str:
+    """The remedy for a host whose managed settings do not carry the plugin: the install line for the engine at
+    `root`, naming --operator-sha after ADR-045 step D (roots.managed_install_line)."""
     import roots
-    line = roots.managed_install_line(root, sha="<main's sha>", home=home)
+    line = roots.managed_install_line(root, sha="<main's sha>")
     return f"the operator reinstalls the host's managed settings ({line})"
 
 
@@ -191,7 +190,7 @@ def plugin_install(request: Any, root: str | None = None, home: str | None = Non
         return _failed(f"the pin names no usable channel_plugin ({ci._oneline(e)})")
     carried, why = carrier_names.managed_channel(cp["plugin"], cp["marketplace"], managed_path)
     if not carried:
-        return _refused(f"the host's managed settings do not carry {plugin_id(cp)} ({why}); nothing was changed — {reinstall(root, home)}")
+        return _refused(f"the host's managed settings do not carry {plugin_id(cp)} ({why}); nothing was changed — {reinstall(root)}")
     try:
         os.makedirs(state, mode=0o700, exist_ok=True)
         lock_fd = os.open(os.path.join(state, LOCK), os.O_WRONLY | os.O_CREAT, 0o600)

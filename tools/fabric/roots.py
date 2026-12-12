@@ -39,9 +39,10 @@ exported AGENT_FABRIC_OPERATOR still outranks it). A helper never creates
 or reads anything; it returns a path. The exceptions are operator_git(),
 which asks git whether a commit holds the operator's tree: what a git-object
 reader reads depends on the commit, not on any tree on disk; and
-managed_install_line(), which asks it the same and reads the operator's
-main to name the install command a message prints. A missing root
-is a path that does not exist, not a fallback to another tree.
+managed_install_line(), which asks the engine's commit the same to name
+the install command a message prints, never reading the operator's
+repository. A missing root is a path that does not exist, not a fallback
+to another tree.
 
 The instance data (the lists are the owner's, 2026-10-07):
     identities/roles/catalog.json, identities/roles/<role>/
@@ -424,19 +425,31 @@ def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *
     if env.get(ENV_OPERATOR_GIT):
         return operator_repository(environ, home=home)
     prefix = operator_prefix(top, environ)
-    # The common case first, one git process: the ref holds the operator's tree.
-    if env.get(ENV_OPERATOR) or _git_has(top, f"{ref}:{prefix.rstrip('/')}") or not _git_has(top, f"{ref}^{{commit}}"):
+    if env.get(ENV_OPERATOR):
         return OperatorGit(top, ref, prefix, False)
-    if not _git_has(top, f"{ref}:{ENGINE_MARKER}") or _git_has(top, f"{ref}:{PRE_MOVE_MARKER}"):
-        return OperatorGit(top, ref, "", False)
-    return operator_repository(environ, home=home)
+    layout = _layout(ref, prefix, lambda spec: _git_has(top, spec))
+    if layout == "split":
+        return operator_repository(environ, home=home)
+    return OperatorGit(top, ref, prefix if layout == "nested" else "", False)
+
+
+def _layout(ref: str, prefix: str, has) -> str:
+    """Which layout the engine commit `ref` keeps, `has(spec)` answering whether git holds `spec`: "nested"
+    (operator/ under `prefix`, steps B to D, or a ref that does not resolve, whose reader's own read says so),
+    "flat" (no engine, or the pre-move layout) or "split" (an engine with no operator tree: after step D).
+    operator_git and managed_install_line both ask it, so the line printed and the tree read cannot disagree."""
+    # The common case first, one git process: the ref holds the operator's tree.
+    if has(f"{ref}:{prefix.rstrip('/')}") or not has(f"{ref}^{{commit}}"):
+        return "nested"
+    if not has(f"{ref}:{ENGINE_MARKER}") or has(f"{ref}:{PRE_MOVE_MARKER}"):
+        return "flat"
+    return "split"
 
 
 # The variables that name the operator's repository as git objects: the only ones a reader of what git STORES
 # takes from the environment (lint._operator_base, branch_size). AGENT_FABRIC_OPERATOR names a working tree, which
 # says nothing about what a commit holds.
 OPERATOR_GIT_VARS = (ENV_OPERATOR_GIT, ENV_OPERATOR_REF)
-_SHA = frozenset("0123456789abcdef")
 
 
 def operator_git_environ(environ: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -445,34 +458,22 @@ def operator_git_environ(environ: Mapping[str, str] | None = None) -> dict[str, 
     return {k: env[k] for k in OPERATOR_GIT_VARS if env.get(k)}
 
 
-def managed_install_line(engine: str, command: str = "fabric-managed", sha: str = "<main sha>", *,
-                         environ: Mapping[str, str] | None = None, home: str | None = None) -> str:
+# What a printed install line says in place of the operator's sha: ADR-043 rule 9 has the operator read it from the
+# remote, as the engine's, never from a clone the login can write (#874 F2).
+OPERATOR_SHA_PLACEHOLDER = "<the operator repository's main sha, by git ls-remote>"
+
+
+def managed_install_line(engine: str, command: str = "fabric-managed", sha: str = "<main sha>") -> str:
     """The `fabric-managed install` an operator runs as root (ADR-043 rule 9), for a message that tells them to:
     `sudo <command> install --sha <sha>` while the engine at `engine`'s origin/main keeps operator/ (until ADR-045
-    step D), and with `--operator-sha <the operator repository's main>` once it keeps none, without which the
-    install refuses. `sha` stays the caller's placeholder: rule 9 has the operator name the engine's from the
-    remote's main. When the operator repository's main cannot be read the answer says so and is no command: one
-    printed without --operator-sha would refuse, and one with a guessed sha would install the wrong data.
+    step D), and with `--operator-sha <OPERATOR_SHA_PLACEHOLDER>` once it keeps none, without which the install
+    refuses. Both shas stay placeholders: rule 9 has the operator name each from its remote's main, and a sha read
+    from a clone here would be one the login can move. No operator repository is read.
 
     Step D is decided from the engine's commit alone, no variable asked: CI's AGENT_FABRIC_OPERATOR_GIT would
     answer "after" before it, and the snapshot's AGENT_FABRIC_OPERATOR hook_entry sets for a guard "before"
-    after it. The operator's main is read where operator_repository() names it, with OPERATOR_GIT_VARS only."""
+    after it."""
     line = f"sudo {command} install --sha {sha}"
-    try:
-        if not operator_git(engine, OPERATOR_REF, {}, home=home).foreign:
-            return line
-        og = operator_repository(operator_git_environ(environ), home=home)
-    except ValueError as e:
-        return (f"no install command can be named: {engine}'s {OPERATOR_REF} keeps no operator tree (after ADR-045 "
-                f"step D) and the operator repository cannot be named ({e})")
-    try:
-        r = subprocess.run(["git", "-C", og.git_dir, "rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}"],
-                           capture_output=True, text=True, timeout=60, check=False, env=og.env())
-        got = r.stdout.strip() if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        got = ""
-    if len(got) != 40 or not set(got) <= _SHA:
-        return (f"no install command can be named: {engine}'s {OPERATOR_REF} keeps no operator tree (after ADR-045 "
-                f"step D), so the install needs --operator-sha, and the operator repository {og.git_dir} has no "
-                f"{og.ref} to name it from: clone or fetch it, then {line} --operator-sha <its {og.ref} sha>")
-    return f"{line} --operator-sha {got}"
+    if _layout(OPERATOR_REF, operator_prefix(engine, {}), lambda spec: _git_has(engine, spec)) != "split":
+        return line
+    return f"{line} --operator-sha {OPERATOR_SHA_PLACEHOLDER}"

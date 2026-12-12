@@ -258,12 +258,12 @@ def main() -> int:
                             check=True).stdout.strip()
         check("before step D: the line as it was",
               "(sudo agent-fabric/bin/fabric-managed install --sha <sha>). " in dg.stale_file("f", nested, home))
-        check("after step D: the operator's main beside it",
-              f"(sudo agent-fabric/bin/fabric-managed install --sha <sha> --operator-sha {op}). "
-              in dg.stale_file("f", engine, home))
-        said = dg.stale_file("f", engine, os.path.join(scratch, "no-home"))
-        check("after step D with no clone: said, no command that would refuse",
-              "no install command can be named" in said and "install --sha <sha>). " not in said)
+        after = ("(sudo agent-fabric/bin/fabric-managed install --sha <sha> "
+                 "--operator-sha <the operator repository's main sha, by git ls-remote>). ")
+        said = dg.stale_file("f", engine, home)
+        check("after step D: the operator's sha a placeholder beside the engine's, never the clone's",
+              after in said and op not in said)
+        check("after step D with no clone: the same line", after in dg.stale_file("f", engine, os.path.join(scratch, "no-home")))
     finally:
         os.environ.update(saved)
         shutil.rmtree(scratch, ignore_errors=True)

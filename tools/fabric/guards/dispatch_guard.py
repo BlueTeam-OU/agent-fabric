@@ -206,7 +206,7 @@ class Malformed(Exception):
 
 def install_line(engine: str | None = None, home: str | None = None) -> str:
     """The managed install the owner is asked to run, from roots.managed_install_line: after ADR-045 step D it
-    names the operator's sha too, which the engine's commit alone decides. `engine` defaults to this guard's
+    names --operator-sha too, which the engine's commit alone decides. `engine` defaults to this guard's
     tree when it is a checkout, else the login's clone: the managed snapshot this guard runs from is no git
     repository, and asked as one would answer "before step D" for ever. Loaded here, not at the top, and never
     raising: the deny path alone pays for it, and a guard copied alone still denies (see the imports)."""
@@ -220,7 +220,7 @@ def install_line(engine: str | None = None, home: str | None = None) -> str:
         if engine is None:
             engine = FABRIC if os.path.exists(os.path.join(FABRIC, ".git")) else roots.account_clone(
                 roots.login_home() if home is None else home)
-        return roots.managed_install_line(engine, "agent-fabric/bin/fabric-managed", "<sha>", home=home)
+        return roots.managed_install_line(engine, "agent-fabric/bin/fabric-managed", "<sha>")
     except Exception:  # noqa: BLE001 — a remedy line that cannot be built is the old one, never a traceback in a deny
         return fallback
 
