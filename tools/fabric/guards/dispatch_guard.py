@@ -209,36 +209,16 @@ class Malformed(Exception):
 OPERATOR_SHA_PLACEHOLDER = "<the operator repository's main sha, by git ls-remote>"
 
 
-def after_step_d(tree: str) -> bool:
-    """Whether the fabric at `tree`, this guard's own, keeps no operator/ of the engine's (after ADR-045 step D),
-    read from the tree alone and no git: the managed snapshot is root's, the login's clone is the login's, and a
-    git there could be steered past the hook's 10 s, a killed hook being an allow (#874 F1). A snapshot (it has
-    a MANIFEST) is split when its MANIFEST's second line names an operator sha, as managed_settings.manifest_text
-    writes it: its operator/ is there in both layouts. A checkout is split when it has no operator/. A MANIFEST
-    that cannot be read answers split: the line it gives names both shas, which install takes either way."""
-    manifest = os.path.join(tree, "MANIFEST")
-    if not os.path.lexists(manifest):
-        return not os.path.lexists(os.path.join(tree, "operator"))
-    # isfile before open(): open() on a FIFO of that name would block.
-    if not os.path.isfile(manifest):
-        return True
-    try:
-        with open(manifest, encoding="utf-8") as fh:
-            fh.readline()
-            return fh.readline().startswith("operator ")
-    except (OSError, UnicodeDecodeError):
-        return True
+def install_line() -> str:
+    """The managed install the owner is asked to run: both shas as
+    placeholders the owner reads from the remotes (ADR-043 rule 9). --operator-sha is always named: install takes
+    it on either side of ADR-045 step D (said and not read before it), and the remedy is for main's sha, whose
+    layout this guard cannot see from an older snapshot without git, which the deny path must not run, a killed
+    hook being an allow (#874 F1, F5)."""
+    return f"sudo agent-fabric/bin/fabric-managed install --sha <sha> --operator-sha {OPERATOR_SHA_PLACEHOLDER}"
 
 
-def install_line(tree: str | None = None) -> str:
-    """The managed install the owner is asked to run (as roots.managed_install_line prints it): --operator-sha
-    beside the engine's sha after ADR-045 step D, both placeholders the owner reads from the remotes (ADR-043
-    rule 9). Step D is after_step_d of `tree`, this guard's own FABRIC unless given."""
-    line = "sudo agent-fabric/bin/fabric-managed install --sha <sha>"
-    return f"{line} --operator-sha {OPERATOR_SHA_PLACEHOLDER}" if after_step_d(FABRIC if tree is None else tree) else line
-
-
-def stale_file(file: str, tree: str | None = None) -> str:
+def stale_file(file: str) -> str:
     """The causes of an agent file that disagrees with this guard's routing, each with its remedy (j810)."""
     # Four causes. Since ADR-043 rule 10 the installer routes a file from the tree this guard reads (the managed
     # snapshot, else the checkout), so fabric-model apply clears the first three. The fourth survives only for a
@@ -251,7 +231,7 @@ def stale_file(file: str, tree: str | None = None) -> str:
             "snapshot), or relaunch, or the fleet's `fabric-ctl all upgrade fabric`, which reruns bootstrap. Or the "
             f"file was written by an installer older than ADR-043 rule 10 from a checkout ahead of {FABRIC}, which "
             "apply cannot clear: run fabric-managed check, and if it says drifted, ask the owner to install main's "
-            f"sha ({install_line(tree)}). ")
+            f"sha ({install_line()}). ")
 
 
 def decision(kind: str, reason: str, **extra) -> dict:
