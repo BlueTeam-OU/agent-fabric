@@ -192,9 +192,14 @@ class CorpusLint(unittest.TestCase):
     def test_the_engines_own_decision_records_are_judged_under_the_marker(self) -> None:
         # The engine's records as committed (docs/adr is the engine's own; the operator's are under operator/): their
         # live-check Evidence and "gzapp's ADR-075" need the operator's data and are said skipped; the rest is judged.
+        records = roots.engine_adr_dir(engine=ROOT)
+        # The stripped run (tests/stripped_run.py) removes docs/adr whole as instance data (instance_fixtures'
+        # INSTANCE_PATHS), so there are no committed records to judge: said, not passed.
+        if not os.path.isdir(records):
+            self.skipTest(f"no engine decision records at {records} (a stripped copy): the case needs the committed ones")
         with tempfile.TemporaryDirectory() as tmp:
             fabric = self.fabric(tmp, operator=False)
-            shutil.copytree(roots.engine_adr_dir(engine=ROOT), os.path.join(fabric, "docs", "adr"))
+            shutil.copytree(records, os.path.join(fabric, "docs", "adr"))
             code, out = self.lint(fabric, True)
             self.assertEqual(code, 0, out)
             self.assertIn("corpus lint: SKIPPED the decision records' operator half", out)
