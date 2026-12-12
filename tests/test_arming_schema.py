@@ -16,6 +16,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric", "github"))
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 from lint_rules import schema as lint_schema  # noqa: E402
 import arm_policy  # noqa: E402
 
@@ -72,7 +74,7 @@ def mutated(base: dict, *path: str, value: object) -> dict:
 
 check("the fleet default", DEFAULT, True)
 check("a queue policy", QUEUE, True)
-REAL = json.load(open(os.path.join(ROOT, "policies", "arming.json"), encoding="utf-8"))
+REAL = live_json(roots.policy("arming.json", root=OPERATOR))
 check("the committed policies/arming.json", REAL, True)
 try:
     applied = arm_policy.validate(REAL, "policies/arming.json")

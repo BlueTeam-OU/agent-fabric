@@ -45,11 +45,12 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tests"))
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, live, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 own_instance_tree()
 
-HOST_CHECK = os.path.abspath(os.environ.get("HOST_CHECK") or os.path.join(
-    HERE, "projects", "gzapp", "integration", "provisioning", "host-check.sh"))
+HOST_CHECK = os.path.abspath(os.environ.get("HOST_CHECK") or live(roots.project_integration(
+    "gzapp", "provisioning", "host-check.sh", root=OPERATOR)))
 if not os.path.isfile(HOST_CHECK):
     sys.exit(f"test: script under test not found at {HOST_CHECK}")
 

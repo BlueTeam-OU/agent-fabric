@@ -10,13 +10,14 @@ first REQUEST sent for it.
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+from instance_fixtures import OPERATOR, live_json  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 import jobs as jobs_tool  # noqa: E402
 import registry_id  # noqa: E402
 from control import jobs as control_jobs  # noqa: E402
@@ -27,8 +28,7 @@ BAD = ["", "a" * 64, ".a", "a.", "a..b", "-a", "a-", "a.-b", "A", "a_b", "a b", 
 
 
 def test_every_registry_id_matches_the_grammar() -> None:
-    with open(os.path.join(ROOT, "projects", "registry.json"), encoding="utf-8") as fh:
-        ids = list(json.load(fh)["projects"])
+    ids = list(live_json(roots.projects_registry(root=OPERATOR))["projects"])
     assert ids, "the registry names no project: the check would pass on nothing"
     refused = [i for i in ids if not registry_id.REGISTRY_ID.fullmatch(i)]
     assert not refused, f"registry ids the grammar refuses: {refused}"
