@@ -1147,7 +1147,17 @@ def main() -> int:
               st["state"] == "drifted" and any("tools/fabric/new.py" in w and "operator's" not in w for w in st["reasons"]),
               st)
         check("check: the engine's drift leaves the operator half in force", st.get("operator_state") == "in force", st)
-        victim = os.path.join(snap1, "operator", "policies", "authority.json")
+        # The operator/ directory itself is the operator half's: writable, the login could rename new files in.
+        op_dir = os.path.join(snap1, "operator")
+        os.chmod(op_dir, 0o775)
+        try:
+            st = ms.check(eng, sha_e, prefix, etc, owner=me, top=t3, operator_ref=sha_o1)
+        finally:
+            os.chmod(op_dir, 0o755)
+        check("check: a writable snapshot operator/ makes the operator half tampered, naming the directory",
+              st["state"] == "tampered" and st.get("operator_state") == "tampered"
+              and any(w.startswith(f"{op_dir} is group- or other-writable") for w in st["operator_reasons"]), st)
+        victim =os.path.join(snap1, "operator", "policies", "authority.json")
         os.chmod(victim, 0o644)
         with open(victim, "a") as f:
             f.write(" ")

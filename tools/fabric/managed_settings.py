@@ -617,31 +617,44 @@ def snapshot_problems(snap: str, sha: str, entries: list[tuple[str, str, str]] |
     other than `owner`, anything group- or other-writable, a file whose content or mode is not its MANIFEST
     line's, a file the MANIFEST does not hold (a .pyc in __pycache__ aside), a MANIFEST of another sha or of
     another operator sha (none for a snapshot whose operator data came with the engine's commit)."""
-    problems: list[str] = []
+    return [why for _op, why in snapshot_findings(snap, sha, entries, owner, operator_sha)]
+
+
+def _operator_rel(rel: str) -> bool:
+    return rel == OPERATOR_DIR or rel.startswith(OPERATOR_DIR + os.sep)
+
+
+def snapshot_findings(snap: str, sha: str, entries: list[tuple[str, str, str]] | None, owner: int,
+                      operator_sha: str | None = None) -> list[tuple[bool, str]]:
+    """snapshot_problems, each with whether it is the operator half's: a path at or under <snap>/operator (the
+    directory itself too: writable or foreign-owned, it takes new files), or the MANIFEST's operator sha. Told
+    by the path before the message is formatted, so no message's wording decides it (#874 F3)."""
+    problems: list[tuple[bool, str]] = []
     try:
         with open(os.path.join(snap, MANIFEST), encoding="utf-8") as f:
             text = f.read()
         msha, mop, mentries = parse_manifest(text)
     except (OSError, ValueError, UnicodeDecodeError) as e:
-        return [f"{snap}/{MANIFEST} unreadable: {e}"]
+        return [(False, f"{snap}/{MANIFEST} unreadable: {e}")]
     if msha != sha:
-        problems.append(f"{snap}/{MANIFEST} names {msha}, not {sha}")
+        problems.append((False, f"{snap}/{MANIFEST} names {msha}, not {sha}"))
     if mop != operator_sha:
-        problems.append(f"{snap}/{MANIFEST} names operator {mop or '(none)'}, not {operator_sha or '(none)'}")
+        problems.append((True, f"{snap}/{MANIFEST} names operator {mop or '(none)'}, not {operator_sha or '(none)'}"))
     if entries is not None and mentries != entries:
-        problems.append(f"{snap}/{MANIFEST} does not list the files of {sha}")
+        problems.append((False, f"{snap}/{MANIFEST} does not list the files of {sha}"))
     listed = {p: (m, o) for m, o, p in mentries}
     seen = set()
     for d, dirs, files in os.walk(snap):
         for path in [d, *(os.path.join(d, n) for n in files), *(os.path.join(d, n) for n in dirs if
                                                                   os.path.islink(os.path.join(d, n)))]:
             st = os.lstat(path)
+            op = _operator_rel(os.path.relpath(path, snap))
             if st.st_uid != owner:
-                problems.append(f"{path} is owned by uid {st.st_uid}, not {owner}")
+                problems.append((op, f"{path} is owned by uid {st.st_uid}, not {owner}"))
             if st.st_mode & 0o022:
-                problems.append(f"{path} is group- or other-writable ({stat.filemode(st.st_mode)})")
+                problems.append((op, f"{path} is group- or other-writable ({stat.filemode(st.st_mode)})"))
             if stat.S_ISLNK(st.st_mode):
-                problems.append(f"{path} is a link")
+                problems.append((op, f"{path} is a link"))
         for n in files:
             path = os.path.join(d, n)
             rel = os.path.relpath(path, snap)
@@ -649,7 +662,7 @@ def snapshot_problems(snap: str, sha: str, entries: list[tuple[str, str, str]] |
                 continue
             if rel not in listed:
                 if not (os.path.basename(d) == "__pycache__" and n.endswith(".pyc")):
-                    problems.append(f"{rel}: in the snapshot, not in its MANIFEST")
+                    problems.append((_operator_rel(rel), f"{rel}: in the snapshot, not in its MANIFEST"))
                 continue
             seen.add(rel)
             mode, oid = listed[rel]
@@ -660,15 +673,15 @@ def snapshot_problems(snap: str, sha: str, entries: list[tuple[str, str, str]] |
                 with open(path, "rb") as f:
                     data = f.read()
             except OSError as e:
-                problems.append(f"{rel}: unreadable ({e})")
+                problems.append((_operator_rel(rel), f"{rel}: unreadable ({e})"))
                 continue
             if blob_id(data) != oid:
-                problems.append(f"{rel}: content is not its MANIFEST blob {oid}")
+                problems.append((_operator_rel(rel), f"{rel}: content is not its MANIFEST blob {oid}"))
             want = 0o755 if mode == "100755" else 0o644
             if stat.S_IMODE(st.st_mode) != want:
-                problems.append(f"{rel}: mode {stat.S_IMODE(st.st_mode):o}, not {want:o}")
+                problems.append((_operator_rel(rel), f"{rel}: mode {stat.S_IMODE(st.st_mode):o}, not {want:o}"))
     for rel in sorted(set(listed) - seen):
-        problems.append(f"{rel}: in the MANIFEST, not in the snapshot")
+        problems.append((_operator_rel(rel), f"{rel}: in the MANIFEST, not in the snapshot"))
     return problems
 
 
@@ -1391,12 +1404,11 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
                     None if os.lstat(p).st_uid == owner else f"{p} is owned by uid {os.lstat(p).st_uid}, not {owner}")
                 if why:
                     found.append(("tampered", why))
-            for why in snapshot_problems(snap, snapshot, None, owner, operator_snapshot):
+            for op, why in snapshot_findings(snap, snapshot, None, owner, operator_snapshot):
                 found.append(("unreadable" if "MANIFEST unreadable" in why else "tampered", why))
                 # A problem of the operator's files is the operator half's too: compared with its main alone, a
                 # copy edited in place would read as in force.
-                if (why.startswith(OPERATOR_DIR + "/") or why.startswith(os.path.join(snap, OPERATOR_DIR) + os.sep)
-                        or why.startswith(f"{snap}/{MANIFEST} names operator ")):
+                if op:
                     op_problems.append(found[-1])
             try:
                 with open(os.path.join(snap, MANIFEST), encoding="utf-8") as f:
@@ -1437,7 +1449,7 @@ def check(repo: str = FABRIC, ref: str = "origin/main", prefix: str = PREFIX, et
     out = {"state": state, "reasons": reasons, "snapshot": snapshot, "operator_snapshot": operator_snapshot,
            "etc": etc_file, "ref": ref, "prefix": prefix}
     if operator is not None:
-        # Said apart, since the whole's first reason may be the engine's: in force, drifted or unreadable.
+        # Said apart, since the whole's first reason may be the engine's: in force, tampered, drifted or unreadable.
         out["operator_state"], out["operator_reasons"] = operator[0], operator[1][:MAX_REASONS]
     return out
 
