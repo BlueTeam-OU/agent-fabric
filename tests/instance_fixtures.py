@@ -223,3 +223,84 @@ def write_gzcoord_integrations(operator: str, projects: dict[str, tuple[str, str
         with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as fh:
             json.dump({"relay_url": relay_url, "channel": channel}, fh)
     return operator
+
+
+# The engine's own file every split fixture commits: what tools/fabric/roots.py takes for the engine (ENGINE_MARKER).
+ENGINE_MARKER = "tools/fabric/roots.py"
+
+
+def fixture_git_env() -> dict[str, str]:
+    """An environment for a fixture's git: none of the caller's GIT_* or AGENT_FABRIC_* (a hook's GIT_DIR would
+    write into the checkout that runs the suite), no user or system config, a fixed author."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "AGENT_FABRIC_"))}
+    env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+    return env
+
+
+def git_commit(path: str, files: dict[str, str | bytes | None], *, main: bool = True) -> str:
+    """Write (None: delete) `files` (path -> content) in the repository at `path`, creating it on main if it is
+    none yet, and commit them; with `main` that commit is its origin/main too, as a clone that fetched has it.
+    The commit's id."""
+    import subprocess
+    env = fixture_git_env()
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", path, "-c", "commit.gpgsign=false", *args], check=True, env=env,
+                              capture_output=True, text=True).stdout.strip()
+    os.makedirs(path, exist_ok=True)
+    if not os.path.exists(os.path.join(path, ".git")):
+        git("init", "-q", "-b", "main")
+    for rel, content in files.items():
+        full = os.path.join(path, *rel.split("/"))
+        if content is None:
+            os.remove(full)
+            continue
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as fh:
+            fh.write(content.encode() if isinstance(content, str) else content)
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "fixture")
+    if main:
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return git("rev-parse", "HEAD")
+
+
+def split_fabric(tmp: str, operator_files: dict[str, str | bytes],
+                 engine_files: dict[str, str | bytes] | None = None) -> tuple[str, str, str]:
+    """The fabric after move-plan step D, in `tmp`: an engine repository that commits ENGINE_MARKER and no
+    operator/, and the operator repository with `operator_files` at its root, cloned where provisioning puts it
+    in a login's home (roots.operator_clone). (engine, home, clone). Never the live operator: a reader under
+    test is pointed at `home` (roots.login_home patched, the seam's `home=`, or AGENT_FABRIC_OPERATOR_GIT)."""
+    engine = os.path.join(tmp, "engine")
+    git_commit(engine, {ENGINE_MARKER: "# the engine\n", **(engine_files or {})})
+    home = os.path.join(tmp, "home")
+    clone = os.path.join(home, "projects", "blueteam-fabric")
+    git_commit(clone, operator_files)
+    return engine, home, clone
+
+
+def nested_fabric(tmp: str, operator_files: dict[str, str | bytes],
+                  engine_files: dict[str, str | bytes] | None = None) -> str:
+    """The fabric from move-plan step B until step D, in `tmp`: one repository committing ENGINE_MARKER and
+    `operator_files` under operator/. Its path."""
+    nested = os.path.join(tmp, "nested")
+    git_commit(nested, {ENGINE_MARKER: "# the engine\n", **(engine_files or {}),
+                        **{f"operator/{k}": v for k, v in operator_files.items()}})
+    return nested
+
+
+class login_home_at:
+    """Within the block, roots.login_home() answers `home`: the password database's answer is the live login's,
+    whose operator clone a test must never read."""
+
+    def __init__(self, roots_module, home: str) -> None:
+        self.roots, self.home = roots_module, home
+
+    def __enter__(self):
+        self.saved = self.roots.login_home
+        self.roots.login_home = lambda: self.home
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.roots.login_home = self.saved

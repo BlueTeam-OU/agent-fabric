@@ -36,8 +36,10 @@ launcher reads the environment of the session it builds, not its own),
 --root names the tree it means) and `engine` (the engine tree the caller
 was handed; it stands in for the environment's engine root, and an
 exported AGENT_FABRIC_OPERATOR still outranks it). A helper never creates
-or reads anything; it returns a path. A missing root is a path that
-does not exist, not a fallback to another tree.
+or reads anything; it returns a path. The one exception is operator_git(),
+which asks git whether a commit holds the operator's tree: what a git-object
+reader reads depends on the commit, not on any tree on disk. A missing root
+is a path that does not exist, not a fallback to another tree.
 
 The instance data (the lists are the owner's, 2026-10-07):
     identities/roles/catalog.json, identities/roles/<role>/
@@ -58,11 +60,25 @@ The instance data (the lists are the owner's, 2026-10-07):
 from __future__ import annotations
 
 import os
+import pwd
+import subprocess
 from collections.abc import Mapping
+from typing import NamedTuple
 
 ENV_ENGINE = "AGENT_FABRIC_ROOT"
 ENV_OPERATOR = "AGENT_FABRIC_OPERATOR"
 ENV_HOSTS_REGISTRY = "AGENT_FABRIC_HOSTS_REGISTRY"
+# The operator repository named as git objects (CI's deploy-key checkout of its main), and the ref read there.
+ENV_OPERATOR_GIT = "AGENT_FABRIC_OPERATOR_GIT"
+ENV_OPERATOR_REF = "AGENT_FABRIC_OPERATOR_REF"
+OPERATOR_REF = "origin/main"
+# The engine's own code at a fixed path: what agent-fabric keeps after move-plan step D, when it holds no operator
+# tree, and what the operator repository and no managed project carries.
+ENGINE_MARKER = "tools/fabric/roots.py"
+# policies/authority.json at a tree's top: the layout main had before step B, files at their old place.
+PRE_MOVE_MARKER = "policies/authority.json"
+# What a git hook or a suite exports that would point a git call at another repository than the one named.
+REPO_POINTING = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 
 # tools/fabric/roots.py -> the checkout. Real path: the commands are links
 # in ~/.local/bin, and a link's directory is not the checkout's.
@@ -275,14 +291,125 @@ def operator_prefix(base: str, environ: Mapping[str, str] | None = None) -> str:
     return rel.replace(os.sep, "/") + "/"
 
 
-def git_path(*parts: str, base: str, environ: Mapping[str, str] | None = None) -> str:
-    """The path of a move-list item as `git show <rev>:<path>` in the
-    repository at `base` spells it: the operator prefix, then `parts`.
-    ValueError for a path that is not an item of the move list."""
+def _moving(parts: tuple[str, ...]) -> str:
+    """`parts` joined with "/", ValueError for a path that is not an item of the move list."""
     if not parts or any(not p or p in (os.curdir, os.pardir) or "/" in p for p in parts):
         raise ValueError(f"not a path of the move list: {parts!r}")
     # projects/<id>/ moves; projects/schemas/ is the engine's shape of a project.
     project_dir = parts[0] == "projects" and len(parts) > 1 and parts[1] not in ("schemas", "registry.json", "clients.json")
     if not project_dir and not any(parts[:len(item)] == item for item in _MOVING):
         raise ValueError(f"{'/'.join(parts)} is not on the move list: it stays in the engine")
-    return operator_prefix(base, environ) + "/".join(parts)
+    return "/".join(parts)
+
+
+def git_path(*parts: str, base: str, environ: Mapping[str, str] | None = None) -> str:
+    """The path of a move-list item as `git show <rev>:<path>` in the
+    repository at `base` spells it: the operator prefix, then `parts`.
+    ValueError for a path that is not an item of the move list.
+
+    It assumes the repository at `base` holds the operator's tree, which is
+    true only until move-plan step D: a reader of a committed file asks
+    operator_git() instead, which also answers when the operator is a
+    repository of its own."""
+    return operator_prefix(base, environ) + _moving(parts)
+
+
+class OperatorGit(NamedTuple):
+    """Where the operator's committed data is read as git objects: `git -C <git_dir> show <ref>:<prefix><path>`.
+    `foreign` says git_dir is the operator's own repository, not the one the caller asked about: read it with
+    env(), so a hook's GIT_DIR cannot answer for it."""
+    git_dir: str
+    ref: str
+    prefix: str
+    foreign: bool
+
+    def path(self, *parts: str) -> str:
+        """A move-list item as this repository stores it; ValueError for a path that stays in the engine."""
+        return self.prefix + _moving(parts)
+
+    def env(self) -> dict[str, str] | None:
+        """The environment for a git call on git_dir: None (inherit) for the repository asked about; for the
+        operator's own, none of the variables that point git elsewhere, no prompt, and a ceiling above it, so a
+        directory that is no repository is said rather than answered by a checkout around it."""
+        if not self.foreign:
+            return None
+        env = {k: v for k, v in os.environ.items() if k not in REPO_POINTING}
+        env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(os.path.abspath(self.git_dir))
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        return env
+
+
+def login_home() -> str:
+    """The home directory of the login this process runs as, from the password database: never $HOME, which
+    a session sets. ValueError when the login has none."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        raise ValueError("this login has no home directory in the password database") from None
+
+
+def _git_has(top: str, spec: str) -> bool:
+    # None of the variables that point git elsewhere: a hook's or a linked worktree's GIT_DIR would otherwise
+    # answer for another repository than `top`, and the layout read would not be top's.
+    env = {k: v for k, v in os.environ.items() if k not in REPO_POINTING}
+    try:
+        return subprocess.run(["git", "-C", top, "cat-file", "-e", spec], capture_output=True,
+                              timeout=60, check=False, env=env).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def operator_repository(environ: Mapping[str, str] | None = None, *, home: str | None = None) -> OperatorGit:
+    """The operator's own repository, wherever an engine stands: the checkout AGENT_FABRIC_OPERATOR_GIT names,
+    else the login's clone (operator_clone(<home>), `home` standing in for login_home()), at
+    AGENT_FABRIC_OPERATOR_REF else origin/main, its paths at its root. For a reader handed no engine to ask, or
+    one that does not exist; operator_git answers the same for an engine that keeps no operator tree."""
+    env = _env(environ)
+    named = env.get(ENV_OPERATOR_GIT)
+    where = os.path.abspath(named) if named else operator_clone(login_home() if home is None else home)
+    return OperatorGit(where, env.get(ENV_OPERATOR_REF) or OPERATOR_REF, "", True)
+
+
+def reads_operator_repository(root: str, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether a reader handed the operator `root` reads operator_repository() instead: AGENT_FABRIC_OPERATOR_GIT
+    is named (CI's checkout), or `root` does not exist and no AGENT_FABRIC_OPERATOR names it (operator_root() is
+    <engine>/operator, absent after move-plan step D). An exported operator that does not exist is not that
+    case: the reader's git says so, and the login's clone never stands in for the tree it names."""
+    env = _env(environ)
+    return bool(env.get(ENV_OPERATOR_GIT)) or not (env.get(ENV_OPERATOR) or os.path.exists(root))
+
+
+def operator_git(top: str, ref: str, environ: Mapping[str, str] | None = None, *,
+                 home: str | None = None) -> OperatorGit:
+    """Where a reader of the operator's COMMITTED data reads it, for a reader that would have read
+    `<ref>:<git_path(...)>` in the repository at `top` (its toplevel, the engine's in production). The one
+    helper here that asks git: whether `ref` holds the operator's tree decides which repository is read, and
+    only the commit can say (a symlink shim, a working tree, an exported variable cannot). In order:
+
+      AGENT_FABRIC_OPERATOR_GIT set (CI's checkout of the operator's main): that repository, at
+      AGENT_FABRIC_OPERATOR_REF else origin/main, its paths at its root ("").
+
+      AGENT_FABRIC_OPERATOR set: as git_path always answered, `top` at `ref` under the operator's prefix there
+      ("" when it is `top`), and ValueError when it is outside `top` (refused, never guessed).
+
+      neither, and `top` at `ref` holds operator/ (move-plan steps B to D), or `ref` does not resolve there
+      (the caller's own read then says so, as it did): `top`, `ref`, "operator/".
+
+      neither, and `top` at `ref` is no engine (no ENGINE_MARKER: the operator repository itself, a fixture of
+      it) or keeps the pre-move layout (main before step B): `top`, `ref`, "", the files at their old place.
+
+      neither, and the engine at `ref` keeps no operator tree (after step D): the operator clone of this login,
+      roots.operator_clone(<home>), at AGENT_FABRIC_OPERATOR_REF else origin/main, "". `home` stands in for the
+      login's own (login_home(), never the session's $HOME). A clone that is not there is still this path: a
+      missing root is a path that does not exist, and the reader's git says so; the engine never stands in.
+    """
+    env = _env(environ)
+    if env.get(ENV_OPERATOR_GIT):
+        return operator_repository(environ, home=home)
+    prefix = operator_prefix(top, environ)
+    # The common case first, one git process: the ref holds the operator's tree.
+    if env.get(ENV_OPERATOR) or _git_has(top, f"{ref}:{prefix.rstrip('/')}") or not _git_has(top, f"{ref}^{{commit}}"):
+        return OperatorGit(top, ref, prefix, False)
+    if not _git_has(top, f"{ref}:{ENGINE_MARKER}") or _git_has(top, f"{ref}:{PRE_MOVE_MARKER}"):
+        return OperatorGit(top, ref, "", False)
+    return operator_repository(environ, home=home)

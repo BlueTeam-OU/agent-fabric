@@ -129,31 +129,53 @@ class GitMainKeys:
         self.root, self.timeout = root, timeout
         self._files: dict[str, bytes] | None = None
 
-    def _git(self, *a: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
+    def _git(self, *a: str, stdin: bytes | None = None, at: roots.OperatorGit | None = None) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run(["git", "-C", self.root, *a], input=stdin, capture_output=True,
-                                  timeout=self.timeout, check=False)
+            return subprocess.run(["git", "-C", self.root if at is None else at.git_dir, *a], input=stdin,
+                                  capture_output=True, timeout=self.timeout, check=False,
+                                  env=None if at is None else at.env())
         except (OSError, subprocess.TimeoutExpired) as e:
             # A RosterError, so a stuck or missing git leaves the carrier carrying
             # nothing (rule 2) and does not end it.
             raise RosterError(f"git could not read the committed keys: {type(e).__name__}") from e
 
     def _read_all(self) -> dict[str, bytes]:
+        # The operator repository CI names, or no root to ask after move-plan step D (review of #870, F3).
+        if roots.reads_operator_repository(self.root):
+            try:
+                return self._read_at(roots.operator_repository(), "identities/keys")
+            except ValueError as e:
+                raise RosterError(f"cannot name the operator repository to read the keys from: {e}") from None
         if self._git("rev-parse", "-q", "--verify", "refs/remotes/origin/main").returncode:
             raise RosterError(f"{self.root} has no origin/main to read the keys from: fetch the fabric")
         # `git ls-tree --full-tree` spells the path from the repository's top whatever -C names, and a
         # symlink shim at the old path is no file to it: the operator's prefix under that top, as
-        # secretstore.trust asks for it. The prefix is this code's own (roots), not main's: a main
-        # on the other side of the move reads as having no keys, never as keys at another place.
+        # secretstore.trust asks for it. Where that is, roots.operator_git reads from main's own layout:
+        # this checkout's operator/ until move-plan step D, the operator repository after it; an engine's
+        # top-level identities/keys/ is never read as the keys, unless main keeps the pre-move layout
+        # (a top-level policies/authority.json), where the keys are at that old place.
         top = self._git("rev-parse", "-q", "--show-toplevel")
         if top.returncode or not top.stdout.strip():
             raise RosterError(f"{self.root} is not a git working tree: fetch the fabric")
         rel = "identities/keys"
         try:
-            directory = roots.git_path(*rel.split("/"), base=os.fsdecode(top.stdout).strip())
+            og = roots.operator_git(os.fsdecode(top.stdout).strip(), "refs/remotes/origin/main")
         except ValueError as e:
             raise RosterError(f"cannot name {rel} on origin/main of {self.root}: {e}") from None
-        listing = self._git("ls-tree", "-z", "--full-tree", "refs/remotes/origin/main", "--", directory + "/")
+        return self._read_at(og, rel)
+
+    def _read_at(self, og: roots.OperatorGit, rel: str) -> dict[str, bytes]:
+        """Every file directly in `rel` as `og` stores it at its ref."""
+        try:
+            directory = og.path(*rel.split("/"))
+        except ValueError as e:
+            raise RosterError(f"cannot name {rel} in {og.git_dir}: {e}") from None
+        at = og if og.foreign else None
+        if at is not None and self._git("rev-parse", "-q", "--verify", f"{og.ref}^{{commit}}", at=at).returncode:
+            # A RosterError, so the carrier carries nothing (rule 2), and says which repository it could not read.
+            raise RosterError(f"{self.root} keeps no operator tree to read, and the operator repository {og.git_dir} "
+                              f"has no {og.ref} to read the keys from: clone or fetch it")
+        listing = self._git("ls-tree", "-z", "--full-tree", og.ref, "--", directory + "/", at=at)
         if listing.returncode:
             return {}
         blobs: dict[str, str] = {}  # file name -> object id
@@ -168,7 +190,7 @@ class GitMainKeys:
         if not blobs:
             return {}
         oids = sorted(set(blobs.values()))
-        batch = self._git("cat-file", "--batch", stdin="".join(f"{o}\n" for o in oids).encode("ascii"))
+        batch = self._git("cat-file", "--batch", stdin="".join(f"{o}\n" for o in oids).encode("ascii"), at=at)
         if batch.returncode:
             raise RosterError("git could not read the committed keys: cat-file failed")
         content: dict[str, bytes] = {}
