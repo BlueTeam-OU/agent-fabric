@@ -245,27 +245,43 @@ def main() -> int:
     finally:
         dg.subprocess.run = real_run
 
-    print("the stale-file remedy names the install as ADR-045 step D needs it")
+    print("the stale-file remedy names the install as ADR-045 step D needs it, from the guard's own tree, no git")
     sys.path.insert(0, os.path.join(HERE, "tests"))
     from instance_fixtures import nested_fabric, split_fabric
-    saved = {k: os.environ.pop(k) for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR_REF") if k in os.environ}
+    import roots
+    before = "(sudo agent-fabric/bin/fabric-managed install --sha <sha>). "
+    after = ("(sudo agent-fabric/bin/fabric-managed install --sha <sha> "
+             f"--operator-sha {roots.OPERATOR_SHA_PLACEHOLDER}). ")
     scratch = tempfile.mkdtemp(prefix="test_dispatch_guard.")
+    spawned: list = []
+
+    def no_process(*a, **k):
+        spawned.append(a[0] if a else k.get("args"))
+        raise AssertionError("the deny path started a process")
+    real_fabric, real_run, real_popen = dg.FABRIC, subprocess.run, subprocess.Popen
     try:
         keys = {"policies/authority.json": "{}\n"}
-        nested = nested_fabric(scratch, keys)
-        engine, home, clone = split_fabric(os.path.join(scratch, "split"), keys)
-        op = subprocess.run(["git", "-C", clone, "rev-parse", "origin/main"], capture_output=True, text=True,
-                            check=True).stdout.strip()
-        check("before step D: the line as it was",
-              "(sudo agent-fabric/bin/fabric-managed install --sha <sha>). " in dg.stale_file("f", nested, home))
-        after = ("(sudo agent-fabric/bin/fabric-managed install --sha <sha> "
-                 "--operator-sha <the operator repository's main sha, by git ls-remote>). ")
-        said = dg.stale_file("f", engine, home)
-        check("after step D: the operator's sha a placeholder beside the engine's, never the clone's",
-              after in said and op not in said)
-        check("after step D with no clone: the same line", after in dg.stale_file("f", engine, os.path.join(scratch, "no-home")))
+        trees = {"a checkout keeping operator/": (nested_fabric(scratch, keys), before),
+                 "a checkout without operator/": (split_fabric(os.path.join(scratch, "split"), keys)[0], after)}
+        for name, manifest, want in (("split", "sha %s\noperator %s\n100644 %s tools/fabric/roots.py\n"
+                                      % ("a" * 40, "b" * 40, "c" * 40), after),
+                                     ("nested", "sha %s\n100644 %s operator/policies/authority.json\n"
+                                      % ("a" * 40, "c" * 40), before)):
+            # A snapshot as install lays it out: no .git, operator/ present in both layouts, the MANIFEST deciding.
+            snap = os.path.join(scratch, f"fabric-{name}")
+            os.makedirs(os.path.join(snap, "operator", "policies"))
+            with open(os.path.join(snap, "MANIFEST"), "w", encoding="utf-8") as fh:
+                fh.write(manifest)
+            trees[f"a {name} snapshot"] = (snap, want)
+        subprocess.run = subprocess.Popen = no_process
+        for name, (tree, want) in trees.items():
+            dg.FABRIC = tree
+            said = dg.stale_file("f")
+            check(f"{name}, as the guard's own tree: {'after' if want is after else 'before'} step D"
+                  + ("" if want in said else f" -- said: {said[-160:]}"), want in said)
+        check(f"...and no process started on the deny path {spawned}", spawned == [])
     finally:
-        os.environ.update(saved)
+        dg.FABRIC, subprocess.run, subprocess.Popen = real_fabric, real_run, real_popen
         shutil.rmtree(scratch, ignore_errors=True)
 
     print(f"\n{'FAILED' if fails else 'all passed'}")

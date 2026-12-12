@@ -214,6 +214,24 @@ def case_install_line_after_step_d_names_the_operator_sha_as_a_placeholder() -> 
             assert roots.managed_install_line(engine, "/x/bin/fabric-managed", "<s>") == want
 
 
+def case_install_line_probe_is_held_to_its_budget() -> None:
+    """The login writes its own clone's config: an [include] of a FIFO blocks every git there. The probe gives
+    up within its budget and names both shas as placeholders, which install takes on either side of step D
+    (#874 F1); it never waits out a 60 s git per question."""
+    import time
+    with tempfile.TemporaryDirectory() as tmp:
+        nested = nested_fabric(tmp, KEYS)
+        fifo = os.path.join(tmp, "fifo")
+        os.mkfifo(fifo)
+        with open(os.path.join(nested, ".git", "config"), "a", encoding="utf-8") as fh:
+            fh.write(f"[include]\n\tpath = {fifo}\n")
+        began = time.monotonic()
+        got = roots.managed_install_line(nested, "/x/bin/fabric-managed", "<s>")
+        took = time.monotonic() - began
+        assert got == f"sudo /x/bin/fabric-managed install --sha <s> --operator-sha {OPERATOR_SHA}", got
+        assert took < roots.INSTALL_LINE_BUDGET_S + 1, f"{took:.1f} s"
+
+
 def main() -> int:
     cases = [v for k, v in globals().items() if k.startswith("case_")]
     failures = 0

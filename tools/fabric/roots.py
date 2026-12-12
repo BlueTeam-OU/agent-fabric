@@ -65,6 +65,7 @@ from __future__ import annotations
 import os
 import pwd
 import subprocess
+import time
 from collections.abc import Mapping
 from typing import NamedTuple
 
@@ -351,14 +352,23 @@ def login_home() -> str:
         raise ValueError("this login has no home directory in the password database") from None
 
 
-def _git_has(top: str, spec: str) -> bool:
+def _git_probe(top: str, spec: str, timeout: float) -> bool:
+    """Whether git at `top` holds `spec`; False when git cannot run. subprocess.TimeoutExpired is raised, for a
+    caller with a budget to tell "no" from "no answer in time"."""
     # None of the variables that point git elsewhere: a hook's or a linked worktree's GIT_DIR would otherwise
     # answer for another repository than `top`, and the layout read would not be top's.
     env = {k: v for k, v in os.environ.items() if k not in REPO_POINTING}
     try:
         return subprocess.run(["git", "-C", top, "cat-file", "-e", spec], capture_output=True,
-                              timeout=60, check=False, env=env).returncode == 0
-    except (OSError, subprocess.SubprocessError):
+                              timeout=timeout, check=False, env=env).returncode == 0
+    except OSError:
+        return False
+
+
+def _git_has(top: str, spec: str) -> bool:
+    try:
+        return _git_probe(top, spec, 60)
+    except subprocess.SubprocessError:
         return False
 
 
@@ -461,6 +471,10 @@ def operator_git_environ(environ: Mapping[str, str] | None = None) -> dict[str, 
 # What a printed install line says in place of the operator's sha: ADR-043 rule 9 has the operator read it from the
 # remote, as the engine's, never from a clone the login can write (#874 F2).
 OPERATOR_SHA_PLACEHOLDER = "<the operator repository's main sha, by git ls-remote>"
+# The whole of managed_install_line's git, every call together: `engine` is the login's clone, whose config the
+# login writes (an [include] of a FIFO blocks git), and the line is printed on a refusal path with its own bound
+# (#874 F1).
+INSTALL_LINE_BUDGET_S = 2.0
 
 
 def managed_install_line(engine: str, command: str = "fabric-managed", sha: str = "<main sha>") -> str:
@@ -472,8 +486,18 @@ def managed_install_line(engine: str, command: str = "fabric-managed", sha: str 
 
     Step D is decided from the engine's commit alone, no variable asked: CI's AGENT_FABRIC_OPERATOR_GIT would
     answer "after" before it, and the snapshot's AGENT_FABRIC_OPERATOR hook_entry sets for a guard "before"
-    after it."""
+    after it. Git that does not answer within INSTALL_LINE_BUDGET_S gives the line with --operator-sha: install
+    takes it on either side of step D (before it, the operator sha is said and not read)."""
     line = f"sudo {command} install --sha {sha}"
-    if _layout(OPERATOR_REF, operator_prefix(engine, {}), lambda spec: _git_has(engine, spec)) != "split":
-        return line
-    return f"{line} --operator-sha {OPERATOR_SHA_PLACEHOLDER}"
+    deadline = time.monotonic() + INSTALL_LINE_BUDGET_S
+
+    def has(spec: str) -> bool:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired("git", INSTALL_LINE_BUDGET_S)
+        return _git_probe(engine, spec, left)
+    try:
+        split = _layout(OPERATOR_REF, operator_prefix(engine, {}), has) == "split"
+    except subprocess.SubprocessError:
+        split = True
+    return f"{line} --operator-sha {OPERATOR_SHA_PLACEHOLDER}" if split else line

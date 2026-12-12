@@ -204,28 +204,41 @@ class Malformed(Exception):
     pass
 
 
-def install_line(engine: str | None = None, home: str | None = None) -> str:
-    """The managed install the owner is asked to run, from roots.managed_install_line: after ADR-045 step D it
-    names --operator-sha too, which the engine's commit alone decides. `engine` defaults to this guard's
-    tree when it is a checkout, else the login's clone: the managed snapshot this guard runs from is no git
-    repository, and asked as one would answer "before step D" for ever. Loaded here, not at the top, and never
-    raising: the deny path alone pays for it, and a guard copied alone still denies (see the imports)."""
-    fallback = "sudo agent-fabric/bin/fabric-managed install --sha <sha>"
+# roots.OPERATOR_SHA_PLACEHOLDER, spelled here so the deny path imports nothing (tests/test_dispatch_guard.py
+# holds the two equal).
+OPERATOR_SHA_PLACEHOLDER = "<the operator repository's main sha, by git ls-remote>"
+
+
+def after_step_d(tree: str) -> bool:
+    """Whether the fabric at `tree`, this guard's own, keeps no operator/ of the engine's (after ADR-045 step D),
+    read from the tree alone and no git: the managed snapshot is root's, the login's clone is the login's, and a
+    git there could be steered past the hook's 10 s, a killed hook being an allow (#874 F1). A snapshot (it has
+    a MANIFEST) is split when its MANIFEST's second line names an operator sha, as managed_settings.manifest_text
+    writes it: its operator/ is there in both layouts. A checkout is split when it has no operator/. A MANIFEST
+    that cannot be read answers split: the line it gives names both shas, which install takes either way."""
+    manifest = os.path.join(tree, "MANIFEST")
+    if not os.path.lexists(manifest):
+        return not os.path.lexists(os.path.join(tree, "operator"))
+    # isfile before open(): open() on a FIFO of that name would block.
+    if not os.path.isfile(manifest):
+        return True
     try:
-        sys.path.insert(0, os.path.join(FABRIC, "tools", "fabric"))
-        try:
-            import roots
-        finally:
-            sys.path.pop(0)
-        if engine is None:
-            engine = FABRIC if os.path.exists(os.path.join(FABRIC, ".git")) else roots.account_clone(
-                roots.login_home() if home is None else home)
-        return roots.managed_install_line(engine, "agent-fabric/bin/fabric-managed", "<sha>")
-    except Exception:  # noqa: BLE001 — a remedy line that cannot be built is the old one, never a traceback in a deny
-        return fallback
+        with open(manifest, encoding="utf-8") as fh:
+            fh.readline()
+            return fh.readline().startswith("operator ")
+    except (OSError, UnicodeDecodeError):
+        return True
 
 
-def stale_file(file: str, engine: str | None = None, home: str | None = None) -> str:
+def install_line(tree: str | None = None) -> str:
+    """The managed install the owner is asked to run (as roots.managed_install_line prints it): --operator-sha
+    beside the engine's sha after ADR-045 step D, both placeholders the owner reads from the remotes (ADR-043
+    rule 9). Step D is after_step_d of `tree`, this guard's own FABRIC unless given."""
+    line = "sudo agent-fabric/bin/fabric-managed install --sha <sha>"
+    return f"{line} --operator-sha {OPERATOR_SHA_PLACEHOLDER}" if after_step_d(FABRIC if tree is None else tree) else line
+
+
+def stale_file(file: str, tree: str | None = None) -> str:
     """The causes of an agent file that disagrees with this guard's routing, each with its remedy (j810)."""
     # Four causes. Since ADR-043 rule 10 the installer routes a file from the tree this guard reads (the managed
     # snapshot, else the checkout), so fabric-model apply clears the first three. The fourth survives only for a
@@ -238,7 +251,7 @@ def stale_file(file: str, engine: str | None = None, home: str | None = None) ->
             "snapshot), or relaunch, or the fleet's `fabric-ctl all upgrade fabric`, which reruns bootstrap. Or the "
             f"file was written by an installer older than ADR-043 rule 10 from a checkout ahead of {FABRIC}, which "
             "apply cannot clear: run fabric-managed check, and if it says drifted, ask the owner to install main's "
-            f"sha ({install_line(engine, home)}). ")
+            f"sha ({install_line(tree)}). ")
 
 
 def decision(kind: str, reason: str, **extra) -> dict:
