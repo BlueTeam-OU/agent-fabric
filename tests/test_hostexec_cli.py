@@ -230,7 +230,9 @@ def main() -> int:
         engine = os.path.join(sandbox, "engine")
         for part in ("bin", "tools", "runtime"):
             shutil.copytree(os.path.join(ROOT, part), os.path.join(engine, part), ignore=shutil.ignore_patterns("__pycache__", "node_modules", "registry.json"))
-        engine_registry = roots.hosts_registry(root=os.path.join(engine, "operator"), environ={})
+        # hostexec's own default: the operator clone beside its checkout (roots.operator_beside), not an engine tree's
+        # operator/ (move-plan step D).
+        engine_registry = roots.hosts_registry(root=roots.operator_beside(engine), environ={})
         os.makedirs(os.path.dirname(engine_registry), exist_ok=True)
         with open(engine_registry, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "hosts": {"engine-host": {"platform": "debian", "ssh": None, "operator": ME, "fabric": engine}},
@@ -246,8 +248,8 @@ def main() -> int:
         rc, out = run_with({"AGENT_FABRIC_OPERATOR": op_tree}, ("AGENT_FABRIC_HOSTS_REGISTRY",), FH, "list")
         check("list: a separate operator's registry, not the checkout's own",
               rc == 0 and "op-only-host" in out and "zz-op-login" in out and "far-host" not in out, f"rc={rc}\n{out}")
-        rc, out = run_with({}, ("AGENT_FABRIC_HOSTS_REGISTRY", "AGENT_FABRIC_OPERATOR"), FH_E, "list")
-        check("…and with no operator set, the checkout's (positive control)", rc == 0 and "engine-host" in out and "op-only-host" not in out, f"rc={rc}\n{out}")
+        rc, out = run_with({"AGENT_FABRIC_OPERATOR": roots.operator_beside(engine)}, ("AGENT_FABRIC_HOSTS_REGISTRY",), FH_E, "list")
+        check("…and with the engine's own clone named, its registry (positive control)", rc == 0 and "engine-host" in out and "op-only-host" not in out, f"rc={rc}\n{out}")
         rc, out = run_with({"AGENT_FABRIC_OPERATOR": op_tree}, (), FH, "list")
         check("AGENT_FABRIC_HOSTS_REGISTRY outranks the operator's tree", rc == 0 and "far-host" in out and "op-only-host" not in out, f"rc={rc}\n{out}")
         rc, out = run_with({"AGENT_FABRIC_OPERATOR": op_tree}, ("AGENT_FABRIC_HOSTS_REGISTRY",), FH, "op-only-host", "run", "--", "echo", "via-operator")
@@ -255,10 +257,14 @@ def main() -> int:
         rc, out = run_with({"AGENT_FABRIC_OPERATOR": op_tree}, ("AGENT_FABRIC_HOSTS_REGISTRY",), HX_E, "op-only-host", "--", "echo", "direct")
         check("…whereas hostexec alone keeps its own default (it is the host executor and does not consult roots.py)",
               rc == 2 and "unknown host 'op-only-host'" in out, f"rc={rc}\n{out}")
-        _, plain = run_with({}, ("AGENT_FABRIC_HOSTS_REGISTRY", "AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT"), FH_E, "list")
+        # The engine root never selects the operator (step D): with the clone named, a session's AGENT_FABRIC_ROOT
+        # naming another tree, even one holding an operator/ with a registry, changes nothing.
+        named = {"AGENT_FABRIC_OPERATOR": roots.operator_beside(engine)}
+        _, plain = run_with(named, ("AGENT_FABRIC_HOSTS_REGISTRY", "AGENT_FABRIC_ROOT"), FH_E, "list")
         for label, tree in (("an empty tree", os.path.join(sandbox, "nothing")), ("another clone with a registry of its own", op_tree)):
-            os.makedirs(tree, exist_ok=True)
-            rc, out = run_with({"AGENT_FABRIC_ROOT": tree}, ("AGENT_FABRIC_HOSTS_REGISTRY", "AGENT_FABRIC_OPERATOR"), FH_E, "list")
+            os.makedirs(os.path.join(tree, "operator", "runtime", "hosts"), exist_ok=True)
+            shutil.copy(os.path.join(op_tree, "runtime", "hosts", "registry.json"), os.path.join(tree, "operator", "runtime", "hosts"))
+            rc, out = run_with({**named, "AGENT_FABRIC_ROOT": tree}, ("AGENT_FABRIC_HOSTS_REGISTRY",), FH_E, "list")
             check(f"AGENT_FABRIC_ROOT naming {label} does not move the registry (every session exports one)",
                   rc == 0 and out == plain and "op-only-host" not in out, f"rc={rc}\n{out}")
         # Ported to Python (ADR-040 Wave 9): a broken interpreter is no longer a step this file can
