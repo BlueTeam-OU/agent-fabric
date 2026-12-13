@@ -248,14 +248,18 @@ path of the other (read back below), so the merge has no conflict.
 
 The run is deterministic: the same callback on the same source commit gives the same tip,
 and a commit's sha depends only on its ancestors. A run at a later `main` therefore extends
-the same history. Step C can land before step D, and step D re-runs it on the `main` it
-removes `operator/` from, at the commit just before its `git rm -r operator/`, and merges
-only what is new. Run on a `main` that already holds the removal, the callback imports the
+the same history. Step C can land before step D, and step D re-runs it at a `main`
+commit S, the source its `imported` entry names (below), and merges only what is new.
+From S until step D's `git rm -r operator/`, operator data are frozen fleet-wide: no
+commit on agent-fabric touches `operator/` but step D's own signing entry, and
+blueteam-fabric takes no commit outside `.agent-fabric/` but step D's import pull
+request. Run on a `main` that already holds the removal, the callback imports the
 removal too, a delete of the whole operator tree; the tree check below fails there, since
 the source has no `operator/` left (j1318). Step D proves that the operator's
 `main` holds exactly `origin/main:operator`, or it does not land. Between the two, the
 operator's data are still written only in agent-fabric's `operator/`; a change to a §1 path
-on blueteam-fabric before step D is refused in review.
+on blueteam-fabric before step D is refused in review, except the signing entry step D's
+import pull request carries by hand.
 
 The filtered commits carry no signatures: `git filter-repo` rewrites
 every commit and drops its signature, and the pre-push hook refuses an
