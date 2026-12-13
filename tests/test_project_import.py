@@ -357,8 +357,10 @@ def main() -> int:
                                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
             again = imp(tree, *argv)
             check(f"--like {like}: a second run is refused, nothing more written", again.returncode == 2 and "already registered" in again.stderr)
+        # A bound against a hang only: each lint is about a minute of one core, and the corpus lint beside it in a loaded
+        # full run took 377 s, past the 300 s this once was, and the suite failed on the load and said nothing of lint.
         for like, proc in lints:
-            out, err = proc.communicate(timeout=300)
+            out, err = proc.communicate(timeout=1200)
             check(f"--like {like}: lint.py --no-siblings on the imported tree is clean", proc.returncode == 0 and "corpus lint: clean" in out,
                   (out + err)[-600:])
 
