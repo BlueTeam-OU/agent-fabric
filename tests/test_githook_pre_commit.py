@@ -340,6 +340,33 @@ class DecisionRecords(PreCommit):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("the decision records in this commit are not consistent", r.stderr)
 
+    def test_an_engine_records_live_check_is_read_in_the_operators_clone_beside_the_fabric(self):
+        # Since move-plan step D the staged tree has no operator/: an engine record's Evidence under docs/live-checks/
+        # is the operator's, read in the clone beside the fabric whose hooks run. Mutation: the elif of
+        # _check_decision_records gone, the engine's half is judged alone and the live check is missing.
+        sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+        import adr  # noqa: PLC0415
+        import roots  # noqa: PLC0415
+        f, beside = self.fabric.fabric, roots.operator_beside(self.fabric.fabric)
+        record = os.path.join(f, "docs", "adr", "ADR-001-decision-records.md")
+        with open(record, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(record, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("**Pillar:** P2\n", "**Pillar:** P2\n**Evidence:** docs/live-checks/2099-01-01-beside.md\n", 1))
+        adr.write_index(f)
+        self.repo.git("add", "docs/adr")
+        os.makedirs(roots.adr_dir(root=beside, environ={}))
+        os.makedirs(roots.live_checks_dir(root=beside, environ={}))
+        open(os.path.join(roots.live_checks_dir(root=beside, environ={}), "2099-01-01-beside.md"), "w").close()
+        write_registry(os.path.join(beside, "projects"))
+        self.fabric.bind("fabric-coordinator")
+        r = self.run_hook()
+        self.assertEqual((r.returncode, r.stderr), (0, ""), "the live check is in the clone beside the fabric")
+        shutil.rmtree(os.path.join(beside, "docs"))
+        r = self.run_hook()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("2099-01-01-beside.md does not exist", r.stderr)
+
     def test_a_consistent_change_goes_on_to_the_role_question(self):
         self.repo.stage("docs/adr/DIGEST.md", "a note\n")
         self.fabric.bind("backend-dev")
