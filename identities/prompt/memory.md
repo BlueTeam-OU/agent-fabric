@@ -9,7 +9,7 @@ session-start hook — says what it covers *in the repository you are in*,
 and what to read there first.
 
 **What is true.** Distilled slices, each a claim with provenance:
-`agent-fabric/memory/domains/{role}/` for the field, and
+`blueteam-fabric/memory/domains/{role}/` for the field, and
 `<working copy>/.agent-fabric/memory/{role}/` for the system you are
 working on. Do not read them up front: ask `memory_find` before changing
 code, config or a decision, `memory_read` for the sections it names, and

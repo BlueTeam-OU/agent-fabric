@@ -15,7 +15,7 @@ translates_digest: sha256:4a1bb87ca73eac2e2e2e19230edb37edcb6d2d8e48b59439b59fee
 котором ты находишься*, и что там читать первым.
 
 **Что истинно.** Дистиллированные срезы, каждый — утверждение с
-провенансом: `agent-fabric/memory/domains/{role}/` — о предметной
+провенансом: `blueteam-fabric/memory/domains/{role}/` — о предметной
 области, `<working copy>/.agent-fabric/memory/{role}/` — о системе, над
 которой ты работаешь. Не читай их заранее: прежде чем менять код,
 конфигурацию или решение, спроси `memory_find`, бери `memory_read` для
