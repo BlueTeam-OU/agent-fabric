@@ -28,6 +28,10 @@ one place that knows which is which, so a reader of instance data asks it.
                      <home>/projects/blueteam-fabric, the clone of the login
                      the process runs as, its home from the password database
                      (step D of docs/split/move-plan.md). No engine tree selects it.
+    checkout_operator(engine)
+                     the same variable, else the clone beside `engine`: for a
+                     root-run or host-provisioning reader, which has no login's
+                     clone to ask (sudo runs it as root).
 
 Every helper below takes `environ` (a mapping, default os.environ: the
 launcher reads the environment of the session it builds, not its own),
@@ -129,6 +133,16 @@ def operator_beside(engine: str) -> str:
     and never from the environment (the git hooks' owner role): the place, as `<engine>/operator` was before
     move-plan step D. On an account it is operator_clone(login_home())."""
     return os.path.join(os.path.dirname(os.path.abspath(engine)), os.path.basename(operator_clone("")))
+
+
+def checkout_operator(engine: str, environ: Mapping[str, str] | None = None) -> str:
+    """AGENT_FABRIC_OPERATOR when set and non-empty, else operator_beside(engine): the operator of a reader that runs
+    from an engine checkout with no login of its own to ask. `sudo` resets the environment and runs as root, whose
+    home holds no clone (fabric-host persist's persist_host_settings.py and install_cpu_shims.py, ssh_host.py
+    provision), and a host's provisioning worker runs from the checkout the hosts registry names, which may sit
+    outside ~/projects, with the clone bootstrap and upgrade put beside it. `engine` is the checkout the reader's own
+    file is in, never AGENT_FABRIC_ROOT; the variable stays first for a test, as it was before move-plan step D."""
+    return _env(environ).get(ENV_OPERATOR) or operator_beside(engine)
 
 
 def sibling_checkout(working_copy: str, environ: Mapping[str, str] | None = None) -> str:
