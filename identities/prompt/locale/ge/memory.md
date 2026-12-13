@@ -1,7 +1,7 @@
 ---
 class: prompt-translation
 translates: identities/prompt/memory.md
-translates_digest: sha256:4a1bb87ca73eac2e2e2e19230edb37edcb6d2d8e48b59439b59fee61b3942c25
+translates_digest: sha256:13aeca33d142ba7040bbfa8cb82010f30435585841d9eedb339e4700c48b4647
 ---
 # შენი გრძელვადიანი მეხსიერება
 
