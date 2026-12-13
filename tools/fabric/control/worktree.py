@@ -23,16 +23,17 @@ job list (ADR-046 rule 2), so what the asker names is one open job's id and noth
 READ-ONLY, on purpose: `git --no-optional-locks` (status would otherwise refresh the index and take
 index.lock, which a session's own git in that worktree would then meet), no fetch, no write. And it runs no program
 the worktree's own config names (an account's session writes that config, and the daemon is not the session's
-sandbox): `core.fsmonitor=false`, and every `filter.<driver>.clean` and `.process` it holds blanked (an empty filter
-command is no filter) for the status that re-hashes a stat-dirty file. The blanks travel as GIT_CONFIG_COUNT/KEY/VALUE, not
-`-c key=value`, which splits at the first `=` of a driver's name, and so reach the children git starts. A blanked filter
-compares a file's raw bytes with a blob stored after filtering, so where any driver was blanked a status that finds changed
-paths is `failed`, not a count that may be wrong; a clean status is still clean. Submodules are not read (status runs with
---ignore-submodules=all, so no status starts inside one whose own config this cannot list), and a worktree with a
-.gitmodules is `failed` rather than clean for what it does not read. git is run through process.run_bounded, which ends
-the whole tree on a timeout, so a hung filter is not left behind. The worktree is discovered at the recorded path and no
-higher (GIT_CEILING_DIRECTORIES), and what git calls its top level must be that path (a `core.worktree` or a nested
-directory would otherwise answer for another tree): else it is unknown, never another tree's state.
+sandbox). `core.fsmonitor=false` stops the one a status names outright. A clean or process filter would run for a
+tracked file whose stat differs from the index, so before any status the worktree is asked which tracked paths carry a
+`filter` attribute at all (`ls-files` with the `attr` pathspec: from .gitattributes anywhere, info/attributes and the
+user's attributes file, set, unset or valued); any one makes the state `failed`, never a count, because it could not be
+read without running the filter and a driver's name is whatever bytes the config holds. Where none does, no filter can
+be applied to a tracked path and the config's drivers are never consulted. Submodules are not read (status runs with
+--ignore-submodules=all, so none starts inside one), and a worktree with a .gitmodules is `failed` rather than clean for
+what it does not read. git is run through process.run_bounded, which ends the whole tree on a timeout. The worktree is
+discovered upward from the recorded path, so what git calls its top level must be that path (a directory nested in
+another repository, or a `core.worktree`, would otherwise answer for another tree): else it is unknown, never another
+tree's state.
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ from control import jobs as jobs_mod
 from control.jobs import JobsError, Runner, check_job_state_args, run_python
 
 GIT_TIMEOUT_S = 10
-# ADR-029 rule 12 sums these: the list (jobs.JOBS_TIMEOUT_S), at most seven git calls (the top level, the filter drivers,
+# ADR-029 rule 12 sums these: the list (jobs.JOBS_TIMEOUT_S), at most seven git calls (the top level, the filtered paths,
 # status, the branch's remote ref, the two default refs it may try, one count) and the one stop run_bounded may spend
 # ending a timed-out tree: three grace periods (process.stop_tree, then the final communicate).
 GIT_CALLS = 7
@@ -71,24 +72,21 @@ def check_worktree_args(args) -> str | None:
     return check_job_state_args(args)
 
 
-def _git_env(path: str, config: tuple[tuple[str, str], ...] = ()) -> dict:
+def _git_env() -> dict:
     # Not the session's: GIT_DIR and friends would point git away from the worktree asked about. The account's own
     # HOME stays, for the user-level config git would read anyway.
     keep = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
-    return {**keep, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CEILING_DIRECTORIES": os.path.dirname(path),
-            **({"GIT_CONFIG_COUNT": str(len(config))} if config else {}),
-            **{f"GIT_CONFIG_{kind}_{i}": text for i, (k, v) in enumerate(config) for kind, text in (("KEY", k), ("VALUE", v))}}
+    return {**keep, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 class _GitFailed(Exception):
     pass
 
 
-def _git(git: GitRunner, path: str, *argv: str, blank: tuple[tuple[str, str], ...] = ()) -> subprocess.CompletedProcess:
+def _git(git: GitRunner, path: str, *argv: str) -> subprocess.CompletedProcess:
     full = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", path, *argv]
     try:
-        return git(full, cwd=None, env=_git_env(path, blank), timeout=GIT_TIMEOUT_S)
+        return git(full, cwd=None, env=_git_env(), timeout=GIT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise _GitFailed(f"git {argv[0]}: no answer within {GIT_TIMEOUT_S} s") from None
     except OSError as e:
@@ -111,16 +109,12 @@ def _changed(porcelain: str) -> int:
     return n
 
 
-_FILTER_KEY = re.compile(r"filter\.(.+)\.(clean|process)", re.DOTALL)
-
-
-def _filter_blanks(git: GitRunner, path: str) -> tuple[tuple[str, str], ...]:
-    """(`filter.<driver>.clean`, "") and (`.process`, "") for every driver the worktree's config names."""
-    r = _git(git, path, "config", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$")
-    if r.returncode not in (0, 1):   # 1 is "no such key"
-        raise _GitFailed(f"git config: exit {r.returncode}")
-    drivers = {m.group(1) for line in r.stdout.splitlines() if (m := _FILTER_KEY.fullmatch(line))}
-    return tuple((f"filter.{d}.{kind}", "") for d in sorted(drivers) for kind in ("clean", "process"))
+def _has_filtered_paths(git: GitRunner, path: str) -> bool:
+    """Whether any tracked path carries an explicit `filter` attribute (the exclude of the unspecified ones leaves them)."""
+    r = _git(git, path, "ls-files", "-z", "--", ".", ":(exclude,attr:!filter)")
+    if r.returncode != 0:
+        raise _GitFailed(f"git ls-files: exit {r.returncode}")
+    return bool(r.stdout)
 
 
 def _is_toplevel(git: GitRunner, path: str) -> bool:
@@ -181,7 +175,7 @@ def worktree(request: dict, home: str | None = None, root: str | None = None, ru
         return {"status": "refused", "reason": f"{args['job']} records no worktree"}
     out = {"status": "ok", "job": args["job"]}
     try:
-        path = os.path.realpath(path)   # git's ceiling is matched on the real path
+        path = os.path.realpath(path)   # the top level git reports is a real path
         if not stat.S_ISDIR(os.stat(path).st_mode):
             return {"status": "failed", "error": "the recorded worktree is not a directory"}
     except (FileNotFoundError, NotADirectoryError):
@@ -194,14 +188,13 @@ def worktree(request: dict, home: str | None = None, root: str | None = None, ru
     try:
         if not _is_toplevel(git, path):
             return {"status": "failed", "error": "the recorded directory is not a work tree of its own"}
-        blank = _filter_blanks(git, path)
-        r = _git(git, path, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", blank=blank)
+        if _has_filtered_paths(git, path):
+            return {"status": "failed", "error": "a tracked path carries a filter attribute: its state cannot be read without running the filter"}
+        r = _git(git, path, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all")
         if r.returncode != 0:
             # A directory that is no work tree is not a missing one: its state is unknown, and says so.
             return {"status": "failed", "error": f"git status: exit {r.returncode} in the recorded worktree"}
         changed = _changed(r.stdout)
-        if changed and blank:
-            return {"status": "failed", "error": "a filter is configured: a filtered path's state cannot be read without running it"}
         ahead, pushed = _position(git, path, found.get("branch"))
     except _GitFailed as e:
         return {"status": "failed", "error": str(e)[:200]}

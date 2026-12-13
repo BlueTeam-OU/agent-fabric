@@ -290,7 +290,8 @@ class ReadOnly(Repo):
     def test_a_worktree_configs_clean_filter_is_not_run_by_the_read(self) -> None:
         sentinel = self._filtered_file("clean")
         r = self.ask()
-        self.assertEqual((r["status"], r["state"]), ("ok", "clean"))
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("state", r)
         self.assertFalse(os.path.exists(sentinel), "status ran the repository's clean filter")
         git(self.wc, "status", "--porcelain")
         self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it, so the test could have failed")
@@ -302,13 +303,30 @@ class ReadOnly(Repo):
         subprocess.run(["git", "status", "--porcelain"], cwd=self.wc, env=GIT_ENV, capture_output=True, stdin=subprocess.DEVNULL)
         self.assertTrue(os.path.exists(sentinel), "positive control: a plain status starts it")
 
-    def test_a_driver_named_with_an_equals_sign_is_blanked_too(self) -> None:
-        sentinel = self._filtered_file("clean", driver="a=b")
-        r = self.ask()
-        self.assertEqual((r["status"], r["state"]), ("ok", "clean"))
-        self.assertFalse(os.path.exists(sentinel), "a driver whose name holds `=` ran: -c splits there")
-        git(self.wc, "status", "--porcelain")
-        self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it")
+    def test_a_driver_is_never_run_whatever_bytes_its_name_holds(self) -> None:
+        # The check names no driver, so no name can slip past it: `=` (which -c splits at), the separators str.splitlines
+        # splits at, NEL, and a byte that is no UTF-8.
+        for name in ("a=b", "a\x1cb", "a\x0bb", "a\x0cb", "a\u0085b", "a\udcffb"):
+            with self.subTest(name=name):
+                self.setUp()
+                sentinel = os.path.join(self.tmp, "ran")
+                attr = name.encode("utf-8", "surrogateescape")
+                with open(os.path.join(self.wc, ".gitattributes"), "wb") as fh:
+                    fh.write(b"f.txt filter=" + attr + b"\n")
+                self.write("f.txt", "hi\n")
+                with open(os.path.join(self.wc, ".git", "config"), "ab") as fh:
+                    fh.write(b'[filter "' + attr + b'"]\n\tclean = "sh -c \'touch ' + sentinel.encode() + b'; cat\'"\n')   # quoted: a bare `;` starts a comment
+                git(self.wc, "add", ".gitattributes")
+                git(self.wc, "-c", "filter.x.clean=cat", "add", "f.txt")
+                git(self.wc, "commit", "-q", "-m", "f")
+                if os.path.exists(sentinel):
+                    os.remove(sentinel)   # the commit's own add may have run it; the read is what is judged
+                os.utime(os.path.join(self.wc, "f.txt"), (1, 1))
+                r = self.ask()
+                self.assertEqual(r["status"], "failed", r)
+                self.assertFalse(os.path.exists(sentinel), f"the driver {name!r} ran during the read")
+                subprocess.run(["git", "status", "--porcelain"], cwd=self.wc, env=GIT_ENV, capture_output=True, stdin=subprocess.DEVNULL)
+                self.assertTrue(os.path.exists(sentinel), f"positive control: plain status runs {name!r}")
 
     def test_a_submodules_own_filter_is_never_started(self) -> None:
         sub = os.path.join(self.tmp, "sub")
@@ -337,23 +355,37 @@ class ReadOnly(Repo):
         self.assertEqual(r["status"], "failed", r)
         self.assertIn("submodules", r["error"])
 
-    def test_a_real_filter_makes_a_changed_path_unknown_never_a_count(self) -> None:
-        self.write(".gitattributes", "f.txt filter=up\n")
-        git(self.wc, "config", "filter.up.clean", "tr a-z A-Z")
-        self.write("f.txt", "hi\n")
-        git(self.wc, "add", ".")
-        git(self.wc, "commit", "-q", "-m", "f")
-        os.utime(os.path.join(self.wc, "f.txt"), (1, 1))
-        self.assertEqual(git(self.wc, "--no-optional-locks", "status", "--porcelain"), "", "positive control: through its filter the tree is clean")
+    def test_a_filtered_tree_is_unknown_clean_or_dirty_never_a_count(self) -> None:
+        # `tr` is idempotent on its own output, `rev` is not: with the filter off, one reads dirty and the other clean.
+        for driver, content, edited in (("tr a-z A-Z", "hi\n", None), ("rev", "hi\n", "ih\n")):
+            with self.subTest(driver=driver):
+                self.setUp()
+                self.write(".gitattributes", "f.txt filter=up\n")
+                git(self.wc, "config", "filter.up.clean", driver)
+                self.write("f.txt", content)
+                git(self.wc, "add", ".")
+                git(self.wc, "commit", "-q", "-m", "f")
+                if edited:
+                    self.write("f.txt", edited)
+                os.utime(os.path.join(self.wc, "f.txt"), (1, 1))
+                if not edited:
+                    self.assertEqual(git(self.wc, "--no-optional-locks", "status", "--porcelain"), "", "positive control: through its filter the tree is clean")
+                r = self.ask()
+                self.assertEqual(r["status"], "failed", r)
+                self.assertNotIn("state", r)
+        self.assertEqual(git(self.wc, "--no-optional-locks", "status", "--porcelain"), " M f.txt\n", "positive control: the rev edit is a real change")
+
+    def test_a_filter_in_the_accounts_own_config_alone_costs_nothing(self) -> None:
+        home = os.path.join(self.tmp, "home")
+        os.mkdir(home)
+        with open(os.path.join(home, ".gitconfig"), "w") as fh:
+            fh.write("[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n")
+        old = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", old) if old is not None else os.environ.pop("HOME", None))
+        self.write("new.txt", "n\n")
         r = self.ask()
-        self.assertEqual(r["status"], "failed", r)
-        self.assertNotIn("state", r)
-        self.write("f.txt", "other\n")
-        self.assertEqual(self.ask()["status"], "failed")   # a true change is not countable either
-        git(self.wc, "checkout", "-q", "--", "f.txt")
-        os.utime(os.path.join(self.wc, "f.txt"), None)
-        git(self.wc, "update-index", "-q", "--refresh")
-        self.assertEqual(self.ask()["state"], "clean")    # nothing changed, so there is nothing to miscount
+        self.assertEqual((r["status"], r["state"], r["changed"]), ("ok", "dirty", 1))
 
     def test_a_config_that_points_the_worktree_elsewhere_is_unknown(self) -> None:
         self.assertEqual(self.ask()["state"], "clean")
