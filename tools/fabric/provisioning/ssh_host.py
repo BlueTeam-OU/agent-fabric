@@ -8,7 +8,7 @@ only from /etc, and cut off the coordinator's hostexec, the only way in. This
 one carries both users of the one sshd and refuses to leave it worse than it
 found it.
 
-    ssh_host.py provision [--dry-run] --operator-key <deck.pub> --coordinator-key <coord.pub> --from <addr>
+    ssh_host.py provision [--dry-run] --operator-key <deck.pub> --coordinator-key <coord.pub> --from <addr|network>
     ssh_host.py apply [--stage DIR]              (what the staged restore.sh runs)
 
 provision, as root on the host (--dry-run needs no root and changes nothing):
@@ -21,7 +21,7 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     per placed login, the deck's key forced to the installed enter-ssh with
     restrict,pty, in the shape ssh-operator.sh writes (ssh_add_login.py reads
     it back); the operator's file, the coordinator's key with restrict and
-    from="<addr>" and NO forced command, because hostexec runs a command line
+    from="<addr or network>" and NO forced command, because hostexec runs a command line
     (rule 8's one exception). It sits in coordinator_keys/, not authorized_keys/,
     so the one-operator-key check of ssh_add_login.py never meets it. An operator
     that is also a placed login (ADR-048 amendment) has both: apply writes one
@@ -33,7 +33,7 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     with them) on any failure: a refused configuration, a failed restart, no
     banner. Host keys are never touched: the registry pins the ones there.
   THE PROOF  provision, past that, waits for a FRESH publickey login of the
-    operator from the coordinator's address with the coordinator's own key
+    operator from an address inside --from with the coordinator's own key
     (sshd's journal, after the restart), and puts the old configuration back
     if none comes in --proof-timeout seconds. The coordinator's private key is
     not on this host, so the owner runs `ssh -i <that key> -o IdentitiesOnly=yes
@@ -235,6 +235,27 @@ class Plan:
         return merge_keys(self.deck_lines, {self.operator: self.coordinator_line})
 
 
+def parse_from(text: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """--from as sshd's from= reads it: an address or a CIDR network. strict, so 10.10.10.3/24 (host bits set) is
+    refused, not silently widened to 10.10.10.0/24: the owner meant one of the two and only they know which."""
+    if "%" in text:
+        # A zoned single address is what the tool always accepted and wrote; kept, matched by its text (zoned_from).
+        # A zoned network is refused by ip_address here: Python's `in` would ignore the zone.
+        return ipaddress.ip_network(str(ipaddress.ip_address(text)).split("%")[0], strict=True)
+    return ipaddress.ip_network(text, strict=True)
+
+
+def zoned_from(text: str) -> str | None:
+    """The canonical text of a zoned single address, which the proof compares as text (the zone is part of what
+    sshd logs and of what from= was written as); None for everything else."""
+    return str(ipaddress.ip_address(text)) if "%" in text and "/" not in text else None
+
+
+def from_label(net: ipaddress.IPv4Network | ipaddress.IPv6Network) -> str:
+    """One host is written as its bare address, so a caller that passed an address gets the bytes it always got."""
+    return str(net.network_address) if net.num_addresses == 1 else str(net)
+
+
 def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coordinator_addr: str, libexec: str = LIBEXEC) -> Plan:
     entry = (registry.get("hosts") or {}).get(host)
     if not isinstance(entry, dict):
@@ -249,13 +270,15 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
         raise Refused(f"{host}: ssh is {ssh!r} but operator is {op!r}; the registry must say one operator")
     try:
         listen = ipaddress.ip_address(sshd["address"])
-        coord = ipaddress.ip_address(coordinator_addr)
+        coord = parse_from(coordinator_addr)
     except ValueError as exc:
-        raise Refused(f"not an address: {exc}") from exc
+        raise Refused(f"not an address or network: {exc}") from exc
     if listen.is_loopback or listen.is_unspecified:
         raise Refused(f"{host}: sshd.address {listen} is loopback or any: this one listens on the registry's address, and the coordinator reaches it there")
-    if coord.is_unspecified:
-        raise Refused("--from must name the coordinator's host address, not 'any'")
+    # Every /0 starts at the unspecified address, so this is also the refusal of a network that is any address.
+    if coord.network_address.is_unspecified:
+        raise Refused("--from must name the coordinator's address or network, not 'any'")
+    label = zoned_from(coordinator_addr) or from_label(coord)
     placed = sorted(k for k, v in (registry.get("placement") or {}).items() if v == host)
     if not placed:
         raise Refused(f"the registry places no login on {host}: ssh_add_login.py would have no staged key to read")
@@ -282,7 +305,7 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
         "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100", ""])
     return Plan(user, str(listen), sshd["port"], placed, dropin,
                 {n: f'command="{libexec}/enter-ssh",restrict,pty {deck_key}\n' for n in placed},
-                f'from="{coord}",restrict {coordinator_key}\n', str(coord))
+                f'from="{label}",restrict {coordinator_key}\n', label)
 
 
 # ---- apply: staging -> /etc/ssh, with the old files kept ----------------------------------------------------------
@@ -544,6 +567,19 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
     def read(t: float) -> str:
         return must([tools.journalctl, "-u", "sshd.service", f"--since=@{t:.3f}", "-o", "cat", "--no-pager"], what="journalctl")
     get = journal or read
+    net = parse_from(coord_addr)
+
+    exact = zoned_from(coord_addr)
+
+    def from_inside(source: str) -> bool:
+        if exact is not None:
+            return source == exact
+        if "%" in source:
+            return False      # ip_address would accept a zone and `in` would ignore it: a zone is never matched by range
+        try:
+            return ipaddress.ip_address(source) in net
+        except ValueError:
+            return False      # not an address (a hostname): never the coordinator's
 
     def wait(since: float) -> None:
         print(f"ssh_host: now, from the coordinator's host: ssh -i <the coordinator's key> -o IdentitiesOnly=yes {operator}@<this host> true — waiting up to {int(timeout_s)} s "
@@ -552,7 +588,7 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
         while True:
             for ln in get(since).splitlines():
                 m = ACCEPTED.search(ln)
-                if m and m.groups() == (operator, coord_addr, fp):
+                if m and (m.group(1), m.group(3)) == (operator, fp) and from_inside(m.group(2)):
                     return
             if clock() >= end:
                 raise Refused(f"no fresh login of {operator} from {coord_addr} with {fp} within {int(timeout_s)} s")
@@ -674,7 +710,7 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
             say(f"currently: {etc} is not readable by this account; a real run keeps what it holds and puts it back on a failed proof")
         say(f"would run: {tools.sshd} -t; {tools.sshd} -T (checks the effective settings); systemctl enable and restart sshd.service; "
             f"a connection to {pl.address}:{pl.port} for the banner")
-        say(f"would wait up to {args.proof_timeout} s for a fresh login of {pl.operator} from {args.coordinator_from} with the coordinator's key; "
+        say(f"would wait up to {args.proof_timeout} s for a fresh login of {pl.operator} from {pl.coordinator_addr} (the coordinator's address or network) with the coordinator's key; "
             "else the previous drop-in and keys directory are put back and sshd restarted")
         say(f"after it, {pl.operator}'s own ~/.ssh/authorized_keys is no longer read (AuthorizedKeysFile is /etc/ssh/authorized_keys/%u) and passwords stop working")
         for p in problems:

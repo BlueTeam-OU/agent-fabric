@@ -248,14 +248,18 @@ path of the other (read back below), so the merge has no conflict.
 
 The run is deterministic: the same callback on the same source commit gives the same tip,
 and a commit's sha depends only on its ancestors. A run at a later `main` therefore extends
-the same history. Step C can land before step D, and step D re-runs it on the `main` it
-removes `operator/` from, at the commit just before its `git rm -r operator/`, and merges
-only what is new. Run on a `main` that already holds the removal, the callback imports the
-removal too, a delete of the whole operator tree; the tree check below fails there, since
+the same history. Step C can land before step D, and step D re-runs it at a `main`
+commit S, the source its `imported` entry names (below), and merges only what is new.
+From S until step D's `git rm -r operator/`, operator data are frozen fleet-wide: no
+commit on agent-fabric touches `operator/` but step D's own signing entry, and no
+commit on blueteam-fabric touches a §1 path but step D's import pull request. Run on a
+`main` that already holds the removal, the callback imports the removal too, a delete
+of the whole operator tree; the tree check below fails there, since
 the source has no `operator/` left (j1318). Step D proves that the operator's
 `main` holds exactly `origin/main:operator`, or it does not land. Between the two, the
 operator's data are still written only in agent-fabric's `operator/`; a change to a §1 path
-on blueteam-fabric before step D is refused in review.
+on blueteam-fabric before step D is refused in review, except the signing entry step D's
+import pull request carries by hand.
 
 The filtered commits carry no signatures: `git filter-repo` rewrites
 every commit and drops its signature, and the pre-push hook refuses an
@@ -267,7 +271,14 @@ and the agent-fabric commit it was filtered from. The checker leaves out
 what that tip reaches, and the merge that brings it in is signed and
 judged as any other. That entry lands in agent-fabric before step C's
 pull request is pushed. Step D adds its own tip beside it, after its
-re-run and before its merge is pushed.
+re-run and before its merge is pushed. That entry is itself a change to
+`operator/policies/signing.json` after the commit the re-run was filtered
+from, so the filtered tip cannot hold it: it is the one §1 change step D
+carries by hand. The pull request that merges the tip into
+blueteam-fabric adds the same entry to its `policies/signing.json` as an
+ordinary signed commit, and step D's check that the operator's `main`
+holds exactly `origin/main:operator` then holds with the entry on both
+sides.
 
 ```sh
 git clone --no-local --no-tags --single-branch --branch main <agent-fabric> scratch && cd scratch
@@ -354,8 +365,13 @@ exist").
   (precondition 7), and a §1 change made there would conflict with step D's re-run. Until
   step D, the copy is read by no reader and written by no one.
 - **Memory drains write into `memory/`.** A drain that runs between steps B and D writes
-  through the shim. One that runs after step D must target the operator clone. Drains are
-  held from step C until step E is read back.
+  through the shim. One that runs after step D must target the operator clone: with no
+  `operator/` in the engine the assembler takes the login's own clone
+  (`~/projects/blueteam-fabric`) by default, and `assemble.py --operator DIR` names another
+  tree on purpose (#879); an exported `AGENT_FABRIC_OPERATOR` naming any other tree is still
+  refused before a write. No two-repository drain has run yet: the first one after step D
+  reads back that the engine stayed unwritten. Drains are held from step C until step E is
+  read back.
 
 ## 5. The owner's answers (2026-11-11)
 

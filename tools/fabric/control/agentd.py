@@ -135,6 +135,7 @@ from control.gzcoord import FABRIC_ROOT  # noqa: E402
 from gzcoord.carrier import CARRIER_LABEL, control_link  # noqa: E402
 from control.carrier_install import CARRIER_NAME, INSTALL_OP, START_OP, STOP_OP  # noqa: E402
 from control.jobs import job_state, jobs_add  # noqa: E402
+from control import worktree as worktree_mod  # noqa: E402
 from control import hold as hold_mod  # noqa: E402
 from control import transport_mode as mode_mod  # noqa: E402
 from control.branches_op import branches_sweep  # noqa: E402
@@ -937,6 +938,8 @@ def answer(request: dict, ctx: dict) -> dict:
         data = {"jobs-add": jobs_add(request, home=home, root=root, **(ctx.get("jobs_opts") or {}))}
     elif op == "job-state":
         data = {"job-state": job_state(request, home=home, root=root, **(ctx.get("jobs_opts") or {}))}
+    elif op == "worktree":
+        data = {"worktree": worktree_mod.worktree(request, home=home, root=root, **(ctx.get("worktree_opts") or {}))}
     elif op in ("hold", "unhold"):
         data = {op: getattr(hold_mod, op)(request, **(ctx.get("hold_opts") or {}))}
     elif op == "pool-add":

@@ -245,6 +245,46 @@ class Failures(unittest.TestCase):
         self.assertIn("ssh: connect refused", rec(f.fetch(["proc"]), "c", "proc")["why"])
 
 
+class Worktrees(unittest.TestCase):
+    """The `worktrees` section: the account's jobs, then its `worktree` op for each job that names one (ADR-029 A 2026-12-13)."""
+    JOBS = {"status": "ok", "jobs": [{"id": "j1", "worktree": "/h/a"}, {"id": "j2", "worktree": None}, {"id": "j3", "worktree": "/h/c"}], "hold": None}
+
+    def handlers(self, **per_job):
+        def wt(argv):
+            job = argv[3]
+            return done(json.dumps({"account": argv[1], "host": "x", "status": "ok", "op": "worktree", "agentd": {}, "worktree": per_job[job]}) + "\n")
+        return {("fabric-ctl", "jobs"): lambda argv: done(ctl_rows("jobs", a={"jobs": self.JOBS})), ("fabric-ctl", "worktree"): wt}
+
+    def test_each_job_that_names_a_worktree_is_asked_and_only_those(self):
+        ok = {"status": "ok", "job": "j1", "state": "clean", "changed": 0}
+        f = Fleet(self, self.handlers(j1=ok, j3={"status": "ok", "job": "j3", "state": "missing"}))
+        r = rec(f.fetch(["worktrees"], agent="a"), "a", "worktrees")
+        self.assertEqual((r["status"], r["src"]), ("ok", "op:worktree"))
+        self.assertEqual(r["data"], {"jobs": {"j1": ok, "j3": {"status": "ok", "job": "j3", "state": "missing"}}})
+        self.assertEqual(sorted(c[3] for c in f.ctl_calls("worktree")), ["j1", "j3"])
+
+    def test_a_job_whose_state_could_not_be_read_is_that_jobs_failure_never_clean(self):
+        def refuse(argv):
+            return done(json.dumps({"account": "a", "host": "x", "status": "ok", "op": "worktree", "agentd": {},
+                                    "worktree": {"status": "failed", "error": "git status: exit 128"}}) + "\n")
+        h = self.handlers(j1={"status": "ok", "job": "j1", "state": "clean", "changed": 0})
+        h[("fabric-ctl", "worktree")] = lambda argv: done("", "boom\n", 2) if argv[3] == "j3" else h_ok(argv)
+        h_ok = self.handlers(j1={"status": "ok", "job": "j1", "state": "clean", "changed": 0})[("fabric-ctl", "worktree")]
+        r = rec(Fleet(self, h).fetch(["worktrees"], agent="a"), "a", "worktrees")
+        self.assertEqual(r["data"]["jobs"]["j1"]["state"], "clean")
+        self.assertEqual(r["data"]["jobs"]["j3"]["status"], "failed")
+        self.assertIn("boom", r["data"]["jobs"]["j3"]["why"])
+        h[("fabric-ctl", "worktree")] = refuse
+        r = rec(Fleet(self, h).fetch(["worktrees"], agent="a"), "a", "worktrees")
+        self.assertEqual(r["data"]["jobs"]["j1"]["status"], "failed")   # the op's own failure stays a failure
+
+    def test_a_jobs_list_that_cannot_be_read_fails_the_account(self):
+        f = Fleet(self, {("fabric-ctl", "jobs"): done("", "no relay\n", 2)})
+        r = rec(f.fetch(["worktrees"], agent="a"), "a", "worktrees")
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(f.ctl_calls("worktree"), [])
+
+
 class OpResults(unittest.TestCase):
     def row(self, **kw):
         return json.dumps({"account": "a", "host": "x", "status": "ok", "op": "jobs", "agentd": {}, **kw}) + "\n"
@@ -598,7 +638,8 @@ class Plans(unittest.TestCase):
     def test_plans_are_named_not_default(self):
         self.assertNotIn("plans", fleet.DEFAULT_SECTIONS)
         self.assertIn("prs_unplaced", fleet.DEFAULT_SECTIONS)
-        self.assertEqual(fleet.expand("C2"), ["prs", "prs_unplaced", "plans", "closed_jobs", "accounts"])
+        self.assertEqual(fleet.expand("C2"), ["prs", "prs_unplaced", "plans", "closed_jobs", "accounts", "worktrees"])
+        self.assertNotIn("worktrees", fleet.DEFAULT_SECTIONS)   # one ask per open job: only a view that shows it names it
 
     def test_a_login_with_no_plans_answers_an_empty_list_and_says_whose(self):
         doc = self.fetch({})

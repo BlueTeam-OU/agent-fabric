@@ -50,13 +50,16 @@ writes
                                          in the environment
     ~/.gitconfig                         user.name/email, signing key and
                                          program (strings; the key material
-                                         stays in the keyring)
+                                         stays in the keyring). The program
+                                         (GIT_GPG_PROGRAM) is an optional
+                                         override, written only when it is an
+                                         executable on this host
     ~/.ssh/id_ed25519(.pub)              only when absent; --force replaces
 It applies whatever the store holds, and refuses when the store's
 AGENT_LOGIN is not this login — location and configuration never decide
 who an agent is, the login does. The names it REQUIRES are the login's
 kind's (runtime/hosts/registry.json `kinds`, ADR-044): every name above
-for an agent, only its identity and CLAUDE_BRIDGE_AUTH_TOKEN for a human
+for an agent (GIT_GPG_PROGRAM excepted: optional), only its identity and CLAUDE_BRIDGE_AUTH_TOKEN for a human
 (HUMAN_NAMES); an agent's names in a human's store are `withheld` — never
 applied, and status and sync fail on them.
 
@@ -215,6 +218,10 @@ def project_agent_env(root: str | None = None) -> list[str]:
 # relay credential its reads and its messages use. No session, so none of
 # an agent's keys, git identity or SSH key.
 HUMAN_NAMES = ["AGENT_LOGIN", "AGENT_HOST", "CLAUDE_BRIDGE_AUTH_TOKEN"]
+# gpg.program is the account's own signing shim, which bootstrap writes per
+# working copy (ADR-057 rule 2); a store entry for it is an optional override,
+# never required, so a store without one (or one sync just cleaned) is complete.
+REQUIRED_NAMES = [n for n in ALL_NAMES if n != "GIT_GPG_PROGRAM"]
 
 
 def required_names() -> tuple[list[str], str | None]:
@@ -228,14 +235,14 @@ def required_names() -> tuple[list[str], str | None]:
         with open(path, encoding="utf-8") as fh:
             reg = json.load(fh)
     except (OSError, ValueError) as e:
-        return ALL_NAMES, f"this login's kind could not be read ({path}: {e.__class__.__name__})"
+        return REQUIRED_NAMES, f"this login's kind could not be read ({path}: {e.__class__.__name__})"
     kinds = (reg.get("kinds") or {}) if isinstance(reg, dict) else None
     kind = kinds.get(login(), "agent") if isinstance(kinds, dict) else None
     if kind == "human":
         return HUMAN_NAMES, None
     if kind == "agent":
-        return ALL_NAMES, None
-    return ALL_NAMES, f"this login's kind could not be read ({path}: kinds is not a table of agent or human)"
+        return REQUIRED_NAMES, None
+    return REQUIRED_NAMES, f"this login's kind could not be read ({path}: kinds is not a table of agent or human)"
 
 
 def withheld_names(required: list[str], held, optional: list[str]) -> list[str]:
@@ -339,6 +346,24 @@ def git_get(key: str) -> str:
 
 def git_set(key: str, value: str) -> None:
     subprocess.run(["git", "config", "--global", key, value], check=True)
+
+
+def git_unset(key: str) -> None:
+    subprocess.run(["git", "config", "--global", "--unset", key], check=True)
+
+
+def remove_store_entry(name: str) -> None:
+    load_store().rm_entry(name)
+
+
+def gpg_program_here(value: str) -> bool:
+    """Whether git could exec VALUE as gpg.program on this host. A path a
+    parent shared from another host (ots-git-gpg-wrapper.sh on fabric-h2)
+    made every commit fail, so one that is not an executable here is never
+    written, and a global gpg.program an earlier sync wrote from the same
+    value is unset (apply step 3), since bootstrap sets gpg.program only
+    in the working copies signing.json lists (ADR-057 rule 2)."""
+    return bool(value) and shutil.which(value) is not None
 
 
 def write_private(path: str, content: str, mode: int) -> None:
@@ -674,6 +699,9 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
     obj["missing"] = [n for n in required if n not in values]
     obj["optional"] = [n for n in optional if n in values]
     obj["own"], obj["unexpected"] = own_and_unexpected(held, known)
+    # Decided before the digest: it covers what sync applies, and a program
+    # that is skipped is not applied.
+    stale_gpg = values.pop("GIT_GPG_PROGRAM") if "GIT_GPG_PROGRAM" in values and not gpg_program_here(values["GIT_GPG_PROGRAM"]) else None
     obj["values_sha256"] = values_digest(values, known)
     # The invariant, enforced: a store that does not name this login is
     # someone else's, whatever key opened it.
@@ -724,10 +752,29 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
             gh_failed = f"GH_TOKEN into gh ({gh})"
             obj["skipped"].append(gh_failed)
     # 3. git identity and signing — strings, not key material
+    if stale_gpg is not None:
+        # A parent's share of another host's path. Removed from the store as
+        # well, so the next sync does not say it again; a failed removal is
+        # said, and the name is still not written.
+        note = f"GIT_GPG_PROGRAM ({stale_gpg!r} is not an executable on this host; not written)"
+        # An earlier sync wrote the same value, and every commit then fails
+        # on it: unset, so git uses the working copy's own gpg.program where
+        # bootstrap set one (signing.json), and its default gpg elsewhere.
+        # git_get strips, so the stored value is compared stripped.
+        if git_get("gpg.program") == stale_gpg.strip():
+            git_unset("gpg.program")
+            note += "; the global gpg.program an earlier sync wrote from it is unset"
+        try:
+            remove_store_entry("GIT_GPG_PROGRAM")
+            note += "; the stale entry is removed from the store"
+        except Exception as e:  # noqa: BLE001 — said; the sync's own result does not depend on it
+            note += f"; the stale entry could not be removed from the store: {e}"
+        obj["skipped"].append(note)
     for name, key in GIT_NAMES.items():
-        if name in values:
-            git_set(key, values[name])
-            obj["applied"].append(name)
+        if name not in values:
+            continue
+        git_set(key, values[name])
+        obj["applied"].append(name)
     if "GIT_SIGNING_KEY" in values:
         git_set("commit.gpgsign", "true")
         git_set("tag.gpgsign", "true")
