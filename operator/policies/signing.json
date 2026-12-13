@@ -21,6 +21,11 @@
         "tip": "98c0c82904866e478a519cd52640f62dab7b79c0",
         "source": "BlueTeam-OU/agent-fabric@2a38b0be12b8c5119c1c53b347aaa5e36aea8d98",
         "note": "ADR-045 step C (docs/split/move-plan.md §3): agent-fabric's operator/ history through git filter-repo, which strips every signature; 1396 commits. The owner chose on 2026-12-06 that the guard admits it, over re-signing or --no-verify. j1283, j1303."
+      },
+      {
+        "tip": "f803de01a13abe9a896019e94e52046eb0d4c0b9",
+        "source": "BlueTeam-OU/agent-fabric@3f4c2bded053d7159f098827cc5ca07e9ac15b67",
+        "note": "ADR-045 step D (docs/split/move-plan.md §3): step C's filter re-run at the main commit step D removes operator/ from; extends the 98c0c829 history by 154 commits, unsigned like it. j767."
       }
     ]
   },
