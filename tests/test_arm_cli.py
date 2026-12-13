@@ -2008,13 +2008,18 @@ def main() -> int:
         # The positive control: the arm path's writes are somewhere, and it is here; without it an empty real footprint
         # proves nothing about a run that wrote elsewhere.
         mine = own_footprint(os.path.join(sandbox_state, "agent-fabric"))
-        check("the arming cache and the gh ledger are under the sandbox's state root", mine == (True, True), str(mine))
+        # The needle is searched in the account's ledger below; a ledger format or a fixture that no longer produces it would
+        # blind that check while this control still passed (review of #891, F3).
+        needle = "statuses/" + re.sub(r"\d+", "N", HEAD)
+        seen_here = ledger_rows_after({}, [os.path.join(sandbox_state, "agent-fabric")], needle)
+        check("the arming cache and the gh ledger are under the sandbox's state root, the ledger holding the rows searched for below",
+              mine == (True, True) and bool(seen_here), f"{mine}, {len(seen_here)} rows named {needle}")
         # One root decides where the arm path writes the arming cache and the ledger, and the ledger names this script's
         # calls; the cache does not (its content is the account's own to refresh at any time, as `fabric-pr gate` does, so a
         # before/after of it fails on a session's legitimate refresh).
         # The ledger writes each run of digits in a call as N; the status POSTs name the mocks' PR head, which no row of the account's own
         # sessions does.
-        leaked = ledger_rows_after(real_ledgers, real_roots, "statuses/" + re.sub(r"\d+", "N", HEAD))
+        leaked = ledger_rows_after(real_ledgers, real_roots, needle)
         check("…and no row this run's arm path wrote (so no arming cache either) is in the account's own state", not leaked, "\n".join(leaked[:3]))
 
     print("test_arm_cli: " + ("OK" if not fails else f"FAILED — {fails}"))
