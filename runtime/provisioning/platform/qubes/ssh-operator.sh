@@ -154,7 +154,7 @@ fi
 (( sshd_here || qubes )) || { echo "ssh-operator.sh: sshd is not installed; install openssh-server, then re-run" >&2; exit 1; }
 run "$S/restore.sh"
 echo
-echo "Pin these in runtime/hosts/registry.json, hosts.$host.sshd (the coordinator commits it):"
+echo "Pin these in blueteam-fabric's runtime/hosts/registry.json, hosts.$host.sshd (the coordinator commits it):"
 if (( dry )); then echo "    (the host keys are made on a real run)"; else
     printf '    {"address": "127.0.0.1", "port": 22, "host_keys": ['
     sep=""; for p in "$S/host_keys"/*.pub; do printf '%s"%s"' "$sep" "$(cut -d' ' -f1,2 "$p")"; sep=", "; done; echo ']}'

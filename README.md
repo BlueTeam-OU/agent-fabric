@@ -120,7 +120,7 @@ two agents; a role is held by any number of agents at once.
 | **working copy** | Which checkout is in use? | the cwd's git toplevel: a label, not an identity |
 | **host** | Which machine is the account on? | `runtime/hosts/registry.json` in the operator repository, reached through `runtime/hostexec/` and `bin/fabric-host` ([ADR-010](docs/adr/ADR-010-hosts-provisioning-host-execution-and-resources.md)) |
 | **session** | Which conversation is this? | the harness session id, in the runtime binding ([ADR-003](docs/adr/ADR-003-per-agent-state-is-one-layer.md)) |
-| **capability and model** | How much reasoning does a task need, and which model serves it now? | `routing/capabilities.json` classes: `code-low`, `code-medium`, `code-high`, `code-plan`, `code-review`; layered per role and login by `routing/profiles.json`, with a routed effort in `routing/effort.json` ([ADR-005](docs/adr/ADR-005-models-are-routed-by-capability-class.md), [ADR-006](docs/adr/ADR-006-effort-is-routed.md)) |
+| **capability and model** | How much reasoning does a task need, and which model serves it now? | `routing/capabilities.json` classes: `code-low`, `code-medium`, `code-high`, `code-plan`, `code-review`; layered per role and login by `routing/profiles.json` in the operator repository (blueteam-fabric), with a routed effort in `routing/effort.json` ([ADR-005](docs/adr/ADR-005-models-are-routed-by-capability-class.md), [ADR-006](docs/adr/ADR-006-effort-is-routed.md)) |
 
 ## What an agent knows, and how far to trust it
 

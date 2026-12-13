@@ -11,8 +11,8 @@ at launch applies to everything under the session, subagents included.
 | session model | harness default | `providers.anthropic.session` from the profile layers — a native id, or a class (that class's model here); a flat `anthropic/<id>` session serves too, `anthropic/` dropped; another vendor's id is refused | `providers.openrouter.session` / flat `session` — an OpenRouter id, or a class (+ family shim) |
 | capability classes | harness aliases (`haiku`/`sonnet`/`opus`/`fable`), whatever the harness binds them to this week | the `anthropic` column of `routing/capabilities.json`, overridden per class by the layers: Haiku 5.5 for code-low (the owner, 2026-10-07), Sonnet 5.5 for code-medium (the owner, 2026-09-29), Opus 5.5 for the rest (the owner, 2026-09-25; until then the top model of each class's tier — Haiku 4.5, Sonnet 5, Opus 5.5, Fable 5.1), each exported as `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` for the tier the class rides (`runtime/claude-code/aliases.json`, the adapter's); a null in the column leaves that tier to the harness | the `openrouter` column, overridden per class by the layers → model → `routing/shims.json` → the same exports |
 | review class (`code-review`) | the `fable` alias, the harness's | pinned: `claude-opus-5-5` (the column, or `providers.anthropic.capabilities.code-review`), written into `~/.claude/agents/code-review.md` at launch; the dispatch checks `model: fable` and then hands the model to the file (architect-cto, 2026-09-15; `claude-opus-5[1m]` until 2026-09-25); never the `fable` export, which is `code-plan`'s; gated by review-grade | the same route with the composite: `z-ai/glm-5.3@preset/…` in the file, gated by review-grade |
-| per-role / per-agent choice | none | `routing/profiles.json` layers + the agent's `model-profile.local.json`, the `providers.anthropic` part: the session and the five classes, as native ids — `bin/fabric-model set --provider anthropic …` | the same layers, the `providers.openrouter` part: the session and the five classes, as OpenRouter ids — `bin/fabric-model set --provider openrouter …` |
-| review-grade floor | none — the harness's Fable tier | `routing/policies/review-grade.json`, checked at launch | same |
+| per-role / per-agent choice | none | blueteam-fabric's `routing/profiles.json` layers + the agent's `model-profile.local.json`, the `providers.anthropic` part: the session and the five classes, as native ids — `bin/fabric-model set --provider anthropic …` | the same layers, the `providers.openrouter` part: the session and the five classes, as OpenRouter ids — `bin/fabric-model set --provider openrouter …` |
+| review-grade floor | none — the harness's Fable tier | blueteam-fabric's `routing/policies/review-grade.json`, checked at launch | same |
 | refusals | none | no bound role, model pins in any settings scope, an ungraded review pin, a non-Anthropic session, no long-lived Claude sign-in (docs/adr/ADR-031-claude-accounts-assigned-applied-and-proved-by-signed-action.md), a `.claude.json` whose onboarding cannot be marked | the same, plus `ori` not authenticated from the environment |
 | how to inspect | `bin/fabric-status` says "not launched by the fabric" | `bin/fabric-status` says "launched by the fabric" with the pins; `AGENT_FABRIC_LAUNCH_PROVIDER=anthropic` | same, plus `ori auth --json` |
 
@@ -30,7 +30,7 @@ vocabularies — an OpenRouter id on the broker; a native `claude-…` id on
 plain claude — so a layer names each provider's choices under
 `providers.<provider>` and a choice made for one never reaches the other
 (a GLM session on the broker says nothing about plain claude). The
-repository holds the general default per provider (`routing/profiles.json`
+repository holds the general default per provider (blueteam-fabric's `routing/profiles.json`
 `defaults`, over the column in `routing/capabilities.json`); the agent's
 own layer is `$STATE_DIR/model-profile.local.json`, which `bin/fabric-model`
 lists, sets, unsets and seeds — `list` shows every choice with the layer it
@@ -83,7 +83,7 @@ code-medium  z-ai/glm-5.2        + @preset/glm2claude-shim  -> ANTHROPIC_DEFAULT
 code-high    deepseek/deepseek-v4-pro-0813  + @preset/deepseek2claude-shim  -> ANTHROPIC_DEFAULT_OPUS_MODEL
 code-plan    deepseek/deepseek-v4-pro-0813  + @preset/deepseek2claude-shim  -> ANTHROPIC_DEFAULT_FABLE_MODEL
 code-review  deepseek/deepseek-v4-pro-0813  + @preset/deepseek2claude-shim  -> ~/.claude/agents/code-review.md  (review-grade.json admits it; GLM 5.3 and Opus 5 stay admitted)
-session      deepseek/deepseek-v4-pro-0813  + @preset/deepseek2claude-shim  -> --model  (routing/profiles.json defaults; a local layer overrides it)
+session      deepseek/deepseek-v4-pro-0813  + @preset/deepseek2claude-shim  -> --model  (blueteam-fabric routing/profiles.json defaults; a local layer overrides it)
 ```
 
 Effort rides the same resolution, in its own file (`routing/effort.json`)
@@ -200,7 +200,7 @@ model (above), on both paths; the review gate guards that file's model
 exactly as it guarded the export.
 
 Which model the reviewer runs on is `routing/capabilities.json` (or a
-profile layer), gated by `routing/policies/review-grade.json`. The
+profile layer), gated by blueteam-fabric's `routing/policies/review-grade.json`. The
 read-back on the 2026-09-13 binding
 (a `model: fable` reviewer from a GLM 5.3 session served as
 `anthropic/claude-opus-5` on every generation) proved the export is the

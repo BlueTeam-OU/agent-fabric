@@ -116,7 +116,7 @@ directory, the repository, the branch or the session.
 - **A command your own safety check refused is a finding, never a task
   for the owner.** Report the command and
   the refusal text, propose the change to fabric-coordinator
-  (`tools/fabric/bash-allowlist.json`, `policies/auto-mode.json`), and go
+  (`tools/fabric/bash-allowlist.json`, blueteam-fabric's `policies/auto-mode.json`), and go
   on with what you can run.
 - **Compute, then read.** When an answer needs many files or a long
   output (counting, comparing, searching a log), write a short script

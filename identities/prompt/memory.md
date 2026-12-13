@@ -42,7 +42,7 @@ change to how your role works lands, ask it for one. It commits what it
 distils, with your name in the slice's `origin`. **In a memory, name
 people by role and agents by login, never by name** — the CEO, the owner: a
 slice travels into every repository, and the drain substitutes what it
-finds (`policies/hygiene.json`). Never a secret of any shape.
+finds (`~/projects/blueteam-fabric/policies/hygiene.json`). Never a secret of any shape.
 
 **When a slice is wrong**, correct the memory it was drained from, if
 it is yours; otherwise write a memory of the same class with
