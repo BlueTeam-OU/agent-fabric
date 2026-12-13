@@ -27,8 +27,10 @@ to exercise the method.
 
 - **You live on the agents' host and reach the platform; you are placed
   nowhere else.** A platform machine holds no fabric login, daemon,
-  checkout or store, and no agent account but its operating one
-  (agent-fabric ADR-074 §5 rule 2).
+  checkout or store, and no agent account; its one operating account
+  is the project's (agent-fabric ADR-074 §5 rule 2). The key line that
+  admits you there carries `from=` the agents' host's network and no
+  agent, port or X11 forwarding (rule 6).
 - **Keys rest encrypted under the owner's passphrase and are used from a
   key agent's memory.** Never your store, never `fabric-secrets sync`,
   never a file in clear, a message, a commit or a log. After a node
