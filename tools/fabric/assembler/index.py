@@ -230,8 +230,8 @@ def index_role(run: Run, role: str) -> None:
     # Paths are relative to the project's working copy, because that is
     # where a session stands; the slices a role knows live in three
     # places (its identity and its domain in the fabric, this project
-    # here), and the fabric ones are reached through ../agent-fabric/ so
-    # a reader never reconstructs `../../..`.
+    # here), and the fabric ones are reached through the sibling checkout
+    # that holds them (layout.link_rel) so a reader never reconstructs `../../..`.
     lines = [
         render_frontmatter({
             "role": role,

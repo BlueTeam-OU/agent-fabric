@@ -364,7 +364,7 @@ def case_a_project_whose_working_copy_is_the_operator_links_its_own_slices() -> 
             with operator(op):
                 assert layout.link_rel(slice_, "opproj") == ".agent-fabric/memory/fabric-coordinator/x.md"
                 assert layout.link_rel(slice_, "other") == \
-                    f"{layout.FABRIC_LINK_PREFIX}/.agent-fabric/memory/fabric-coordinator/x.md"
+                    f"{layout.OPERATOR_LINK_PREFIX}/.agent-fabric/memory/fabric-coordinator/x.md"
         finally:
             layout.set_working_copy("opproj", None)
             layout.set_working_copy("other", None)

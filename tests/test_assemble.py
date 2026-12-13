@@ -287,31 +287,58 @@ def test_committed_indexes_carry_the_banner_the_assembler_emits(tmp: str) -> Non
 
 
 def test_fabric_links_use_the_sibling_prefix_even_when_the_checkout_is_nested(tmp: str) -> None:
-    """CI checks agent-fabric out INSIDE the working copy. A fabric slice is
-    still linked as ../agent-fabric/<path>: the prefix names the layout the
-    adapters assume, never where this run put the checkout. Caught live:
-    an index linted clean beside a sibling checkout and drifted in CI."""
+    """CI checks agent-fabric out INSIDE the working copy. A fabric file is
+    still linked through the sibling checkout that holds it: the operator's
+    slice as ../blueteam-fabric/<path> (move-plan step D), the engine's own file
+    as ../agent-fabric/<path>. The prefix names the layout the adapters assume,
+    never where this run put the checkout. Caught live: an index linted clean
+    beside a sibling checkout and drifted in CI."""
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     import importlib
     layout = importlib.import_module("layout")
     import roots
     wc = os.path.join(tmp, "wc")
     nested_fabric = os.path.join(wc, "_agent-fabric")
-    domain_dir = roots.memory_dir("domains", "web-dev", engine=nested_fabric)   # operator/memory/ with none exported
+    operator = os.path.join(tmp, "operator")
+    domain_dir = roots.memory_dir("domains", "web-dev", root=operator)
     os.makedirs(domain_dir)
     os.makedirs(os.path.join(wc, ".agent-fabric", "memory", "web-dev"))
-    saved = layout.FABRIC_ROOT
+    template = os.path.join(nested_fabric, "identities", "prompt", "team.md")
+    os.makedirs(os.path.dirname(template))
+    open(template, "w").close()
+    saved = layout.FABRIC_ROOT, os.environ.get(roots.ENV_OPERATOR)
     try:
         layout.FABRIC_ROOT = nested_fabric
+        os.environ[roots.ENV_OPERATOR] = operator
         layout.set_working_copy("demo", wc)
         slice_ = os.path.join(domain_dir, "x.md")
-        assert layout.link_rel(slice_, "demo") == "../agent-fabric/memory/domains/web-dev/x.md"
+        open(slice_, "w").close()
+        assert layout.link_rel(slice_, "demo") == "../blueteam-fabric/memory/domains/web-dev/x.md"
+        assert layout.link_rel(template, "demo") == "../agent-fabric/identities/prompt/team.md"
         own = os.path.join(wc, ".agent-fabric", "memory", "web-dev", "y.md")
         assert layout.link_rel(own, "demo") == ".agent-fabric/memory/web-dev/y.md"
+        assert layout.resolve_link("../blueteam-fabric/memory/domains/web-dev/x.md", "demo") == slice_
+        # An index rendered before step D keeps the old spelling until a drain renders it again: it is read alike.
+        assert layout.legacy_link_rels(slice_, "demo") == ["../agent-fabric/memory/domains/web-dev/x.md"]
+        assert layout.legacy_link_rels(template, "demo") == [] and layout.legacy_link_rels(own, "demo") == []
         assert layout.resolve_link("../agent-fabric/memory/domains/web-dev/x.md", "demo") == slice_
+        assert layout.resolve_link("../agent-fabric/identities/prompt/team.md", "demo") == template
+        # The fabric's own view labels an operator file as its place in the engine, with no project.
+        assert layout.link_rel(slice_) == "memory/domains/web-dev/x.md"
+        # agent-fabric's own index linked the operator's files bare, through step B's shims, which are gone.
+        layout.set_working_copy("agent-fabric", nested_fabric)
+        assert layout.link_rel(slice_, "agent-fabric") == "../blueteam-fabric/memory/domains/web-dev/x.md"
+        assert layout.legacy_link_rels(slice_, "agent-fabric") == ["memory/domains/web-dev/x.md"]
+        assert layout.resolve_link("memory/domains/web-dev/x.md", "agent-fabric") == slice_
+        assert layout.resolve_link("identities/prompt/team.md", "agent-fabric") == template
     finally:
-        layout.FABRIC_ROOT = saved
+        layout.FABRIC_ROOT = saved[0]
+        if saved[1] is None:
+            os.environ.pop(roots.ENV_OPERATOR, None)
+        else:
+            os.environ[roots.ENV_OPERATOR] = saved[1]
         layout.set_working_copy("demo", None)
+        layout.set_working_copy("agent-fabric", None)
 
 
 def test_drain_report_carries_the_watermark_forward(tmp: str) -> None:
@@ -4316,9 +4343,11 @@ def test_a_name_scoped_own_is_withheld_in_its_own_projects_slices_only(tmp: str)
     import importlib
     import roots
     layout = importlib.import_module("layout")
-    saved = (layout.FABRIC_ROOT, dict(layout._WORKING_COPIES))
+    saved = (layout.FABRIC_ROOT, dict(layout._WORKING_COPIES), os.environ.get(roots.ENV_OPERATOR))
     try:
         layout.FABRIC_ROOT = out
+        # The fabric's own list is the operator's: named, since unexported it is the login's clone (step D).
+        os.environ[roots.ENV_OPERATOR] = os.path.join(out, "operator")
         layout.set_working_copy(PROJECT, working_copy(out))
         labels = lambda **kw: [label for _p, label, _r in layout.load_hygiene_patterns([PROJECT], **kw)]
         assert "city name" in labels(), "with no project named, every entry applies"
@@ -4328,7 +4357,7 @@ def test_a_name_scoped_own_is_withheld_in_its_own_projects_slices_only(tmp: str)
         assert "control name" in labels(for_project="another"), "the control: a no-scope entry holds everywhere"
         for doc, said in (({"patterns": [{"pattern": "x", "scope": "own"}]}, "not the fabric's"),
                           ({"patterns": [{"pattern": "x", "scope": "mine"}]}, "the scopes are")):
-            policy = roots.policy("hygiene.json", environ={}, engine=out)   # the fabric `out` is the engine: its operator/ is the list's place
+            policy = roots.policy("hygiene.json", environ={}, root=os.path.join(out, "operator"))   # the operator named above
             os.makedirs(os.path.dirname(policy), exist_ok=True)
             with open(policy, "w", encoding="utf-8") as fh:
                 json.dump(doc, fh)
@@ -4371,6 +4400,10 @@ def test_a_name_scoped_own_is_withheld_in_its_own_projects_slices_only(tmp: str)
         layout.FABRIC_ROOT = saved[0]
         layout._WORKING_COPIES.clear()
         layout._WORKING_COPIES.update(saved[1])
+        if saved[2] is None:
+            os.environ.pop(roots.ENV_OPERATOR, None)
+        else:
+            os.environ[roots.ENV_OPERATOR] = saved[2]
 
 
 def test_the_memories_skipped_for_no_roles_class_are_named_in_the_committed_report(tmp: str) -> None:

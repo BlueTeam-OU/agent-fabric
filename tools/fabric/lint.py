@@ -145,12 +145,16 @@ BOUNDARY_LOCATOR = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 LINE_BREAK_RE = re.compile(r"\s*[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]+\s*")
 
 # Where a project index's link reaches the operator's tree (the fabric-side slices it lists), as the link spells it:
-# after its ../agent-fabric/ lead, if any. The move list's corpus and roles (docs/split/move-plan.md §1).
+# after its ../blueteam-fabric/ lead (move-plan step D), or the ../agent-fabric/ lead an index rendered before then
+# keeps, if any. The move list's corpus and roles (docs/split/move-plan.md §1).
 OPERATOR_LINK_PREFIXES = ("identities/roles/", "memory/domains/", "memory/shared/", "memory/agents/")
 
 
 def _operator_link(target: str) -> bool:
-    rel = target[len("../agent-fabric/"):] if target.startswith("../agent-fabric/") else target
+    if target.startswith(layout.OPERATOR_LINK_PREFIX + "/"):
+        return True
+    lead = layout.FABRIC_LINK_PREFIX + "/"
+    rel = target[len(lead):] if target.startswith(lead) else target
     return rel.startswith(OPERATOR_LINK_PREFIXES)
 
 
@@ -1128,6 +1132,9 @@ def _main() -> int:
             fabric_side = {layout.link_rel(layout.fabric_path(r), pid): r
                            for r in ([] if unlisted else domain_slices.get(role, [])) + identity_slices.get(role, [])}
             expected = list(slices) + list(fabric_side)
+            # An index rendered before move-plan step D spells an operator file the old way until a drain renders it
+            # again (layout.legacy_link_rels): either spelling lists it.
+            spellings = {rel: [rel, *layout.legacy_link_rels(layout.fabric_path(r), pid)] for rel, r in fabric_side.items()}
             indexed_domains.add(role)
 
             index_path = os.path.join(rbase, "INDEX.md")
@@ -1138,8 +1145,9 @@ def _main() -> int:
             with open(index_path, encoding="utf-8") as fh:
                 index_text = fh.read()
             linked = set(re.findall(r"\]\(([^)]+)\)", index_text))
+            listed_as = {rel: next((w for w in spellings.get(rel, [rel]) if w in linked), rel) for rel in expected}
             for rel in expected:
-                if rel not in linked:
+                if listed_as[rel] not in linked:
                     findings.append(f"{label}/INDEX.md: does not list {rel} — the index has drifted")
             for target in linked:
                 if op.elsewhere and _operator_link(target):
@@ -1160,7 +1168,7 @@ def _main() -> int:
                 if m and m.group(1) == m.group(2):
                     index_described[m.group(2)] = m.group(3).strip()
             for rel in sorted(expected):
-                listed = index_described.get(rel)
+                listed = index_described.get(listed_as[rel])
                 described = descriptions.get(fabric_side.get(rel, rel))
                 if listed is None or described is None:
                     continue

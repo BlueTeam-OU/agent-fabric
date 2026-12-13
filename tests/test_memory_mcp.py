@@ -136,7 +136,11 @@ def main() -> int:
         put(f"{wc}/.agent-fabric/memory/python-dev/INDEX.md",
             "# idx\n\n## solution\n\n- [`.agent-fabric/memory/python-dev/solution/launcher-pin.md`](x) — the launcher pins its interpreter\n"
             "- [`.agent-fabric/memory/python-dev/solution/other-project-pin.md`](x) — another project pins its interpreter too\n"
-            "- [`identities/roles/python-dev/charter.md`](x) — not a slice\n")
+            "- [`identities/roles/python-dev/charter.md`](x) — not a slice\n"
+            # The fabric's slices, through the operator's clone (move-plan step D) or the old way an index keeps until
+            # a drain renders it again: both name the slice loaded as memory/….
+            "- [`../blueteam-fabric/memory/domains/python-dev/domain/twin-a.md`](x) — twin\n"
+            "- [`../agent-fabric/memory/domains/python-dev/domain/twin-b.md`](x) — twin\n")
         os.symlink(outside, f"{mem}/domains/python-dev/domain/link-out.md")
 
         commit_all(f"{t}/op")
@@ -322,7 +326,10 @@ def main() -> int:
         print("memory_index")
         idx = tools.index(corpus, sess, {})[0].splitlines()
         check("the role's index lines, mapped to ids; a line that is not a slice is dropped; another project's slice is not shown",
-              len(idx) == 1 and idx[0].startswith("p:python-dev/solution/launcher-pin | solution |"), "\n".join(idx))
+              len(idx) == 3 and idx[0].startswith("p:python-dev/solution/launcher-pin | solution |"), "\n".join(idx))
+        check("a fabric slice is mapped whichever sibling prefix its index line spells",
+              [ln.split(" | ")[0] for ln in idx[1:]] == ["f:domains/python-dev/domain/twin-a", "f:domains/python-dev/domain/twin-b"],
+              "\n".join(idx))
         check("a role with no index is said", tools.index(corpus, sess, {"role": "web-dev"})[0].startswith("no index for role web-dev"))
 
         print("the library, without the MCP layer")

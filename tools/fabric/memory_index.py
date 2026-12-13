@@ -14,7 +14,8 @@ CONTRACT
                                    rest, BM25 within; one best section per slice; a cue shown once. Each is a Hit
                                    with its score, its coverage of the query and its band.
   slice ids                        "memory/…" for the fabric's, ".agent-fabric/memory/…" for the working copy's;
-                                   a caller's id is looked up among those loaded and never joined to a path.
+                                   a caller's id is looked up among those loaded and never joined to a path. An
+                                   index entry's label maps onto them by index_slice_id.
   What a merge_target correction replaced is gone from the files at drain time (assembler.slices), so serving
   what is committed never returns it."""
 from __future__ import annotations
@@ -440,3 +441,13 @@ def build(memory_dir: str, working_copy: str | None) -> Index:
 
 
 INDEX_LINE = re.compile(r"- \[`([^`]+)`\]\([^)]*\) — (.*)")      # used with fullmatch
+
+
+def index_slice_id(label: str) -> str:
+    """The slice id an INDEX.md entry's label names: a fabric slice is linked through the sibling checkout that holds
+    the corpus, `../blueteam-fabric/memory/…` since move-plan step D or `../agent-fabric/memory/…` in an index rendered
+    before it (layout.legacy_link_rels), and is loaded as "memory/…" either way. Any other label is its own id."""
+    for lead in (layout.OPERATOR_LINK_PREFIX + "/", layout.FABRIC_LINK_PREFIX + "/"):
+        if label.startswith(lead + "memory/"):
+            return label[len(lead):]
+    return label

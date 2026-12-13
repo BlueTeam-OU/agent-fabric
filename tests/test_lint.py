@@ -651,12 +651,37 @@ def case_index_lists_domain_slices() -> None:
         write(proj(fabric, "INDEX.md"), index_for())
         code, out = run_lint(fabric)
         assert code == 1, f"an unindexed domain slice passed:\n{out}"
-        assert "does not list ../agent-fabric/memory/domains/web-dev/domain/good.md" in out, out
+        assert "does not list ../blueteam-fabric/memory/domains/web-dev/domain/good.md" in out, out
         # And a domain with slices that no project indexes at all is named.
         os.remove(proj(fabric, "INDEX.md"))
         os.rmdir(proj(fabric))
         code, out = run_lint(fabric)
         assert code == 1 and "indexed by no project" in out, out
+
+
+def case_an_index_links_the_operators_files_through_its_clone_or_the_old_way() -> None:
+    """move-plan step D: a project index links the operator's files through ../blueteam-fabric/, and one rendered
+    before then keeps ../agent-fabric/ until a drain renders it again; both spellings list a slice, both resolve, and a
+    description that drifted is caught under either. Kills: lint expecting only one spelling, or resolving the new
+    one through the engine's tree."""
+    new_charter = CHARTER_LINE.replace(F, "../blueteam-fabric/")
+    good = "memory/domains/web-dev/domain/good.md"
+    line = lambda lead, words: f"- [`{lead}{good}`]({lead}{good}) — {words}\n"  # noqa: E731
+    with tempfile.TemporaryDirectory() as root:
+        fabric = make_base(root)
+        write(dom(fabric, "domain", "good.md"), SLICE)
+        described = "A well-formed slice, shaped like the real ones"
+        for charter, lead in ((new_charter, "../blueteam-fabric/"), (CHARTER_LINE, F), (new_charter, F)):
+            write(proj(fabric, "INDEX.md"), "# Index\n\n" + charter + line(lead, described))
+            code, out = run_lint(fabric)
+            assert code == 0, f"an index spelling {lead!r} was refused:\n{out}"
+            write(proj(fabric, "INDEX.md"), "# Index\n\n" + charter + line(lead, "STALE WORDING"))
+            code, out = run_lint(fabric)
+            assert code == 1 and "STALE WORDING" in out, (lead, out)
+        write(proj(fabric, "INDEX.md"), "# Index\n\n" + new_charter + line("../blueteam-fabric/", described)
+              + "- [`../blueteam-fabric/memory/domains/web-dev/domain/gone.md`](../blueteam-fabric/memory/domains/web-dev/domain/gone.md) — x\n")
+        code, out = run_lint(fabric)
+        assert code == 1 and "links ../blueteam-fabric/memory/domains/web-dev/domain/gone.md, which does not exist" in out, out
 
 
 def case_project_index_needs_no_fabric_coordinator_domain_slice() -> None:
@@ -682,7 +707,7 @@ def case_project_index_needs_no_fabric_coordinator_domain_slice() -> None:
         # The charter link stays expected: an index without it has drifted.
         write(fc_index, "# Index\n\n")
         code, out = run_lint(fabric)
-        assert "does not list ../agent-fabric/identities/roles/fabric-coordinator/charter.md" in out, out
+        assert "does not list ../blueteam-fabric/identities/roles/fabric-coordinator/charter.md" in out, out
 
 
 def case_a_bound_project_without_a_fabric_coordinator_directory_is_not_asked_to_index_its_domain() -> None:
@@ -722,7 +747,7 @@ def case_agent_fabrics_own_index_still_needs_fabric_coordinators_domain_slice() 
         own_index = os.path.join(fabric, ".agent-fabric", "memory", "fabric-coordinator", "INDEX.md")
         write(own_index, "# Index\n\n" + CHARTER_LINE.replace("web-dev", "fabric-coordinator"))
         code, out = run_lint(fabric)
-        assert "does not list memory/domains/fabric-coordinator/domain/tool-review.md" in out, out
+        assert "does not list ../blueteam-fabric/memory/domains/fabric-coordinator/domain/tool-review.md" in out, out
 
 
 def case_domain_bound_by_an_unseen_project_is_not_judged() -> None:
@@ -3509,6 +3534,7 @@ def main() -> int:
         case_index_lists_domain_slices,
         case_project_index_needs_no_fabric_coordinator_domain_slice,
         case_agent_fabrics_own_index_still_needs_fabric_coordinators_domain_slice,
+        case_an_index_links_the_operators_files_through_its_clone_or_the_old_way,
         case_a_bound_project_without_a_fabric_coordinator_directory_is_not_asked_to_index_its_domain,
         case_fabric_ref_is_one_full_commit_id,
         case_quoted_description_round_trips,
