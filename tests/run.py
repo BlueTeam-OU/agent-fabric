@@ -180,7 +180,9 @@ def run_environment(environ: dict[str, str], scratch: str) -> dict[str, str]:
     # the wrong thresholds (j323). Both variables, because the first is what a stripped environment still has and the
     # second what an unstripped one reads first.
     env["XDG_STATE_HOME"] = state_root_for(scratch)
-    env["AGENT_FABRIC_STATE_DIR"] = state_root_for(scratch)
+    # state_root() takes the second as given and appends agent-fabric to the first: the same directory for both, or a
+    # suite reading through one variable and writing through the other sees two roots (review of #891, F2).
+    env["AGENT_FABRIC_STATE_DIR"] = os.path.join(state_root_for(scratch), "agent-fabric")
     # Likewise the host's managed settings (ADR-043 rule 10): where they are in force the agent files are routed from the
     # installed snapshot they name, so a suite read the host's routing, not its fixture's. The run points the managed
     # directory at an empty one in its scratch; a case that needs a managed file sets its own.
