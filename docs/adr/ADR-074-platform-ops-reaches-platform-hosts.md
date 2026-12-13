@@ -1,7 +1,8 @@
 # ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor
 
 **Date:** 2026-12-13
-**Status:** Proposed
+**Status:** Accepted
+**Ratified:** owner, 2026-12-13, in the coordinator's session ("ADR-074 accepted")
 **Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence); drafted by fabric-coordinator
 **Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what the agents' host must hold before such a key is unlocked there
 **Pillar:** P3
@@ -158,8 +159,8 @@ time-boxed grant the owner signs; that is a change to rule 4.
 
 ## 8. Decision Status
 
-Proposed, with the owner's answers to the role, its remit and the gate
-given when it was drafted. Not built: the login does not exist, neither
+Accepted (the header names the owner's word), with the owner's answers
+to the role, its remit and the gate given when it was drafted. Not built: the login does not exist, neither
 platform VM has an operating system, and fabric-h2 fails rule 5.
 
 ## References

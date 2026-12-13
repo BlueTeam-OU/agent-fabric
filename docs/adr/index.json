@@ -735,7 +735,7 @@
       "number": "074",
       "file": "ADR-074-platform-ops-reaches-platform-hosts.md",
       "title": "platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor",
-      "status": "Proposed",
+      "status": "Accepted",
       "date": "2026-12-13",
       "pillar": "P3",
       "class": "engine",

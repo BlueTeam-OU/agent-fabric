@@ -1825,7 +1825,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   gateway's (§5 rules 7, 9).
 - Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
 
-### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor (Proposed)
+### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor (Accepted)
 
 - `platform-ops` operates a project's platform VMs through each one's
   operating account, and the hypervisor carrying them; the edge stays
