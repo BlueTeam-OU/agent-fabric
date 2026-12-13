@@ -206,7 +206,7 @@ tree mid-work, is refused).
 The same command places an account on any host in the registry, with
 `--host <id>`. The host must have been through `runtime/hosts/README.md`
 first. This is the order `fabric-probe-h2` took on `fabric-h2` on
-2026-11-29 (`operator/docs/live-checks/2026-11-29-two-host-read-back-data.md`).
+2026-11-29 (`docs/live-checks/2026-11-29-two-host-read-back-data.md` in blueteam-fabric).
 fabric-coordinator runs every step from its own login unless the step
 says otherwise.
 
@@ -278,7 +278,7 @@ What a run on another host also shows:
 - **Running as the account.** `fabric-host <host> run --as <login>`
   sets `XDG_RUNTIME_DIR` since #739, so `gzcoord-carrier status` and
   `systemctl --user` work there as here
-  (`operator/docs/live-checks/2026-11-29-fabric-h2-account-journal.md`).
+  (`docs/live-checks/2026-11-29-fabric-h2-account-journal.md` in blueteam-fabric).
 - **The account's journal.** On AlmaLinux an account reads its own
   journal once `fabric-host <host> persist` has run: it flushes journald
   since #740 (read from the code; the live check above ran before it, with

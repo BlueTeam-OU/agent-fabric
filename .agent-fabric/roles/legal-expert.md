@@ -2,7 +2,7 @@
 role: legal-expert
 class: remit
 project: agent-fabric
-description: "What legal-expert covers in agent-fabric: the law that reaches the company running the fleet — licences, provider terms, personal data, the company's own records — as opinions under operator/docs/legal/."
+description: "What legal-expert covers in agent-fabric: the law that reaches the company running the fleet — licences, provider terms, personal data, the company's own records — as opinions under docs/legal/ in the operator repository, blueteam-fabric."
 origin:
   - agent: user
     host: develop-qzapp
