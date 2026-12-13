@@ -276,14 +276,14 @@ class ReadOnly(Repo):
         git(self.wc, "status", "--porcelain")
         self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it, so the test could have failed")
 
-    def _filtered_file(self, key: str) -> str:
-        """A tracked file under `filter=x`, whose driver `key` is a program that leaves a sentinel; stat-dirty."""
+    def _filtered_file(self, key: str, driver: str = "x") -> str:
+        """A tracked file under `filter=<driver>`, whose driver `key` is a program that leaves a sentinel; stat-dirty."""
         sentinel = os.path.join(self.tmp, f"ran-{key}")
-        self.write(".gitattributes", "f.txt filter=x\n")
+        self.write(".gitattributes", f"f.txt filter={driver}\n")
         self.write("f.txt", "hi\n")
         git(self.wc, "add", ".")
         git(self.wc, "commit", "-q", "-m", "f")
-        git(self.wc, "config", f"filter.x.{key}", f"sh -c 'touch {sentinel}; cat'")
+        git(self.wc, "config", f"filter.{driver}.{key}", f"sh -c 'touch {sentinel}; cat'")
         os.utime(os.path.join(self.wc, "f.txt"), (1, 1))   # stat differs from the index: status re-hashes it
         return sentinel
 
@@ -301,6 +301,68 @@ class ReadOnly(Repo):
         self.assertFalse(os.path.exists(sentinel), "status started the repository's process filter")
         subprocess.run(["git", "status", "--porcelain"], cwd=self.wc, env=GIT_ENV, capture_output=True, stdin=subprocess.DEVNULL)
         self.assertTrue(os.path.exists(sentinel), "positive control: a plain status starts it")
+
+    def test_a_driver_named_with_an_equals_sign_is_blanked_too(self) -> None:
+        sentinel = self._filtered_file("clean", driver="a=b")
+        r = self.ask()
+        self.assertEqual((r["status"], r["state"]), ("ok", "clean"))
+        self.assertFalse(os.path.exists(sentinel), "a driver whose name holds `=` ran: -c splits there")
+        git(self.wc, "status", "--porcelain")
+        self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it")
+
+    def test_a_submodules_own_filter_is_never_started(self) -> None:
+        sub = os.path.join(self.tmp, "sub")
+        git(self.tmp, "init", "-q", "-b", "main", sub)
+        with open(os.path.join(sub, ".gitattributes"), "w") as fh:
+            fh.write("f.txt filter=y\n")
+        with open(os.path.join(sub, "f.txt"), "w") as fh:
+            fh.write("hi\n")
+        git(sub, "add", ".")
+        git(sub, "commit", "-q", "-m", "s")
+        git(self.wc, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sm")
+        git(self.wc, "commit", "-q", "-m", "sm")
+        sentinel = os.path.join(self.tmp, "ran-sub")
+        git(os.path.join(self.wc, "sm"), "config", "filter.y.clean", f"sh -c 'touch {sentinel}; cat'")
+        os.utime(os.path.join(self.wc, "sm", "f.txt"), (1, 1))
+        # With .gitmodules present the read refuses (below); taking it away leaves the gitlink for status to look into.
+        os.remove(os.path.join(self.wc, ".gitmodules"))
+        self.ask()
+        self.assertFalse(os.path.exists(sentinel), "status started a status inside the submodule, whose filter ran")
+        subprocess.run(["git", "status", "--porcelain"], cwd=self.wc, env=GIT_ENV, capture_output=True, stdin=subprocess.DEVNULL)
+        self.assertTrue(os.path.exists(sentinel), "positive control: a plain status looks into the submodule and runs it")
+
+    def test_a_worktree_with_submodules_is_unknown_not_clean_for_what_is_not_read(self) -> None:
+        self.write(".gitmodules", "")
+        r = self.ask()
+        self.assertEqual(r["status"], "failed", r)
+        self.assertIn("submodules", r["error"])
+
+    def test_a_real_filter_makes_a_changed_path_unknown_never_a_count(self) -> None:
+        self.write(".gitattributes", "f.txt filter=up\n")
+        git(self.wc, "config", "filter.up.clean", "tr a-z A-Z")
+        self.write("f.txt", "hi\n")
+        git(self.wc, "add", ".")
+        git(self.wc, "commit", "-q", "-m", "f")
+        os.utime(os.path.join(self.wc, "f.txt"), (1, 1))
+        self.assertEqual(git(self.wc, "--no-optional-locks", "status", "--porcelain"), "", "positive control: through its filter the tree is clean")
+        r = self.ask()
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("state", r)
+        self.write("f.txt", "other\n")
+        self.assertEqual(self.ask()["status"], "failed")   # a true change is not countable either
+        git(self.wc, "checkout", "-q", "--", "f.txt")
+        os.utime(os.path.join(self.wc, "f.txt"), None)
+        git(self.wc, "update-index", "-q", "--refresh")
+        self.assertEqual(self.ask()["state"], "clean")    # nothing changed, so there is nothing to miscount
+
+    def test_a_config_that_points_the_worktree_elsewhere_is_unknown(self) -> None:
+        self.assertEqual(self.ask()["state"], "clean")
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.mkdir(elsewhere)
+        git(self.wc, "config", "core.worktree", elsewhere)
+        r = self.ask()
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("state", r)
 
     def test_a_timed_out_git_takes_what_it_started_with_it(self) -> None:
         pidfile = os.path.join(self.tmp, "child.pid")
@@ -388,7 +450,8 @@ class Wiring(unittest.TestCase):
 
     def test_the_budget_covers_the_list_and_every_git_call(self) -> None:
         from control import jobs
-        self.assertGreaterEqual(wt.BUDGET_S, jobs.JOBS_TIMEOUT_S + wt.GIT_CALLS * wt.GIT_TIMEOUT_S)
+        import process
+        self.assertGreaterEqual(wt.BUDGET_S, jobs.JOBS_TIMEOUT_S + wt.GIT_CALLS * wt.GIT_TIMEOUT_S + 3 * process.STOP_GRACE_S)
 
     def test_the_most_git_calls_the_op_makes_is_what_the_budget_counts(self) -> None:
         spy = Spy()
