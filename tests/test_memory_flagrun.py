@@ -11,7 +11,9 @@ import pwd
 import shutil
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
@@ -19,7 +21,8 @@ sys.path.insert(0, os.path.join(HERE, "tests"))
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 import memory_flagrun as fr  # noqa: E402
-from test_memory_check import Tree, anchored, git  # noqa: E402 — tests/, the script's own directory
+import memory_check  # noqa: E402
+from test_memory_check import Tree, TwoTrees, anchored, git, slice_text  # noqa: E402 — tests/, the script's own directory
 from test_memory_hint import FAKE, tree_digest  # noqa: E402
 
 CTL = """import json, os, sys
@@ -481,6 +484,121 @@ class Drain(FlagRun):
         self.assertEqual(r.returncode, 2)
         self.assertFalse(os.path.exists(report))
         self.assertIn("--send goes with --flags", r.stderr)
+
+
+class TwoTreeReaders(unittest.TestCase):
+    """Step D (docs/split/move-plan.md): with the operator's repository a tree of its own, the flag phase and the anchor keeper
+    judge a path in the tree that holds it, as memory_check does (j251): an engine path in the engine, an operator path in the
+    operator. Both read TwoTrees' layout; an operator inside the engine is the control that nothing changed."""
+    setUp = TwoTrees.setUp
+    write = TwoTrees.write
+
+    def env(self, operator):
+        return mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": operator})
+
+    def flagged(self):
+        (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
+        flags, sources = fr.gather([corpus], {})
+        return {r["what"] for f in flags for r in f.reasons}, sources
+
+    def test_the_flag_phase_judges_each_path_in_the_tree_that_holds_it(self):
+        with self.env(self.operator):
+            what, sources = self.flagged()
+        self.assertEqual(what, {"tools/fabric/gone.py", "policies/missing.json", "tools/fabric/only_in_operator.py",
+                                "routing/profiles.json", "docs/live-checks/gone.md", "runtime/gone.sh"})
+        self.assertNotIn("tools/fabric/layout.py::x", what, "an engine anchor is found in the engine")
+        self.assertNotIn("policies/authority.json", what, "an operator path is judged in the operator")
+        self.assertIn("tools/fabric/only_in_operator.py", what, "and not found in the engine: a file of the right name in the wrong tree proves nothing")
+        self.assertEqual((sources["agent-fabric"]["tree"], sources["agent-fabric"]["engine"]), (self.operator, os.path.realpath(self.engine)),
+                         "the hints judge where the check did")
+
+    def test_with_the_operator_inside_the_engine_the_flags_are_the_engines_alone(self):
+        inside = os.path.join(self.engine, "operator")
+        os.makedirs(os.path.join(inside, "memory", "domains", "d", "domain"))
+        shutil.copy(os.path.join(self.corpus, "domains", "d", "domain", "a.md"), os.path.join(inside, "memory", "domains", "d", "domain", "a.md"))
+        self.write(self.engine, "policies/authority.json", "x\n")
+        # A real engine checkout holds roots.ENGINE_MARKER; tree_of takes an operator/ beside it for its nested layout only then.
+        self.write(self.engine, "tools/fabric/roots.py", "x\n")
+        with self.env(inside):
+            (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
+            what, sources = self.flagged()
+        self.assertEqual(corpus.tree, self.engine)
+        self.assertEqual((sources["agent-fabric"]["tree"], sources["agent-fabric"]["engine"]), (self.engine, None))
+        self.assertNotIn("policies/authority.json", what)
+        self.assertIn("tools/fabric/only_in_operator.py", what, "one tree, which does not hold it")
+
+    def test_the_engine_is_the_one_the_run_was_given_not_the_one_the_code_runs_from(self):
+        # assemble --fabric X exports no AGENT_FABRIC_ROOT: the environment's engine is another checkout, and holds the wrong files
+        decoy = os.path.join(self.base, "decoy-engine")
+        self.write(decoy, "tools/fabric/only_in_decoy.py", "x\n")
+        self.write(self.operator, "memory/domains/d/domain/c.md", slice_text(
+            ("anchors", anchored("t", ["tools/fabric/only_in_decoy.py", "tools/fabric/layout.py"], observed=None))))
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": decoy, "AGENT_FABRIC_OPERATOR": self.operator}):
+            (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
+            flags, _ = fr.gather([corpus], {})
+        self.assertEqual(corpus.engine, os.path.realpath(self.engine))
+        self.assertIn("tools/fabric/only_in_decoy.py", {r["what"] for f in flags for r in f.reasons})
+        self.assertNotIn("tools/fabric/layout.py", {r["what"] for f in flags for r in f.reasons})
+
+    def test_the_anchor_keeper_takes_the_engine_from_the_layout_it_was_given(self):
+        from assembler import anchorkeep
+        from assembler.core import layout
+        decoy = os.path.join(self.base, "decoy-engine")
+        self.write(decoy, "tools/fabric/only_in_decoy.py", "x\n")
+        run = types.SimpleNamespace(project="agent-fabric", args=types.SimpleNamespace(checkouts=None))
+        slice_path = os.path.join(self.corpus, "domains", "d", "domain", "a.md")
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": decoy, "AGENT_FABRIC_OPERATOR": self.operator}), \
+                mock.patch.object(layout, "FABRIC_ROOT", self.engine), \
+                mock.patch.object(layout, "project_memory_root", lambda project: os.path.join(self.base, "nowhere")):
+            got = [anchorkeep.verdict(run, a, slice_path, {}, memory_check.History())
+                   for a in ("tools/fabric/layout.py", "tools/fabric/only_in_decoy.py")]
+        self.assertEqual(got, ["exists", "stale-hard"])
+
+    def test_an_operator_directory_named_operator_is_its_own_tree(self):
+        # tree_of's `operator/` guess (the engine's own operator tree) would answer this directory's parent
+        named = os.path.join(self.base, "srv", "operator")
+        os.makedirs(os.path.dirname(named))
+        os.rename(self.operator, named)
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": named}):
+            self.assertEqual(memory_check.tree_of(os.path.join(named, "memory")), os.path.join(named))
+            (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
+            flags, _ = fr.gather([corpus], {})
+        what = {r["what"] for f in flags for r in f.reasons}
+        self.assertNotIn("tools/fabric/layout.py::x", what)
+        self.assertNotIn("policies/authority.json", what)
+        self.assertIn("policies/missing.json", what)
+
+    def test_the_anchor_keeper_judges_each_anchor_in_the_tree_that_holds_it(self):
+        from assembler import anchorkeep
+        from assembler.core import layout
+        run = types.SimpleNamespace(project="agent-fabric", args=types.SimpleNamespace(checkouts=None))
+        slice_path = os.path.join(self.corpus, "domains", "d", "domain", "a.md")
+        with self.env(self.operator), mock.patch.object(layout, "FABRIC_ROOT", self.engine), \
+                mock.patch.object(layout, "project_memory_root", lambda project: os.path.join(self.base, "nowhere")):
+            got = {a: anchorkeep.verdict(run, a, slice_path, {}, memory_check.History())
+                   for a in ("tools/fabric/layout.py::x", "tools/fabric/gone.py", "policies/authority.json", "policies/missing.json",
+                             "tools/fabric/only_in_operator.py", "routing/profiles.json")}
+        self.assertEqual(got, {"tools/fabric/layout.py::x": "exists", "tools/fabric/gone.py": "stale-hard",
+                               "policies/authority.json": "exists", "policies/missing.json": "stale-hard",
+                               "tools/fabric/only_in_operator.py": "stale-hard", "routing/profiles.json": "stale-hard"})
+
+    def test_a_named_anchor_is_never_re_routed_to_the_engine(self):
+        # `blueteam-fabric:` names the operator's checkout, beside the engine: an engine path under it is that checkout's claim,
+        # and the engine holding the file does not make it true. (The operator's directory is named as its project.)
+        named = os.path.join(self.base, "blueteam-fabric")
+        os.rename(self.operator, named)
+        self.operator = named
+        self.corpus = os.path.join(named, "memory")
+        from assembler import anchorkeep
+        from assembler.core import layout
+        run = types.SimpleNamespace(project="agent-fabric", args=types.SimpleNamespace(checkouts=None))
+        slice_path = os.path.join(self.corpus, "domains", "d", "domain", "a.md")
+        with self.env(self.operator), mock.patch.object(layout, "FABRIC_ROOT", self.engine), \
+                mock.patch.object(layout, "project_memory_root", lambda project: os.path.join(self.base, "nowhere")):
+            got = {a: anchorkeep.verdict(run, a, slice_path, {}, memory_check.History())
+                   for a in ("blueteam-fabric:tools/fabric/layout.py", "blueteam-fabric:policies/authority.json", "agent-fabric:tools/fabric/layout.py")}
+        self.assertEqual(got, {"blueteam-fabric:tools/fabric/layout.py": "stale-hard", "blueteam-fabric:policies/authority.json": "exists",
+                               "agent-fabric:tools/fabric/layout.py": "exists"})  # the corpus's own project is the engine's: routed
 
 
 if __name__ == "__main__":
