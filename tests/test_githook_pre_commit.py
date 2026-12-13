@@ -41,6 +41,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from githook_fixtures import HOST, LOGIN, ROOT, Fabric  # noqa: E402
 from instance_fixtures import own_instance_tree, write_registry  # noqa: E402
+import roots  # noqa: E402  instance_fixtures puts tools/fabric on sys.path; where the hooks look for the operator clone
 own_instance_tree()
 
 GENERIC_TAIL = "agent-fabric is read-only for every role but fabric-coordinator; in a managed\nproject, .agent-fabric/ is."
@@ -166,10 +167,12 @@ class OwnerRole(PreCommit):
         self.assertEqual(self.attempt("corpus-keeper").returncode, 0)
 
     def test_without_an_authority_file_or_with_one_that_cannot_be_read_it_is_the_fabric_coordinator(self):
-        for label, kwargs in (("missing", {"owner_role": None}), ("garbage", {"authority_text": "{nope"}), ("no role_definitions", {"authority_text": "{}"}),
-                              ("a list", {"authority_text": "[1]"})):
+        for label, kwargs in (("missing from the clone", {"owner_role": None}), ("garbage", {"authority_text": "{nope"}),
+                              ("no role_definitions", {"authority_text": "{}"}), ("a list", {"authority_text": "[1]"})):
             with self.subTest(label):
                 self.stage_for(**kwargs)
+                # The operator clone is there; only its file is missing or unusable (no clone at all: NoOperatorClone).
+                os.makedirs(roots.operator_beside(self.fabric.fabric), exist_ok=True)
                 self.assertEqual(self.attempt("fabric-coordinator").returncode, 0)
                 r = self.attempt("backend-dev")
                 self.assertEqual(r.returncode, 1)
@@ -286,6 +289,39 @@ class Linked(PreCommit):
         r = subprocess.run([os.path.join(links, "pre-commit")], cwd=repo.path, capture_output=True, text=True, timeout=120, env=self.fabric.env())
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stderr.splitlines()[0], "pre-commit: this commit changes .agent-fabric/, which only the owner-by-file role writes.")
+
+
+class NoOperatorClone(PreCommit):
+    """ADR-045 step D: the owner role is the operator clone's authority.json, beside the hooks' checkout. With no clone
+    the owner fell to the default without a word; a guarded change is now refused, the path named, whoever is bound.
+    A commit that stages nothing guarded is not asked. Mutation: the isdir check in owner_role removed."""
+
+    def setUp(self):
+        self.build(owner_role=None)
+        self.repo = self.fabric.project()
+        self.missing = roots.operator_beside(self.fabric.fabric)
+
+    def test_a_guarded_change_is_refused_naming_the_missing_clone(self):
+        self.assertFalse(os.path.exists(self.missing))
+        self.repo.stage(".agent-fabric/memory/backend-dev/new.md")
+        for role in ("fabric-coordinator", "backend-dev", None):
+            with self.subTest(role=role):
+                self.fabric.bind(role)
+                r = self.run_hook(self.repo)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(f"pre-commit: no operator clone at {self.missing} (ADR-045)", r.stderr)
+
+    def test_nothing_guarded_staged_is_still_exit_0(self):
+        self.repo.stage("src/a.txt")
+        r = self.run_hook(self.repo)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+    def test_the_clone_there_without_the_file_keeps_the_default_owner(self):
+        os.makedirs(self.missing)
+        self.repo.stage(".agent-fabric/memory/backend-dev/new.md")
+        self.fabric.bind("fabric-coordinator")
+        r = self.run_hook(self.repo)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
 
 
 class DecisionRecords(PreCommit):

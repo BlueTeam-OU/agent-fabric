@@ -34,7 +34,9 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
   env       AGENT_FABRIC_STATE_DIR etc. are read by runtime/identity.py, which runs for the binding's role;
             AGENT_FABRIC_PYTHON is read by the forwarders only.
             AGENT_FABRIC_OPERATOR is NOT read for the owner role: the operator clone beside the hooks' own checkout is
-            (roots.operator_beside). The login is `id -un`, never the password database.
+            (roots.operator_beside). The login is `id -un`, never the password database. With no clone there, a commit
+            that stages something guarded is refused, the path named (ADR-045 step D); a clone without the file keeps
+            the default owner.
   stdout    only the three library verbs print on stdout; the hooks speak on stderr (and the decision-record check's
             own report, which goes there too).
   stderr    every refusal, in the words the bash used; they are pinned by tests/test_githook_*.py.
@@ -213,12 +215,20 @@ def identity_role(root: str) -> str:
     return r.stdout.rstrip("\n") if r.returncode == 0 else ""
 
 
-def owner_role(root: str) -> str:
+def owner_role(root: str, hook: str = "pre-commit") -> str:
     # `root`, the fabric checkout the hooks run from, keeps no operator data since ADR-045 step D: the owner is the
     # operator clone's beside it, chosen by where the code is as `<root>/operator` was. Never an exported
     # AGENT_FABRIC_OPERATOR, which would name a foreign tree's owner for this account's hook.
+    operator = roots.operator_beside(root)
+    # No clone at all refuses: the default owner would stand in for a policy this account cannot read, without a
+    # word. Keyed on the tree, not the file: a clone that lacks the file, or holds one of an unusable shape, keeps
+    # the bash's default owner below, as it always did. The hooks run at the keyboard only, so the CI marker
+    # (roots.ENV_CHECKS_ELSEWHERE) is not asked.
+    if not os.path.isdir(operator):
+        raise Refuse(f"{hook}: no operator clone at {operator} (ADR-045): the owner role is read from its "
+                     "policies/authority.json — not committed.")
     try:
-        with open(roots.policy("authority.json", root=roots.operator_beside(root)), encoding="utf-8") as f:
+        with open(roots.policy("authority.json", root=operator), encoding="utf-8") as f:
             return str(json.load(f)["role_definitions"]["role"]).rstrip("\n")
     except Exception:  # noqa: BLE001 - any unreadable shape is the default owner, as the bash's `except Exception`
         return DEFAULT_OWNER
@@ -949,7 +959,7 @@ def commit_msg(root: str, msg: str) -> int:
     role = ""
     if guarded:
         role = identity_role(root)
-        owner = owner_role(root)
+        owner = owner_role(root, "commit-msg")
         if role != owner:
             contributor = _contributor_exit(root, role, quiet=True) if what == ITSELF else None
             own = locale_role(locale_paths())

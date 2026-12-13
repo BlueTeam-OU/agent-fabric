@@ -39,6 +39,14 @@ from instance_fixtures import write_registry  # noqa: E402
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
+# The hooks read the owner role from the operator clone beside their own checkout (roots.operator_beside), and refuse
+# a guarded commit when there is none (ADR-045 step D). The checkout's own hooks would read whatever sits beside it,
+# the live clone or, in CI, nothing; so they run from a scratch fabric (the hooks copied, tools linked) whose clone
+# beside it names fabric-coordinator. FABRIC stays the checkout: the modules are copied from its real tree.
+SCRATCH = githook_fixtures.Fabric(owner_role="fabric-coordinator")
+HOOKS = SCRATCH.hooks
+OWNER_AUTHORITY = '{"role_definitions":{"role":"fabric-coordinator","holders":[]}}\n'
+
 T = tempfile.mkdtemp(prefix="test_githooks_cli.")
 STATE = f"{T}/state"
 REPO = f"{T}/repo"
@@ -203,7 +211,12 @@ def run() -> None:
 
     section("in agent-fabric itself, every commit needs the role")
     bind("backend-dev"); new_repo()
-    put("policies/authority.json", '{"role_definitions":{"role":"fabric-coordinator","holders":[]}}\n')
+    put("policies/authority.json", OWNER_AUTHORITY)
+    # The copy's own operator clone, beside REPO, as for the scratch fabric above.
+    beside = os.path.join(T, "blueteam-fabric", "policies")
+    os.makedirs(beside, exist_ok=True)
+    with open(os.path.join(beside, "authority.json"), "w", encoding="utf-8") as f:
+        f.write(OWNER_AUTHORITY)
     # The hooks recognise the fabric by their own location: point them at a copy living inside this repo.
     os.makedirs(f"{REPO}/policies/githooks")
     os.makedirs(f"{REPO}/runtime")
@@ -538,6 +551,7 @@ try:
     run()
 finally:
     shutil.rmtree(T, ignore_errors=True)
+    SCRATCH.cleanup()
 
 if fails:
     print(f"{fails} FAILED")

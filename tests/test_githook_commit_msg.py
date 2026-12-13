@@ -29,7 +29,9 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from githook_fixtures import HOST, LOGIN, Fabric  # noqa: E402
+from githook_fixtures import HOST, LOGIN, ROOT, Fabric  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import roots  # noqa: E402  where the hooks look for the operator clone (operator_beside)
 
 KIND = "\n\nKind: work"
 LOCALE_FILE = "identities/roles/language-culture/locale/dev-03/harness.md"
@@ -239,13 +241,28 @@ class OwnerRoleFromAuthority(unittest.TestCase):
         self.assertEqual(self.attempt("corpus-keeper").returncode, 0)
 
     def test_without_an_authority_file_or_with_one_that_cannot_be_read_the_owner_is_the_fabric_coordinator(self):
-        for label, kwargs in (("missing", {"owner": None}), ("garbage", {"authority_text": "{not json"}),
+        for label, kwargs in (("missing from the clone", {"owner": None}), ("garbage", {"authority_text": "{not json"}),
                               ("no role_definitions", {"authority_text": "{}"}), ("not an object", {"authority_text": "[1]"})):
             with self.subTest(label):
                 self.build(**kwargs)
+                # The operator clone is there; only its file is missing or unusable (no clone at all: the next case).
+                os.makedirs(roots.operator_beside(self.fabric.fabric), exist_ok=True)
                 self.assertEqual(self.attempt("fabric-coordinator").returncode, 0)
                 self.assertEqual(self.attempt("backend-dev").stderr,
                                  "commit-msg: a guarded change, but this agent's binding holds 'backend-dev', not fabric-coordinator.\n")
+
+
+    def test_with_no_operator_clone_beside_the_hooks_a_guarded_change_is_refused_naming_the_path(self):
+        # ADR-045 step D: the owner role is the clone's authority.json. With no clone the owner was the default
+        # without a word; now the hook refuses, whoever is bound. Mutation: the isdir check in owner_role removed.
+        self.build(owner=None)
+        missing = roots.operator_beside(self.fabric.fabric)
+        self.assertFalse(os.path.exists(missing))
+        for bound in ("fabric-coordinator", "backend-dev"):
+            with self.subTest(bound=bound):
+                r = self.attempt(bound)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(f"commit-msg: no operator clone at {missing} (ADR-045)", r.stderr)
 
 
 class Trailer(Hook):

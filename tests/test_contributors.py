@@ -255,6 +255,12 @@ def main() -> int:
         githook_fixtures.copy_fabric_modules(HERE, fab)
         with auth_file(fab) as f:
             json.dump(AUTHORITY, f)
+        # The owner role is the operator clone's beside the hooks' checkout (commit_hooks.owner_role), which refuses a
+        # guarded commit when there is none (ADR-045 step D); fab and fab2 both sit in tmp, so one clone serves both.
+        beside = roots.policy("authority.json", root=roots.operator_beside(fab))
+        os.makedirs(os.path.dirname(beside))
+        with open(beside, "w", encoding="utf-8") as f:
+            json.dump(AUTHORITY, f)
         for p in ("src/a.py", "tools/a.py", "bin/fabric-x"):
             os.makedirs(os.path.dirname(os.path.join(fab, p)), exist_ok=True)
             with open(os.path.join(fab, p), "w") as f:
