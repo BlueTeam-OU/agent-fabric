@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -302,6 +303,29 @@ class ReadOnly(Repo):
         self.assertFalse(os.path.exists(sentinel), "status started the repository's process filter")
         subprocess.run(["git", "status", "--porcelain"], cwd=self.wc, env=GIT_ENV, capture_output=True, stdin=subprocess.DEVNULL)
         self.assertTrue(os.path.exists(sentinel), "positive control: a plain status starts it")
+
+    def test_an_unset_or_bare_filter_attribute_names_no_driver_and_is_counted(self) -> None:
+        # `-filter` and a bare `filter` run no driver, so the read has nothing to refuse: it answers, as for a tree with no attribute.
+        for spelling in ("-filter", "filter"):
+            with self.subTest(spelling=spelling):
+                self.setUp()
+                self.write(".gitattributes", f"f.txt {spelling}\n")
+                self.write("f.txt", "hi\n")
+                git(self.wc, "add", ".")
+                git(self.wc, "commit", "-q", "-m", "f")
+                self.write("f.txt", "changed\n")
+                os.utime(os.path.join(self.wc, "f.txt"), (1, 1))
+                r = self.ask()
+                self.assertEqual({k: r.get(k) for k in ("status", "state", "changed")}, {"status": "ok", "state": "dirty", "changed": 1})
+                self.assertEqual(git(self.wc, "--no-optional-locks", "status", "--porcelain"), " M f.txt\n", "positive control: git too counts one change")
+                self.write(".gitattributes", f"f.txt {spelling}\ng.txt filter=x\n")   # a named driver beside it is still refused
+                self.write("g.txt", "g\n")
+                git(self.wc, "-c", "filter.x.clean=cat", "add", ".")
+                self.assertEqual(self.ask()["status"], "failed")
+
+    def test_the_read_never_fetches_a_missing_object(self) -> None:
+        with mock.patch.dict(os.environ, {"GIT_NO_LAZY_FETCH": "0"}):
+            self.assertEqual(wt._git_env()["GIT_NO_LAZY_FETCH"], "1")
 
     def test_a_driver_is_never_run_whatever_bytes_its_name_holds(self) -> None:
         # The check names no driver, so no name can slip past it: `=` (which -c splits at), the separators str.splitlines
