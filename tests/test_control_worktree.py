@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 
@@ -134,6 +135,33 @@ class Reads(Repo):
         self.assertEqual(r["status"], "failed", r)
         self.assertNotIn("state", r)
 
+    def test_a_directory_inside_another_repository_is_unknown_not_that_repositorys_state(self) -> None:
+        inner = os.path.join(self.wc, "leftover")
+        os.mkdir(inner)
+        r = self.ask(worktree=inner)
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("state", r)
+        # positive control: the repository above is clean and plain git, asked from there, says so
+        self.assertEqual(git(inner, "status", "--porcelain"), "")
+
+    def test_a_path_that_cannot_be_looked_at_or_is_no_directory_is_unknown_never_missing(self) -> None:
+        plain = os.path.join(self.tmp, "afile")
+        with open(plain, "w") as fh:
+            fh.write("x")
+        self.assertEqual(self.ask(worktree=plain)["status"], "failed")
+        if os.geteuid() == 0:
+            self.skipTest("root looks at everything")
+        shut = os.path.join(self.tmp, "shut")
+        os.mkdir(shut)
+        os.mkdir(os.path.join(shut, "wt"))
+        os.chmod(shut, 0)
+        self.addCleanup(os.chmod, shut, 0o700)
+        r = self.ask(worktree=os.path.join(shut, "wt"))
+        self.assertEqual(r["status"], "failed", r)
+        os.chmod(shut, 0o700)
+        os.rmdir(os.path.join(shut, "wt"))
+        self.assertEqual(self.ask(worktree=os.path.join(shut, "wt"))["state"], "missing")   # control: a plain absence is still missing
+
     def test_unknown_job_and_a_job_with_no_worktree_are_refused(self) -> None:
         r = self.ask("j2", listed=listing({"id": "j1", "worktree": self.wc}))
         self.assertEqual((r["status"], r["reason"]), ("refused", "no open job j2"))
@@ -248,6 +276,50 @@ class ReadOnly(Repo):
         git(self.wc, "status", "--porcelain")
         self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it, so the test could have failed")
 
+    def _filtered_file(self, key: str) -> str:
+        """A tracked file under `filter=x`, whose driver `key` is a program that leaves a sentinel; stat-dirty."""
+        sentinel = os.path.join(self.tmp, f"ran-{key}")
+        self.write(".gitattributes", "f.txt filter=x\n")
+        self.write("f.txt", "hi\n")
+        git(self.wc, "add", ".")
+        git(self.wc, "commit", "-q", "-m", "f")
+        git(self.wc, "config", f"filter.x.{key}", f"sh -c 'touch {sentinel}; cat'")
+        os.utime(os.path.join(self.wc, "f.txt"), (1, 1))   # stat differs from the index: status re-hashes it
+        return sentinel
+
+    def test_a_worktree_configs_clean_filter_is_not_run_by_the_read(self) -> None:
+        sentinel = self._filtered_file("clean")
+        r = self.ask()
+        self.assertEqual((r["status"], r["state"]), ("ok", "clean"))
+        self.assertFalse(os.path.exists(sentinel), "status ran the repository's clean filter")
+        git(self.wc, "status", "--porcelain")
+        self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it, so the test could have failed")
+
+    def test_a_process_filter_is_not_started_either(self) -> None:
+        sentinel = self._filtered_file("process")
+        self.ask()
+        self.assertFalse(os.path.exists(sentinel), "status started the repository's process filter")
+        subprocess.run(["git", "status", "--porcelain"], cwd=self.wc, env=GIT_ENV, capture_output=True, stdin=subprocess.DEVNULL)
+        self.assertTrue(os.path.exists(sentinel), "positive control: a plain status starts it")
+
+    def test_a_timed_out_git_takes_what_it_started_with_it(self) -> None:
+        pidfile = os.path.join(self.tmp, "child.pid")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            wt.run_git(["-c", f"alias.hang=!sleep 60 & echo $! > {pidfile}; wait", "hang"], cwd=self.tmp, env=GIT_ENV, timeout=1)
+        with open(pidfile) as fh:
+            pid = int(fh.read())
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            if open(f"/proc/{pid}/stat").read().split(")")[-1].split()[0] == "Z":   # killed, not yet reaped by its new parent
+                break
+            time.sleep(0.05)
+        else:
+            os.kill(pid, 9)
+            self.fail("the child git started outlived the timeout")
+
     def test_the_sessions_git_variables_do_not_redirect_it(self) -> None:
         other = os.path.join(self.tmp, "other")
         git(self.tmp, "init", "-q", other)
@@ -296,6 +368,23 @@ class Wiring(unittest.TestCase):
         for argv in (["alice", "worktree"], ["alice", "worktree", "x"], ["all", "worktree", "j1"], ["a", "b", "worktree", "j1"]):
             with self.assertRaises(ctl.CtlError, msg=argv):
                 ctl.parse_args(argv)
+
+    def _row(self, answer: dict) -> list:
+        return ctl.rows([{"login": "a", "host": "h", "address": "h/a"}],
+                        [{"kind": "reply", "from": "h/a", "op": "worktree", "latency_ms": 1, "data": {"worktree": answer}}])
+
+    def test_the_json_row_carries_the_answer_under_its_name_and_the_table_shows_it(self) -> None:
+        dirty = {"status": "ok", "job": "j1", "state": "dirty", "changed": 3, "branch": "b", "ahead": 2, "pushed": False}
+        self.assertEqual(self._row(dirty)[0]["worktree"], dirty)
+        line = ctl.table("worktree", self._row(dirty)).splitlines()[0]
+        self.assertIn("j1 dirty", line)
+        self.assertIn("3 changed", line)
+        self.assertIn("ahead 2", line)
+        self.assertIn("pushed false", line.replace("False", "false").lower())
+        self.assertIn("j1 missing", ctl.table("worktree", self._row({"status": "ok", "job": "j1", "state": "missing"})))
+        self.assertIn("refused", ctl.table("worktree", self._row({"status": "refused", "reason": "no open job j9\x1b[2J"})))
+        self.assertNotIn("\x1b", ctl.table("worktree", self._row({"status": "refused", "reason": "no open job j9\x1b[2J"})))
+        self.assertIn("failed", ctl.table("worktree", self._row({"status": "failed", "error": "git status: exit 128"})))
 
     def test_the_budget_covers_the_list_and_every_git_call(self) -> None:
         from control import jobs
