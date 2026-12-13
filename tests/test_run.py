@@ -463,8 +463,8 @@ def main() -> int:
         r = run(sbase, "python", XDG_STATE_HOME=hostile, AGENT_FABRIC_STATE_DIR=hostile)
         line = next((ln for ln in r.stdout.splitlines() if ln.startswith("STATE ")), "STATE")
         _, xdg_home, state_dir, tmpdir = (line.split(" ") + ["", "", ""])[:4]
-        check("the suite's state root is the run's own, under its scratch, however the caller's is set",
-              r.returncode == 0 and xdg_home == state_dir and os.path.dirname(xdg_home) == tmpdir and xdg_home != hostile,
+        check("the suite's state root is the run's own, under its scratch, however the caller's is set, and one root whichever variable names it",
+              r.returncode == 0 and state_dir == os.path.join(xdg_home, "agent-fabric") and os.path.dirname(xdg_home) == tmpdir and xdg_home != hostile,
               (r.returncode, line, r.stdout[-300:]))
         check("…what it wrote there is not the caller's, is not named as scratch left behind, and is gone with the run",
               not os.path.exists(hostile) and "scratch left behind" not in r.stdout and not runs_left(sbase),
