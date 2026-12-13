@@ -252,12 +252,6 @@ tree; the words after it say what happens until it is.
     every hosted runner, names no account of ours, and a CI path under it
     is a measured fact. Another service account's home is exempted only
     once one is observed redacted (A 2026-12-12).
-    A path under one account's runtime directory (`/run/user/<uid>/`,
-    `$XDG_RUNTIME_DIR`) is redacted like a scratch path: tmpfs on one
-    host, gone at reboot. A service's well-known socket or directory
-    there, once observed in a slice (the keyring, gcr, the fabric's
-    own), is a convention every host shares and stays, as does the
-    directory named alone or with a `<placeholder>` (A 2026-12-13).
     The generic patterns, the shapes that place a host, name an account
     or carry an account's private link whoever runs the fabric (private
     and outside addresses, home and scratch paths, claude.ai links, a
@@ -367,4 +361,3 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | 2026-12-11 | The same evidence under a new topic replaces its own section | §5 rule 11: a single-agent section whose `derived_from` is a claim's whole evidence is replaced across topics and the flat migration; lint refuses one `derived_from` set twice; built (assembler #866, j214; lint #863, j197) |
 | 2026-12-12 | `/home/runner` is no login's home | §5 rule 12: GitHub's hosted-runner home stays in a slice; any other `/home/<login>` is still redacted (InterWeave #735 F6, j77) |
 | 2026-12-12 | The generic patterns are the engine's, and its hashes judge the operator's literals | §5 rule 12: the address, path, link and owner patterns move to `tools/fabric/hygiene-generic.json`; `tools/fabric/hygiene-hashes.json` holds unkeyed hashes of the operator's names and project and repository names, which lint judges the engine's generic files and prompt sections by, operator or not; `fabric-hygiene` writes, adds and checks them (j1453) |
-| 2026-12-13 | A runtime-directory path is a scratch path; a service's socket there is not | §5 rule 12: `/run/user/<uid>/<x>` and `$XDG_RUNTIME_DIR/<x>` read "a runtime-dir path", and `$HOME/agent-fabric-tmp/` "a session scratch path"; an observed service's path, the root alone, a `<placeholder>` and a `/.../` elision stay (#813 r2 F8, j111) |

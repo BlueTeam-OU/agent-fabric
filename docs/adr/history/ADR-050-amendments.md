@@ -155,31 +155,3 @@ add no match those patterns would not make (PR #876 review, F1).
 The trade-off is the owner's: an unkeyed hash confirms a guess and
 lists nothing. A keyed one would put a secret into a CI that runs a
 pull request's code. Built in j1453, from fabric-coordinator's brief.
-
-### Amendment 2026-12-13 — A runtime-directory path is a scratch path; a service's socket there is not
-
-Rule 12's scratch patterns took `/var/tmp/`, `~/scratch/` and a
-session's `~/agent-fabric-tmp/`, and nothing under an account's
-runtime directory. The 12-07 drain carried six such paths into
-fabric-coordinator slices (an owner's script under
-`/run/user/1000/<job>/`, a job's scripts under `$XDG_RUNTIME_DIR`) and
-two into InterWeave's; a review of #813 (round 2, F8) found them. The
-directory is tmpfs on one host and gone at reboot, so a path in it is
-the same kind of artifact path as the others: it reads "a runtime-dir
-path". A session scratchpad written `$HOME/agent-fabric-tmp/` or
-`${HOME}/agent-fabric-tmp/` reads "a session scratch path", as `~` did.
-
-Decided by fabric-coordinator (job j111): a service's well-known
-socket or directory there stays, because it is the same on every host
-and the slice's point is often exactly which one (the keyring's
-`ssh` against `.ssh` proxy, in a fleet-boot slice and a FleetDeck
-one). Only services observed in a slice or a project's documents are
-listed (the keyring, gcr, InterWeave, and the fabric's own
-`agent-fabric`, `fabric-deck` and `fabric-fleet`), for the reason
-`/home/runner` alone was exempted: a guessed list lets an artifact
-directory of the same name through. The directory named alone, with a
-`<placeholder>`, as a `mktemp` template or behind a `/.../` elision
-names a convention or a shape and stays. Landing waits for the eight
-slices to be rewritten at their source and drained, since the drain
-substitutes only what it takes in
-(`tests/test_hygiene_host_paths.py` holds both sides).
