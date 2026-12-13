@@ -843,6 +843,25 @@ def test_an_exported_operator_outranks_the_handed_tree_for_its_data(tmp: str) ->
             os.environ["AGENT_FABRIC_OPERATOR"] = saved
 
 
+def test_check_names_an_operator_file_it_cannot_find(tmp: str) -> None:
+    """With no marker, an absent review grade or profiles overlay is a finding naming the path, never the loaders'
+    defaults: an empty grade read every review model as ungraded, in lines that blamed the model (F4, review of
+    #890). The marker case stays the skip tests/test_operator_checks_elsewhere.py holds. Kills: the absence check
+    in check() removed (the misleading line returns, the path is unsaid)."""
+    root = scratch_root(tmp)
+    operator = os.environ["AGENT_FABRIC_OPERATOR"]
+    grade = roots.routing_policy("review-grade.json", root=operator)
+    profiles = roots.routing_profiles(root=operator)
+    assert not [f for f in routing.check(root) if "not found" in f], "the files present: no such finding"
+    os.remove(grade)
+    found = routing.check(root)
+    assert f"review-grade.json: not found at {grade}" in found, found
+    assert not [f for f in found if "is not in routing/policies/review-grade.json" in f], found
+    os.remove(profiles)
+    found = routing.check(root)
+    assert f"profiles.json: not found at {profiles}" in found, found
+
+
 def main() -> int:
     cases = [
         test_current_broker_policy,
@@ -881,6 +900,7 @@ def main() -> int:
         test_every_shim_has_its_source_under_version_control,
         test_every_class_rides_an_alias_and_only_the_review_class_shares,
         test_committed_files_are_clean,
+        test_check_names_an_operator_file_it_cannot_find,
     ]
     failures = 0
     for case in cases:

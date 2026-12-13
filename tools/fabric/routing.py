@@ -829,8 +829,16 @@ def check(root: str | None = None) -> list[str]:
                                 "(tools/fabric/shim.py pull <slug>)")
     grade = load_review_grade()
     # Without the operator's file, load_review_grade answers its default (no models): every review model would read as
-    # ungraded, which says nothing about the engine. Left out there, and said by main().
-    grade_here = not operator_checks_elsewhere()
+    # ungraded, which says nothing about the engine. Where the marker says so, left out and said by main(); without it,
+    # each absent file is the finding, named where it was looked for, and the rules that would judge the default are
+    # left out rather than blame the models (F4, review of #890). The loaders keep their defaults for their other
+    # callers (resolve, fabric-status), which are not checks.
+    elsewhere = operator_checks_elsewhere()
+    absent = [] if elsewhere else [(label, path) for label, path in (
+        ("review-grade.json", roots.routing_policy("review-grade.json")),
+        ("profiles.json", roots.routing_profiles())) if not os.path.exists(path)]
+    findings += [f"{label}: not found at {path}" for label, path in absent]
+    grade_here = not elsewhere and "review-grade.json" not in dict(absent)
     if grade_here and grade.get("capability") not in classes:
         findings.append(f"review-grade.json: gates unknown capability {grade.get('capability')!r}")
     for model in (grade.get("models") or []) if grade_here else []:

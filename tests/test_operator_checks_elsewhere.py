@@ -111,7 +111,7 @@ class LiveHelpers(unittest.TestCase):
             self.assertIn(f"{MARKER}=1", out)
             self.assertIn("RESULT skipped", self.probe("live_glob", op, True, os.path.join(op, "projects"), "*/x.json"))
 
-    def test_no_operator_and_no_marker_fails_as_before(self) -> None:
+    def test_no_operator_and_no_marker_fails_naming_each_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             op = os.path.join(tmp, "operator")
             out = self.probe("live", op, False, os.path.join(op, "policies", "hygiene.json"))
@@ -163,7 +163,7 @@ class CorpusLint(unittest.TestCase):
             self.assertEqual(len(skipped), len(set(skipped)), "one line per rule")
             self.assertIn(f"{len(skipped)} operator rule(s) SKIPPED", out, "the last line counts them, never a bare clean")
 
-    def test_no_operator_and_no_marker_fails_as_before(self) -> None:
+    def test_no_operator_and_no_marker_fails_naming_each_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             code, out = self.lint(self.fabric(tmp, operator=False), False)
             self.assertEqual(code, 1, out)
@@ -245,11 +245,16 @@ class RoutingCheck(unittest.TestCase):
             self.assertIn("routing: SKIPPED the profiles overlay", out)
             self.assertIn("routing: clean", out)
 
-    def test_no_operator_and_no_marker_fails_as_before(self) -> None:
+    def test_no_operator_and_no_marker_fails_naming_each_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            code, out = self.check(self.root(tmp, operator=False), False)
+            root = self.root(tmp, operator=False)
+            code, out = self.check(root, False)
             self.assertEqual(code, 1, out)
-            self.assertIn("is not in routing/policies/review-grade.json", out)
+            # Each missing file is named where it was looked for, never read as an empty grade (F4, review of #890).
+            operator = os.path.join(root, "operator")
+            self.assertIn(f"review-grade.json: not found at {roots.routing_policy('review-grade.json', root=operator)}", out)
+            self.assertIn(f"profiles.json: not found at {roots.routing_profiles(root=operator)}", out)
+            self.assertNotIn("is not in routing/policies/review-grade.json", out)
             self.assertNotIn("SKIPPED", out)
 
     def test_an_operator_present_is_checked_marker_or_not(self) -> None:
