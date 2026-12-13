@@ -44,8 +44,33 @@ from arm_mocks import MOCKS, SHIM_TEXT, _log, gh_mock  # noqa: E402
 HEAD = "abcdef0123456789abcdef0123456789abcdef01"
 
 
+def real_state_root() -> str:
+    """Where runtime/identity.py state_root() would resolve for the environment this script was started in, read before
+    anything is pinned: the account's own state, which a run must never write (j323)."""
+    xdg = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(xdg, "agent-fabric")
+
+
+def footprint(root: str) -> dict[str, tuple[int, int]]:
+    """(mtime_ns, size) of every arming-cache file and gh ledger under a state root: what the arm path writes. A
+    missing root is an empty footprint, so the check holds on a runner that has no state at all."""
+    found: dict[str, tuple[int, int]] = {}
+    for top, _dirs, names in os.walk(root):
+        for name in names:
+            path = os.path.join(top, name)
+            if "arming-cache" in path.split(os.sep) or name == "gh-ledger.jsonl":
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                found[os.path.relpath(path, root)] = (st.st_mtime_ns, st.st_size)
+    return found
+
+
 def main() -> int:
     fails = 0
+    real_root = real_state_root()
+    real_before = footprint(real_root)
 
     def check(label: str, good: bool, detail: str = "") -> None:
         nonlocal fails
@@ -66,6 +91,10 @@ def main() -> int:
     base_env["AGENT_FABRIC_OPERATOR"] = os.path.join(FIXTURES, "gzcoord-operator")
 
     with tempfile.TemporaryDirectory() as sandbox:
+        # The AGENT_FABRIC_* variables are stripped above, so the state root is found from XDG_STATE_HOME: left to the
+        # session's, the arm path replaced the account's arming-cache and appended to its gh ledger (j323).
+        sandbox_state = f"{sandbox}/xdg-state"
+        base_env["XDG_STATE_HOME"] = sandbox_state
         state, bindir = f"{sandbox}/state", f"{sandbox}/bin"
         os.makedirs(state)
         os.makedirs(bindir)
@@ -1935,6 +1964,15 @@ def main() -> int:
             rc, out, err = cli("7", *bad, "--basis", "b", fixture_rules=False, cwd=clones["iw"], env=by_remote, split=True)
             check(f"{' '.join(bad)}: exit 2, said by fabric-pr, gh never run",
                   rc == 2 and err.startswith("fabric-pr: --repo: ") and said in err and calls() == "", err)
+
+        print("state: the run wrote its own state root, and the account's was left alone")
+        # The positive control: the arm path's writes are somewhere, and it is here; without it an empty real footprint
+        # proves nothing about a run that wrote elsewhere.
+        mine = footprint(os.path.join(sandbox_state, "agent-fabric"))
+        check("the arming cache and the gh ledger are under the sandbox's state root",
+              any("arming-cache" in k for k in mine) and any(k.endswith("gh-ledger.jsonl") for k in mine), str(sorted(mine)))
+        check("…and the account's own arming cache and ledger are exactly as the run found them",
+              footprint(real_root) == real_before, f"{real_root}: {real_before} -> {footprint(real_root)}")
 
     print("test_arm_cli: " + ("OK" if not fails else f"FAILED — {fails}"))
     return 1 if fails else 0
