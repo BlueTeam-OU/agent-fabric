@@ -1291,10 +1291,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-13 — pull requests in every registered repository, detail
   when opened; a job's worktree state only through ADR-029's `worktree`
   read; a person's key opens a new pane running `moveto` at a job's
-  worktree; outside text shown as data, escapes
-  stripped (§5 rules 2, 4, 8).
+  worktree; outside text shown as data, escapes stripped (§5 rules 2,
+  4, 8).
+- A 2026-12-13 — the job's id reaches that action in a 0600 per-pane
+  selection file the view keeps while the job is shown (§5 rule 4).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
-  comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape.
+  comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape,
+  selection.
 
 ### ADR-047 — Plans: steps the coordinator keeps, each linked to a job (Accepted)
 

@@ -85,7 +85,16 @@ bridge visible rather than silent.
    by the person's key and never by a view; it opens a new pane and never
    types into a running one; it takes the job's id from the view, never a
    path, and reads the worktree path again from the jobs data; it signs
-   nothing and sends nothing to any agent's session.
+   nothing and sends nothing to any agent's session. The job's id reaches
+   the action through one file, the only thing a view writes besides rule
+   2's cache: while a job's detail is shown, the view keeps
+   `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, holding
+   the login, the job and the time it was written, mode 0600, owned by the
+   operator, and removes it when it leaves the job's detail and when it
+   exits. The file is a hand-over the action reads, not an action of the
+   view's. The action takes the focused pane's file, and opens nothing for
+   a file not owned by the operator or not 0600, or whose login and job
+   the jobs data does not list now.
 5. Two bridges stand until the operations that replace them exist, and
    are named in every value they produce: per-login CPU, memory and swap
    from `/proc` on the host the views run on (`proc-local`); closed jobs
@@ -134,3 +143,4 @@ The body above reads current; each change's full note is in [history/ADR-046-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |
+| 2026-12-13 | The worktree action learns the job from a per-pane selection file | §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |
