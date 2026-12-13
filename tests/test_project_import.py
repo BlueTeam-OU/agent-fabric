@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
@@ -358,13 +359,20 @@ def main() -> int:
             again = imp(tree, *argv)
             check(f"--like {like}: a second run is refused, nothing more written", again.returncode == 2 and "already registered" in again.stderr)
         # A bound against a hang only: each lint is about a minute of one core, and the corpus lint beside it in a loaded
-        # full run took 377 s, past the 300 s this once was, and the suite failed on the load and said nothing of lint. It
-        # stays under run_python_suites' SUITE_TIMEOUT_S (900 s), or in a full run the runner ends the suite first and the
-        # lint's tail is never printed.
+        # full run took 377 s, past the 300 s this once was. One deadline for both lints, under run_python_suites'
+        # SUITE_TIMEOUT_S (900 s): past it the runner ends the suite first and says nothing of lint. A lint that misses
+        # it is killed and failed here, with its tail.
+        deadline = time.monotonic() + 600
         for like, proc in lints:
-            out, err = proc.communicate(timeout=600)
-            check(f"--like {like}: lint.py --no-siblings on the imported tree is clean", proc.returncode == 0 and "corpus lint: clean" in out,
-                  (out + err)[-600:])
+            label = f"--like {like}: lint.py --no-siblings on the imported tree is clean"
+            try:
+                out, err = proc.communicate(timeout=max(deadline - time.monotonic(), 1))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, err = proc.communicate()
+                check(label, False, f"no answer within 600 s; its tail: {(out + err)[-600:]}")
+                continue
+            check(label, proc.returncode == 0 and "corpus lint: clean" in out, (out + err)[-600:])
 
         # --- a remit the sibling has is copied, its project set ----------------
         tree = os.path.join(scratch, "tree-remit")
