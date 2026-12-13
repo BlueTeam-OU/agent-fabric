@@ -215,6 +215,10 @@ def project_agent_env(root: str | None = None) -> list[str]:
 # relay credential its reads and its messages use. No session, so none of
 # an agent's keys, git identity or SSH key.
 HUMAN_NAMES = ["AGENT_LOGIN", "AGENT_HOST", "CLAUDE_BRIDGE_AUTH_TOKEN"]
+# gpg.program is the account's own fabric-sign, written by bootstrap (ADR-057
+# rule 2); a store entry for it is an optional override, never required, so a
+# store without one (or one sync just cleaned) is complete.
+REQUIRED_NAMES = [n for n in ALL_NAMES if n != "GIT_GPG_PROGRAM"]
 
 
 def required_names() -> tuple[list[str], str | None]:
@@ -228,14 +232,14 @@ def required_names() -> tuple[list[str], str | None]:
         with open(path, encoding="utf-8") as fh:
             reg = json.load(fh)
     except (OSError, ValueError) as e:
-        return ALL_NAMES, f"this login's kind could not be read ({path}: {e.__class__.__name__})"
+        return REQUIRED_NAMES, f"this login's kind could not be read ({path}: {e.__class__.__name__})"
     kinds = (reg.get("kinds") or {}) if isinstance(reg, dict) else None
     kind = kinds.get(login(), "agent") if isinstance(kinds, dict) else None
     if kind == "human":
         return HUMAN_NAMES, None
     if kind == "agent":
-        return ALL_NAMES, None
-    return ALL_NAMES, f"this login's kind could not be read ({path}: kinds is not a table of agent or human)"
+        return REQUIRED_NAMES, None
+    return REQUIRED_NAMES, f"this login's kind could not be read ({path}: kinds is not a table of agent or human)"
 
 
 def withheld_names(required: list[str], held, optional: list[str]) -> list[str]:
@@ -339,6 +343,19 @@ def git_get(key: str) -> str:
 
 def git_set(key: str, value: str) -> None:
     subprocess.run(["git", "config", "--global", key, value], check=True)
+
+
+def remove_store_entry(name: str) -> None:
+    load_store().rm_entry(name)
+
+
+def gpg_program_here(value: str) -> bool:
+    """Whether git could exec VALUE as gpg.program on this host. A path a
+    parent shared from another host (ots-git-gpg-wrapper.sh on fabric-h2)
+    made every commit fail, so one that is not an executable here is never
+    written; bootstrap's ~/.local/bin/fabric-sign stays the account's
+    program (ADR-057 rule 2)."""
+    return bool(value) and shutil.which(value) is not None
 
 
 def write_private(path: str, content: str, mode: int) -> None:
@@ -725,9 +742,22 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
             obj["skipped"].append(gh_failed)
     # 3. git identity and signing — strings, not key material
     for name, key in GIT_NAMES.items():
-        if name in values:
-            git_set(key, values[name])
-            obj["applied"].append(name)
+        if name not in values:
+            continue
+        if name == "GIT_GPG_PROGRAM" and not gpg_program_here(values[name]):
+            # A parent's share of another host's path. Removed from the
+            # store as well, so the next sync does not say it again; a
+            # failed removal is said, and the name is still not written.
+            note = f"GIT_GPG_PROGRAM ({values[name]!r} is not an executable on this host; gpg.program left as it is)"
+            try:
+                remove_store_entry(name)
+                note += "; the stale entry is removed from the store"
+            except Exception as e:  # noqa: BLE001 — said; the sync's own result does not depend on it
+                note += f"; the stale entry could not be removed from the store: {e}"
+            obj["skipped"].append(note)
+            continue
+        git_set(key, values[name])
+        obj["applied"].append(name)
     if "GIT_SIGNING_KEY" in values:
         git_set("commit.gpgsign", "true")
         git_set("tag.gpgsign", "true")

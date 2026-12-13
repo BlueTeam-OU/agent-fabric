@@ -247,6 +247,53 @@ def main() -> int:
             check("git identity, signing key and program applied",
                   (git("user.name"), git("user.signingkey"), git("gpg.program"), git("commit.gpgsign"))
                   == ("Fixture Person", "0123456789ABCDEF0123456789ABCDEF01234567", "/usr/bin/gpg", "true"))
+            # j240: gpg.program is the account's own signing shim (ADR-057 rule 2); a stored
+            # program is written only when it is an executable on this host.
+            own_sign = "/home/me/.local/bin/fabric-sign"
+            removed: list[str] = []
+            real_remove = s.remove_store_entry
+            s.remove_store_entry = removed.append
+            try:
+                s.git_set("gpg.program", own_sign)
+                own_prog = os.path.join(tmp, "own-sign")
+                with open(own_prog, "w", encoding="utf-8") as fh:
+                    fh.write("#!/bin/sh\nexit 0\n")
+                os.chmod(own_prog, 0o755)
+                store["values"]["GIT_GPG_PROGRAM"] = "/usr/local/bin/ots-git-gpg-wrapper.sh-not-here"
+                rc, jout = run(s.sync, False, True)
+                report = json.loads(jout)
+                check("a stored gpg.program that is no executable here: not written, named, stale entry removed, sync still 0",
+                      rc == 0 and git("gpg.program") == own_sign
+                      and "GIT_GPG_PROGRAM" not in report["applied"]
+                      and any(x.startswith("GIT_GPG_PROGRAM (") and "ots-git-gpg-wrapper.sh-not-here" in x for x in report["skipped"])
+                      and removed == ["GIT_GPG_PROGRAM"], (rc, report["skipped"], removed, git("gpg.program")))
+                removed.clear()
+                nonexec = own_prog + "-nonexec"
+                with open(nonexec, "w", encoding="utf-8") as fh:
+                    fh.write("x")
+                os.chmod(nonexec, 0o644)
+                store["values"]["GIT_GPG_PROGRAM"] = nonexec
+                rc, jout = run(s.sync, False, True)
+                check("a file that is not executable counts as absent",
+                      git("gpg.program") == own_sign and removed == ["GIT_GPG_PROGRAM"], (git("gpg.program"), removed))
+                removed.clear()
+                store["values"]["GIT_GPG_PROGRAM"] = own_prog
+                rc, jout = run(s.sync, False, True)
+                check("an own override that exists on this host is kept and applied, nothing removed",
+                      rc == 0 and git("gpg.program") == own_prog and not removed, (rc, git("gpg.program"), removed))
+                del store["values"]["GIT_GPG_PROGRAM"]
+                s.git_set("gpg.program", own_sign)
+                rc, jout = run(s.sync, False, True)
+                report = json.loads(jout)
+                check("a store without GIT_GPG_PROGRAM is complete: sync 0, nothing missing, gpg.program unchanged",
+                      rc == 0 and "GIT_GPG_PROGRAM" not in report["missing"] and git("gpg.program") == own_sign, (rc, report))
+            finally:
+                s.remove_store_entry = real_remove
+                store["values"] = fixture(ME)
+                s.git_set("gpg.program", "/usr/bin/gpg")
+            sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+            import store_provision
+            check("no parent shares GIT_GPG_PROGRAM", "GIT_GPG_PROGRAM" not in store_provision.SHARED_NAMES, store_provision.SHARED_NAMES)
             check("the ssh private key is written 0600, the public key beside it",
                   s.file_mode(s.ssh_key()) == 0o600 and open(s.ssh_key() + ".pub").read() == "ssh-ed25519 AAAAFIXTURE fixture\n")
             check("sync prints no value", "sk-or-FIXTURE" not in out and "ghp_FIXTUREGH" not in out, out)
