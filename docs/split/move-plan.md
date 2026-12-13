@@ -365,8 +365,13 @@ exist").
   (precondition 7), and a §1 change made there would conflict with step D's re-run. Until
   step D, the copy is read by no reader and written by no one.
 - **Memory drains write into `memory/`.** A drain that runs between steps B and D writes
-  through the shim. One that runs after step D must target the operator clone. Drains are
-  held from step C until step E is read back.
+  through the shim. One that runs after step D must target the operator clone: with no
+  `operator/` in the engine the assembler takes the login's own clone
+  (`~/projects/blueteam-fabric`) by default, and `assemble.py --operator DIR` names another
+  tree on purpose (#879); an exported `AGENT_FABRIC_OPERATOR` naming any other tree is still
+  refused before a write. No two-repository drain has run yet: the first one after step D
+  reads back that the engine stayed unwritten. Drains are held from step C until step E is
+  read back.
 
 ## 5. The owner's answers (2026-11-11)
 
