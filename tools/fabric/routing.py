@@ -584,9 +584,19 @@ def local_override_path(agent: str | None = None, root: str | None = None) -> st
     layer, gitignored, written by bin/fabric-model. Identity comes from
     runtime/identity.py, the one resolver, in `root` when the caller named
     a tree (--fabric), as every other read of a subcommand is."""
-    spec = importlib.util.spec_from_file_location(
-        "fabric_identity", os.path.join(root or FABRIC_ROOT, "runtime", "identity.py"))
-    identity = importlib.util.module_from_spec(spec); spec.loader.exec_module(identity)
+    # agentd's status asks this once per running session on every request, and every execution of identity.py is kept
+    # for the life of the process (j254, after j244): so it takes the module the other loaders share (gzmsg and opsutil
+    # use this name, so the daemon holds one copy, not two). A tree without gzcoord (the guard's and the launcher's
+    # fixtures run routing.py from one, with -E -s) is a one-shot command that exits with its copy: it execs the file as
+    # it always did. Imported here so a command that never asks pays nothing.
+    file = os.path.join(root or FABRIC_ROOT, "runtime", "identity.py")
+    try:
+        from gzcoord import paths
+    except ImportError:
+        spec = importlib.util.spec_from_file_location("fabric_identity", file)
+        identity = importlib.util.module_from_spec(spec); spec.loader.exec_module(identity)
+    else:
+        identity = paths.load_by_path("fabric_runtime_identity", file)
     return os.path.join(identity.agent_state_dir(agent), LOCAL_OVERRIDE)
 
 
