@@ -124,6 +124,8 @@ def main() -> int:
         base = {k: v for k, v in os.environ.items()
                 if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_", "GH_", "GIT_"))}
         base.update(PATH=bin_, MOCK_STATE=state, GH_REPO=REPO, HOME=sandbox)
+        # HOME is the sandbox, so the state root follows it only without the caller's XDG_STATE_HOME (j323).
+        base.pop("XDG_STATE_HOME", None)
         if os.environ.get("AGENT_FABRIC_PYTHON"):
             base["AGENT_FABRIC_PYTHON"] = os.environ["AGENT_FABRIC_PYTHON"]
         out = {"text": "", "rc": -1, "stdout": ""}
