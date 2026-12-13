@@ -45,7 +45,7 @@ import roots  # noqa: E402
 import secret_store as ss  # noqa: E402
 
 SHARED_NAMES = ["GH_TOKEN", "CLAUDE_BRIDGE_AUTH_TOKEN",
-                "GIT_USER_NAME", "GIT_USER_EMAIL", "GIT_SIGNING_KEY", "GIT_GPG_PROGRAM",
+                "GIT_USER_NAME", "GIT_USER_EMAIL", "GIT_SIGNING_KEY",
                 "SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY"]
 KEY_NAMES = {"openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY"}
 TIMEOUT_S = 30

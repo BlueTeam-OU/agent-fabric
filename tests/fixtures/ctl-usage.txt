@@ -8,6 +8,7 @@ usage: fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|
        fabric-ctl <login|all> presence   (any placed account may ask)
        fabric-ctl <login|all> state   (any placed account may ask)
        fabric-ctl <login|all> jobs
+       fabric-ctl <login> worktree <j<n>>   (an operator's read of the open job's worktree, its path taken from the account's own job list; one login, never all)
        fabric-ctl <login|all> tools   (each account: its missing required tools, from its hourly report)
        fabric-ctl <login|all> tools-install <tool>   (an action: install the tool its registry pin names, on the accounts with a working copy of a project that declares it)
        fabric-ctl <login>... clone <project-id>   (an action: clone the registry's remote into ~/projects/<id> as the account (a clone already there is `present`, its origin pointed at the registry's) and run its bootstrap; never `all`)

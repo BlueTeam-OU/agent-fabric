@@ -17,8 +17,9 @@ CONTRACT, frozen from jobs.mjs:
   jobs(home, root, run)      {"status": "ok", "jobs": [...], "hold": null or the
                              fleet hold's record (ADR-037 rule 13)}, each job's
                              id, state, title, project, topic, priority,
-                             source, blocked_on, artifacts, updated, and
-                             where it has checkable blockers (after the
+                             source, blocked_on, artifacts, updated, branch,
+                             worktree and working_copy (each null where the
+                             record has none), and where it has checkable blockers (after the
                              Node was deleted) blockers and cleared; a
                              failed list is JobsError
   check_job_args(args)       None, or why the arguments are refused
@@ -180,6 +181,9 @@ def jobs(home: str | None = None, root: str | None = None, run: Runner = run_pyt
                     "topic": nn(j.get("topic")), "priority": j["priority"] if "priority" in j else "normal",
                     "source": nn(kind, "self"), "blocked_on": nn(j.get("blocked_on")), "artifacts": nn(j.get("artifacts"), []),
                     "updated": nn(j.get("updated")),
+                    # ADR-037's record of where the job's work is, optional: null where unset (ADR-029 A 2026-12-13).
+                    # A reader that knows nothing of them reads the rest as before; the deck's pane opens at `worktree`.
+                    **{k: j[k] if isinstance(j.get(k), str) else None for k in ("branch", "worktree", "working_copy")},
                     # Only where the job has checkable blockers (fabric-jobs list --json --stored, from its cache): the
                     # board reads a missing key as "not said". Each is {spec, state, detail, checked_at}.
                     **({"blockers": j["blockers"], "cleared": j.get("cleared")} if isinstance(j.get("blockers"), list) and j["blockers"] else {})})

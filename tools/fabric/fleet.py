@@ -70,6 +70,10 @@ FLEET SECTIONS  `plans` and `prs_unplaced` are about the fleet, not an agent:
   or by branch where the listing had no number (a number the gate lacks is
   a PR not at the gate: gate_found false). closed_jobs.data adds done_total (state done only) to closed_total.
 
+WORKTREES  `worktrees` per account, only when named (ADR-029 A 2026-12-13): data = {"jobs": {<job id>: {status, job, state
+  (clean|dirty|missing), changed, branch, ahead, pushed} | {status: failed, why}}}, one entry per open job whose record
+  names a worktree, each answered by the account's own `worktree` op: local refs only, nothing fetched or written.
+
 PROC  `proc` per account (fleet_proc.py, local or through fabric-host): {uid, cpu_pct, rss_kb, swap_kb, procs,
   inbox_watch}. inbox_watch is true when a process of the account runs gzcoord-inbox with --until-delivery or --wait
   (by whole arguments: a prompt or a shell string that mentions the words is not one); false when its processes were
@@ -111,7 +115,7 @@ ATTENTION  `attention` (Fleet Deck's "needs you" views) is told from the `states
 SECTIONS, by cost class (the TTL is how long a cached answer is reused)
   C0 proc 5 s · states 5 s · presence 10 s
   C1 jobs 30 s · usage 60 s · host 60 s · fabric 60 s · attention (derived: no TTL, no cache of its own)
-  C2 prs 120 s · prs_unplaced 120 s · plans 120 s · closed_jobs 300 s · accounts 120 s
+  C2 prs 120 s · prs_unplaced 120 s · plans 120 s · closed_jobs 300 s · accounts 120 s · worktrees 60 s (named only)
   C3 tokens 600 s · disk 600 s     only when named: they walk disks/logs
   A section's `sources` are tried in order and the first that answers wins;
   Stage 2's control-plane ops replace a source here without changing the
@@ -637,6 +641,51 @@ def closed_jobs_read(ctx: Ctx, agents: list[Agent]) -> dict[str, Any]:
         return dict(zip((a.login for a in agents), pool.map(one, agents)))
 
 
+WORKTREE_WORKERS = 6
+
+
+def worktrees_read(ctx: Ctx, agents: list[Agent]) -> dict[str, Any]:
+    """Each open job's worktree state (ADR-029 A 2026-12-13, the account's `worktree` op), per account: {"jobs":
+    {<id>: the op's answer, or {"status": "failed", "why"}}}, for the jobs whose record names a worktree. One
+    fabric-ctl call asks the account's jobs and one more each of those, so a view that does not show worktrees
+    never pays for them (the section is named, not default). A job whose state could not be read is that job's
+    failure, never the account's, and never `clean`."""
+    out, rest = split_humans(agents)
+    ctl = os.path.join(ctx.root, "bin", "fabric-ctl")
+
+    def asked(login: str, *words: str) -> tuple[dict | None, str]:
+        p = call(ctx, [ctl, login, *words, "--json", "--timeout", str(ctx.ctl_s)])
+        rows = [r for r in json_lines(p.stdout) if r.get("account") == login]
+        if not rows:
+            return None, f"fabric-ctl {words[0]}: {last_line(p.stderr) or f'exit {p.returncode}, no row'}"
+        row = rows[0]
+        if row.get("status") != "ok":
+            return None, str(row.get("status") or "no status")
+        if (why := op_failure(row, words[0])) is not None:
+            return None, why
+        return row, ""
+
+    def one(a: Agent) -> Any:
+        try:
+            row, why = asked(a.login, "jobs")
+            if row is None:
+                return Failed(why)
+            listed = (row.get("jobs") or {}).get("jobs")
+            if not isinstance(listed, list):
+                return Failed("the jobs answer is not a list")
+            ids = [j["id"] for j in listed if isinstance(j, dict) and isinstance(j.get("id"), str) and isinstance(j.get("worktree"), str)]
+            answers: dict[str, Any] = {}
+            for job in ids:
+                got, why = asked(a.login, "worktree", job)
+                answers[job] = {"status": "failed", "why": why} if got is None else got.get("worktree")
+            return {"jobs": answers}
+        except SourceError as e:
+            return Failed(str(e))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(WORKTREE_WORKERS, max(1, len(rest)))) as pool:
+        out.update(zip((a.login for a in rest), pool.map(one, rest)))
+    return out
+
+
 SECTIONS: dict[str, Section] = {s.name: s for s in (
     Section("proc", "C0", 5, (proc_source("proc-local", remote=False), proc_source("hostexec", remote=True))),
     Section("states", "C0", 5, (Source("op:states", states_read),)),
@@ -650,12 +699,13 @@ SECTIONS: dict[str, Section] = {s.name: s for s in (
     Section("plans", "C2", 120, (Source("fabric-plan+hostexec", plans_read),), scope="fleet"),
     Section("closed_jobs", "C2", 300, (Source("hostexec", closed_jobs_read),)),
     Section("accounts", "C2", 120, (ctl_source("accounts"),)),
+    Section("worktrees", "C2", 60, (Source("op:worktree", worktrees_read),)),
     Section("attention", "C1", 0, (), derives=("states", "jobs")),
     Section("tokens", "C3", 600, (ctl_source("tokens"),)),
     Section("disk", "C3", 600, (ctl_source("disk"),)),
 )}
-# plans is named, not default: it asks the control agents for every linked job.
-DEFAULT_SECTIONS = [n for n, s in SECTIONS.items() if s.cost != "C3" and n != "plans"]
+# plans is named, not default: it asks the control agents for every linked job. So is worktrees: one ask per open job with a worktree.
+DEFAULT_SECTIONS = [n for n, s in SECTIONS.items() if s.cost != "C3" and n not in ("plans", "worktrees")]
 
 
 # ── the registry ────────────────────────────────────────────────────
