@@ -335,8 +335,11 @@ def main() -> int:
                 text = open(os.path.join(wcopy, ".agent-fabric", "roles", f"{role}.md"), encoding="utf-8").read()
                 check(f"--like {like}: the {role} remit is for scratch.proj and names fabric-coordinator as author (a stub)",
                       "project: scratch.proj\n" in text and "agent: fabric-coordinator" in text and "class: remit" in text)
-            # lint reads what git tracks; the owner commits the import, the test only stages it.
+            # lint reads what git tracks; the owner commits the import, the test only stages it. The engine tracks no
+            # operator tree since move-plan step D, so the copy's operator/ leaves its index: tracked, lint would read
+            # the tree as one from before step D, whose citations of live checks the engine itself held.
             sh(tree, GIT, "add", "-A", env=env)
+            sh(tree, GIT, "rm", "-r", "-q", "--cached", "operator", env=env)
             # Each lint is a minute of one core on its own tree: the two run side by side and are read after the loop.
             lints.append((like, subprocess.Popen([PY, "tools/fabric/lint.py", "--no-siblings", "--working-copy", f"scratch.proj={wcopy}"], cwd=tree,
                                                  env=with_operator(env, tree), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))

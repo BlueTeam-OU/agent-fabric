@@ -338,8 +338,10 @@ class CorpusLint(unittest.TestCase):
         return fabric
 
     def lint(self, fabric: str, *extra: str) -> tuple[int, str]:
+        # No operator, named so: unexported, lint would read the login's clone (move-plan step D).
+        absent = {roots.ENV_OPERATOR: os.path.join(fabric, "operator")}
         p = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--no-siblings", *extra], capture_output=True, text=True,
-                           env=env(True), timeout=600, stdin=subprocess.DEVNULL)
+                           env={**env(True), **absent}, timeout=600, stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout + p.stderr
 
     def test_a_slice_is_held_to_the_hashed_names_where_the_fleet_list_is_absent(self) -> None:

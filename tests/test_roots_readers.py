@@ -240,24 +240,25 @@ def case_lint_reads_catalogue_and_authority_from_the_operator() -> None:
 
 
 def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
-    """The whole corpus lint over an operator tree that is a copy of this
-    checkout prints what it prints with none exported: the
-    index links (`../agent-fabric/...`) and labels resolve in the operator's
-    tree as in the engine's (review of #125: 183 false drift findings)."""
+    """The whole corpus lint over an operator tree that is a copy of the
+    operator's (instance_fixtures.OPERATOR, since move-plan step D a repository
+    of its own) prints what it prints over the operator itself: the index links
+    and labels resolve in the copy as in the original (review of #125: 183 false
+    drift findings)."""
     import re
     import shutil
     import subprocess
-    # The operator tree here is this checkout's own, cloned below, and the probe slice is its: live data. Absent, the
-    # case fails naming it, or, where the run has no operator by design, is said not run.
+    # The operator tree here is the runner's, cloned below, and the probe slice is its: live data. Absent, the case
+    # fails naming it, or, where the run has no operator by design, is said not run.
     live(roots.memory_dir("domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md", root=OPERATOR))
     base = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR")}
-    def among_neighbours(box: str) -> str:
-        """The path of a tree to clone into `box`, named as this checkout is and with this checkout's neighbours linked beside it. The
+    def among_neighbours(box: str, like: str = OPERATOR) -> str:
+        """The path of a tree to clone into `box`, named as `like` is and with its neighbours linked beside it. The
         staleness pass judges a path a slice cites in another project's working copy (an origin's `../<working_copy>`, or a
         `../NAME/...` citation) only when that checkout is beside the tree, and leaves it unchecked, silent, when not; a login with
         sibling checkouts counted more warnings for this checkout than for a copy in a lone directory (j157). Linked, not copied: the
         temporary directory's removal unlinks them and never reaches the originals."""
-        name, beside = os.path.basename(ROOT), os.path.dirname(ROOT)
+        name, beside = os.path.basename(os.path.abspath(like)), os.path.dirname(os.path.abspath(like))
         for entry in os.listdir(beside):
             if entry != name:
                 os.symlink(os.path.join(beside, entry), os.path.join(box, entry))
@@ -268,17 +269,17 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
         # slice cites in the tree the corpus lies in, and an operator tree is that — a clone, with its history.
         git_env = {**{k: v for k, v in base.items() if not k.startswith("GIT_")}, "GIT_CONFIG_GLOBAL": os.devnull}
         git = lambda *argv, **kw: subprocess.run(["git", *argv], check=True, env=git_env, **kw)  # noqa: E731
-        git("clone", "-q", "--local", "--no-hardlinks", ROOT, tmp)
-        # The checkout as it is, uncommitted edits and new files included: a run before the commit must say what CI says.
-        diff = subprocess.run(["git", "-C", ROOT, "diff", "HEAD", "--binary"], check=True, env=git_env,
+        git("clone", "-q", "--local", "--no-hardlinks", OPERATOR, tmp)
+        # The operator as it is, uncommitted edits and new files included: what lint reads there, it must read here.
+        diff = subprocess.run(["git", "-C", OPERATOR, "diff", "HEAD", "--binary"], check=True, env=git_env,
                               capture_output=True).stdout
         if diff:
             git("-C", tmp, "apply", "--whitespace=nowarn", input=diff)
-        untracked = subprocess.run(["git", "-C", ROOT, "ls-files", "-o", "--exclude-standard", "-z"], check=True,
+        untracked = subprocess.run(["git", "-C", OPERATOR, "ls-files", "-o", "--exclude-standard", "-z"], check=True,
                                    env=git_env, capture_output=True).stdout.decode("utf-8", "surrogateescape").split("\0")
         for rel in filter(None, untracked):
             os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
-            shutil.copy2(os.path.join(ROOT, rel), os.path.join(tmp, rel), follow_symlinks=False)
+            shutil.copy2(os.path.join(OPERATOR, rel), os.path.join(tmp, rel), follow_symlinks=False)
         def run_together(*envs: dict) -> list:
             """One lint per env, started together: each takes ~25 s alone and they read, never write; the order of the
             answers is the order of the envs."""
@@ -300,17 +301,17 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
         probed_tree = among_neighbours(probe_box)     # its own directory: a neighbour called <checkout>-probe cannot be in the way
         shutil.copytree(tmp, probed_tree, symlinks=True)
         try:
-            probe = os.path.join(probed_tree, "operator", "memory", "domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md")
+            probe = os.path.join(probed_tree, "memory", "domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md")
             with open(probe, "a", encoding="utf-8") as fh:
                 fh.write("\n## A section only the operator tree has\n\nSee `tools/fabric/no_such_module_for_the_probe.py`.\n\n"
                          "*Observed 2026-10-01 (python-dev)*\n")
-            plain, over, probed = run_together(base, {**base, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "operator")},
-                                               {**base, "AGENT_FABRIC_OPERATOR": os.path.join(probed_tree, "operator")})
+            plain, over, probed = run_together({**base, "AGENT_FABRIC_OPERATOR": OPERATOR}, {**base, "AGENT_FABRIC_OPERATOR": tmp},
+                                               {**base, "AGENT_FABRIC_OPERATOR": probed_tree})
         finally:
             shutil.rmtree(probed_tree, ignore_errors=True)
         # A failing lint prints its findings on stderr and nothing on stdout, so the two stdouts alone read '' vs '' (j157).
         said = lambda r: f"rc {r.returncode}\nstdout: {r.stdout[-600:]}\nstderr: {r.stderr[-600:]}"  # noqa: E731
-        assert plain.returncode == 0, f"lint without an operator is not clean: {said(plain)}"
+        assert plain.returncode == 0, f"lint over the operator is not clean: {said(plain)}"
         # The two outputs differ by lines the last 600 characters of each cannot show (a login where only this case is red, j157):
         # say which lines, and where the lint read them from.
         import difflib
