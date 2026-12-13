@@ -152,6 +152,10 @@ def short_dir(environ: dict[str, str], free=free_mb) -> str:
     return "/tmp"
 
 
+def state_root_for(scratch: str) -> str:
+    return os.path.join(scratch, "state-root")
+
+
 def run_environment(environ: dict[str, str], scratch: str) -> dict[str, str]:
     env = dict(environ)
     env["TMPDIR"] = scratch
@@ -170,6 +174,13 @@ def run_environment(environ: dict[str, str], scratch: str) -> dict[str, str]:
     # case appended its fixture replies to the running account's real control-arrivals.jsonl, the parity report's
     # source, and dialled its live agentd socket (#583 F1). The run pins the relay; the dual cases set it themselves.
     env["FABRIC_CONTROL_CARRIER"] = "relay"
+    # Likewise the account's state root (runtime/identity.py state_root()): a suite that builds its environment from the
+    # session's, minus every AGENT_FABRIC_* variable as test_arm_cli does, resolves it from XDG_STATE_HOME and replaced
+    # the account's arming-cache/ and appended to its gh-ledger.jsonl, so sessions were given the engine's git.md and
+    # the wrong thresholds (j323). Both variables, because the first is what a stripped environment still has and the
+    # second what an unstripped one reads first.
+    env["XDG_STATE_HOME"] = state_root_for(scratch)
+    env["AGENT_FABRIC_STATE_DIR"] = state_root_for(scratch)
     # Likewise the host's managed settings (ADR-043 rule 10): where they are in force the agent files are routed from the
     # installed snapshot they name, so a suite read the host's routing, not its fixture's. The run points the managed
     # directory at an empty one in its scratch; a case that needs a managed file sets its own.
@@ -459,6 +470,8 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
         if slot is not None:
             import lease
             env = lease.cpu_child_env(env, slot)
+        # Made before the leak snapshot, so what a suite writes into it is not an entry the scratch report names.
+        os.mkdir(state_root_for(scratch))
         before = leak_snapshot(scratch)
         if what in ("all", "static"):
             failed += invoke("static (bash -n, shellcheck, ruff)", [PY, os.path.join(HERE, "static.py")], env, ROOT) != 0
