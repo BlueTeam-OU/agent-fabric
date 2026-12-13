@@ -1334,6 +1334,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-01 — off Qubes, one phase: `ssh_host.py` stages under `/etc/agent-fabric-ssh/` and applies with `sshd -t`, `sshd -T` and the banner, `provision` also a fresh coordinator login as proof, else rolls back; no host keys made (rules 1, 6).
 - A 2026-12-02 — an operator may also be placed on its host: `AllowUsers` once, one keys file with the coordinator's line then the deck's; staging keeps them apart, apply merges; hostexec offers the coordinator's key alone; apply's merge landed in #752, hostexec's IdentitiesOnly pending (rules 1, 3, 6).
 - A 2026-12-13 — the coordinator's `from=` names the network its host's address is leased from (fabric-h2: `10.10.10.0/24`), never any address; `ssh_host.py --from` takes a CIDR network (#886) (rule 1).
+- A 2026-12-13 — rule 8's exception also covers a `platform-ops` holder's keys to a project's platform host, no fabric host and no agent account (ADR-074) (rule 8).
 - Keywords: ssh, sshd, operator, Fleet Deck, moveto, enter-ssh, forced
   command, authorized_keys, host key, known_hosts, Qubes, rc.local, attach,
   harness, agent-fabric-harness.service, harness-restart.
@@ -1823,3 +1824,22 @@ its record disagree, the record wins. Look it up, never read it whole:
 - The Codex review's plan declares none; failure class and health stay the
   gateway's (§5 rules 7, 9).
 - Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
+
+### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor (Proposed)
+
+- `platform-ops` operates a project's platform VMs through each one's
+  operating account, and the hypervisor carrying them; the edge stays
+  edge-hosting's; one holder per project, `platform-ops-<project>` (§5 rule 1).
+- A platform host is reached, not placed: no registry row, nothing of
+  the fabric on it (§5 rule 2).
+- One key per platform host, made in the holder's account, at rest only
+  under the owner's off-node passphrase, never in its store or `fabric-secrets
+  sync`; used from a memory-only key agent (§5 rule 3; gzapp ADR-044 r13).
+- Production is a fence: its key is loaded only for work an owner's word
+  names, with a lifetime, then removed (§5 rule 4).
+- The agents' host has no unencrypted swap and stores no core dump
+  before a key is unlocked there, read back (§5 rule 5).
+- `from=` the narrowest network of the agents' host's leases, no
+  forwarding, no forced command; the hypervisor credential is never a
+  way into a guest (§5 rules 6, 7). ADR-048 rule 8's exception (rule 8).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.

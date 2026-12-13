@@ -210,3 +210,22 @@ the network (#886, REQUEST 01a26f66, merged 2026-12-13 before this
 amendment).
 
 Written by fabric-coordinator as job j261.
+
+### Amendment 2026-12-13 — rule 8: platform-ops' keys to a project's platform hosts (ADR-074)
+
+Rule 8 kept every agent's own ssh key off another account, with one
+exception: the coordinator's key on a reached host's operator. gzapp
+decided that its platform VMs, `gzapp-staging-h3` and
+`gzapp-production-h4`, are entered over ssh from the agents' host by
+the agent role that operates them, one account each (gzapp ADR-044 §5
+rule 10). The owner, 2026-12-13, made that role `platform-ops`, its
+first holder `platform-ops-gzapp` on fabric-h2, and its production key
+a fence loaded only on the owner's word (ADR-074).
+
+The exception is narrow on purpose: the target is a project's platform
+host, which ADR-074 §5 rule 2 keeps out of the fabric's host registry
+and free of agent accounts, so no agent's key reaches another agent.
+Where the key rests, when production's is loaded and what its line
+carries are ADR-074's rules 3, 4 and 6, not restated here.
+
+Written by fabric-coordinator as job j263.

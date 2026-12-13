@@ -235,7 +235,10 @@ then the forced command.
    ssh key that reaches another account, and no key but the operator's
    is placed under `/etc/ssh/authorized_keys/`, except, on a host reached
    over `ssh`, the coordinator's key for the operator login, as rule 1
-   says (A 2026-11-11).
+   says (A 2026-11-11); and a `platform-ops` holder's keys to the
+   operating account of a project's platform host, which is no fabric
+   host and holds no agent account, under ADR-074 §5 rules 3, 4 and 6
+   (A 2026-12-13).
 
 ## 6. Consequences
 
@@ -284,3 +287,4 @@ The body above reads current; each change's full note is in [history/ADR-048-ame
 | 2026-12-01 | off Qubes: one phase, staged under `/etc/agent-fabric-ssh/`, applied with a lockout guard | §5 rules 1 and 6; §7; Scope |
 | 2026-12-02 | an operator that is also a placed login: one keys file, the coordinator's line then the deck's | §5 rules 1, 3 and 6 |
 | 2026-12-13 | the coordinator's `from=` names a network, not one address | §5 rule 1 |
+| 2026-12-13 | rule 8: platform-ops' keys to a project's platform hosts (ADR-074) | §5 rule 8 |
