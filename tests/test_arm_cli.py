@@ -20,6 +20,8 @@ import contextlib
 import io
 import json
 import os
+import pwd
+import re
 import shutil
 import subprocess
 import sys
@@ -44,33 +46,70 @@ from arm_mocks import MOCKS, SHIM_TEXT, _log, gh_mock  # noqa: E402
 HEAD = "abcdef0123456789abcdef0123456789abcdef01"
 
 
-def real_state_root() -> str:
-    """Where runtime/identity.py state_root() would resolve for the environment this script was started in, read before
-    anything is pinned: the account's own state, which a run must never write (j323)."""
-    xdg = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
-    return os.path.join(xdg, "agent-fabric")
+def real_state_roots() -> list[str]:
+    """The account's own state roots, read before anything is pinned: the passwd home's, and the one this script's
+    XDG_STATE_HOME names unless it lies under TMPDIR. Under tests/run.py that variable is the RUN's root (under its scratch,
+    which is TMPDIR), shared by every other suite of the pool: a concurrent suite's ledger row there is no write of this one
+    (review of #891, F1)."""
+    roots = [os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "agent-fabric")]
+    xdg = os.environ.get("XDG_STATE_HOME")
+    tmp = os.path.realpath(os.environ.get("TMPDIR") or tempfile.gettempdir())
+    if xdg and not os.path.realpath(xdg).startswith(tmp + os.sep):
+        roots.append(os.path.join(xdg, "agent-fabric"))
+    return sorted(set(roots))
 
 
-def footprint(root: str) -> dict[str, tuple[int, int]]:
-    """(mtime_ns, size) of every arming-cache file and gh ledger under a state root: what the arm path writes. A
-    missing root is an empty footprint, so the check holds on a runner that has no state at all."""
+def arming_footprint(roots: list[str]) -> dict[str, tuple[int, int]]:
+    """(mtime_ns, size) of every arming-cache file under the roots: what arm_policy.load replaces."""
     found: dict[str, tuple[int, int]] = {}
-    for top, _dirs, names in os.walk(root):
-        for name in names:
-            path = os.path.join(top, name)
-            if "arming-cache" in path.split(os.sep) or name == "gh-ledger.jsonl":
+    for root in roots:
+        for top, _dirs, names in os.walk(root):
+            if "arming-cache" not in top.split(os.sep):
+                continue
+            for name in names:
+                path = os.path.join(top, name)
                 try:
                     st = os.stat(path)
                 except OSError:
                     continue
-                found[os.path.relpath(path, root)] = (st.st_mtime_ns, st.st_size)
+                found[path] = (st.st_mtime_ns, st.st_size)
     return found
+
+
+def ledger_sizes(roots: list[str]) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for root in roots:
+        for top, _dirs, names in os.walk(root):
+            if "gh-ledger.jsonl" in names:
+                path = os.path.join(top, "gh-ledger.jsonl")
+                try:
+                    found[path] = os.stat(path).st_size
+                except OSError:
+                    continue
+    return found
+
+
+def ledger_rows_after(before: dict[str, int], roots: list[str], needle: str) -> list[str]:
+    """The ledger bytes appended since `before` that name `needle`: a ledger the account's other sessions append to
+    during the run grows without being this script's write, so only a row naming its own fixture counts."""
+    hits: list[str] = []
+    for path, size in ledger_sizes(roots).items():
+        start = before.get(path, 0) if size >= before.get(path, 0) else 0
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            hits += [ln.decode("utf-8", "replace") for ln in fh.read().splitlines() if needle.encode() in ln]
+    return hits
+
+
+def own_footprint(root: str) -> tuple[bool, bool]:
+    """(an arming-cache file, a gh ledger) exist under the sandbox's state root: the positive control."""
+    return bool(arming_footprint([root])), bool(ledger_sizes([root]))
 
 
 def main() -> int:
     fails = 0
-    real_root = real_state_root()
-    real_before = footprint(real_root)
+    real_roots = real_state_roots()
+    real_ledgers = ledger_sizes(real_roots)
 
     def check(label: str, good: bool, detail: str = "") -> None:
         nonlocal fails
@@ -1968,11 +2007,15 @@ def main() -> int:
         print("state: the run wrote its own state root, and the account's was left alone")
         # The positive control: the arm path's writes are somewhere, and it is here; without it an empty real footprint
         # proves nothing about a run that wrote elsewhere.
-        mine = footprint(os.path.join(sandbox_state, "agent-fabric"))
-        check("the arming cache and the gh ledger are under the sandbox's state root",
-              any("arming-cache" in k for k in mine) and any(k.endswith("gh-ledger.jsonl") for k in mine), str(sorted(mine)))
-        check("…and the account's own arming cache and ledger are exactly as the run found them",
-              footprint(real_root) == real_before, f"{real_root}: {real_before} -> {footprint(real_root)}")
+        mine = own_footprint(os.path.join(sandbox_state, "agent-fabric"))
+        check("the arming cache and the gh ledger are under the sandbox's state root", mine == (True, True), str(mine))
+        # One root decides where the arm path writes the arming cache and the ledger, and the ledger names this script's
+        # calls; the cache does not (its content is the account's own to refresh at any time, as `fabric-pr gate` does, so a
+        # before/after of it fails on a session's legitimate refresh).
+        # The ledger writes each run of digits in a call as N; the status POSTs name the mocks' PR head, which no row of the account's own
+        # sessions does.
+        leaked = ledger_rows_after(real_ledgers, real_roots, "statuses/" + re.sub(r"\d+", "N", HEAD))
+        check("…and no row this run's arm path wrote (so no arming cache either) is in the account's own state", not leaked, "\n".join(leaked[:3]))
 
     print("test_arm_cli: " + ("OK" if not fails else f"FAILED — {fails}"))
     return 1 if fails else 0
