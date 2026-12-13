@@ -1126,6 +1126,26 @@ def case_operator_absent_leaves_out_only_what_needs_the_operator(tmp: str) -> No
     assert any("index.json: stale" in f for f in adr.check(root, operator_absent=True)), "the engine's rules still run"
 
 
+def case_a_live_check_and_a_project_citation_resolve_in_the_operators_half(tmp: str) -> None:
+    """Since move-plan step D the engine's tree keeps neither the live checks nor the registry: with the operator's
+    tree named as the other half, an engine record's live-check Evidence and a "<project>'s ADR-NNN" citation are
+    read there; alone, they are findings as before."""
+    root, other = os.path.join(tmp, "engine"), os.path.join(tmp, "operator")
+    shutil.copytree(os.path.join(ROOT, "docs", "adr"), os.path.join(root, "docs", "adr"))
+    give_class(root)
+    edit(root, ONE, "**Pillar:** P2", "**Pillar:** P2\n**Evidence:** docs/live-checks/2099-01-01-there.md")
+    edit(root, ONE, "## 6. Consequences", "## 6. Consequences\n\nSee faraway's ADR-997.\n")
+    adr.write_index(root)
+    os.makedirs(os.path.join(other, "docs", "live-checks"))
+    open(os.path.join(other, "docs", "live-checks", "2099-01-01-there.md"), "w").close()
+    write_registry(os.path.join(other, "projects"), {"projects": {"faraway": {}}})
+    alone = adr.check(root)
+    assert any("2099-01-01-there.md does not exist" in f for f in alone), alone
+    assert any("cites ADR-997" in f for f in alone), alone
+    paired = [f for f in adr.check(root, other=other) if "2099-01-01-there.md" in f or "ADR-997" in f]
+    assert paired == [], paired
+
+
 def case_the_checks_of_a_branch_judge_the_engine_not_the_operators_clone(tmp: str) -> None:
     """Since move-plan step D tree() (the operator's records, no root given) is the login's clone, a repository of its
     own: range-check and staged-check judge the checkout they run in, its own records, never that clone's history."""

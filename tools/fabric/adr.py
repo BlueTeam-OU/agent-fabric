@@ -471,7 +471,8 @@ def check(root: str | None = None, other: str | None = None, *, operator_absent:
         findings.append(f"{ADR_DIR}: numbers are not contiguous from ADR-000 — missing {', '.join(f'ADR-{n:03d}' for n in missing)}")
     known = held | set(reserved_map) | elsewhere
     pill = pillars(root, other)
-    foreign = foreign_projects(root)
+    # The registry is the operator's: since move-plan step D the engine's tree keeps none, and its counterpart does.
+    foreign = foreign_projects(root) | (foreign_projects(other) if other else set())
     if not pill:
         findings.append(f"{ADR_DIR}: ADR-000 §5 has no pillar table (| P1 | … |) — the pillars have one source")
 
@@ -514,7 +515,9 @@ def check(root: str | None = None, other: str | None = None, *, operator_absent:
         for ev in [x.strip() for x in f.get("Evidence", "").split(",") if x.strip()]:
             if not within(repo, ev):
                 findings.append(f"{rel(a)}: **Evidence:** {ev} is not a path inside the repository")
-            elif not os.path.exists(os.path.join(repo, ev)) and not (operator_absent and ev.startswith(LIVE_CHECKS)):
+            # A live check is the operator's: since move-plan step D it is in the counterpart tree, not this one.
+            elif not os.path.exists(os.path.join(repo, ev)) and not (ev.startswith(LIVE_CHECKS) and (
+                    operator_absent or (other and os.path.exists(os.path.join(other, ev))))):
                 findings.append(f"{rel(a)}: **Evidence:** {ev} does not exist")
         secs = [s for s in a["sections"] if s != "Amendments"]
         if secs != list(SECTIONS):

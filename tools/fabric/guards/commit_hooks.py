@@ -340,8 +340,15 @@ def _check_decision_records(root: str) -> None:
         # (lint_rules/docs.adr_findings). An explicit root alone is only that tree, which left the
         # operator's records unjudged at commit time (#692 F12).
         operator = os.path.join(scratch, roots.operator_prefix(scratch, {}).rstrip("/"))
-        pairs = [(operator, scratch), (scratch, operator)] if operator != scratch and os.path.isdir(
-            roots.adr_dir(root=operator)) else [(scratch, None)]
+        if operator != scratch and os.path.isdir(roots.adr_dir(root=operator)):
+            pairs = [(operator, scratch), (scratch, operator)]
+        elif os.path.isdir(roots.adr_dir(root=roots.operator_root())):
+            # Since move-plan step D the staged tree is the engine's half alone: its records are judged with the
+            # operator tree roots names (the login's clone unless exported) as the other half, for its numbers,
+            # live checks and registry. That half is not this commit's, so it is not judged itself.
+            pairs = [(scratch, roots.operator_root())]
+        else:
+            pairs = [(scratch, None)]
         failed = []
         for tree, other in pairs:
             argv = [sys.executable, os.path.join(root, "tools", "fabric", "adr.py"), "--root", tree, "check"]
