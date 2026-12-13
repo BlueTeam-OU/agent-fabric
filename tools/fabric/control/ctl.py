@@ -115,6 +115,7 @@ from control.gzcoord import FABRIC_ROOT, api, inbox_root, integration_config, re
 from control.opnames import OPS, PUBLIC_OPS
 from control.pool import check_pool_args, pool_holder
 from control.jobs import check_job_args
+from control.worktree import BUDGET_S as WORKTREE_BUDGET_S, check_worktree_args
 from control import carrier_cfg, hold as hold_mod
 from control import transport_mode as mode_mod
 from control.transport_mode import MODE_OP
@@ -210,6 +211,10 @@ VERBS: tuple[Verb, ...] = (
     Verb("state", "Each account's newest state record, as the account itself keeps and answers it: one table row each, asked of the accounts under any carrier.",
          "fabric-ctl all state", usage=(("<login|all> state", "any placed account may ask"),), options=COMMON),
     Verb("jobs", "Each account's stored job list.", "fabric-ctl all jobs", usage=(("<login|all> jobs", None),), options=COMMON),
+    Verb("worktree", "One open job's worktree on one account: clean, dirty with a count of changed paths, or missing, and whether its branch is ahead of its pushed ref (local refs only; nothing fetched, nothing written).",
+         "fabric-ctl alice worktree j12",
+         usage=(("<login> worktree <j<n>>", "an operator's read of the open job's worktree, its path taken from the account's own job list; one login, never all"),),
+         args="<j<n>>", options=COMMON),
     Verb("tools", "Each account's missing required tools, from its hourly report.", "fabric-ctl all tools",
          usage=(("<login|all> tools", "each account: its missing required tools, from its hourly report"),), options=COMMON),
     Verb("tools-install", "Install the tool its registry pin names, on the accounts with a working copy of a project that declares it.",
@@ -540,6 +545,8 @@ def build_request(args: dict, *, id: str, from_: str, to: Any, cfg: dict, ts: st
         req["args"] = {"tool": args["tool"]}
     if op == "clone":
         req["args"] = {"project": args["tool"]}
+    if op == "worktree":
+        req["args"] = {"job": args["tool"]}
     if op == "gateway-install":
         req["args"] = {"version": args["version"]}
     if op == EVIDENCE_OP:
@@ -662,7 +669,7 @@ def parse_args(argv: list[str]) -> dict:
             raise CtlError(f"unknown option {a}")
         elif a == "keygen" and not out["targets"]:
             out["op"] = "keygen"
-        elif out["op"] in ("tools-install", "clone") and out["tool"] is None:
+        elif out["op"] in ("tools-install", "clone", "worktree") and out["tool"] is None:
             out["tool"] = a   # the word after `tools-install` is the tool, after `clone` the project, never a login
         elif out["op"] == "upgrade" and out["piece"] is None:
             out["piece"] = a   # the word after `upgrade` is the piece, never a login
@@ -683,7 +690,7 @@ def parse_args(argv: list[str]) -> dict:
     if out["timeout"] is None:
         out["timeout"] = (units.STEP_TIMEOUT_S if op in units.UNIT_OPS or op == units.RESTART_OP else 5 if op == "ping" else 120 if op == "memory" else 60 if op == "tokens" else 300 if op == "accounts"
                           else 200 if op == "disk" else (FABRIC_UPGRADE_BUDGET_S + CARRIER_RESTART_BUDGET_S + CARRIER_RERENDER_BUDGET_S + CARRIER_PLUGIN_BUDGET_S if out["piece"] == "fabric" else UPGRADE_BUDGET_S) if op == "upgrade"
-                          else 240 if op == "secrets-sync" else CLONE_BUDGET_S if op == "clone" else RESTART_BUDGET_S if op == "restart" else TOOLS_INSTALL_BUDGET_S if op == "tools-install"
+                          else 240 if op == "secrets-sync" else WORKTREE_BUDGET_S if op == "worktree" else CLONE_BUDGET_S if op == "clone" else RESTART_BUDGET_S if op == "restart" else TOOLS_INSTALL_BUDGET_S if op == "tools-install"
                           else GATEWAY_INSTALL_BUDGET_S if op == "gateway-install"
                           else CARRIER_INSTALL_BUDGET_S if op == INSTALL_OP
                           else CARRIER_PLUGIN_BUDGET_S if op == PLUGIN_OP
@@ -750,6 +757,12 @@ def parse_args(argv: list[str]) -> dict:
             raise CtlError("clone takes a project id: fabric-ctl <login>... clone <project-id>")
         if not out["targets"] or "all" in out["targets"]:
             raise CtlError("clone names the logins it places a working copy on, never `all`")
+    if op == "worktree":
+        bad = check_worktree_args({"job": out["tool"]}) if out["tool"] is not None else "worktree takes a job id"
+        if bad:
+            raise CtlError(f"worktree: {bad}. fabric-ctl <login> worktree <j<n>>")
+        if len(out["targets"]) != 1 or out["targets"][0] == "all":
+            raise CtlError("worktree names the one login whose job it reads, never `all`")
     bad = units.check_args(out)
     if bad:
         raise CtlError(bad)
@@ -978,7 +991,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
                     **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold") if dig(d, k) is not UNDEFINED},
-                    **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
+                    **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("worktree", "worktree"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
     return out
 
 
@@ -1329,6 +1342,21 @@ def _table_clone(rs: list) -> list[str]:
             origin = f" (origin {S(dig(u, 'origin'))})" if T(dig(u, "origin")) and dig(u, "origin") != "keep" else ""
             note = f"  {S(u['reason'])}" if T(dig(u, "reason")) else f"  warning: {S(u['warning'])}" if T(dig(u, "warning")) else ""
             body = f"{pad_end(S(dig(u, 'status')), 9)} {S(nullish(dig(u, 'project'), ''))}{origin}{note}"
+        lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {body}")))
+    return lines
+
+
+def _table_worktree(rs: list) -> list[str]:
+    lines = []
+    for r in rs:
+        u = r.get("worktree")
+        if _unless(r, u):
+            body = r["status"]
+        elif dig(u, "status") != "ok":
+            body = f"{S(dig(u, 'status'))}  {S(nullish(dig(u, 'reason'), nullish(dig(u, 'error'), '')))}"
+        else:
+            where = "" if dig(u, "state") == "missing" else f"  {S(dig(u, 'changed'))} changed  ahead {S(nullish(dig(u, 'ahead'), '-'))}  pushed {S(nullish(dig(u, 'pushed'), '-'))}"
+            body = f"{S(dig(u, 'job'))} {S(dig(u, 'state'))}{where}"
         lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {body}")))
     return lines
 
@@ -2272,6 +2300,8 @@ def table(op: str, rs: list) -> str:
         lines = _table_tools_install(rs)
     elif op == "clone":
         lines = _table_clone(rs)
+    elif op == "worktree":
+        lines = _table_worktree(rs)
     elif op == "gateway":
         lines = _table_gateway(rs)
     elif op == "switch":
