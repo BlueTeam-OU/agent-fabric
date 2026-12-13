@@ -99,6 +99,23 @@ class Hints(Tree):
     def request(self):
         return memory_flags.render_request("h/py", self.flags, "h/user", "fabric-coordinator", "agent-fabric", message_id="01a12ae6-938c-70bb-b3f9-f1cef4a2b71c")[0]
 
+    def test_an_engine_anchor_of_an_operators_corpus_gets_its_hint_from_the_engine(self):
+        # Step D: the corpus's tree is the operator's repository, apart from the engine; check judged these anchors in the engine.
+        operator = os.path.join(self.base, "operator-repo")
+        os.makedirs(operator)
+        self.slice("b", ("named", anchored("run_it returns 1.", ["agent-fabric:tools/fabric/runner.py::run_it"], observed="2026-03-10")))
+        rows = memory_check.check(self.corpus, self.tree)
+        self.flags = memory_flags.flags_from_rows("agent-fabric", rows, "memory/")
+        self.sources = {"agent-fabric": {"corpus": self.corpus, "trees": [operator], "tree": operator, "engine": self.tree,
+                                         "own_project": "agent-fabric"}}
+        self.mode("ok")
+        report, _said = self.hinted()
+        self.assertEqual(report["hinted"], 3, "the two bare anchors and the named one")
+        blind = {"agent-fabric": {**self.sources["agent-fabric"], "engine": None}}
+        self.flags = memory_flags.flags_from_rows("agent-fabric", rows, "memory/")
+        self.assertEqual(memory_hint.attach_hints(self.flags, blind, argv=self.argv, say=lambda m: None)["hinted"], 0,
+                         "control: with no engine named the same flags find no file to show")
+
     def test_the_flags_are_the_ones_expected(self):
         kinds = {f.heading: sorted({r["kind"] for r in f.reasons}) for f in self.flags}
         self.assertEqual(kinds, {"moved": ["maybe-stale"], "moved too": ["maybe-stale"], "gone": ["stale-hard"],

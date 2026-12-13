@@ -145,6 +145,13 @@ def tree_of(corpus: str) -> str | None:
         return os.path.dirname(parent)
     # The fabric's own memory/ sits in its operator tree, operator/ inside the engine checkout (move-plan step B):
     # its anchors name engine paths, so the checkout is the tree, not operator/.
+    # An operator named by AGENT_FABRIC_OPERATOR outside the engine is its own tree, whatever its directory is called: the
+    # `operator/` guess below would answer the parent of one that happens to be named `operator`. Where that parent is an engine
+    # checkout (it holds tools/fabric/roots.py: a clone of the engine with its operator/ inside) the guess is right and stands.
+    if roots.operator_named(os.environ) and not os.path.isfile(os.path.join(os.path.dirname(parent), "tools", "fabric", "roots.py")):
+        named, engine_here = (os.path.realpath(roots.operator_root(os.environ)), os.path.realpath(roots.engine_root(os.environ)))
+        if os.path.realpath(parent) == named and os.path.commonpath([named, engine_here]) not in (named, engine_here):
+            return parent
     engine = os.path.dirname(parent)
     return engine if roots.operator_root(environ={}, engine=engine) == parent else parent
 

@@ -78,6 +78,7 @@ class Corpus:
     root: str
     tree: str
     own_project: str | None
+    engine: str | None = None   # the checkout that holds this corpus's engine paths when `tree` is an operator apart from it
 
 
 @dataclass
@@ -92,7 +93,10 @@ def corpora_of(project: str, fabric_root: str, working_copy: str | None) -> list
     fabric_memory = roots.memory_dir(engine=fabric_root)
     # The tree its paths are relative to: the operator's repository when its memory/ lies outside the engine, whose engine
     # paths memory_check.check then judges in the engine (engine_of); the engine itself otherwise.
-    out = [Corpus("f", layout.FABRIC_PROJECT_ID, fabric_memory, memory_check.tree_of(fabric_memory) or fabric_root, layout.FABRIC_PROJECT_ID)]
+    tree = memory_check.tree_of(fabric_memory) or fabric_root
+    # The engine is the tree this run was given, not the one the code runs from (assemble --fabric names it, and exports no AGENT_FABRIC_ROOT).
+    engine = memory_check.engine_of(fabric_memory, tree, {**os.environ, "AGENT_FABRIC_ROOT": fabric_root})
+    out = [Corpus("f", layout.FABRIC_PROJECT_ID, fabric_memory, tree, layout.FABRIC_PROJECT_ID, engine)]
     if working_copy:
         # The fabric's own project has both corpora in one checkout: one label each, or the hints' sources and the
         # flags' keys of the two would be one.
@@ -107,15 +111,14 @@ def gather(corpora: list[Corpus], report: dict, history: "memory_check.History |
     flags: list[memory_flags.Flag] = []
     sources: dict[str, dict] = {}
     for c in corpora:
-        rows = memory_check.check(c.root, c.tree, project=c.own_project, history=history)
+        rows = memory_check.check(c.root, c.tree, project=c.own_project, history=history, engine=c.engine)
         flags += memory_flags.flags_from_rows(c.label, rows, memory_flags.REPORT_PREFIX[c.prefix])
-        # The engine holds what the operator's tree does not: the hints look for an anchor's last change there.
-        trees = [t for t in (c.tree, memory_check.engine_of(c.root, c.tree)) if t]
+        trees = [c.tree]
         for sl in memory_check.read_corpus(c.root):
             for t in memory_check.origin_trees(sl.get("meta") or {}, c.tree, c.own_project)[0]:
                 if t not in trees:
                     trees.append(t)
-        sources[c.label] = {"corpus": c.root, "trees": trees, "tree": c.tree, "own_project": c.own_project}
+        sources[c.label] = {"corpus": c.root, "trees": trees, "tree": c.tree, "engine": c.engine, "own_project": c.own_project}
     by_prefix = {c.prefix: c.root for c in corpora}
     labels = {c.prefix: c.label for c in corpora}
     memory_flags.flags_from_marks(report.get("memory_marks") or {}, by_prefix, labels, into=flags)
