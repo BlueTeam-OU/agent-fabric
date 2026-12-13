@@ -267,7 +267,14 @@ and the agent-fabric commit it was filtered from. The checker leaves out
 what that tip reaches, and the merge that brings it in is signed and
 judged as any other. That entry lands in agent-fabric before step C's
 pull request is pushed. Step D adds its own tip beside it, after its
-re-run and before its merge is pushed.
+re-run and before its merge is pushed. That entry is itself a change to
+`operator/policies/signing.json` after the commit the re-run was filtered
+from, so the filtered tip cannot hold it: it is the one §1 change step D
+carries by hand. The pull request that merges the tip into
+blueteam-fabric adds the same entry to its `policies/signing.json` as an
+ordinary signed commit, and step D's check that the operator's `main`
+holds exactly `origin/main:operator` then holds with the entry on both
+sides.
 
 ```sh
 git clone --no-local --no-tags --single-branch --branch main <agent-fabric> scratch && cd scratch
