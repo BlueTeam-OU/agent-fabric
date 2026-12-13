@@ -187,9 +187,12 @@ def attach_hints(flags: list, sources: dict[str, dict], *, run: Callable[..., An
                 project = anchor_syntax.split(reason["what"])[0]
                 if project:           # judged in the named project's checkout (memory_check.named_trees), not the slice's origins
                     named = memory_check.named_trees(project, metas[flag.corpus][flag.slice], src["tree"], src.get("own_project")) if "tree" in src else ([], [])
-                    tree = holder_tree(reason["what"], named[0])
+                    where = named[0]
                 else:
-                    tree = holder_tree(reason["what"], src.get("trees", []))
+                    where = src.get("trees", [])
+                # The tree the check judged the path in: the engine's for an engine path of an operator's corpus (held_in_trees).
+                where = memory_check.held_in_trees(path, where, src["tree"], src.get("engine"), project, src.get("own_project")) if "tree" in src else where
+                tree = holder_tree(reason["what"], where)
                 # Keyed by the checkout as well as the path: `x.py` of the origin and `other:x.py` are two files.
                 label = f"{project}:{path}" if project else path
                 if tree and (tree, path) not in seen:
