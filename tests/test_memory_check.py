@@ -784,5 +784,87 @@ class Output(Tree):
         self.assertEqual([r["verdict"] for r in rows], ["stale-hard", "fresh", "no-anchor", "unchecked"])
 
 
+class TwoTrees(unittest.TestCase):
+    """Step D (docs/split/move-plan.md): the operator's repository is a tree of its own, and its memory/ names engine
+    paths and operator paths alike. Each is judged in the tree that holds it, never "gone" for being in the other."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="memcheck-two-")
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.engine = os.path.join(self.base, "engine")
+        self.operator = os.path.join(self.base, "operator-repo")
+        for root, rel in ((self.engine, "tools/fabric/layout.py"), (self.engine, "docs/adr/ADR-001.md"), (self.engine, "runtime/x.sh"),
+                          (self.operator, "policies/authority.json"), (self.operator, "docs/live-checks/c.md"),
+                          (self.operator, "tools/fabric/only_in_operator.py"), (self.engine, "routing/profiles.json")):
+            self.write(root, rel, "x\n")
+        self.corpus = os.path.join(self.operator, "memory")
+        self.write(self.operator, "memory/domains/d/domain/a.md", slice_text(
+            ("anchors", anchored("t", ["tools/fabric/layout.py::x", "tools/fabric/gone.py", "policies/authority.json",
+                                       "policies/missing.json", "tools/fabric/only_in_operator.py",
+                                       "routing/profiles.json"], observed=None)),
+            ("cited", "`tools/fabric/layout.py`, `tools/fabric/gone.py`, `docs/live-checks/c.md`, `docs/live-checks/gone.md`, "
+                      "`tools/fabric/only_in_operator.py`, `runtime/x.sh`, `runtime/gone.sh`")))
+
+    def write(self, root, rel, text):
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def report(self, *args, operator=True):
+        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, **({"AGENT_FABRIC_OPERATOR": self.operator} if operator else {})}
+        r = subprocess.run([sys.executable, TOOL, self.corpus, "--json", *args], capture_output=True, text=True, env=env,
+                           timeout=60, stdin=subprocess.DEVNULL, check=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r)
+        return {s["heading"]: s for s in json.loads(r.stdout)["sections"]}
+
+    def test_an_anchor_is_judged_in_the_tree_that_holds_it(self):
+        rows = self.report()["anchors"]["anchors"]
+        # the engine's exist there and are gone there; the operator's are looked for in the operator; and a file of the
+        # right name in the wrong tree (only_in_operator.py, profiles.json) proves nothing
+        self.assertEqual({a["anchor"]: a["status"] for a in rows},
+                         {"tools/fabric/layout.py::x": "exists", "tools/fabric/gone.py": "stale-hard",
+                          "policies/authority.json": "exists", "policies/missing.json": "stale-hard",
+                          "tools/fabric/only_in_operator.py": "stale-hard", "routing/profiles.json": "stale-hard"})
+
+    def test_a_cited_path_is_judged_in_the_tree_that_holds_it(self):
+        paths = self.report()["cited"]["paths"]
+        self.assertEqual({p["path"]: p["status"] for p in paths},
+                         {"tools/fabric/layout.py": "exists", "tools/fabric/gone.py": "stale-hard", "docs/live-checks/c.md": "exists",
+                          "docs/live-checks/gone.md": "stale-hard", "tools/fabric/only_in_operator.py": "stale-hard",
+                          "runtime/x.sh": "exists", "runtime/gone.sh": "stale-hard"})
+
+    def test_with_no_operator_named_the_corpus_tree_judges_everything_as_before(self):
+        # a control (passes before the change too): the old findings stay
+        rows = self.report(operator=False)["anchors"]["anchors"]
+        self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/layout.py::x"], "stale-hard")
+        self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/only_in_operator.py"], "exists")
+
+    def test_an_operator_inside_the_engine_is_one_tree(self):
+        self.assertIsNone(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.operator}))
+        inside = os.path.join(self.engine, "operator")
+        os.makedirs(inside)
+        self.assertIsNone(memory_check.engine_of(os.path.join(inside, 'memory'), inside, {"AGENT_FABRIC_OPERATOR": inside, "AGENT_FABRIC_ROOT": self.engine}))
+        self.assertEqual(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.engine}),
+                         os.path.realpath(self.engine))
+
+    def test_the_operators_own_project_memory_is_judged_in_its_own_tree(self):
+        self.write(self.operator, ".agent-fabric/memory/domains/d/domain/b.md", slice_text(
+            ("p", anchored("t", ["scripts/only_op.sh", "tools/fabric/layout.py"], observed=None))))
+        self.write(self.operator, "scripts/only_op.sh", "x\n")
+        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}
+        r = subprocess.run([sys.executable, TOOL, os.path.join(self.operator, ".agent-fabric", "memory"), "--json"], capture_output=True,
+                           text=True, env=env, timeout=60, stdin=subprocess.DEVNULL, check=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r)
+        (row,) = json.loads(r.stdout)["sections"]
+        self.assertEqual({a["anchor"]: a["status"] for a in row["anchors"]},
+                         {"scripts/only_op.sh": "exists", "tools/fabric/layout.py": "stale-hard"})
+
+    def test_an_explicit_tree_is_the_one_tree(self):
+        # a control (passes before the change too): --tree names where the paths are
+        rows = self.report("--tree", self.operator)["anchors"]["anchors"]
+        self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/layout.py::x"], "stale-hard")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
