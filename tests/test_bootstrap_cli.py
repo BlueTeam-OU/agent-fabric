@@ -277,8 +277,8 @@ def make_pristine(script: str) -> str:
         "    store = sys.argv[sys.argv.index('--store') + 1]\n"
         "    subprocess.run(['git', '-C', store, 'config', 'agent-fabric.trustedbase', 'HEAD'], check=True)\n"
         "sys.exit(rc)\n")
-    put(roots.projects_registry(environ={}, engine=d), json.dumps(REGISTRY, indent=2) + "\n")
-    put(roots.policy("auto-mode.json", environ={}, engine=d), json.dumps({"environment": {"Organization": "a fixture organization"},
+    put(roots.projects_registry(environ={}, root=os.path.join(d, "operator")), json.dumps(REGISTRY, indent=2) + "\n")
+    put(roots.policy("auto-mode.json", environ={}, root=os.path.join(d, "operator")), json.dumps({"environment": {"Organization": "a fixture organization"},
                                                      "allow": [], "soft_deny": [], "hard_deny": []}) + "\n")
     git("init", "-q", d)
     git("-C", d, "add", "-A")

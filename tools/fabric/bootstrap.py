@@ -880,7 +880,7 @@ class Bootstrap:
         written) when it cannot be read: no working copy is then touched."""
         if not hasattr(self, "_signing_policy"):
             try:
-                self._signing_policy = signing_policy.load(roots.policy("signing.json", engine=self.root))
+                self._signing_policy = signing_policy.load(roots.policy("signing.json"))
             except signing_policy.PolicyError as e:
                 warn(f"  !  {e}; no working copy's signing settings written")
                 self.failed += 1
@@ -1025,7 +1025,7 @@ class Bootstrap:
         own_common = self.common_dir(self.root)
         trusted = [self.projects, self.root]
         try:
-            registry = workingcopy.load_registry(roots.projects_registry(engine=self.root))
+            registry = workingcopy.load_registry(roots.projects_registry())
             self_pid = workingcopy.resolve(self.root, registry).get("project") or ""
             if self_pid:
                 self.repoint(self.root, self_pid, registry)
@@ -1047,7 +1047,7 @@ class Bootstrap:
                 continue
             try:
                 # the fabric this bootstrap runs in, outranked by an exported operator, as every reader of the registry
-                registry = workingcopy.load_registry(roots.projects_registry(engine=self.root))
+                registry = workingcopy.load_registry(roots.projects_registry())
                 pid = workingcopy.resolve(wc, registry).get("project") or ""
             except SystemExit as e:
                 warn(f"  !  {wc}: {e.code}; its hooksPath and trust left as they are")

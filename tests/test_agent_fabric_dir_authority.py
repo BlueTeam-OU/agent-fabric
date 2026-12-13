@@ -103,18 +103,20 @@ def main() -> int:
     try:
         top = os.path.join(tmp, "proj")
         sib = os.path.join(tmp, "agent-fabric")
-        os.makedirs(roots.policies_dir(environ={}, engine=top))
-        os.makedirs(roots.policies_dir(environ={}, engine=sib))
-        check("the default", da.owner_role_of(top, {}, "main") == "fabric-coordinator")
-        with open(roots.policy("authority.json", environ={}, engine=sib), "w") as f:
+        os.makedirs(roots.policies_dir(environ={}, root=os.path.join(top, "operator")))
+        os.makedirs(roots.policies_dir(environ={}, root=os.path.join(sib, "operator")))
+        op = lambda d: {"AGENT_FABRIC_OPERATOR": os.path.join(d, "operator")}
+        check("the default", da.owner_role_of(top, op(top), "main") == "fabric-coordinator")
+        with open(roots.policy("authority.json", environ={}, root=os.path.join(sib, "operator")), "w") as f:
             json.dump({"role_definitions": {"role": "sibling"}}, f)
-        check("the sibling checkout", da.owner_role_of(top, {}, "main") == "sibling")
+        check("an exported operator's file", da.owner_role_of(top, op(sib), "main") == "sibling")
+        check("a sibling checkout beside the project is no longer looked in", da.owner_role_of(top, op(top), "main") == "fabric-coordinator")
         elsewhere = os.path.join(tmp, "elsewhere")
-        os.makedirs(roots.policies_dir(environ={}, engine=elsewhere))
-        with open(roots.policy("authority.json", environ={}, engine=elsewhere), "w") as f:
+        os.makedirs(roots.policies_dir(environ={}, root=os.path.join(elsewhere, "operator")))
+        with open(roots.policy("authority.json", environ={}, root=os.path.join(elsewhere, "operator")), "w") as f:
             json.dump({"role_definitions": {"role": "named"}}, f)
-        check("$AGENT_FABRIC_ROOT", da.owner_role_of(top, {"AGENT_FABRIC_ROOT": os.path.join(tmp, "elsewhere")}, "main")
-              == "named")
+        check("$AGENT_FABRIC_ROOT no longer selects an operator", da.owner_role_of(top, {**op(top), "AGENT_FABRIC_ROOT": elsewhere}, "main")
+              == "fabric-coordinator")
 
         print("in agent-fabric itself the owner is the base's, never the branch's")
         fab = os.path.join(tmp, "fab")

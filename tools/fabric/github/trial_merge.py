@@ -405,7 +405,7 @@ def project_trial_config(top: str, fabric: str) -> str:
         pid = workingcopy.resolve(top).get("project")
     except (Exception, SystemExit):   # a marker naming nothing the registry knows exits: no project, no check
         pid = None
-    return roots.project_integration(pid, "gh", "trial.json", engine=fabric) if pid else ""
+    return roots.project_integration(pid, "gh", "trial.json") if pid else ""
 
 
 def run(argv: list[str]) -> int:

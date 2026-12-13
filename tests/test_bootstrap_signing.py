@@ -68,7 +68,7 @@ def put(path: str, content: str, mode: int | None = None) -> None:
 
 def policy(repos: dict, default_key: str | None = None) -> None:
     default = {"format": "ssh", "since": None, **({"key": default_key} if default_key else {})}
-    put(roots.policy("signing.json", engine=FABRIC), json.dumps({"default": default, "repositories": repos}))
+    put(roots.policy("signing.json", root=os.path.join(FABRIC, "operator")), json.dumps({"default": default, "repositories": repos}))
 
 
 def git(repo: str, *args: str) -> subprocess.CompletedProcess:
@@ -102,6 +102,7 @@ def main() -> None:
     for k in [k for k in os.environ if k.startswith("AGENT_FABRIC_")]:
         del os.environ[k]
     os.environ["AGENT_FABRIC_LOCAL_BIN"] = LOCAL_BIN
+    os.environ[roots.ENV_OPERATOR] = os.path.join(FABRIC, "operator")   # the fixture's registry and policy are found only through it
     os.environ["FAKE_SIGN_LOG"] = LOG
     # The stand-in prints what fabric-sign key prints for each format, or
     # fails as fabric-sign does without the account's key.
@@ -111,7 +112,7 @@ def main() -> None:
         '[ "$1" = ready ] && { [ -n "$FAKE_SIGN_NOT_READY" ] && { echo "fabric-sign ready: step 3 sign and timestamp: $FAKE_SIGN_NOT_READY" >&2; exit 1; }; exit 0; }\n'
         '[ "$FAKE_SIGN_FAIL" = 1 ] && { echo "fabric-sign key: no store key for this account" >&2; exit 1; }\n'
         f'[ "$2" = ssh ] && echo "{SSH_KEY}" || echo "{PGP_KEY}"\n', 0o755)
-    put(roots.projects_registry(engine=FABRIC), json.dumps(REGISTRY))
+    put(roots.projects_registry(root=os.path.join(FABRIC, "operator")), json.dumps(REGISTRY))
     os.makedirs(LOCAL_BIN)
     os.symlink(os.path.join(FABRIC, "bin", "fabric-sign"), LINK)
     policy({"acme/widget": {"format": "ssh", "since": None}, "oldorg/thing": {"format": "openpgp"}})
@@ -246,7 +247,7 @@ def main() -> None:
         check(f"...ready {label}: " + ("both copies written" if not not_ready else "neither copy written"),
               all((cfg(c, "commit.gpgsign") == "true") == (not not_ready) for c in copies), [cfg(c, "commit.gpgsign") for c in copies])
 
-    put(roots.policy("signing.json", engine=FABRIC), "{broken")
+    put(roots.policy("signing.json", root=os.path.join(FABRIC, "operator")), "{broken")
     b = bootstrap.Bootstrap(PROJECTS, False, root=FABRIC)
     b, out1, err1 = run(fresh, "widget", b=b)
     b, out2, err2 = run(wc, "widget", b=b)

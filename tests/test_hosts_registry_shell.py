@@ -68,7 +68,7 @@ class Resolution(unittest.TestCase):
         """Where roots.py puts a tree's registry: the operator's and the clone's are operator trees (the file at
         their top), the engine's holds it under operator/ (step B). environ={} so no exported variable moves it."""
         if source == "engine":
-            return roots.hosts_registry(engine=self.trees[source], environ={})
+            return roots.hosts_registry(root=os.path.join(self.trees[source], "operator"), environ={})
         return roots.hosts_registry(root=self.trees[source], environ={})
 
     def have(self, *sources: str) -> None:

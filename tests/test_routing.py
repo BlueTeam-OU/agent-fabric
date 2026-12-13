@@ -44,9 +44,11 @@ def scratch_root(tmp: str, distinct: bool = True) -> str:
                     ignore=shutil.ignore_patterns(*instance_fixtures.ROUTING_OPERATOR_IGNORE))
     for name in ("capabilities.json", "effort.json") if distinct else ():
         shutil.copy2(os.path.join(FIXTURE, name), os.path.join(root, "routing", name))
-    overlay = os.path.dirname(roots.routing_profiles(engine=root))    # step B: the operator's half sits in <root>/operator/routing
+    overlay = os.path.dirname(roots.routing_profiles(root=os.path.join(root, "operator")))    # step B: the operator's half sits in <root>/operator/routing
     os.makedirs(overlay)
     instance_fixtures.write_routing_overlay(overlay)
+    # Routing reads the exported operator, never <root>/operator; main() clears it between cases.
+    os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(root, "operator")
     os.makedirs(os.path.join(root, "runtime", "claude-code"))
     shutil.copy2(os.path.join(ROOT, "runtime", "claude-code", "aliases.json"),
                  os.path.join(root, "runtime", "claude-code", "aliases.json"))
@@ -125,7 +127,7 @@ def test_native_path_pins_haiku_and_sonnet_5_5_low_and_opus_5_5_above(tmp: str) 
     assert (s["model"], s["source"]) == ("claude-opus-5[1m]", "local"), s
     # An agent layer moves that agent's session and nobody else's (the test
     # replaces the live layers with its own, so it holds whatever they say).
-    prof = roots.routing_profiles(engine=root)
+    prof = roots.routing_profiles(root=os.path.join(root, "operator"))
     doc = json.load(open(prof, encoding="utf-8"))
     doc["agents"] = {"architect-cto-01": {"providers": {"anthropic": {"session": "claude-fable-5-1"}}}}
     json.dump(doc, open(prof, "w", encoding="utf-8"))
@@ -302,7 +304,7 @@ def test_the_session_level_is_judged_like_a_class(tmp: str) -> None:
     # class asks medium; code-low's acknowledgement already says so.
     doc["session"] = "code-low"
     json.dump(doc, open(path, "w", encoding="utf-8"))
-    prof = roots.routing_profiles(engine=root)
+    prof = roots.routing_profiles(root=os.path.join(root, "operator"))
     p = json.load(open(prof, encoding="utf-8"))
     p["defaults"]["providers"]["openrouter"]["session"] = "code-low"
     json.dump(p, open(prof, "w", encoding="utf-8"))
@@ -342,7 +344,7 @@ def test_a_profile_layer_names_its_sessions_level(tmp: str) -> None:
     layer's own level: nearest layer first, judged exact on the layer's
     session model, and refused where a provider launches no session."""
     root = scratch_root(tmp)
-    prof = roots.routing_profiles(engine=root)
+    prof = roots.routing_profiles(root=os.path.join(root, "operator"))
     p = json.load(open(prof, encoding="utf-8"))
     base = routing.session_effort("anthropic", root=root)
     p.setdefault("roles", {})["lawyer"] = {"providers": {"anthropic": {"session": "claude-opus-5-5",
@@ -727,7 +729,7 @@ def test_a_trailing_newline_does_not_make_a_model_id_or_a_preset(tmp: str) -> No
     """`$` matches before a final newline; the committed JSON files carry
     arbitrary strings, so "x/y\\n" must read as the malformed id it is."""
     root = scratch_root(tmp)
-    path = roots.routing_policy("review-grade.json", engine=root)
+    path = roots.routing_policy("review-grade.json", root=os.path.join(root, "operator"))
     d = json.load(open(path, encoding="utf-8"))
     d["models"].append("z-ai/glm-5.3\n")
     json.dump(d, open(path, "w", encoding="utf-8"))
@@ -819,11 +821,19 @@ def test_an_exported_operator_outranks_the_handed_tree_for_its_data(tmp: str) ->
     doc["defaults"]["providers"]["anthropic"]["session"] = "claude-haiku-5-5"
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(doc, fh)
-    shutil.rmtree(os.path.dirname(roots.routing_policy("x", engine=engine)))
-    assert routing.resolve_session(root=engine, provider="anthropic")["model"] != "claude-haiku-5-5"
     saved = os.environ.get("AGENT_FABRIC_OPERATOR")
-    os.environ["AGENT_FABRIC_OPERATOR"] = operator
     try:
+        # The handed tree's own operator half is no longer a fallback: unexported, routing reads the login's
+        # clone (an empty home here), not <engine>/operator.
+        os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        with instance_fixtures.login_home_at(roots, os.path.join(tmp, "no-clone-home")):
+            try:
+                routing.resolve_session(root=engine, provider="anthropic")
+            except KeyError:
+                pass
+            else:
+                raise AssertionError("routing read <engine>/operator without an exported operator")
+        os.environ["AGENT_FABRIC_OPERATOR"] = operator
         assert routing.resolve_session(root=engine, provider="anthropic")["model"] == "claude-haiku-5-5"
         assert routing.load_review_grade(engine).get("models"), "the review grade is the operator's"
     finally:
@@ -874,6 +884,7 @@ def main() -> int:
     ]
     failures = 0
     for case in cases:
+        os.environ.pop("AGENT_FABRIC_OPERATOR", None)
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 case(tmp) if case.__code__.co_argcount else case()

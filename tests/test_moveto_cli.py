@@ -245,7 +245,7 @@ def main() -> int:
         # proposes only ours. It calls `moveto` by name for clones: the tool
         # under test, through the same mocked getent and sudo.
         comp_root = f"{sandbox}/comp-root"
-        put(roots.hosts_registry(engine=comp_root, environ={}),
+        put(roots.hosts_registry(root=os.path.join(comp_root, "operator"), environ={}),
             f'{{"placement":{{"alpha-01":"{host}","beta-01":"{host}","gamma-01":"elsewhere"}}}}\n')
         os.symlink(UNDER_TEST, f"{bin_}/moveto")
 

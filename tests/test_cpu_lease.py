@@ -536,9 +536,9 @@ def main() -> int:
         # a tree of its own: the checkout's live policy would make the case follow the fleet's tuning.
         # Three slots is no default (cores_per_slot would give NPROC // 4 or 2), so only a read of this file passes.
         tree = f"{sandbox}/tree"
-        write_json(roots.policy("host-load.json", engine=tree),
+        write_json(roots.policy("host-load.json", root=os.path.join(tree, "operator")),
                    {"cores_per_slot": 4, "wait_s": 1500, "hosts": {HOST: {"cpu_slots": 3}}})
-        fe = env(AGENT_FABRIC_ROOT=tree)
+        fe = env(AGENT_FABRIC_ROOT=tree, AGENT_FABRIC_OPERATOR=os.path.join(tree, "operator"))
         del fe["AGENT_FABRIC_HOST_LOAD"]
         r = subprocess.run([sys.executable, "-I", LEASE, "cpu", "--who"], env=fe, capture_output=True, text=True, timeout=60)
         want = 3
@@ -612,11 +612,12 @@ def main() -> int:
         os.makedirs(f"{pfx}/bin")
         os.symlink(sys.executable, f"{pfx}/bin/fabric-python")
         root = f"{sandbox}/repo"
+        os.environ[roots.ENV_OPERATOR] = f"{root}/operator"   # the installer copies the policy from the operator root; popped in finally
         for src, _ in install_cpu_shims.PAYLOAD:
             os.makedirs(os.path.dirname(f"{root}/{src}"), exist_ok=True)
             shutil.copy(f"{HERE}/{src}", f"{root}/{src}")
         # instance data, absent from a stripped tree: the installer copies whatever the policy holds, so a stand-in will do
-        write_json(roots.policy("host-load.json", engine=root), {"cores_per_slot": 4, "hosts": {HOST: {"cpu_slots": 2}}})
+        write_json(roots.policy("host-load.json", root=os.path.join(root, "operator")), {"cores_per_slot": 4, "hosts": {HOST: {"cpu_slots": 2}}})
         first = install_cpu_shims.install(pfx, root)
         again = install_cpu_shims.install(pfx, root)
         directory = first.split(": ", 1)[1]
@@ -655,7 +656,7 @@ def main() -> int:
               "the cpu lease shim is not installed" in r.stderr and "/usr/bin/cargo without a slot" in r.stderr
               and ((r.returncode == 0 and r.stdout.startswith("cargo ")) if real else r.returncode == 127), f"{r.returncode} {r.stderr}")
         # a changed payload is a new directory, the forwarders move, the old one goes
-        with open(roots.policy("host-load.json", engine=root), "w") as fh:
+        with open(roots.policy("host-load.json", root=os.path.join(root, "operator")), "w") as fh:
             fh.write(json.dumps({"hosts": {HOST: {"cpu_slots": 3}}}))
         third = install_cpu_shims.install(pfx, root)
         newdir = third.split(": ", 1)[1]
@@ -667,10 +668,10 @@ def main() -> int:
         r = subprocess.run([sys.executable, INSTALLER], env=env(), capture_output=True, text=True, timeout=60)
         check("install without root and without a test prefix: exit 1, one line, no traceback",
               r.returncode == 1 and "run it as root" in r.stderr and "Traceback" not in r.stderr and r.stdout == "", f"{r.returncode} {r.stderr}")
-        with open(roots.policy("host-load.json", engine=root), "w") as fh:
+        with open(roots.policy("host-load.json", root=os.path.join(root, "operator")), "w") as fh:
             fh.write("{}")
         snapshot = {t: open(f"{pfx}/bin/{t}").read() for t in ("cargo", "dotnet")}
-        os.unlink(roots.policy("host-load.json", engine=root))
+        os.unlink(roots.policy("host-load.json", root=os.path.join(root, "operator")))
         try:
             install_cpu_shims.install(pfx, root)
             failed = False
@@ -680,6 +681,7 @@ def main() -> int:
               failed and snapshot == {t: open(f"{pfx}/bin/{t}").read() for t in ("cargo", "dotnet")}
               and sorted(os.listdir(f"{pfx}/share/agent-fabric")) == [os.path.basename(newdir)])
     finally:
+        os.environ.pop(roots.ENV_OPERATOR, None)
         for p in procs:
             if p.poll() is None:
                 p.kill()

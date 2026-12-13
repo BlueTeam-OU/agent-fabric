@@ -162,7 +162,7 @@ def _catalog_roles(root: str) -> set[str] | None:
     """The catalogue's role ids; None when it cannot be read, so the
     finding names the catalogue, not the role (review of #92)."""
     try:
-        with open(roots.role_catalog(engine=root), encoding="utf-8") as f:
+        with open(roots.role_catalog(), encoding="utf-8") as f:
             return {r["id"] for r in json.load(f).get("roles", [])}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -178,7 +178,7 @@ def arm_direct_findings(root: str) -> list[str]:
     for rel in _arm_jsons_in_read_tree(root):
         try:
             project = rel.split("/")[1]
-            doc = json.load(open(roots.project_integration(project, "gh", "arm.json", engine=root), encoding="utf-8"))
+            doc = json.load(open(roots.project_integration(project, "gh", "arm.json"), encoding="utf-8"))
         except (OSError, ValueError):
             continue  # arm_boundary_findings says the file is unusable
         if not isinstance(doc, dict) or "direct" not in doc:
@@ -274,7 +274,7 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
         try:
             # The tracked list names the project; its integration/ is instance data (ADR-045).
             project = rel.split("/")[1]
-            doc = json.load(open(roots.project_integration(project, "gh", "arm.json", engine=root), encoding="utf-8"))
+            doc = json.load(open(roots.project_integration(project, "gh", "arm.json"), encoding="utf-8"))
             b = doc["boundary"]
             paths = re.compile(b["paths"], re.I)
             exempt = re.compile(b["exempt"]) if b.get("exempt") else None
@@ -391,7 +391,7 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
         now = set(_arm_jsons_in_read_tree(root))
         removed = sorted(before - now)
         try:
-            with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
+            with open(roots.projects_registry(), encoding="utf-8") as fh:
                 registered = set((json.load(fh).get("projects") or {}))
         except (OSError, ValueError, AttributeError) as e:
             # Unknown is not "no project": an unreadable registry would
@@ -437,7 +437,7 @@ def _operator_base(root: str, base_ref: str) -> tuple[str, str, str, dict | None
     # The rules read the operator tree roots names (an exported AGENT_FABRIC_OPERATOR included); its base is
     # only this repository's when that tree is a checkout of it. Another tree compared against the login's
     # clone would read as patterns changed and records removed.
-    read = os.path.realpath(roots.operator_root(engine=root))
+    read = os.path.realpath(roots.operator_root())
     repo = os.path.realpath(og.git_dir)
     if read != repo and not read.startswith(repo + os.sep):
         return og.git_dir, "", "", None, (f"the operator tree read ({read}) is no checkout of the operator "
@@ -461,7 +461,7 @@ def _read_tree_files(root: str):
     None. None altogether when absence proves nothing: the engine that is
     not a checkout, or a checkout (its operator/ too) whose index is empty
     (nothing tracked proves nothing; the answer before j147)."""
-    tree = roots.operator_root(engine=root)
+    tree = roots.operator_root()
     top = _git().run(tree, "rev-parse", "--show-toplevel", check=False, timeout=60)
     real_tree, real_root = os.path.realpath(tree), os.path.realpath(root)
     # The engine's own tree, or the checkout's own operator/ (step B): one checkout, whose index lists a
@@ -503,11 +503,11 @@ def _arm_jsons_in_read_tree(root: str) -> list[str]:
     tree, tracked = read
     if tracked is None:
         try:
-            projects = os.listdir(roots.projects_dir(engine=root))
+            projects = os.listdir(roots.projects_dir())
         except OSError:
             return []
         tracked = {f"projects/{p}/integration/gh/arm.json" for p in projects
-                   if os.path.isfile(roots.project_integration(p, "gh", "arm.json", engine=root))}
+                   if os.path.isfile(roots.project_integration(p, "gh", "arm.json"))}
     return sorted(r for r in tracked if re.fullmatch(r"projects/[^/]+/integration/gh/arm\.json", r))
 
 
@@ -518,7 +518,7 @@ def arm_declared_findings(root: str) -> list[str]:
     PR is ready; arm_boundary_findings above checks the files that exist and
     never sees the one that was not written."""
     try:
-        with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             registered = sorted((json.load(fh).get("projects") or {}))
     except (OSError, ValueError, AttributeError):
         # An unreadable registry is host_registry_findings' and the
@@ -529,7 +529,7 @@ def arm_declared_findings(root: str) -> list[str]:
     if present is None:
         return []   # not a git checkout: nothing is tracked, so absence proves nothing
     declared = {p for p in registered
-                if present(roots.project_integration(p, "gh", "arm.json", engine=root))}
+                if present(roots.project_integration(p, "gh", "arm.json"))}
     return [f"projects/registry.json: project {p!r} has no projects/{p}/integration/gh/arm.json; "
             "fabric-pr arm refuses to arm a PR of a project whose security boundary it cannot read"
             for p in registered if p not in declared]
@@ -546,7 +546,7 @@ def gzcoord_declared_findings(root: str) -> list[str]:
     assert_not_control_channel's to refuse at run time; here a config that
     names one is a finding too, since no project's sessions may use it."""
     try:
-        with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             registered = sorted((json.load(fh).get("projects") or {}))
     except (OSError, ValueError, AttributeError):
         return []   # as arm_declared_findings: an unreadable registry is reported elsewhere
@@ -556,14 +556,14 @@ def gzcoord_declared_findings(root: str) -> list[str]:
     findings = []
     for p in registered:
         rel = f"projects/{p}/integration/gzcoord/config.json"
-        if not present(roots.project_integration(p, "gzcoord", "config.json", engine=root)):
+        if not present(roots.project_integration(p, "gzcoord", "config.json")):
             findings.append(f"projects/registry.json: project {p!r} has no {rel}; control under dual "
                             "and the presence ask outside carrier-only find no relay token file through it (until W16)")
             continue
         try:
             # The file integration_config reads: instance data, so the
             # operator's when one is exported (ADR-045), as arm.json is.
-            with open(roots.project_integration(p, "gzcoord", "config.json", engine=root), encoding="utf-8") as fh:
+            with open(roots.project_integration(p, "gzcoord", "config.json"), encoding="utf-8") as fh:
                 cfg = json.load(fh)
         except (OSError, ValueError) as e:
             findings.append(f"{rel}: unreadable ({type(e).__name__})")
@@ -682,7 +682,7 @@ def contributor_findings(root: str) -> list[str]:
     said here rather than found at a refused commit), names a catalogued role
     other than the owner, reaches nothing in CONTRIBUTOR_NEVER, and reaches
     CONTRIBUTOR_SUPPLY only through its `supplies`."""
-    path = roots.policy("authority.json", engine=root)
+    path = roots.policy("authority.json")
     try:
         text = open(path, encoding="utf-8").read()
         doc = json.loads(text)
@@ -701,7 +701,7 @@ def contributor_findings(root: str) -> list[str]:
     findings = []
     catalogued: set[str] | None
     try:
-        catalogued = {r["id"] for r in json.load(open(roots.role_catalog(engine=root),
+        catalogued = {r["id"] for r in json.load(open(roots.role_catalog(),
                                                         encoding="utf-8"))["roles"]}
     except (OSError, ValueError, KeyError, TypeError) as e:
         catalogued = None
@@ -752,7 +752,7 @@ class OperatorRules:
     """Asked once per run: `elsewhere` (no operator tree, and the marker set), and the labels said skipped."""
 
     def __init__(self, root: str) -> None:
-        self.elsewhere = roots.operator_checks_elsewhere(engine=root)
+        self.elsewhere = roots.operator_checks_elsewhere()
         self.skipped: list[str] = []
 
     def say(self, label: str, reads: str) -> None:
@@ -869,7 +869,7 @@ def _main() -> int:
     # yet moved, under projects/<id>/ here. Judged for every project whose
     # taxonomy this run can reach.
     taxonomy_schema = load_schema(root, os.path.join("projects", "schemas"), "taxonomy")
-    projects_root = roots.projects_dir(engine=root)
+    projects_root = roots.projects_dir()
     project_ids: list[str] = []
     taxonomy_roles: dict[str, set[str]] = {}   # project id -> the roles its taxonomy binds
     registry_ids: list[str] = []
@@ -878,7 +878,7 @@ def _main() -> int:
         op.say("the project bindings of registered projects (a working copy named to this run is still judged)",
                "projects/registry.json and projects/<id>/taxonomy.json")
     try:
-        registry_doc = json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
+        registry_doc = json.load(open(roots.projects_registry(), encoding="utf-8"))
         registry_ids = sorted((registry_doc.get("projects") or {}).keys())
         for old, new in workingcopy.renamed_ids(registry_doc).items():
             aliases.setdefault(new, []).append(old)
@@ -892,7 +892,7 @@ def _main() -> int:
             if not tax_path:
                 continue
             project_ids.append(pid)
-            where = (f"projects/{pid}/taxonomy.json" if tax_path.startswith(roots.operator_root(engine=root))
+            where = (f"projects/{pid}/taxonomy.json" if tax_path.startswith(roots.operator_root())
                      else f"{pid}:{layout.PROJECT_DIRNAME}/taxonomy.json")
             wc_root = layout.working_copy_for(pid)
             if wc_root:
@@ -1009,7 +1009,7 @@ def _main() -> int:
 
     # --- routing profiles --------------------------------------------------
     profiles_schema = load_schema(root, os.path.join("routing", "schemas"), "model-profiles")
-    profiles_path = roots.routing_profiles(engine=root)
+    profiles_path = roots.routing_profiles()
     if op.elsewhere:
         op.say("the routing profiles", "routing/profiles.json")
     elif profiles_schema and os.path.exists(profiles_path):
@@ -1020,16 +1020,16 @@ def _main() -> int:
             if not schema_findings:
                 findings += model_profile_findings(root, profiles, known_roles)
     findings += op.run("the account-switch policy", "routing/policies/account-switch.json",
-                       lambda: account_switch_findings(root, roots.routing_policy("account-switch.json", engine=root)))
+                       lambda: account_switch_findings(root, roots.routing_policy("account-switch.json")))
     findings += op.run("the availability policy", "routing/policies/availability.json",
-                       lambda: availability_findings(root, roots.routing_policy("availability.json", engine=root)))
-    lineage_path = os.path.join(roots.keys_dir(engine=root), "lineage.json")
+                       lambda: availability_findings(root, roots.routing_policy("availability.json")))
+    lineage_path = os.path.join(roots.keys_dir(), "lineage.json")
     findings += op.run("the personas", "identities/personas/ and identities/keys/lineage.json",
-                       lambda: personas_findings(roots.personas("surnames.json", engine=root),
-                                                 roots.personas("claims.json", engine=root), lineage_path))
+                       lambda: personas_findings(roots.personas("surnames.json"),
+                                                 roots.personas("claims.json"), lineage_path))
     findings += op.run("the signing policy", "policies/signing.json, policies/forge-keys/ and the registry",
-                       lambda: signing_findings(root, roots.policy("signing.json", engine=root),
-                                                roots.projects_registry(engine=root)))
+                       lambda: signing_findings(root, roots.policy("signing.json"),
+                                                roots.projects_registry()))
 
     # --- no hidden Unicode in text an agent reads (j305) ---------------------
     findings += hidden_unicode_findings(root)
@@ -1079,7 +1079,7 @@ def _main() -> int:
 
     # --- domain memory -----------------------------------------------------
     domain_slices: dict[str, list[str]] = {}
-    domains_root = roots.memory_dir("domains", engine=root)
+    domains_root = roots.memory_dir("domains")
     if op.elsewhere:
         op.say("the domain memory", "memory/domains/")
     elif os.path.isdir(domains_root):
@@ -1219,8 +1219,10 @@ def _main() -> int:
     if op.elsewhere:
         op.say("the corpus's staleness and dead-link warnings", "memory/")
     else:
-        staleness_warnings(roots.memory_dir(engine=root), "memory")
-        link_warnings(roots.memory_dir(engine=root), "memory", root, "",
+        # The corpus's anchors name engine paths: judged in the engine checkout this lint runs on, the move list's
+        # paths in the operator's tree (memory_check.check's `engine`), wherever that tree is.
+        staleness_warnings(roots.memory_dir(), "memory", engine=root)
+        link_warnings(roots.memory_dir(), "memory", root, "",
                       [layout.project_memory_root(p) for p in layout.list_projects()])
 
     # --- launch prompt sections --------------------------------------------

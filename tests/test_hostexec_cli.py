@@ -230,7 +230,7 @@ def main() -> int:
         engine = os.path.join(sandbox, "engine")
         for part in ("bin", "tools", "runtime"):
             shutil.copytree(os.path.join(ROOT, part), os.path.join(engine, part), ignore=shutil.ignore_patterns("__pycache__", "node_modules", "registry.json"))
-        engine_registry = roots.hosts_registry(engine=engine, environ={})
+        engine_registry = roots.hosts_registry(root=os.path.join(engine, "operator"), environ={})
         os.makedirs(os.path.dirname(engine_registry), exist_ok=True)
         with open(engine_registry, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "hosts": {"engine-host": {"platform": "debian", "ssh": None, "operator": ME, "fabric": engine}},

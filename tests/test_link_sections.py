@@ -29,19 +29,22 @@ def slice_with(body: str, name: str = "src") -> str:
 
 
 class Tree:
-    """An engine (fabric field memory) and a project corpus, with no operator and no engine override in the environment."""
+    """An engine, its operator (fabric field memory) beside it and named, and a project corpus, with no engine override
+    in the environment: unexported, the operator would be the login's clone."""
 
     def __enter__(self):
         self.saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
         self._tmp = tempfile.TemporaryDirectory()
         self.eng = os.path.join(self._tmp.name, "engine")
-        self.field = roots.memory_dir(engine=self.eng, environ={})
+        self.field = roots.memory_dir(root=os.path.join(self.eng, "operator"), environ={})
         self.proj = os.path.join(self._tmp.name, "proj", ".agent-fabric", "memory")
         os.makedirs(self.field)
         os.makedirs(self.proj)
+        os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(self.eng, "operator")
         return self
 
     def __exit__(self, *exc):
+        os.environ.pop("AGENT_FABRIC_OPERATOR", None)
         self._tmp.cleanup()
         for k, v in self.saved.items():
             if v is not None:

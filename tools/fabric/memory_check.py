@@ -143,10 +143,13 @@ def tree_of(corpus: str) -> str | None:
     parent = os.path.dirname(corpus)
     if os.path.basename(parent) == ".agent-fabric":
         return os.path.dirname(parent)
-    # The fabric's own memory/ sits in its operator tree, operator/ inside the engine checkout (move-plan step B):
-    # its anchors name engine paths, so the checkout is the tree, not operator/.
+    # An engine checkout from before move-plan step D kept the fabric's memory/ in its operator/: its anchors name
+    # engine paths, so the checkout is the tree, not operator/. The operator's own repository is its own tree
+    # (engine_of names the engine beside it).
     engine = os.path.dirname(parent)
-    return engine if roots.operator_root(environ={}, engine=engine) == parent else parent
+    if os.path.basename(parent) == "operator" and os.path.isfile(os.path.join(engine, roots.ENGINE_MARKER)):
+        return engine
+    return parent
 
 
 def on_move_list(path: str) -> bool:
@@ -161,12 +164,11 @@ def on_move_list(path: str) -> bool:
 
 
 def engine_of(corpus: str, tree: str, environ=None) -> str | None:
-    """The engine's checkout when `corpus` is the memory/ of the operator's own repository `tree`, outside the engine (AGENT_FABRIC_OPERATOR naming it, step D
-    of docs/split/move-plan.md), else None: the tree holds the paths it is asked about. An operator inside the engine
-    (operator/) or the engine itself is one tree, and the unset variable names none."""
+    """The engine's checkout when `corpus` is the memory/ of the operator's own repository `tree`, outside the engine
+    (roots.operator_root(): AGENT_FABRIC_OPERATOR, else the login's clone since step D of docs/split/move-plan.md),
+    else None: the tree holds the paths it is asked about. An operator inside the engine (operator/) or the engine
+    itself is one tree."""
     environ = os.environ if environ is None else environ
-    if not roots.operator_named(environ):
-        return None
     engine = os.path.realpath(roots.engine_root(environ))
     operator = os.path.realpath(tree)
     # The operator's own project memory (<operator>/.agent-fabric/memory) records the operator project's paths, in its own tree.

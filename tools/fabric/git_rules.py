@@ -244,7 +244,7 @@ def render(working_copy: str | None = None, *, repo: str | None = None, operator
 
 def _render(working_copy: str | None, repo: str | None, operator: str | None, engine: str | None,
             timeout: float | None) -> Rendered:
-    path = roots.projects_registry(root=operator, engine=engine)
+    path = roots.projects_registry(root=operator)
     # Absence is decided by the path, not by the parsed value: a file holding JSON null parses to None too, and
     # that is a malformed registry (target_of refuses it), never an empty one.
     if os.path.lexists(path):
@@ -274,7 +274,7 @@ def _render(working_copy: str | None, repo: str | None, operator: str | None, en
         notes.append(f"agent-fabric: the repository's git.md could not be read ({copy['git_md'].get('why', 'no reason recorded')}); "
                      f"the operator's text (else the engine's) is given in its place.")
     if text is None:
-        opr = roots.operator_root(engine=engine) if operator is None else operator
+        opr = roots.operator_root() if operator is None else operator
         for name, file in (("the operator's git.md", os.path.join(opr, "prompt", "git.md")),
                            ("the engine's git.md", os.path.join(roots.engine_root() if engine is None else engine,
                                                                 "identities", "prompt", "git.md"))):

@@ -52,7 +52,7 @@ def git_repo(path: str, remote: str) -> None:
 def fabric_fixture(tmp: str) -> str:
     """A fake agent-fabric root with one registered project."""
     root = os.path.join(tmp, "fabric")
-    registry = roots.projects_registry(engine=root, environ={})
+    registry = roots.projects_registry(root=os.path.join(root, "operator"), environ={})
     os.makedirs(os.path.dirname(registry))
     os.makedirs(os.path.join(root, "tools", "fabric"))
     with open(registry, "w", encoding="utf-8") as fh:
@@ -83,6 +83,7 @@ def test_agent_ignores_cwd_and_environment(tmp: str) -> None:
     renamed = os.path.join(tmp, "some-other-name")
     os.rename(repo, renamed)
     env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": os.path.join(tmp, "state"),
+           "AGENT_FABRIC_OPERATOR": os.path.join(root, "operator"),
            "USER": "not-the-agent", "LOGNAME": "not-the-agent", "AGENT_FABRIC_AGENT": "nope",
            "CLAUDE_PROJECT_DIR": renamed}
     seen = set()
@@ -97,7 +98,8 @@ def test_context_changes_while_agent_does_not(tmp: str) -> None:
     root = fabric_fixture(tmp)
     repo = os.path.join(tmp, "whatever-name")
     git_repo(repo, "https://example.com/org/demo")
-    env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": os.path.join(tmp, "state")}
+    env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": os.path.join(tmp, "state"),
+           "AGENT_FABRIC_OPERATOR": os.path.join(root, "operator")}
     inside = json.loads(sh(sys.executable, IDENTITY, "--json", "--cwd", repo, env=env).stdout)
     outside = json.loads(sh(sys.executable, IDENTITY, "--json", "--cwd", tmp, env=env).stdout)
     assert inside["agent"] == outside["agent"] == id_un()
@@ -112,7 +114,8 @@ def test_renaming_the_working_copy_keeps_project_and_agent(tmp: str) -> None:
     root = fabric_fixture(tmp)
     repo = os.path.join(tmp, "demo-one")
     git_repo(repo, "git@example.com:org/demo.git")
-    env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": os.path.join(tmp, "state")}
+    env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": os.path.join(tmp, "state"),
+           "AGENT_FABRIC_OPERATOR": os.path.join(root, "operator")}
     before = json.loads(sh(sys.executable, IDENTITY, "--json", "--cwd", repo, env=env).stdout)
     moved = os.path.join(tmp, "demo-main")
     os.rename(repo, moved)
@@ -124,7 +127,7 @@ def test_renaming_the_working_copy_keeps_project_and_agent(tmp: str) -> None:
 
 def test_project_is_matched_by_remote_not_by_directory_name(tmp: str) -> None:
     root = fabric_fixture(tmp)
-    registry = workingcopy.load_registry(roots.projects_registry(engine=root, environ={}))
+    registry = workingcopy.load_registry(roots.projects_registry(root=os.path.join(root, "operator"), environ={}))
     for url in ("git@example.com:org/demo.git", "https://example.com/org/demo/",
                 "ssh://git@example.com/org/demo.git", "EXAMPLE.com/org/demo"):
         assert workingcopy.project_for_remote(url, registry) == "demo", url
@@ -139,7 +142,7 @@ def test_project_is_matched_by_remote_not_by_directory_name(tmp: str) -> None:
 
 def test_marker_file_declares_the_project(tmp: str) -> None:
     root = fabric_fixture(tmp)
-    registry = workingcopy.load_registry(roots.projects_registry(engine=root, environ={}))
+    registry = workingcopy.load_registry(roots.projects_registry(root=os.path.join(root, "operator"), environ={}))
     repo = os.path.join(tmp, "no-remote")
     git_repo(repo, "git@example.com:org/unregistered.git")
     with open(os.path.join(repo, workingcopy.MARKER), "w", encoding="utf-8") as fh:
@@ -150,7 +153,7 @@ def test_marker_file_declares_the_project(tmp: str) -> None:
 
 def test_a_marker_naming_an_unknown_project_is_an_error_not_a_fallthrough(tmp: str) -> None:
     root = fabric_fixture(tmp)
-    registry = workingcopy.load_registry(roots.projects_registry(engine=root, environ={}))
+    registry = workingcopy.load_registry(roots.projects_registry(root=os.path.join(root, "operator"), environ={}))
     repo = os.path.join(tmp, "bad-marker")
     git_repo(repo, "git@example.com:org/demo.git")     # the remote alone would resolve to demo
     for content, word in (("dmeo\n", "'dmeo'"), ("", "empty")):

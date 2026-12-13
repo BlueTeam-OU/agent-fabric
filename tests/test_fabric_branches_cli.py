@@ -238,13 +238,15 @@ def main() -> int:
         git("remote", "set-head", "origin", "-d", cwd=wc2)
         git("config", "remote.origin.followRemoteHEAD", "never", cwd=wc2)
         fab = f"{t}/fab"
-        registry = roots.projects_registry(engine=fab)
+        # The tool no longer falls back to <root>/operator; the fixture names it.
+        fab_env = {**env, "AGENT_FABRIC_ROOT": fab, "AGENT_FABRIC_OPERATOR": os.path.join(fab, "operator")}
+        registry = roots.projects_registry(root=os.path.join(fab, "operator"))
         os.makedirs(os.path.dirname(registry))
         with open(registry, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "projects": {"herd": {"remotes": [], "default_branch": "master"}}}, fh)
         with open(f"{wc2}/.agent-fabric-project", "w", encoding="utf-8") as fh:
             fh.write("herd\n")
-        r = subprocess.run([CMD], cwd=wc2, env={**env, "AGENT_FABRIC_ROOT": fab}, stdout=subprocess.PIPE,
+        r = subprocess.run([CMD], cwd=wc2, env=fab_env, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, timeout=120)
         check("origin/HEAD unset: the registry's default_branch, master",
               r.returncode == 0 and "commits not on origin/master" in r.stdout, f"rc={r.returncode}\n{r.stdout}")
@@ -252,7 +254,7 @@ def main() -> int:
         # does not parse: refusals, prefixed, exit 2 — never a traceback.
         with open(f"{wc2}/.agent-fabric-project", "w", encoding="utf-8") as fh:
             fh.write("typo\n")
-        r = subprocess.run([CMD], cwd=wc2, env={**env, "AGENT_FABRIC_ROOT": fab}, capture_output=True,
+        r = subprocess.run([CMD], cwd=wc2, env=fab_env, capture_output=True,
                            text=True, timeout=120)
         check("a marker naming an unknown project: exit 2, a prefixed refusal",
               r.returncode == 2 and r.stderr.startswith("fabric-branches: ") and "does not know" in r.stderr,
@@ -260,7 +262,7 @@ def main() -> int:
         os.remove(f"{wc2}/.agent-fabric-project")
         with open(registry, "w", encoding="utf-8") as fh:
             fh.write("{")
-        r = subprocess.run([CMD], cwd=wc2, env={**env, "AGENT_FABRIC_ROOT": fab}, capture_output=True,
+        r = subprocess.run([CMD], cwd=wc2, env=fab_env, capture_output=True,
                            text=True, timeout=120)
         check("a registry that does not parse: exit 2, a prefixed refusal, no traceback",
               r.returncode == 2 and r.stderr.startswith("fabric-branches: ") and "Traceback" not in r.stderr,
@@ -268,7 +270,7 @@ def main() -> int:
         with open(registry, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "projects": {}}, fh)
         # Neither: unknown, never guessed as main.
-        r = subprocess.run([CMD], cwd=wc2, env={**env, "AGENT_FABRIC_ROOT": fab}, stdout=subprocess.PIPE,
+        r = subprocess.run([CMD], cwd=wc2, env=fab_env, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, timeout=120)
         check("neither: exit 2, the default branch said unknown, nothing counted against main",
               r.returncode == 2 and "default branch" in r.stdout and "origin/main" not in r.stdout,

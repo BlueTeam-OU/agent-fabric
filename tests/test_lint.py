@@ -38,6 +38,7 @@ And the layout rules the split into identities/ and memory/ introduced:
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import os
 import shutil
@@ -60,13 +61,27 @@ REAL_ALIASES = os.path.join(ROOT, "runtime", "claude-code", "aliases.json")
 REAL_I18N_SCHEMA = os.path.join(ROOT, "communication", "gzcoord", "i18n", "i18n.schema.json")
 PROJECT = "demo"
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
-import roots  # noqa: E402
+
+
+@contextlib.contextmanager
+def operator_at(tree: str):
+    """AGENT_FABRIC_OPERATOR naming OP(tree) for an in-process lint call, then as it was: unexported, lint reads the
+    login's clone (move-plan step D), never a fixture's operator/."""
+    saved = os.environ.get("AGENT_FABRIC_OPERATOR")
+    os.environ["AGENT_FABRIC_OPERATOR"] = OP(tree)
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        else:
+            os.environ["AGENT_FABRIC_OPERATOR"] = saved
 
 
 def OP(tree: str, *parts: str) -> str:
-    """A path in a fixture tree's operator data: where lint finds it with no operator exported (roots.operator_root:
-    <tree>/operator). The engine's own files stay at os.path.join(tree, ...)."""
-    return os.path.join(roots.operator_root(environ={}, engine=tree), *parts)
+    """A path in a fixture tree's operator data, <tree>/operator, which run_lint names as AGENT_FABRIC_OPERATOR.
+    The engine's own files stay at os.path.join(tree, ...)."""
+    return os.path.join(os.path.join(tree, "operator"), *parts)
 
 
 SKILL = """---
@@ -211,8 +226,9 @@ def run_lint(fabric: str, *extra: str) -> tuple[int, str]:
     wc = wc_demo(fabric)
     if os.path.isdir(wc) and not any(a.startswith(f"{PROJECT}=") for a in extra):
         extra = ("--working-copy", f"{PROJECT}={wc}", *extra)
-    # The caller's operator would outrank the fixture (ADR-045): the fixture is the whole tree.
-    env = {k: v for k, v in os.environ.items() if k != "AGENT_FABRIC_OPERATOR"}
+    # The fixture is the whole tree, its operator at OP(fabric): named, because unexported lint reads the login's
+    # clone (move-plan step D), and a caller's own operator would outrank the fixture (ADR-045).
+    env = {**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)}
     proc = subprocess.run([sys.executable, LINT, "--fabric", fabric, *extra], capture_output=True, text=True, env=env)
     return proc.returncode, proc.stdout + proc.stderr
 
@@ -595,9 +611,11 @@ def case_a_sibling_working_copy_is_linted_unasked() -> None:
             "demo": {"license": "Apache-2.0", "remotes": ["git@example.com:org/demo.git"]}}}, REUSE_OK)
         subprocess.run(["git", "-C", wc, "init", "-q"], check=True, env=git_env())
         subprocess.run(["git", "-C", wc, "remote", "add", "origin", "git@example.com:org/demo.git"], check=True, env=git_env())
-        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric], capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric], capture_output=True, text=True,
+                              env={**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)})
         assert proc.returncode != 0 and "STALE WORDING" in proc.stdout + proc.stderr, f"the sibling's drifted index passed unasked:\n{proc.stdout}{proc.stderr}"
-        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--no-siblings"], capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--no-siblings"], capture_output=True, text=True,
+                              env={**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)})
         assert proc.returncode == 0, f"--no-siblings still looked beside the checkout:\n{proc.stdout}{proc.stderr}"
 
 
@@ -1621,7 +1639,7 @@ def case_a_skill_carries_rules_not_occasions() -> None:
     import sys as _s
     _s.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     import lint as L
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         write(OP(root, "runtime", "hosts", "registry.json"),
               json.dumps({"version": 1, "hosts": {}, "placement": {"web-dev-01": "h", "user": "h"}}))
         good = os.path.join(root, "policies", "good", "SKILL.md")
@@ -1861,7 +1879,7 @@ def case_a_committed_agent_key_needs_its_lineage() -> None:
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
     AID = "019bbe31-2fff-7a2f-9849-96bdf286e011"   # a UUIDv7 born 2026-01-14T20:27:33.247Z
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         assert lint.key_lineage_findings(root) == [], "no keys committed yet is clean"
         keys = OP(root, "identities", "keys")
         os.makedirs(keys)
@@ -1969,7 +1987,7 @@ def case_arm_direct_block() -> None:
     spec = importlib.util.spec_from_file_location("fabric_lint_direct_under_test", LINT)
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         g = lambda *a: subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, env=git_env())
         rel = os.path.join("projects", "demo", "integration", "gh", "arm.json")
 
@@ -2028,7 +2046,7 @@ def case_arm_boundary_history_reads_a_base_from_before_the_move() -> None:
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test_f13", LINT)
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         g = lambda *a: subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, env=git_env())
         rel = os.path.join("projects", "demo", "integration", "gh", "arm.json")
         doc = {"boundary": {"paths": "^src/|key", "exempt": "^docs/", "cases": ["src/a.rs", "lib/key.rs"]}}
@@ -2149,7 +2167,7 @@ def case_arm_boundary_cases_only_leave_retired() -> None:
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         g = lambda *a: subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, env=git_env())
         rel = os.path.join("projects", "demo", "integration", "gh", "arm.json")
         def arm(cases, retired=None, paths="^src/|key", exempt="^docs/", changes=None, waiver_role=None):
@@ -2315,7 +2333,7 @@ def case_every_registered_project_declares_an_arm_json() -> None:
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         g = lambda *a: subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, env=git_env())
         g("init", "-q", "-b", "main")
         write(OP(root, "projects", "registry.json"),
@@ -2342,7 +2360,7 @@ def case_every_registered_project_declares_a_gzcoord_config() -> None:
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
     good = json.dumps({"relay_url": "http://127.0.0.1:8765", "channel": "x:gzcoord"})
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         g = lambda *a: subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, env=git_env())
         cfg = lambda p: OP(root, "projects", p, "integration", "gzcoord", "config.json")
         g("init", "-q", "-b", "main")
@@ -2526,17 +2544,20 @@ def case_read_tree_listing_and_its_two_edges() -> None:
                 got = lint.arm_boundary_findings(engine, base_ref="no-such-ref")
                 assert any("not a usable arm.json" in f for f in got), \
                     (kind, "arm_boundary_findings never listed the operator's arm.json", got)
-                os.environ.pop("AGENT_FABRIC_OPERATOR")
+                # An operator tree that is not there (unexported, the login's clone would be read: live data).
+                os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(root, "no-operator")
                 assert lint.arm_direct_findings(engine) == [], (kind, "no operator: the engine has none to check")
 
         # 2. empty index: the old answer, [] , in the engine and as the operator
         for as_operator in (False, True):
             with tempfile.TemporaryDirectory() as root:
                 tree = os.path.join(root, "tree")
-                # as the engine, the checkout's own operator/ holds the registry; as the operator, the tree is it
-                write(os.path.join(tree if as_operator else roots.operator_root(environ={}, engine=tree), "projects", "registry.json"), registry)
+                # as the engine, the checkout's own operator/ holds the registry (named: since step D no engine tree
+                # selects it); as the operator, the tree is it
+                write(os.path.join(tree if as_operator else os.path.join(tree, "operator"), "projects", "registry.json"), registry)
                 git(tree, "init", "-q", "-b", "main")
                 engine = os.path.join(root, "engine") if as_operator else tree
+                os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(tree, "operator")
                 if as_operator:
                     write(os.path.join(engine, "projects", "registry.json"), registry)
                     git(engine, "init", "-q", "-b", "main")
@@ -2955,7 +2976,7 @@ def case_a_generic_file_names_no_managed_project_but_the_fence() -> None:
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
     project = lint.CARRIER_FENCE[0].split("/")[1]
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         write(OP(root, "projects", "registry.json"),
               json.dumps({"projects": {"agent-fabric": {}, project: {}}}))
         src = os.path.join(root, "tools", "fabric", "fence.py")
@@ -2975,7 +2996,7 @@ def case_the_operator_is_the_fabrics_own_name() -> None:
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
     from fabric_lint_rules import docs
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         write(OP(root, "projects", "registry.json"),
               json.dumps({"projects": {"agent-fabric": {}, docs.OPERATOR_PROJECT_ID: {}, "other.proj": {}}}))
         src = os.path.join(root, "tools", "fabric", "clone.py")
@@ -3019,8 +3040,8 @@ def case_the_read_tree_of_an_exported_operator_nested_in_the_checkout() -> None:
             os.makedirs(os.path.join(nested, "policies"))
             os.environ["AGENT_FABRIC_OPERATOR"] = nested
             assert lint._read_tree_files(root) == (nested, None), lint._read_tree_files(root)
-            del os.environ["AGENT_FABRIC_OPERATOR"]
             os.makedirs(os.path.join(root, "operator", "policies"))
+            os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(root, "operator")
             assert lint._read_tree_files(root) is None, "the checkout's own operator/, nothing tracked: proves nothing"
     finally:
         if saved is None:
@@ -3037,7 +3058,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         write(OP(root, "identities", "roles", "catalog.json"),
               json.dumps({"roles": [{"id": "fabric-coordinator"}, {"id": "python-dev"}]}))
 
@@ -3374,7 +3395,7 @@ def case_project_tools_are_declared_and_never_retired() -> None:
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
     lint = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
         write(OP(root, "identities", "roles", "catalog.json"), json.dumps({"roles": [{"id": "flutter-dev"}]}))
         good = {"name": "doppler", "proof": "doppler --version", "why": "w", "where": "host", "optional": True}
 

@@ -110,7 +110,7 @@ def main() -> int:
 
         def locale_file(root: str, suffix: str, name: str) -> str:
             """Where roots.py reads a locale's file in a fixture tree: operator/ since step B."""
-            return os.path.join(roots.locale_dir("language-culture", suffix, engine=root, environ={}), name)
+            return os.path.join(roots.locale_dir("language-culture", suffix, root=os.path.join(root, "operator"), environ={}), name)
 
         def put(root: str, rel: str, text: str) -> None:
             p = os.path.join(root, rel)
@@ -130,7 +130,9 @@ def main() -> int:
 
         def run(root: str, home: str, cfg: str | None, *args: str, **extra: str) -> subprocess.CompletedProcess:
             return subprocess.run([sys.executable, "-I", os.path.join(root, "tools", "fabric", "install_agent_files.py"), *args],
-                                  capture_output=True, text=True, env=env_for(home, cfg, **extra), check=False)
+                                  capture_output=True, text=True, check=False,
+                                  # The fixture's operator half is named: the tool no longer finds it under the tree it runs from.
+                                  env=env_for(home, cfg, **{"AGENT_FABRIC_OPERATOR": os.path.join(root, "operator"), **extra}))
 
         def calls(root: str) -> list[dict]:
             p = os.path.join(root, "tools", "fabric", "calls.log")
@@ -419,19 +421,19 @@ def main() -> int:
         drv = ("import sys; sys.path.insert(0, sys.argv[1]); import install_agent_files as m; "
                "m.login = lambda: sys.argv[2]; sys.exit(m.main([]))")
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "gz-writer-ka"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("login 'gz-writer-ka' with no launch record takes no ka worker",
               r.returncode == 0 and not os.path.isfile(os.path.join(cfg, "agents", "locale-worker.md")), r.stdout + r.stderr)
         put(home, ".local/state/agent-fabric/agents/gz-writer-x/launch-locale.json", json.dumps({"locale": "ka"}) + "\n")
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "gz-writer-x"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("login 'gz-writer-x' whose launch recorded ka takes ka's worker",
               os.path.isfile(os.path.join(cfg, "agents", "locale-worker.md")), r.stdout + r.stderr)
 
         # A session launched before launch-locale.json existed has only launch-holder.json: its worker stays.
         put(home, ".local/state/agent-fabric/agents/gz-writer-y/launch-holder.json", json.dumps({"holder": {"locale": "ka"}}) + "\n")
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "gz-writer-y"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("login 'gz-writer-y' with only launch-holder.json (ka) keeps ka's worker",
               r.returncode == 0 and os.path.isfile(os.path.join(cfg, "agents", "locale-worker.md")), r.stdout + r.stderr)
 
@@ -442,18 +444,18 @@ def main() -> int:
         drv = ("import sys; sys.path.insert(0, sys.argv[1]); import install_agent_files as m; "
                "m.login = lambda: 'gz-writer-renamed'; sys.exit(m.main(sys.argv[2:]))")
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "--locale", "ka"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("--locale ka installs ka's worker for a login named otherwise", os.path.isfile(os.path.join(cfg, "agents", "locale-worker.md")), r.stdout + r.stderr)
         rm_worker = os.path.join(cfg, "agents", "locale-worker.md")
         os.remove(rm_worker)
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "--locale=ka"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("--locale=ka behaves as --locale ka", os.path.isfile(rm_worker), r.stdout + r.stderr)
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "--locale=Not A Tag"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("…and --locale=X that is no tag is the same usage error", r.returncode == 2 and "not a locale tag" in r.stderr, r.stderr)
         r = subprocess.run([sys.executable, "-c", drv, os.path.join(root, "tools", "fabric"), "--locale", "Not A Tag"], capture_output=True,
-                           text=True, env=env_for(home, cfg), check=False)
+                           text=True, env=env_for(home, cfg, AGENT_FABRIC_OPERATOR=os.path.join(root, "operator")), check=False)
         check("a --locale that is no tag is a usage error", r.returncode == 2 and "not a locale tag" in r.stderr, r.stderr)
 
         # install.py's failure is the installer's, after the class files, and prints no count line.

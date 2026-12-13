@@ -416,7 +416,7 @@ def placement_of(ctx, root, environ=None):
     placement = None
     placement_drift = None
     try:
-        with open(roots.hosts_registry(environ=environ, engine=root), encoding="utf-8") as fh:
+        with open(roots.hosts_registry(environ=environ), encoding="utf-8") as fh:
             reg = json.load(fh)
         placement = (reg.get("placement") or {}).get(ctx["agent"])
         if placement and placement != ctx["host"]:
@@ -964,7 +964,7 @@ def account_switch(root, state_dir, policy=None):
             return None
         sp = load("fabric_switch_policy", os.path.join(root, "tools", "fabric", "control", "switch_policy.py"))
         try:
-            mode = sp.load(policy or roots.routing_policy(sp.NAME, engine=root))["mode"]
+            mode = sp.load(policy or roots.routing_policy(sp.NAME))["mode"]
         except sp.PolicyError as e:
             mode = f"not run ({e})"
         told = [e for e in lines if e.get("tell")]

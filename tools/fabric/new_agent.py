@@ -161,7 +161,7 @@ def project_remote(pid: str) -> str | None:
     """The registry's SSH remote for a project (its first remote when it
     names none), or None when the registry does not hold it."""
     try:
-        with open(roots.projects_registry(engine=cfg.ROOT), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             return pc.registry_remote(fh.read(), pid)
     except (OSError, ValueError):
         return None
@@ -170,7 +170,7 @@ def project_remote(pid: str) -> str | None:
 def current_project_id(pid: str) -> str:
     """`pid`'s current id when the registry lists it as renamed_from, else `pid` as given (project_remote then refuses an unknown one)."""
     try:
-        return workingcopy.canonical_project(pid, workingcopy.load_registry(roots.projects_registry(engine=cfg.ROOT))) or pid
+        return workingcopy.canonical_project(pid, workingcopy.load_registry(roots.projects_registry())) or pid
     except (OSError, ValueError, AttributeError):
         return pid
 
@@ -196,7 +196,7 @@ def new_agent(argv: list[str]) -> int:
     login, role, host, dry = o["login"], o["role"], o["host"], o["dry"]
 
     # ---- what is asked for must exist in the fabric ---------------------
-    if not o["human"] and not os.path.isfile(os.path.join(roots.role_dir(role, engine=cfg.ROOT), "charter.md")):
+    if not o["human"] and not os.path.isfile(os.path.join(roots.role_dir(role), "charter.md")):
         die(f"no role '{role}' under identities/roles/ (fabric-role list).")
     remote = {}
     # An old id resolves to the current one before it names a clone directory; nothing places a project under an old id.
@@ -222,7 +222,7 @@ def new_agent(argv: list[str]) -> int:
         if notice:
             say(notice)
 
-    hosts_path = roots.hosts_registry(engine=cfg.ROOT)
+    hosts_path = roots.hosts_registry()
     with tempfile.NamedTemporaryFile(prefix="new-agent-", suffix=".log", delete=False) as fh:
         log = fh.name
     LOGS.append(log)
@@ -389,7 +389,7 @@ def signing_key_only(login: str) -> int:
     if not on_terminal():
         die("--signing-key-only needs a person at this terminal: gpg's pinentry asks the signing key's passphrase "
             "there, and stdin and stdout are not both a terminal; nothing done")
-    hosts_path = roots.hosts_registry(engine=cfg.ROOT)
+    hosts_path = roots.hosts_registry()
     reg = hosts_registry(hosts_path)
     if login_kind(reg, login, hosts_path) == "human":
         die(f"{login} is a human login (runtime/hosts/registry.json kinds): a human holds no signing key for the "

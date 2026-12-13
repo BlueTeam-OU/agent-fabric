@@ -619,7 +619,7 @@ def _fabric_root() -> str:
 
 
 def _policy_file(root: str) -> str:
-    return roots.routing_policy(switch_policy.NAME, engine=root)
+    return roots.routing_policy(switch_policy.NAME)
 
 
 def _state_dir() -> str:

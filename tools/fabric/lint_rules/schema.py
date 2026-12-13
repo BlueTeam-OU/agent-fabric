@@ -413,7 +413,7 @@ def availability_findings(root: str, policy: str, siblings: dict[str, str] | Non
     shape = validate_json(schema, doc, where)
     if shape:
         return findings + shape
-    paths = {n: roots.routing_policy(n, engine=root) for n in ("review-grade.json", "account-switch.json")}
+    paths = {n: roots.routing_policy(n) for n in ("review-grade.json", "account-switch.json")}
     paths.update(siblings or {})
     caps = load_json(os.path.join(root, "routing", "capabilities.json"), "routing/capabilities.json", findings) or {}
     switch = load_json(paths["account-switch.json"], "routing/policies/account-switch.json", findings) or {}

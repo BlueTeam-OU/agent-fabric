@@ -15,7 +15,6 @@ import json
 import os
 
 import roots
-from provisioning import config as cfg
 from provisioning.github_signing_key import Refused, agent_id_of
 
 SURNAMES = "identities/personas/surnames.json"
@@ -23,7 +22,7 @@ CLAIMS = "identities/personas/claims.json"
 
 
 def _path(name: str) -> str:
-    return roots.personas(name, engine=cfg.ROOT)
+    return roots.personas(name)
 
 
 def _load(path: str, shown: str) -> dict:
@@ -42,7 +41,7 @@ def _load(path: str, shown: str) -> dict:
 def _agent_id(login: str) -> str | None:
     """The login's agent id when lineage already holds it (a re-run), else None."""
     try:
-        return agent_id_of(login, roots.operator_root(engine=cfg.ROOT))
+        return agent_id_of(login, roots.operator_root())
     except Refused:
         return None
 
@@ -77,7 +76,7 @@ def write_claim(login: str, surname: str) -> str:
     """{surname, first_name: null} keyed by the login's agent id into this checkout's claims.json, and the surname's
     entry in surnames.json marked `taken_by` {agent, login} (lint holds the two together); an existing claim of this
     agent (a re-run, or a first name already chosen) is left as it is. Returns the agent id."""
-    aid = agent_id_of(login, roots.operator_root(engine=cfg.ROOT))
+    aid = agent_id_of(login, roots.operator_root())
     path = _path("claims.json")
     doc = _load(path, CLAIMS)
     claims = doc.get("claims") if isinstance(doc.get("claims"), dict) else {}

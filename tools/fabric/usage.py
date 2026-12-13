@@ -357,7 +357,7 @@ def run(argv: list[str]) -> int:
         if parsed is None:
             return 0
         as_json, logins, gateway = parsed
-        registry = roots.hosts_registry(engine=ROOT)
+        registry = roots.hosts_registry()
         placed = placements(registry)
         # A human login (ADR-044) has no Claude account: all leaves it out,
         # and naming one, or a login not placed, is refused, never an empty

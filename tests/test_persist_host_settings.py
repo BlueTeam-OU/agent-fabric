@@ -927,7 +927,7 @@ class AccountMemory(Case):
         self.set_policy("12G")
         with unittest.mock.patch.object(phs.roots, "policy", found):
             self.assertEqual(phs.account_memory_max(env, "/some/root", HOST), "12G")
-        self.assertEqual(asked, [("host-load.json", {"engine": "/some/root"})])
+        self.assertEqual(asked, [("host-load.json", {})], "the engine root picks no tree: roots answers the operator's")
 
 
 class EntryPoint(Case):

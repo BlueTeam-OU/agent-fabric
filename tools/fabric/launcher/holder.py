@@ -39,7 +39,7 @@ def policy(fabric_root: str, role: str) -> str:
     launch: the flag exists so that a role whose shared text names no
     jurisdiction is never launched without addenda, and a policy that cannot
     be read must not turn into "optional"."""
-    path = roots.role_catalog(engine=fabric_root, environ=os.environ)
+    path = roots.role_catalog(environ=os.environ)
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -104,7 +104,7 @@ def _held_holder_json(state_dir: str, held: bool) -> dict | None:
 
 
 def _locale_path(fabric_root: str, tag: str) -> str:
-    return os.path.join(roots.locale_dir("language-culture", tag, engine=fabric_root, environ=os.environ), "locale.json")
+    return os.path.join(roots.locale_dir("language-culture", tag, environ=os.environ), "locale.json")
 
 
 def _locale_json(fabric_root: str, tag: str) -> dict:

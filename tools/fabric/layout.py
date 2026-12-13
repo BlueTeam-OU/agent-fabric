@@ -153,7 +153,7 @@ def project_ids() -> list[str]:
     """Every project the registry knows, sorted — the set whose hygiene
     lists a slice is held to, since a slice travels into every one."""
     try:
-        with open(roots.projects_registry(engine=FABRIC_ROOT), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             return sorted((json.load(fh).get("projects") or {}).keys())
     except (OSError, ValueError):
         return []
@@ -164,7 +164,7 @@ _REGISTRY_READ: dict[str, tuple[tuple[int, int], dict]] = {}
 
 def _registry() -> dict | None:
     """The projects registry, re-read only when its file changes: a memory index asks once per anchor. None when it cannot be read."""
-    path = roots.projects_registry(engine=FABRIC_ROOT)
+    path = roots.projects_registry()
     try:
         st = os.stat(path)
         stamp = (st.st_mtime_ns, st.st_size)
@@ -200,7 +200,7 @@ def known_project_ids() -> list[str]:
 
 
 def roles_dir() -> str:
-    return roots.roles_dir(engine=FABRIC_ROOT)
+    return roots.roles_dir()
 
 
 def prompt_dir() -> str:
@@ -216,7 +216,7 @@ def role_dir(role: str) -> str:
 
 
 def catalog_path() -> str:
-    return roots.role_catalog(engine=FABRIC_ROOT)
+    return roots.role_catalog()
 
 
 def list_roles() -> list[str]:
@@ -228,15 +228,15 @@ def list_roles() -> list[str]:
 
 
 def domain_dir(domain: str) -> str:
-    return roots.memory_dir("domains", domain, engine=FABRIC_ROOT)
+    return roots.memory_dir("domains", domain)
 
 
 def shared_dir() -> str:
-    return roots.memory_dir("shared", engine=FABRIC_ROOT)
+    return roots.memory_dir("shared")
 
 
 def agent_memory_dir(agent: str) -> str:
-    return roots.memory_dir("agents", agent, engine=FABRIC_ROOT)
+    return roots.memory_dir("agents", agent)
 
 
 # --- project homes ----------------------------------------------------------
@@ -337,7 +337,7 @@ def project_taxonomy_path(project: str) -> str | None:
         candidate = os.path.join(wc, PROJECT_DIRNAME, "taxonomy.json")
         if os.path.isfile(candidate):
             return candidate
-    here = os.path.join(roots.projects_dir(engine=FABRIC_ROOT), project, "taxonomy.json")
+    here = os.path.join(roots.projects_dir(), project, "taxonomy.json")
     return here if os.path.isfile(here) else None
 
 
@@ -427,7 +427,7 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
     # generic ones sat at the end of the fabric's list: a handle in a home
     # path is rewritten as the handle first, as it was.
     sources: list[tuple[str, str, str | None]] = [
-        (roots.policy("hygiene.json", engine=FABRIC_ROOT), "fabric hygiene", None),
+        (roots.policy("hygiene.json"), "fabric hygiene", None),
         (HYGIENE_GENERIC, "generic hygiene", None)]
     for pid in projects or []:
         path = project_hygiene_path(pid)
@@ -513,14 +513,12 @@ def shared_home(klass: str, project: str | None = None) -> str:
 
 
 def fabric_sides() -> list[str]:
-    """The trees an index reaches through `../agent-fabric/`: the operator's
-    (instance data: slices, charters, briefs; ADR-045 rule 2) first, then
-    this checkout. Two trees since ADR-045 step B, the operator's being this
-    checkout's operator/ unless one is exported; one only for a fixture laid
-    out as the old layout. Until stage 4 both are named by the one sibling
-    prefix."""
+    """The trees an index reaches back into: the operator's (instance data:
+    slices, charters, briefs; ADR-045 rule 2) first, then this checkout. Two
+    trees, the operator's being roots.operator_root() (the login's clone unless
+    one is exported); one only for a fixture laid out as the old layout."""
     engine = os.path.abspath(FABRIC_ROOT)
-    operator = os.path.abspath(roots.operator_root(engine=engine))
+    operator = os.path.abspath(roots.operator_root())
     return [operator] if operator == engine else [operator, engine]
 
 

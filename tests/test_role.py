@@ -37,7 +37,7 @@ def id_un() -> str:
 
 def build_fabric(root: str) -> None:
     """A miniature agent-fabric: two roles, one project with memory."""
-    registry = roots.projects_registry(engine=root)
+    registry = roots.projects_registry(root=os.path.join(root, "operator"))
     os.makedirs(os.path.dirname(registry))
     with open(registry, "w", encoding="utf-8") as fh:
         json.dump({"version": 1, "projects": {"demo": {"remotes": ["git@example.com:org/demo.git"], "renamed_from": ["old-demo"]}}}, fh)
@@ -45,7 +45,7 @@ def build_fabric(root: str) -> None:
         ("flutter-dev", ["widget-testing", "ble-debugging"], ["run-emulator.md"]),
         ("backend-dev", ["migration-check"], []),
     ):
-        base = roots.role_dir(role, engine=root)
+        base = roots.role_dir(role, root=os.path.join(root, "operator"))
         os.makedirs(base, exist_ok=True)
         with open(os.path.join(base, "charter.md"), "w", encoding="utf-8") as fh:
             fh.write(f"---\nrole: {role}\nclass: charter\n---\n\n# {role}\n")
@@ -100,7 +100,9 @@ class Fixture:
         self.ws = os.path.join(tmp, "demo-clone")
         build_fabric(self.root)
         build_workspace(self.ws)
-        self.env = {**os.environ, "AGENT_FABRIC_ROOT": self.root, "AGENT_FABRIC_STATE_DIR": self.state}
+        # The tools no longer fall back to <root>/operator; the fixture names it.
+        self.env = {**os.environ, "AGENT_FABRIC_ROOT": self.root, "AGENT_FABRIC_STATE_DIR": self.state,
+                    "AGENT_FABRIC_OPERATOR": os.path.join(self.root, "operator")}
         self.env.pop("CLAUDE_PROJECT_DIR", None)
         # This suite may itself run inside a session; the activator under
         # test is a login-shell tool and refuses the harness's environment
@@ -225,7 +227,7 @@ def test_force_stashes_before_replacing(f: Fixture) -> None:
 def test_collision_with_a_committed_skill_is_refused_and_leaves_role_intact(f: Fixture) -> None:
     before = f.binding()
     assert before["role"] == "flutter-dev"
-    clash = os.path.join(roots.role_dir("backend-dev", engine=f.root), "skills", "adr-lookup")
+    clash = os.path.join(roots.role_dir("backend-dev", root=os.path.join(f.root, "operator")), "skills", "adr-lookup")
     os.makedirs(clash, exist_ok=True)
     with open(os.path.join(clash, "SKILL.md"), "w", encoding="utf-8") as fh:
         fh.write("---\nname: adr-lookup\ndescription: impostor\n---\n")
@@ -251,7 +253,7 @@ def test_activation_says_where_the_role_reaches_the_session(f: Fixture) -> None:
     assert "bound." in proc.stdout and "system prompt" in proc.stdout, proc.stdout
     assert "(no brief yet)" in proc.stdout and "session-start hook" in proc.stdout, proc.stdout
     assert "load now" not in proc.stdout
-    with open(os.path.join(roots.role_dir("flutter-dev", engine=f.root), "brief.md"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(roots.role_dir("flutter-dev", root=os.path.join(f.root, "operator")), "brief.md"), "w", encoding="utf-8") as fh:
         fh.write("---\nrole: flutter-dev\nclass: brief\n---\n\n# flutter-dev — brief\n")
     proc = f.run("flutter-dev")
     assert "charter and brief of flutter-dev" in proc.stdout, proc.stdout
@@ -340,7 +342,7 @@ def test_deactivate_writes_the_current_id_for_a_binding_holding_an_old_one(f: Fi
         doc = json.load(fh)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({**doc, "project": "old-demo"}, fh)
-    registry = roots.projects_registry(engine=f.root)
+    registry = roots.projects_registry(root=os.path.join(f.root, "operator"))
     with open(registry, encoding="utf-8") as fh:
         saved = fh.read()
     try:

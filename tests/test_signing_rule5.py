@@ -39,6 +39,20 @@ from secretstore import lineage as lineage_mod  # noqa: E402
 import ban_unsigned_commits as guard_mod  # noqa: E402
 
 GUARD = os.path.join(HERE, "tools", "fabric", "guards", "ban_unsigned_commits.py")
+# The guard with roots.login_home() answering argv[1]: unexported, the operator is the login's clone, and a case must
+# name that home rather than read the live login's.
+GUARD_AT_HOME = ("import os, runpy, sys\n"
+                 "sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[2]))))\n"
+                 "import roots\n"
+                 "home = sys.argv[1]\n"
+                 "roots.login_home = lambda: home\n"
+                 "sys.argv = sys.argv[2:]\n"
+                 "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+
+def guard_at_home(home: str, e: dict) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-c", GUARD_AT_HOME, home, GUARD], cwd=REPO, env=e, capture_output=True,
+                          text=True, timeout=300)
 SIGN = os.path.join(HERE, "bin", "fabric-sign")
 CI = os.path.join(HERE, ".github", "workflows", "ci.yml")
 T = tempfile.mkdtemp(prefix="r5.")
@@ -659,8 +673,8 @@ def run() -> None:
     check("a policy that cannot be read: refused, never read as absent", refused(r, "signing policy cannot be read"), r.stderr)
     write_operator(since=old)
     # j1431: CI's gate names the operator; a main that lost its signing.json must not admit every commit. The
-    # branch's commit is one rule 5 refuses, so a silent pass would show. The same tree reached unnamed (the engine's
-    # operator/ fallback) keeps "no file, nothing configured": the reading bootstrap and pre-push rely on.
+    # branch's commit is one rule 5 refuses, so a silent pass would show. The same tree reached unnamed (the login's
+    # clone, operator_root()'s fallback) keeps "no file, nothing configured": the reading bootstrap and pre-push rely on.
     git("checkout", "-q", "other-key")
     os.remove(os.path.join(FABRIC, "policies", "signing.json"))
     r = guard()
@@ -668,22 +682,23 @@ def run() -> None:
     check("a named operator with no policies/signing.json: refused, naming the file, never the unconfigured default",
           refused(r, "signing policy cannot be read") and os.path.join(FABRIC, "policies", "signing.json") in r.stderr
           and "does not exist" in r.stderr, r.stdout + r.stderr)
-    engine = os.path.join(T, "engine")
+    engine, home = os.path.join(T, "engine"), os.path.join(T, "home")
     os.makedirs(engine)
-    os.symlink(FABRIC, os.path.join(engine, "operator"))
+    os.makedirs(os.path.join(home, "projects"))
+    os.symlink(FABRIC, os.path.join(home, "projects", "blueteam-fabric"))
     e = env(AGENT_FABRIC_ROOT=engine, AGENT_FABRIC_SIGNATURES_BASE="main")
-    r = subprocess.run([sys.executable, GUARD], cwd=REPO, env=e, capture_output=True, text=True, timeout=300)
+    r = guard_at_home(home, e)
     # Mutation: the same line -> `required=True` (an unconfigured tree refused).
-    check("the same tree as the engine's unnamed operator/, no signing.json: unconfigured, rule 5 not applied, passes",
+    check("the same tree as the login's unnamed clone, no signing.json: unconfigured, rule 5 not applied, passes",
           r.returncode == 0 and "rule 5 not applied" in r.stdout, r.stdout + r.stderr)
     git("checkout", "-q", "main")
     write_operator(since=old)
-    # j1432: no operator named and none under the engine (the suites' run past step D) is a status of its own, 4,
+    # j1432: no operator named and no clone of the login (the suites' run past step D) is a status of its own, 4,
     # which tests/run.py may set aside where CI's step is the gate; a named operator that is missing is never 4.
     bare = os.path.join(T, "bare-engine")
     os.makedirs(bare)
     e = env(AGENT_FABRIC_ROOT=bare, AGENT_FABRIC_SIGNATURES_BASE="main")
-    r = subprocess.run([sys.executable, GUARD], cwd=REPO, env=e, capture_output=True, text=True, timeout=300)
+    r = guard_at_home(os.path.join(T, "home-without-a-clone"), e)
     # Mutation: ban_unsigned_commits.main's operator_named/isdir check dropped (the registry's exit 1 instead).
     check("no operator named and the engine keeps none: exit 4 (common.OPERATOR_UNREADABLE), saying so",
           r.returncode == 4 == guard_mod.common.OPERATOR_UNREADABLE and "no operator to judge by" in r.stderr,

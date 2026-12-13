@@ -18,6 +18,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line  # noqa: E402
 import project as pj  # noqa: E402
 import roots  # noqa: E402
 from lint_rules import hygiene_hashes as hh  # noqa: E402
@@ -41,9 +42,13 @@ def sh(cwd: str, *argv: str, env: dict) -> subprocess.CompletedProcess:
 
 
 def op(tree: str, *parts: str) -> str:
-    """A path in `tree`'s operator data, where roots puts it with AGENT_FABRIC_OPERATOR unset (the env the
-    tool runs under, clean_env): <tree>/operator/<parts>."""
-    return os.path.join(roots.operator_root(environ={}, engine=tree), *parts)
+    """A path in `tree`'s operator data: <tree>/operator/<parts>, which the tool is told by with_operator."""
+    return os.path.join(os.path.join(tree, "operator"), *parts)
+
+
+def with_operator(env: dict, tree: str) -> dict:
+    """`env` for a tool run on `tree`: its operator data is <tree>/operator, which no tool finds by itself any more."""
+    return {**env, "AGENT_FABRIC_OPERATOR": op(tree)}
 
 
 def tree_state(root: str) -> dict:
@@ -71,6 +76,11 @@ def make_tree(dest: str, env: dict) -> None:
         dst = os.path.join(dest, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst, follow_symlinks=False)
+    # The operator's data is a repository of its own: the copy carries what the tool will be told is its operator.
+    inside = os.path.join(dest, "operator")
+    if os.path.isdir(OPERATOR) and os.path.realpath(OPERATOR) != os.path.realpath(os.path.join(HERE, "operator")):
+        shutil.rmtree(inside, ignore_errors=True)
+        shutil.copytree(OPERATOR, inside, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     for argv in ([GIT, "init", "-q", "-b", "main"], [GIT, "add", "-A"],
                  [GIT, "-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false",
                   "commit", "-q", "-m", "tree"], [GIT, "update-ref", "refs/remotes/origin/main", "HEAD"]):
@@ -126,8 +136,15 @@ def main() -> int:
     finally:
         shutil.rmtree(unit, ignore_errors=True)
 
-    live = roots.projects_registry(engine=HERE)
-    if not os.path.exists(live) or LIKE not in json.load(open(live, encoding="utf-8")).get("projects", {}):
+    try:
+        live_registry = live(roots.projects_registry(root=OPERATOR))
+    except OperatorAbsent as e:
+        print(skip_line("the tree cases", e))
+        return 1 if fails else 0
+    except AssertionError as e:
+        check("the tree cases read the operator's registry", False, str(e))
+        return 1
+    if LIKE not in json.load(open(live_registry, encoding="utf-8")).get("projects", {}):
         print(f"  skip: {LIKE} is not registered here (a stripped copy); the tree cases need the operator's registry")
         return 1 if fails else 0
 
@@ -147,7 +164,7 @@ def main() -> int:
         env_run = {**env, "AGENT_FABRIC_PYTHON": fake_python}
 
         def imp(tree: str, *argv: str) -> subprocess.CompletedProcess:
-            return sh(tree, os.path.join(tree, "bin", "fabric-project"), "import", *argv, env=env_run)
+            return sh(tree, os.path.join(tree, "bin", "fabric-project"), "import", *argv, env=with_operator(env_run, tree))
 
         def refuses(label: str, tree: str, argv: list[str], says: str, before: dict | None = None) -> None:
             before = before if before is not None else tree_state(tree)
@@ -322,7 +339,7 @@ def main() -> int:
             sh(tree, GIT, "add", "-A", env=env)
             # Each lint is a minute of one core on its own tree: the two run side by side and are read after the loop.
             lints.append((like, subprocess.Popen([PY, "tools/fabric/lint.py", "--no-siblings", "--working-copy", f"scratch.proj={wcopy}"], cwd=tree,
-                                                 env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
+                                                 env=with_operator(env, tree), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
             again = imp(tree, *argv)
             check(f"--like {like}: a second run is refused, nothing more written", again.returncode == 2 and "already registered" in again.stderr)
         for like, proc in lints:
@@ -390,7 +407,7 @@ def main() -> int:
 
         open(regp, "wb").write(b"\xff\xfe")
         refuses("refuses a registry that is not UTF-8, with no traceback", tree, base_args, "is not UTF-8")
-        r = sh(base, shim, "import", *base_args, "--working-copy", wc, env={**env_run, "GIT_DIR": os.path.join(scratch, "nowhere")})
+        r = sh(base, shim, "import", *base_args, "--working-copy", wc, env={**with_operator(env_run, base), "GIT_DIR": os.path.join(scratch, "nowhere")})
         check("a GIT_DIR in the environment is dropped: the import still reads origin/main",
               r.returncode == 0 and "fabric-ref" in r.stdout, f"exit {r.returncode}: {r.stderr[:200]}")
 
@@ -404,11 +421,11 @@ def main() -> int:
               r.returncode == 0 and os.path.islink(op(tree, "projects", "registry.json"))
               and "scratch.proj" in json.load(open(real, encoding="utf-8"))["projects"], r.stderr)
         r = sh(base, PY, "-c", "import sys; sys.path.insert(0, %r); import project; project.run = lambda argv: (_ for _ in ()).throw(BrokenPipeError()); sys.exit(project.main())" % os.path.join(base, "tools", "fabric"),
-               env=env_run)
+               env=with_operator(env_run, base))
         check("a broken pipe from the run exits 141, not 1", r.returncode == 141, f"exit {r.returncode}: {r.stderr[:200]}")
-        r = sh(base, shim, "--help", env=env_run)
+        r = sh(base, shim, "--help", env=with_operator(env_run, base))
         check("--help: exit 0 and the contract on stdout", r.returncode == 0 and "CONTRACT" in r.stdout)
-        r = sh(base, shim, "bogus", env=env_run)
+        r = sh(base, shim, "bogus", env=with_operator(env_run, base))
         check("an unknown subcommand: exit 2, one line", r.returncode == 2 and r.stderr.count("\n") == 1)
     finally:
         for _, proc in lints:   # a failed case leaves no lint running on a tree about to be removed

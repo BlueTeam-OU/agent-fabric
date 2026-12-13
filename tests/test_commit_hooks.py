@@ -205,9 +205,13 @@ class Direct(unittest.TestCase):
         self.assertEqual(ch.locale_role(["operator/identities/roles/language-culture/locale/ge/a.md"]), ("language-culture", "ge"))
         self.assertIsNone(ch.locale_role(["operator/identities/prompt/locale/ge/x.md"]))
 
-    def test_the_owner_role_is_the_checkouts_own_whatever_operator_is_exported(self):
-        # mutation: `environ={}` dropped from owner_role's roots.policy call, so an exported operator names the owner
+    def test_the_owner_role_is_the_clone_beside_the_checkout_whatever_operator_is_exported(self):
+        # mutation: owner_role reads roots.policy() with the environment, so an exported operator names the owner; or
+        # it reads the checkout's own operator/, which the engine keeps no more after move-plan step D.
         fabric = Fabric(owner_role="own-owner")
+        nested = os.path.join(fabric.fabric, "operator", "policies", "authority.json")
+        with open(nested, "w", encoding="utf-8") as fh:
+            fh.write('{"role_definitions": {"role": "nested-owner"}}')
         foreign = os.path.join(fabric.root, "foreign")
         os.makedirs(os.path.join(foreign, "policies"))
         with open(os.path.join(foreign, "policies", "authority.json"), "w", encoding="utf-8") as fh:

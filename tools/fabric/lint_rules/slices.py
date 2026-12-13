@@ -105,17 +105,20 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
     return slices
 
 
-def staleness_warnings(corpus: str, label: str, project: str | None = None) -> None:
+def staleness_warnings(corpus: str, label: str, project: str | None = None, engine: str | None = None) -> None:
     """ADR-050 rule 2: a section memory_check.py sorts stale-hard (an anchor's path or string, or a path the section
     cites, is gone) or maybe-stale (an anchor's file changed after the section was written) is a WARNING, never an
     error: a stale section is the holder's to judge, and this run may be a shallow checkout that cannot see history
-    (unchecked is silent). `label` is how the corpus is named in the output; `project` the project it belongs to."""
+    (unchecked is silent). `label` is how the corpus is named in the output; `project` the project it belongs to;
+    `engine` the engine checkout an operator corpus's engine paths are judged in (None: memory_check asks the
+    environment)."""
     import memory_check
     tree = memory_check.tree_of(corpus)
     if tree is None or not os.path.isdir(corpus):
         return
     try:
-        rows = memory_check.check(corpus, tree, project=project)
+        rows = (memory_check.check(corpus, tree, project=project) if engine is None
+                else memory_check.check(corpus, tree, project=project, engine=engine))
     except memory_check.Refused as e:
         WARNINGS.append(f"{label}: the staleness check could not run ({e})")
         return

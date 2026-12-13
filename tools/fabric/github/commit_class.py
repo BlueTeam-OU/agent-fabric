@@ -87,7 +87,7 @@ def _projects(registry: str | None = None) -> dict[str, set[str]]:
     """Each registered project id, lower-cased -> the owner/repo of each of
     its remotes, lower-cased. An unreadable registry registers none."""
     try:
-        reg = json.load(open(registry or roots.projects_registry(engine=roots.code_root()), encoding="utf-8"))
+        reg = json.load(open(registry or roots.projects_registry(), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     projects = {}

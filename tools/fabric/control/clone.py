@@ -105,7 +105,7 @@ def clone(request: Any, root: str | None = None, home: str | None = None, run: C
     if not (isinstance(pid, str) and REGISTRY_ID.fullmatch(pid)):
         return {"status": "refused", "reason": "clone takes one argument, a project id"}
     try:
-        with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             text = fh.read()
     except (OSError, ValueError) as e:
         return _failed(f"the registry could not be read: {util.node_error(e, ['registry'])}")

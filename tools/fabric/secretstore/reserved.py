@@ -50,7 +50,7 @@ class RegistryUnreadable(Exception):
 def registry_agent_env(root: str | None = None, engine: str | None = None) -> dict[str, str]:
     """Every per-agent name the registry declares, with where: "agent_env"
     for the fabric-wide table, "projects.<id>.agent_env" for a project's."""
-    path = roots.projects_registry(root or None, engine=engine)
+    path = roots.projects_registry(root or None)
     try:
         with open(path, encoding="utf-8") as fh:
             reg = json.load(fh)

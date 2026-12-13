@@ -59,7 +59,7 @@ class Completion(unittest.TestCase):
 
     def hosts_registry(self) -> str:
         # The completion's own environment is self.env (no operator, no override), not this process's.
-        return roots.hosts_registry(environ=self.env, engine=self.root)
+        return roots.hosts_registry(environ=self.env, root=os.path.join(self.root, "operator"))
 
     def registry(self, text: str | None) -> None:
         path = self.hosts_registry()

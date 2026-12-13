@@ -90,7 +90,7 @@ def _held_role() -> str:
 def _direct_rules(project: str) -> dict | None:
     """The project's `direct` block, None when it has none (no arm.json
     included: such a project is not direct)."""
-    path = roots.project_integration(project, "gh", "arm.json", engine=FABRIC_ROOT)
+    path = roots.project_integration(project, "gh", "arm.json")
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)

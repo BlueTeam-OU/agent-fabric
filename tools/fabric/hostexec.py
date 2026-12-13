@@ -153,8 +153,8 @@ def main(argv: list[str]) -> int:
             raise Refused("no host named (an id in runtime/hosts/registry.json; fabric-host list)")
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import roots  # noqa: E402 — beside this file
-        # The checkout's own operator/, never the exported AGENT_FABRIC_OPERATOR (environ={}): see the contract.
-        registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY") or roots.hosts_registry(environ={}, engine=ROOT)
+        # The login's own operator clone, never the exported AGENT_FABRIC_OPERATOR (environ={}): see the contract.
+        registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY") or roots.hosts_registry(environ={})
         sys.path.insert(0, os.path.join(ROOT, "runtime"))
         import identity  # noqa: E402 — runtime/, the one reader of the host id
         backend, dest, operator, fabric = load_host(registry, host, identity.current_host())

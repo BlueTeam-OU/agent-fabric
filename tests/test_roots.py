@@ -5,6 +5,7 @@ same matrix of environments until the Node control plane was deleted.)"""
 from __future__ import annotations
 
 import os
+import pwd
 import sys
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
@@ -13,6 +14,9 @@ import roots  # noqa: E402
 
 J = os.path.join
 E, O = "/e", "/o"
+# The fallback operator since move-plan step D: the clone in the password database's home of this login, which the
+# cases name and never read (a helper returns a path).
+CLONE = J(pwd.getpwuid(os.getuid()).pw_dir, "projects", "blueteam-fabric")
 
 # (helper, python call, the path under the operator root)
 HELPERS = (
@@ -56,13 +60,49 @@ def case_engine_root_is_the_checkout_unless_exported() -> None:
     assert roots.engine_root({"AGENT_FABRIC_ROOT": ""}, empty_is_set=True) == ""
 
 
-def case_operator_root_is_operator_under_the_engine_root_unless_exported() -> None:
-    assert roots.operator_root({}) == J(ROOT, "operator")
-    assert roots.operator_root({"AGENT_FABRIC_ROOT": E}) == J(E, "operator")
+def case_operator_root_is_the_logins_clone_unless_exported() -> None:
+    assert roots.operator_root({}) == CLONE
+    assert roots.operator_root({"AGENT_FABRIC_ROOT": E}) == CLONE, "the engine root never selects the operator"
+    assert roots.operator_root({"AGENT_FABRIC_ROOT": ""}) == CLONE
     assert roots.operator_root({"AGENT_FABRIC_OPERATOR": O}) == O
     assert roots.operator_root({"AGENT_FABRIC_OPERATOR": O, "AGENT_FABRIC_ROOT": E}) == O
-    assert roots.operator_root({"AGENT_FABRIC_OPERATOR": "", "AGENT_FABRIC_ROOT": E}) == J(E, "operator")
-    assert roots.operator_root({"AGENT_FABRIC_ROOT": ""}, empty_is_set=True) == ""
+    assert roots.operator_root({"AGENT_FABRIC_OPERATOR": "", "AGENT_FABRIC_ROOT": E}) == CLONE
+
+
+def case_the_clones_home_is_the_password_databases_not_the_sessions() -> None:
+    saved = os.environ.get("HOME")
+    os.environ["HOME"] = "/session-home"
+    try:
+        assert roots.operator_root({"HOME": "/session-home"}) == CLONE
+    finally:
+        if saved is None:
+            del os.environ["HOME"]
+        else:
+            os.environ["HOME"] = saved
+    real = roots.login_home
+    roots.login_home = lambda: "/home/acct"
+    try:
+        assert roots.operator_root({}) == J("/home/acct", "projects", "blueteam-fabric") == roots.operator_clone("/home/acct")
+    finally:
+        roots.login_home = real
+
+
+def case_a_login_with_no_home_names_no_operator() -> None:
+    real = roots.pwd.getpwuid
+
+    def none(uid):
+        raise KeyError(uid)
+    roots.pwd.getpwuid = none
+    try:
+        try:
+            roots.operator_root({})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a login with no home in the password database answered an operator")
+        assert roots.operator_root({"AGENT_FABRIC_OPERATOR": O}) == O, "an exported operator needs no home"
+    finally:
+        roots.pwd.getpwuid = real
 
 
 def case_every_helper_is_under_the_operator_root() -> None:
@@ -70,8 +110,8 @@ def case_every_helper_is_under_the_operator_root() -> None:
         if name == "hostsRegistry":
             continue
         assert call(environ={"AGENT_FABRIC_OPERATOR": O, "AGENT_FABRIC_ROOT": E}) == J(O, rel), name
-        assert call(environ={"AGENT_FABRIC_ROOT": E}) == J(E, "operator", rel), name
-        assert call(environ={}) == J(ROOT, "operator", rel), name
+        assert call(environ={"AGENT_FABRIC_ROOT": E}) == J(CLONE, rel), name
+        assert call(environ={}) == J(CLONE, rel), name
 
 
 def case_an_explicit_root_wins_over_both_roots() -> None:
@@ -82,12 +122,17 @@ def case_an_explicit_root_wins_over_both_roots() -> None:
         assert call(root="/x", environ=env) == J("/x", rel), name
 
 
-def case_an_engine_tree_handed_in_stands_for_the_environments_engine_root() -> None:
-    assert roots.policy("x.json", engine="/g", environ={"AGENT_FABRIC_ROOT": E}) == "/g/operator/policies/x.json"
-    assert roots.policy("x.json", engine="/g", environ={"AGENT_FABRIC_OPERATOR": O}) == "/o/policies/x.json"
-    assert roots.policy("x.json", engine="/g", root="/x", environ={"AGENT_FABRIC_OPERATOR": O}) == "/x/policies/x.json"
-    assert roots.hosts_registry(engine="/g", environ={}) == "/g/operator/runtime/hosts/registry.json"
-    assert roots.operator_root({}, engine="/g") == "/g/operator"
+def case_no_helper_takes_an_engine_tree_for_the_operator() -> None:
+    # Before step D a handed engine tree selected its operator/; a caller still passing one would read a tree the
+    # engine no longer keeps, so the keyword is refused rather than ignored.
+    for call in (lambda: roots.policy("x.json", engine="/g"), lambda: roots.operator_root({}, engine="/g"),
+                 lambda: roots.hosts_registry(engine="/g"), lambda: roots.memory_dir(engine="/g"),
+                 lambda: roots.operator_checks_elsewhere({}, engine="/g")):
+        try:
+            call()
+        except TypeError:
+            continue
+        raise AssertionError("a helper took engine=")
 
 
 def case_the_hosts_registry_override_outranks_the_tree() -> None:
@@ -101,8 +146,8 @@ def case_the_environment_read_is_the_one_given_not_the_process_s() -> None:
     saved = os.environ.get("AGENT_FABRIC_OPERATOR")
     os.environ["AGENT_FABRIC_OPERATOR"] = "/process"
     try:
-        assert roots.operator_root({}) == J(ROOT, "operator")
-        assert roots.policy("x.json", environ={}) == J(ROOT, "operator", "policies", "x.json")
+        assert roots.operator_root({}) == CLONE
+        assert roots.policy("x.json", environ={}) == J(CLONE, "policies", "x.json")
         assert roots.policy("x.json") == "/process/policies/x.json"
     finally:
         if saved is None:
@@ -113,10 +158,8 @@ def case_the_environment_read_is_the_one_given_not_the_process_s() -> None:
 
 def case_live_checks_dir_is_python_only_and_follows_the_operator_root() -> None:
     assert roots.live_checks_dir(environ={"AGENT_FABRIC_OPERATOR": O, "AGENT_FABRIC_ROOT": E}) == J(O, "docs", "live-checks")
-    assert roots.live_checks_dir(environ={"AGENT_FABRIC_ROOT": E}) == J(E, "operator", "docs", "live-checks")
+    assert roots.live_checks_dir(environ={"AGENT_FABRIC_ROOT": E}) == J(CLONE, "docs", "live-checks")
     assert roots.live_checks_dir(root="/x", environ={"AGENT_FABRIC_OPERATOR": O}) == J("/x", "docs", "live-checks")
-    assert roots.live_checks_dir(environ={"AGENT_FABRIC_OPERATOR": O}, engine="/g") == J(O, "docs", "live-checks")
-    assert roots.live_checks_dir(environ={}, engine="/g") == J("/g", "operator", "docs", "live-checks")
 
 
 def case_the_engine_adr_dir_is_the_engines_whatever_the_operator_is() -> None:

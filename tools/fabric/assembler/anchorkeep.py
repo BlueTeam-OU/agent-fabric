@@ -91,7 +91,7 @@ def corpus_of(run: Run, path: str) -> tuple[str, str | None]:
     if os.path.abspath(path).startswith(project_root + os.sep):
         corpus = project_root
     else:
-        corpus = os.path.abspath(roots.memory_dir(engine=layout.FABRIC_ROOT))
+        corpus = os.path.abspath(roots.memory_dir())
     tree = memory_check.tree_of(corpus) or layout.FABRIC_ROOT
     # The fabric's anchors name engine paths: with the operator's memory/ outside the engine, tree_of answers the operator's
     # own repository, which holds none of them.

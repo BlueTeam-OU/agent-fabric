@@ -181,7 +181,7 @@ def counted_run(name: str, needed: set[str]) -> bool:
 
 
 def known_hosts() -> set[str]:
-    with open(roots.hosts_registry(engine=roots.code_root()), encoding="utf-8") as fh:
+    with open(roots.hosts_registry(), encoding="utf-8") as fh:
         return set(json.load(fh)["hosts"])
 
 

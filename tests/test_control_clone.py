@@ -50,6 +50,10 @@ class Scratch(unittest.TestCase):
         self.home = os.path.join(self.dir, "home")
         self.root = os.path.join(self.dir, "fabric")
         self.remote = os.path.join(self.dir, "remote.git")
+        # The clone reads the registry through roots, which no longer looks inside the engine root.
+        patch = mock.patch.dict(os.environ, {roots.ENV_OPERATOR: os.path.join(self.root, "operator")})
+        patch.start()
+        self.addCleanup(patch.stop)
         os.makedirs(self.home)
         seed = os.path.join(self.dir, "seed")
         git("init", "-q", "-b", "main", seed)
@@ -73,7 +77,7 @@ class Scratch(unittest.TestCase):
         os.chmod(path, 0o755)
 
     def registry(self, projects: dict) -> None:
-        path = roots.projects_registry(engine=self.root)
+        path = roots.projects_registry(root=os.path.join(self.root, "operator"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
             json.dump({"projects": projects}, fh)
@@ -346,13 +350,13 @@ class Clone(Scratch):
         self.assertEqual(git("config", "--get", "remote.origin.url", cwd=elsewhere), HTTPS, "the link's target was not touched")
 
     def test_an_unreadable_registry_is_a_failure_not_an_unknown_project(self):
-        os.remove(roots.projects_registry(engine=self.root))
+        os.remove(roots.projects_registry(root=os.path.join(self.root, "operator")))
         doc = self.go()
         self.assertEqual(doc["status"], "failed")
         self.assertIn("registry could not be read", doc["reason"])
 
     def test_a_registry_that_is_not_json_names_no_project(self):
-        with open(roots.projects_registry(engine=self.root), "w") as fh:
+        with open(roots.projects_registry(root=os.path.join(self.root, "operator")), "w") as fh:
             fh.write("{ not json")
         self.assertEqual(self.go()["status"], "refused")
 

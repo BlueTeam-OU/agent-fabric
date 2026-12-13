@@ -24,6 +24,19 @@ from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the sc
 own_instance_tree()
 
 
+def host_findings(root: str) -> list[str]:
+    # lint reads the operator's registry, which these fixtures keep at <root>/operator
+    saved = os.environ.get(roots.ENV_OPERATOR)
+    os.environ[roots.ENV_OPERATOR] = os.path.join(root, "operator")
+    try:
+        return lint.host_registry_findings(root)
+    finally:
+        if saved is None:
+            os.environ.pop(roots.ENV_OPERATOR, None)
+        else:
+            os.environ[roots.ENV_OPERATOR] = saved
+
+
 def generated_key() -> str:
     return sign.generate_operator_key()["publicKeySpec"]
 
@@ -33,11 +46,11 @@ def findings_for(tmp: str, host_extra: dict) -> list[str]:
     shutil.copytree(os.path.join(ROOT, "runtime", "hosts", "schema"), os.path.join(root, "runtime", "hosts", "schema"))
     reg = {"version": 1, "description": "fixture", "placement": {"user": "h"},
            "hosts": {"h": {"platform": "fedora", "ssh": None, "operator": "user", "fabric": "~/projects/agent-fabric", **host_extra}}}
-    registry = roots.hosts_registry(engine=root)
+    registry = roots.hosts_registry(root=os.path.join(root, "operator"))
     os.makedirs(os.path.dirname(registry), exist_ok=True)
     with open(registry, "w", encoding="utf-8") as fh:
         json.dump(reg, fh)
-    return lint.host_registry_findings(root)
+    return host_findings(root)
 
 
 def test_a_generated_operator_key_is_admitted() -> None:
@@ -82,7 +95,8 @@ def test_keygen_writes_a_registry_the_schema_admits() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.join(tmp, "fabric")
         shutil.copytree(os.path.join(ROOT, "runtime", "hosts", "schema"), os.path.join(root, "runtime", "hosts", "schema"))
-        reg_path = os.path.join(root, "runtime", "hosts", "registry.json")
+        reg_path = roots.hosts_registry(root=os.path.join(root, "operator"))
+        os.makedirs(os.path.dirname(reg_path), exist_ok=True)
         with open(reg_path, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "description": "fixture", "placement": {"user": "h"},
                        "hosts": {"h": {"platform": "fedora", "ssh": None, "operator": "user", "fabric": "~/projects/agent-fabric"}}}, fh)
@@ -91,7 +105,7 @@ def test_keygen_writes_a_registry_the_schema_admits() -> None:
                         run=lambda argv, **kw: made.append(kw.get("input")) or None, out=lambda _m: None, err=lambda _m: None)
         assert rc == 0 and made and made[0].startswith("ed25519-pkcs8:"), (rc, made)
         assert json.load(open(reg_path, encoding="utf-8"))["hosts"]["h"].get("operator_key", "").startswith("ed25519:")
-        assert lint.host_registry_findings(root) == [], lint.host_registry_findings(root)
+        assert host_findings(root) == [], host_findings(root)
 
 
 def test_interweave_admit_is_required_with_the_address() -> None:
@@ -141,15 +155,15 @@ def test_lint_refuses_a_multi_agent_host_without_its_own_operator() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.join(tmp, "fabric")
         shutil.copytree(os.path.join(ROOT, "runtime", "hosts", "schema"), os.path.join(root, "runtime", "hosts", "schema"))
-        registry = roots.hosts_registry(engine=root)
+        registry = roots.hosts_registry(root=os.path.join(root, "operator"))
         os.makedirs(os.path.dirname(registry), exist_ok=True)
         entry = {"platform": "fedora", "ssh": None, "fabric": "~/projects/agent-fabric"}
         for operator, refused in (("op", True), ("operator-lone", False)):
             with open(registry, "w", encoding="utf-8") as fh:
                 json.dump({"version": 1, "description": "fixture", "placement": {"a": "lone", "b": "lone"},
                            "hosts": {"lone": {**entry, "operator": operator}}}, fh)
-            found = [f for f in lint.host_registry_findings(root) if "ADR-010 rule 14" in f]
-            assert bool(found) == refused, (operator, lint.host_registry_findings(root))
+            found = [f for f in host_findings(root) if "ADR-010 rule 14" in f]
+            assert bool(found) == refused, (operator, host_findings(root))
 
 
 def main() -> int:

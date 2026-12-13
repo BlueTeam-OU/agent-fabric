@@ -818,7 +818,7 @@ def launch(argv: list[str]) -> int:
             env.pop(name, None)
         else:
             env[name] = value
-    locale_dir = roots.locale_dir("language-culture", loc.tag, engine=fabric_root, environ=env)
+    locale_dir = roots.locale_dir("language-culture", loc.tag, environ=env)
     prompt_flag = "--append-system-prompt-file"
     if role == "language-culture" and os.path.isfile(f"{locale_dir}/harness.md"):
         prompt_flag = "--system-prompt-file"

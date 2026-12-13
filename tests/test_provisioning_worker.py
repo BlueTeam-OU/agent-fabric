@@ -197,8 +197,11 @@ def main() -> int:
 
     print("finish: a project's host-check is a probe")
     with tempfile.TemporaryDirectory() as root:
-        hc = roots.project_integration("demo", "provisioning", engine=root, environ={})
+        hc = roots.project_integration("demo", "provisioning", root=os.path.join(root, "operator"), environ={})
         os.makedirs(hc)
+        # finish() finds the probe under the operator root, which only the environment names
+        operator_env = mock.patch.dict(os.environ, {roots.ENV_OPERATOR: os.path.join(root, "operator")})
+        operator_env.start()
         with open(f"{hc}/host-check.sh", "w") as fh:
             fh.write("#!/bin/sh\necho hello-from-check\nexit 3\n")
         os.chmod(f"{hc}/host-check.sh", 0o755)
@@ -230,10 +233,15 @@ def main() -> int:
             if label.startswith("runs"):
                 check("…and its output is shown indented", "   hello-from-check" in err.getvalue(), err.getvalue())
 
+        operator_env.stop()
+
     print("finish: a project's Python probe is run with the pin, ahead of its script")
     with tempfile.TemporaryDirectory() as root:
-        hc = roots.project_integration("demo", "provisioning", engine=root, environ={})
+        hc = roots.project_integration("demo", "provisioning", root=os.path.join(root, "operator"), environ={})
         os.makedirs(hc)
+        # finish() finds the probe under the operator root, which only the environment names
+        operator_env = mock.patch.dict(os.environ, {roots.ENV_OPERATOR: os.path.join(root, "operator")})
+        operator_env.start()
         for name in ("host_check.py", "host-check.sh"):
             with open(f"{hc}/{name}", "w") as fh:
                 fh.write("#!/bin/sh\nexit 0\n")
@@ -259,6 +267,8 @@ def main() -> int:
         check("host_check.py beside host-check.sh: only the pinned Python runs, on the .py",
               ran != [] and all(r == [worker.PY, "-I", f"{hc}/host_check.py"] for r in ran), str(ran))
         check("…and its output is shown indented", "   line-from-probe" in err.getvalue(), err.getvalue())
+
+        operator_env.stop()
 
     print("finish: a clone that is already there is pointed at its registry remote")
     ssh = "git@github.com:BlueTeam-OU/agent-fabric.git"

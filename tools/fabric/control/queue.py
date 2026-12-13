@@ -183,7 +183,7 @@ def placed_accounts(registry: str | None = None) -> set:
     """Who is placed, read here rather than through agentd's
     account_addresses, which takes an unreadable registry for nobody: here
     that would read as "nobody waits on anything" and say nothing."""
-    registry = roots.hosts_registry(engine=gzcoord.FABRIC_ROOT, empty_is_set=True) if registry is None else registry
+    registry = roots.hosts_registry(empty_is_set=True) if registry is None else registry
     try:
         with open(registry, encoding="utf-8", errors="replace") as fh:
             d = js.json_parse(fh.read())

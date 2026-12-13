@@ -5,9 +5,9 @@ files of the shape the assembler writes (tools/fabric/assemble.py:
 {"role","generated_at","index":{kind:{value:{"observations":[…],"slices":[…]}}}}).
 
 The CLI under test is the path in $QUERY_CLI, default bin/fabric-query, so
-one file runs against the shim and against the bash it replaced. The root
-defaults to the script's own checkout, so a copy outside the repository needs
-an operator/memory/ beside its tools/.
+one file runs against the shim and against the bash it replaced. The tool
+reads the corpus under the exported AGENT_FABRIC_OPERATOR; the cases export
+<root>/operator/memory/.
 
 Exit codes: 0 all assertions passed, 1 one or more failed."""
 from __future__ import annotations
@@ -80,6 +80,9 @@ def run(*args: str, **env: str) -> None:
     global rc, out, err
     e = clean_env()
     e.update(env)
+    # The tools no longer fall back to <root>/operator; a fixture root names its operator.
+    if "AGENT_FABRIC_ROOT" in e:
+        e.setdefault("AGENT_FABRIC_OPERATOR", os.path.join(e["AGENT_FABRIC_ROOT"], "operator"))
     p = subprocess.run([CLI, *args], env=e, capture_output=True, timeout=60)
     rc = p.returncode
     out = p.stdout.decode("utf-8", "surrogateescape")
@@ -138,8 +141,8 @@ def table(*rows: tuple) -> str:
 
 
 def mem(engine: str) -> str:
-    """The corpus of a fixture checkout: its operator's memory/, as query.py reads it with no operator exported."""
-    return roots.memory_dir(engine=engine, environ={})
+    """The corpus of a fixture checkout: its operator's memory/, where the cases export AGENT_FABRIC_OPERATOR."""
+    return roots.memory_dir(root=os.path.join(engine, "operator"), environ={})
 
 
 def resolver(root: str) -> None:
@@ -469,10 +472,11 @@ def main() -> int:
     cli = os.path.join(copy_cli_dir, os.path.basename(CLI))
     e = clean_env()
     e["AGENT_FABRIC_STATE_DIR"] = f"{T}/nostate"
+    e["AGENT_FABRIC_OPERATOR"] = f"{T}/copy/operator"
     p = subprocess.run([cli, "roles"], env=e, capture_output=True, timeout=60)
     got, errs = p.stdout.decode("utf-8", "surrogateescape"), p.stderr.decode("utf-8", "surrogateescape")
     lines = got.split("\n")
-    check("without AGENT_FABRIC_ROOT: the checkout's own memory/ is the corpus",
+    check("without AGENT_FABRIC_ROOT: the operator's memory/ is the corpus",
           p.returncode == 0 and lines[0] == "project/role                 project  domain   citations"
           and lines[1].startswith("fixtureproj/fixturerole") and lines[2:] == [""], f"rc={p.returncode} {got!r} {errs}")
 

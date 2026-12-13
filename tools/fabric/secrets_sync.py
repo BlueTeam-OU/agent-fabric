@@ -223,7 +223,7 @@ def required_names() -> tuple[list[str], str | None]:
     A registry that cannot be read, or a kind that is neither, is no
     answer: the agent's names are judged, and the error is said, so a
     human is never taken for an agent quietly, nor the reverse."""
-    path = roots.hosts_registry(engine=ROOT)
+    path = roots.hosts_registry()
     try:
         with open(path, encoding="utf-8") as fh:
             reg = json.load(fh)
@@ -268,7 +268,7 @@ def plain_env_names(root: str | None = None) -> list[str]:
     a secret, read from secrets.env by the tool that needs it: a name nobody
     marked is never exported, so a new secret is safe by default."""
     try:
-        reg = json.load(open(roots.projects_registry(root or None, engine=ROOT), encoding="utf-8"))
+        reg = json.load(open(roots.projects_registry(root or None), encoding="utf-8"))
     except (OSError, ValueError):
         return []
     names: list[str] = []

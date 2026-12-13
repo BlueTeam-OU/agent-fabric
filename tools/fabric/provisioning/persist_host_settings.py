@@ -302,7 +302,7 @@ def _admission(admit: object, low: int, high: int) -> tuple[str, str]:
 
 
 def host_entry(env: Mapping[str, str], root: str, host: str) -> Mapping[str, object]:
-    path = roots.hosts_registry(environ=env, engine=root)
+    path = roots.hosts_registry(environ=env)
     try:
         with open(path, encoding="utf-8") as fh:
             entry = json.load(fh)["hosts"][host]
@@ -432,7 +432,7 @@ class MemoryError_(Exception):
 def account_memory_max(env: Mapping[str, str], root: str, host: str) -> str | None:
     """This host's account_memory_max, None when the host has no entry or no field (no cap, by the policy's own statement). A policy
     that cannot be read or is the wrong shape is an error: whether the host is capped is then unknown."""
-    path = env.get("AGENT_FABRIC_HOST_LOAD") or roots.policy(MEMORY_POLICY, engine=root)
+    path = env.get("AGENT_FABRIC_HOST_LOAD") or roots.policy(MEMORY_POLICY)
     try:
         with open(path, encoding="utf-8") as fh:
             hosts = json.load(fh).get("hosts", {})

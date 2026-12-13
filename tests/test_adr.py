@@ -1126,6 +1126,27 @@ def case_operator_absent_leaves_out_only_what_needs_the_operator(tmp: str) -> No
     assert any("index.json: stale" in f for f in adr.check(root, operator_absent=True)), "the engine's rules still run"
 
 
+def case_the_checks_of_a_branch_judge_the_engine_not_the_operators_clone(tmp: str) -> None:
+    """Since move-plan step D tree() (the operator's records, no root given) is the login's clone, a repository of its
+    own: range-check and staged-check judge the checkout they run in, its own records, never that clone's history."""
+    import roots
+    from instance_fixtures import login_home_at
+    engine = os.path.join(tmp, "engine")
+    saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+    os.environ["AGENT_FABRIC_ROOT"] = engine
+    try:
+        with login_home_at(roots, os.path.join(tmp, "home")):
+            assert adr.tree(None) == roots.operator_clone(os.path.join(tmp, "home")), adr.tree(None)
+            assert adr.judged_tree(None) == engine, adr.judged_tree(None)
+            assert adr.judged_adr_dir(None) == os.path.join(engine, "docs", "adr"), adr.judged_adr_dir(None)
+            assert adr.judged_tree(tmp) == tmp and adr.judged_adr_dir(tmp) == adr.adr_dir(tmp), "a --root still names the tree"
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 def main() -> int:
     cases = [v for k, v in globals().items() if k.startswith("case_")]
     failures = 0

@@ -661,7 +661,7 @@ DEFAULT_SECTIONS = [n for n, s in SECTIONS.items() if s.cost != "C3" and n != "p
 # ── the registry ────────────────────────────────────────────────────
 
 def load_registry(root: str) -> dict:
-    path = roots.hosts_registry(engine=root)
+    path = roots.hosts_registry()
     try:
         with open(path, encoding="utf-8") as fh:
             reg = json.load(fh)

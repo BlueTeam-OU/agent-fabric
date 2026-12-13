@@ -329,9 +329,9 @@ def load_shims(root: str | None = None) -> list[dict[str, Any]]:
 
 
 def load_review_grade(root: str | None = None) -> dict[str, Any]:
-    # `root` is the engine tree the caller was handed (status.py's, a launcher's):
-    # an exported operator still outranks it for the operator's data (roots.operator_root).
-    path = roots.routing_policy("review-grade.json", engine=root or FABRIC_ROOT)
+    # `root` names the engine's routing files elsewhere in this module; the review grade is the operator's, read
+    # where roots.operator_root() is whatever engine tree a caller was handed (move-plan step D).
+    path = roots.routing_policy("review-grade.json")
     return _load(path) if os.path.exists(path) else {"capability": "code-review", "models": []}
 
 
@@ -373,7 +373,7 @@ def effort_for(capability: str, provider: str, model: str | None, role: str | No
 
 
 def load_profiles(root: str | None = None) -> dict[str, Any]:
-    path = roots.routing_profiles(engine=root or FABRIC_ROOT)   # as load_review_grade
+    path = roots.routing_profiles()   # as load_review_grade
     return _load(path) if os.path.exists(path) else {"version": 2, "defaults": {}}
 
 
@@ -776,7 +776,7 @@ OPERATOR_CHECKS = (
 
 
 def operator_checks_elsewhere(root: str | None = None) -> bool:
-    return roots.operator_checks_elsewhere(engine=root or FABRIC_ROOT)
+    return roots.operator_checks_elsewhere()
 
 
 def check(root: str | None = None) -> list[str]:

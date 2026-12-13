@@ -53,15 +53,16 @@ def main() -> int:
         os.makedirs(home)
         for d in (gnupg, other_gnupg):
             os.makedirs(d, mode=0o700)
-        os.makedirs(os.path.dirname(roots.projects_registry(engine=fabric)))
+        os.makedirs(os.path.dirname(roots.projects_registry(root=os.path.join(fabric, "operator"))))
         # A fixture registry, never the live one (ADR-045 §5 rule 2): its one
         # agent_env name is one the live registry lacks, so a run that read
         # the checkout's registry could not refuse it.
-        with open(roots.projects_registry(engine=fabric), "w", encoding="utf-8") as fh:
+        with open(roots.projects_registry(root=os.path.join(fabric, "operator")), "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "agent_env": {"FIXTURE_ENV_KEY": "a fixture's managed name"}, "projects": {}}, fh)
         os.makedirs(os.path.join(store, "env"), mode=0o700)
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": home, "GNUPGHOME": gnupg, "LANG": "C.UTF-8",
-               "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_SECRET_STORE": store, "AGENT_FABRIC_PYTHON": sys.executable}
+               "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": os.path.join(fabric, "operator"),
+               "AGENT_FABRIC_SECRET_STORE": store, "AGENT_FABRIC_PYTHON": sys.executable}
         gpg = lambda home_dir, *a, stdin=None: subprocess.run(  # noqa: E731
             ["gpg", "--batch", "--yes", "--no-tty", "--pinentry-mode", "loopback", "--passphrase", "", "--homedir", home_dir, *a],
             input=stdin, capture_output=True, timeout=120, check=True)
@@ -119,7 +120,8 @@ def main() -> int:
                   and not os.path.exists(marker), f"{p.returncode} {p.stderr}")
             p = run("GH_TOKEN", "--", *touch)
             check("…a managed name points at sync", "fabric-secrets sync" in p.stderr, p.stderr)
-            p = run("OWN_A", "--", *touch, extra={"AGENT_FABRIC_ROOT": os.path.join(tmp, "no-fabric")})
+            p = run("OWN_A", "--", *touch, extra={"AGENT_FABRIC_ROOT": os.path.join(tmp, "no-fabric"),
+                                                 "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "no-fabric", "operator")})
             check("a registry that cannot be read: exit 2, nothing run (unknown is not own)",
                   p.returncode == 2 and "cannot tell whether OWN_A is managed" in p.stderr and not os.path.exists(marker), p.stderr)
             for args in (["OWN_A"], ["OWN_A", "--"], ["OWN_A", sys.executable, "-c", "pass"]):

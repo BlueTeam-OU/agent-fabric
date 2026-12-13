@@ -334,7 +334,7 @@ class CorpusLint(unittest.TestCase):
         op = operator_tree(tmp)
         os.makedirs(os.path.join(fabric, "tools", "fabric"))
         hygiene.export(fabric, op)
-        shutil.rmtree(roots.operator_root(environ={}, engine=fabric))
+        shutil.rmtree(os.path.join(fabric, "operator"))
         return fabric
 
     def lint(self, fabric: str, *extra: str) -> tuple[int, str]:

@@ -739,7 +739,7 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         import roots  # noqa: PLC0415  (only provision reads the registry; the staged copy has no checkout)
         try:
-            with open(roots.hosts_registry(engine=os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))), encoding="utf-8") as fh:
+            with open(roots.hosts_registry(), encoding="utf-8") as fh:
                 registry = json.load(fh)
         except (OSError, ValueError) as exc:
             raise Refused(f"the hosts registry could not be read: {exc}") from exc

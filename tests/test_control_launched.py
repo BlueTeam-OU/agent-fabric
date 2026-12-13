@@ -180,7 +180,7 @@ class Launched(unittest.TestCase):
         root = scratch_root(tmp)
         # The local layer's path comes from the tree's own identity resolver (routing.local_override_path).
         shutil.copy2(os.path.join(HERE, "runtime", "identity.py"), os.path.join(root, "runtime", "identity.py"))
-        prof = roots.routing_profiles(engine=root)
+        prof = roots.routing_profiles(root=os.path.join(root, "operator"))
         with open(prof, encoding="utf-8") as fh:
             p = json.load(fh)
         p.setdefault("roles", {})["lawyer"] = {"providers": {"anthropic": {"session": "claude-opus-5-5",
@@ -188,7 +188,9 @@ class Launched(unittest.TestCase):
         with open(prof, "w", encoding="utf-8") as fh:
             json.dump(p, fh)
         state = os.path.join(tmp, "state")
-        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_STATE_DIR": state}):
+        # The resolver reads the operator's profiles from the exported operator, never from under `root`.
+        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_STATE_DIR": state,
+                                                   "AGENT_FABRIC_OPERATOR": os.path.join(root, "operator")}):
             self.assertEqual(launched.resolved_now("anthropic", "lawyer", "lawyer-01", root=root),
                              {"model": "claude-opus-5-5", "effort": "low", "source": "roles.lawyer"})
             self.assertNotEqual(launched.resolved_now("anthropic", "someone-else", "lawyer-01", root=root)["effort"], "low",

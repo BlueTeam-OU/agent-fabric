@@ -84,11 +84,12 @@ def main() -> int:
         # A hygiene list that cannot be read cannot mask a credential, so
         # nothing is shown at all (B6): one line, exit 1, never the body.
         broken = os.path.join(tmp, "broken-fabric")
-        broken_list = roots.policy("hygiene.json", engine=broken, environ={})
+        broken_list = roots.policy("hygiene.json", root=os.path.join(broken, "operator"), environ={})
         os.makedirs(os.path.dirname(broken_list))
         with open(broken_list, "w") as f:
             f.write("{not json")
-        r = run("token", e={**env, "AGENT_FABRIC_ROOT": broken})
+        r = run("token", e={**env, "AGENT_FABRIC_ROOT": broken,
+                      "AGENT_FABRIC_OPERATOR": os.path.join(broken, "operator")})
         check("a broken hygiene list: refused in one line, nothing unmasked shown",
               r.returncode == 1 and TOKEN not in r.stdout + r.stderr and r.stdout == ""
               and "Traceback" not in r.stderr and "hygiene" in r.stderr, (r.returncode, r.stderr[-300:]))

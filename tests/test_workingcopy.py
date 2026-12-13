@@ -14,9 +14,12 @@ import os
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
+# Read before the scrub: OPERATOR is the tree the live-data cases ask, the runner's exported one or the clone.
+from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line  # noqa: E402
 scrub_process_env()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -106,10 +109,7 @@ def test_blueteam_projects_resolve_under_both_github_orgs() -> None:
     import json
     roots_spec = importlib.util.spec_from_file_location("fabric_roots", os.path.join(ROOT, "tools", "fabric", "roots.py"))
     roots = importlib.util.module_from_spec(roots_spec); roots_spec.loader.exec_module(roots)
-    path = roots.projects_registry(engine=ROOT)
-    if not os.path.exists(path):
-        print(f"  skip test_blueteam_projects_resolve_under_both_github_orgs: no projects registry at {path} (an operator exported to a tree without one)")
-        return
+    path = live(roots.projects_registry(root=OPERATOR))
     with open(path, encoding="utf-8") as fh:
         registry = json.load(fh)
     for pid, repo in (("agent-fabric", "agent-fabric"), ("agent-fabric-gateway", "agent-fabric-gateway"),
@@ -132,10 +132,7 @@ def test_kutaisi_shop_transit_resolves_under_both_owners() -> None:
     import json
     roots_spec = importlib.util.spec_from_file_location("fabric_roots", os.path.join(ROOT, "tools", "fabric", "roots.py"))
     roots = importlib.util.module_from_spec(roots_spec); roots_spec.loader.exec_module(roots)
-    path = roots.projects_registry(engine=ROOT)
-    if not os.path.exists(path):
-        print(f"  skip test_kutaisi_shop_transit_resolves_under_both_owners: no projects registry at {path}")
-        return
+    path = live(roots.projects_registry(root=OPERATOR))
     with open(path, encoding="utf-8") as fh:
         registry = json.load(fh)
     entry = registry["projects"]["kutaisi-shop-transit"]
@@ -214,12 +211,14 @@ def _repo(tmp: str, remote: str) -> str:
 def test_resolve_names_the_client_from_the_project_never_the_organisation() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         top = _repo(tmp, "git@github.com:some-other-org/acme-app.git")
-        got = wc.resolve(top, REGISTRY)
+        operator = os.path.join(tmp, "operator")   # the answer is roots', never a path under the engine
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": operator}):
+            got = wc.resolve(top, REGISTRY)
+            triple = wc.resolve_client(top, REGISTRY, CLIENTS)
         assert got["project"] == "acme-app" and got["client"] == "acme", got
-        assert got["operator"] == wc.roots.operator_root(engine=wc.FABRIC_ROOT), got
-        triple = wc.resolve_client(top, REGISTRY, CLIENTS)
+        assert got["operator"] == operator, got
         assert triple["project"] == "acme-app" and triple["client"]["id"] == "acme", triple
-        assert triple["operator"] == got["operator"] and triple["working_copy"] == got["path"], triple
+        assert triple["operator"] == operator and triple["working_copy"] == got["path"], triple
     with tempfile.TemporaryDirectory() as tmp:
         top = _repo(tmp, "git@github.com:nobody/unregistered.git")
         got = wc.resolve(top, REGISTRY)
@@ -250,6 +249,8 @@ def main() -> int:
         try:
             case()
             print(f"  ok   {case.__name__}")
+        except OperatorAbsent as exc:
+            print(skip_line(case.__name__, exc))
         except Exception as exc:  # noqa: BLE001 — a case that raises fails alone; the rest still run
             failures += 1
             print(f"  FAIL {case.__name__}: {exc.__class__.__name__ + ': ' if not isinstance(exc, AssertionError) else ''}{exc}")
