@@ -14,9 +14,15 @@ resolves wrongly.
 | lane | does |
 |---|---|
 | owner's hand | GitHub transfer, rename, create; GitHub settings and secrets the session cannot change; any `!` command |
-| fabric-coordinator | `projects/registry.json`, `projects/clients.json`, `projects/<id>/integration/`, `policies/auto-mode.json`, the tests that name them, the project's `.agent-fabric/` |
+| fabric-coordinator | in the operator repository `BlueTeam-OU/blueteam-fabric`: `projects/registry.json`, `projects/clients.json`, `projects/<id>/integration/`, `policies/auto-mode.json`; in agent-fabric, the tests that name them; the project's `.agent-fabric/` |
 | devex-tooling | the client's settings repository (`repos/<repo>.json`), `fabric-repo-policy`, CI wiring and rulesets |
 | the project's agents | their own clones: origin and `GH_REPO` |
+
+**Where the files are.** The registries, `projects/<id>/`, `policies/*.json` and the
+roles are the operator's data, in `BlueTeam-OU/blueteam-fabric` since ADR-045 step D.
+Each step below that edits one is a pull request there, in the clone beside agent-fabric
+(`~/projects/blueteam-fabric`). A step that names a file of agent-fabric (a test, the
+engine's `tools/fabric/hygiene-hashes.json`) is a pull request on agent-fabric.
 
 **Not automated.** No command performs a move or an import end to end.
 `fabric-repo-policy apply <owner/repo> --yes` writes a repository's arming
@@ -90,7 +96,8 @@ ruleset, the arm refuses on drift).
    (1 is drift, 2 unreadable); `fabric-repo-policy plan <owner/repo>` says
    "no change" or what differs. Confirm CI runs under the new name.
 10. **fabric-coordinator:** find what still names the old repository,
-    `grep -rn "<old owner>/<repo>" projects/ policies/ docs/ communication/`
+    `grep -rn "<old owner>/<repo>" projects/ policies/ docs/` in blueteam-fabric,
+    `grep -rn "<old owner>/<repo>" docs/ communication/` in agent-fabric,
     and in the working copy's `.agent-fabric/` and CLAUDE.md. Fix
     `projects/<id>/integration/`; the project's own files go by a PR there
     (the `.agent-fabric/` fence). `fabric-ref` stays: only a drain moves
@@ -154,10 +161,12 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    `<checkout>/bin/fabric-project import --id ID --like SIBLING --client
    CLIENT --remote SSH --remote HTTPS --default-branch B --license SPDX
    --role ROLE … --title T --working-copy <the project's clone>`. It
-   edits the agent-fabric checkout its own `bin/` sits in, never the
-   directory you stand in, so run it by the path of your branch's
-   checkout: the linked `fabric-project` writes into the checkout
-   bootstrap linked. Without `--working-copy` it writes no step 4 file
+   writes the registry and `projects/<id>/` into the operator tree
+   (`AGENT_FABRIC_OPERATOR`, else the login's blueteam-fabric clone) and
+   the hashes into the agent-fabric checkout its own `bin/` sits in,
+   never the directory you stand in, so run it by the path of your
+   branch's checkout, with `AGENT_FABRIC_OPERATOR` naming your
+   blueteam-fabric branch's checkout. Without `--working-copy` it writes no step 4 file
    and says nothing of it. It prints the plan; `--write` writes the
    files (never commits, never overwrites) and regenerates the engine's
    `tools/fabric/hygiene-hashes.json`. What it leaves to you is in

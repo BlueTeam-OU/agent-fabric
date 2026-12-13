@@ -2,10 +2,9 @@
 # repository: Apache-2.0, beside which a ported file keeps its upstream's
 # notice (Apache-2.0 AND <its license>, agent-fabric ADR-066 §5 rule 10). A managed project's knowledge lives in the
 # project's own repository under its own license (<working copy>/
-# .agent-fabric/memory/), never here; projects/<id>/ here holds a project's
-# binding and integration material, which the license holder placed under
-# this repository's license on 2026-09-14. projects/registry.json records
-# each project's OWN license as information about that project's tree.
+# .agent-fabric/memory/), never here. A project's binding and integration
+# material (projects/<id>/) and the registry recording each project's OWN
+# license are the operator's, in BlueTeam-OU/blueteam-fabric (ADR-045).
 version = 1
 SPDX-PackageName = "agent-fabric"
 SPDX-PackageSupplier = "Andrea Benetton"
