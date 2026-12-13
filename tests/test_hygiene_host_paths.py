@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """tools/fabric/hygiene-generic.json (the engine's generic hygiene patterns): a recorded host artifact path, under /var/tmp/, one account's ~/scratch/ or a session's
-~/agent-fabric-tmp/ scratchpad (#813 F3), never reaches a
+~/agent-fabric-tmp/ scratchpad (#813 F3, its $HOME form r2 F8) or one account's runtime dir, /run/user/<uid>/ or
+$XDG_RUNTIME_DIR (#813 r2 F8, j111), never reaches a
 slice, skill or prompt section, while a path with a placeholder in it (a convention, /var/tmp/agent-fabric-<login>,
 ~/scratch/<job>/) and /var/tmp named alone do. The InterWeave drain of 2026-10-18 carried nine such paths, most of them
 already gone in a wipe of the volume (review of InterWeave #302). Plain script: prints ok/FAIL, exit 1 on any failure.
 Kills: dropping any of the three patterns; a pattern without the placeholder lookahead; one that matches /var/tmp alone;
-one that ends a path at the comma of a brace expansion."""
+one that ends a path at the comma of a brace expansion; a runtime-dir pattern that takes a service's well-known
+socket (keyring, gcr, the fabric's own) or a /.../ elision for an artifact."""
 from __future__ import annotations
 
 import os
@@ -27,6 +29,16 @@ LEAKS = [
     "in /home/legal-expert-ge/agent-fabric-tmp/claude-1030/x.md",
     # The /home/runner exemption is for CI paths; a session scratchpad under it is still one session's (j77).
     "in /home/runner/agent-fabric-tmp/claude-1001/x.md",
+    "the result was `$HOME/agent-fabric-tmp/claude-1030/x/scratchpad/e.md` in", "in ${HOME}/agent-fabric-tmp/c/r.md",
+    # A runtime dir is one account's tmpfs on one host, gone at reboot: an owner's script or a job's patch there is
+    # an artifact (the 12-07 drain carried six such paths into fabric-coordinator slices and two into InterWeave's).
+    "Owner script /run/user/1000/j419/install.sh (sudo", "`! /run/user/1000/store-remotes/fix.sh --apply`",
+    "/run/user/1000/probecut/ is gone after reboot", "Scripts: $XDG_RUNTIME_DIR/j1244/*.sh.",
+    "I set SPIKE_RAW_DIR=$XDG_RUNTIME_DIR/s38/raw. One", "a patch under `${XDG_RUNTIME_DIR}/j162/`, restore",
+    "SSH_AUTH_SOCK=/run/user/1000/agent.sock", "keyring-old: /run/user/1000/keyringx/ssh",
+    # Only an observed service is exempt, as for /home/runner (ADR-050 A 2026-12-12): an unobserved one is redacted until a
+    # slice shows it should stay.
+    "${XDG_RUNTIME_DIR}/gnupg/S.gpg-agent",
 ]
 FINE = [
     "Not /var/tmp, where that decision put it.", "the old /var/tmp/agent-fabric-<login> filled it",
@@ -39,6 +51,17 @@ FINE = [
     "/var/tmp/agent-fabric-tmp-old is a TMPDIR",
     # A mktemp template names how a scratch dir is made, not an artifact in one.
     "`mktemp -d ~/agent-fabric-tmp/afs.XXXX` (pruned weekly", "(`mktemp -d ~/agent-fabric-tmp/j184.XXXX`):",
+    # A /.../ elision names a shape, not a path anyone can open.
+    "The result was `$HOME/agent-fabric-tmp/.../scratchpad$SCRATCH` in", "$HOMEDIR/agent-fabric-tmp/x is another variable",
+    # The runtime dir named alone, or with a placeholder, is the convention (owner commands go there, ADR-008).
+    "under $XDG_RUNTIME_DIR, mode 0700", "/run/user/1000/ is tmpfs", "`$XDG_RUNTIME_DIR/<task>/run`",
+    "TMPDIR=$XDG_RUNTIME_DIR/<short>", "an owner script under /run/user/1000/<job>/.", "(`/run/user/<uid>/<job>/*.diff`)",
+    "`mktemp -d $XDG_RUNTIME_DIR/j9.XXXX`", "$XDG_RUNTIME_DIR_OLD/x is another variable",
+    # A service's well-known socket or directory there is a convention every host shares (fleetdeck slices).
+    "SSH_AUTH_SOCK, /run/user/1000/keyring/ssh, is the dead", "`ln -sfn /run/user/1000/keyring/.ssh ~/.config`",
+    "gcr-4's $XDG_RUNTIME_DIR/gcr/ssh is not", "sockets in $XDG_RUNTIME_DIR/interweave are removed",
+    "at `$XDG_RUNTIME_DIR/fabric-deck/agent.sock`.", "`$XDG_RUNTIME_DIR/fabric-fleet/selection/x.json`",
+    "/run/user/1000/agent-fabric/gateway/claude-subscription.token", "/run/user/1000/.../x",
 ]
 # The path ends before a sentence's period or colon: what the slice says stays one sentence (review of #310, round 3).
 REFER_AS = {"/var/tmp/x.apk was": "a host scratch path was", "~/scratch/j97 was": "a scratch path was",
@@ -51,7 +74,12 @@ REFER_AS = {"/var/tmp/x.apk was": "a host scratch path was", "~/scratch/j97 was"
             "~/scratch/j229/{pixel,a40}/run.log was": "a scratch path was",
             "in /var/tmp/j9/{a,b}.log, then": "in a host scratch path, then",
             "at ~/agent-fabric-tmp/c/{a,b}. Next": "at a session scratch path. Next",
-            "both ~/scratch/x/{a,b}: then": "both a scratch path: then"}
+            "both ~/scratch/x/{a,b}: then": "both a scratch path: then",
+            "at $HOME/agent-fabric-tmp/c/r.md. Next": "at a session scratch path. Next",
+            "Scripts: $XDG_RUNTIME_DIR/j1244/*.sh.": "Scripts: a runtime-dir path.",
+            "`! /run/user/1000/store-remotes/fix.sh --apply`": "`! a runtime-dir path --apply`",
+            "in /run/user/1000/j9/{a,b}.diff, then": "in a runtime-dir path, then",
+            "/run/user/1000/probecut/ is gone": "a runtime-dir path is gone"}
 
 
 def main() -> int:
@@ -66,8 +94,9 @@ def main() -> int:
     with open(layout.HYGIENE_GENERIC, encoding="utf-8") as fh:
         entries = json.load(fh)["patterns"]
     host = [(re.compile(e["pattern"]), e["label"], e.get("refer_as")) for e in entries
-            if e["label"].startswith(("host scratch path", "one account's scratch path", "a session scratch path"))]
-    check("three patterns, each with a label and a refer_as", len(host) == 3 and all(t[1] and t[2] for t in host))
+            if e["label"].startswith(("host scratch path", "one account's scratch path", "a session scratch path",
+                                     "a runtime-dir path"))]
+    check("four patterns, each with a label and a refer_as", len(host) == 4 and all(t[1] and t[2] for t in host))
     for text in LEAKS:
         check(f"matched: {text!r}", any(t[0].search(text) for t in host))
     for text in FINE:
