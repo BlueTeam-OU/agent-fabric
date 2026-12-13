@@ -128,6 +128,26 @@ class WhoamiDoesNotAccumulate(unittest.TestCase):
         self.assertEqual(_classes_named("AgentIdentity"), before)
 
 
+class StatusDoesNotAccumulate(unittest.TestCase):
+    """j254: after #852 the status op still executed runtime/identity.py once per request (routing.local_override_path),
+    ~200 KB each. Pinned on the op itself, in a child that owns AGENT_FABRIC_ROOT, so the code under test is this tree's."""
+
+    def test_no_new_identity_classes_per_status_request(self):
+        code = (
+            "import gc, sys; sys.path.insert(0, sys.argv[1] + '/tools/fabric')\n"
+            "from control import agentd\n"
+            "ctx = {'me': {'address': 'h/a'}, 'started': '2026-01-01T00:00:00.000Z', 'usage_cached': lambda: {},\n"
+            "       'accounts_cached': lambda: {}, 'disk_cached': lambda: {}, 'drift_cached': lambda: {}}\n"
+            "n = lambda: sum(1 for o in gc.get_objects() if isinstance(o, type) and o.__name__ == 'AgentIdentity')\n"
+            "agentd.answer({'id': 's', 'op': 'status'}, ctx); gc.collect(); before = n()\n"
+            "for _ in range(3): agentd.answer({'id': 's', 'op': 'status'}, ctx)\n"
+            "gc.collect(); print(before, n())\n")
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USER", "LOGNAME", "XDG_STATE_HOME", "AGENT_FABRIC_STATE_DIR")}
+        env["AGENT_FABRIC_ROOT"] = HERE
+        out = subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True, check=True, env=env, timeout=300).stdout.split()
+        self.assertEqual(out[0], out[1])
+
+
 class IdentityWorkingcopyCache(unittest.TestCase):
     """runtime/identity.py's own cache of tools/fabric/workingcopy.py, under a root of its own."""
 
