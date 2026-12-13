@@ -1,0 +1,322 @@
+"""tests/test_control_worktree.py — the `worktree` read op (control/worktree.py; ADR-029 A 2026-12-13, j143).
+
+Real git on scratch repositories, a faked job list (the account's own list is what the op reads). The environment
+is the test's own: nothing here reads the session's PATH-less git config, GIT_* or a real worktree of the fleet.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from control import agentd, ctl, worktree as wt  # noqa: E402
+from control import ops  # noqa: E402
+
+GIT_ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+OPERATOR = "develop-qzapp/user"
+ME = {"login": "me", "host": "develop-qzapp", "address": "develop-qzapp/me"}
+
+
+def git(cwd: str, *argv: str) -> str:
+    r = subprocess.run(["git", *argv], cwd=cwd, env=GIT_ENV, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0, (argv, r.stderr)
+    return r.stdout
+
+
+def listing(*jobs: dict):
+    """The job list as fabric-jobs gives it, and the argv it was asked with."""
+    asked: list = []
+
+    def run(argv, **kw):
+        asked.append(argv)
+        return SimpleNamespace(stdout=json.dumps(list(jobs)), stderr="", returncode=0)
+    run.asked = asked
+    return run
+
+
+class Spy:
+    """Every git call the op makes, answered by the real git (the op's own environment)."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(list(argv))
+        return wt.run_git(argv, **kw)
+
+
+class Repo(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="wt-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.origin = os.path.join(self.tmp, "origin.git")
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", self.origin)
+        self.wc = os.path.join(self.tmp, "wc")
+        git(self.tmp, "clone", "-q", self.origin, self.wc)
+        git(self.wc, "checkout", "-q", "-b", "main")
+        self.write("a.txt", "one\n")
+        git(self.wc, "add", ".")
+        git(self.wc, "commit", "-q", "-m", "first")
+        git(self.wc, "push", "-q", "-u", "origin", "main")
+        git(self.wc, "remote", "set-head", "origin", "main")
+        git(self.wc, "checkout", "-q", "-b", "feat/x")
+
+    def write(self, name: str, text: str) -> None:
+        with open(os.path.join(self.wc, name), "w") as fh:
+            fh.write(text)
+
+    def ask(self, job: str = "j1", *, spy: Spy | None = None, listed=None, **record) -> dict:
+        rec = {"id": job, "state": "active", "worktree": self.wc, "branch": "feat/x", **record}
+        spy = spy or Spy()
+        return wt.worktree({"from": OPERATOR, "args": {"job": job}}, home=self.tmp, root=HERE,
+                           run=listed or listing(rec), git=spy)
+
+
+class Arguments(unittest.TestCase):
+    def test_one_open_job_id_and_nothing_else(self) -> None:
+        for bad in (None, [], "j1", {}, {"job": "x1"}, {"job": 1}, {"job": "j0"}, {"job": "j1", "worktree": "/etc"},
+                    {"request": "01a26e11-7309-76d0-8ded-11ddb795bf2c"}, {"job": "j1\n"}, {"job": "j1", "request": "x"}):
+            self.assertIsNotNone(wt.check_worktree_args(bad), bad)
+        self.assertIsNone(wt.check_worktree_args({"job": "j320"}))
+
+    def test_a_refused_argument_runs_nothing(self) -> None:
+        spy, run = Spy(), listing()
+        r = wt.worktree({"from": OPERATOR, "args": {"job": "../x"}}, home="/nonexistent", root=HERE, run=run, git=spy)
+        self.assertEqual(r["status"], "refused")
+        self.assertEqual((run.asked, spy.calls), ([], []))
+
+
+class Reads(Repo):
+    def test_a_clean_tree(self) -> None:
+        r = self.ask()
+        self.assertEqual({k: r[k] for k in ("status", "job", "state", "changed")}, {"status": "ok", "job": "j1", "state": "clean", "changed": 0})
+
+    def test_a_dirty_tree_counts_its_changed_paths(self) -> None:
+        self.write("a.txt", "two\n")
+        self.write("new.txt", "x\n")
+        self.write("other.txt", "y\n")
+        r = self.ask()
+        self.assertEqual((r["state"], r["changed"]), ("dirty", 3))
+
+    def test_a_rename_is_one_path(self) -> None:
+        git(self.wc, "mv", "a.txt", "b.txt")
+        r = self.ask()
+        self.assertEqual((r["state"], r["changed"]), ("dirty", 1))
+
+    def test_a_missing_worktree_says_missing_and_nothing_else_of_it(self) -> None:
+        spy = Spy()
+        r = self.ask(spy=spy, worktree=os.path.join(self.tmp, "gone"))
+        self.assertEqual(r, {"status": "ok", "job": "j1", "state": "missing"})
+        self.assertEqual(spy.calls, [])
+
+    def test_a_directory_that_is_no_work_tree_is_unknown_not_missing_or_clean(self) -> None:
+        plain = os.path.join(self.tmp, "plain")
+        os.mkdir(plain)
+        r = self.ask(worktree=plain)
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("state", r)
+
+    def test_a_status_that_fails_is_unknown_even_when_later_calls_would_answer(self) -> None:
+        def status_fails(argv, **kw):
+            if "status" in argv:
+                return SimpleNamespace(stdout="", stderr="fatal", returncode=128)
+            return wt.run_git(argv, **kw)
+        r = self.ask(spy=status_fails)
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("state", r)
+
+    def test_unknown_job_and_a_job_with_no_worktree_are_refused(self) -> None:
+        r = self.ask("j2", listed=listing({"id": "j1", "worktree": self.wc}))
+        self.assertEqual((r["status"], r["reason"]), ("refused", "no open job j2"))
+        for rec in ({"id": "j1"}, {"id": "j1", "worktree": None}, {"id": "j1", "worktree": "rel/path"}, {"id": "j1", "worktree": 5}):
+            r = self.ask(listed=listing(rec))
+            self.assertEqual((r["status"], r["reason"]), ("refused", "j1 records no worktree"), rec)
+
+    def test_a_closed_job_is_not_asked_for_it_is_not_on_the_open_list(self) -> None:
+        run = listing()   # fabric-jobs lists open jobs unless given --all, which the op never gives
+        r = self.ask(listed=run)
+        self.assertEqual(r["status"], "refused")
+        self.assertNotIn("--all", run.asked[0])
+        self.assertIn("--stored", run.asked[0])
+
+    def test_a_list_that_cannot_be_read_is_a_failure_never_absent(self) -> None:
+        def boom(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 15)
+        r = wt.worktree({"from": OPERATOR, "args": {"job": "j1"}}, home=self.tmp, root=HERE, run=boom, git=Spy())
+        self.assertEqual(r["status"], "failed")
+
+    def test_the_path_is_the_lists_never_the_requests(self) -> None:
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        git(self.tmp, "clone", "-q", self.origin, elsewhere)
+        with open(os.path.join(elsewhere, "dirt"), "w") as fh:
+            fh.write("x")
+        r = wt.worktree({"from": OPERATOR, "worktree": elsewhere, "path": elsewhere, "args": {"job": "j1"}}, home=self.tmp, root=HERE,
+                        run=listing({"id": "j1", "worktree": self.wc, "branch": "feat/x"}), git=Spy())
+        self.assertEqual((r["state"], r["changed"]), ("clean", 0))
+
+
+class Position(Repo):
+    def test_ahead_and_pushed_from_local_refs(self) -> None:
+        r = self.ask()
+        self.assertEqual((r["pushed"], r["ahead"]), (False, 0))   # not pushed: counted against the remote default
+        self.write("b.txt", "b\n")
+        git(self.wc, "add", ".")
+        git(self.wc, "commit", "-q", "-m", "b")
+        git(self.wc, "push", "-q", "-u", "origin", "feat/x")
+        r = self.ask()
+        self.assertEqual((r["pushed"], r["ahead"], r["state"]), (True, 0, "clean"))
+        self.write("c.txt", "c\n")
+        git(self.wc, "add", ".")
+        git(self.wc, "commit", "-q", "-m", "c")
+        r = self.ask()
+        self.assertEqual((r["pushed"], r["ahead"]), (True, 1))
+
+    def test_an_unpushed_branch_is_ahead_of_the_default(self) -> None:
+        for n in ("1", "2"):
+            self.write(f"n{n}.txt", n)
+            git(self.wc, "add", ".")
+            git(self.wc, "commit", "-q", "-m", n)
+        r = self.ask()
+        self.assertEqual((r["pushed"], r["ahead"]), (False, 2))
+
+    def test_no_remote_refs_at_all_is_unknown_ahead_not_zero(self) -> None:
+        git(self.wc, "remote", "remove", "origin")
+        r = self.ask()
+        self.assertEqual((r["ahead"], r["pushed"]), (None, False))
+
+    def test_a_job_with_no_usable_branch_has_unknown_pushed(self) -> None:
+        for branch in (None, "", "-x", "a..b", "a b", "a;b"):
+            r = self.ask(branch=branch)
+            self.assertIsNone(r["pushed"], branch)
+            self.assertEqual(r["ahead"], 0, branch)   # still counted against the default
+
+
+class ReadOnly(Repo):
+    def test_no_fetch_every_git_call_takes_no_optional_locks_and_never_a_shell(self) -> None:
+        spy = Spy()
+        self.ask(spy=spy)
+        self.assertTrue(spy.calls)
+        for argv in spy.calls:
+            self.assertEqual(argv[:3], ["--no-optional-locks", "-c", "core.fsmonitor=false"], argv)
+            self.assertFalse({"fetch", "pull", "push", "gc", "add", "checkout", "reset"} & set(argv), argv)
+
+    def index_bytes(self) -> bytes:
+        with open(os.path.join(self.wc, ".git", "index"), "rb") as fh:
+            return fh.read()
+
+    def _stale_index(self) -> None:
+        # A tracked file touched without a change: a plain `git status` refreshes the index for it, which is a write.
+        os.utime(os.path.join(self.wc, "a.txt"), (1, 1))
+        self.before = self.index_bytes()
+
+    def test_the_read_writes_neither_the_index_nor_a_lock(self) -> None:
+        self._stale_index()
+        locks = []
+        spy = Spy()
+
+        def watching(argv, **kw):
+            r = spy(argv, **kw)
+            locks.extend(f for f in os.listdir(os.path.join(self.wc, ".git")) if f.endswith(".lock"))
+            return r
+        self.ask(spy=watching)
+        self.assertEqual(locks, [])
+        self.assertEqual(self.index_bytes(), self.before)
+
+    def test_positive_control_a_plain_status_does_refresh_the_index(self) -> None:
+        self._stale_index()
+        git(self.wc, "status", "--porcelain")
+        self.assertNotEqual(self.index_bytes(), self.before, "the stale-index setup does not make a plain status write")
+
+    def test_a_worktree_config_cannot_make_status_run_a_program(self) -> None:
+        sentinel = os.path.join(self.tmp, "ran")
+        hook = os.path.join(self.tmp, "hook.sh")
+        with open(hook, "w") as fh:
+            fh.write(f"#!/bin/sh\ntouch {sentinel}\nprintf '\\0'\n")
+        os.chmod(hook, 0o755)
+        git(self.wc, "config", "core.fsmonitor", hook)
+        self.ask()
+        self.assertFalse(os.path.exists(sentinel), "status ran the repository's fsmonitor program")
+        git(self.wc, "status", "--porcelain")
+        self.assertTrue(os.path.exists(sentinel), "positive control: a plain status runs it, so the test could have failed")
+
+    def test_the_sessions_git_variables_do_not_redirect_it(self) -> None:
+        other = os.path.join(self.tmp, "other")
+        git(self.tmp, "init", "-q", other)
+        old = {k: os.environ.get(k) for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+        os.environ.update({"GIT_DIR": os.path.join(other, ".git"), "GIT_WORK_TREE": other, "GIT_INDEX_FILE": os.path.join(other, "idx")})
+        try:
+            self.write("d.txt", "d")
+            r = self.ask()
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual((r["state"], r["changed"]), ("dirty", 1))
+
+
+class Wiring(unittest.TestCase):
+    def test_the_op_is_known_operator_only_and_not_an_action(self) -> None:
+        self.assertIn("worktree", ops.OPS)
+        self.assertNotIn("worktree", ops.PUBLIC_OPS)
+        self.assertNotIn("worktree", agentd.ACTION_OPS)
+
+    def accept(self, sender: str, accounts: set | None = None) -> dict:
+        body = {"v": 1, "kind": "request", "id": agentd.new_id(), "from": sender, "to": "*", "op": "worktree", "ts": agentd.js.iso_now(),
+                "ttl_s": 30, "args": {"job": "j1"}}
+        return agentd.accept({"content": json.dumps(body)}, me=ME, operators={OPERATOR}, accounts=accounts or set(),
+                             ttl_s=30, seen=agentd.Seen())
+
+    def test_a_placed_account_that_is_no_operator_gets_no_answer(self) -> None:
+        r = self.accept("develop-qzapp/peer", accounts={"develop-qzapp/peer", "develop-qzapp/me"})
+        self.assertFalse(r["ok"])
+        self.assertIn("is not an operator", r["why"])
+        self.assertNotIn("placed account", r["why"])
+        self.assertTrue(self.accept(OPERATOR)["ok"])   # positive control: the operator, unsigned
+
+    def test_the_daemon_answers_it_under_its_own_key(self) -> None:
+        # The op reaches the module through answer(): a context's worktree_opts is how a test supplies the list and git.
+        answered = agentd.answer({"id": "i", "op": "worktree", "from": OPERATOR, "args": {"job": "bad"}},
+                                 {"me": ME, "home": "/nonexistent", "root": HERE, "started": "2026-12-13T00:00:00Z"})
+        self.assertEqual(answered["data"]["worktree"]["status"], "refused")
+
+    def test_fabric_ctl_asks_one_login_for_one_job(self) -> None:
+        a = ctl.parse_args(["alice", "worktree", "j12"])
+        self.assertEqual((a["op"], a["tool"]), ("worktree", "j12"))
+        self.assertEqual(a["timeout"], wt.BUDGET_S)
+        req = ctl.build_request(a, id="i", from_=OPERATOR, to=["develop-qzapp/alice"], cfg={"ttl_s": 30})
+        self.assertEqual(req["args"], {"job": "j12"})
+        for argv in (["alice", "worktree"], ["alice", "worktree", "x"], ["all", "worktree", "j1"], ["a", "b", "worktree", "j1"]):
+            with self.assertRaises(ctl.CtlError, msg=argv):
+                ctl.parse_args(argv)
+
+    def test_the_budget_covers_the_list_and_every_git_call(self) -> None:
+        from control import jobs
+        self.assertGreaterEqual(wt.BUDGET_S, jobs.JOBS_TIMEOUT_S + wt.GIT_CALLS * wt.GIT_TIMEOUT_S)
+
+    def test_the_most_git_calls_the_op_makes_is_what_the_budget_counts(self) -> None:
+        spy = Spy()
+        t = tempfile.mkdtemp(prefix="wt-calls-")
+        self.addCleanup(shutil.rmtree, t, True)
+        git(t, "init", "-q", "-b", "main", ".")
+        git(t, "commit", "-q", "--allow-empty", "-m", "x")
+        git(t, "update-ref", "refs/remotes/origin/feat", "HEAD")
+        git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+        wt.worktree({"from": OPERATOR, "args": {"job": "j1"}}, home=t, root=HERE, run=listing({"id": "j1", "worktree": t, "branch": "feat"}), git=spy)
+        self.assertLessEqual(len(spy.calls), wt.GIT_CALLS)
+        # The longest path: the branch's remote ref absent, origin/HEAD absent, origin/main there.
+        git(t, "update-ref", "-d", "refs/remotes/origin/feat")
+        worst = Spy()
+        wt.worktree({"from": OPERATOR, "args": {"job": "j1"}}, home=t, root=HERE, run=listing({"id": "j1", "worktree": t, "branch": "feat"}), git=worst)
+        self.assertEqual(len(worst.calls), wt.GIT_CALLS)
+
+
+if __name__ == "__main__":
+    unittest.main()

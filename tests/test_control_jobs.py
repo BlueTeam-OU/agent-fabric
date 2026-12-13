@@ -95,7 +95,10 @@ def main() -> int:
     check("a priority stored as null is unknown, never normal; an absent one is normal",
           [j["priority"] for j in got["jobs"]][:2] == [None, "normal"])
     nodes = node("return await m.jobs({ exec: async () => JSON.stringify(input) });", listed)
-    check("the list is mapped as Node maps it, field for field (?? is null only)", {k: v for k, v in got.items() if k != "hold"} == nodes and got["hold"] is None, (got, nodes))
+    # The three keys after the Node was deleted (ADR-029 A 2026-12-13) are not in its answer: the rest is compared to it.
+    NEW = ("branch", "worktree", "working_copy")
+    old = {k: [{x: y for x, y in j.items() if x not in NEW} for j in v] if k == "jobs" else v for k, v in got.items() if k != "hold"}
+    check("the list is mapped as Node maps it, field for field (?? is null only)", old == nodes and got["hold"] is None, (got, nodes))
     for label, run in (("a failed list", done("", "fabric-jobs: broken\n", 1)), ("an answer that is not JSON", done("nope")),
                        ("an answer that is not a list", done('{"a": 1}'))):
         try:
@@ -206,8 +209,16 @@ def main() -> int:
     except cj.JobsError as e:
         check("a failed list says its last stderr line, as text", str(e) == "fabric-jobs list: exit 1: fabric-jobs: broken", str(e))
     sparse = [{"state": "q", "title": "no id"}, {"id": "j9"}]
+    got = cj.jobs(run=done(json.dumps(sparse)), hold=lambda: None)
     check("a stored job without id, state or title has no such key, as JSON.stringify drops undefined",
-          {k: v for k, v in cj.jobs(run=done(json.dumps(sparse)), hold=lambda: None).items() if k != "hold"} == node("return await m.jobs({ exec: async () => JSON.stringify(input) });", sparse))
+          {k: ([{x: y for x, y in j.items() if x not in NEW} for j in v] if k == "jobs" else v) for k, v in got.items() if k != "hold"}
+          == node("return await m.jobs({ exec: async () => JSON.stringify(input) });", sparse))
+    check("each row carries branch, worktree and working_copy, null where the record has none",
+          all(j[k] is None for j in got["jobs"] for k in NEW), got["jobs"])
+    rec = [{"id": "j1", "branch": "b/x", "worktree": "/h/p-j1", "working_copy": "/h/p"}, {"id": "j2", "branch": 5, "worktree": ["x"]}]
+    rows = cj.jobs(run=done(json.dumps(rec)), hold=lambda: None)["jobs"]
+    check("the three keys are the record's own strings", [rows[0][k] for k in NEW] == ["b/x", "/h/p-j1", "/h/p"], rows[0])
+    check("a field that is not a string is null, never passed on", [rows[1][k] for k in NEW] == [None, None, None], rows[1])
     r = subprocess.run([sys.executable, os.path.join(HERE, "tools", "fabric", "jobs.py"), "--help"], capture_output=True, timeout=60)
     check("the jobs tool the ops run exists where they look for it", r.returncode == 0, r.stderr[-200:])
 
