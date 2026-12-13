@@ -237,9 +237,16 @@ def parse_from(text: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
     """--from as sshd's from= reads it: an address or a CIDR network. strict, so 10.10.10.3/24 (host bits set) is
     refused, not silently widened to 10.10.10.0/24: the owner meant one of the two and only they know which."""
     if "%" in text:
-        # Python parses a scope id and ignores it when comparing; sshd's from= has no zone to match against.
-        raise ValueError(f"{text!r} names a zone (%)")
+        # A zoned single address is what the tool always accepted and wrote; kept, matched by its text (zoned_from).
+        # A zoned network is refused by ip_address here: Python's `in` would ignore the zone.
+        return ipaddress.ip_network(str(ipaddress.ip_address(text)).split("%")[0], strict=True)
     return ipaddress.ip_network(text, strict=True)
+
+
+def zoned_from(text: str) -> str | None:
+    """The canonical text of a zoned single address, which the proof compares as text (the zone is part of what
+    sshd logs and of what from= was written as); None for everything else."""
+    return str(ipaddress.ip_address(text)) if "%" in text and "/" not in text else None
 
 
 def from_label(net: ipaddress.IPv4Network | ipaddress.IPv6Network) -> str:
@@ -269,7 +276,7 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
     # Every /0 starts at the unspecified address, so this is also the refusal of a network that is any address.
     if coord.network_address.is_unspecified:
         raise Refused("--from must name the coordinator's address or network, not 'any'")
-    label = from_label(coord)
+    label = zoned_from(coordinator_addr) or from_label(coord)
     placed = sorted(k for k, v in (registry.get("placement") or {}).items() if v == host)
     if not placed:
         raise Refused(f"the registry places no login on {host}: ssh_add_login.py would have no staged key to read")
@@ -560,9 +567,13 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
     get = journal or read
     net = parse_from(coord_addr)
 
+    exact = zoned_from(coord_addr)
+
     def from_inside(source: str) -> bool:
+        if exact is not None:
+            return source == exact
         if "%" in source:
-            return False      # ip_address would accept a zone and `in` would ignore it: a zoned source is never matched
+            return False      # ip_address would accept a zone and `in` would ignore it: a zone is never matched by range
         try:
             return ipaddress.ip_address(source) in net
         except ValueError:

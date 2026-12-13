@@ -237,7 +237,6 @@ class Render(unittest.TestCase):
             "from the unspecified address as a network": dict(coordinator_addr="0.0.0.0/32"),
             "from a network with host bits set": dict(coordinator_addr="10.10.10.3/24"),
             "from a network with trailing text": dict(coordinator_addr="10.10.10.0/24x"),
-            "from a zoned address": dict(coordinator_addr="fe80::1%eth0"),
             "from a zoned network": dict(coordinator_addr="fe80::%eth0/64"),
             "nobody placed": dict(registry={**reg(), "placement": {"far": "home"}}),
         }
@@ -249,7 +248,7 @@ class Render(unittest.TestCase):
     def test_from_a_network_writes_the_cidr_and_an_address_stays_bare(self):
         for given, label in (("10.10.10.0/24", "10.10.10.0/24"), ("10.10.10.3", "10.10.10.3"), ("10.10.10.3/32", "10.10.10.3"),
                              ("fd00::/64", "fd00::/64"), ("fd00::3/128", "fd00::3"),
-                             ("10.10.0.0/255.255.0.0", "10.10.0.0/16")):
+                             ("10.10.0.0/255.255.0.0", "10.10.0.0/16"), ("fe80::3%eth0", "fe80::3%eth0")):
             with self.subTest(given):
                 p = plan(coordinator_addr=given)
                 self.assertEqual(p.coordinator_line, f'from="{label}",restrict {COORD}\n')
@@ -574,6 +573,11 @@ class Proof(unittest.TestCase):
         self.run_proof(line.format("fe80::1"), net="fe80::/64")
         with self.assertRaisesRegex(sh.Refused, "no fresh login"):
             self.run_proof(line.format("fe80::1%eth0"), net="fe80::/64")
+        # A zoned address as --from, as the base accepted it: that zone only.
+        self.run_proof(line.format("fe80::3%eth0"), net="fe80::3%eth0")
+        for src in ("fe80::3%eth1", "fe80::3", "fe80::4%eth0"):
+            with self.subTest(src), self.assertRaisesRegex(sh.Refused, "no fresh login of op from fe80::3%eth0"):
+                self.run_proof(line.format(src), net="fe80::3%eth0")
 
     def test_anything_else_is_not(self):
         for label, line in (("another key", "Accepted publickey for op from 10.10.10.3 port 5 ssh2: ED25519 SHA256:other"),
