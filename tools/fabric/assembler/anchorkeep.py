@@ -31,7 +31,7 @@ from typing import Any
 import anchors
 import memory_check
 import roots
-from assembler.core import layout, operator_outside_engine, Run
+from assembler.core import layout, Run
 from assembler.slices import anchors_of, claim_heading, read_existing_slice
 from assembler.targets import slice_candidates
 
@@ -85,29 +85,30 @@ GONE = "stale-hard"
 UNKNOWN = ("unchecked",)
 
 
-def corpus_of(run: Run, path: str) -> tuple[str, str | None]:
-    """(the tree a slice's paths are relative to, the project that tree is or None) for a slice file."""
+def corpus_path(run: Run, path: str) -> str:
     project_root = os.path.abspath(layout.project_memory_root(run.project))
     if os.path.abspath(path).startswith(project_root + os.sep):
-        corpus = project_root
-    else:
-        corpus = os.path.abspath(roots.memory_dir(engine=layout.FABRIC_ROOT))
-    tree = memory_check.tree_of(corpus) or layout.FABRIC_ROOT
-    # The fabric's anchors name engine paths: with the operator's memory/ outside the engine, tree_of answers the operator's
-    # own repository, which holds none of them.
-    if corpus != project_root and operator_outside_engine():
-        tree = layout.FABRIC_ROOT
-    return tree, memory_check.own_project_of(corpus, None)
+        return project_root
+    return os.path.abspath(roots.memory_dir(engine=layout.FABRIC_ROOT))
+
+
+def corpus_of(run: Run, path: str) -> tuple[str, str | None]:
+    """(the tree a slice's paths are relative to, the project that tree is or None) for a slice file. With the operator's
+    memory/ outside the engine that tree is the operator's repository, and what it does not hold is the engine's (verdict)."""
+    corpus = corpus_path(run, path)
+    return memory_check.tree_of(corpus) or layout.FABRIC_ROOT, memory_check.own_project_of(corpus, None)
 
 
 def verdict(run: Run, anchor: str, path: str, meta: dict[str, Any], history: Any) -> str:
     tree, own = corpus_of(run, path)
-    project = anchors.split(anchor)[0]
+    engine = memory_check.engine_of(corpus_path(run, path), tree)
+    project, anchor_path, _ = anchors.split(anchor)
     # A bare anchor is the corpus's own project's (a project corpus has no other origin to look in), so only a named one
     # can be in a checkout the caller was told of: --working-copy PROJECT=DIR, as lint is told.
     given = getattr(run.args, "checkouts", None) or {}
     trees, missing = (memory_check.named_trees(project, meta, tree, own, given) if project
                       else memory_check.origin_trees(meta, tree, own))
+    trees = memory_check.held_in_trees(anchor_path, trees, tree, engine, project, own)
     return memory_check.judge_anchor(anchor, trees, missing, None, history)["status"]
 
 

@@ -11,6 +11,8 @@ CONTRACT
             .agent-fabric/memory/ (label: the project), the report's `memory_marks`, `review_horizons` and
             `section_writers` (layout.project_report_path). No report is a refusal: who wrote a section is how it
             is routed.
+  trees     with the operator's repository apart from the engine (AGENT_FABRIC_OPERATOR, step D of docs/split/move-plan.md) the
+            fabric corpus is judged as memory_check judges it: a path on roots' move list in the operator, every other in the engine.
   fleet     `fabric-ctl all presence --json` gives each account's role (online or not) and whether a session is
             running; `fabric-ctl all jobs --json` the REQUESTs still open on each. An account that did not answer
             for its jobs counts as having the REQUEST open: unknown is never "send again". A fleet that cannot be
@@ -87,7 +89,10 @@ class Fleet:
 
 
 def corpora_of(project: str, fabric_root: str, working_copy: str | None) -> list[Corpus]:
-    out = [Corpus("f", layout.FABRIC_PROJECT_ID, roots.memory_dir(engine=fabric_root), fabric_root, layout.FABRIC_PROJECT_ID)]
+    fabric_memory = roots.memory_dir(engine=fabric_root)
+    # The tree its paths are relative to: the operator's repository when its memory/ lies outside the engine, whose engine
+    # paths memory_check.check then judges in the engine (engine_of); the engine itself otherwise.
+    out = [Corpus("f", layout.FABRIC_PROJECT_ID, fabric_memory, memory_check.tree_of(fabric_memory) or fabric_root, layout.FABRIC_PROJECT_ID)]
     if working_copy:
         # The fabric's own project has both corpora in one checkout: one label each, or the hints' sources and the
         # flags' keys of the two would be one.
@@ -104,7 +109,8 @@ def gather(corpora: list[Corpus], report: dict, history: "memory_check.History |
     for c in corpora:
         rows = memory_check.check(c.root, c.tree, project=c.own_project, history=history)
         flags += memory_flags.flags_from_rows(c.label, rows, memory_flags.REPORT_PREFIX[c.prefix])
-        trees = [c.tree]
+        # The engine holds what the operator's tree does not: the hints look for an anchor's last change there.
+        trees = [t for t in (c.tree, memory_check.engine_of(c.root, c.tree)) if t]
         for sl in memory_check.read_corpus(c.root):
             for t in memory_check.origin_trees(sl.get("meta") or {}, c.tree, c.own_project)[0]:
                 if t not in trees:

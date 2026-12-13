@@ -177,6 +177,22 @@ def engine_of(corpus: str, tree: str, environ=None) -> str | None:
     return engine
 
 
+def holder_of(path: str, tree: str, engine: str | None) -> str:
+    """The tree that holds a repository-relative `path` of a corpus whose own tree is `tree`: the engine's checkout (engine_of)
+    for what is not operator data, the corpus's tree for the rest, and for a path that leaves it (`../`)."""
+    return engine if engine and not path.startswith("../") and not on_move_list(path) else tree
+
+
+def held_in_trees(path: str, where: list[str], tree: str, engine: str | None, project: str | None = None,
+                  own_project: str | None = None) -> list[str]:
+    """`where` with the corpus's tree read as the tree that holds `path`. An anchor that names a project other than the
+    corpus's own (`blueteam-fabric:tools/…`) is that project's claim: its checkout may be the very tree of the corpus, and the
+    engine holding the file does not make the claim true, so it is judged where it says and never re-routed."""
+    if project and _current(project) != _current(own_project):
+        return list(where)
+    return [holder_of(path, tree, engine) if t_ == tree else t_ for t_ in where]
+
+
 def own_project_of(corpus: str, given: str | None) -> str | None:
     """The project the corpus's own tree is. The fabric's memory/ is agent-fabric's; a
     working copy's .agent-fabric/memory is that working copy's whatever it is called, and
@@ -581,11 +597,10 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
         engine = engine_of(corpus, tree)
 
     def holder(path: str) -> str:
-        return engine if engine and not path.startswith("../") and not on_move_list(path) else tree
+        return holder_of(path, tree, engine)
 
-    def held_in(path: str, where: list[str]) -> list[str]:
-        """`where` with the corpus's tree read as the tree that holds `path`."""
-        return [holder(path) if t_ == tree else t_ for t_ in where]
+    def held_in(path: str, where: list[str], project: str | None = None) -> list[str]:
+        return held_in_trees(path, where, tree, engine, project, own)
 
     rows = []
     tops: dict[str, set[str]] = {tree: known_dirs(tree)}      # a tree that cannot be read is a refusal, slices or none
@@ -620,7 +635,7 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
             for a in slices.anchors_of(text):
                 project = anchor_syntax.split(a)[0]
                 where, why = named_trees(project, sl["meta"], tree, own) if project else (trees, missing)
-                anchors.append(judge_anchor(a, held_in(anchor_syntax.split(a)[1], where), why, observed, history))
+                anchors.append(judge_anchor(a, held_in(anchor_syntax.split(a)[1], where, project), why, observed, history))
             row = {"slice": sl["rel"], "heading": heading, "verdict": verdict_of(paths, anchors, observed), "paths": paths, "anchors": anchors,
                    **({"observed": observed} if observed else {}), **({"role": role} if role else {})}
             if anchors and observed is None and row["verdict"] == "unchecked" and not any(a["status"] == "unchecked" for a in anchors):

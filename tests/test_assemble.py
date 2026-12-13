@@ -3719,7 +3719,8 @@ def test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_ins
         assert list(shapes._home_sections("operator/memory/shared/same", "demo-four")) == ["Held"], "the home's file is found"
         assert list(shapes._home_sections("operator/memory/shared/none", "demo-four")) == []
         run = type("R", (), {"project": "demo-four"})()
-        assert anchorkeep.corpus_of(run, os.path.join(first, "same.md"))[0] == engine, "the fabric's anchors name engine paths"
+        assert anchorkeep.corpus_of(run, os.path.join(first, "same.md"))[0] == operator, \
+            "the corpus's tree is the operator's; its engine paths are judged in the engine by verdict (test_memory_flagrun.TwoTreeReaders)"
         # The correction ledgers read the file the key denotes: the held-text check and the replaced-heading scan.
         from assembler.report import correction_holds
         from corrections import section_key
