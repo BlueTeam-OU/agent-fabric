@@ -96,6 +96,12 @@
       "group": "Rust Developer"
     },
     {
+      "id": "platform-ops",
+      "title": "Platform operations: a project's hosts and their hypervisor",
+      "short_title": "Platform Operations Engineer",
+      "group": "Infrastructure"
+    },
+    {
       "id": "python-dev",
       "title": "Python developer",
       "short_title": "Python Developer",
