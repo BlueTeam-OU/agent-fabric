@@ -211,3 +211,22 @@ Step D removes `operator/` from agent-fabric, and its CI keeps no copy of the op
 The owner chose on 2026-12-12 ("R1c A") that those checks run in `BlueTeam-OU/blueteam-fabric`'s own CI, against the engine at the commit its `engine-ref` pins, and that agent-fabric's CI keeps its engine checks and the authority-and-signing step. The private operator never enters a job that runs a pull request's code. Where a check needs operator data and none is present, it says it was skipped, in one line naming the check; it never passes in silence. Until step D nothing changes.
 
 The run says so with one marker, `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`. `ci.yml`'s platform-smoke and `stripped-nightly.yml`'s AlmaLinux leg set it from a probe of `origin/main` and the head under test, so it is empty while both keep the tree and set on step D's own pull request, whose head has none. `roots.operator_checks_elsewhere` is its one reader: the marker is exactly `1` and the operator tree is no directory. It looks at the tree, never at one file, so a present operator that lacks a file still fails, and an unmarked run without an operator fails as it did. The lint prints one `corpus lint: SKIPPED` line for each operator rule and counts them in its last line. It still judges the engine's half of a mixed rule (the repository's licence, the skills, the harness capture's shape, every cited path except a live check). The routing check leaves out the review grade and the overlay and judges the capabilities, shims, aliases and effort. A live-data test raises a skip that names the path it did not read, and the engine cases in the same file still run. The blueteam-fabric workflow that runs these checks is its own pull request there.
+
+### Amendment 2026-12-13 — Step D: the engine keeps no operator tree
+
+Step D of `docs/split/move-plan.md` removes `operator/` and step B's shims from agent-fabric. The operator's data is
+read from its own repository from then on. Rule 1 named `operator/` inside the engine as the fallback until step D, so
+the rule now names what replaces it.
+
+With no `AGENT_FABRIC_OPERATOR` exported, `roots.operator_root()` is `<home>/projects/blueteam-fabric`: the clone
+provisioning puts beside the engine. `home` is the password database's home of the login the process runs as, never
+the session's `HOME`. No engine tree selects the operator any more: the helpers' `engine=` argument is gone, so a
+caller handed an engine tree cannot read an `operator/` in it by mistake. A clone that is missing is a path that does
+not exist, said by its reader, never replaced by the engine's tree. A git reader handed that clone reads it as the
+operator repository at its `main` (`roots.reads_operator_repository`).
+
+A project's `INDEX.md` linked the operator's files as if they were still in the engine
+(`../agent-fabric/identities/...`, bare in agent-fabric's own index), served by the shims. `layout.link_rel` now links
+them through the operator's clone (`../blueteam-fabric/...`). Until the first drain after step E renders every index
+again, the readers (the corpus lint's index checks, `layout.resolve_link`, the memory index) take both spellings.
+
