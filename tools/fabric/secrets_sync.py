@@ -758,8 +758,10 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
         # said, and the name is still not written.
         note = f"GIT_GPG_PROGRAM ({stale_gpg!r} is not an executable on this host; not written)"
         # An earlier sync wrote the same value, and every commit then fails
-        # on it: unset, so git signs through the account's own program.
-        if git_get("gpg.program") == stale_gpg:
+        # on it: unset, so git uses the working copy's own gpg.program where
+        # bootstrap set one (signing.json), and its default gpg elsewhere.
+        # git_get strips, so the stored value is compared stripped.
+        if git_get("gpg.program") == stale_gpg.strip():
             git_unset("gpg.program")
             note += "; the global gpg.program an earlier sync wrote from it is unset"
         try:

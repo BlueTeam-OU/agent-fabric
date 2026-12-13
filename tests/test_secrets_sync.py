@@ -293,7 +293,7 @@ def main() -> int:
                 s.load_store = lambda: BrokenStore()
                 rc, jout = run(s.sync, False, True)
                 check("a failed removal is said, sync stays 0 and nothing is written",
-                      rc == 0 and any("could not be removed from the store: push refused" in x for x in json.loads(jout)["skipped"]), jout[:300])
+                      rc == 0 and git("gpg.program") == own_sign and any("could not be removed from the store: push refused" in x for x in json.loads(jout)["skipped"]), jout[:300])
                 s.load_store = real_load_store
                 s.remove_store_entry = removed.append
                 removed.clear()
