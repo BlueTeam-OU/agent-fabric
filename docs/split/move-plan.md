@@ -253,7 +253,8 @@ commit S, the source its `imported` entry names (below), and merges only what is
 From S until step D's `git rm -r operator/`, operator data are frozen fleet-wide: no
 commit on agent-fabric touches `operator/` but step D's own signing entry, and no
 commit on blueteam-fabric touches a §1 path but step D's import pull request. Run on a
-`main` that already holds the removal, the callback imports the removal too, a delete of the whole operator tree; the tree check below fails there, since
+`main` that already holds the removal, the callback imports the removal too, a delete
+of the whole operator tree; the tree check below fails there, since
 the source has no `operator/` left (j1318). Step D proves that the operator's
 `main` holds exactly `origin/main:operator`, or it does not land. Between the two, the
 operator's data are still written only in agent-fabric's `operator/`; a change to a §1 path
