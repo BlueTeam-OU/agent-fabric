@@ -3485,7 +3485,7 @@ def keygen(args: dict, *, registry: str | None = None, run: Callable[..., Any] =
     with open(registry, "w", encoding="utf-8") as fh:
         fh.write(js.stringify(reg, 2) + "\n")
     out(f"fabric-ctl: signing key made — private half in this login's store (FABRIC_CONTROL_SIGNING_KEY), public half in "
-        f"{os.path.relpath(registry, FABRIC_ROOT)} (operator_key of {who['host']}).")
+        f"{registry} (operator_key of {who['host']}).")
     # No sync: the key is never written into secrets.env (secrets_sync.py
     # STORE_ONLY); signing decrypts it from the store (review of #96).
     out("  next: commit the registry change; the fleet trusts it once it has pulled that commit.")

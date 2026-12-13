@@ -429,17 +429,18 @@ def run(argv: list[str], root: str = ROOT, today: str | None = None) -> int:
         raise Refused("at least one --role is required")
     today = today or datetime.date.today().isoformat()
     files, raw, new_raw, residue = plan(args, root, today)
-    reg_path = roots.projects_registry()
-    # ROOT is the checkout this file sits in, not the cwd: through a link in
-    # ~/.local/bin the writes land there, so the plan has to say where.
-    print(("writing" if args.write else "dry run, nothing written; would write") + f" {len(files) + 1} files; the fabric tree is {root}, working-copy files are absolute:")
+    operator = roots.operator_root()
+    reg_path = roots.projects_registry(root=operator)
+    # The writes land in the operator's tree (the login's clone, or AGENT_FABRIC_OPERATOR), not in the cwd nor in the
+    # engine checkout this file sits in: the plan says which tree its relative paths are in, and the registry whole.
+    print(("writing" if args.write else "dry run, nothing written; would write") + f" {len(files) + 1} files; the operator tree is {operator}, working-copy files are absolute:")
     for f in files:
-        print(f"  {os.path.relpath(f['path'], root) if f['path'].startswith(root + os.sep) else f['path']}  ({len(f['data'])} bytes)"
+        print(f"  {os.path.relpath(f['path'], operator) if f['path'].startswith(operator + os.sep) else f['path']}  ({len(f['data'])} bytes)"
               + ("  [stub remit]" if f.get("stub") else ""))
     for f in files:
         if f.get("stub"):
             say(f"stub remit for {os.path.basename(f['path'])[:-3]}: {f['stub']}")
-    print("  projects/registry.json  (one entry added)")
+    print(f"  {reg_path}  (one entry added)")
     print("".join(l if l.endswith("\n") else l + "\n" for l in difflib.unified_diff(
         raw.splitlines(True), new_raw.splitlines(True), "a/projects/registry.json", "b/projects/registry.json", n=2)), end="")
     like = _load_json(reg_path)["projects"][args.like]
@@ -455,7 +456,7 @@ def run(argv: list[str], root: str = ROOT, today: str | None = None) -> int:
         # (no operator after step D) would let them into a generic file until someone remembered to export.
         import hygiene
         try:
-            changed = hygiene.export(root, roots.operator_root())
+            changed = hygiene.export(root, operator)
         except hygiene.Refused as e:
             raise OSError(f"the project is registered, but {hygiene.hh.HASHES_FILE} was not regenerated ({e}); "
                           "run fabric-hygiene export-hashes") from None

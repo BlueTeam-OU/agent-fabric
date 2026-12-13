@@ -37,10 +37,12 @@ The working copy for a project comes from, in order: an explicit
 managed project of its own, this checkout, whatever else names another; then
 `$AGENT_FABRIC_WORKING_COPY`, and the agent's runtime binding (the
 session-start hook records the working copy it started in). Links written
-into a project's INDEX.md are relative to the working copy root; a
-fabric-side slice (charter, domain, memory/shared) is linked as
-`../agent-fabric/<path>`, the sibling-checkout layout every adapter already
-assumes.
+into a project's INDEX.md are relative to the working copy root; a slice of
+the operator's tree (charter, domain, memory/shared) is linked as
+`../blueteam-fabric/<path>`, the operator's clone, and an engine file as
+`../agent-fabric/<path>`: the sibling-checkout layout provisioning makes
+(link_rel; an index rendered before move-plan step D keeps the older
+spelling until a drain renders it again, legacy_link_rels).
 
 A project's memory is never under this repository: `memory/projects/`
 was the pre-migration location, honoured by a runtime branch until

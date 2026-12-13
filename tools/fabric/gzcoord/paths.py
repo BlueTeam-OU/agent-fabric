@@ -86,7 +86,8 @@ def fabric_root() -> str:
 
 def operator_root() -> str:
     """Where the roles, the catalogue and the projects' integrations are
-    read under: AGENT_FABRIC_OPERATOR when exported, else fabric_root()."""
+    read under: AGENT_FABRIC_OPERATOR when exported, else the operator clone
+    of the login this runs as (roots.operator_root), never fabric_root()."""
     return roots.operator_root()
 
 

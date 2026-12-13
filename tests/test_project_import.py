@@ -184,9 +184,11 @@ def main() -> int:
               and "projects/scratch.proj/integration/gh/arm.json" in r.stdout
               and "taxonomy.json" in r.stdout and "fabric-ref" in r.stdout
               and tree_state(base) == before and os.listdir(wc) == [], r.stdout[-400:] + r.stderr)
-        check("dry run: the first line names the tree the paths are relative to",
-              r.stdout.splitlines()[0].endswith(f"the fabric tree is {os.path.realpath(base)}, working-copy files are absolute:") or r.stdout.splitlines()[0].endswith(f"the fabric tree is {base}, working-copy files are absolute:"),
-              r.stdout[:200])
+        check("dry run: the first line names the operator tree the paths are relative to, and the registry is named whole",
+              r.stdout.splitlines()[0].endswith(f"the operator tree is {op(base)}, working-copy files are absolute:")
+              and f"  {os.path.join(op(base), 'projects', 'registry.json')}  (one entry added)" in r.stdout.splitlines()
+              and "  projects/scratch.proj/integration/gh/arm.json  (" in r.stdout,
+              r.stdout[:400])
         check("dry run: no working copy for the sibling found, so every remit is marked a stub and stderr says how to fix it",
               r.stdout.count("[stub remit]") == 2 and "stub remit for python-dev: " in r.stderr and "stub remit for devex-tooling: " in r.stderr
               and "was not found beside this one: pass --like-working-copy" in r.stderr, r.stdout[-300:] + r.stderr)

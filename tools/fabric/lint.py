@@ -1098,9 +1098,11 @@ def _main() -> int:
     # --- project memory, and the indexes ------------------------------------
     # A project's memory lives in ITS repository (<working copy>/.agent-fabric/
     # memory/); this run sees the projects whose working copy it knows.
-    # Index links are relative to the working copy; fabric-side slices
-    # reach back through ../agent-fabric/, which resolve_link maps onto
-    # this checkout.
+    # Index links are relative to the working copy; the operator's slices
+    # are reached through ../blueteam-fabric/ and the engine's files through
+    # ../agent-fabric/ (an index rendered before move-plan step D still
+    # spells the operator's as ../agent-fabric/), and resolve_link maps each
+    # onto the tree that holds it.
     indexed_domains: set[str] = set()
     if op.elsewhere:
         op.say("a project index's links to the fabric's slices (the project's own slices are still judged)",

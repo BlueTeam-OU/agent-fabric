@@ -15,7 +15,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                                                       when every path is one locale's translation file, 1 otherwise
             locale-paths                              the staged paths to judge, one per line; exit 0
             <fabric-root> is where the hook file lives (the forwarder works it out from its own real path), which is
-            NOT where this module lives: a test, or a checkout the hooks serve, holds its own operator/policies/authority.json.
+            NOT where this module lives: a test, or a checkout the hooks serve, has its own operator clone beside it
+            (roots.operator_beside(<fabric-root>)), whose policies/authority.json names the owner role.
   itself    "agent-fabric itself" is ONE predicate, same_repository(<fabric-root>), for every decision that asks it (the
             guard's scope and label, the contributor carve-out, the decision-record check, the hidden-text scope): the
             repository's toplevel is <fabric-root>, or its git common directory is <fabric-root>'s, so a linked worktree of

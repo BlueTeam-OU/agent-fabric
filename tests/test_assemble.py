@@ -280,8 +280,18 @@ def test_committed_indexes_carry_the_banner_the_assembler_emits(tmp: str) -> Non
         os.path.join(roles_dir, d, "INDEX.md") for d in os.listdir(roles_dir)
         if os.path.isfile(os.path.join(roles_dir, d, "INDEX.md")))
     assert committed, "no committed role indexes found"
+    # The banner before move-plan step D named only ../agent-fabric/: the committed indexes keep it until the first
+    # drain after step E renders them again (layout.legacy_link_rels says the same of their links). That drain
+    # retires this second banner, and the test holds the tree to the generator alone again.
+    pre_step_d = banner.replace(
+        "control plane checked out beside it, and `../blueteam-fabric/` the\n"
+        "operator's repository beside that, which holds the roles, the\n"
+        "domain and shared memory and the other instance data.",
+        "control plane checked out beside it.")
+    assert pre_step_d != banner, "the pre-step-D banner is no longer derived from the generator's"
     for path in committed:
-        assert banner in read(path), (
+        text = read(path)
+        assert banner in text or pre_step_d in text, (
             f"{os.path.relpath(path, roles_dir)} does not carry the assembler's "
             f"current banner — regenerate it or revert the generator:\n{banner}")
 
