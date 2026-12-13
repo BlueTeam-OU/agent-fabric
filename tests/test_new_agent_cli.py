@@ -230,8 +230,10 @@ def main() -> int:
         return re.search(pattern, text, re.M) is not None
 
     local = subprocess.run(["hostname", "-s"], stdout=subprocess.PIPE, text=True, check=True, timeout=10).stdout.strip()
+    # XDG_STATE_HOME is dropped too: the cases read the state under the sandbox HOME (.local/state), and a caller that sets
+    # it (the runner pins it, a session may) moved the roster row and the real account's state with it (j323).
     base = {k: v for k, v in os.environ.items()
-            if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_")) and k != "GIT_DIR"}
+            if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_")) and k not in ("GIT_DIR", "XDG_STATE_HOME")}
 
     with tempfile.TemporaryDirectory() as sandbox:
         def put(path: str, text: str, mode: int = 0o644) -> None:

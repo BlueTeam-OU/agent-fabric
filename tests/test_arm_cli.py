@@ -20,6 +20,8 @@ import contextlib
 import io
 import json
 import os
+import pwd
+import re
 import shutil
 import subprocess
 import sys
@@ -44,8 +46,70 @@ from arm_mocks import MOCKS, SHIM_TEXT, _log, gh_mock  # noqa: E402
 HEAD = "abcdef0123456789abcdef0123456789abcdef01"
 
 
+def real_state_roots() -> list[str]:
+    """The account's own state roots, read before anything is pinned: the passwd home's, and the one this script's
+    XDG_STATE_HOME names unless it lies under TMPDIR. Under tests/run.py that variable is the RUN's root (under its scratch,
+    which is TMPDIR), shared by every other suite of the pool: a concurrent suite's ledger row there is no write of this one
+    (review of #891, F1)."""
+    roots = [os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "agent-fabric")]
+    xdg = os.environ.get("XDG_STATE_HOME")
+    tmp = os.path.realpath(os.environ.get("TMPDIR") or tempfile.gettempdir())
+    if xdg and not os.path.realpath(xdg).startswith(tmp + os.sep):
+        roots.append(os.path.join(xdg, "agent-fabric"))
+    return sorted(set(roots))
+
+
+def arming_footprint(roots: list[str]) -> dict[str, tuple[int, int]]:
+    """(mtime_ns, size) of every arming-cache file under the roots: what arm_policy.load replaces."""
+    found: dict[str, tuple[int, int]] = {}
+    for root in roots:
+        for top, _dirs, names in os.walk(root):
+            if "arming-cache" not in top.split(os.sep):
+                continue
+            for name in names:
+                path = os.path.join(top, name)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                found[path] = (st.st_mtime_ns, st.st_size)
+    return found
+
+
+def ledger_sizes(roots: list[str]) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for root in roots:
+        for top, _dirs, names in os.walk(root):
+            if "gh-ledger.jsonl" in names:
+                path = os.path.join(top, "gh-ledger.jsonl")
+                try:
+                    found[path] = os.stat(path).st_size
+                except OSError:
+                    continue
+    return found
+
+
+def ledger_rows_after(before: dict[str, int], roots: list[str], needle: str) -> list[str]:
+    """The ledger bytes appended since `before` that name `needle`: a ledger the account's other sessions append to
+    during the run grows without being this script's write, so only a row naming its own fixture counts."""
+    hits: list[str] = []
+    for path, size in ledger_sizes(roots).items():
+        start = before.get(path, 0) if size >= before.get(path, 0) else 0
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            hits += [ln.decode("utf-8", "replace") for ln in fh.read().splitlines() if needle.encode() in ln]
+    return hits
+
+
+def own_footprint(root: str) -> tuple[bool, bool]:
+    """(an arming-cache file, a gh ledger) exist under the sandbox's state root: the positive control."""
+    return bool(arming_footprint([root])), bool(ledger_sizes([root]))
+
+
 def main() -> int:
     fails = 0
+    real_roots = real_state_roots()
+    real_ledgers = ledger_sizes(real_roots)
 
     def check(label: str, good: bool, detail: str = "") -> None:
         nonlocal fails
@@ -66,6 +130,10 @@ def main() -> int:
     base_env["AGENT_FABRIC_OPERATOR"] = os.path.join(FIXTURES, "gzcoord-operator")
 
     with tempfile.TemporaryDirectory() as sandbox:
+        # The AGENT_FABRIC_* variables are stripped above, so the state root is found from XDG_STATE_HOME: left to the
+        # session's, the arm path replaced the account's arming-cache and appended to its gh ledger (j323).
+        sandbox_state = f"{sandbox}/xdg-state"
+        base_env["XDG_STATE_HOME"] = sandbox_state
         state, bindir = f"{sandbox}/state", f"{sandbox}/bin"
         os.makedirs(state)
         os.makedirs(bindir)
@@ -1935,6 +2003,24 @@ def main() -> int:
             rc, out, err = cli("7", *bad, "--basis", "b", fixture_rules=False, cwd=clones["iw"], env=by_remote, split=True)
             check(f"{' '.join(bad)}: exit 2, said by fabric-pr, gh never run",
                   rc == 2 and err.startswith("fabric-pr: --repo: ") and said in err and calls() == "", err)
+
+        print("state: the run wrote its own state root, and the account's was left alone")
+        # The positive control: the arm path's writes are somewhere, and it is here; without it an empty real footprint
+        # proves nothing about a run that wrote elsewhere.
+        mine = own_footprint(os.path.join(sandbox_state, "agent-fabric"))
+        # The needle is searched in the account's ledger below; a ledger format or a fixture that no longer produces it would
+        # blind that check while this control still passed (review of #891, F3).
+        needle = "statuses/" + re.sub(r"\d+", "N", HEAD)
+        seen_here = ledger_rows_after({}, [os.path.join(sandbox_state, "agent-fabric")], needle)
+        check("the arming cache and the gh ledger are under the sandbox's state root, the ledger holding the rows searched for below",
+              mine == (True, True) and bool(seen_here), f"{mine}, {len(seen_here)} rows named {needle}")
+        # One root decides where the arm path writes the arming cache and the ledger, and the ledger names this script's
+        # calls; the cache does not (its content is the account's own to refresh at any time, as `fabric-pr gate` does, so a
+        # before/after of it fails on a session's legitimate refresh).
+        # The ledger writes each run of digits in a call as N; the status POSTs name the mocks' PR head, which no row of the account's own
+        # sessions does.
+        leaked = ledger_rows_after(real_ledgers, real_roots, needle)
+        check("…and no row this run's arm path wrote (so no arming cache either) is in the account's own state", not leaked, "\n".join(leaked[:3]))
 
     print("test_arm_cli: " + ("OK" if not fails else f"FAILED — {fails}"))
     return 1 if fails else 0
