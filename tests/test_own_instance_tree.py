@@ -40,12 +40,13 @@ RUNNER_OPERATOR = {roots.ENV_OPERATOR: "/nonexistent/operator", roots.ENV_OPERAT
 
 # A suite that names AGENT_FABRIC_OPERATOR is exempt from the scan below, so a case that drops "the operator" by listing
 # AGENT_FABRIC_ROOT and AGENT_FABRIC_OPERATOR and no more left _GIT and _REF to a runner (j241: test_roots_readers'
-# no-operator lint case). Such a suite either calls own_instance_tree(), or names the git variables (roots.OPERATOR_GIT_VARS).
-# These four do neither and were run whole with all three exported: they read no operator git, so they pass.
+# no-operator lint case). Such a suite either calls own_instance_tree(), or names the git variables in that very list (roots.OPERATOR_GIT_VARS).
+# These five do neither and were run whole with all three exported: they read no operator git, so they pass.
 LISTS_TWO_ONLY_MEASURED = {
     "test_git_rules.py": "builds a child env for git_rules.py, which reads no operator repository",
     "test_hostexec_cli.py": "runs hostexec with a hosts registry; no git reader",
     "test_secrets_sync.py": "saves and restores the environment around an in-process run; reads no operator git",
+    "test_roots_seam.py": "its operator()/engine_env set and clear trees only; every reader there takes roots.operator_root, which ignores the git variables (run whole with all three exported: 14/14)",
     "test_link_sections.py": "links one section; no git reader",
 }
 
@@ -56,7 +57,10 @@ def lists_the_tree_vars_without_the_git_ones(src: str) -> list[int]:
     for n in ast.walk(ast.parse(src)):
         if isinstance(n, (ast.Tuple, ast.List, ast.Set)):
             names = {e.value for e in n.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
-            if {roots.ENV_OPERATOR, "AGENT_FABRIC_ROOT"} <= names and not names & set(roots.OPERATOR_GIT_VARS):
+            # `*roots.OPERATOR_GIT_VARS` covers them as the names do; judged per collection, never per file: a file that
+            # names the git variables elsewhere (a fix beside a regression) must not excuse a bare two-name list (j241 review F1).
+            spread = any(isinstance(e, ast.Starred) and "OPERATOR_GIT_VARS" in ast.unparse(e.value) for e in n.elts)
+            if {roots.ENV_OPERATOR, "AGENT_FABRIC_ROOT"} <= names and not names & set(roots.OPERATOR_GIT_VARS) and not spread:
                 out.append(n.lineno)
     return out
 
@@ -146,6 +150,10 @@ def main() -> int:
 
     check("positive control: a drop of the tree variables alone is seen",
           lists_the_tree_vars_without_the_git_ones("x = ('AGENT_FABRIC_ROOT', 'AGENT_FABRIC_OPERATOR', 'B')\n") == [1])
+    check("negative control: a spread of OPERATOR_GIT_VARS covers them",
+          not lists_the_tree_vars_without_the_git_ones("x = ('AGENT_FABRIC_ROOT', 'AGENT_FABRIC_OPERATOR', *roots.OPERATOR_GIT_VARS)\n"))
+    check("positive control: the git variables named elsewhere in the file do not excuse a bare list",
+          lists_the_tree_vars_without_the_git_ones("y = 'AGENT_FABRIC_OPERATOR_GIT'\nx = ('AGENT_FABRIC_ROOT', 'AGENT_FABRIC_OPERATOR')\n") == [2])
     check("negative control: with the git variables beside them it is not",
           not lists_the_tree_vars_without_the_git_ones("x = ('AGENT_FABRIC_ROOT', 'AGENT_FABRIC_OPERATOR', 'AGENT_FABRIC_OPERATOR_GIT', 'AGENT_FABRIC_OPERATOR_REF')\n"))
     held = 0
@@ -166,7 +174,7 @@ def main() -> int:
             src = fh.read()
         name = os.path.basename(path)
         lines = lists_the_tree_vars_without_the_git_ones(src)
-        if lines and name not in LISTS_TWO_ONLY_MEASURED and "own_instance_tree()" not in src and "OPERATOR_GIT" not in src:
+        if lines and name not in LISTS_TWO_ONLY_MEASURED and "own_instance_tree()" not in src:
             check(f"{name} drops the operator's git variables with the tree's", False,
                   f"line {lines[0]} lists AGENT_FABRIC_ROOT and AGENT_FABRIC_OPERATOR only: add roots.OPERATOR_GIT_VARS")
     check("every measured exception still lists the tree variables alone (else delete it)",
