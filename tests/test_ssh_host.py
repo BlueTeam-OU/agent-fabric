@@ -232,12 +232,27 @@ class Render(unittest.TestCase):
             "unknown host": dict(host="nowhere"),
             "from a pattern": dict(coordinator_addr="10.10.10.*"),
             "from any": dict(coordinator_addr="0.0.0.0"),
+            "from any network": dict(coordinator_addr="0.0.0.0/0"),
+            "from any v6 network": dict(coordinator_addr="::/0"),
+            "from the unspecified address as a network": dict(coordinator_addr="0.0.0.0/32"),
+            "from a network with host bits set": dict(coordinator_addr="10.10.10.3/24"),
+            "from a network with trailing text": dict(coordinator_addr="10.10.10.0/24x"),
+            "from a zoned network": dict(coordinator_addr="fe80::%eth0/64"),
             "nobody placed": dict(registry={**reg(), "placement": {"far": "home"}}),
         }
         for label, kw in cases.items():
             with self.subTest(label), self.assertRaises(sh.Refused):
                 plan(**kw)
         plan()    # the positive control: the same registry, unmodified, plans
+
+    def test_from_a_network_writes_the_cidr_and_an_address_stays_bare(self):
+        for given, label in (("10.10.10.0/24", "10.10.10.0/24"), ("10.10.10.3", "10.10.10.3"), ("10.10.10.3/32", "10.10.10.3"),
+                             ("fd00::/64", "fd00::/64"), ("fd00::3/128", "fd00::3"),
+                             ("10.10.0.0/255.255.0.0", "10.10.0.0/16"), ("fe80::3%eth0", "fe80::3%eth0")):
+            with self.subTest(given):
+                p = plan(coordinator_addr=given)
+                self.assertEqual(p.coordinator_line, f'from="{label}",restrict {COORD}\n')
+                self.assertEqual(p.coordinator_addr, label)
 
     def test_keys(self):
         with tempfile.TemporaryDirectory() as d:
@@ -527,7 +542,7 @@ class Apply(Fixture):
 class Proof(unittest.TestCase):
     FP = "SHA256:abcd"
 
-    def run_proof(self, journal_text: str, timeout: float = 10) -> None:
+    def run_proof(self, journal_text: str, timeout: float = 10, net: str = "10.10.10.3") -> None:
         now = [0.0]
         seen: list[float] = []
 
@@ -541,12 +556,28 @@ class Proof(unittest.TestCase):
         def sleep(s: float) -> None:
             now[0] += s
         with redirect_stderr(io.StringIO()):
-            sh.journal_proof(sh.Tools(), operator="op", coord_addr="10.10.10.3", fp=self.FP, timeout_s=timeout,
+            sh.journal_proof(sh.Tools(), operator="op", coord_addr=net, fp=self.FP, timeout_s=timeout,
                              clock=clock, sleep=sleep, journal=journal)(123.0)
         self.assertEqual(seen[0], 123.0)
 
     def test_the_coordinators_key_from_its_address_is_the_proof(self):
         self.run_proof(f"x\nAccepted publickey for op from 10.10.10.3 port 5 ssh2: ED25519 {self.FP}\n")
+
+    def test_a_source_inside_the_network_is_the_proof_and_outside_is_not(self):
+        line = "Accepted publickey for op from {} port 5 ssh2: ED25519 " + self.FP
+        self.run_proof(line.format("10.10.10.3"), net="10.10.10.0/24")
+        for label, src in (("another network", "10.10.11.3"), ("not an address", "host.example"), ("another family", "fd00::3")):
+            with self.subTest(label), self.assertRaisesRegex(sh.Refused, "no fresh login of op from 10.10.10.0/24"):
+                self.run_proof(line.format(src), net="10.10.10.0/24")
+        # The same family and range: only the zone keeps it out (ip_address parses it, `in` ignores it).
+        self.run_proof(line.format("fe80::1"), net="fe80::/64")
+        with self.assertRaisesRegex(sh.Refused, "no fresh login"):
+            self.run_proof(line.format("fe80::1%eth0"), net="fe80::/64")
+        # A zoned address as --from, as the base accepted it: that zone only.
+        self.run_proof(line.format("fe80::3%eth0"), net="fe80::3%eth0")
+        for src in ("fe80::3%eth1", "fe80::3", "fe80::4%eth0"):
+            with self.subTest(src), self.assertRaisesRegex(sh.Refused, "no fresh login of op from fe80::3%eth0"):
+                self.run_proof(line.format(src), net="fe80::3%eth0")
 
     def test_anything_else_is_not(self):
         for label, line in (("another key", "Accepted publickey for op from 10.10.10.3 port 5 ssh2: ED25519 SHA256:other"),
@@ -592,6 +623,17 @@ class Provision(Fixture):
         self.assertEqual(sorted(os.listdir(self.tmp)), before)
         self.assertEqual(os.listdir(self.stage), [])
         self.assertEqual(os.listdir(self.etc), [])
+
+    def test_dry_run_names_the_label_not_the_argv(self):
+        self.args(True), self.enter()
+        for given, label in (("10.10.10.0/24", "10.10.10.0/24"), ("10.10.10.3/32", "10.10.10.3"), ("10.10.0.0/255.255.0.0", "10.10.0.0/16")):
+            with self.subTest(given):
+                out: list[str] = []
+                sh.provision(self.args(True, coordinator_from=given), self.tools, REGISTRY, "h2", say=out.append, stage=self.stage,
+                             etc=self.etc, libexec=LIBEXEC, enter=self.enter(), checkout=HERE, sleep=lambda s: None)
+                text = "\n".join(out)
+                self.assertIn(f'    from="{label}",restrict {COORD}', text)
+                self.assertIn(f"a fresh login of op from {label} (", text)
 
     def test_dry_run_of_an_operator_that_is_also_placed_prints_its_two_line_file(self):
         self.args(True), self.enter()
