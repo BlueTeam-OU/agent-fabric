@@ -64,13 +64,28 @@ bridge visible rather than silent.
    pull requests, closed jobs and accounts (read only when a view shows
    them); tokens and disk (read only when asked for). A shared cache under
    `$XDG_RUNTIME_DIR/fabric-fleet/`, mode 0600, serves a fresh entry to
-   every view.
+   every view. Pull requests are read in every repository
+   `projects/registry.json` names, not only agent-fabric's; a pull
+   request's detail (body, reviews, commits, files) only when a view opens
+   that pull request, never for every row. A job's worktree state (clean,
+   dirty, missing, ahead, pushed) is read only when a view shows it, and
+   only through the account's own control agent (ADR-029's `worktree`
+   read): a view never reads another account's checkout itself, through
+   `sudo`, the host executor or `/proc`, since rule 5's bridge is for
+   closed jobs alone.
 3. A view fetches when it opens, and refreshes only while it has focus
    (terminal focus reporting); it stops when focus leaves, and `r`
    refetches. Fleet Deck itself adds no polling for the views.
 4. A view only reads. It calls no herdr socket (`server.socket_access`
    refuses a pane's process), sends no signed action (ADR-029 rule 5), and
-   reads no process environment and no session transcript.
+   reads no process environment and no session transcript. One action
+   stands beside the views, and it is not a view's: a person's key on a
+   job opens a new herdr pane running `moveto` in that job's worktree. It
+   is a herdr `[[actions]]` entry, run by herdr outside the panes, fired
+   by the person's key and never by a view; it opens a new pane and never
+   types into a running one; it takes the job's id from the view, never a
+   path, and reads the worktree path again from the jobs data; it signs
+   nothing and sends nothing to any agent's session.
 5. Two bridges stand until the operations that replace them exist, and
    are named in every value they produce: per-login CPU, memory and swap
    from `/proc` on the host the views run on (`proc-local`); closed jobs
@@ -84,6 +99,10 @@ bridge visible rather than silent.
 7. A comparison across agents shows resources and job counts, as
    operational facts, never `fabric-results`' verified work (ADR-026 §5
    rule 4).
+8. Text that comes from outside the fabric — a pull request's body, a
+   review, a comment, a commit message — is shown as data: terminal
+   control and escape sequences are stripped before it is drawn, and a
+   link in it is never opened without a person's key.
 
 ## 6. Consequences
 
@@ -107,3 +126,11 @@ Accepted (the header names the owner's word).
 - ADR-026 (the results number), ADR-029 (the control plane), ADR-040 §7
   (Wave 8, the frozen wire), ADR-047 (plans).
 - `docs/fleet-deck/tab-states.md` (the deck's tabs).
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-046-amendments.md](history/ADR-046-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |

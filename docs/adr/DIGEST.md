@@ -820,6 +820,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   copy once the host's managed settings carry the plugin, `refused` and
   unchanged until the reinstall, which upgrade says and does not fail on;
   240 s budget (§2, rule 12).
+- A 2026-12-13 — `jobs` carries each job's `branch`, `worktree` and
+  `working_copy`; `worktree`, an operator-only read of one open job's
+  worktree by its id, local refs only; neither built yet (§2, rule 3).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1285,8 +1288,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - Two named bridges until the cutover: `/proc` resources, closed jobs
   through the host executor (rules 5–6).
 - Comparisons show resources and counts, never verified work (§5 rule 7).
+- A 2026-12-13 — pull requests in every registered repository, detail
+  when opened; a job's worktree state only through ADR-029's `worktree`
+  read; a person's key opens a new pane running `moveto` at a job's
+  worktree; outside text shown as data, escapes
+  stripped (§5 rules 2, 4, 8).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
-  comparison, on demand, fabric-fleet, Gantt.
+  comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape.
 
 ### ADR-047 — Plans: steps the coordinator keeps, each linked to a job (Accepted)
 
