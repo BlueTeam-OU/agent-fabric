@@ -267,6 +267,24 @@ def main() -> int:
             rc, out = run_with({**named, "AGENT_FABRIC_ROOT": tree}, ("AGENT_FABRIC_HOSTS_REGISTRY",), FH_E, "list")
             check(f"AGENT_FABRIC_ROOT naming {label} does not move the registry (every session exports one)",
                   rc == 0 and out == plain and "op-only-host" not in out, f"rc={rc}\n{out}")
+        # Unexported, a run of fabric-host would read the live login's clone, so this one is in-process, with the
+        # login's home a home that holds no clone: AGENT_FABRIC_ROOT naming a tree whose operator/ holds a registry
+        # (op_tree, above) still does not select it, and the registry is the absent clone's, said by its reader.
+        import fabric_host  # noqa: PLC0415
+        from instance_fixtures import login_home_at  # noqa: PLC0415
+        no_clone = os.path.join(sandbox, "home-without-a-clone")
+        os.makedirs(no_clone)
+        unset = ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_HOSTS_REGISTRY", "AGENT_FABRIC_ROOT")
+        saved = {k: os.environ.pop(k) for k in unset if k in os.environ}
+        os.environ["AGENT_FABRIC_ROOT"] = op_tree
+        try:
+            with login_home_at(roots, no_clone):
+                got = fabric_host.resolve_registry()
+        finally:
+            os.environ.pop("AGENT_FABRIC_ROOT", None)
+            os.environ.update(saved)
+        check("unexported, AGENT_FABRIC_ROOT naming a tree whose operator/ holds a registry: the login's clone, never that tree",
+              got == roots.hosts_registry(root=roots.operator_clone(no_clone), environ={}), got)
         # Ported to Python (ADR-040 Wave 9): a broken interpreter is no longer a step this file can
         # tell from the program failing, so the two cases that used one say what they meant directly.
         rc, out = run_with({"AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(sandbox, "no-such-registry.json")}, (), FH, "--help")

@@ -21,7 +21,7 @@ from guards import common  # noqa: E402
 from guards import contributors  # noqa: E402
 from guards.contributors import authority_git_path as authority_path  # noqa: E402
 import roots  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import login_home_at, own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 # Nothing of the runner's or the session's own: CI sets GITHUB_HEAD_REF and
@@ -110,13 +110,19 @@ def main() -> int:
         with open(roots.policy("authority.json", environ={}, root=os.path.join(sib, "operator")), "w") as f:
             json.dump({"role_definitions": {"role": "sibling"}}, f)
         check("an exported operator's file", da.owner_role_of(top, op(sib), "main") == "sibling")
-        check("a sibling checkout beside the project is no longer looked in", da.owner_role_of(top, op(top), "main") == "fabric-coordinator")
         elsewhere = os.path.join(tmp, "elsewhere")
         os.makedirs(roots.policies_dir(environ={}, root=os.path.join(elsewhere, "operator")))
         with open(roots.policy("authority.json", environ={}, root=os.path.join(elsewhere, "operator")), "w") as f:
             json.dump({"role_definitions": {"role": "named"}}, f)
-        check("$AGENT_FABRIC_ROOT no longer selects an operator", da.owner_role_of(top, {**op(top), "AGENT_FABRIC_ROOT": elsewhere}, "main")
-              == "fabric-coordinator")
+        # Unexported, with the login's home holding no clone: the sibling's operator/ and AGENT_FABRIC_ROOT's both name
+        # a role, and neither is the operator since move-plan step D, so the owner is the default.
+        no_clone = os.path.join(tmp, "home-without-a-clone")
+        os.makedirs(no_clone)
+        with login_home_at(roots, no_clone):
+            check("a sibling checkout's operator/ beside the project is not looked in",
+                  da.owner_role_of(top, {}, "main") == common.DEFAULT_ROLE)
+            check("$AGENT_FABRIC_ROOT naming a tree whose operator/ names a role does not select it",
+                  da.owner_role_of(top, {"AGENT_FABRIC_ROOT": elsewhere}, "main") == common.DEFAULT_ROLE)
 
         print("in agent-fabric itself the owner is the base's, never the branch's")
         fab = os.path.join(tmp, "fab")
