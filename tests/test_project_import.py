@@ -81,11 +81,20 @@ def make_tree(dest: str, env: dict) -> None:
     if os.path.isdir(OPERATOR) and os.path.realpath(OPERATOR) != os.path.realpath(os.path.join(HERE, "operator")):
         shutil.rmtree(inside, ignore_errors=True)
         shutil.copytree(OPERATOR, inside, symlinks=True, ignore=shutil.ignore_patterns(".git"))
-    for argv in ([GIT, "init", "-q", "-b", "main"], [GIT, "add", "-A"],
-                 [GIT, "-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false",
-                  "commit", "-q", "-m", "tree"], [GIT, "update-ref", "refs/remotes/origin/main", "HEAD"]):
-        r = sh(dest, *argv, env=env)
-        assert r.returncode == 0, r.stderr
+    # The engine as after move-plan step D keeps no operator tree, and the operator's data is a repository of its own
+    # beside it. Committed inside the engine, the engine's base held every arm.json under operator/, and the copy's
+    # operator/ then left the index for lint (whose tracked tree it would read as one from before step D): lint saw
+    # each arm.json deleted while the registry still names its project.
+    commit = [GIT, "-c", "user.name=t", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "tree"]
+    r = sh(dest, GIT, "init", "-q", "-b", "main", env=env)
+    assert r.returncode == 0, r.stderr
+    with open(os.path.join(dest, ".git", "info", "exclude"), "a", encoding="utf-8") as fh:
+        fh.write("/operator/\n")
+    for repo in (dest, inside):
+        for argv in ([GIT, "init", "-q", "-b", "main"], [GIT, "add", "-A"], commit,
+                     [GIT, "update-ref", "refs/remotes/origin/main", "HEAD"]):
+            r = sh(repo, *argv, env=env)
+            assert r.returncode == 0, (repo, r.stderr)
 
 
 def main() -> int:
@@ -337,18 +346,21 @@ def main() -> int:
                 text = open(os.path.join(wcopy, ".agent-fabric", "roles", f"{role}.md"), encoding="utf-8").read()
                 check(f"--like {like}: the {role} remit is for scratch.proj and names fabric-coordinator as author (a stub)",
                       "project: scratch.proj\n" in text and "agent: fabric-coordinator" in text and "class: remit" in text)
-            # lint reads what git tracks; the owner commits the import, the test only stages it. The engine tracks no
-            # operator tree since move-plan step D, so the copy's operator/ leaves its index: tracked, lint would read
-            # the tree as one from before step D, whose citations of live checks the engine itself held.
+            # lint reads what git tracks; the owner commits the import, the test only stages it, in both repositories
+            # (make_tree: the operator's is its own, as after move-plan step D). lint is told that repository is the
+            # operator's, as CI is: unnamed, it would compare the copy's arm.json files with the login's live clone.
             sh(tree, GIT, "add", "-A", env=env)
-            sh(tree, GIT, "rm", "-r", "-q", "--cached", "operator", env=env)
+            sh(op(tree), GIT, "add", "-A", env=env)
             # Each lint is a minute of one core on its own tree: the two run side by side and are read after the loop.
             lints.append((like, subprocess.Popen([PY, "tools/fabric/lint.py", "--no-siblings", "--working-copy", f"scratch.proj={wcopy}"], cwd=tree,
-                                                 env=with_operator(env, tree), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
+                                                 env={**with_operator(env, tree), roots.ENV_OPERATOR_GIT: op(tree)},
+                                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
             again = imp(tree, *argv)
             check(f"--like {like}: a second run is refused, nothing more written", again.returncode == 2 and "already registered" in again.stderr)
+        # A bound against a hang only: each lint is about a minute of one core, and the corpus lint beside it in a loaded
+        # full run took 377 s, past the 300 s this once was, and the suite failed on the load and said nothing of lint.
         for like, proc in lints:
-            out, err = proc.communicate(timeout=300)
+            out, err = proc.communicate(timeout=1200)
             check(f"--like {like}: lint.py --no-siblings on the imported tree is clean", proc.returncode == 0 and "corpus lint: clean" in out,
                   (out + err)[-600:])
 
