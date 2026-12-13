@@ -92,6 +92,8 @@ def main() -> int:
         state, repo, origin = f"{sandbox}/state", f"{sandbox}/repo", f"{sandbox}/origin.git"
         os.makedirs(state)
         os.makedirs(f"{sandbox}/bin")
+        # The state root is the sandbox's, never the account's (the ledger and the arming cache are written there; j323).
+        base_env["XDG_STATE_HOME"] = f"{sandbox}/xdg-state"
 
         def git(*args: str, cwd: str = repo, ok: bool = False) -> str:
             r = subprocess.run(["git", *args], cwd=cwd, env=git_env(base_env), stdout=subprocess.PIPE,

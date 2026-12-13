@@ -106,7 +106,9 @@ def main() -> int:
                 if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_", "GH_")) and k != "GIT_DIR"}
         # The repository is named, never read from the checkout's origin: a copy
         # of the tree without a remote (tests/stripped_run.py) has none.
-        base.update(PATH=bin_ + os.pathsep + os.environ.get("PATH", ""), MOCK_STATE=state, GH_REPO="testorg/openrepo")
+        base.update(PATH=bin_ + os.pathsep + os.environ.get("PATH", ""), MOCK_STATE=state, GH_REPO="testorg/openrepo",
+                    # The state root is the sandbox's, never the account's (the gh ledger is written there; j323).
+                    XDG_STATE_HOME=f"{sandbox}/xdg-state")
         if os.environ.get("AGENT_FABRIC_PYTHON"):
             base["AGENT_FABRIC_PYTHON"] = os.environ["AGENT_FABRIC_PYTHON"]
         out = {"text": "", "rc": -1}

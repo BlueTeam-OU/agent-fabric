@@ -15,6 +15,7 @@ import tempfile
 import threading
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
@@ -256,6 +257,13 @@ class Disk(Base):
 def account_home(test: Base, slugs=None):
     slugs = {"claude-example-org": True} if slugs is None else slugs
     h = test.scratch("ctl-accounts-")
+    # The fixture is laid out from HOME alone (environ {}), and ops.accounts(h) reads os.environ: a caller that sets a
+    # state root (the runner pins one, j323) would move the directory the reader looks in.
+    patch = mock.patch.dict(os.environ)
+    patch.start()
+    test.addCleanup(patch.stop)
+    for name in ("XDG_STATE_HOME", "AGENT_FABRIC_STATE_DIR"):
+        os.environ.pop(name, None)
     d = ops.accounts_dir(h, {})
     for slug, signed_in in slugs.items():
         write(os.path.join(d, slug, ".claude.json"), json.dumps({"oauthAccount": {"emailAddress": f"{slug}@example.org", "organizationUuid": "org-1234"}}))
