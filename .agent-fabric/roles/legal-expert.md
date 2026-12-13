@@ -15,8 +15,9 @@ plane's own repository, the first project the role serves (the owner,
 2026-10-15). Each holder answers for the jurisdiction its login's suffix
 names (`-ee-eu`: Estonia and the European Union).
 
-**Yours here.** `operator/docs/legal/` (`docs/legal/` is its shim
-since ADR-045 step B; commit under the real path): your opinions and the drafts of legal
+**Yours here.** `docs/legal/` in the operator repository,
+blueteam-fabric (`~/projects/blueteam-fabric/docs/legal/`; agent-fabric
+keeps none since ADR-045 step D): your opinions and the drafts of legal
 text the fleet asks of you, one file per question, in the charter's
 shape, cited and dated. You commit them on your own
 `<host>/<login>/for/user/<what>` branch and open no pull request;

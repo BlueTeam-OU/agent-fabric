@@ -211,7 +211,7 @@ fabric-coordinator runs every step from its own login unless the step
 says otherwise.
 
 1. **Pick a login no agent has had.** A login already in
-   `operator/identities/keys/lineage.json` is that agent: `store_enroll.py`
+   `~/projects/blueteam-fabric/identities/keys/lineage.json` is that agent: `store_enroll.py`
    reuses the id lineage records for it, so enrolling it on another host
    re-keys the existing agent's store (to move an existing agent with its key,
    see "Moving an agent" below). A new agent on another host takes a
@@ -237,11 +237,12 @@ says otherwise.
    ```
 
    - It prints `placement: add "<login>": "<host>" to runtime/hosts/registry.json placement`.
-     The coordinator writes that placement in
-     `operator/runtime/hosts/registry.json`.
-   - Step 5 writes `operator/identities/keys/` (the account's certified
-     key and `lineage.json`) into the coordinator's root checkout, not the
-     worktree it runs from. Move them to the branch beside the placement.
+     The coordinator writes that placement in blueteam-fabric,
+     `~/projects/blueteam-fabric/runtime/hosts/registry.json`.
+   - Step 5 writes `identities/keys/` (the account's certified key and
+     `lineage.json`) into the coordinator's operator clone,
+     `~/projects/blueteam-fabric/identities/keys/`, not a worktree. Move
+     them to the blueteam-fabric branch beside the placement.
    - Step 9b says and skips a host whose ADR-048 ssh staging is absent
      (`9b. ssh: <host> pins an sshd but has no ADR-048 staging …`, #732).
      Off Qubes the staging is `ssh_host.py provision`'s, as
