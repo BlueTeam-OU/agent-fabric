@@ -132,19 +132,45 @@ class StatusDoesNotAccumulate(unittest.TestCase):
     """j254: after #852 the status op still executed runtime/identity.py once per request (routing.local_override_path),
     ~200 KB each. Pinned on the op itself, in a child that owns AGENT_FABRIC_ROOT, so the code under test is this tree's."""
 
-    def test_no_new_identity_classes_per_status_request(self):
+    def _counts(self, body: str) -> list[str]:
         code = (
             "import gc, sys; sys.path.insert(0, sys.argv[1] + '/tools/fabric')\n"
-            "from control import agentd\n"
-            "ctx = {'me': {'address': 'h/a'}, 'started': '2026-01-01T00:00:00.000Z', 'usage_cached': lambda: {},\n"
-            "       'accounts_cached': lambda: {}, 'disk_cached': lambda: {}, 'drift_cached': lambda: {}}\n"
-            "n = lambda: sum(1 for o in gc.get_objects() if isinstance(o, type) and o.__name__ == 'AgentIdentity')\n"
-            "agentd.answer({'id': 's', 'op': 'status'}, ctx); gc.collect(); before = n()\n"
-            "for _ in range(3): agentd.answer({'id': 's', 'op': 'status'}, ctx)\n"
-            "gc.collect(); print(before, n())\n")
+            "n = lambda: sum(1 for o in gc.get_objects() if isinstance(o, type) and o.__name__ == 'AgentIdentity')\n" + body)
         env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USER", "LOGNAME", "XDG_STATE_HOME", "AGENT_FABRIC_STATE_DIR")}
         env["AGENT_FABRIC_ROOT"] = HERE
-        out = subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True, check=True, env=env, timeout=300).stdout.split()
+        return subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True, check=True, env=env, timeout=300).stdout.split()
+
+    def test_the_override_path_and_the_other_identity_loaders_share_one_module(self):
+        # Needs no running harness (the status op reaches routing only when it finds sessions, which CI has none of), and
+        # pins that the loaders agree on one name: a second name executes the same file again and keeps its fork hook.
+        out = self._counts(
+            "import routing\n"
+            "from control import opsutil\n"
+            "opsutil.state_dir(); routing.local_override_path('a'); gc.collect(); before = n()\n"
+            "for _ in range(20): routing.local_override_path('a'); opsutil.state_dir()\n"
+            "gc.collect(); print(before, n())\n")
+        self.assertEqual(out[0], out[1])
+        self.assertEqual(out[0], "1")
+
+    def test_no_new_identity_classes_per_status_request(self):
+        # The status op resolves routing once per running session (ops._session -> launched.section), and a host with no
+        # session never reaches the call that leaked: a session is injected, and that the call was reached is asserted.
+        out = self._counts(
+            "import os, routing\n"
+            "calls = [0]; real = routing.local_override_path\n"
+            "def counted(*a, **k):\n"
+            "    calls[0] += 1\n"
+            "    return real(*a, **k)\n"
+            "routing.local_override_path = counted\n"
+            "from control import agentd\n"
+            "ctx = {'me': {'address': 'h/a'}, 'started': '2026-01-01T00:00:00.000Z', 'usage_cached': lambda: {},\n"
+            "       'accounts_cached': lambda: {}, 'disk_cached': lambda: {}, 'drift_cached': lambda: {},\n"
+            "       'who': {'role': 'python-dev', 'agent': 'python-dev-03'},\n"
+            "       'session_opts': {'pids': [os.getpid()], 'env_of': lambda pid: b'AGENT_FABRIC_LAUNCH_PROVIDER=anthropic\\0'}}\n"
+            "agentd.answer({'id': 's', 'op': 'status'}, ctx); gc.collect(); before = n()\n"
+            "for _ in range(3): agentd.answer({'id': 's', 'op': 'status'}, ctx)\n"
+            "gc.collect(); print(before, n(), calls[0])\n")
+        self.assertGreaterEqual(int(out[2]), 4, "the status op never asked routing for the override path: the test would pass on the leak")
         self.assertEqual(out[0], out[1])
 
 
