@@ -170,7 +170,7 @@ work together and are one PR; W4, W5, W6 and W10 may each be another login's.
 | # | owner | change | acceptance |
 |---|---|---|---|
 | W1 | python-dev | `carrier/ipc.py`, `main.py`, `engine.py`: major 3 with the id from the endpoint record; data sends omit `endpoint`; on an installed 0.5.0 the doorbell uses the peer row's `endpoints.claude`, and is not rung without one (on 0.4.0 it rings as today). First hello on the installed daemon's major; a `close{VersionIncompatible}` naming the other major is followed once (a daemon still on its old binary). | Against 0.4.0 the frames are today's (golden test). `tests/test_gzcoord_carrier_process.py` gains a major-3 daemon from InterWeave `fixtures/ipc-v3`. |
-| W2 | python-dev | The endpoint record (alias to id; for `fabric-control` an id `interweave-prepare` predicted) and its `ensure` step, which runs only for an installed 0.5.0 (on 0.4.0 `_start` calls no `transportctl endpoint`) and which decides from the key files on disk, never from the record alone (a key in `endpoint-keys/` the record does not name, left by a crash between init and the record write, is reported and never used): `endpoint-keys/<id>.key` present, nothing to do; else `identity-keys/<alias>.key` present, `adopt`, only on an installed 0.5.0, refused when its id differs from the recorded one (the roster already carries it); else, with no id recorded, `init`, the record written from its `--json` line before anything can call init again, since a second complete init mints a second key; an id recorded with neither file is refused, said. Called by `carrier_install.py` `_start` before `_render`; the render refuses a `key:` entry whose file is absent (fact 15); `roster.py` `render_config` writes `{ key: <id>.key, alias: … }` for an installed 0.5.0 and `{ id: … }` for 0.4.0, and refuses when the record lacks an alias. | At 0.4.0 the render equals the file on all 32 accounts (G1), and `interweave-start` on 0.4.0 runs no `transportctl endpoint` (test). Never both shapes in one file. |
+| W2 | python-dev | The endpoint record (alias to id; for `fabric-control` an id `interweave-prepare` predicted) and its `ensure` step, which decides from the key files on disk, never from the record alone (a key in `endpoint-keys/` the record does not name, left by a crash between init and the record write, is reported and never used): `endpoint-keys/<id>.key` present, nothing to do; else `identity-keys/<alias>.key` present, `adopt`, only on an installed 0.5.0, refused when its id differs from the recorded one (the roster already carries it); else, with no id recorded, `init`, the record written from its `--json` line before anything can call init again, since a second complete init mints a second key; an id recorded with neither file is refused, said. Called by `carrier_install.py` `_start` before `_render` only for an installed 0.5.0 (on 0.4.0 `_start` calls no `transportctl endpoint`), and by W6 with the archive's `transportctl` while 0.4.0 runs; the render refuses a `key:` entry whose file is absent (fact 15); `roster.py` `render_config` writes `{ key: <id>.key, alias: … }` for an installed 0.5.0 and `{ id: … }` for 0.4.0, and refuses when the record lacks an alias. | At 0.4.0 the render equals the file on all 32 accounts (G1), and `interweave-start` on 0.4.0 runs no `transportctl endpoint` (test). Never both shapes in one file. |
 | W3 | python-dev | `control_link.py`: on an installed 0.5.0, sends to `<peer>/<id>` from the row's `endpoints.fabric-control`, and a peer without one is "not sent", said (on 0.4.0, `<peer>/fabric-control` as today); on 0.5.0 `local_endpoint` is compared with the own id from the record, never the alias (fact 5); the spawn check also refuses, on an installed 0.5.0, while the record names no `fabric-control` id, while `endpoint-keys/<id>.key` for it is absent (adopted, not merely recorded), or while `config.yaml` does not yet carry its `key:` entry, so the child never opens the store before the adopt and the render (fact 14); and, on an installed 0.4.0, while `identity-keys/fabric-control.key` is absent and the record holds an adopted id, so a rollback's 0.4.0 child never mints a new key before W4's restore. The `send` line carries no `"endpoint"` member today; one added must equal the leased id (Q4). `tests/fake_interweave_human.py`. | At 0.4.0 the argv and lines are today's. |
 | W4 | python-dev | `carrier_install.py` `_install`: an install that crosses the 0.5.0 break, either way, refuses while a unit of the profile runs or a process holds the store's lock; upward it first copies `human/`, `human-store.key`, `identity-keys/`, `config.yaml` and `endpoint-overlay.json` (or records that there was none) to `<state>/interweave-rollback/0.4.0/` (0700) and fails with nothing installed if the copy fails; downward it puts that copy back, and removes an overlay that was not there, before `install.sh` places a 0.4.0 program, so agentd's next spawn finds the restored key. Reply `store`: `copied`, `restored`, `none`. The `interweave` read gains `endpoints` and `store_copy`. | Rehearsal R2, R6. |
 | W5 | python-dev | Roster reader: optional `endpoints` in `ROW_KEYS`, `canonical_row`, `valid_rows` (grammar, the three aliases, no id twice), `runtime/interweave/roster.schema.json`; `admit.py` `make_row` includes them on 0.5.0; `gzcoord-carrier roster-endpoints <collected.json>` re-countersigns in the coordinator's account. | Every row on main verifies unchanged. Distributed to 32/32 before W8 merges (fact 10). |
@@ -193,7 +193,7 @@ marketplace follows `current`. W9's dry install is the check.
 | G2 pin entry | W7 merged and distributed, `current` 0.4.0 | `fabric-ctl all interweave`: pinned on 32/32. |
 | G3 rehearsal | §6 passed, record filed | `docs/live-checks/<date>-interweave-0.5.0-rehearsal.md`, with each step's seconds. |
 | G4 keys and roster (A) | `interweave-prepare` on 32 (none refused for an overlay), W8 merged and distributed | `fabric-ctl all interweave --json`: three ids per account, equal to the roster's. `fabric-ctl all ping`: 32/32 by InterWeave. |
-| G5 T-60 min | everything below | `fabric-host develop-qzapp check`, `fabric-host fabric-h2 check`. `fabric-host <host> run -- uptime`: no suite or build, load under 10 (installs failed at 20 and passed at 7). `fabric-ctl all disk`. `fabric-managed check` in force on both hosts. `fabric-pr arm --dry-run` on W9: green, reviewed, waiting for the word. No other distribution open. Owner present for root; architect-cto on call. |
+| G5 T-60 min | everything below | `fabric-host develop-qzapp check`, `fabric-host fabric-h2 check`. `fabric-host <host> run -- uptime`: no suite or build, load under 10 (installs failed at 20 and passed at 7). `fabric-ctl all disk`. `fabric-managed check` in force on both hosts. `fabric-pr arm --dry-run` on W9: green, reviewed, waiting for the word. No other distribution open. `engine-ref` in force or not, and if in force at the merge commit the window will move it from. Owner present for root; architect-cto on call. |
 
 W5 before W8 and W1 to W4 before W9 are hard: either order reversed takes the fleet down
 (facts 9, 10). W7 has no such order: today's readers take an unknown top-level key
@@ -219,14 +219,17 @@ InterWeave's bridge evidence on its main before W9 (#901, open). D1 to D8 (§11)
 
 **Step D's engine pin.** Once blueteam-fabric's `engine-ref` is in force (move plan,
 precondition 3), `upgrade fabric` moves an account only as far as that pin
-(`control/upgrade.py`, `operator_checkout.engine_plan`), and `fabric-managed install` needs
-`--operator-sha`. If it is in force at the window, W7, W8 and W9's distributions, T+35 and every
-rollback row each move `engine-ref` too (to F, and back to the revert), and the root installs at
-T+40 and T+65 name the operator commit. Which holds is read at G5.
+(`control/upgrade.py`, `operator_checkout.engine_plan`). While it is in force, every distribution
+of this plan (W1 to W5 at G1, W7 at G2, W8 at G4, W9 at T+35, and every rollback row's revert)
+moves `engine-ref` to the merge commit first, and its read-back includes the pin. Whether it is
+in force is read before G1's first distribution and again at G5. Separately, once step D has
+removed `operator/` from the engine, `fabric-managed install` needs `--operator-sha`
+(`managed_settings.py` `install`, the split layout); the root installs at T+40 and T+65 and a
+rollback's reinstall then name the operator commit.
 
 ## 6. Rehearsal, on accounts that can be lost
 
-Accounts: `fabric-probe` on develop-qzapp, given placement and a roster row (already owed), and a
+Accounts: `fabric-probe` on develop-qzapp, given placement and a roster row for the rehearsal, and a
 throwaway re-provisioned on fabric-h2 as `fabric-probe-h2` was (`new_agent.py <login> python-dev
 --no-claude-account --host fabric-h2`, `docs/live-checks/2026-11-29-two-host-read-back-data.md`).
 Both are provisioned on 0.4.0 before W1 to W5 merge, and run R0 from that branch first (§4).
@@ -243,7 +246,7 @@ run --as <login>`.
 | R3 | Across the break: send each way between the 0.5.0 probe and the 0.4.0 probe. | Neither arrives; each stays in its sender's outbox; the code is `ProtocolUnsupported` (fact 12). |
 | R4 | Cross the fabric-h2 probe. | R3's two messages arrive once each. New messages each way, one past 48 KiB. |
 | R5 | Control and bridge on 0.5.0: W10's `live_control_dual.py` both ways; the archive's `claude-channel --profile gzcoord --endpoint claude` driven over stdio as InterWeave's evidence drove it; a doorbell from the other probe. | Replies both ways; `endpoint_lease_state` `held`; the doorbell is delivered; no `endpoint-overlay.json` after the control exchange (fact 13). |
-| R6 | Rollback: branch pin back to 0.4.0, stop, install, start on one probe; then forward again. | `store: restored`; exchange and control with a working 0.4.0 account. Forward again: `ensure` finds the adopted `endpoint-keys/<id>.key` and runs no second `adopt`; the id is unchanged. Were one run, it checks that the new file holds the same key, mints nothing and removes the old file (architect-cto-01, REPLY 01a26fb8-6d7e-72ef-b548-e31f20b1651e, from `apps/transportctl/src/endpoint.rs` `adopt` at v0.5.0); the restored `identity-keys/fabric-control.key` is inert under 0.5.0 with three key entries. |
+| R6 | Rollback: branch pin back to 0.4.0, stop, install, start on one probe; then forward again. | `store: restored`; `identity-keys/fabric-control.key` equals the copy's (digest), so no key was minted; exchange and control with a working 0.4.0 account. Forward again: `ensure` finds the adopted `endpoint-keys/<id>.key` and runs no second `adopt`; the id is unchanged. Were one run, it checks that the new file holds the same key, mints nothing and removes the old file (architect-cto-01, REPLY 01a26fb8-6d7e-72ef-b548-e31f20b1651e, from `apps/transportctl/src/endpoint.rs` `adopt` at v0.5.0); the restored `identity-keys/fabric-control.key` is inert under 0.5.0 with three key entries. |
 | R7 | The straggler: §9's procedure on a probe left behind with a message queued for it. | The message arrives once. |
 
 Not rehearsed: Claude Code loading the 0.5.0 plugin from the managed marketplace, which follows
@@ -266,7 +269,7 @@ plan allows 2.5 minutes an account. G3's record replaces them.
 | 0 | C | DECISION, then `fabric-ctl all hold --reason "InterWeave 0.5.0" --decision <id>`. | 32 `held`. `fabric-ctl all states`: every session idle (up to 30 min). |
 | 30 | O, C | The word; C arms W9. Merge commit F. | `git ls-remote origin refs/heads/main` is F. |
 | 35 | C | `fabric-ctl all upgrade fabric`: the last op 0.4.0 carries. | 32 `upgraded` to F. `fabric-ctl all interweave`: 0.4.0, pinned false. Control over InterWeave is now off (fact 7); the deaf alarm will say so once. |
-| 40 | O | fabric-h2: fetch the asset as the operator, `sudo fabric-managed install --sha F … --plugin-archive <asset>` (`runtime/hosts/README.md`). | `fabric-managed check`: in force. |
+| 40 | O | fabric-h2: fetch the asset as the operator, `sudo fabric-managed install --sha F … --plugin-archive <asset>` (`runtime/hosts/README.md`), and `--operator-sha` after step D (§5). | `fabric-managed check`: in force. |
 | 45 | C | fabric-h2, each login: `fabric-ctl <login> interweave-stop`, `interweave-install`, `interweave-start`. | Each reply: `stopped`; `installed`, `store: copied`; `started`. |
 | 55 | C | develop-qzapp, `user` first: the same three. Then `fabric-ctl edge-hosting ping`, one INFO to `operator-fabric-h2`, and `fabric-ctl edge-hosting harness-restart`. | Ping answered by InterWeave; the receipt returned (both directions, both hosts); the resumed session's bridge holds its lease (its `status` tool, or `transportctl --profile gzcoord endpoints list` as that login). |
 | 65 | C, O | **Go or roll back** (§8). | |
@@ -299,7 +302,7 @@ A rollback brings the copied 0.4.0 store back whole.
 | reached | way back |
 |---|---|
 | Before T+30 | Nothing changed. Unhold. |
-| F merged, no install | Revert F by PR on the owner's word; 32 times `fabric-ctl <login> upgrade fabric --via hostexec`; root reinstall on a host already moved. About 40 min, estimated. |
+| F merged, no install | Revert F by PR on the owner's word; `engine-ref` back to the revert where in force (§5); 32 times `fabric-ctl <login> upgrade fabric --via hostexec`; root reinstall on a host already moved. About 40 min, estimated. |
 | Some accounts on 0.5.0 (the decision at T+65) | The revert as above, then per crossed account stop, install (`store: restored`), start; root reinstall on both hosts; harness-restart. Mixed versions exchange nothing, so the whole fleet returns, never a part. |
 | After the unhold | The same, as a second window of the same length. It loses nothing of the fabric's record. No account is provisioned or moved to another host before D7: such an account has no copy, and on a rollback would start 0.4.0 on a fresh store and a fresh `fabric-control` key, as a new account did. |
 | **After D7** | **None.** The copies are pruned and W11 removes the code that speaks to 0.4.0. D7 is asked no sooner than seven days after the window. |
@@ -318,13 +321,15 @@ cause of its own (a port, a missing key) is a straggler, not a rollback.
   harness-restart` (idle sessions only, resumed by the one-shot marker,
   `control/harness_restart.py`), fabric-h2's included. C relaunches its own session last. A
   session outside a harness unit is relaunched by the person at its terminal.
-- **Two intervals run a bridge across versions, on purpose.** The marketplace is one per host
-  and follows `current` (fact 11), and accounts cross one at a time. From T+65 until each of
-  develop-qzapp's other 29 crosses, a session started there would load the 0.5.0 bridge against
-  a 0.4.0 daemon; from T+55 until C relaunches at T+180, `user`'s own session runs the 0.4.0
-  bridge against a 0.5.0 daemon. Both are bounded by the hold: every session is idle and none
-  is started before T+150's `harness-restart`, which runs after every account has crossed. C's
-  own session needs no channel meanwhile; control and messages go by hostexec and the carrier.
+- **Bridges run across versions in the window, on purpose.** The marketplace is one per host
+  and follows `current` (fact 11), and accounts cross one at a time. Forward: from a host's root
+  install until each of its accounts crosses (fabric-h2 T+40 to T+45, develop-qzapp T+65 to each
+  of its other 29), a session started there would load the 0.5.0 bridge against a 0.4.0 daemon.
+  Reverse: every crossed account's idle, held session keeps its 0.4.0 bridge against a 0.5.0
+  daemon until its restart (edge-hosting at T+55, the rest at T+150, `user` at T+180). Both are
+  bounded by the hold: every session is idle, and none on an uncrossed account is started; the
+  only start before T+150 is edge-hosting's, on a crossed host. C's own session needs no channel
+  meanwhile; control and messages go by hostexec and the carrier.
 - **An account that missed it** shows 0.4.0, `pinned` false, in `fabric-ctl all interweave`. Its
   peers' outboxes hold its messages. Any time later, by C: `fabric-ctl <login> upgrade fabric
   --via hostexec` when its checkout is behind F; `interweave-stop`, `interweave-install`,
@@ -356,7 +361,9 @@ rehearsal is the measurement of each.
 
 - **D1.** The window: one stop of messaging of about three hours for all 32 logins, and its date.
 - **D2.** The rehearsal accounts: `fabric-probe` on develop-qzapp gets placement and a roster
-  row and may be lost; a throwaway is provisioned again on fabric-h2 and retired after.
+  row and may be lost; a throwaway is provisioned again on fabric-h2. After G3 both lose their
+  placement and roster row (the throwaway is retired; `fabric-probe`'s login stays, unplaced as
+  today), so G4 and the window count 32. No other `all` distribution runs during §6.
 - **D3.** Control in the window by hostexec, with `control_carrier` left on InterWeave alone.
   The alternative is `dual` before and after, for develop-qzapp only. Recommended: hostexec.
 - **D4.** Endpoint ids in a roster row are covered by the coordinator's countersignature, as
@@ -375,5 +382,5 @@ rehearsal is the measurement of each.
 ## 12. Records to amend (fabric-coordinator writes, the owner accepts)
 
 ADR-064: rule 2 (the row's `endpoints`), rules 5, 12 and 15 (endpoints by key, ids on the wire),
-rule 14 (the install's copy, `interweave-prepare`). ADR-029: the new op and its budget. ADR-069:
+rule 14 (the install's copy, `interweave-prepare`). ADR-029: the two new ops (`interweave-prepare`, W11's prune) and their budgets. ADR-069:
 the rehearsal accounts and the pinned release's row. `runtime/interweave/README.md`.
