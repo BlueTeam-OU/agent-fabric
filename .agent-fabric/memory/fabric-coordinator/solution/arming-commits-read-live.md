@@ -31,6 +31,6 @@ job of its own in that copy. See [[settings-job-check-origin-first]].
 
 *References: settings-job-check-origin-first*
 
-*Anchors: `agent-fabric:tools/fabric/github/arm_policy.py::contents/repos/`*
+*Anchors: `agent-fabric:tools/fabric/github/arm_policy.py::def fetch_contents_at`*
 
 *Observed 2026-11-26 (fabric-coordinator)*
