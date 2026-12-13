@@ -24,9 +24,9 @@ READ-ONLY, on purpose: `git --no-optional-locks` (status would otherwise refresh
 index.lock, which a session's own git in that worktree would then meet), no fetch, no write. And it runs no program
 the worktree's own config names (an account's session writes that config, and the daemon is not the session's
 sandbox). `core.fsmonitor=false` stops the one a status names outright. A clean or process filter would run for a
-tracked file whose stat differs from the index, so before any status the worktree is asked which tracked paths carry a
-`filter` attribute at all (`ls-files` with the `attr` pathspec: from .gitattributes anywhere, info/attributes and the
-user's attributes file, set, unset or valued); any one makes the state `failed`, never a count, because it could not be
+tracked file whose stat differs from the index, so before any status the worktree is asked which tracked paths name a
+`filter` driver (`ls-files` with the `attr` pathspec: from .gitattributes anywhere, info/attributes and the
+user's attributes file; only `filter=<name>` names one, since an unset or bare `filter` runs none); any one makes the state `failed`, never a count, because it could not be
 read without running the filter and a driver's name is whatever bytes the config holds. Where none does, no filter can
 be applied to a tracked path and the config's drivers are never consulted. Submodules are not read (status runs with
 --ignore-submodules=all, so none starts inside one), and a worktree with a .gitmodules is `failed` rather than clean for
@@ -191,7 +191,7 @@ def worktree(request: dict, home: str | None = None, root: str | None = None, ru
         if not _is_toplevel(git, path):
             return {"status": "failed", "error": "the recorded directory is not a work tree of its own"}
         if _has_filtered_paths(git, path):
-            return {"status": "failed", "error": "a tracked path carries a filter attribute: its state cannot be read without running the filter"}
+            return {"status": "failed", "error": "a tracked path names a filter driver: its state cannot be read without running the filter"}
         r = _git(git, path, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all")
         if r.returncode != 0:
             # A directory that is no work tree is not a missing one: its state is unknown, and says so.
