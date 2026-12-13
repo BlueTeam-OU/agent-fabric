@@ -259,14 +259,43 @@ def main() -> int:
                 with open(own_prog, "w", encoding="utf-8") as fh:
                     fh.write("#!/bin/sh\nexit 0\n")
                 os.chmod(own_prog, 0o755)
-                store["values"]["GIT_GPG_PROGRAM"] = "/usr/local/bin/ots-git-gpg-wrapper.sh-not-here"
+                stale = "/usr/local/bin/ots-git-gpg-wrapper.sh-not-here"
+                store["values"]["GIT_GPG_PROGRAM"] = stale
+                # An earlier sync already wrote the stale path globally.
+                s.git_set("gpg.program", stale)
                 rc, jout = run(s.sync, False, True)
                 report = json.loads(jout)
+                digest_stale = report["values_sha256"]
+                check("the skipped program's global value is unset and said",
+                      git("gpg.program") == "" and any("unset" in x for x in report["skipped"]), (git("gpg.program"), report["skipped"]))
+                s.git_set("gpg.program", own_sign)
                 check("a stored gpg.program that is no executable here: not written, named, stale entry removed, sync still 0",
-                      rc == 0 and git("gpg.program") == own_sign
-                      and "GIT_GPG_PROGRAM" not in report["applied"]
+                      rc == 0 and "GIT_GPG_PROGRAM" not in report["applied"]
                       and any(x.startswith("GIT_GPG_PROGRAM (") and "ots-git-gpg-wrapper.sh-not-here" in x for x in report["skipped"])
                       and removed == ["GIT_GPG_PROGRAM"], (rc, report["skipped"], removed, git("gpg.program")))
+                del store["values"]["GIT_GPG_PROGRAM"]
+                rc, jout = run(s.sync, False, True)
+                check("the digest does not cover a skipped program: equal to a sync of a store without it",
+                      json.loads(jout)["values_sha256"] == digest_stale, (digest_stale, jout[:200]))
+                store["values"]["GIT_GPG_PROGRAM"] = stale
+                removed.clear()
+                # the real removal: through the store's rm_entry, and a failure is said
+                s.remove_store_entry = real_remove
+                calls: list[str] = []
+                class FakeStore:
+                    def rm_entry(self, name): calls.append(name)
+                s.load_store = lambda: FakeStore()
+                rc, jout = run(s.sync, False, True)
+                check("the stale entry is removed through the store's rm_entry",
+                      calls == ["GIT_GPG_PROGRAM"] and any("is removed from the store" in x for x in json.loads(jout)["skipped"]), (calls, jout[:300]))
+                class BrokenStore:
+                    def rm_entry(self, name): raise RuntimeError("push refused")
+                s.load_store = lambda: BrokenStore()
+                rc, jout = run(s.sync, False, True)
+                check("a failed removal is said, sync stays 0 and nothing is written",
+                      rc == 0 and any("could not be removed from the store: push refused" in x for x in json.loads(jout)["skipped"]), jout[:300])
+                s.load_store = real_load_store
+                s.remove_store_entry = removed.append
                 removed.clear()
                 nonexec = own_prog + "-nonexec"
                 with open(nonexec, "w", encoding="utf-8") as fh:
