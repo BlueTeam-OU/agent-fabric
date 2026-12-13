@@ -55,7 +55,7 @@ develop-qzapp only and still needs the fleet read-back named beside it.
    `source_endpoint`. A 0.5.0 daemon answers a major-2 hello `close{VersionIncompatible,
    supported: [3.0]}`, a 0.4.0 daemon a major-3 hello with `[2.13]` (Q5).
 5. **Which peer ids are needed.** `direct.send` may omit `endpoint` and then reaches the remote
-   default (`send-params` 2.0.0), which the render fixes to `gzcoord`. So the data plane needs no
+   default (`send-params` 2.0.0; 3.0.0 at v0.5.0, the member still optional), which the render fixes to `gzcoord`. So the data plane needs no
    peer's endpoint id. The doorbell and the control link do: each peer's `claude` and
    `fabric-control` ids. That is what the roster has to carry. `interweave-human` 0.5.0 names a
    remote on an `--input` line as `<peer>/<EndpointId>` and answers a label there
@@ -232,7 +232,7 @@ run --as <login>`.
 | R3 | Across the break: send each way between the 0.5.0 probe and the 0.4.0 probe. | Neither arrives; each stays in its sender's outbox; the code is `ProtocolUnsupported` (fact 12). |
 | R4 | Cross the fabric-h2 probe. | R3's two messages arrive once each. New messages each way, one past 48 KiB. |
 | R5 | Control and bridge on 0.5.0: W10's `live_control_dual.py` both ways; the archive's `claude-channel --profile gzcoord --endpoint claude` driven over stdio as InterWeave's evidence drove it; a doorbell from the other probe. | Replies both ways; `endpoint_lease_state` `held`; the doorbell is delivered; no `endpoint-overlay.json` after the control exchange (fact 13). |
-| R6 | Rollback: branch pin back to 0.4.0, stop, install, start on one probe; then forward again. | `store: restored`; exchange and control with a working 0.4.0 account. Forward again: `ensure` finds the adopted `endpoint-keys/<id>.key` and runs no second `adopt` (what one would do onto an existing target is unanswered and never needed); the id is unchanged. |
+| R6 | Rollback: branch pin back to 0.4.0, stop, install, start on one probe; then forward again. | `store: restored`; exchange and control with a working 0.4.0 account. Forward again: `ensure` finds the adopted `endpoint-keys/<id>.key` and runs no second `adopt`; the id is unchanged. Were one run, it checks that the new file holds the same key, mints nothing and removes the old file (architect-cto-01, REPLY 01a26fb8-6d7e-72ef-b548-e31f20b1651e, from `apps/transportctl/src/endpoint.rs` `adopt` at v0.5.0); the restored `identity-keys/fabric-control.key` is inert under 0.5.0 with three key entries. |
 | R7 | The straggler: §9's procedure on a probe left behind with a message queued for it. | The message arrives once. |
 
 Not rehearsed: Claude Code loading the 0.5.0 plugin from the managed marketplace, which follows
