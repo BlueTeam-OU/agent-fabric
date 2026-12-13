@@ -463,6 +463,25 @@ def main() -> int:
         # env() starts from nothing of the session's, so the marker seen here is the run's own, not inherited.
         check("the suite marker is set, so resume reads no live routing/profiles.json (j556)",
               got.get("AGENT_FABRIC_SUITE_RUN") == "1", got)
+        # j323: a suite that strips AGENT_FABRIC_* and keeps XDG_STATE_HOME (test_arm_cli) must not reach the caller's
+        # state root. The hostile values are the account's own; the suite writes where runtime/identity.py state_root()
+        # would, from what is left of its environment.
+        hostile = os.path.join(sandbox, "account-state")
+        sbase = fresh(files={"tests/test_state.py": suite(
+            "stripped = {k: v for k, v in os.environ.items() if not k.startswith('AGENT_FABRIC_')}\n"
+            "root = os.path.join(stripped['XDG_STATE_HOME'], 'agent-fabric', 'agents', 'x')\n"
+            "os.makedirs(os.path.join(root, 'arming-cache'))\n"
+            "open(os.path.join(root, 'arming-cache', 'gzapp.json'), 'w').close()\n"
+            "print('STATE ' + stripped['XDG_STATE_HOME'] + ' ' + os.environ['AGENT_FABRIC_STATE_DIR'] + ' ' + os.environ['TMPDIR'])\n")})
+        r = run(sbase, "python", XDG_STATE_HOME=hostile, AGENT_FABRIC_STATE_DIR=hostile)
+        line = next((ln for ln in r.stdout.splitlines() if ln.startswith("STATE ")), "STATE")
+        _, xdg_home, state_dir, tmpdir = (line.split(" ") + ["", "", ""])[:4]
+        check("the suite's state root is the run's own, under its scratch, however the caller's is set, and one root whichever variable names it",
+              r.returncode == 0 and state_dir == os.path.join(xdg_home, "agent-fabric") and os.path.dirname(xdg_home) == tmpdir and xdg_home != hostile,
+              (r.returncode, line, r.stdout[-300:]))
+        check("…what it wrote there is not the caller's, is not named as scratch left behind, and is gone with the run",
+              not os.path.exists(hostile) and "scratch left behind" not in r.stdout and not runs_left(sbase),
+              (os.path.exists(hostile), r.stdout[-300:]))
         r = subprocess.run([sys.executable, os.path.join(base, "tests", "run.py"), "python"], cwd=base, capture_output=True, text=True,
                            env=env(base, XDG_RUNTIME_DIR="/nonexistent-runtime"), timeout=120)
         line = next((ln for ln in r.stdout.splitlines() if ln.startswith("ENV ")), "ENV {}")

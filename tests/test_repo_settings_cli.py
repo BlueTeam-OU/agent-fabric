@@ -80,7 +80,9 @@ def main() -> int:
                                                                "remotes": ["git@github.com:BlueTeam-OU/agent-fabric.git"]}}})
         write_json(os.path.join(operator, "projects", "clients.json"),
                    {"version": 1, "clients": {FIXTURE_CLIENT: {"settings_repo": "BlueTeam-OU/agent-fabric-settings"}}})
-        base.update(PATH=bin_ + os.pathsep + os.environ.get("PATH", ""), GH_LOG=log, AGENT_FABRIC_OPERATOR=operator)
+        base.update(PATH=bin_ + os.pathsep + os.environ.get("PATH", ""), GH_LOG=log, AGENT_FABRIC_OPERATOR=operator,
+                    # The state root is the sandbox's, never the account's (the gh ledger and the arming cache are written there; j323).
+                    XDG_STATE_HOME=os.path.join(t, "xdg-state"))
 
         def settings(*args: str, tool: str = TOOL, **env: str) -> tuple[int, str, str, list[dict]]:
             if os.path.exists(log):
