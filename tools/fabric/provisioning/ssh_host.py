@@ -21,7 +21,7 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     per placed login, the deck's key forced to the installed enter-ssh with
     restrict,pty, in the shape ssh-operator.sh writes (ssh_add_login.py reads
     it back); the operator's file, the coordinator's key with restrict and
-    from="<addr>" and NO forced command, because hostexec runs a command line
+    from="<addr or network>" and NO forced command, because hostexec runs a command line
     (rule 8's one exception). It sits in coordinator_keys/, not authorized_keys/,
     so the one-operator-key check of ssh_add_login.py never meets it. An operator
     that is also a placed login (ADR-048 amendment) has both: apply writes one
@@ -33,7 +33,7 @@ Qubes; ssh_add_login.py reads the same path), then applies it.
     with them) on any failure: a refused configuration, a failed restart, no
     banner. Host keys are never touched: the registry pins the ones there.
   THE PROOF  provision, past that, waits for a FRESH publickey login of the
-    operator from the coordinator's address with the coordinator's own key
+    operator from an address inside --from with the coordinator's own key
     (sshd's journal, after the restart), and puts the old configuration back
     if none comes in --proof-timeout seconds. The coordinator's private key is
     not on this host, so the owner runs `ssh -i <that key> -o IdentitiesOnly=yes
@@ -236,6 +236,9 @@ class Plan:
 def parse_from(text: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
     """--from as sshd's from= reads it: an address or a CIDR network. strict, so 10.10.10.3/24 (host bits set) is
     refused, not silently widened to 10.10.10.0/24: the owner meant one of the two and only they know which."""
+    if "%" in text:
+        # Python parses a scope id and ignores it when comparing; sshd's from= has no zone to match against.
+        raise ValueError(f"{text!r} names a zone (%)")
     return ipaddress.ip_network(text, strict=True)
 
 
@@ -558,10 +561,12 @@ def journal_proof(tools: Tools, *, operator: str, coord_addr: str, fp: str, time
     net = parse_from(coord_addr)
 
     def from_inside(source: str) -> bool:
+        if "%" in source:
+            return False      # ip_address would accept a zone and `in` would ignore it: a zoned source is never matched
         try:
             return ipaddress.ip_address(source) in net
         except ValueError:
-            return False      # not an address (a hostname, a zoned address): never the coordinator's
+            return False      # not an address (a hostname): never the coordinator's
 
     def wait(since: float) -> None:
         print(f"ssh_host: now, from the coordinator's host: ssh -i <the coordinator's key> -o IdentitiesOnly=yes {operator}@<this host> true — waiting up to {int(timeout_s)} s "
