@@ -1104,13 +1104,16 @@ def _main() -> int:
     # spells the operator's as ../agent-fabric/), and resolve_link maps each
     # onto the tree that holds it.
     indexed_domains: set[str] = set()
+    staleness_skipped: list[str] = []
     if op.elsewhere:
         op.say("a project index's links to the fabric's slices (the project's own slices are still judged)",
                ", ".join(OPERATOR_LINK_PREFIXES))
     for pid in layout.list_projects():
         pbase = layout.project_memory_root(pid)
         plabel = f"{pid}:{layout.PROJECT_MEMORY_SUBDIR}"
-        staleness_warnings(pbase, plabel, pid)
+        # agent-fabric's own corpus lies in the engine: its move-list paths are judged in the operator's tree (memory_check's
+        # TWO TREES), and under the marker with no operator they are said skipped once, not warned stale.
+        staleness_warnings(pbase, plabel, pid, notes=staleness_skipped)
         link_warnings(pbase, plabel, root, pbase,
                       [layout.project_memory_root(p) for p in layout.list_projects() if p != pid])
         if project_ids and pid not in project_ids:
@@ -1231,9 +1234,12 @@ def _main() -> int:
     else:
         # The corpus's anchors name engine paths: judged in the engine checkout this lint runs on, the move list's
         # paths in the operator's tree (memory_check.check's `engine`), wherever that tree is.
-        staleness_warnings(roots.memory_dir(), "memory", engine=root)
+        staleness_warnings(roots.memory_dir(), "memory", engine=root, notes=staleness_skipped)
         link_warnings(roots.memory_dir(), "memory", root, "",
                       [layout.project_memory_root(p) for p in layout.list_projects()])
+    if staleness_skipped:
+        op.say("the staleness of the move-list anchors and paths of a corpus in the engine (every other one is still judged)",
+               "the operator's tree: roots' move list (policies/, projects/, identities/, routing/, docs/live-checks/, …)")
 
     # --- launch prompt sections --------------------------------------------
     findings += prompt_template_findings()

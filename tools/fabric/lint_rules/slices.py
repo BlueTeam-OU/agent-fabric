@@ -105,20 +105,23 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
     return slices
 
 
-def staleness_warnings(corpus: str, label: str, project: str | None = None, engine: str | None = None) -> None:
+def staleness_warnings(corpus: str, label: str, project: str | None = None, engine: str | None = None,
+                       notes: list[str] | None = None) -> None:
     """ADR-050 rule 2: a section memory_check.py sorts stale-hard (an anchor's path or string, or a path the section
     cites, is gone) or maybe-stale (an anchor's file changed after the section was written) is a WARNING, never an
     error: a stale section is the holder's to judge, and this run may be a shallow checkout that cannot see history
     (unchecked is silent). `label` is how the corpus is named in the output; `project` the project it belongs to;
     `engine` the engine checkout an operator corpus's engine paths are judged in (None: memory_check asks the
-    environment)."""
+    environment). `notes` gets what the check set aside under the marker (memory_check.SKIPPED_NOTE), once: the caller
+    says it skipped, as it says every other operator rule it skips."""
     import memory_check
     tree = memory_check.tree_of(corpus)
     if tree is None or not os.path.isdir(corpus):
         return
+    notes = [] if notes is None else notes
     try:
-        rows = (memory_check.check(corpus, tree, project=project) if engine is None
-                else memory_check.check(corpus, tree, project=project, engine=engine))
+        rows = (memory_check.check(corpus, tree, project=project, notes=notes) if engine is None
+                else memory_check.check(corpus, tree, project=project, engine=engine, notes=notes))
     except memory_check.Refused as e:
         WARNINGS.append(f"{label}: the staleness check could not run ({e})")
         return
@@ -127,7 +130,8 @@ def staleness_warnings(corpus: str, label: str, project: str | None = None, engi
             continue
         reason = next((f"{a['anchor']}: {a.get('why') or a.get('subject') or a['status']}" for a in r.get("anchors", [])
                        if a["status"] in memory_check.FLAGS),
-                      next((f"{p['path']} is gone" for p in r.get("paths", []) if p["status"] == "stale-hard"), r["verdict"]))
+                      next((f"{p['path']} is gone" + (f": {p['why']}" if p.get("why") else "") for p in r.get("paths", [])
+                            if p["status"] == "stale-hard"), r["verdict"]))
         WARNINGS.append(f"{label}/{r['slice']}: section {r['heading']!r} is {r['verdict']} ({reason})")
 
 

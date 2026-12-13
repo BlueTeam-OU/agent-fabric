@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
@@ -865,6 +866,126 @@ class TwoTrees(unittest.TestCase):
         rows = self.report("--tree", self.operator)["anchors"]["anchors"]
         self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/layout.py::x"], "stale-hard")
 
+
+
+class EngineCorpus(unittest.TestCase):
+    """ADR-045 step D took operator/ and its shims out of the engine: agent-fabric's own project memory
+    (<engine>/.agent-fabric/memory) still cites policies/auto-mode.json and the like, which now live in the operator's
+    tree (roots.operator_root()). Judged in the engine they were all stale-hard, an operator named or not (#890 round 7
+    F2). A move-list anchor or path of a corpus kept in an engine is judged in the operator; so is an
+    `agent-fabric:`-qualified one from another project's corpus. A decoy file in the engine proves nothing."""
+
+    LITERAL = "the literal the section names"
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="memcheck-engine-")
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.engine = os.path.join(self.base, "agent-fabric")
+        self.operator = os.path.join(self.base, "operator-repo")
+        self.absent = os.path.join(self.base, "no-such-clone")
+        # the engine keeps policies/ and projects/ for what stays (bash-allowlist.json, schemas/): a citation under them is a path
+        for rel in ("tools/fabric/roots.py", "tools/fabric/layout.py", "docs/adr/ADR-001.md", "policies/bash-allowlist.json",
+                    "projects/schemas/project.json"):
+            self.write(self.engine, rel, "x\n")
+        self.corpus = os.path.join(self.engine, ".agent-fabric", "memory")
+
+    def write(self, root, rel, text):
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def decoy(self):
+        # what the engine kept before step D, literal and all: it must never stand in for the operator's file
+        self.write(self.engine, "policies/auto-mode.json", f"{self.LITERAL}\n")
+
+    def engine_slice(self, *sections):
+        self.write(self.corpus, "python-dev/domain/a.md", slice_text(*sections))
+
+    def run_tool(self, corpus, *args, operator, marker=False, json_out=True):
+        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": operator,
+               **({"AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1"} if marker else {})}
+        r = subprocess.run([sys.executable, TOOL, corpus, *(["--json"] if json_out else []), *args], capture_output=True, text=True,
+                           env=env, timeout=60, stdin=subprocess.DEVNULL, check=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r)
+        return json.loads(r.stdout) if json_out else r.stdout
+
+    def anchor_rows(self, corpus=None, *args, operator, marker=False):
+        doc = self.run_tool(corpus or self.corpus, *args, operator=operator, marker=marker)
+        return {a["anchor"]: a for s in doc["sections"] for a in s["anchors"]}
+
+    def test_a_move_list_anchor_with_no_operator_is_stale_hard_and_names_the_missing_clone(self):
+        self.decoy()
+        self.engine_slice(("s", anchored("B.", [f"policies/auto-mode.json::{self.LITERAL}"], observed=None)))
+        row = self.anchor_rows(None, "--project", "agent-fabric", operator=self.absent)[f"policies/auto-mode.json::{self.LITERAL}"]
+        self.assertEqual(row["status"], "stale-hard", row)
+        self.assertIn(self.absent, row["why"])
+
+    def test_a_move_list_anchor_is_judged_in_the_operator_holding_the_file_and_the_literal(self):
+        self.write(self.operator, "policies/auto-mode.json", f"{{\"x\": \"{self.LITERAL}\"}}\n")
+        self.engine_slice(("s", anchored("B.", [f"policies/auto-mode.json::{self.LITERAL}", "policies/auto-mode.json"], observed=None)),
+                          ("cited", "See `policies/auto-mode.json` and `projects/registry.json`."))
+        rows = self.anchor_rows(None, "--project", "agent-fabric", operator=self.operator)
+        self.assertEqual({a: r["status"] for a, r in rows.items()},
+                         {f"policies/auto-mode.json::{self.LITERAL}": "exists", "policies/auto-mode.json": "exists"})
+        doc = self.run_tool(self.corpus, "--project", "agent-fabric", operator=self.operator)
+        cited = {p["path"]: p["status"] for s in doc["sections"] for p in s["paths"]}
+        self.assertEqual(cited, {"policies/auto-mode.json": "exists", "projects/registry.json": "stale-hard"},
+                         "a cited move-list path is the operator's too, and one the operator lacks is gone")
+
+    def test_an_operator_holding_the_file_without_the_literal_is_stale_hard_whatever_the_engine_holds(self):
+        self.decoy()
+        self.write(self.operator, "policies/auto-mode.json", "{}\n")
+        self.engine_slice(("s", anchored("B.", [f"policies/auto-mode.json::{self.LITERAL}"], observed=None)))
+        row = self.anchor_rows(None, "--project", "agent-fabric", operator=self.operator)[f"policies/auto-mode.json::{self.LITERAL}"]
+        self.assertEqual(row["status"], "stale-hard", row)
+        self.assertIn("no longer holds", row["why"])
+
+    def test_the_flag_runs_project_corpus_with_no_project_named_is_judged_the_same(self):
+        # memory_flagrun.corpora_of hands a working copy's corpus over with own_project None and engine None
+        self.write(self.operator, "policies/auto-mode.json", f"{self.LITERAL}\n")
+        self.engine_slice(("s", anchored("B.", [f"policies/auto-mode.json::{self.LITERAL}"], observed=None)))
+        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}):
+            rows = memory_check.check(self.corpus, self.engine, project=None, engine=None)
+        self.assertEqual([a["status"] for r in rows for a in r["anchors"]], ["exists"])
+
+    def test_an_anchor_off_the_move_list_is_still_the_engines(self):
+        # a control (passes before the change too)
+        self.write(self.operator, "tools/fabric/layout.py", "only the operator's\n")
+        self.engine_slice(("s", anchored("B.", ["tools/fabric/layout.py::x", "tools/fabric/gone.py"], observed=None)))
+        rows = self.anchor_rows(None, "--project", "agent-fabric", operator=self.operator)
+        self.assertEqual({a: r["status"] for a, r in rows.items()}, {"tools/fabric/layout.py::x": "exists", "tools/fabric/gone.py": "stale-hard"})
+
+    def test_an_agent_fabric_qualified_anchor_of_another_projects_corpus_is_judged_in_the_operator(self):
+        self.decoy()                                   # the agent-fabric checkout beside the project holds the old file
+        project = os.path.join(self.base, "gzapp")
+        self.write(project, "src/app.py", "x\n")
+        corpus = os.path.join(project, ".agent-fabric", "memory")
+        anchor = f"agent-fabric:policies/auto-mode.json::{self.LITERAL}"
+        self.write(corpus, "flutter-dev/domain/a.md", slice_text(("s", anchored("B.", [anchor, "agent-fabric:tools/fabric/layout.py::x"],
+                                                                               observed=None))))
+        self.assertEqual(self.anchor_rows(corpus, operator=self.absent)[anchor]["status"], "stale-hard")
+        self.write(self.operator, "policies/auto-mode.json", "{}\n")
+        rows = self.anchor_rows(corpus, operator=self.operator)
+        self.assertEqual((rows[anchor]["status"], rows["agent-fabric:tools/fabric/layout.py::x"]["status"]), ("stale-hard", "exists"),
+                         "the operator's file lacks the literal; the engine path is still the checkout beside")
+        os.remove(os.path.join(self.engine, "policies", "auto-mode.json"))
+        self.write(self.operator, "policies/auto-mode.json", f"{self.LITERAL}\n")
+        self.assertEqual(self.anchor_rows(corpus, operator=self.operator)[anchor]["status"], "exists")
+
+    def test_with_no_operator_and_the_marker_a_move_list_anchor_is_unchecked_and_the_run_says_so_once(self):
+        self.engine_slice(("s", anchored("B.", ["policies/auto-mode.json::a", "policies/authority.json"], observed=None)),
+                          ("t", "See `projects/registry.json`."))
+        rows = self.anchor_rows(None, "--project", "agent-fabric", operator=self.absent, marker=True)
+        self.assertEqual({r["status"] for r in rows.values()}, {"unchecked"})
+        doc = self.run_tool(self.corpus, "--project", "agent-fabric", operator=self.absent, marker=True)
+        self.assertEqual({p["path"]: p["status"] for s in doc["sections"] for p in s["paths"]},
+                         {"policies/auto-mode.json": "unchecked", "policies/authority.json": "unchecked", "projects/registry.json": "unchecked"})
+        self.assertNotIn("stale-hard", [s["verdict"] for s in doc["sections"]])
+        self.assertEqual(len(doc.get("notes") or []), 1, doc.get("notes"))
+        text = self.run_tool(self.corpus, "--project", "agent-fabric", operator=self.absent, marker=True, json_out=False)
+        self.assertEqual(sum(1 for line in text.splitlines() if line.startswith("skipped\t")), 1, text)
+        self.assertIn("AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1", text)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
