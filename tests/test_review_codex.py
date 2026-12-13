@@ -58,11 +58,14 @@ STREAM_OK = (b'event: response.created\ndata: {"type":"response.created"}\n\n'
 
 # How long the stand-in's "hang" holds its answer, and the wall bound a probe under a shortened PROBE_TIMEOUT_S must end
 # within. The bound catches a probe that waits for the gateway instead of its own deadline: such a probe takes the whole
-# hang (or, trickled, ~88 s of headers a per-read timeout never ends), so the bound need only sit well under those. It
-# was 3 s against a 4 s hang, and a probe bounded at 0.5 s took 3.4 s in a loaded full run (the in-process main()'s own
-# work, not the wait); a margin that small measured the host.
+# hang, so the bound need only sit well under it. It was 3 s against a 4 s hang, and a probe bounded at 0.5 s took 3.4 s
+# in a loaded full run (the in-process main()'s own work, not the wait); a margin that small measured the host.
 STANDIN_HANG_S = 60
 PROBE_ENDED_WITHIN_S = 30
+# The trickle case's own bound. Its status line and headers are 73 bytes at one per 0.3 s, ~21.6 s, and a probe whose
+# watchdog covers only the body still ends then, with the same probe-timeout reason: the bound must sit under that header
+# phase, or the case passes with the whole-call deadline gone (round-3 F8, reproduced at 23.2 s).
+TRICKLE_ENDED_WITHIN_S = 10
 
 
 def probe_standin(state: str):
@@ -1435,7 +1438,7 @@ def main() -> int:
         finally:
             review_codex.PROBE_TIMEOUT_S = saved_bound
         not_run("probe timeout, a gateway trickling its headers", rc, err, "probe-timeout")
-        check("…the deadline is over the whole call: a byte every 0.3 s does not extend it", took < PROBE_ENDED_WITHIN_S, took)
+        check("…the deadline is over the whole call: a byte every 0.3 s does not extend it", took < TRICKLE_ENDED_WITHIN_S, took)
         review_codex.PROBE_TIMEOUT_S = 0.5
         try:
             # the watchdog and the body's own per-read timeout race; which wins must not change the reason
