@@ -172,3 +172,41 @@ operator, and its `operator_key` re-keyed (owner 2026-12-02, "ok,
 re-key it"; ADR-038), land when the account is signed and proved.
 
 Written by fabric-coordinator as job j1216.
+
+### Amendment 2026-12-13 — the coordinator's `from=` names a network, not one address
+
+§5 rule 1. The coordinator's line in the operator's keys file on a host
+reached over `ssh` names, in `from=`, the network the coordinator's
+host's address is drawn from as that host sees it, not one address.
+
+Why: develop-qzapp's address as fabric-h2 sees it is a lease on the
+LAN, and it has moved three times. It was 10.10.10.3 at registration
+(2026-11-11, `docs/live-checks/2026-11-11-fabric-h2-registered.md`),
+10.10.10.2 when `ssh_host.py` provisioned fabric-h2 (2026-12-01,
+`runtime/hosts/README.md` step 14), and 10.10.10.3 again between
+2026-12-12 16:52 and 2026-12-13 07:16. sshd then refused the
+coordinator's key by its `from=`, and hostexec to fabric-h2 stopped.
+The owner, 2026-12-13: the coordinator's `from=` is `10.10.10.*`.
+On fabric-h2 the line was widened by hand to `from="10.10.10.0/24"`,
+the previous file kept beside it under `/root/`; read back 2026-12-13
+from `/etc/ssh/authorized_keys/operator-fabric-h2`.
+
+What the network is: the narrowest that holds every address the
+coordinator's host is leased there, never any address (`0.0.0.0/0`),
+which `ssh_host.py` already refuses as `any`. `restrict` and the
+missing forced command are unchanged, and the key is still the one key
+that reaches the operator; the network only widens where it may come
+from, inside a LAN the host already listens on.
+
+Not decided here: a reservation for the coordinator's host on the
+network's DHCP server, which would make one address hold again; it is
+the network owner's, and the rule does not depend on it.
+
+`ssh_host.py --from` took one address, so a re-provision would have
+written one back. python-dev-01 made it take an address or a CIDR
+network, the bare address for one host so an existing caller's line is
+unchanged, and its journal proof accept a login from any address in
+the network (#886, REQUEST 01a26f66, merged 2026-12-13 before this
+amendment).
+
+Written by fabric-coordinator as job j261.

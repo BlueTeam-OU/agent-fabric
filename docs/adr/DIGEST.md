@@ -1333,6 +1333,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-12 — rule 1's ssh exception names no host: any host reached over ssh; the coordinator's host's address.
 - A 2026-12-01 — off Qubes, one phase: `ssh_host.py` stages under `/etc/agent-fabric-ssh/` and applies with `sshd -t`, `sshd -T` and the banner, `provision` also a fresh coordinator login as proof, else rolls back; no host keys made (rules 1, 6).
 - A 2026-12-02 — an operator may also be placed on its host: `AllowUsers` once, one keys file with the coordinator's line then the deck's; staging keeps them apart, apply merges; hostexec offers the coordinator's key alone; apply's merge landed in #752, hostexec's IdentitiesOnly pending (rules 1, 3, 6).
+- A 2026-12-13 — the coordinator's `from=` names the network its host's address is leased from (fabric-h2: `10.10.10.0/24`), never any address; `ssh_host.py --from` takes a CIDR network (#886) (rule 1).
 - Keywords: ssh, sshd, operator, Fleet Deck, moveto, enter-ssh, forced
   command, authorized_keys, host key, known_hosts, Qubes, rc.local, attach,
   harness, agent-fabric-harness.service, harness-restart.

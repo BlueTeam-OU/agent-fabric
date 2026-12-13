@@ -112,8 +112,13 @@ then the forced command.
    way to the operator account (the entry's `ssh`). The drop-in there
    adds the operator login to `AllowUsers`. Its keys file holds the
    coordinator's key with `restrict` and a `from=` naming
-   the coordinator's host's address as that host sees it, and with no forced
-   command, because hostexec runs a command line. The operator MAY also
+   the network the coordinator's host's address is drawn from, as that
+   host sees it (A 2026-12-13): an address leased on that network moves,
+   and a `from=` naming one address refuses the coordinator the day it
+   does. The network is the narrowest that holds every address the
+   coordinator's host is leased there, never any address; `ssh_host.py
+   --from` takes it, an address or a CIDR network (#886). The keys line
+   has no forced command, because hostexec runs a command line. The operator MAY also
    be a login placed there (A 2026-12-02): `AllowUsers` names it once,
    and its one keys file holds two lines, the coordinator's line first
    and then the deck's line of rule 3. sshd takes the first offered key
@@ -278,3 +283,4 @@ The body above reads current; each change's full note is in [history/ADR-048-ame
 | 2026-11-12 | rule 1's ssh exception names no host | §5 rule 1: "`fabric-h2` the first" and "develop-qzapp's address" read "a host reached over ssh" and "the coordinator's host" |
 | 2026-12-01 | off Qubes: one phase, staged under `/etc/agent-fabric-ssh/`, applied with a lockout guard | §5 rules 1 and 6; §7; Scope |
 | 2026-12-02 | an operator that is also a placed login: one keys file, the coordinator's line then the deck's | §5 rules 1, 3 and 6 |
+| 2026-12-13 | the coordinator's `from=` names a network, not one address | §5 rule 1 |
