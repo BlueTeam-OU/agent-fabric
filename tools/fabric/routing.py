@@ -584,9 +584,10 @@ def local_override_path(agent: str | None = None, root: str | None = None) -> st
     layer, gitignored, written by bin/fabric-model. Identity comes from
     runtime/identity.py, the one resolver, in `root` when the caller named
     a tree (--fabric), as every other read of a subcommand is."""
-    spec = importlib.util.spec_from_file_location(
-        "fabric_identity", os.path.join(root or FABRIC_ROOT, "runtime", "identity.py"))
-    identity = importlib.util.module_from_spec(spec); spec.loader.exec_module(identity)
+    # load_by_path, not a fresh exec per call: agentd's status asks this on every request, and each execution of
+    # identity.py is kept for the life of the process (j254, after j244). Imported here so a CLI that never asks pays nothing.
+    from gzcoord import paths
+    identity = paths.load_by_path("fabric_identity", os.path.join(root or FABRIC_ROOT, "runtime", "identity.py"))
     return os.path.join(identity.agent_state_dir(agent), LOCAL_OVERRIDE)
 
 
