@@ -14,12 +14,11 @@
 # no error for it; one that resolves to no file is said in a line (the plan
 # would rather a tab speak than complete from the wrong tree). A login that is not proposed is still
 # accepted by fabric-ctl itself.
-# The hosts registry, resolved as tools/fabric/roots.py hosts_registry() will once the operator's data leaves this
-# checkout (agent-fabric docs/split/move-plan.md §3, step A): AGENT_FABRIC_HOSTS_REGISTRY, then the tree named by
-# AGENT_FABRIC_OPERATOR, then the engine checkout's operator/ when it holds the file (until move-plan step D the engine writes it, so a clone's copy is never read ahead of it), then the operator's clone when the account has one and it holds the file, then the engine checkout's operator/ said as missing (step B). Empty counts as
-# unset. A clone without the file is skipped (until step B the operator's repository is empty). Otherwise the first that
-# applies is the answer: a registry missing from the operator's tree is said below, never read from the engine's instead. The home is the login's, from the passwd database, never the session's $HOME (move-plan §3
-# step D); a login with no home there has no clone to look for and no default engine checkout either.
+# The hosts registry lives in the operator's repository (agent-fabric ADR-045), never in this checkout:
+# AGENT_FABRIC_HOSTS_REGISTRY, then the tree named by AGENT_FABRIC_OPERATOR, then the login's clone
+# ~/projects/blueteam-fabric. Empty counts as unset. The first that applies is the answer, so a registry missing from
+# the chosen tree is said below and never replaced by another tree's. The home is the login's, from the passwd
+# database, never the session's $HOME; a login with no home there has no clone to name.
 _fabric_ctl_hosts_registry() {
     local op home
     if [[ -n "${AGENT_FABRIC_HOSTS_REGISTRY:-}" ]]; then
@@ -30,17 +29,8 @@ _fabric_ctl_hosts_registry() {
         op="$AGENT_FABRIC_OPERATOR"
     else
         home="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)"
-        eng=""
-        if [[ -n "${AGENT_FABRIC_ROOT:-}" ]]; then eng="$AGENT_FABRIC_ROOT"
-        elif [[ -n "$home" ]]; then eng="$home/projects/agent-fabric"; fi
-        # The engine's operator/ answers while it holds the file: until move-plan step D that is where agent-fabric writes
-        # the registry, and a clone that also holds one is a copy it no longer updates (precondition 7).
-        if [[ -n "$eng" && -f "$eng/operator/runtime/hosts/registry.json" ]]; then
-            op="$eng/operator"
-        elif [[ -n "$home" && -f "$home/projects/blueteam-fabric/runtime/hosts/registry.json" ]]; then
+        if [[ -n "$home" ]]; then
             op="$home/projects/blueteam-fabric"
-        elif [[ -n "$eng" ]]; then
-            op="$eng/operator"
         else
             echo "fabric-ctl completion: no home for $(id -un) in the passwd database" >&2
             return 1
