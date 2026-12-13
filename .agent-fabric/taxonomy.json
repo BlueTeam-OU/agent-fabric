@@ -40,8 +40,7 @@
         "communication/",
         "tools/fabric/",
         "tests/",
-        "docs/",
-        "operator/"
+        "docs/"
       ],
       "keywords": [
         "control plane",
@@ -85,8 +84,6 @@
     {
       "id": "legal-expert",
       "paths": [
-        "docs/legal/",
-        "operator/docs/legal/",
         "LICENSE",
         "LICENSES/",
         "REUSE.toml"
