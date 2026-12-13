@@ -19,6 +19,16 @@ import roots  # noqa: E402
 from test_roots_seam import operator  # noqa: E402
 
 
+# What a runner exports to name the operator: the tree, and (the operator repository's CI after move-plan step D) the repository
+# and ref a git reader asks. A case that means "no operator" drops all of them: _GIT/_REF left in point lint's git reader at the
+# exported repository while it reads the copy's operator/ tree (j241).
+NO_OPERATOR_VARS = ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR", *roots.OPERATOR_GIT_VARS)
+
+
+def without_operator(environ: dict) -> dict:
+    return {k: v for k, v in environ.items() if k not in NO_OPERATOR_VARS}
+
+
 def write(path: str, doc: object) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
@@ -28,7 +38,7 @@ def write(path: str, doc: object) -> None:
 class unset_operator:
     """No operator, no engine override: the readers' own-tree default."""
     def __enter__(self):
-        self.saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
+        self.saved = {k: os.environ.pop(k, None) for k in NO_OPERATOR_VARS}
 
     def __exit__(self, *exc):
         for k, v in self.saved.items():
@@ -214,6 +224,18 @@ def case_lint_reads_catalogue_and_authority_from_the_operator() -> None:
             assert lint._catalog_roles(engine) == {"engine-role"}   # the control: the engine's own catalogue, not the operator's
 
 
+def case_the_no_operator_environment_drops_every_variable_a_runner_exports() -> None:
+    """Held without a runner exporting anything: the lint cases build their no-operator environment with
+    without_operator(), and a variable it lets through (the repository or the ref the operator's CI exports after move-plan
+    step D) is read by lint's git reader against the copy's operator/ tree. A runner whose ref the copy lacks fails those
+    cases only there, so the ref is not left to the environment the suite happens to run in (j241)."""
+    runner = {"AGENT_FABRIC_ROOT": "/x/root", "AGENT_FABRIC_OPERATOR": "/x/op", "AGENT_FABRIC_OPERATOR_GIT": "/x/op/.git",
+              "AGENT_FABRIC_OPERATOR_REF": "refs/heads/not-in-the-copy", "PATH": "/usr/bin"}
+    assert without_operator(runner) == {"PATH": "/usr/bin"}, without_operator(runner)    # the control: the rest passes through
+    for var in roots.OPERATOR_GIT_VARS:
+        assert var in runner, var      # a variable roots adds to OPERATOR_GIT_VARS and this fixture lacks is a hole in it
+
+
 def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
     """The whole corpus lint over an operator tree that is a copy of this
     checkout prints what it prints with none exported: the
@@ -226,7 +248,7 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
     # case fails naming it, or, where the run has no operator by design, is said not run.
     live(roots.memory_dir("domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md",
                           root=roots.operator_root(engine=ROOT, environ={})))
-    base = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR")}
+    base = without_operator(os.environ)
     def among_neighbours(box: str) -> str:
         """The path of a tree to clone into `box`, named as this checkout is and with this checkout's neighbours linked beside it. The
         staleness pass judges a path a slice cites in another project's working copy (an origin's `../<working_copy>`, or a
@@ -355,7 +377,7 @@ def case_lint_reads_role_files_only_the_operator_holds() -> None:
     # The operator here is this checkout's own: with no role files there, every assertion below holds vacuously, so
     # the tree is asked for first (a failure naming it, or a skip where the run has no operator by design).
     live(roots.roles_dir(root=roots.operator_root(engine=ROOT, environ={})))
-    base = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR")}
+    base = without_operator(os.environ)
     with tempfile.TemporaryDirectory() as engine:
         os.makedirs(os.path.join(engine, "identities"))
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "lint.py"), "--fabric", engine,
