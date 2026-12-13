@@ -132,7 +132,7 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
    - Check against the branch's registry, before it merges:
 
      ```sh
-     AGENT_FABRIC_HOSTS_REGISTRY=$PWD/runtime/hosts/registry.json bin/fabric-host <host> check
+     AGENT_FABRIC_HOSTS_REGISTRY=~/projects/blueteam-fabric/runtime/hosts/registry.json ~/projects/agent-fabric/bin/fabric-host <host> check
      ```
 
      It prints `host <host>: answers as <host>` and exits 0. Before the

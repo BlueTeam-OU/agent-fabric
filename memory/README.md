@@ -6,7 +6,7 @@ Durable knowledge agents can retrieve, filed by **scope** and by **kind of
 truth**, with provenance that says who learned it, where, and when.
 
 ```text
-memory/                          (this repository — field knowledge)
+memory/                          (the operator repository, blueteam-fabric — field knowledge)
 ├── domains/<domain>/            reusable knowledge about a field
 ├── agents/<login>/              knowledge genuinely tied to one agent (rare)
 ├── shared/                      field knowledge two or more roles own
