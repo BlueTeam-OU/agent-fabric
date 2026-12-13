@@ -410,7 +410,7 @@ def holder_addenda(environ):
     return record, drift
 
 
-def placement_of(ctx, root, environ=None):
+def placement_of(ctx, environ=None):
     """(placement, drift line). An unreadable or invalid registry says nothing."""
     environ = os.environ if environ is None else environ
     placement = None
@@ -623,7 +623,7 @@ def build_report(root, environ=None, cred_environ=None):
     # The registry records where an account was provisioned; a session on
     # another host is either a moved account or a stale registry, and either
     # is said here rather than left for a message addressed to the wrong host.
-    placement, placement_drift = placement_of(ctx, root, environ)
+    placement, placement_drift = placement_of(ctx, environ)
 
     jobs = jobs_summary(identity, ctx["agent"])
 

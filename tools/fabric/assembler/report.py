@@ -589,11 +589,10 @@ def report(run: Run) -> int:
         [layout.project_memory_root(p) for p in layout.list_projects() if p != layout.FABRIC_PROJECT_ID], undrained)
     # A section named in prose that its slice lacks (j209): reported beside the links, with the same readers and never a failure.
     report["unresolved_sections"] = unresolved_sections(
-        report["files"], [b for b in (layout.working_copy_for(run.project), layout.FABRIC_ROOT) if b], layout.FABRIC_ROOT,
+        report["files"], [b for b in (layout.working_copy_for(run.project), layout.FABRIC_ROOT) if b],
         layout.project_memory_root(run.project))
     report["unresolved_sections"] += unresolved_sections(
-        report.get("rehomed_files") or [], [layout.FABRIC_ROOT], layout.FABRIC_ROOT,
-        layout.project_memory_root(layout.FABRIC_PROJECT_ID))
+        report.get("rehomed_files") or [], [layout.FABRIC_ROOT], layout.project_memory_root(layout.FABRIC_PROJECT_ID))
     os.makedirs(os.path.dirname(report_path), exist_ok=True)
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)

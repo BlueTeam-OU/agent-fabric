@@ -99,10 +99,14 @@ def case_routing_reads_policy_and_profiles_from_the_operator() -> None:
         with unset_operator():
             assert routing.load_review_grade()["capability"] == "code-review"
             assert "op-provider" not in routing.load_profiles()["defaults"]
-            # A handed engine tree's operator/ is no operator since step D: the login's clone is read.
-            handed = os.path.join(tmp, "handed")
-            write(os.path.join(handed, "operator", "routing", "policies", "review-grade.json"), {"capability": "op-cap", "models": ["op/model"]})
-            assert routing.load_review_grade(handed)["capability"] == "code-review"
+            # An engine tree's operator/ is no operator since step D, and the reader takes no tree to be handed one:
+            # refused, never ignored.
+            for call in (lambda: routing.load_review_grade(tmp), lambda: routing.load_profiles(tmp)):
+                try:
+                    call()
+                except TypeError:
+                    continue
+                raise AssertionError("a routing reader of the operator's files took a tree")
         login = os.path.join(tmp, "login")
         write(roots.routing_policy("review-grade.json", root=roots.operator_clone(login)), {"capability": "op-cap", "models": ["op/model"]})
         write(roots.routing_profiles(root=roots.operator_clone(login)), {"version": 2, "defaults": {"op-provider": {}}})
@@ -226,17 +230,17 @@ def case_lint_reads_catalogue_and_authority_from_the_operator() -> None:
         write(os.path.join(op, "identities", "roles", "catalog.json"), {"roles": [{"id": "op-role"}]})
         write(os.path.join(op, "policies", "authority.json"), {"contributors": "not a list"})
         with operator(op):
-            assert lint._catalog_roles(engine) == {"op-role"}
+            assert lint._catalog_roles() == {"op-role"}
             assert lint.contributor_findings(engine) == ["policies/authority.json: `contributors` is not a list"]
         with unset_operator():
-            assert lint._catalog_roles(engine) is None          # the engine tree given holds no catalogue
+            assert lint._catalog_roles() is None          # the login's clone holds no catalogue either
             assert lint.contributor_findings(engine) == []
             write(os.path.join(engine, "operator", "identities", "roles", "catalog.json"), {"roles": [{"id": "engine-role"}]})
-            assert lint._catalog_roles(engine) is None   # an engine tree's operator/ is no operator since step D
+            assert lint._catalog_roles() is None   # an engine tree's operator/ is no operator since step D
         login = os.path.join(tmp, "login")
         write(roots.role_catalog(root=roots.operator_clone(login)), {"roles": [{"id": "clone-role"}]})
         with unset_operator(login):
-            assert lint._catalog_roles(engine) == {"clone-role"}   # the control: the login's clone is read
+            assert lint._catalog_roles() == {"clone-role"}   # the control: the login's clone is read
 
 
 def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:

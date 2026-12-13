@@ -398,7 +398,7 @@ def resolve_pr(top: str, r: str) -> tuple[str, str]:
     return name, oid
 
 
-def project_trial_config(top: str, fabric: str) -> str:
+def project_trial_config(top: str) -> str:
     """The project's trial.json, found from this clone's remote."""
     try:
         import workingcopy
@@ -453,7 +453,7 @@ def run(argv: list[str]) -> int:
     # The project's check, when asked for.
     check_argv, check_timeout, check_lease, check_verdict, check_state = [], DEFAULT_CHECK_TIMEOUT, "", "", "not asked"
     if want_check:
-        cfg = os.environ.get("AGENT_FABRIC_TRIAL_CONFIG", "") or project_trial_config(top, fabric)
+        cfg = os.environ.get("AGENT_FABRIC_TRIAL_CONFIG", "") or project_trial_config(top)
         check_argv, check_timeout, check_lease, check_verdict = load_check(cfg)
         check_state = "pending" if check_argv else "none declared"
 

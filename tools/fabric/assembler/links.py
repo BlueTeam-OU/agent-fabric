@@ -94,7 +94,7 @@ def links_of(text: str) -> list[tuple[str, str, str]]:
     return found
 
 
-def _is_field(path: str, fabric_root: str) -> bool:
+def _is_field(path: str) -> bool:
     return os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir()) + os.sep)
 
 
@@ -146,7 +146,7 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
     fabric_project = bool(project_root) and os.path.realpath(os.path.dirname(os.path.dirname(project_root))) == os.path.realpath(fabric_root)
     rows: list[dict[str, str]] = []
     for rel, path, text in _slice_texts(files, bases):
-        is_field = _is_field(path, fabric_root)
+        is_field = _is_field(path)
         reads = fabric if is_field else fabric | project
         unreachable = (project | elsewhere) if is_field else elsewhere
         records = field_adrs if is_field or fabric_project else project_adrs
@@ -218,7 +218,7 @@ def section_refs_of(text: str) -> list[tuple[str, str, str]]:
     return found
 
 
-def unresolved_sections(files: list[str], bases: list[str], fabric_root: str, project_root: str) -> list[dict[str, str]]:
+def unresolved_sections(files: list[str], bases: list[str], project_root: str) -> list[dict[str, str]]:
     """One row per section that a slice of `files` names in prose and its target does not have: {slice, heading, target,
     section, why: "no such section"}. The readers are unresolved_links's. A target no reader has is that function's dead link and
     gives no row here; the section is unknown, not absent. A name two slices share is one target whose sections are theirs together."""
@@ -226,7 +226,7 @@ def unresolved_sections(files: list[str], bases: list[str], fabric_root: str, pr
     for rel, path, text in _slice_texts(files, bases):
         found = section_refs_of(text)
         if found:
-            refs.append((rel, _is_field(path, fabric_root), found, text))
+            refs.append((rel, _is_field(path), found, text))
     if not refs:
         return []
     fabric = sections_in(roots.memory_dir())

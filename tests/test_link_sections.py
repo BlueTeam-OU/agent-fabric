@@ -53,7 +53,7 @@ class Tree:
     def project_rows(self, body: str, target: str = TARGET) -> list[dict[str, str]]:
         write(os.path.join(self.proj, "p", "solution", "zed.md"), target)
         write(os.path.join(self.proj, "p", "solution", "src.md"), slice_with(body))
-        return links.unresolved_sections(["p/solution/src.md"], [self.proj], self.eng, self.proj)
+        return links.unresolved_sections(["p/solution/src.md"], [self.proj], self.proj)
 
 
 def missing(rows: list[dict[str, str]]) -> list[tuple[str, str]]:
@@ -86,7 +86,7 @@ def case_in_this_file_reads_the_slice_itself() -> None:
     with Tree() as t:
         own = slice_with("the section mine in this file; the sections mine and other in this file; The Section gone in This File.\n\n### mine")
         write(os.path.join(t.proj, "p", "solution", "src.md"), own)
-        rows = links.unresolved_sections(["p/solution/src.md"], [t.proj], t.eng, t.proj)
+        rows = links.unresolved_sections(["p/solution/src.md"], [t.proj], t.proj)
         assert missing(rows) == [("this file", "other"), ("this file", "gone")], rows
 
 
@@ -123,13 +123,13 @@ def case_readers_a_project_slice_reads_both_corpora_a_field_slice_the_fabrics_al
         write(os.path.join(t.proj, "p", "solution", "pz.md"), "---\nname: pz\n---\n\n## S\n\n### in-project\n")
         body = "the sections in-field and lost in [[fz]]; the section in-project in [[pz]]"
         write(os.path.join(t.proj, "p", "solution", "src.md"), slice_with(body))
-        rows = links.unresolved_sections(["p/solution/src.md"], [t.proj], t.eng, t.proj)
+        rows = links.unresolved_sections(["p/solution/src.md"], [t.proj], t.proj)
         assert missing(rows) == [("fz", "lost")], rows
         # A field slice cannot see pz: its target is dead for it (the link row), so no section row, though pz lacks `absent`
         # (the control: the project slice above reads pz and would be told).
         fieldrel = os.path.relpath(os.path.join(t.field, "domains", "x", "domain", "fs.md"), t.eng)
         write(os.path.join(t.eng, fieldrel), slice_with(body + " The section absent in [[pz]].", "fs"))
-        rows = links.unresolved_sections([fieldrel], [t.eng], t.eng, t.proj)
+        rows = links.unresolved_sections([fieldrel], [t.eng], t.proj)
         assert missing(rows) == [("fz", "lost")], rows
 
 

@@ -1905,7 +1905,7 @@ def case_a_committed_agent_key_needs_its_lineage() -> None:
     spec.loader.exec_module(lint)
     AID = "019bbe31-2fff-7a2f-9849-96bdf286e011"   # a UUIDv7 born 2026-01-14T20:27:33.247Z
     with tempfile.TemporaryDirectory() as root, operator_at(root):
-        assert lint.key_lineage_findings(root) == [], "no keys committed yet is clean"
+        assert lint.key_lineage_findings() == [], "no keys committed yet is clean"
         keys = OP(root, "identities", "keys")
         os.makedirs(keys)
         with open(os.path.join(keys, "lineage.json"), "w", encoding="utf-8") as fh:
@@ -1913,7 +1913,7 @@ def case_a_committed_agent_key_needs_its_lineage() -> None:
                        "someone-else": {"fingerprint": "1" * 40, "parent": None}}, fh)
         with open(os.path.join(keys, "stray.asc"), "w", encoding="utf-8") as fh:
             fh.write("")
-        got = lint.key_lineage_findings(root)
+        got = lint.key_lineage_findings()
         assert any(f"{AID} has no committed key" in f for f in got), got
         assert any("someone-else is not an agent id" in f for f in got), got
         assert any("stray.asc: no lineage.json entry" in f for f in got), got
@@ -2456,7 +2456,7 @@ def case_instance_files_are_read_from_the_operator_tree() -> None:
             got = lint.arm_boundary_findings(engine, base_ref="no-such-ref")
             assert any("not a usable arm.json" in f for f in got), ("the operator's arm.json was not the one read", got)
             if shutil.which("gpg"):
-                got = docs.key_lineage_findings(engine)
+                got = docs.key_lineage_findings()
                 assert any("lineage.json" in f for f in got), ("the operator's keys were not the ones verified", got)
         finally:
             if saved is None:

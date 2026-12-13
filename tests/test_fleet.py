@@ -226,7 +226,7 @@ class Failures(unittest.TestCase):
             return {a.login: {"v": 1} for a in agents if a.login != "b"}
         f = Fleet(self)
         sec = fleet.Section("x", "C1", 30, (fleet.Source("s1", bad), fleet.Source("s2", good)))
-        recs = fleet.read_section(f.ctx(), sec, list(fleet.load_placements(f.root).values()))
+        recs = fleet.read_section(f.ctx(), sec, list(fleet.load_placements().values()))
         self.assertEqual(calls, ["bad", "good"])
         self.assertEqual((recs["a"]["status"], recs["a"]["src"]), ("ok", "s2"))
         self.assertEqual(recs["b"]["status"], "failed")

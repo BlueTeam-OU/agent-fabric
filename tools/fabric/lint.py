@@ -162,7 +162,7 @@ def _boundary_record_ok(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip()) and BOUNDARY_LOCATOR.search(value) is not None
 
 
-def _catalog_roles(root: str) -> set[str] | None:
+def _catalog_roles() -> set[str] | None:
     """The catalogue's role ids; None when it cannot be read, so the
     finding names the catalogue, not the role (review of #92)."""
     try:
@@ -195,7 +195,7 @@ def arm_direct_findings(root: str) -> list[str]:
         if not isinstance(dr, list) or not dr or not all(isinstance(x, str) and x for x in dr):
             findings.append(f"{rel}: direct.roles must be a non-empty list of role names")
         else:
-            catalogued = _catalog_roles(root)
+            catalogued = _catalog_roles()
             if catalogued is None:
                 findings.append(f"{rel}: direct.roles cannot be checked: identities/roles/catalog.json "
                                 "is missing or unreadable")
@@ -287,7 +287,7 @@ def arm_boundary_findings(root: str, base_ref: str = "origin/main") -> list[str]
             continue
         role = doc.get("waiver_role")
         if role is not None:
-            catalogued = _catalog_roles(root)
+            catalogued = _catalog_roles()
             if catalogued is None:
                 findings.append(f"{rel}: waiver_role {role!r} cannot be checked: identities/roles/catalog.json "
                                 "is missing or unreadable")
@@ -755,7 +755,7 @@ SKIPPED_PREFIX = "corpus lint: SKIPPED"
 class OperatorRules:
     """Asked once per run: `elsewhere` (no operator tree, and the marker set), and the labels said skipped."""
 
-    def __init__(self, root: str) -> None:
+    def __init__(self) -> None:
         self.elsewhere = roots.operator_checks_elsewhere()
         self.skipped: list[str] = []
 
@@ -829,7 +829,7 @@ def _main() -> int:
                 layout.set_working_copy(pid, path)
 
     findings: list[str] = []
-    op = OperatorRules(root)
+    op = OperatorRules()
     schemas = os.path.join("identities", "schemas")
     # Every project whose working copy this run knows contributes its
     # hygiene list — whether or not that working copy holds memory yet.
@@ -922,7 +922,7 @@ def _main() -> int:
 
     # --- a candidate that a project binds and a login holds is proved ------
     findings += op.run("a candidate role's proof", "runtime/hosts/registry.json and the role catalogue",
-                       lambda: candidate_role_findings(root, catalog, taxonomy_roles))
+                       lambda: candidate_role_findings(catalog, taxonomy_roles))
 
     # --- licenses ----------------------------------------------------------
     if op.elsewhere:
@@ -930,10 +930,10 @@ def _main() -> int:
                "projects/registry.json")
     findings += license_findings(root, registry=not op.elsewhere)
     findings += op.run("the projects' clients", "projects/registry.json and projects/clients.json",
-                       lambda: client_findings(root))
-    findings += op.run("the projects' renames", "projects/registry.json", lambda: project_rename_findings(root))
+                       lambda: client_findings())
+    findings += op.run("the projects' renames", "projects/registry.json", lambda: project_rename_findings())
     findings += op.run("the clients' settings repositories", "projects/registry.json and projects/clients.json",
-                       lambda: settings_repo_findings(root))
+                       lambda: settings_repo_findings())
     findings += op.run("the projects' tools", "projects/registry.json and the role catalogue",
                        lambda: project_tools_findings(root))
 
@@ -950,7 +950,7 @@ def _main() -> int:
     # --- the hosts and where each account lives -----------------------------
     findings += op.run("the hosts registry", "runtime/hosts/registry.json", lambda: host_registry_findings(root))
     findings += agentd_unit_findings(root)
-    findings += op.run("the agent keys' lineage", "identities/keys/", lambda: key_lineage_findings(root))
+    findings += op.run("the agent keys' lineage", "identities/keys/", lambda: key_lineage_findings())
 
     # --- no project's name in a generic file --------------------------------
     findings += op.run("no project's name in a generic file", "projects/registry.json and identities/roles/",

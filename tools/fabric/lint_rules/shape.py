@@ -241,7 +241,7 @@ def agentd_unit_findings(root: str) -> list[str]:
     return []
 
 
-def candidate_role_findings(root: str, catalog: dict[str, Any] | None,
+def candidate_role_findings(catalog: dict[str, Any] | None,
                             taxonomy_roles: dict[str, set[str]]) -> list[str]:
     """`candidate: true` in the catalogue means the role has not yet proved
     it carries its own weight. The proof is structural, not remembered

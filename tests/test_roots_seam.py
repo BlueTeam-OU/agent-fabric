@@ -217,7 +217,7 @@ def case_the_hosts_registry_readers_follow_the_operator_root() -> None:
     import store_provision
     with tempfile.TemporaryDirectory() as tmp, operator(operator_fixture(tmp)):
         assert store_provision.placed_logins() == ["op-login"]
-        placement, drift = status.placement_of({"agent": "op-login", "host": "op-host"}, ROOT, dict(os.environ))
+        placement, drift = status.placement_of({"agent": "op-login", "host": "op-host"}, dict(os.environ))
         assert placement == "op-host" and drift is None, (placement, drift)
 
 
@@ -315,7 +315,7 @@ def case_readers_that_took_their_own_tree_ignore_agent_fabric_root() -> None:
             assert "GZAPP_PORT_OFFSET" in secrets_sync.plain_env_names(), "secrets_sync read AGENT_FABRIC_ROOT"
             try:
                 from secretstore import reserved
-                reserved.registry_agent_env(engine=secrets_sync.ROOT)
+                reserved.registry_agent_env()
             except reserved.RegistryUnreadable as e:
                 raise AssertionError(f"secrets_sync's registry was not the login's clone's: {e}") from None
 

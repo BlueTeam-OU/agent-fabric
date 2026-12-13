@@ -108,9 +108,9 @@ def test_native_path_pins_haiku_and_sonnet_5_5_low_and_opus_5_5_above(tmp: str) 
     assert effort["session"] == "medium", effort["session"]
     assert {k: v["effort"]["level"] for k, v in got.items()} == {
         **dict.fromkeys(got, "medium"), "code-plan": "high", "code-review": "high"}, got
-    assert routing.review_grade_ok("claude-opus-5-5", root), "the native spelling is graded under anthropic/"
-    assert routing.review_grade_ok("claude-opus-5[1m]", root), "the reviewer of 2026-09-15 stays admitted"
-    assert not routing.review_grade_ok("claude-haiku-4-5", root)
+    assert routing.review_grade_ok("claude-opus-5-5"), "the native spelling is graded under anthropic/"
+    assert routing.review_grade_ok("claude-opus-5[1m]"), "the reviewer of 2026-09-15 stays admitted"
+    assert not routing.review_grade_ok("claude-haiku-4-5")
     ex = routing.exports("anthropic", root=root)
     assert {k: v["model"] for k, v in ex.items()} == {
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5", "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
@@ -511,12 +511,12 @@ def test_the_openai_review_model_is_graded_under_openai(tmp: str) -> None:
     Codex's bare id, compared as openai/<id> the way a native Claude id is
     compared as anthropic/<id>."""
     root = scratch_root(tmp, distinct=False)
-    assert "openai/gpt-6.1-sol" in routing.load_review_grade(root)["models"]
+    assert "openai/gpt-6.1-sol" in routing.load_review_grade()["models"]
     assert routing.ADAPTERS["openai"].openrouter_id("gpt-6.1-sol") == "openai/gpt-6.1-sol"
-    assert routing.review_grade_ok("gpt-6.1-sol", root, "openai")
-    assert routing.review_grade_ok("gpt-6.1-sol", root), "a bare Codex id is recognised without the provider"
-    assert not routing.review_grade_ok("gpt-6.1-sol", root, "openrouter"), "on the broker an id carries its vendor"
-    assert not routing.review_grade_ok("gpt-5-mini", root, "openai")
+    assert routing.review_grade_ok("gpt-6.1-sol", "openai")
+    assert routing.review_grade_ok("gpt-6.1-sol"), "a bare Codex id is recognised without the provider"
+    assert not routing.review_grade_ok("gpt-6.1-sol", "openrouter"), "on the broker an id carries its vendor"
+    assert not routing.review_grade_ok("gpt-5-mini", "openai")
     set_model(root, "openai", "code-review", "gpt-5-mini")
     assert any("providers.openai.code-review 'gpt-5-mini' is not in routing/policies/review-grade.json" in f
                for f in routing.check(root)), routing.check(root)
@@ -705,11 +705,11 @@ def test_only_live_tested_families_have_a_shim() -> None:
 
 def test_review_grade_gate_is_on_review_only(tmp: str) -> None:
     root = scratch_root(tmp)
-    assert routing.review_grade_ok("anthropic/claude-opus-5", root)
-    assert routing.review_grade_ok("anthropic/claude-opus-5[1m]", root)
-    assert routing.review_grade_ok("z-ai/glm-5.3", root), "admitted by architect-cto 2026-09-13"
-    assert not routing.review_grade_ok("z-ai/glm-5.3-flash", root)
-    assert not routing.review_grade_ok("z-ai/glm-5.2", root)
+    assert routing.review_grade_ok("anthropic/claude-opus-5")
+    assert routing.review_grade_ok("anthropic/claude-opus-5[1m]")
+    assert routing.review_grade_ok("z-ai/glm-5.3"), "admitted by architect-cto 2026-09-13"
+    assert not routing.review_grade_ok("z-ai/glm-5.3-flash")
+    assert not routing.review_grade_ok("z-ai/glm-5.2")
     set_model(root, "openrouter", "code-review", "z-ai/glm-5.3-flash")
     findings = routing.check(root)
     assert any("code-review" in f and "review-grade" in f for f in findings), findings
@@ -835,7 +835,7 @@ def test_an_exported_operator_outranks_the_handed_tree_for_its_data(tmp: str) ->
                 raise AssertionError("routing read <engine>/operator without an exported operator")
         os.environ["AGENT_FABRIC_OPERATOR"] = operator
         assert routing.resolve_session(root=engine, provider="anthropic")["model"] == "claude-haiku-5-5"
-        assert routing.load_review_grade(engine).get("models"), "the review grade is the operator's"
+        assert routing.load_review_grade().get("models"), "the review grade is the operator's"
     finally:
         if saved is None:
             os.environ.pop("AGENT_FABRIC_OPERATOR", None)
