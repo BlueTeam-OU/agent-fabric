@@ -272,7 +272,7 @@ def test_session_effort_row_follows_the_session_and_matches_the_launch(f: Fixtur
     assert names.index("session-effort") == names.index("session") + 1, out
     # The default: effort.json's own `session`, no layer naming one.
     line = _session_effort_line(f, "anthropic")
-    assert line.split() == ["session-effort", "high", "effort.json"], line
+    assert line.split() == ["session-effort", "high", "code-high", "via", "effort.json"], line
     # A layer's provider entry outranks it, and the source names that layer.
     assert f.run("set", "--provider", "anthropic", "session-effort", "max").returncode == 0
     assert _session_effort_line(f, "anthropic").split() == ["session-effort", "max", "local"]
@@ -294,7 +294,7 @@ def test_session_effort_row_follows_the_session_and_matches_the_launch(f: Fixtur
     for prov in ("anthropic", "openrouter"):
         assert f.run("unset", "--provider", prov, "session-effort").returncode == 0
     assert "providers" not in f.read(), f.read()
-    assert _session_effort_line(f, "anthropic").split() == ["session-effort", "high", "effort.json"]
+    assert _session_effort_line(f, "anthropic").split() == ["session-effort", "high", "code-high", "via", "effort.json"]
     # The engine launches no session: no row, no target.
     assert "session-effort" not in f.run("list", "--provider", "openai").stdout
     p = f.run("set", "--provider", "openai", "session-effort", "high")
@@ -323,6 +323,14 @@ def test_a_write_waits_for_the_agent_lock(f: Fixture) -> None:
     assert proc.returncode == 0, err
     assert f.read() == {"providers": {"anthropic": {"capabilities": {"code-high": "claude-opus-5[1m]"}}}}, f.read()
     assert [n for n in os.listdir(lock_dir) if n.startswith(".tmp-")] == [], "a temporary was left beside the file"
+
+
+def test_session_effort_source_names_the_class_whose_layer_decided_the_level(f: Fixture) -> None:
+    """effort.json's `session` is a class here, so a local choice for that class moves the session's level, and the
+    row must say the level came through the class from the local layer, not from effort.json."""
+    assert f.run("set", "--provider", "anthropic", "code-high-effort", "max").returncode == 0
+    line = _session_effort_line(f, "anthropic")
+    assert line.split() == ["session-effort", "max", "code-high", "via", "local"], line
 
 
 def test_the_codex_engine_column_lists_and_sets_review_only(f: Fixture) -> None:
@@ -372,6 +380,7 @@ def main() -> int:
         test_seed_copies_the_merged_defaults_as_pins,
         test_effort_is_a_target_that_layers_like_a_model,
         test_session_effort_row_follows_the_session_and_matches_the_launch,
+        test_session_effort_source_names_the_class_whose_layer_decided_the_level,
         test_the_codex_engine_column_lists_and_sets_review_only,
     ]
     failures = 0

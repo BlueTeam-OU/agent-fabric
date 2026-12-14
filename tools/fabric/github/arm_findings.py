@@ -91,14 +91,23 @@ class Reading:
 RangeRecords = Callable[[str, str], "list[tuple[str, str | None, str]] | None"]
 
 
-DELETION_WORD = re.compile(r"\b(?:delet|remov)", re.I)
+DELETION_WORD = r"(?:delet|remov)(?:ed|es|ing)"
+_EDGE_BEFORE, _EDGE_AFTER = r"(?:^|(?<=[\s`'\",;:(]))", r"(?=$|[\s`'\",;:)])"
 
 
 def _names_deletion(reason: str, path: str) -> bool:
-    """The judgement's own reason names `path` and says it was deleted or removed. A fix that deletes the finding's
-    file leaves a reviewer nothing to read at the judging head, so the block cannot mark it read; the reason is where
-    the reviewer says what became of it."""
-    return path in reason and DELETION_WORD.search(reason) is not None
+    """The judgement's own reason says `path` was deleted or removed. A fix that deletes the finding's file leaves a
+    reviewer nothing to read at the judging head, so the block cannot mark it read; the reason is where the reviewer
+    says what became of it.
+    The path must be a whole token and the deletion word adjacent to it ("deleted a.py", "a.py was removed"): a
+    substring test closes a.py on "data.py", and a deletion word anywhere closes it on "a.py was not removed" or
+    "deletes data.py", each a finding closed that no review judged."""
+    p = re.escape(path)
+    token = rf"{_EDGE_BEFORE}{p}{_EDGE_AFTER}"
+    quote = r"[`'\"]?"
+    before = rf"\b{DELETION_WORD}\s+{quote}{token}"
+    after = rf"{token}{quote}\s+(?:(?:is|was|has been)\s+)?{DELETION_WORD}\b"
+    return re.search(before, reason, re.I) is not None or re.search(after, reason, re.I) is not None
 
 
 def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, cache: dict, reason: str = "") -> str:
