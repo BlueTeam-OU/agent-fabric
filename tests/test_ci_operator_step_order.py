@@ -4,7 +4,7 @@ agent-fabric ADR-045).
 
 Past step D the job `guards-and-suites` checks out the private operator
 repository's main into `.operator-main`, and one step judges the branch's
-authority and signatures against it with MAIN's guards. That is safe only while
+authority, signatures and size against it with MAIN's guards. That is safe only while
 the workflow keeps three rules:
 
   (a) nothing before the judging step runs the branch's own code: no command,
@@ -43,7 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 # sha256 of ci.yml's bytes as last read against rules (a) to (c) above.
-PINNED = "b6c450df6fb543d4bef14017ff100795a942a63a959d5179ff94686bfd8fc41e"
+PINNED = "e3bf54df8d98514b69eb505ccc533850370b478ae1572c248894a5eacf0d5c8f"
 
 RULES = """\
   (a) nothing before the step "the branch's authority, signatures and size" runs the branch's own code

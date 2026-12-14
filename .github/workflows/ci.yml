@@ -127,12 +127,12 @@ jobs:
             exit 1
           fi
           if git cat-file -e origin/main:operator 2>/dev/null || git cat-file -e origin/main:policies/authority.json 2>/dev/null; then
-            echo "origin/main keeps the operator tree: the authority guards and the signing check read it there"
+            echo "origin/main keeps the operator tree: the authority guards, the signing check and the branch-size guard read it there"
             echo "needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
-            echo "::error::origin/main keeps no operator tree, so the authority guards and the signing check read BlueTeam-OU/blueteam-fabric's main, and the secret OPERATOR_DEPLOY_KEY (its read-only deploy key) is empty here; a Dependabot run needs it as a Dependabot secret"
+            echo "::error::origin/main keeps no operator tree, so the authority guards, the signing check and the branch-size guard read BlueTeam-OU/blueteam-fabric's main, and the secret OPERATOR_DEPLOY_KEY (its read-only deploy key) is empty here; a Dependabot run needs it as a Dependabot secret"
             exit 1
           fi
           echo "needed=true" >> "$GITHUB_OUTPUT"
@@ -147,7 +147,7 @@ jobs:
           persist-credentials: false
           # checkout writes only under the workspace; the step below moves it out, so no check sees it in this tree.
           path: .operator-main
-      # The branch's authority and signatures, judged by MAIN's copy of the
+      # The branch's authority, signatures and size, judged by MAIN's copy of the
       # guards and the checker, as the first step after the checkout: before
       # any of the branch's code runs in this job (a later `python3 -m pip`
       # puts the checkout first on sys.path; second re-review of #75). A
@@ -155,8 +155,10 @@ jobs:
       # rule 8): run from the branch, a module it added beside the guards
       # shadows a stdlib name they import, and a sourced test helper runs
       # first and can rewrite them (re-review of #75). -I: no script
-      # directory, no user site, no PYTHON* variables; the guards then find
-      # their own modules beside main's copy, and judge this checkout.
+      # directory, no user site, no PYTHON* variables; the authority guards
+      # and the signing check then find their own modules beside main's copy,
+      # and judge this checkout. The branch-size guard imports its sibling
+      # guards from its own directory, so it runs with -E -s (below).
       #
       # Where main keeps the operator's files is asked of main's own roots
       # (docs/split/move-plan.md §2 precondition 5): `git archive` stores a
