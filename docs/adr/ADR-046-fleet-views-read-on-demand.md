@@ -28,7 +28,7 @@ operation can be added before Wave 8's cutover deletes the Node code
 
 The fleet's state is read by one module, `tools/fabric/fleet.py`, and
 drawn by views that run in herdr panes. A view fetches when it opens and
-while it has focus, and stops when focus leaves. The views only read. Until
+while it has focus, and stops when focus leaves. The views act on nothing. Until
 the cutover the module reads what exists, through two named bridges; after
 it, new control-plane operations replace the bridges without changing what
 a view receives.
@@ -76,7 +76,8 @@ bridge visible rather than silent.
 3. A view fetches when it opens, and refreshes only while it has focus
    (terminal focus reporting); it stops when focus leaves, and `r`
    refetches. Fleet Deck itself adds no polling for the views.
-4. A view only reads. It calls no herdr socket (`server.socket_access`
+4. A view acts on nothing: it writes only rule 2's cache and the
+   selection file below. It calls no herdr socket (`server.socket_access`
    refuses a pane's process), sends no signed action (ADR-029 rule 5), and
    reads no process environment and no session transcript. One action
    stands beside the views, and it is not a view's: a person's key on a
@@ -88,7 +89,8 @@ bridge visible rather than silent.
    nothing and sends nothing to any agent's session. The job's id reaches
    the action through one file, the only thing a view writes besides rule
    2's cache: while a job's detail is shown, the view keeps
-   `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, holding
+   `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, in a
+   `selection/` directory of mode 0700, holding
    the login, the job and the time it was written, mode 0600, owned by the
    operator, and removes it when it leaves the job's detail and when it
    exits. The file is a hand-over the action reads, not an action of the
