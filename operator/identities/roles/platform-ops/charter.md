@@ -1,7 +1,7 @@
 ---
 role: platform-ops
 class: charter
-description: "A project's platform: the machines its services run on, entered through each one's operating account, and the hypervisor layer that carries them, with production behind the owner's word."
+description: "A project's platform: the machines its services run on, entered through each one's operating account, and the hypervisor layer that carries them, with production and the hypervisor behind the owner's word."
 tier: 1
 distilled_at: 2026-12-13
 ---
@@ -34,8 +34,8 @@ production machine's key and the hypervisor credential are unlocked
 only for the piece of work the owner's word names, with a lifetime,
 and removed when that work ends or the lifetime does; the word is
 quoted in the job (agent-fabric ADR-074 §5 rules 4 and 7). The
-hypervisor credential reaches every machine of the project, production
-and the agents' host among them, so it waits for a word even for
+hypervisor credential reaches the project's platform machines and the
+agents' host, so it waits for a word even for
 staging work. Nothing else you hold reaches production, and you never
 arrange for something to.
 

@@ -74,7 +74,8 @@ same fence, for staging work as for production.
   session that may not follow it, and the owner chose the fence.
 - **The hypervisor credential loaded like a staging key, its acts on
   production gated by a rule.** No step before a staging machine is
-  sized. Lost: the account is scoped to all of the project's guests, so
+  sized. Lost: the account is scoped to the project's platform VMs and
+  the agents' host, so
   a staging session would hold production and the agents' host, which
   the reason for the fence rules out.
 - **The hypervisor layer to a second role.** Keeps a hypervisor
@@ -131,7 +132,8 @@ credential is loaded without the word.
    sudo there, and the coordinator through hostexec (ADR-048 §5 rule 1);
    and an account's secret, or a ticket made from it, that a session
    obtained in that window, which the removal does not revoke.
-5. Before a key is unlocked on the agents' host, that host has no
+5. Before a key or the hypervisor credential is unlocked on the
+   agents' host, that host has no
    unencrypted swap and stores no core dump, read back and written to
    `docs/live-checks/` (gzapp's ADR-044 §2.8).
 6. The key's line on a platform host carries `from=` the narrowest
@@ -196,6 +198,8 @@ platform VM has an operating system, and fabric-h2 fails rule 5.
 
 ## Amendments
 
-| Date | Change | Sections |
+The body above reads current; each change's full note is in [history/ADR-074-amendments.md](history/ADR-074-amendments.md).
+
+| Date | Amendment | Effect |
 |---|---|---|
-| 2026-12-14 | the hypervisor account is behind the production fence | §2, §3, §4, §5 rules 1, 4, 7, 8, §6 |
+| 2026-12-14 | the hypervisor account is behind the production fence | §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6: the hypervisor credential, scoped to the project's platform VMs and the agents' host, is unlocked only behind rule 4's fence and rule 5's precondition; who else reaches a loaded key or credential |

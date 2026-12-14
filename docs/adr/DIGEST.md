@@ -822,7 +822,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   240 s budget (§2, rule 12).
 - A 2026-12-13 — `jobs` carries each job's `branch`, `worktree` and
   `working_copy`; `worktree`, an operator-only read of one open job's
-  worktree by its id, local refs only; neither built yet (§2, rule 3).
+  worktree by its id, local refs only, in 105 s (§2, rules 3, 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1295,7 +1295,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   worktree; outside text shown as data, escapes stripped (§5 rules 2,
   4, 8).
 - A 2026-12-13 — the job's id reaches that action in a 0600 per-pane
-  selection file the view keeps while the job is shown (§5 rule 4).
+  selection file the view keeps while the job is shown, in a 0700
+  directory; the title says a view acts on nothing (title, §5 rules 2, 4).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
   comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape,
   selection.
