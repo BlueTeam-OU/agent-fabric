@@ -253,7 +253,8 @@ means a full review.
    coverage block marks that path `not read`, or that path deleted in
    the judging range unless the block marks it read or the judgement's
    own reason names that path's deletion (the path as a whole word, with
-   "deleted" or "removed" next to it, never a negation), counts as
+   "deleted", "deletes", "removed" or "removes" directly before it or
+   after it, so "was not removed" names nothing), counts as
    absent at gate 4c: the finding keeps what
    the judgements before it left, and one that stays open for it is named
    `not_reviewed`; a range gate 4c cannot read holds such a path the

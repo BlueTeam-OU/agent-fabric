@@ -67,5 +67,7 @@ departed from was not amended with it (F2), and that a reason naming
 any file containing the path, or a negation, closed the finding (F1).
 The rule now closes such a finding only when the judging review's block
 marks the deleted path read, or its judgement's own reason names that
-path's deletion: the path as a whole word with "deleted" or "removed"
-next to it. Every other case is as before.
+path's deletion: the path as a whole word with a deletion verb directly
+before or after it ("deleted a.py", "a.py was removed"), so a negation
+such as "a.py was not removed" closes nothing. Every other case is as
+before.
