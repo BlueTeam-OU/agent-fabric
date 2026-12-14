@@ -258,6 +258,51 @@ def test_effort_is_a_target_that_layers_like_a_model(f: Fixture) -> None:
     assert p.returncode != 0, "a value outside the vocabulary was accepted"
 
 
+def _session_effort_line(f: Fixture, provider: str) -> str:
+    out = f.run("list", "--provider", provider).stdout.splitlines()
+    return next(line for line in out if line.startswith("  session-effort"))
+
+
+def test_session_effort_row_follows_the_session_and_matches_the_launch(f: Fixture) -> None:
+    """The row is the level a launch sends and the layer deciding it: the
+    file's default, a layer's provider entry, and a clamp with what was asked.
+    The launcher's own call is the oracle for the level."""
+    out = f.run("list", "--provider", "anthropic").stdout.splitlines()
+    names = [line.split()[0] for line in out[1:]]
+    assert names.index("session-effort") == names.index("session") + 1, out
+    # The default: effort.json's own `session`, no layer naming one.
+    line = _session_effort_line(f, "anthropic")
+    assert line.split() == ["session-effort", "high", "effort.json"], line
+    # A layer's provider entry outranks it, and the source names that layer.
+    assert f.run("set", "--provider", "anthropic", "session-effort", "max").returncode == 0
+    assert _session_effort_line(f, "anthropic").split() == ["session-effort", "max", "local"]
+    assert f.read()["providers"]["anthropic"]["effort"] == {"session": "max"}, f.read()
+    j = json.loads(f.run("list", "--provider", "anthropic", "--json").stdout)["providers"]["anthropic"]
+    assert j["session-effort"]["model"] == "max" and j["session-effort"]["effort"]["intent"] == "max", j
+    # A clamp: the broker's session model admits no `medium`, and the row says what was asked.
+    assert f.run("set", "--provider", "openrouter", "session-effort", "medium").returncode == 0
+    line = _session_effort_line(f, "openrouter")
+    assert " (asked medium)" in line and line.rstrip().endswith("local"), line
+    served = json.loads(f.run("list", "--provider", "openrouter", "--json").stdout)["providers"]["openrouter"]
+    assert served["session-effort"]["model"] != "medium", served["session-effort"]
+    # A session model that expresses no effort: nothing is sent, and the row says why.
+    assert f.run("set", "--provider", "anthropic", "session", "claude-haiku-4-5-20251001").returncode == 0
+    line = _session_effort_line(f, "anthropic")
+    assert "expresses none" in line and "asked max" in line, line
+    assert f.run("unset", "--provider", "anthropic", "session").returncode == 0
+    # The reset takes the row back to the file's default, and prunes the file.
+    for prov in ("anthropic", "openrouter"):
+        assert f.run("unset", "--provider", prov, "session-effort").returncode == 0
+    assert "providers" not in f.read(), f.read()
+    assert _session_effort_line(f, "anthropic").split() == ["session-effort", "high", "effort.json"]
+    # The engine launches no session: no row, no target.
+    assert "session-effort" not in f.run("list", "--provider", "openai").stdout
+    p = f.run("set", "--provider", "openai", "session-effort", "high")
+    assert p.returncode != 0 and "providers" not in f.read(), p.stdout + p.stderr
+    p = f.run("set", "--provider", "anthropic", "session-effort", "not-a-level")
+    assert p.returncode != 0 and "providers" not in f.read(), "a value outside the vocabulary was accepted"
+
+
 def test_a_write_waits_for_the_agent_lock(f: Fixture) -> None:
     # Per-agent state is written under agent_lock (agent-fabric ADR-003):
     # while another process holds agents/<login>/.lock, a set writes nothing.
@@ -326,6 +371,7 @@ def main() -> int:
         test_a_malformed_local_file_is_refused_not_rewritten,
         test_seed_copies_the_merged_defaults_as_pins,
         test_effort_is_a_target_that_layers_like_a_model,
+        test_session_effort_row_follows_the_session_and_matches_the_launch,
         test_the_codex_engine_column_lists_and_sets_review_only,
     ]
     failures = 0
