@@ -34,3 +34,21 @@ accounts on the deck's own host, by `--via sudo`, which is ADR-048 rule
 shows the worktree's path as data. Nothing of the action is built yet
 (agent-fabric-fleetdeck has no selection file and no worktree action),
 so no code changes with this.
+
+### Amendment 2026-12-14 — the selection file opens a pane only while its view runs
+
+§5 rule 4. The selection file recorded the time it was written, but no
+rule used that time. A view killed before it could remove its file left
+the file behind, and the next key on that pane, or on a pane that
+reused its id, opened a worktree the person no longer had on screen.
+The blind review of BlueTeam-OU/agent-fabric#881 found this (F12). The
+owner deferred it to this round on 2026-12-14 ("fix all P3 that are
+waiting ... in one round"). Of the review's two fixes, checking that
+the pane runs a live view is the exact one. A bound on the file's age
+would either expire under a person reading a job for a long time, or
+leave a window open after a kill. So the file names the view's process
+and that process's start time, and the action opens nothing unless that
+process runs now with that start time; the start time keeps a reused
+process id from passing. The action reads the operator's own process,
+not an agent's, so rule 4's limit on views is unchanged. Nothing of the
+action is built yet.

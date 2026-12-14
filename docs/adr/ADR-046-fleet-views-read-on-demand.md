@@ -100,12 +100,16 @@ bridge visible rather than silent.
    2's cache: while a job's detail is shown, the view keeps
    `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, in a
    `selection/` directory of mode 0700, holding
-   the login, the job and the time it was written, mode 0600, owned by the
+   the login, the job, the time it was written, and the view's own
+   process id with that process's start time, mode 0600, owned by the
    operator, and removes it when it leaves the job's detail and when it
    exits. The file is a hand-over the action reads, not an action of the
    view's. The action takes the focused pane's file, and opens nothing for
-   a file not owned by the operator or not 0600, or whose login and job
-   the jobs data does not list now.
+   a file not owned by the operator or not 0600, for one whose login and
+   job the jobs data does not list now, or for one whose process is not
+   running now with that start time. A view that was killed cannot remove
+   its file, and a pane id can be reused. The process check, not the file's
+   age, is what keeps such a file from opening a pane.
 5. Two bridges stand until the operations that replace them exist, and
    are named in every value they produce: per-login CPU, memory and swap
    from `/proc` on the host the views run on (`proc-local`); closed jobs
@@ -156,3 +160,4 @@ The body above reads current; each change's full note is in [history/ADR-046-ame
 | 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |
 | 2026-12-13 | The worktree action learns the job from a per-pane selection file | title, §2, §5 rule 2 (0700), §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |
 | 2026-12-14 | the worktree action reaches accounts on the deck's own host only | §5 rule 4: the action runs `moveto <account> <worktree> --via sudo` for an account on the deck's host, with the worktree one folder under its `~/projects`; for an account on another host it opens nothing and the view shows the path as data; a clone over ssh stays ADR-048's |
+| 2026-12-14 | the selection file opens a pane only while its view runs | §5 rule 4: the file also names the view's process id and its start time; the action opens nothing unless that process runs now with that start time, so a file a killed view left opens nothing |

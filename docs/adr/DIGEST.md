@@ -1301,6 +1301,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-14 — the worktree action reaches only accounts on the deck's
   own host, by `moveto … --via sudo`; elsewhere the view shows the path
   (§5 rule 4).
+- A 2026-12-14 — the selection file names its view's process and start
+  time; the action opens nothing unless that process runs (§5 rule 4).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
   comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape,
   selection.
