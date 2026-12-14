@@ -5,7 +5,7 @@ topic: "in-flight-batch-is-the-ref"
 description: "While a multi-branch batch is open, main is not where in-flight contracts, bounds and rulings live; read the batch head and supply branches, name the sha, fold supplies by current tip"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
@@ -37,4 +37,4 @@ message named after its tip had moved.
 `git fetch` and `git log origin/main..origin/<batch> -- <doc>` plus the same for each supply
 branch; if any shows commits, that is the text.
 
-*Observed 2026-12-01 (rust-ui-dev)*
+*Observed 2026-12-12 (rust-ui-dev)*

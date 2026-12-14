@@ -5,10 +5,14 @@ topic: "deploy-sh-dry-run-is-gated"
 description: "Running blueteam.ee deploy/deploy.sh, even a credential-less dry run, can be refused by auto mode as a production deploy; verify a deploy-tool change by its parts"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
+  - agent: "edge-hosting"
+    host: "fabric-h2"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:

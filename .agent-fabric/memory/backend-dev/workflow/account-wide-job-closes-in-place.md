@@ -5,13 +5,14 @@ topic: "account-wide-job-closes-in-place"
 description: "How to close a job that needs no commits (a disk cleanup, a sweep, an fsck round): reply first, switch to activate it, done, then remove the empty worktree switch cut"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "backend-dev-02"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 2be0521872e6a21d
   - dfdcec79256c6b73
 ---
 
@@ -29,7 +30,7 @@ round):
 
 **How to apply:**
 1. Do the work in place from the current session.
-2. Send the acceptance REPLY with `gzcoord-send`.
+2. Send the acceptance REPLY with `gzcoord-send` (skip it when the REQUEST says REPLY-EXPECTED: no and its acceptance is "said in your session").
 3. Run `fabric-jobs switch` to make the job active.
 4. Run `fabric-jobs done <id> --no-artifact "<what was done; the
    REPLY id>"`.

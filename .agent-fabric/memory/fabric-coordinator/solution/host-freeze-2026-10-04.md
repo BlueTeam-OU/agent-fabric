@@ -2,10 +2,10 @@
 role: "fabric-coordinator"
 class: solution
 topic: "host-freeze-2026-10-04"
-description: A silent journald plus no OOM line means memory exhaustion into zram thrash; oomd and 10G/12G caps applied; agentd samples memory pressure
+description: "develop-qzapp's per-account memory caps and systemd-oomd (applied by hand 2026-10-04) are gone after a reboot; check before assuming a quota exists"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-12"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,19 +14,20 @@ origin:
 derived_from:
   - 8b9ef2b52544bc5e
   - 8f8b18b0c6b5c7bc
+  - a2be5ff94543a9d3
   - e2cc8b436b047df6
 ---
 
-## A silent journald plus no OOM line means memory exhaustion into zram thrash; oomd and 10G/12G caps applied; agentd samples memory pressure
+## develop-qzapp's per-account memory caps and systemd-oomd (applied by hand 2026-10-04) are gone after a reboot; check before assuming a quota exists
 
-A host freeze with a silent journal and no OOM or hung-task line was memory exhaustion sliding into zram thrash (develop-qzapp, 2026-10-04; a heavy rustc load beside 18 sessions). Not fully provable, since nothing was logged.
+The 2026-10-04 hand-applied host state (`/etc/systemd/system/user-.slice.d/50-agent-fabric-memory.conf` MemoryHigh=10G/MemoryMax=12G, `-.slice.d/50-agent-fabric-swap.conf` ManagedOOMSwap=kill, `systemd-oomd` enabled) was NOT present on 2026-12-08: every `user-*.slice` read `max`, the drop-in directory did not exist, oomd was inactive. Host booted 2026-12-01; no `/rw/config/rc.local.d` script restores them, and an AppVM keeps only `/rw` ([[appvm-persists-only-rw]]). This is why the 11:18Z global OOM on 2026-12-08 happened with no account bound.
 
-The owner applied, as root: `systemctl enable --now systemd-oomd`; `/etc/systemd/system/user-.slice.d/50-agent-fabric-memory.conf` (MemoryHigh=10G, MemoryMax=12G, ManagedOOMMemoryPressure=kill); `/etc/systemd/system/-.slice.d/50-agent-fabric-swap.conf` (ManagedOOMSwap=kill). These are host state, not in the tree.
+Before re-enabling: with swap near 100%, ManagedOOMSwap=kill (90% default) fires at once and oomd kills a whole descendant cgroup, i.e. a harness unit with its session.
 
-**Diagnosing a later freeze** without root: `journalctl -b -1` shows only your own user journal. Ask the owner for `sudo journalctl -b -1 -o short-monotonic`; a wall-clock gap whose monotonic time also jumps means the qube ran and did not log.
+Check: `cat /sys/fs/cgroup/user.slice/user-*.slice/memory.high`; `systemctl is-active systemd-oomd`. Record: `operator/docs/live-checks/2026-12-08-harness-oom-policy.md` (j1361). Persisting it is j1362's.
 
-**Data for a post-mortem:** the control agent samples `/proc/pressure/memory` and free memory every minute into a ring (`memory-pressure.json`) in its state dir. The code is `tools/fabric/control/pressure.py` (the Node `pressure.mjs` is gone), served by the `memory_pressure` host op in `tools/fabric/control/ops/__init__.py`; `fabric-ctl host` prints it as the `memory:` line (`tools/fabric/control/ctl.py`).
+*References: appvm-persists-only-rw*
 
-Heavy builds under a capped `fabric-lease heavy-build` is an intention only: no lease name or rule in the tree names it.
+*Anchors: `operator/docs/live-checks/2026-12-08-harness-oom-policy.md::Host state found on the way`*
 
-*Observed 2026-10-11 (fabric-coordinator)*
+*Observed 2026-12-08 (fabric-coordinator)*
