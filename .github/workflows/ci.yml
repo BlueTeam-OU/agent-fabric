@@ -226,7 +226,10 @@ jobs:
             signing="$sig/$prefix"
           fi
           AGENT_FABRIC_OPERATOR="$signing" /usr/bin/python3 -I "$base/tools/fabric/guards/ban_unsigned_commits.py" || refused=1
-          env "${operator[@]}" /usr/bin/python3 -I "$base/tools/fabric/guards/branch_size.py" ci || refused=1
+          # branch_size imports its sibling guards from its own directory and runtime/identity.py: -E -s, not -I,
+          # which would drop the script's directory ($base, main's code) from sys.path; PYTHON* and user site stay out.
+          git archive origin/main runtime/identity.py | tar -x -C "$base"
+          env "${operator[@]}" /usr/bin/python3 -E -s "$base/tools/fabric/guards/branch_size.py" ci || refused=1
           exit "$refused"
       # Should the authority step never have started (a cancel between the
       # two), the checkout is still removed before anything else runs.
