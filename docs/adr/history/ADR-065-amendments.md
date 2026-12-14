@@ -51,3 +51,21 @@ The policy is read from the control plane, as the pre-push hook reads it, never 
 Gate 4c (`tools/fabric/github/arm_findings.py`) closes a finding when a later review judges its label `fixed` or `not-real`, whatever that review's coverage block says about the finding's path. A judging review that marked the path `not read` has not looked at what it vouches for, and its judgement is the one gate 4c lets win. alibaba/open-code-review compares two review runs the same way: an earlier finding on a file the later run never read is `not_reviewed`, never resolved (its `internal/session/compare.go`, read 2026-12-07).
 
 Such a judgement now counts as absent: the finding keeps what the judgements before it left, so an earlier `real` stays open and an earlier `fixed` stays closed, and one that stays open because of it is named `not_reviewed`, apart from a finding nobody judged. The rule reaches only a path inside the judging review's range: `post-review` refuses a block that names a path outside its range, so a fix-range re-review could never mark an untouched path read, and holding those paths to the rule would leave every `not-real`, and every fix that landed in another file, open for ever (python-dev-01's reading of the first contract, REPLY 01a250de-7a6a). A path is matched by its path part (a `Finding:` path may carry `:<line>`) and by either name of a rename in the judging range, and a path deleted at the judging head is never read. A range gate 4c cannot read (no clone, git fails) is unknown, so a path its block leaves `not read` under its default is held the same way, never assumed outside the range. A finding with no path (`-`) and a judging review with no readable block are judged as before. Letting a judging review vouch for paths it read outside its range is a change to the block and to `post-review`, left for later. Built by python-dev-01 (job j301, REQUEST 01a250dd-b376), in the same pull request as this amendment.
+
+### Amendment 2026-12-14 — a finding whose path the judging range deletes closes on a read mark or a named deletion
+
+§5 rule 5. As amended on 2026-12-07 the rule counted a judgement on a
+path deleted at the judging head as absent, "whatever the block says".
+A fix that deletes the finding's file then left nothing a later review
+could read, so the finding could never close and needed `--defer` on
+every arming: gzapi-org/gzapp#1295 F2, judged fixed by re-review
+6276425291 with the deleted path marked read, stayed not_reviewed. The
+owner put the waiting P3s into one round on 2026-12-14 ("fix all P3
+that are waiting ... in one round"), and the gate change came in it
+(BlueTeam-OU/agent-fabric#893). Its blind review found that the rule it
+departed from was not amended with it (F2), and that a reason naming
+any file containing the path, or a negation, closed the finding (F1).
+The rule now closes such a finding only when the judging review's block
+marks the deleted path read, or its judgement's own reason names that
+path's deletion: the path as a whole word with "deleted" or "removed"
+next to it. Every other case is as before.

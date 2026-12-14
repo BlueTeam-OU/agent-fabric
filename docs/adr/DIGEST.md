@@ -1758,6 +1758,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — at gate 4c a fixed or not-real judgement from a review
   whose range holds the finding's path and whose block marks it not read
   counts as absent; one left open is named not_reviewed (§5 rule 5).
+- A 2026-12-14 — a finding whose path the judging range deletes closes
+  when that review's block marks the path read or its judgement names
+  that path's deletion; otherwise absent, as before (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
