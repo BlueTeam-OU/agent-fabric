@@ -93,8 +93,10 @@ bridge visible rather than silent.
    named clone by sudo alone: that is ADR-048 §5 rule 7's path, used
    here for this one action. An account on another host is entered by
    ssh, and its forced command takes one word and no clone (ADR-048 §5
-   rule 4). For such an account the action opens nothing, and the view
-   shows the worktree's path as data. Carrying a clone over ssh is
+   rule 4). For such an account, and for a worktree that is not one
+   folder directly under the account's `~/projects` (a drain copy under
+   `~/drain-wc/`, say), the action opens nothing, and the view shows the
+   worktree's path as data. Carrying a clone over ssh is
    ADR-048's to decide, and it is not decided. The job's id reaches
    the action through one file, the only thing a view writes besides rule
    2's cache: while a job's detail is shown, the view keeps
@@ -159,5 +161,5 @@ The body above reads current; each change's full note is in [history/ADR-046-ame
 |---|---|---|
 | 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |
 | 2026-12-13 | The worktree action learns the job from a per-pane selection file | title, §2, §5 rule 2 (0700), §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |
-| 2026-12-14 | the worktree action reaches accounts on the deck's own host only | §5 rule 4: the action runs `moveto <account> <worktree> --via sudo` for an account on the deck's host, with the worktree one folder under its `~/projects`; for an account on another host it opens nothing and the view shows the path as data; a clone over ssh stays ADR-048's |
+| 2026-12-14 | the worktree action reaches accounts on the deck's own host only | §5 rule 4: the action runs `moveto <account> <worktree> --via sudo` for an account on the deck's host, with the worktree one folder under its `~/projects`; for an account on another host, or a worktree not one folder under `~/projects`, it opens nothing and the view shows the path as data; a clone over ssh stays ADR-048's |
 | 2026-12-14 | the selection file opens a pane only while its view runs | §5 rule 4: the file also names the view's process id and its start time; the action opens nothing unless that process runs now with that start time, so a file a killed view left opens nothing |
