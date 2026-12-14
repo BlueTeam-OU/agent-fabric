@@ -1856,5 +1856,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   credential of the account (§5 rules 6, 7). ADR-048 rule 8's
   exception (rule 8).
 - A 2026-12-14 — the hypervisor account is behind the production fence, devex-tooling's token of it too (rules 4, 5, 7).
-- A 2026-12-14 — a platform host's keys are pinned in the holder's `known_hosts` from a read on the host, a changed key refused (rule 2).
+- A 2026-12-14 — a platform host's keys are pinned in the holder's own
+  `known_hosts.platform` from a read on the host, `UpdateHostKeys no`, a
+  changed key refused (rule 2).
 - Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.

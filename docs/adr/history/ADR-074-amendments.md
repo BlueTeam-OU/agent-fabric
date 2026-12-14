@@ -46,7 +46,14 @@ reach it, and the record named no other pin. The blind review of
 BlueTeam-OU/agent-fabric#881 found the gap (F8), and gzapp's ADR-044
 states no host-key rule to cite. The owner deferred the finding to this
 round on 2026-12-14 ("fix all P3 that are waiting ... in one round").
-Rule 2 now pins the keys in the holder's own `known_hosts`, read on the
-host as ADR-048 rule 5 reads a fabric host's, and has a changed key
-refused rather than accepted. Provisioning only appends to that file
-(GitHub's published keys), so a pin written there is not overwritten.
+Rule 2 now pins the keys in a file of the holder's that holds nothing
+else, `~/.ssh/known_hosts.platform`, read on the host as ADR-048 rule 5
+reads a fabric host's, and has a changed key refused rather than
+accepted. The blind review of BlueTeam-OU/agent-fabric#893 (F3) found
+that the default `~/.ssh/known_hosts` is no safe place for a pin:
+OpenSSH's `UpdateHostKeys` is on by default with the default files, so
+after a pinned key authenticates, ssh adds every other key the host
+announces and drops pinned keys it no longer offers, which learns a key
+with no read on the host. Naming a dedicated `UserKnownHostsFile` turns
+that off, and the rule also says `UpdateHostKeys no`, as moveto's and
+`ssh-operator.sh`'s own dedicated file does for fabric hosts.
