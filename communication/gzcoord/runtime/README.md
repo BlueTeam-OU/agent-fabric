@@ -28,7 +28,8 @@ role is never an input either.
 ## Role sourcing
 
 GZCoord keeps no role catalog of its own (`protocol/SPEC.md` §4) — the
-deployment's is agent-fabric's `identities/roles/catalog.json`. The
+deployment's is `identities/roles/catalog.json` in the operator
+repository (`~/projects/blueteam-fabric`), which agent-fabric reads. The
 `ROLE` a message carries MUST be the `id` (slug) of the role the agent
 holds — `backend-dev`, `flutter-dev`, `architect-cto` — never its title;
 a `TO-ROLE` MUST be a slug from the same file. The title stays in the
