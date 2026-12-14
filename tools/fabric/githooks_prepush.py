@@ -353,9 +353,13 @@ def _operator_present(env: dict[str, str]) -> None:
     registry and arm.json the direct-push rules read are the operator's, and each reader turns an absent file into
     its permissive default (FLEET_DEFAULT with no since, no project, no direct block), so the push would pass with
     rule 5 and the direct-push rules unjudged and nothing said. The CI marker (roots.ENV_CHECKS_ELSEWHERE) is not
-    asked: CI runs no pre-push, and a skip here would be that silent pass under another name. A named operator
-    that is missing is left to its readers, as ban_unsigned_commits.main leaves it."""
+    asked: CI runs no pre-push, and a skip here would be that silent pass under another name. A named operator that
+    is not a directory is refused the same way: its readers would fall to the same defaults."""
     if roots.operator_named(env):
+        named = roots.operator_root(env)
+        if not os.path.isdir(named):
+            raise Refused(f"{roots.ENV_OPERATOR} names {named}, which is not a directory (ADR-045): the signing and "
+                          "direct-push rules read it")
         return
     try:
         root = roots.operator_root(env)
