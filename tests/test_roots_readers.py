@@ -331,8 +331,13 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
             with open(probe, "a", encoding="utf-8") as fh:
                 fh.write("\n## A section only the operator tree has\n\nSee `tools/fabric/no_such_module_for_the_probe.py`.\n\n"
                          "*Observed 2026-10-01 (python-dev)*\n")
-            plain, over, probed = run_together({**base, "AGENT_FABRIC_OPERATOR": OPERATOR}, {**base, "AGENT_FABRIC_OPERATOR": tmp},
-                                               {**base, "AGENT_FABRIC_OPERATOR": probed_tree})
+            # Each lint names its tree as the operator repository too, at that tree's own HEAD. Left to the login's clone
+            # (step D's fallback), a tree elsewhere is one lint says it cannot compare (#870 F2), a finding on every run of
+            # a runner whose clone is not the tree (operator CI, j1499); HEAD, not origin/main, because a CI checkout or a
+            # clone of one may keep no main, and the three then compare alike: each against its own commit.
+            reads = lambda tree: {**base, "AGENT_FABRIC_OPERATOR": tree, roots.ENV_OPERATOR_GIT: tree,  # noqa: E731
+                                  roots.ENV_OPERATOR_REF: "HEAD"}
+            plain, over, probed = run_together(reads(OPERATOR), reads(tmp), reads(probed_tree))
         finally:
             shutil.rmtree(probed_tree, ignore_errors=True)
         # A failing lint prints its findings on stderr and nothing on stdout, so the two stdouts alone read '' vs '' (j157).
