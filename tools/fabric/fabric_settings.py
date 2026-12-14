@@ -40,6 +40,7 @@ TEMPLATE = os.path.join("runtime", "claude-code", "workspace", "settings.json")
 TARGET = os.path.join(".claude", "settings.json")
 ROOT_REF = "$CLAUDE_PROJECT_DIR"
 PROJECT_ROOT_REF = "${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}"
+SIBLING_ROOT_REF = "$CLAUDE_PROJECT_DIR/../agent-fabric"
 TEMPLATE_KEYS = ("statusLine", "hooks")
 
 
@@ -99,7 +100,19 @@ def project_losses(have: str | None, root: str = FABRIC) -> list[str]:
     lost = []
     hooks = doc.get("hooks")
     if isinstance(hooks, dict) and "hooks" in tpl:
-        lost += [f'hook event "{k}" is the project\'s own and is dropped' for k in hooks if k not in tpl["hooks"]]
+        for event, groups in hooks.items():
+            if event not in tpl["hooks"]:
+                lost.append(f'hook event "{event}" is the project\'s own and is dropped')
+                continue
+            # The sibling-path form is the template's group before the reroot, so it is no loss.
+            kept = [json.dumps(g, sort_keys=True) for g in tpl["hooks"][event]]
+            for g in groups if isinstance(groups, list) else [groups]:
+                form = json.dumps(g, sort_keys=True).replace(SIBLING_ROOT_REF, PROJECT_ROOT_REF)
+                # "not the template's", never "the project's own": a copy of a group the template has
+                # since changed is dropped too, and the file cannot tell the two apart.
+                if form not in kept:
+                    lost.append(f'hook group under "{event}" is not the template\'s and is dropped: '
+                                f'{json.dumps(g, sort_keys=True)}')
     if "statusLine" in doc and "statusLine" in tpl and doc["statusLine"] != tpl["statusLine"]:
         lost.append("statusLine is replaced by the template's")
     return lost
@@ -112,18 +125,26 @@ def main(argv: list[str]) -> int:
     if argv not in (["--write"], ["--check"]):
         print("usage: fabric_settings.py [--project DIR] --write|--check", file=sys.stderr)
         return 2
-    if project and not (os.path.isdir(project) and os.path.exists(os.path.join(project, ".git"))):
-        # A mistyped DIR would otherwise get a fresh .claude/ tree and exit 0.
+    if project is not None and not (os.path.isdir(project) and os.path.exists(os.path.join(project, ".git"))):
+        # A mistyped DIR would otherwise get a fresh .claude/ tree and exit 0; an empty one
+        # (an unset variable in --project "$X") must not fall through to fabric mode.
         print(f"{project}: not an existing git working copy (no .git in it)", file=sys.stderr)
         return 2
-    path = os.path.join(project or FABRIC, TARGET)
+    path = os.path.join(FABRIC if project is None else project, TARGET)
     try:
         have = open(path, encoding="utf-8").read()
     except FileNotFoundError:
         have = None
+    except UnicodeDecodeError as e:
+        if project is not None:
+            print(f"{path}: not valid UTF-8: {e}", file=sys.stderr)
+            return 2
+        # Fabric mode renders the whole file, so --write is the repair for a damaged one
+        # (it never read the target before #838) and --check reports it as drift.
+        have = None
     try:
-        want = render_project(have, FABRIC) if project else render()
-        losses = project_losses(have, FABRIC) if project else []
+        want = render_project(have, FABRIC) if project is not None else render()
+        losses = project_losses(have, FABRIC) if project is not None else []
     except TemplateError as e:
         print(f"{os.path.join(FABRIC, TEMPLATE)}: {e}", file=sys.stderr)
         return 2
@@ -132,7 +153,7 @@ def main(argv: list[str]) -> int:
         return 2
     for item in losses:
         print(f"{path}: {item}", file=sys.stderr)
-    ref = PROJECT_ROOT_REF if project else ROOT_REF
+    ref = ROOT_REF if project is None else PROJECT_ROOT_REF
     if argv == ["--write"]:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
@@ -140,7 +161,7 @@ def main(argv: list[str]) -> int:
         print(f"wrote {path} from {TEMPLATE}")
         return 0
     if have != want:
-        again = f"--project {project} --write" if project else "--write"
+        again = "--write" if project is None else f"--project {project} --write"
         print(f"{path} is not {TEMPLATE} rendered with {ref}: python3 tools/fabric/fabric_settings.py {again}",
               file=sys.stderr)
         return 1

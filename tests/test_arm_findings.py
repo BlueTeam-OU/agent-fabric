@@ -89,8 +89,20 @@ f, _ = run("new.py:9", "fixed", {"paths": {"old.py": entry("not read")}}, lambda
 check("finding on the new name, the block names the source not read: open", f is not None)
 f, _ = run("old.py:9", "fixed", {"paths": {}, "default": entry("not read")}, lambda b, h: [M("new.py", "old.py", "R")])
 check("renamed in the range, default not read: open", f is not None)
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, lambda b, h: [M("gone.py", None, "D")])
-check("deleted at the judging head is never read, whatever the block says: open", f is not None)
+# j181 / #893: a path the judging range deletes is judged by the block's mark like any other path; a finding judged
+# fixed with its deleted path marked read stayed open under the old "never read" rule (ADR-065 rule 5, A 2026-12-14).
+DEL = lambda b, h: [M("gone.py", None, "D")]  # noqa: E731
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, DEL)
+check("deleted in the judging range, its own entry read: closes", f is None)
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, DEL)
+check("deleted in the judging range, its own entry not read: open as not_reviewed",
+      f is not None and f.not_reviewed_by == "2")
+f, _ = run("gone.py:9", "fixed", {"paths": {}, "default": entry("not read")}, DEL)
+check("deleted in the judging range, left to a not-read default: open", f is not None and f.not_reviewed_by == "2")
+f, _ = run("gone.py:9", "fixed", {"paths": {}, "default": entry("read")}, DEL)
+check("deleted in the judging range, left to a read default: closes", f is None)
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, DEL, adjudication=True)
+check("an adjudication marking the deleted path read closes it too", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, lambda b, h: [M("other.py")])
 check("control: the same block, not deleted in the range: closes", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: None)

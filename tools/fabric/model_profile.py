@@ -11,7 +11,7 @@
     targets, on a launch path (openrouter, anthropic):
              session  code-low  code-medium  code-high  code-plan  code-review
     on openai, the Codex review engine (agent-fabric ADR-053): code-review only
-    each class also takes <class>-effort, a level
+    each class also takes <class>-effort, a level; the session takes session-effort
     models: an OpenRouter id (z-ai/glm-5.3) on openrouter; a native Claude id
             (claude-opus-5[1m]) on anthropic; a bare Codex id (gpt-6.1-sol) on
             openai; the session may also name a class.
@@ -82,7 +82,7 @@ EFFORT_SUFFIX = "-effort"
 EFFORT_TARGETS = tuple(k + EFFORT_SUFFIX for k in CLASSES)
 # An engine provider (openai: the Codex review engine) has no session and
 # serves only its own classes; a launch path takes every target.
-TARGETS = {p: (("session",) if routing.ADAPTERS[p].launch else ())
+TARGETS = {p: (("session", "session-effort") if routing.ADAPTERS[p].launch else ())
            + tuple(k for k in CLASSES if routing.ADAPTERS[p].serves_class(k))
            + tuple(k + EFFORT_SUFFIX for k in CLASSES if routing.ADAPTERS[p].serves_class(k))
            for p in routing.PROVIDERS}
@@ -190,6 +190,42 @@ def write_local(path: str, local: dict[str, Any]) -> None:
 
 # ── resolution, for the reader ───────────────────────────────────────
 
+SESSION_EFFORT = "session" + EFFORT_SUFFIX
+
+
+def session_effort_row(provider: str, role: str | None, agent: str, local: dict[str, Any]) -> dict[str, Any]:
+    """The session's level in the shape of a class's effort row. The level is
+    routing.session_effort's, the call the launcher makes, so the row cannot
+    drift from what a launch sends. Only the ASKED level and the source layer
+    are read beside it, to print "(asked X)" and the file; neither feeds the
+    level."""
+    try:
+        served = routing.session_effort(provider, role, agent, local)
+        over = routing.merged_provider(provider, role, agent, local).get("session_effort")
+        want = over["level"] if over else routing.load_effort().get("session")
+        class_source = None
+        if not over and want in (routing.load_effort().get("classes") or {}):
+            klass_effort = routing.resolve(want, provider, role, agent, local).get("effort") or {}
+            class_source = f"{want} via {klass_effort.get('source')}"
+            want = klass_effort.get("intent")
+    except (KeyError, ValueError) as exc:
+        return {"model": None, "source": None, "error": str(exc)}
+    # A class-named session takes its level from that class's own resolution, which a local layer can decide: the
+    # source names both, or the row would credit effort.json with a level it did not set.
+    source = over["source"] if over else class_source or "effort.json"
+    if not want:
+        outcome = "unset"
+    elif served == want:
+        outcome = "applied"
+    elif served is None:
+        outcome = "unexpressible"
+    else:
+        outcome = "approximated"
+    e = {"level": served, "intent": want, "outcome": outcome, "source": source,
+         "how": routing.ADAPTERS[provider].effort_channel if served else "none"}
+    return {"model": served, "source": source, "effort": e, "via": e["how"], "pinned": bool(served)}
+
+
 def resolved(provider: str, role: str | None, agent: str, local: dict[str, Any]) -> dict[str, Any]:
     """Every target of the provider as {"model", "source", ...}."""
     rows: dict[str, Any] = {}
@@ -199,6 +235,7 @@ def resolved(provider: str, role: str | None, agent: str, local: dict[str, Any])
             rows["session"] = {"model": s["composite"], "source": s["source"], "capability": s.get("capability")}
         except KeyError as exc:
             rows["session"] = {"model": None, "source": None, "error": str(exc)}
+        rows[SESSION_EFFORT] = session_effort_row(provider, role, agent, local)
     for klass in CLASSES:
         if not routing.ADAPTERS[provider].serves_class(klass):
             continue
@@ -226,7 +263,9 @@ def print_list(provider: str, rows: dict[str, Any]) -> None:
             e = row.get("effort") or {}
             # asked -> served whenever they differ, the same phrasing
             # --print and fabric-status use (routing.effort_phrase).
-            level = routing.effort_phrase(e).removeprefix("effort ") or "(no level configured for this class)"
+            level = routing.effort_phrase(e).removeprefix("effort ") or (
+                "(no level configured for the session)" if target == SESSION_EFFORT
+                else "(no level configured for this class)")
             if not routing.ADAPTERS[provider].launch and e.get("level"):
                 level += f" ({routing.ENGINE_EFFORT_NOTE})"
             print(f"  {target:18} {level:38} {row['source'] or '-'}")
@@ -344,6 +383,8 @@ def cmd_seed(args: argparse.Namespace, ctx: dict[str, Any], path: str) -> int:
             for target, row in rows.items():
                 if not row.get("model") or row.get("source") in ("local", "harness"):
                     continue  # a harness default has nothing to seed; a local choice is already one
+                if target == SESSION_EFFORT:
+                    continue  # listed, not seeded: seed's frozen contract predates the row and pins no session level
                 model = row["model"]
                 if target.endswith(EFFORT_SUFFIX):
                     # The INTENT, never the served level. A level is a function

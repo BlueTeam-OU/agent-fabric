@@ -97,7 +97,10 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
     post_review refuses a block naming a path outside its range, so a fix-range re-review can never mark an untouched
     path read: such a path keeps today's reading (the judgement closes), or the gate would hold every not-real, and
     every fix landed in another file, open forever. Within the range:
-      - the path deleted at the judging head is never read, whatever the block says;
+      - a path the judging range deletes is judged like any other, by its own entry or the default: a fix that
+        deletes the finding's file leaves nothing to read at the head, so the block's mark is the reviewer's word
+        that the deletion was read (ADR-065 rule 5, A 2026-12-14). Never by the judgement's prose: a guard decides from fields;
+        matching a deletion in free text closed findings on negations and other files' names (#893 F1, F8);
       - a path renamed in the range is the block's to name by either name, and not read under either is not read;
       - an own entry decides; a path left to `default` is in the range only if the range says so, and a range that
         cannot be read is unknown, held open, never assumed outside.
@@ -119,8 +122,6 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
     records = cache[key]
     names = {path}
     if records is not None:
-        if any(st == "D" and p == path for st, _, p in records):
-            return "not read"
         names |= {p for _, src, p in records if src == path} | {src for _, src, p in records if p == path and src}
     unknown = False
     for name in names:

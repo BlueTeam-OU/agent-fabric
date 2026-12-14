@@ -1298,6 +1298,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-13 — the job's id reaches that action in a 0600 per-pane
   selection file the view keeps while the job is shown, in a 0700
   directory; the title says a view acts on nothing (title, §5 rules 2, 4).
+- A 2026-12-14 — the worktree action opens `moveto <account>` as moveto
+  enters it by default and prints the worktree's path; it never chooses
+  sudo (§5 rule 4).
+- A 2026-12-14 — the selection file names its view's process and start
+  time; the action opens nothing unless that process runs (§5 rule 4).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
   comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape,
   selection.
@@ -1753,6 +1758,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — at gate 4c a fixed or not-real judgement from a review
   whose range holds the finding's path and whose block marks it not read
   counts as absent; one left open is named not_reviewed (§5 rule 5).
+- A 2026-12-14 — a path the judging range deletes is judged by the
+  block's mark on it, like any path; never by the judgement's prose
+  (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
@@ -1847,8 +1855,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a
   way into a guest, and reaches what its effective permissions on the
-  node allow (guests, their storage, node reads), read back before the
-  next owner's word for it (§5 rules 6, 7). ADR-048 rule 8's exception
-  (rule 8).
+  node allow, read back before the next owner's word for any
+  credential of the account (§5 rules 6, 7). ADR-048 rule 8's
+  exception (rule 8).
 - A 2026-12-14 — the hypervisor account is behind the production fence, devex-tooling's token of it too (rules 4, 5, 7).
+- A 2026-12-14 — a platform host's keys are pinned in the holder's own
+  `known_hosts.platform` from a read on the host, `UpdateHostKeys no`, a
+  changed key refused (rule 2).
 - Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
