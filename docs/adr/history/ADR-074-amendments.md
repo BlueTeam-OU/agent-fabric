@@ -31,6 +31,6 @@ Rule 4 also names who reaches a loaded key or credential besides the
 holder's session: the operator of the host it is unlocked on, who holds sudo, and the
 coordinator through hostexec, and that a secret or ticket a session obtained in the window outlives the removal. Rule 1 says how a dotted project id
 becomes a login, rule 8 that the hypervisor credential is outside
-ADR-048 rule 8, and §6 that operator ADR-069's row lands with the login
-(job j271). Citations of gzapp's records take the possessive, so they
+ADR-048 rule 8, and §6 that the operator's ADR-069 row lands with the login
+(operator-fabric-h2's job j271). Citations of gzapp's records take the possessive, so they
 never resolve to this repository's ADR-044.

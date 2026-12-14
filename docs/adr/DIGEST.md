@@ -1328,7 +1328,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - Qubes, two phases: the package in the TemplateVM, sshd disabled there;
   the AppVM stages config and host keys (made once) under /rw/config, and
   rc.local restores them, runs `sshd -t`, then sshd at boot (§5 rule 6). sudo stays
-  break-glass; agents' own ssh keys stay future (§5 rules 7–8).
+  break-glass; agents' own ssh keys to fabric accounts stay future (§5 rules 7–8).
 - A 2026-10-13 — loopback exempt from per-source penalties; MaxStartups 100 (§5 rule 1).
 - A 2026-10-31 — `attach`: the deck attaches to the harness pane (§5 rule 4).
 - A 2026-11-04 — harness pane `--resume` once after an idle `harness-restart`, else `--wait` (§5 rule 4).

@@ -35,9 +35,9 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 
 1. **The VM, and the OS on it.** The owner, or the agent that holds the
    hypervisor's API credential, on a contract the coordinator writes and
-   an owner's word for that piece of work, once the credential has moved
-   behind ADR-074's fence (§5 rules 4, 5 and 7; until then it sits in
-   devex-tooling's store, ADR-074 §8). For
+   an owner's word for that piece of work, before and after the
+   credential moves behind ADR-074's fence (§5 rules 4, 5 and 7; it is
+   still in devex-tooling's store, ADR-074 §8). For
    fabric-h2, devex-tooling made VM 101 through the Proxmox API (its j320),
    and the owner installed AlmaLinux 10.2 (x86_64_v2) on its console, with
    the hostname `fabric-h2` and an operator login `op` in `wheel`.

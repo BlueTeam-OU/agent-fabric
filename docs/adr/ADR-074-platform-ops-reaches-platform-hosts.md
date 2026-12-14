@@ -22,7 +22,7 @@ ADR-044 §5 rule 10). It has also decided where that key rests: on the
 agents' host only under encryption whose passphrase the owner holds off
 the node, unlocked after a node reboot into a key agent that keeps it in
 memory, and never in the fabric's ordinary secret synchronisation, which
-leaves a plain file (§5 rule 13, §2.8). Its gap paragraph of 2026-12-10
+leaves a plain file (gzapp's ADR-044 §5 rule 13, §2.8). Its gap paragraph of 2026-12-10
 says the operating agent's login does not exist.
 
 Three things in the fabric stand in the way. No role operates a host:
@@ -150,7 +150,14 @@ credential is loaded without the word.
    account the owner holds on the provider's node, scoped to the
    owner's own guests there (gzapp's ADR-044 §2.8): the project's
    platform VMs and the agents' host, which is a guest of the same node.
-   It is an account, not an ssh key, and it reaches each of them. It rests as rule 3 keeps a key, never beside a VM
+   It is an account, not an ssh key. What it reaches is its effective
+   permissions on the node, not that list: as used so far it also
+   created a guest, placed install media on the node's storage and read
+   the node's network configuration, so every act on the node through
+   it, creating, resizing and removing guests and their storage
+   included, is under this rule. Its permissions are read back and
+   written to the operator's live checks before the role's first
+   launch. It rests as rule 3 keeps a key, never beside a VM
    key in one file, and is unlocked only behind rule 4's fence, for
    staging work as for production. It is never a way into a
    guest: no command, file, password or key call through the guest
@@ -181,7 +188,7 @@ credential is loaded without the word.
   `op` for whoever runs as that login while it is loaded, and an
   unlocked hypervisor credential is every guest it is scoped to for the
   same people (rule 4). devex-tooling's token moves out of its store, and
-  a VM on that node is created only on an owner's word. Operator ADR-069's inventory gains that row in
+  a VM on that node is created only on an owner's word. The operator's ADR-069 inventory gains that row in
   the change that creates the login (operator-fabric-h2's job j271).
 
 ## 7. Future Evolution
@@ -198,7 +205,8 @@ to the role, its remit and the gate given when it was drafted. Not built: the lo
 platform VM has an operating system, fabric-h2 fails rule 5 and
 develop-qzapp is not read against it, and devex-tooling's token is
 still in its store and loaded in its sessions until it moves
-(operator-fabric-h2's job j283).
+(operator-fabric-h2's job j283), and the hypervisor account's
+effective permissions are not yet read back (rule 7).
 
 ## References
 
@@ -206,7 +214,7 @@ still in its store and loaded in its sessions until it moves
   and network decisions this rests on)
 - ADR-048 §5 rules 1 and 8; ADR-038 (an identity's store); ADR-010
   (provisioning, `new_agent.py`)
-- operator ADR-069 (the inventory row, added with the login)
+- the operator's ADR-069 (the inventory row, added with the login)
 - `identities/roles/platform-ops/`, `identities/roles/edge-hosting/charter.md`
 
 ## Amendments

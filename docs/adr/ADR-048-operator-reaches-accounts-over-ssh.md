@@ -231,7 +231,7 @@ then the forced command.
    placed login and runs its `restore.sh`.
 7. sudo (`moveto`) stays the break-glass path: nothing here removes it,
    and a pane that cannot reach sshd is entered through it.
-8. Agents' own ssh keys stay future (ADR-038): no agent login holds an
+8. Agents' own ssh keys to fabric accounts stay future (ADR-038): no agent login holds an
    ssh key that reaches another account, and no key but the operator's
    is placed under `/etc/ssh/authorized_keys/`, except, on a host reached
    over `ssh`, the coordinator's key for the operator login, as rule 1
