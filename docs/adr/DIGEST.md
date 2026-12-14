@@ -1824,7 +1824,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   gateway's (§5 rules 7, 9).
 - Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
 
-### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor (Accepted)
+### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts; the hypervisor account is fenced with production (Accepted)
 
 - `platform-ops` operates a project's platform VMs through each one's
   operating account, and the hypervisor carrying them; the edge stays
@@ -1833,12 +1833,16 @@ its record disagree, the record wins. Look it up, never read it whole:
   the fabric on it (§5 rule 2).
 - One key per platform host, made in the holder's account, at rest only
   under the owner's off-node passphrase, never in its store or `fabric-secrets
-  sync`; used from a memory-only key agent (§5 rule 3; gzapp ADR-044 r13).
-- Production is a fence: its key is loaded only for work an owner's word
-  names, with a lifetime, then removed (§5 rule 4).
+  sync`; used from a memory-only key agent (§5 rule 3; gzapp's ADR-044 r13).
+- Production is a fence: its key, and the hypervisor account's
+  credential, are unlocked only for work an owner's word names, with a
+  lifetime, then removed; the host's operator and the coordinator reach
+  them in that window (§5 rule 4).
 - The agents' host has no unencrypted swap and stores no core dump
   before a key is unlocked there, read back (§5 rule 5).
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a
-  way into a guest (§5 rules 6, 7). ADR-048 rule 8's exception (rule 8).
+  way into a guest and reaches every guest it is scoped to (§5 rules 6,
+  7). ADR-048 rule 8's exception (rule 8).
+- A 2026-12-14 — the hypervisor account is behind the production fence (rules 4, 7).
 - Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.

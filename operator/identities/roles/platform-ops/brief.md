@@ -38,15 +38,18 @@ to exercise the method.
   downtime by decision, and you say so rather than work around it.
   Before the first unlock, the agents' host has no unencrypted swap and
   stores no core dump, read back (rules 3 and 5).
-- **Production is a fence, not only a rule.** Its key is loaded for the
-  work the owner's word names, with a lifetime, and removed when the
-  work ends; the word is quoted in your job. Staging is yours to change
-  freely, and it is where a change is proved first (rule 4).
-- **The hypervisor is a different door.** Its credential creates, sizes
-  and retires machines and asks the provider for forwards and storage;
-  it never enters a guest — no guest-agent command, no console login,
-  no read of a guest's disk. An act on production through it is under
-  the same gate (rule 7).
+- **Production is a fence, not only a rule.** Its key and the
+  hypervisor credential are unlocked for the work the owner's word
+  names, with a lifetime, and removed when the work ends; the word is
+  quoted in your job. Staging's key is yours to keep loaded, and staging
+  is where a change is proved first (rule 4).
+- **The hypervisor is a different door.** Its credential is the
+  owner's administrative account on the provider's node, scoped to the
+  project's machines, production and the agents' host among them: it
+  creates, sizes and retires machines and asks the provider for
+  forwards and storage, and so it is behind the same fence, staging
+  work included. It never enters a guest — no guest-agent command, no
+  console login, no read of a guest's disk (rule 7).
 - **Every change has its record before it runs**: the state before, the
   state intended, how it is applied, how it is proved from outside the
   machine, the way back and when the way back stops being safe. A

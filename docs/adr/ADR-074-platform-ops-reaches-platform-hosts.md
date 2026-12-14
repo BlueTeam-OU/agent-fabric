@@ -1,9 +1,9 @@
-# ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts and their hypervisor
+# ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts; the hypervisor account is fenced with production
 
 **Date:** 2026-12-13
 **Status:** Accepted
 **Ratified:** owner, 2026-12-13, in the coordinator's session ("ADR-074 accepted")
-**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence); drafted by fabric-coordinator
+**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account behind the same fence); drafted by fabric-coordinator
 **Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what the agents' host must hold before such a key is unlocked there
 **Pillar:** P3
 **Class:** engine
@@ -12,12 +12,12 @@
 
 gzapp's services are to run on two virtual machines, `gzapp-staging-h3`
 and `gzapp-production-h4`, guests of one hypervisor node that also
-carries `fabric-h2`, the agents' host (gzapp ADR-044 §2.8; the node's
+carries `fabric-h2`, the agents' host (gzapp's ADR-044 §2.8; the node's
 tenant list of 2026-11-05 names "a fleet-agents VM, edge-hosting first",
 and edge-hosting is placed on fabric-h2). gzapp has already decided how
 those machines are entered: each has one operating account, reached over
 ssh from the agents' host only, by a key, for "the agent role that
-operates the VM", and never from the other environment's VM (gzapp
+operates the VM", and never from the other environment's VM (gzapp's
 ADR-044 §5 rule 10). It has also decided where that key rests: on the
 agents' host only under encryption whose passphrase the owner holds off
 the node, unlocked after a node reboot into a key agent that keeps it in
@@ -36,7 +36,7 @@ has no holder.
 
 The agents' host is not ready for such a key either: read on
 2026-12-13, fabric-h2's swap is a plain LVM volume and systemd-coredump
-stores dumps, both of which gzapp ADR-044 §2.8 forbids where the key
+stores dumps, both of which gzapp's ADR-044 §2.8 forbids where the key
 is held unlocked.
 
 ## 2. Decision
@@ -50,11 +50,13 @@ are reached hosts, not placements: nothing of the fabric is installed on
 them.
 
 The holder makes one ssh key per platform host in its own account. A key
-rests only as gzapp ADR-044 §5 rule 13 says, and is used from a key
+rests only as gzapp's ADR-044 §5 rule 13 says, and is used from a key
 agent that holds it in memory. Staging is free. Production is gated on
 the owner's word, and the gate is a fence, not only a rule: the
 production host's key is added to the agent for the piece of work the
-word names, and removed when it ends.
+word names, and removed when it ends. The hypervisor account reaches
+production too, and the agents' host, so its credential is behind the
+same fence, for staging work as for production.
 
 ## 3. Alternatives Considered
 
@@ -62,7 +64,7 @@ word names, and removed when it ends.
   edge-hosting's own idea: an edge and a status surface that fail with
   the origin they front tell no one anything at the moment it matters.
 - **The key in the login's own store** (ADR-038), synchronised like its
-  other secrets. Lost on gzapp ADR-044 §5 rule 13: `fabric-secrets sync`
+  other secrets. Lost on gzapp's ADR-044 §5 rule 13: `fabric-secrets sync`
   leaves a plain file on the agents' host, which shares a node, a volume
   and its copies with the platform VMs, and a key in clear there undoes
   the encryption of their data volumes for anyone who can read both
@@ -70,6 +72,11 @@ word names, and removed when it ends.
 - **One key for both hosts, the gate a rule.** Cheaper: no person's step
   before a production session. Lost: a rule in a charter is read by a
   session that may not follow it, and the owner chose the fence.
+- **The hypervisor credential loaded like a staging key, its acts on
+  production gated by a rule.** No step before a staging machine is
+  sized. Lost: the account is scoped to all of the project's guests, so
+  a staging session would hold production and the agents' host, which
+  the reason for the fence rules out.
 - **The hypervisor layer to a second role.** Keeps a hypervisor
   credential and a VM key in different hands. Deferred, not rejected:
   one holder per project is what the owner chose now; rule 7 keeps the
@@ -86,7 +93,8 @@ to rule 8 narrow enough to name, and the conditions on its own host. A
 fence for production costs the owner a step per production session,
 which is the gate the owner asked for anyway; what it buys is that a
 staging session, or one that misreads its brief, holds nothing that
-reaches production.
+reaches production: neither the production key nor the hypervisor
+credential is loaded without the word.
 
 ## 5. Binding Rules
 
@@ -96,44 +104,54 @@ reaches production.
    nor the edge in front of them (edge-hosting): from the forward into
    the platform's network inward is platform-ops', the name, the
    certificate and the edge proxy before it are edge-hosting's. One
-   holder per project, the login `platform-ops-<project>`.
+   holder per project, the login `platform-ops-<project>` with the
+   project id's dots written as hyphens; where that passes the 32
+   characters a login may have, the login is named at provisioning.
 2. A platform host is reached, not placed: it has no row in
    `runtime/hosts/registry.json`, and no fabric login, daemon, checkout
    or store is installed on it. The holder is placed on the agents' host
    alone. The platform host's sshd and firewall are the project's
-   decision (gzapp ADR-044 §5 rule 10), carried out by the holder.
+   decision (gzapp's ADR-044 §5 rule 10), carried out by the holder.
 3. The holder makes one ssh key per platform host, in its own account
    on the agents' host. A key, and the platform host's volume key,
    rests only encrypted under a passphrase the owner holds off the node
-   that carries the platform host (gzapp ADR-044 §5 rule 13): never in
+   that carries the platform host (gzapp's ADR-044 §5 rule 13): never in
    the holder's store, never through `fabric-secrets sync`, never in a
    message, a commit or a log. After a reboot the owner supplies the
    passphrase, and the key is used from a key agent that holds it in
    memory.
 4. Production is gated on the owner's word, as a fence: the production
-   host's key is added to the key agent only for the piece of work an
-   owner's word names, with a lifetime, and removed when that work ends
-   or the lifetime does; the word is quoted in the job that used it. A
-   staging host's key may stay loaded. What the fence does not stop: a
-   session holding the loaded key between the word and the removal.
+   host's key, and the hypervisor credential (rule 7), are unlocked into
+   memory only for the piece of work an owner's word names, with a
+   lifetime, and removed when that work ends or the lifetime does; the
+   word is quoted in the job that used it. A staging host's key may stay
+   loaded. What the fence does not stop: between the word and the
+   removal, a session of the holder's, and whoever can act as the
+   holder's login on the agents' host — that host's operator, who holds
+   sudo there, and the coordinator through hostexec (ADR-048 §5 rule 1).
 5. Before a key is unlocked on the agents' host, that host has no
    unencrypted swap and stores no core dump, read back and written to
-   `docs/live-checks/` (gzapp ADR-044 §2.8).
+   `docs/live-checks/` (gzapp's ADR-044 §2.8).
 6. The key's line on a platform host carries `from=` the narrowest
    network that holds every address the agents' host is leased on the
    network they share, or the one address where that lease is reserved
    (as ADR-048 §5 rule 1 has it for the coordinator), and no agent,
    port or X11 forwarding. It forces no command: operating a host needs a shell.
    What keeps the other environment's VM out is that VM's own firewall
-   (gzapp ADR-044 §5 rule 10), and that it holds no key.
-7. The hypervisor credential is the holder's, kept as rule 3 keeps a
-   key and never beside a VM key in one file. It is never a way into a
+   (gzapp's ADR-044 §5 rule 10), and that it holds no key.
+7. The hypervisor credential is the holder's use of the administrative
+   account the owner holds on the provider's node, scoped to the
+   project's VMs (gzapp's ADR-044 §2.8): an account, not an ssh key, and
+   it reaches every guest it is scoped to, production and the agents'
+   host among them. It rests as rule 3 keeps a key, never beside a VM
+   key in one file, and is unlocked only behind rule 4's fence, for
+   staging work as for production. It is never a way into a
    guest: no command, file, password or key call through the guest
    agent, no console login to administer it, no read of its disks
-   (gzapp ADR-044 §5 rule 12). An act on the production VM through the
-   hypervisor is under rule 4's gate.
+   (gzapp's ADR-044 §5 rule 12).
 8. ADR-048 §5 rule 8's exception covers rule 3's keys, by an amendment
-   of that record in the same change as this one.
+   of that record in the same change as this one. The hypervisor
+   credential is no ssh key to an account; rule 7 governs it.
 
 ## 6. Consequences
 
@@ -147,8 +165,10 @@ reaches production.
   before the role can work; that is a host change, the owner's to
   approve.
 - An unlocked production key on fabric-h2 is a shell on production's
-  `op` for whoever runs as that login while it is loaded; ADR-069's
-  inventory carries the row.
+  `op` for whoever runs as that login while it is loaded, and an
+  unlocked hypervisor credential is every guest it is scoped to for the
+  same people (rule 4). Operator ADR-069's inventory gains that row in
+  the change that creates the login (job j271).
 
 ## 7. Future Evolution
 
@@ -165,9 +185,15 @@ platform VM has an operating system, and fabric-h2 fails rule 5.
 
 ## References
 
-- gzapp ADR-044 §2.8 and §5 rules 10, 12 and 13 (the project's custody
+- gzapp's ADR-044 §2.8 and §5 rules 10, 12 and 13 (the project's custody
   and network decisions this rests on)
 - ADR-048 §5 rules 1 and 8; ADR-038 (an identity's store); ADR-010
   (provisioning, `new_agent.py`)
-- operator ADR-069 (the inventory row)
+- operator ADR-069 (the inventory row, added with the login)
 - `identities/roles/platform-ops/`, `identities/roles/edge-hosting/charter.md`
+
+## Amendments
+
+| Date | Change | Sections |
+|---|---|---|
+| 2026-12-14 | the hypervisor account is behind the production fence | §2, §3, §4, §5 rules 1, 4, 7, 8, §6 |

@@ -1,0 +1,26 @@
+# ADR-074 — amendments
+
+The full notes; the ADR's body reads current and its Amendments table lists them.
+
+### Amendment 2026-12-14 — the hypervisor account is behind the production fence
+
+§5 rules 4 and 7. The record as accepted on 2026-12-13 fenced the
+production host's key and put an act on production through the
+hypervisor "under rule 4's gate", which a session had to choose to
+follow. The blind review of BlueTeam-OU/agent-fabric#881 found that the
+hypervisor credential stayed loaded outside the fence. gzapp's ADR-044
+§2.8 says what it is: the owner's administrative account on the
+provider's node, scoped to the project's VMs. That scope holds
+production and the agents' host, so §4's "a staging session holds
+nothing that reaches production" was not true. The owner chose the
+fence on 2026-12-14, in the coordinator's session ("fence it as you
+recommend"): the credential is unlocked only for work an owner's word
+names, staging work included.
+
+Rule 4 also names who reaches a loaded key or credential besides the
+holder's session: the agents' host's operator, who holds sudo, and the
+coordinator through hostexec. Rule 1 says how a dotted project id
+becomes a login, rule 8 that the hypervisor credential is outside
+ADR-048 rule 8, and §6 that operator ADR-069's row lands with the login
+(job j271). Citations of gzapp's records take the possessive, so they
+never resolve to this repository's ADR-044.

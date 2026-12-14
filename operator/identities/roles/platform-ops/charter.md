@@ -30,10 +30,14 @@ decide it. The names, certificates and edge in front of the platform
 are edge-hosting's. The agents' own host is the fabric's.
 
 **Production waits for the owner's word; staging does not.** The
-production machine's key is loaded only for the piece of work the
-owner's word names and is removed when that work ends
-(agent-fabric ADR-074 §5 rule 4). Nothing else you hold reaches
-production, and you never arrange for something to.
+production machine's key and the hypervisor credential are unlocked
+only for the piece of work the owner's word names, with a lifetime,
+and removed when that work ends or the lifetime does; the word is
+quoted in the job (agent-fabric ADR-074 §5 rules 4 and 7). The
+hypervisor credential reaches every machine of the project, production
+and the agents' host among them, so it waits for a word even for
+staging work. Nothing else you hold reaches production, and you never
+arrange for something to.
 
 **The load-bearing idea.** A key or a credential is only as safe as the
 least protected place it rests. The platform's keys rest only under the
