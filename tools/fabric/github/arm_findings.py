@@ -99,7 +99,7 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
     every fix landed in another file, open forever. Within the range:
       - a path the judging range deletes is judged like any other, by its own entry or the default: a fix that
         deletes the finding's file leaves nothing to read at the head, so the block's mark is the reviewer's word
-        that the deletion was read (gzapp#1295 F2). Never by the judgement's prose: a guard decides from fields;
+        that the deletion was read (ADR-065 rule 5, A 2026-12-14). Never by the judgement's prose: a guard decides from fields;
         matching a deletion in free text closed findings on negations and other files' names (#893 F1, F8);
       - a path renamed in the range is the block's to name by either name, and not read under either is not read;
       - an own entry decides; a path left to `default` is in the range only if the range says so, and a range that
