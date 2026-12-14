@@ -746,12 +746,16 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
         trees = usable
         # What is a path is what any tree the slice may belong to has at its top level.
         known = set(extra_dirs or []).union(tops[tree], *(tops[t_] for t_ in trees), *([tops[engine]] if engine else []))
-        if nest_gone:
+        # A slice of another corpus whose origin is an engine with no operator/ (a managed project's slice written from
+        # agent-fabric) cites the removed layout the same way, unless its own tree holds an operator/ of its own.
+        slice_gone = nest_gone or ("operator" not in tops[tree] and any(nested_layout_gone(t_, None) for t_ in trees if t_ != tree))
+        slice_root = nest_root if nest_gone else operator
+        if slice_gone:
             known.add("operator")             # no longer a directory of the tree, but a citation of it is still a path
         for heading, text in sl["sections"].items():
             paths = []
             for p in cited(text, known):
-                gone = operator_left(p, nest_root) if nest_gone else None
+                gone = operator_left(p, slice_root) if slice_gone else None
                 if gone:
                     paths.append({"path": p, "status": "stale-hard", "why": gone})
                     continue
@@ -762,11 +766,13 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
             anchors = []
             for a in slices.anchors_of(text):
                 project, path, _symbol = anchor_syntax.split(a)
-                gone = operator_left(path, nest_root) if nest_gone and (not project or _current(project) == own) else None
+                gone = operator_left(path, slice_root) if slice_gone and (not project or _current(project) == own) else None
+                where, why = named_trees(project, sl["meta"], tree, own) if project else (trees, missing)
+                if not gone and project and any(nested_layout_gone(w, None) for w in where):
+                    gone = operator_left(path, operator)      # `agent-fabric:operator/…` from another project's corpus
                 if gone:
                     anchors.append({"anchor": a, "path": path, **({"project": project} if project else {}), "status": "stale-hard", "why": gone})
                     continue
-                where, why = named_trees(project, sl["meta"], tree, own) if project else (trees, missing)
                 anchors.append(judge_anchor(a, *judged_in(path, where, why, project), observed, history))
             row = {"slice": sl["rel"], "heading": heading, "verdict": verdict_of(paths, anchors, observed), "paths": paths, "anchors": anchors,
                    **({"observed": observed} if observed else {}), **({"role": role} if role else {})}

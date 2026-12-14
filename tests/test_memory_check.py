@@ -1050,6 +1050,31 @@ class EngineCorpus(unittest.TestCase):
         self.assertIn(f"the file is {os.path.join(self.operator, 'docs/legal/x.md')}", paths[self.NESTED_CITED]["why"])
         self.assertIn("ADR-045 step D", anchors["operator/identities/roles/legal-expert/locale/ge"]["why"])
 
+    def test_a_managed_projects_slice_from_agent_fabric_flags_an_operator_slash_citation_too(self):
+        # its origin checkout is the engine beside it, which has no operator/: the citation is the removed layout (round 10 F6)
+        self.write(self.operator, "docs/legal/x.md", "x\n")
+        project = os.path.join(self.base, "gzapp")
+        self.write(project, "src/app.py", "x\n")
+        corpus = os.path.join(project, ".agent-fabric", "memory")
+        qualified = "agent-fabric:operator/docs/legal/x.md"
+        self.write(corpus, "flutter-dev/domain/a.md",
+                   slice_text(("cited", "See `operator/docs/legal/x.md` and `operator/docs/legal/gone.md`."),
+                              ("anchored", anchored("B.", [qualified], observed=None)),
+                              origins=(("agent-fabric", "agent-fabric"),)))
+        doc = self.run_tool(corpus, "--project", "gzapp", operator=self.operator)
+        paths = {p["path"]: p for s in doc["sections"] for p in s["paths"]}
+        anchors = {a["anchor"]: a for s in doc["sections"] for a in s["anchors"]}
+        self.assertEqual({k: v["status"] for k, v in paths.items()},
+                         {"operator/docs/legal/x.md": "stale-hard", "operator/docs/legal/gone.md": "stale-hard"}, doc)
+        self.assertIn(f"the file is {os.path.join(self.operator, 'docs/legal/x.md')}", paths["operator/docs/legal/x.md"]["why"])
+        self.assertIn("ADR-045 step D", anchors[qualified]["why"], anchors[qualified])
+        # control: the engine before step D, with its operator/, judges the nested path there as it did
+        self.write(self.engine, "operator/docs/legal/x.md", "x\n")
+        doc = self.run_tool(corpus, "--project", "gzapp", operator=self.operator)
+        paths = {p["path"]: p for s in doc["sections"] for p in s["paths"]}
+        self.assertEqual(paths["operator/docs/legal/x.md"]["status"], "exists", doc)
+        self.assertNotIn("ADR-045 step D", paths["operator/docs/legal/gone.md"].get("why", ""))
+
     def test_an_engine_that_still_has_operator_keeps_judging_the_nested_path_in_its_tree(self):
         self.write(self.engine, "operator/docs/legal/x.md", "x\n")
         self.engine_slice(("cited", f"See `{self.NESTED_CITED}`."))
