@@ -3399,9 +3399,14 @@ def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None
         assert run("--project", proj, "--write")[0] == 0
         assert run("--project", proj, "--check")[0] == 0, "written, then clean"
         write(target, "[]")
-        assert run("--project", proj, "--check")[0] == 2, "non-object file"
+        code, err = run("--project", proj, "--check")
+        assert code == 2 and target in err, ("non-object file", code, err)
         write(target, json.dumps({"env": []}))
-        assert run("--project", proj, "--write")[0] == 2, "non-dict env"
+        code, err = run("--project", proj, "--write")
+        assert code == 2 and target in err, ("non-dict env", code, err)
+        write(target, "{")
+        code, err = run("--project", proj, "--check")
+        assert code == 2 and target in err, ("malformed JSON", code, err)
         # A shared event's own group is dropped as surely as a foreign event; the template's own
         # group in the sibling form is not a loss.
         mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}
@@ -3415,6 +3420,11 @@ def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None
             assert err.count("hook group under") == 1, (flag, "the template's own group is no loss", err)
         ghost = os.path.join(root, "ghost")
         assert run("--project", ghost, "--write")[0] == 2 and not os.path.exists(ghost), "no DIR is made"
+        # An existing directory with no .git: the half of the guard a missing DIR does not reach.
+        plain = os.path.join(root, "plain")
+        os.makedirs(plain)
+        code, err = run("--project", plain, "--write")
+        assert code == 2 and plain in err and os.listdir(plain) == [], ("a directory that is no working copy", code, err)
         assert run("--project", "", "--write")[0] == 2 and not os.path.exists(os.path.join(root, ".claude")), \
             "an empty DIR is refused, never read as fabric mode"
 
