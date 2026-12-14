@@ -987,5 +987,44 @@ class EngineCorpus(unittest.TestCase):
         self.assertEqual(sum(1 for line in text.splitlines() if line.startswith("skipped\t")), 1, text)
         self.assertIn("AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1", text)
 
+    # A citation of the nested layout step D removed (operator/<rest>) tells an agent a place the engine no longer has:
+    # stale-hard, naming where the file is now, even when the operator holds <rest> (#890 round 8 F6).
+    NESTED_CITED = "operator/docs/legal/x.md"
+    NESTED_ANCHORS = ("operator/identities/roles/legal-expert/locale/ge", "operator/policies/auto-mode.json::a")
+
+    def nested_slice(self):
+        self.write(self.operator, "docs/legal/x.md", "x\n")
+        self.write(self.operator, "identities/roles/legal-expert/locale/ge/charter.md", "x\n")
+        self.write(self.operator, "policies/auto-mode.json", "a\n")
+        self.engine_slice(("cited", f"See `{self.NESTED_CITED}`."),
+                          ("anchored", anchored("B.", list(self.NESTED_ANCHORS), observed=None)))
+
+    def nested_rows(self, operator, marker=False):
+        doc = self.run_tool(self.corpus, "--project", "agent-fabric", operator=operator, marker=marker)
+        paths = {p["path"]: p for s in doc["sections"] for p in s["paths"]}
+        anchors = {a["anchor"]: a for s in doc["sections"] for a in s["anchors"]}
+        return doc, paths, anchors
+
+    def test_an_operator_slash_citation_in_an_engine_without_operator_is_stale_hard_naming_where_it_went(self):
+        self.nested_slice()
+        doc, paths, anchors = self.nested_rows(self.operator)
+        self.assertEqual(paths[self.NESTED_CITED]["status"], "stale-hard", paths)
+        self.assertIn("ADR-045 step D", paths[self.NESTED_CITED]["why"])
+        self.assertIn(os.path.join(self.operator, "docs/legal/x.md"), paths[self.NESTED_CITED]["why"])
+        self.assertEqual({a: anchors[a]["status"] for a in self.NESTED_ANCHORS}, dict.fromkeys(self.NESTED_ANCHORS, "stale-hard"))
+        self.assertEqual({s["verdict"] for s in doc["sections"]}, {"stale-hard"})
+
+    def test_an_operator_slash_citation_is_stale_hard_under_the_marker_with_no_operator(self):
+        self.nested_slice()
+        doc, paths, anchors = self.nested_rows(self.absent, marker=True)
+        self.assertEqual(paths[self.NESTED_CITED]["status"], "stale-hard", paths)
+        self.assertEqual({a: anchors[a]["status"] for a in self.NESTED_ANCHORS}, dict.fromkeys(self.NESTED_ANCHORS, "stale-hard"))
+
+    def test_an_engine_that_still_has_operator_keeps_judging_the_nested_path_in_its_tree(self):
+        self.write(self.engine, "operator/docs/legal/x.md", "x\n")
+        self.engine_slice(("cited", f"See `{self.NESTED_CITED}`."))
+        _doc, paths, _anchors = self.nested_rows(self.operator)
+        self.assertEqual(paths[self.NESTED_CITED]["status"], "exists", paths)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

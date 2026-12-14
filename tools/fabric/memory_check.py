@@ -218,6 +218,22 @@ def engine_operator(tree: str, engine: str | None, operator: str | None) -> str 
     return None if os.path.commonpath([top, real]) == top else operator
 
 
+def engine_without_operator(tree: str, engine: str | None) -> bool:
+    """True for a corpus kept in an engine checkout that has no operator/ (engine_operator's own condition, apart from
+    where the operator is): a citation of `operator/…` there is the removed nested layout (ADR-045 step D)."""
+    return not engine and os.path.isfile(os.path.join(tree, roots.ENGINE_MARKER)) and not os.path.isdir(os.path.join(tree, "operator"))
+
+
+def operator_left(path: str, operator: str | None) -> str | None:
+    """Why `path`, when it starts at operator/, is gone: the engine no longer keeps it, whatever the operator holds.
+    The reason names where the file is now when the operator's root is known; None for any other path."""
+    head, _, rest = path.partition("/")
+    if head != "operator" or not rest:
+        return None
+    where = f"; the file is {os.path.join(operator, rest)}" if operator else f"; it is in the operator repository at {rest}"
+    return f"the path is gone: operator/ left the engine at ADR-045 step D{where}"
+
+
 def holder_of(path: str, tree: str, engine: str | None, operator: str | None = None) -> str:
     """The tree that holds a repository-relative `path` of a corpus whose own tree is `tree`: the engine's checkout (engine_of)
     for what is not operator data, the operator's (engine_operator) for what is when the tree is an engine, the corpus's
@@ -681,6 +697,7 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
     operator, operator_skipped = operator_tree()
     routed = engine_operator(tree, engine, operator)
     skipped = False
+    nest_gone = engine_without_operator(tree, engine)
 
     def holder(path: str) -> str:
         return holder_of(path, tree, engine, routed)
@@ -714,9 +731,15 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
         trees = usable
         # What is a path is what any tree the slice may belong to has at its top level.
         known = set(extra_dirs or []).union(tops[tree], *(tops[t_] for t_ in trees), *([tops[engine]] if engine else []))
+        if nest_gone:
+            known.add("operator")             # no longer a directory of the tree, but a citation of it is still a path
         for heading, text in sl["sections"].items():
             paths = []
             for p in cited(text, known):
+                gone = operator_left(p, operator) if nest_gone else None
+                if gone:
+                    paths.append({"path": p, "status": "stale-hard", "why": gone})
+                    continue
                 where, why_not = judged_in(p, trees, missing)
                 state, why = status(p, tree if p.startswith("../") else holder(p), where, why_not)
                 paths.append({"path": p, "status": state, **({"why": why} if why else {})})
@@ -724,6 +747,10 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
             anchors = []
             for a in slices.anchors_of(text):
                 project, path, _symbol = anchor_syntax.split(a)
+                gone = operator_left(path, operator) if nest_gone and (not project or _current(project) == own) else None
+                if gone:
+                    anchors.append({"anchor": a, "path": path, **({"project": project} if project else {}), "status": "stale-hard", "why": gone})
+                    continue
                 where, why = named_trees(project, sl["meta"], tree, own) if project else (trees, missing)
                 anchors.append(judge_anchor(a, *judged_in(path, where, why, project), observed, history))
             row = {"slice": sl["rel"], "heading": heading, "verdict": verdict_of(paths, anchors, observed), "paths": paths, "anchors": anchors,
