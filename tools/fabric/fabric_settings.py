@@ -133,6 +133,13 @@ def main(argv: list[str]) -> int:
         have = open(path, encoding="utf-8").read()
     except FileNotFoundError:
         have = None
+    except UnicodeDecodeError as e:
+        if project is not None:
+            print(f"{path}: not valid UTF-8: {e}", file=sys.stderr)
+            return 2
+        # Fabric mode renders the whole file, so --write is the repair for a damaged one
+        # (it never read the target before #838) and --check reports it as drift.
+        have = None
     try:
         want = render_project(have, FABRIC) if project is not None else render()
         losses = project_losses(have, FABRIC) if project is not None else []

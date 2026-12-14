@@ -3417,6 +3417,20 @@ def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None
         assert run("--project", ghost, "--write")[0] == 2 and not os.path.exists(ghost), "no DIR is made"
         assert run("--project", "", "--write")[0] == 2 and not os.path.exists(os.path.join(root, ".claude")), \
             "an empty DIR is refused, never read as fabric mode"
+
+        def write_bytes(path, data):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        write_bytes(target, b"\xff\xfe{}")
+        code, err = run("--project", proj, "--check")
+        assert code == 2 and target in err, ("a non-UTF-8 project file is a named refusal, not drift", code, err)
+        own = os.path.join(root, ".claude", "settings.json")
+        write_bytes(own, b"\xff{")
+        code, err = run("--check")
+        assert code == 1 and own in err, ("fabric mode reports a non-UTF-8 file as drift, naming it", code, err)
+        assert run("--write")[0] == 0 and json.loads(open(own, encoding="utf-8").read()), "--write repairs it"
+        write(target, "{}")
         write(os.path.join(root, "runtime", "claude-code", "workspace", "settings.json"), "{")
         code, err = run("--project", proj, "--check")
         assert code == 2 and "workspace/settings.json" in err, (code, err)
