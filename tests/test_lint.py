@@ -3407,6 +3407,8 @@ def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None
         assert code == 1 and "Own" in err and "statusLine" in err, (code, err)
         ghost = os.path.join(root, "ghost")
         assert run("--project", ghost, "--write")[0] == 2 and not os.path.exists(ghost), "no DIR is made"
+        assert run("--project", "", "--write")[0] == 2 and not os.path.exists(os.path.join(root, ".claude")), \
+            "an empty DIR is refused, never read as fabric mode"
         write(os.path.join(root, "runtime", "claude-code", "workspace", "settings.json"), "{")
         code, err = run("--project", proj, "--check")
         assert code == 2 and "workspace/settings.json" in err, (code, err)

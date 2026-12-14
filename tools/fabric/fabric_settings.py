@@ -112,18 +112,19 @@ def main(argv: list[str]) -> int:
     if argv not in (["--write"], ["--check"]):
         print("usage: fabric_settings.py [--project DIR] --write|--check", file=sys.stderr)
         return 2
-    if project and not (os.path.isdir(project) and os.path.exists(os.path.join(project, ".git"))):
-        # A mistyped DIR would otherwise get a fresh .claude/ tree and exit 0.
+    if project is not None and not (os.path.isdir(project) and os.path.exists(os.path.join(project, ".git"))):
+        # A mistyped DIR would otherwise get a fresh .claude/ tree and exit 0; an empty one
+        # (an unset variable in --project "$X") must not fall through to fabric mode.
         print(f"{project}: not an existing git working copy (no .git in it)", file=sys.stderr)
         return 2
-    path = os.path.join(project or FABRIC, TARGET)
+    path = os.path.join(FABRIC if project is None else project, TARGET)
     try:
         have = open(path, encoding="utf-8").read()
     except FileNotFoundError:
         have = None
     try:
-        want = render_project(have, FABRIC) if project else render()
-        losses = project_losses(have, FABRIC) if project else []
+        want = render_project(have, FABRIC) if project is not None else render()
+        losses = project_losses(have, FABRIC) if project is not None else []
     except TemplateError as e:
         print(f"{os.path.join(FABRIC, TEMPLATE)}: {e}", file=sys.stderr)
         return 2
@@ -132,7 +133,7 @@ def main(argv: list[str]) -> int:
         return 2
     for item in losses:
         print(f"{path}: {item}", file=sys.stderr)
-    ref = PROJECT_ROOT_REF if project else ROOT_REF
+    ref = ROOT_REF if project is None else PROJECT_ROOT_REF
     if argv == ["--write"]:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
@@ -140,7 +141,7 @@ def main(argv: list[str]) -> int:
         print(f"wrote {path} from {TEMPLATE}")
         return 0
     if have != want:
-        again = f"--project {project} --write" if project else "--write"
+        again = "--write" if project is None else f"--project {project} --write"
         print(f"{path} is not {TEMPLATE} rendered with {ref}: python3 tools/fabric/fabric_settings.py {again}",
               file=sys.stderr)
         return 1
