@@ -20,7 +20,7 @@ commit's, and it brings it, so it is over its first parent's. A sync fast-forwar
 carry the word and puts its commits on the line, each judged: a sync over refuse_over is merged with --no-ff.
 
 THE THRESHOLDS (thresholds()): the repository's commits.advice_over and refuse_over as this account last read them from
-GitHub (arm_policy.load writes cache_path(repo) after each read), else the fleet's operator/policies/arming.json, else
+GitHub (arm_policy.load writes cache_path(repo) after each read), else the fleet's policies/arming.json in the operator repository, else
 FLEET below. The hook makes no GitHub call: a commit must not wait on the network, and a copy one read old is the
 owner's chosen trade (2026-11-24). Which source answered is always said.
 

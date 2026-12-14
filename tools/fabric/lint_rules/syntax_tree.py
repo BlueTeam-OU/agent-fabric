@@ -10,7 +10,7 @@ import warnings
 # A changed file is a different key, so no run boundary is needed for correctness; lint.main() clears it only to bound memory.
 # Rules share the trees and must not mutate them (tests/test_syntax_tree.py holds that).
 # The cost is memory: every tree is held until the run ends, 896 MiB peak for the corpus lint against 66 MiB parsing per
-# rule, for about 20 s of its 89 s of CPU (j910, on develop-qzapp: operator/docs/live-checks/2026-12-07-lint-parse-cache-
+# rule, for about 20 s of its 89 s of CPU (j910, on develop-qzapp: blueteam-fabric's docs/live-checks/2026-12-07-lint-parse-cache-
 # memory-on-develop-qzapp.md). That fits SUITE_MEM_MIB (1024), the one peak tests/run_python_suites.py assumes for every
 # suite when it divides MemAvailable into a job count, the lint being one of its entries. No eviction: each rule walks
 # every file in turn, so a bounded cache would drop each tree before the next rule asks for it and keep only the cost.
