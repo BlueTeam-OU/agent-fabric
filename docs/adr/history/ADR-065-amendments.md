@@ -52,7 +52,7 @@ Gate 4c (`tools/fabric/github/arm_findings.py`) closes a finding when a later re
 
 Such a judgement now counts as absent: the finding keeps what the judgements before it left, so an earlier `real` stays open and an earlier `fixed` stays closed, and one that stays open because of it is named `not_reviewed`, apart from a finding nobody judged. The rule reaches only a path inside the judging review's range: `post-review` refuses a block that names a path outside its range, so a fix-range re-review could never mark an untouched path read, and holding those paths to the rule would leave every `not-real`, and every fix that landed in another file, open for ever (python-dev-01's reading of the first contract, REPLY 01a250de-7a6a). A path is matched by its path part (a `Finding:` path may carry `:<line>`) and by either name of a rename in the judging range, and a path deleted at the judging head is never read. A range gate 4c cannot read (no clone, git fails) is unknown, so a path its block leaves `not read` under its default is held the same way, never assumed outside the range. A finding with no path (`-`) and a judging review with no readable block are judged as before. Letting a judging review vouch for paths it read outside its range is a change to the block and to `post-review`, left for later. Built by python-dev-01 (job j301, REQUEST 01a250dd-b376), in the same pull request as this amendment.
 
-### Amendment 2026-12-14 — a finding whose path the judging range deletes closes on a read mark or a named deletion
+### Amendment 2026-12-14 — a deleted path is judged by its block's mark
 
 §5 rule 5. As amended on 2026-12-07 the rule counted a judgement on a
 path deleted at the judging head as absent, "whatever the block says".
@@ -61,13 +61,16 @@ could read, so the finding could never close and needed `--defer` on
 every arming: gzapi-org/gzapp#1295 F2, judged fixed by re-review
 6276425291 with the deleted path marked read, stayed not_reviewed. The
 owner put the waiting P3s into one round on 2026-12-14 ("fix all P3
-that are waiting ... in one round"), and the gate change came in it
-(BlueTeam-OU/agent-fabric#893). Its blind review found that the rule it
-departed from was not amended with it (F2), and that a reason naming
-any file containing the path, or a negation, closed the finding (F1).
-The rule now closes such a finding only when the judging review's block
-marks the deleted path read, or its judgement's own reason names that
-path's deletion: the path as a whole word with a deletion verb directly
-before or after it ("deleted a.py", "a.py was removed"), so a negation
-such as "a.py was not removed" closes nothing. Every other case is as
-before.
+that are waiting ... in one round") and said the same day that the
+word covers this round's amendments ("my word covers the amendments");
+the gate change came in it (BlueTeam-OU/agent-fabric#893).
+
+The first form of the change also closed such a finding when the
+judgement's reason named the path's deletion. The blind reviews of
+#893 found that matching prose closed findings on negations, gerunds,
+possessives and other files' names, and missed a sentence-final path
+(round 1 F1; round 2 F1, F7, F8): free text is no field a guard can
+decide from. The named deletion was dropped. A deleted path is now
+judged by the block's mark on it, as any other path is: its own entry,
+else the default.
+
