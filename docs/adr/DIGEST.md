@@ -1298,6 +1298,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-13 — the job's id reaches that action in a 0600 per-pane
   selection file the view keeps while the job is shown, in a 0700
   directory; the title says a view acts on nothing (title, §5 rules 2, 4).
+- A 2026-12-14 — the worktree action reaches only accounts on the deck's
+  own host, by `moveto … --via sudo`; elsewhere the view shows the path
+  (§5 rule 4).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
   comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape,
   selection.
