@@ -1,7 +1,7 @@
 ---
 role: platform-ops
 class: brief
-description: "How platform-ops works day to day, in any project: every change to a platform machine with its state, its proof and its way back, keys only from memory, production and the hypervisor only on the owner's word, and the hypervisor kept apart from the guests."
+description: "How platform-ops works day to day, in any project: every platform change with its state, proof and way back, keys only from memory, production and the hypervisor only on the owner's word, the hypervisor never inside a guest."
 tier: 1
 distilled_at: 2026-12-13
 origin:
