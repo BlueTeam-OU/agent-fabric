@@ -108,8 +108,10 @@ def project_losses(have: str | None, root: str = FABRIC) -> list[str]:
             kept = [json.dumps(g, sort_keys=True) for g in tpl["hooks"][event]]
             for g in groups if isinstance(groups, list) else [groups]:
                 form = json.dumps(g, sort_keys=True).replace(SIBLING_ROOT_REF, PROJECT_ROOT_REF)
+                # "not the template's", never "the project's own": a copy of a group the template has
+                # since changed is dropped too, and the file cannot tell the two apart.
                 if form not in kept:
-                    lost.append(f'hook group under "{event}" is the project\'s own and is dropped: '
+                    lost.append(f'hook group under "{event}" is not the template\'s and is dropped: '
                                 f'{json.dumps(g, sort_keys=True)}')
     if "statusLine" in doc and "statusLine" in tpl and doc["statusLine"] != tpl["statusLine"]:
         lost.append("statusLine is replaced by the template's")
