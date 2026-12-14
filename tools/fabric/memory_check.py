@@ -748,7 +748,9 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
         known = set(extra_dirs or []).union(tops[tree], *(tops[t_] for t_ in trees), *([tops[engine]] if engine else []))
         # A slice of another corpus whose origin is an engine with no operator/ (a managed project's slice written from
         # agent-fabric) cites the removed layout the same way, unless a tree it may belong to holds an operator/ of its own.
-        slice_gone = nest_gone or ("operator" not in known and any(nested_layout_gone(t_, None) for t_ in trees if t_ != tree))
+        # Trees only: a --known-dir name is no tree that holds an operator/ (round 12 F8).
+        held = set().union(tops[tree], *(tops[t_] for t_ in trees))
+        slice_gone = nest_gone or ("operator" not in held and any(nested_layout_gone(t_, None) for t_ in trees if t_ != tree))
         slice_root = nest_root if nest_gone else operator
         if slice_gone:
             known.add("operator")             # no longer a directory of the tree, but a citation of it is still a path

@@ -1087,6 +1087,19 @@ class EngineCorpus(unittest.TestCase):
         paths = {p["path"]: p for s in doc["sections"] for p in s["paths"]}
         self.assertEqual(paths["operator/x.md"]["status"], "exists", doc)
 
+    def test_a_known_dir_named_operator_does_not_switch_the_step_d_rule_off(self):
+        # --known-dir names a top directory, not a tree that holds one (round 12 F8)
+        self.write(self.operator, "x.md", "x\n")
+        project = os.path.join(self.base, "gzapp")
+        self.write(project, "src/app.py", "x\n")
+        corpus = os.path.join(project, ".agent-fabric", "memory")
+        self.write(corpus, "flutter-dev/domain/c.md",
+                   slice_text(("cited", "See `operator/x.md`."), origins=(("agent-fabric", "agent-fabric"),)))
+        doc = self.run_tool(corpus, "--project", "gzapp", "--known-dir", "operator", operator=self.operator)
+        row = {p["path"]: p for s in doc["sections"] for p in s["paths"]}["operator/x.md"]
+        self.assertEqual(row["status"], "stale-hard", doc)
+        self.assertIn("ADR-045 step D", row.get("why", ""), row)
+
     def test_an_engine_that_still_has_operator_keeps_judging_the_nested_path_in_its_tree(self):
         self.write(self.engine, "operator/docs/legal/x.md", "x\n")
         self.engine_slice(("cited", f"See `{self.NESTED_CITED}`."))
