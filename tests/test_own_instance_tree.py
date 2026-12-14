@@ -93,9 +93,9 @@ EXTRA = {
 
 
 def check_fixture_wins(check) -> None:
-    """With the runner's three exported, a fixture engine with an operator/ of its own is read only once
-    own_instance_tree() ran: before, the tree form names another operator and the git form sends every git
-    reader to another repository (the controls that show the check bites)."""
+    """With the runner's three exported, a fixture operator the case names is read only once own_instance_tree()
+    ran: before, the tree form names another operator and the git form sends every git reader to another
+    repository (the controls that show the check bites). An engine tree never selects its operator/ (step D)."""
     saved = {k: os.environ.get(k) for k in RUNNER_OPERATOR}
     engine = tempfile.mkdtemp(prefix="own-instance-tree-")
     try:
@@ -105,14 +105,13 @@ def check_fixture_wins(check) -> None:
         fixture = os.path.join(engine, "operator")
         os.environ.update(RUNNER_OPERATOR)
         check("control: exported, the runner's operator outranks the fixture's",
-              roots.operator_root(engine=engine) == RUNNER_OPERATOR[roots.ENV_OPERATOR])
+              roots.operator_root() == RUNNER_OPERATOR[roots.ENV_OPERATOR])
         check("control: exported, a git reader asks the runner's operator repository",
               roots.reads_operator_repository(fixture))
         own_instance_tree()
         check("the helper drops all three", not any(k in os.environ for k in RUNNER_OPERATOR),
               {k: os.environ.get(k) for k in RUNNER_OPERATOR})
-        check("…and the fixture's operator tree is the one read", roots.operator_root(engine=engine) == fixture,
-              roots.operator_root(engine=engine))
+        check("…and no exported operator is left to outrank a fixture", not roots.operator_named())
         check("…and a git reader reads the fixture, not an operator repository",
               not roots.reads_operator_repository(fixture))
         # A case that names its own fixture operator (the secret-store suites, test_gzcoord_protocol) after the helper.

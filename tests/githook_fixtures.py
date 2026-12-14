@@ -151,12 +151,13 @@ class Fabric:
         import sys
         sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
         import roots
-        # The operator's policies, wherever the guards under test look for them (step B: <fabric>/operator/policies/);
-        # environ={} so an exported AGENT_FABRIC_OPERATOR cannot move the scratch fabric's own copy.
-        path = roots.policy("authority.json", environ={}, engine=self.fabric)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        # The operator's policies, wherever the guards under test look for them: the fabric's committed operator/
+        # (the nested layout contributors read at HEAD) and the clone beside it (the hooks' owner role, step D).
+        for operator in (os.path.join(self.fabric, "operator"), roots.operator_beside(self.fabric)):
+            path = roots.policy("authority.json", environ={}, root=operator)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
 
     def cleanup(self) -> None:
         for repo in self.repos:

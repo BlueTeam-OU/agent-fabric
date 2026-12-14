@@ -597,8 +597,7 @@ def tree_file_problem(real: str, root: str) -> str | None:
     A committed symlink is the repository's say-so, not the owner's: following
     one out of the tree would put any file the reader can open
     (`/proc/self/environ`, a key) into session context. A link that stays
-    inside it is the repository's own layout (this one links policies/ into
-    operator/), so it is followed: only a regular file whose real path is
+    inside it is the repository's own layout, so it is followed: only a regular file whose real path is
     inside the real root passes."""
     real_root = os.path.realpath(root)
     if os.path.commonpath([real_root, real]) != real_root:

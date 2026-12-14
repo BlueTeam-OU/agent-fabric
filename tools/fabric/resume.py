@@ -176,7 +176,7 @@ def profile_provider(login: str, role: str | None, agent_only: bool = False) -> 
             # A suite that forgot the fixture would read the live agent layer, so its result would depend on
             # which login runs it (j438, j523): under a suite there is no profile instead.
             return None
-        path = roots.routing_profiles(engine=FABRIC)
+        path = roots.routing_profiles()
     try:
         with open(path, encoding="utf-8") as fh:
             prof = json.load(fh)

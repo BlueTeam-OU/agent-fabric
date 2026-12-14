@@ -52,8 +52,14 @@ CONTRACT
            outside the engine: ADR-045 move-plan step D), a path or anchor is judged in the tree that holds it: an
            operator path (on_move_list) in the operator's tree, every other in the engine's (roots.engine_root()).
            A path that is the engine's is never "gone" for being absent from the operator. Known gap: the operator's
-           organisational ADRs (docs/adr/, not yet an item of roots' move list) are judged in the engine until the list names them. Everywhere else, the
-           operator inside the engine or no operator at all, the corpus's one tree holds both and nothing changes.
+           organisational ADRs (docs/adr/, not yet an item of roots' move list) are judged in the engine until the list names them.
+           The other way round, a corpus kept in an engine checkout (its tree holds roots.ENGINE_MARKER and no operator/:
+           agent-fabric's own .agent-fabric/memory after step D) judges a move-list path or anchor in roots.operator_root(),
+           and so does an `agent-fabric:` anchor on a move-list path from any other corpus: the engine keeps no such file,
+           and a leftover of one there proves nothing. That tree absent, what it would hold is gone and the finding names
+           the missing tree, unless AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1: then it is `unchecked` and the run says once
+           (`skipped`) that move-list anchors were not judged. An engine keeping its operator/ (before step D), or an
+           operator inside the corpus's tree, is one tree, as is every path off the move list: nothing changes there.
   VERDICT  per path: `exists` (in the tree or an origin's checkout), `stale-hard`
            (in none of them, and every origin's checkout was here to look in),
            `unchecked` (absent where it was looked, and an origin's checkout is not
@@ -76,12 +82,13 @@ CONTRACT
              unchecked   <slice>  <heading>  <path or anchor>  <why>
              unreadable  <slice>  <why>
            (--all adds `fresh  <slice>  <heading>  <n> path(s)` and
-           `no-anchor  <slice>  <heading>`), then `summary` and the counts.
+           `no-anchor  <slice>  <heading>`), then `skipped  <note>` once for
+           what was set aside (TWO TREES), then `summary` and the counts.
            <slice> is relative to CORPUS. --json prints one document instead:
            {"corpus", "tree", "sections": [{"slice", "heading", "verdict", "role"?,
            "observed"?, "paths": [{"path", "status", "why"?}], "anchors": [{"anchor",
            "path", "project"?, "status", "why"?, "commit"?, "date"?, "subject"?}], "why"?}],
-           "counts": {verdict: n}}.
+           "counts": {verdict: n}, "notes"?: [<note>, …]}.
   stderr   `fabric-memory-check: ` and one line on a refusal.
   exit     0 whatever it found: a report, not a gate; 2 usage or an
            unreadable corpus or tree.
@@ -143,17 +150,13 @@ def tree_of(corpus: str) -> str | None:
     parent = os.path.dirname(corpus)
     if os.path.basename(parent) == ".agent-fabric":
         return os.path.dirname(parent)
-    # The fabric's own memory/ sits in its operator tree, operator/ inside the engine checkout (move-plan step B):
-    # its anchors name engine paths, so the checkout is the tree, not operator/.
-    # An operator named by AGENT_FABRIC_OPERATOR outside the engine is its own tree, whatever its directory is called: the
-    # `operator/` guess below would answer the parent of one that happens to be named `operator`. Where that parent is an engine
-    # checkout (it holds tools/fabric/roots.py: a clone of the engine with its operator/ inside) the guess is right and stands.
-    if roots.operator_named(os.environ) and not os.path.isfile(os.path.join(os.path.dirname(parent), "tools", "fabric", "roots.py")):
-        named, engine_here = (os.path.realpath(roots.operator_root(os.environ)), os.path.realpath(roots.engine_root(os.environ)))
-        if os.path.realpath(parent) == named and os.path.commonpath([named, engine_here]) not in (named, engine_here):
-            return parent
+    # An engine checkout from before move-plan step D kept the fabric's memory/ in its operator/: its anchors name
+    # engine paths, so the checkout is the tree, not operator/. The operator's own repository is its own tree
+    # (engine_of names the engine beside it).
     engine = os.path.dirname(parent)
-    return engine if roots.operator_root(environ={}, engine=engine) == parent else parent
+    if os.path.basename(parent) == "operator" and os.path.isfile(os.path.join(engine, roots.ENGINE_MARKER)):
+        return engine
+    return parent
 
 
 def on_move_list(path: str) -> bool:
@@ -168,12 +171,11 @@ def on_move_list(path: str) -> bool:
 
 
 def engine_of(corpus: str, tree: str, environ=None) -> str | None:
-    """The engine's checkout when `corpus` is the memory/ of the operator's own repository `tree`, outside the engine (AGENT_FABRIC_OPERATOR naming it, step D
-    of docs/split/move-plan.md), else None: the tree holds the paths it is asked about. An operator inside the engine
-    (operator/) or the engine itself is one tree, and the unset variable names none."""
+    """The engine's checkout when `corpus` is the memory/ of the operator's own repository `tree`, outside the engine
+    (roots.operator_root(): AGENT_FABRIC_OPERATOR, else the login's clone since step D of docs/split/move-plan.md),
+    else None: the tree holds the paths it is asked about. An operator inside the engine (operator/) or the engine
+    itself is one tree."""
     environ = os.environ if environ is None else environ
-    if not roots.operator_named(environ):
-        return None
     engine = os.path.realpath(roots.engine_root(environ))
     operator = os.path.realpath(tree)
     # The operator's own project memory (<operator>/.agent-fabric/memory) records the operator project's paths, in its own tree.
@@ -184,20 +186,113 @@ def engine_of(corpus: str, tree: str, environ=None) -> str | None:
     return engine
 
 
-def holder_of(path: str, tree: str, engine: str | None) -> str:
+SKIPPED_WHY = (f"the operator's tree is not here and {roots.ENV_CHECKS_ELSEWHERE}=1: a move-list path is judged by the "
+               "operator repository's CI")
+SKIPPED_NOTE = (f"move-list anchors and paths of the engine's corpora: the operator's tree is not here and "
+                f"{roots.ENV_CHECKS_ELSEWHERE}=1, so they are unchecked; the operator repository's CI judges them")
+
+
+def operator_tree(environ=None) -> tuple[str | None, str | None]:
+    """(the operator's tree a move-list path the engine no longer keeps is judged in, why that path is not judged):
+    roots.operator_root(), there or not. An absent tree is still the answer, so what it would hold is gone and the
+    finding names that tree; only the marker (roots.operator_checks_elsewhere) sets it aside as unchecked. (None, None)
+    when the login has no home to name a clone in: the corpus's tree judges, as it did."""
+    environ = os.environ if environ is None else environ
+    try:
+        root = os.path.abspath(roots.operator_root(environ))
+    except ValueError:
+        return None, None
+    return root, (SKIPPED_WHY if roots.operator_checks_elsewhere(environ, root=root) else None)
+
+
+def engine_operator(tree: str, engine: str | None, operator: str | None) -> str | None:
+    """`operator` when the corpus's own `tree` is an engine checkout that keeps no operator: its move-list paths are
+    then the operator's (ADR-045 step D), else None. An engine with an operator/ (before step D) still serves them
+    through its shims, and an operator inside the tree or equal to it is the one tree; an operator corpus apart from the
+    engine (`engine` set) is engine_of's case."""
+    if engine or not operator or not os.path.isfile(os.path.join(tree, roots.ENGINE_MARKER)):
+        return None
+    if os.path.isdir(os.path.join(tree, "operator")):
+        return None
+    top, real = os.path.realpath(tree), os.path.realpath(operator)
+    return None if os.path.commonpath([top, real]) == top else operator
+
+
+def nested_layout_gone(tree: str, engine: str | None) -> bool:
+    """True when a citation of `operator/…` in this corpus names the nested layout ADR-045 step D removed: a corpus kept
+    in an engine checkout with no operator/ (engine_operator's own condition, apart from where the operator is), or the
+    operator's own corpus apart from an engine (`engine` set) that has none either. A tree that holds operator/ (before
+    step D) keeps judging the path in itself."""
+    if os.path.isdir(os.path.join(tree, "operator")):
+        return False
+    if engine:
+        return not os.path.isdir(os.path.join(engine, "operator"))
+    return os.path.isfile(os.path.join(tree, roots.ENGINE_MARKER))
+
+
+def operator_left(path: str, operator: str | None) -> str | None:
+    """Why `path`, when it starts at operator/, is gone: the engine no longer keeps it, whatever the operator holds.
+    The reason says where the file is only when it is there; else what was found instead. None for any other path."""
+    head, _, rest = path.partition("/")
+    if head != "operator" or not rest:
+        return None
+    if not operator:
+        where = f"; it would be {rest} in the operator repository"
+    elif os.path.lexists(os.path.join(operator, rest)):
+        where = f"; the file is {os.path.join(operator, rest)}"
+    elif not os.path.isdir(operator):
+        where = f"; no operator tree at {operator} to say where {rest} went"
+    else:
+        where = f"; {rest} is not in the operator's tree at {operator} either"
+    return f"the path is gone: operator/ left the engine at ADR-045 step D{where}"
+
+
+def holder_of(path: str, tree: str, engine: str | None, operator: str | None = None) -> str:
     """The tree that holds a repository-relative `path` of a corpus whose own tree is `tree`: the engine's checkout (engine_of)
-    for what is not operator data, the corpus's tree for the rest, and for a path that leaves it (`../`)."""
-    return engine if engine and not path.startswith("../") and not on_move_list(path) else tree
+    for what is not operator data, the operator's (engine_operator) for what is when the tree is an engine, the corpus's
+    tree for the rest, and for a path that leaves it (`../`)."""
+    if path.startswith("../"):
+        return tree
+    if engine and not on_move_list(path):
+        return engine
+    if operator and on_move_list(path):
+        return operator
+    return tree
 
 
 def held_in_trees(path: str, where: list[str], tree: str, engine: str | None, project: str | None = None,
-                  own_project: str | None = None) -> list[str]:
+                  own_project: str | None = None, operator: str | None = None) -> list[str]:
     """`where` with the corpus's tree read as the tree that holds `path`. An anchor that names a project other than the
     corpus's own (`blueteam-fabric:tools/…`) is that project's claim: its checkout may be the very tree of the corpus, and the
-    engine holding the file does not make the claim true, so it is judged where it says and never re-routed."""
+    engine holding the file does not make the claim true, so it is judged where it says and never re-routed here
+    (check() sends an `agent-fabric:` one on the move list to the operator, the tree that now holds it)."""
     if project and _current(project) != _current(own_project):
         return list(where)
-    return [holder_of(path, tree, engine) if t_ == tree else t_ for t_ in where]
+    return [holder_of(path, tree, engine, operator) if t_ == tree else t_ for t_ in where]
+
+
+def judged_trees(path: str, where: list[str], missing: list[str], tree: str, engine: str | None, own_project: str | None,
+                 project: str | None = None, operator: tuple[str | None, str | None] | None = None) -> tuple[list[str], list[str], bool]:
+    """(the trees `path` is looked for in, why one that should have been is not here, whether it was set aside under the
+    marker) for a corpus whose own tree is `tree`, given `where` and `missing` as the slice's origins (or named_trees, for
+    an anchor naming `project`) give them. `operator` is operator_tree()'s answer, asked of the environment when None.
+    check() and memory_hint both ask here, so a hint diffs the file in the tree the verdict read."""
+    op_root, op_skip = None, None
+    if not path.startswith("../") and on_move_list(path):
+        op_root, op_skip = operator_tree() if operator is None else operator
+    routed = engine_operator(tree, engine, op_root)
+    named_other = bool(project) and _current(project) != _current(own_project)
+    if op_root and named_other and _current(project) == layout.FABRIC_PROJECT_ID:
+        # `agent-fabric:policies/…` from another project's corpus: the engine checkout beside it keeps no such file
+        # since step D (a leftover proves nothing), so the claim is the operator's, wherever the corpus is.
+        where, missing = [op_root], []
+    elif routed and not named_other:
+        where = held_in_trees(path, where, tree, engine, project, own_project, routed)
+    else:
+        return held_in_trees(path, where, tree, engine, project, own_project), missing, False
+    if op_skip:
+        return [], [op_skip], True
+    return where, missing, False
 
 
 def own_project_of(corpus: str, given: str | None) -> str | None:
@@ -357,7 +452,14 @@ def status(path: str, tree: str, trees: list[str], missing: list[str]) -> tuple[
         return "exists", None                 # it is there, in the corpus's tree or in an origin's
     if missing:
         return "unchecked", "; ".join(missing)
-    return "stale-hard", None
+    return "stale-hard", _no_tree([tree, *trees])
+
+
+def _no_tree(trees: list[str]) -> str | None:
+    """Why a path is gone when a tree it was looked for in is not there at all (the operator's clone of a login that has
+    none): the finding names the tree, so it reads as the missing clone it is rather than as a section gone wrong."""
+    gone = [t for t in dict.fromkeys(trees) if not os.path.isdir(t)]
+    return f"there is no tree at {', '.join(gone)}" if gone else None
 
 
 class NoHistory(Exception):
@@ -539,7 +641,8 @@ def judge_anchor(anchor: str, trees: list[str], missing: list[str], observed: st
             return {**row, "status": "unchecked", "why": "the path leaves its tree through a link"}
         if missing:
             return {**row, "status": "unchecked", "why": "; ".join(missing)}
-        return {**row, "status": "stale-hard", "why": "the path is gone"}
+        absent = _no_tree(trees)
+        return {**row, "status": "stale-hard", "why": "the path is gone" + (f": {absent}" if absent else "")}
     where = present[0]
     if symbol:
         unknown: list[str] = []
@@ -593,21 +696,32 @@ _FROM_ENVIRONMENT = object()
 
 
 def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: str | None = None,
-          history: History | None = None, engine=_FROM_ENVIRONMENT) -> list[dict]:
+          history: History | None = None, engine=_FROM_ENVIRONMENT, notes: list[str] | None = None) -> list[dict]:
     """`engine`: the engine's checkout when `tree` is the operator's repository apart from it (engine_of; the default
-    asks the environment), whose paths are then judged there, each in the tree that holds it; None for one tree."""
+    asks the environment), whose paths are then judged there, each in the tree that holds it; None for one tree.
+    A move-list path the engine no longer keeps is judged in the operator's tree (TWO TREES). `notes` gets SKIPPED_NOTE,
+    once however many corpora share the list, when such paths were set aside under the marker."""
     if not os.path.isdir(corpus):
         raise Refused(f"no corpus at {corpus}")
     history = history or History()
     own = own_project_of(corpus, project)
     if engine is _FROM_ENVIRONMENT:
         engine = engine_of(corpus, tree)
+    operator, operator_skipped = operator_tree()
+    routed = engine_operator(tree, engine, operator)
+    skipped = False
+    nest_gone = nested_layout_gone(tree, engine)
+    # where operator/<rest> went: the corpus's own tree when it is the operator's, else the operator this run reads
+    nest_root = tree if engine else operator
 
     def holder(path: str) -> str:
-        return holder_of(path, tree, engine)
+        return holder_of(path, tree, engine, routed)
 
-    def held_in(path: str, where: list[str], project: str | None = None) -> list[str]:
-        return held_in_trees(path, where, tree, engine, project, own)
+    def judged_in(path: str, where: list[str], missing: list[str], project: str | None = None) -> tuple[list[str], list[str]]:
+        nonlocal skipped
+        where, missing, set_aside = judged_trees(path, where, missing, tree, engine, own, project, (operator, operator_skipped))
+        skipped = skipped or set_aside
+        return where, missing
 
     rows = []
     tops: dict[str, set[str]] = {tree: known_dirs(tree)}      # a tree that cannot be read is a refusal, slices or none
@@ -632,22 +746,43 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
         trees = usable
         # What is a path is what any tree the slice may belong to has at its top level.
         known = set(extra_dirs or []).union(tops[tree], *(tops[t_] for t_ in trees), *([tops[engine]] if engine else []))
+        # A slice of another corpus whose origin is an engine with no operator/ (a managed project's slice written from
+        # agent-fabric) cites the removed layout the same way, unless a tree it may belong to holds an operator/ of its own.
+        # Trees only: a --known-dir name is no tree that holds an operator/ (round 12 F8).
+        held = set().union(tops[tree], *(tops[t_] for t_ in trees))
+        slice_gone = nest_gone or ("operator" not in held and any(nested_layout_gone(t_, None) for t_ in trees if t_ != tree))
+        slice_root = nest_root if nest_gone else operator
+        if slice_gone:
+            known.add("operator")             # no longer a directory of the tree, but a citation of it is still a path
         for heading, text in sl["sections"].items():
             paths = []
             for p in cited(text, known):
-                state, why = status(p, tree if p.startswith("../") else holder(p), held_in(p, trees), missing)
+                gone = operator_left(p, slice_root) if slice_gone else None
+                if gone:
+                    paths.append({"path": p, "status": "stale-hard", "why": gone})
+                    continue
+                where, why_not = judged_in(p, trees, missing)
+                state, why = status(p, tree if p.startswith("../") else holder(p), where, why_not)
                 paths.append({"path": p, "status": state, **({"why": why} if why else {})})
             observed, role = observed_of(text)
             anchors = []
             for a in slices.anchors_of(text):
-                project = anchor_syntax.split(a)[0]
+                project, path, _symbol = anchor_syntax.split(a)
+                gone = operator_left(path, slice_root) if slice_gone and (not project or _current(project) == own) else None
                 where, why = named_trees(project, sl["meta"], tree, own) if project else (trees, missing)
-                anchors.append(judge_anchor(a, held_in(anchor_syntax.split(a)[1], where, project), why, observed, history))
+                if not gone and project and any(nested_layout_gone(w, None) for w in where):
+                    gone = operator_left(path, operator)      # `agent-fabric:operator/…` from another project's corpus
+                if gone:
+                    anchors.append({"anchor": a, "path": path, **({"project": project} if project else {}), "status": "stale-hard", "why": gone})
+                    continue
+                anchors.append(judge_anchor(a, *judged_in(path, where, why, project), observed, history))
             row = {"slice": sl["rel"], "heading": heading, "verdict": verdict_of(paths, anchors, observed), "paths": paths, "anchors": anchors,
                    **({"observed": observed} if observed else {}), **({"role": role} if role else {})}
             if anchors and observed is None and row["verdict"] == "unchecked" and not any(a["status"] == "unchecked" for a in anchors):
                 row["why"] = "the section has anchors and no Observed date, so a change since it was written cannot be judged"
             rows.append(row)
+    if skipped and notes is not None and SKIPPED_NOTE not in notes:
+        notes.append(SKIPPED_NOTE)
     return rows
 
 
@@ -684,7 +819,7 @@ def counts(rows: list[dict]) -> dict[str, int]:
     return {v: sum(1 for r in rows if r["verdict"] == v) for v in VERDICTS}
 
 
-def lines(rows: list[dict], show_all: bool) -> list[str]:
+def lines(rows: list[dict], show_all: bool, notes: list[str] | None = None) -> list[str]:
     out = []
     for r in rows:
         if r["verdict"] == "unreadable":
@@ -710,6 +845,7 @@ def lines(rows: list[dict], show_all: bool) -> list[str]:
             out.append("\t".join(("no-anchor", r["slice"], r["heading"])))
     c = counts(rows)
     stale_slices = len({r["slice"] for r in rows if r["verdict"] == "stale-hard"})
+    out.extend(f"skipped\t{n}" for n in notes or [])
     out.append("summary\t" + ", ".join(f"{c[v]} {v}" for v in VERDICTS) + f"; {stale_slices} slice(s) cite a path that is gone")
     return out
 
@@ -741,15 +877,17 @@ def main(argv: list[str]) -> int:
         tree = os.path.abspath(a.tree) if a.tree else tree_of(corpus)
         if tree is None:
             raise Refused(f"{corpus} is not a memory/ directory: name the tree its paths belong to with --tree")
-        # --tree says where the paths are: one tree, however the environment names the operator.
-        rows = check(corpus, tree, a.known_dir, layout.current_project(a.project), **({"engine": None} if a.tree else {}))
+        # --tree says where the paths are: one tree, however the environment names the operator (but a tree that is an
+        # engine checkout still judges its move-list paths in the operator's, which the engine no longer keeps).
+        notes: list[str] = []
+        rows = check(corpus, tree, a.known_dir, layout.current_project(a.project), notes=notes, **({"engine": None} if a.tree else {}))
     except Refused as e:
         print(f"fabric-memory-check: {e}", file=sys.stderr)
         return 2
     if a.json:
-        print(json.dumps({"corpus": corpus, "tree": tree, "sections": rows, "counts": counts(rows)}, ensure_ascii=False))
+        print(json.dumps({"corpus": corpus, "tree": tree, "sections": rows, "counts": counts(rows), **({"notes": notes} if notes else {})}, ensure_ascii=False))
     else:
-        print("\n".join(lines(rows, a.all)))
+        print("\n".join(lines(rows, a.all, notes)))
     return 0
 
 

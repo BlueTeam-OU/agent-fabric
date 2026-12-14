@@ -149,7 +149,7 @@ def host_registry_findings(root: str) -> list[str]:
     placement names a known host. Placement is where an account is, never
     who it is — the schema forbids anything else in a host entry."""
     findings: list[str] = []
-    path = roots.hosts_registry(engine=root, environ=lint_environ())
+    path = roots.hosts_registry(environ=lint_environ())
     if not os.path.exists(path):
         return findings
     where = "runtime/hosts/registry.json"
@@ -241,7 +241,7 @@ def agentd_unit_findings(root: str) -> list[str]:
     return []
 
 
-def candidate_role_findings(root: str, catalog: dict[str, Any] | None,
+def candidate_role_findings(catalog: dict[str, Any] | None,
                             taxonomy_roles: dict[str, set[str]]) -> list[str]:
     """`candidate: true` in the catalogue means the role has not yet proved
     it carries its own weight. The proof is structural, not remembered
@@ -251,7 +251,7 @@ def candidate_role_findings(root: str, catalog: dict[str, Any] | None,
     candidate; the flag must go in the same change that made it true."""
     if not catalog:
         return []
-    path = roots.hosts_registry(engine=root, environ=lint_environ())
+    path = roots.hosts_registry(environ=lint_environ())
     try:
         placement = (json.load(open(path, encoding="utf-8")).get("placement") or {})
     except (OSError, ValueError):

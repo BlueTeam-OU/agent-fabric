@@ -90,7 +90,7 @@ class Unreadable(Exception):
 
 def registry_projects() -> dict[str, dict]:
     try:
-        with open(roots.projects_registry(engine=roots.code_root()), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             doc = json.load(fh)
         projects = doc["projects"]
         if not isinstance(projects, dict):

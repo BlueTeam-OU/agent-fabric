@@ -6,8 +6,8 @@ WHY IT NO LONGER INSTALLS. The plugin used to be installed per account, at user 
 could rewrite the bridge its next launch starts (the owner's exception to rule 3, A 2026-12-08). The way out is a root-owned directory
 marketplace that the host's managed settings name; with those keys Claude Code loads the plugin from there, takes its options from the
 managed `pluginConfigs`, and itself withdraws a user-scope record at session start (read back by fabric-coordinator for j1359,
-2026-12-08, claude 2.1.332: operator/docs/live-checks/2026-12-08-channel-plugin-managed-marketplace.md, which lands with the root
-side's pull request). So what is left of this action is cleanup, never the
+2026-12-08, claude 2.1.332: docs/live-checks/2026-12-08-channel-plugin-managed-marketplace.md in the operator repository,
+blueteam-fabric). So what is left of this action is cleanup, never the
 security boundary. The op name and its signing stay: `upgrade fabric` still ends with it, and the operator still sends it.
 
 THE REQUEST has no arguments; nothing in a request names a path or a name. The plugin and marketplace names are the pin's channel_plugin.

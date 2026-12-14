@@ -67,7 +67,7 @@ def adr_findings(root: str | None = None, operator_absent: bool = False) -> list
     # The records are instance data (ADR-045 rule 2): the operator's tree
     # when one is exported, else the fabric this lint was handed.
     engine = root or layout.FABRIC_ROOT
-    tree = roots.operator_root(engine=engine)
+    tree = roots.operator_root()
     if operator_absent:
         if not os.path.isdir(roots.adr_dir(root=engine)):
             return []
@@ -122,7 +122,7 @@ def doc_path_findings(root: str | None = None, operator_absent: bool = False) ->
     # engine's, and the numbers the engine keeps reserved for the ones that moved. Either tree alone calls the
     # other's citations dangling.
     numbers: set[str] = set()
-    for adr_dir in {roots.adr_dir(engine=root), roots.engine_adr_dir(engine=root)}:
+    for adr_dir in {roots.adr_dir(), roots.engine_adr_dir(engine=root)}:
         if os.path.isdir(adr_dir):
             numbers |= {f[4:7] for f in os.listdir(adr_dir) if f.startswith("ADR-") and f[4:7].isdigit()}
             try:
@@ -146,7 +146,7 @@ def doc_path_findings(root: str | None = None, operator_absent: bool = False) ->
     # while the engine tracks operator/, its docs/adr/ is its own, and a citation found only under operator/
     # stays a finding as it always was (review of #870, F5).
     operator_dirs = () if any(f.startswith("operator/") for f in files) else (
-        ("docs/live-checks/", roots.live_checks_dir(engine=root)), ("docs/adr/", roots.adr_dir(engine=root)))
+        ("docs/live-checks/", roots.live_checks_dir()), ("docs/adr/", roots.adr_dir()))
     out: list[str] = []
     for rel in files:
         if rel.startswith(exempt) or "/test_" in f"/{rel}" or "/tests/" in f"/{rel}":
@@ -195,7 +195,7 @@ def harness_source_findings(root: str | None = None, live_checks: bool = True) -
         if not meta.get(key):
             out.append(f"{HARNESS_SOURCE}: no `{key}` — the build and model it was captured on, when, and the live check that shows it")
     source = str(meta.get("source") or "")
-    if source and (not source.startswith("docs/live-checks/") or live_checks and not os.path.isfile(os.path.join(roots.live_checks_dir(engine=root), source[len("docs/live-checks/"):]))):
+    if source and (not source.startswith("docs/live-checks/") or live_checks and not os.path.isfile(os.path.join(roots.live_checks_dir(), source[len("docs/live-checks/"):]))):
         out.append(f"{HARNESS_SOURCE}: source {source!r} is not an existing docs/live-checks/ note")
     body = FRONTMATTER_RE.sub("", text)
     n = body.count(HARNESS_PLACEHOLDER)
@@ -398,12 +398,12 @@ def project_tools_findings(root: str) -> list[str]:
     import shlex
     out: list[str] = []
     try:
-        projects = (json.load(open(roots.projects_registry(engine=root), encoding="utf-8"))
+        projects = (json.load(open(roots.projects_registry(), encoding="utf-8"))
                     .get("projects") or {})
     except (OSError, ValueError):
         return out
     try:
-        roles = {r["id"] for r in json.load(open(roots.role_catalog(engine=root),
+        roles = {r["id"] for r in json.load(open(roots.role_catalog(),
                                                  encoding="utf-8"))["roles"]}
     except (OSError, ValueError, KeyError, TypeError):
         roles = None
@@ -469,14 +469,14 @@ def project_tools_findings(root: str) -> list[str]:
     return out
 
 
-def client_findings(root: str) -> list[str]:
+def client_findings() -> list[str]:
     """Every project names a client that projects/clients.json defines
     (ADR-045 §5 rule 5): a working copy resolves remote -> project ->
     client, and a client missing there resolves to nothing. Beside the
     registry, so an operator tree carries both. Every tree whose registry has
     projects is judged: deleting clients.json and every client field must not
     pass lint."""
-    reg_path = roots.projects_registry(engine=root)
+    reg_path = roots.projects_registry()
     clients_path = os.path.join(os.path.dirname(reg_path), "clients.json")
     if not os.path.exists(reg_path):
         return []
@@ -501,16 +501,16 @@ def client_findings(root: str) -> list[str]:
     return findings
 
 
-def _registry_projects(root: str) -> dict[str, Any] | None:
+def _registry_projects() -> dict[str, Any] | None:
     try:
-        with open(roots.projects_registry(engine=root), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             projects = json.load(fh).get("projects") or {}
     except (OSError, ValueError, AttributeError):
         return None  # the registry's own parse is reported elsewhere
     return projects if isinstance(projects, dict) else None
 
 
-def project_rename_findings(root: str) -> list[str]:
+def project_rename_findings() -> list[str]:
     """`renamed_from` (the ids a project had) and `programs` (the names of the project's own binaries, which a generic file may
     name) of projects/registry.json. An old id resolves to exactly one project (workingcopy.canonical_project), so it is a
     well-formed id, no project's current id (a new project registered under it would be shadowed, or would shadow), not the
@@ -518,7 +518,7 @@ def project_rename_findings(root: str) -> list[str]:
     old id: the exemption it gives a generic file must not cover a project that did not declare it. The project's own id or
     old id may be a program (a binary keeps the name it shipped under): it is that project's name, and old ids are not
     counted by the generic-file rule."""
-    projects = _registry_projects(root)
+    projects = _registry_projects()
     if not projects:
         return []
     from registry_id import REGISTRY_ID
@@ -570,7 +570,7 @@ def _settings_repo_name(v: str) -> bool:
     return re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", v) is not None and all(x not in (".", "..") for x in v.split("/"))
 
 
-def settings_repo_findings(root: str) -> list[str]:
+def settings_repo_findings() -> list[str]:
     """Every client some registered project names has a `settings_repo` in
     projects/clients.json, an <owner>/<repo>: from step C (the reader in
     tools/fabric/github/arm_policy.py) fabric-pr arm reads a repository's
@@ -581,7 +581,7 @@ def settings_repo_findings(root: str) -> list[str]:
     copied here because lint does not import tools/fabric/github. A client
     without projects needs none. A client missing from clients.json
     is client_findings' to report."""
-    reg_path = roots.projects_registry(engine=root)
+    reg_path = roots.projects_registry()
     clients_path = os.path.join(os.path.dirname(reg_path), "clients.json")
     try:
         projects = json.load(open(reg_path, encoding="utf-8")).get("projects") or {}
@@ -610,7 +610,7 @@ def license_findings(root: str, registry: bool = True) -> list[str]:
     project with no stated license cannot be reasoned about) but binds
     nothing here. A project's knowledge never lives here at all."""
     findings: list[str] = []
-    reg_path = roots.projects_registry(engine=root)
+    reg_path = roots.projects_registry()
     reuse_path = os.path.join(root, "REUSE.toml")
     # Without `registry` (no operator here by design, roots.operator_checks_elsewhere) the registry's half is
     # lint's to say skipped, and this repository's own licence below is still judged.
@@ -624,7 +624,7 @@ def license_findings(root: str, registry: bool = True) -> list[str]:
         lic = entry.get("license")
         if not isinstance(lic, str) or not lic:
             findings.append(f"projects/registry.json: project {pid!r} names no license")
-        if os.path.isdir(roots.memory_dir("projects", pid, engine=root)):
+        if os.path.isdir(roots.memory_dir("projects", pid)):
             findings.append(f"memory/projects/{pid}/: a project's knowledge lives in the project's repository "
                             "(<working copy>/.agent-fabric/memory/), not here")
     if not os.path.exists(reuse_path):
@@ -707,9 +707,9 @@ def agent_source_findings(root: str) -> list[str]:
         if name.endswith(".md"):
             sources.append((os.path.join("runtime", "claude-code", "agents", name),
                             os.path.join(agents, name)))
-    locales = os.path.join(roots.role_dir("language-culture", engine=root), "locale")
+    locales = os.path.join(roots.role_dir("language-culture"), "locale")
     for suffix in sorted(os.listdir(locales)) if os.path.isdir(locales) else []:
-        worker = os.path.join(roots.locale_dir("language-culture", suffix, engine=root), "worker.md")
+        worker = os.path.join(roots.locale_dir("language-culture", suffix), "worker.md")
         if os.path.isfile(worker):
             sources.append((f"identities/roles/language-culture/locale/{suffix}/worker.md", worker))
     for rel, path in sources:
@@ -796,7 +796,7 @@ SKILL_CUE_RE = re.compile(r"\b(when|before|whenever)\b", re.I)
 def skill_findings(root: str) -> list[str]:
     findings: list[str] = []
     try:
-        placement = (json.load(open(roots.hosts_registry(engine=root, environ=lint_environ()),
+        placement = (json.load(open(roots.hosts_registry(environ=lint_environ()),
                                     encoding="utf-8")).get("placement") or {})
     except (OSError, ValueError):
         placement = {}
@@ -831,13 +831,13 @@ def skill_findings(root: str) -> list[str]:
     return findings
 
 
-def declared_programs(root: str) -> list[re.Pattern]:
+def declared_programs() -> list[re.Pattern]:
     """One pattern per program name a project's registry entry declares (`programs`): the name as a word, whatever follows it
     that is no letter or digit (`deck-bin.service`, `deck-bin_x`). The pattern only finds where a program is named; what it
     exempts is decided in `project_name_findings`, by span, so a program never hides an id that continues it.
     A malformed `programs` declares nothing: project_rename_findings reports it, and a name nobody can read is no exemption."""
     out: dict[str, None] = {}
-    for entry in (_registry_projects(root) or {}).values():
+    for entry in (_registry_projects() or {}).values():
         programs = entry.get("programs") if isinstance(entry, dict) else None
         if isinstance(programs, list):
             out.update((p, None) for p in programs if isinstance(p, str) and PROGRAM_NAME.fullmatch(p))
@@ -853,7 +853,7 @@ def generic_files(root: str, roles: bool = True):
             if rel == "identities/roles" and not roles:
                 continue
             # The roles are the operator's (move-plan step B), read where roots puts them, not through a shim.
-            base = roots.roles_dir(engine=root) if rel == "identities/roles" else os.path.join(root, rel)
+            base = roots.roles_dir() if rel == "identities/roles" else os.path.join(root, rel)
             if not os.path.isdir(base):
                 continue
             for dirpath, dirnames, filenames in os.walk(base):
@@ -892,13 +892,13 @@ def project_name_findings(root: str) -> list[str]:
     hides the shorter id inside it (`deck`). Old ids (`renamed_from`) are not counted here: nothing writes one."""
     findings: list[str] = []
     try:
-        ids = sorted((json.load(open(roots.projects_registry(engine=root), encoding="utf-8")).get("projects") or {}).keys())
+        ids = sorted((json.load(open(roots.projects_registry(), encoding="utf-8")).get("projects") or {}).keys())
     except (OSError, ValueError):
         return findings
     ids = [i for i in ids if i not in (layout.FABRIC_PROJECT_ID, OPERATOR_PROJECT_ID)]
     if not ids:
         return findings
-    programs = declared_programs(root)
+    programs = declared_programs()
     pats = []
     for pid in ids:
         pats.append(re.compile(r"(?<![A-Za-z0-9])" + re.escape(pid) + r"(?![A-Za-z0-9.])", re.I))
@@ -926,7 +926,7 @@ def load_hashed_names(root: str) -> None:
     """HASHED_NAMES from the engine's hashes, when the fleet's own list is absent; a missing or broken hashes file leaves
     it empty, and hashed_findings says so."""
     HASHED_NAMES.clear()
-    if os.path.lexists(roots.policy("hygiene.json", engine=root)):
+    if os.path.lexists(roots.policy("hygiene.json")):
         return
     try:
         HASHED_NAMES.update(hygiene_hashes.load(os.path.join(root, hygiene_hashes.HASHES_FILE)))
@@ -1031,14 +1031,14 @@ def review_lens_findings(root: str) -> list[str]:
     return findings
 
 
-def key_lineage_findings(root: str) -> list[str]:
+def key_lineage_findings() -> list[str]:
     """ADR-038 §5 rule 2: every committed agent key is the one its
     lineage records and carries its parent's certification. Read by
     tools/fabric/secretstore/lineage.py in a throwaway keyring: a module of
     the standard library alone, fenced from contributors, so that no
     contributor change makes this answer clean (review of #106). No keys
     committed yet is clean; a host without gpg is said, not passed silently."""
-    if not os.path.isdir(roots.keys_dir(engine=root)):
+    if not os.path.isdir(roots.keys_dir()):
         return []
     if not shutil.which("gpg"):
         return ["identities/keys/: gpg is not installed here, so no key's lineage could be checked"]
@@ -1048,4 +1048,4 @@ def key_lineage_findings(root: str) -> list[str]:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     # Keys are instance data (ADR-045): verify takes the tree that holds identities/keys.
-    return mod.verify(roots.operator_root(engine=root))
+    return mod.verify(roots.operator_root())

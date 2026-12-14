@@ -37,10 +37,12 @@ The working copy for a project comes from, in order: an explicit
 managed project of its own, this checkout, whatever else names another; then
 `$AGENT_FABRIC_WORKING_COPY`, and the agent's runtime binding (the
 session-start hook records the working copy it started in). Links written
-into a project's INDEX.md are relative to the working copy root; a
-fabric-side slice (charter, domain, memory/shared) is linked as
-`../agent-fabric/<path>`, the sibling-checkout layout every adapter already
-assumes.
+into a project's INDEX.md are relative to the working copy root; a slice of
+the operator's tree (charter, domain, memory/shared) is linked as
+`../blueteam-fabric/<path>`, the operator's clone, and an engine file as
+`../agent-fabric/<path>`: the sibling-checkout layout provisioning makes
+(link_rel; an index rendered before move-plan step D keeps the older
+spelling until a drain renders it again, legacy_link_rels).
 
 A project's memory is never under this repository: `memory/projects/`
 was the pre-migration location, honoured by a runtime branch until
@@ -73,6 +75,11 @@ PROJECT_DIRNAME = ".agent-fabric"
 PROJECT_MEMORY_SUBDIR = os.path.join(".agent-fabric", "memory")
 PROJECT_ROLES_SUBDIR = os.path.join(PROJECT_DIRNAME, "roles")
 FABRIC_LINK_PREFIX = "../agent-fabric"
+# How a project's INDEX.md reaches a file of the operator's tree since move-plan step D: through the operator's clone
+# beside the engine's (roots.operator_clone), the engine keeping neither operator/ nor step B's shims. An index
+# rendered before then reaches the same file through FABRIC_LINK_PREFIX (bare, in agent-fabric's own index), and
+# keeps that spelling until a drain renders it again: every reader of a link takes both (legacy_link_rels).
+OPERATOR_LINK_PREFIX = "../" + os.path.basename(roots.operator_clone(""))
 FABRIC_PROJECT_ID = "agent-fabric"
 
 # charter: the function; brief: how the role works day to day, in any
@@ -153,7 +160,7 @@ def project_ids() -> list[str]:
     """Every project the registry knows, sorted — the set whose hygiene
     lists a slice is held to, since a slice travels into every one."""
     try:
-        with open(roots.projects_registry(engine=FABRIC_ROOT), encoding="utf-8") as fh:
+        with open(roots.projects_registry(), encoding="utf-8") as fh:
             return sorted((json.load(fh).get("projects") or {}).keys())
     except (OSError, ValueError):
         return []
@@ -164,7 +171,7 @@ _REGISTRY_READ: dict[str, tuple[tuple[int, int], dict]] = {}
 
 def _registry() -> dict | None:
     """The projects registry, re-read only when its file changes: a memory index asks once per anchor. None when it cannot be read."""
-    path = roots.projects_registry(engine=FABRIC_ROOT)
+    path = roots.projects_registry()
     try:
         st = os.stat(path)
         stamp = (st.st_mtime_ns, st.st_size)
@@ -200,7 +207,7 @@ def known_project_ids() -> list[str]:
 
 
 def roles_dir() -> str:
-    return roots.roles_dir(engine=FABRIC_ROOT)
+    return roots.roles_dir()
 
 
 def prompt_dir() -> str:
@@ -216,7 +223,7 @@ def role_dir(role: str) -> str:
 
 
 def catalog_path() -> str:
-    return roots.role_catalog(engine=FABRIC_ROOT)
+    return roots.role_catalog()
 
 
 def list_roles() -> list[str]:
@@ -228,15 +235,15 @@ def list_roles() -> list[str]:
 
 
 def domain_dir(domain: str) -> str:
-    return roots.memory_dir("domains", domain, engine=FABRIC_ROOT)
+    return roots.memory_dir("domains", domain)
 
 
 def shared_dir() -> str:
-    return roots.memory_dir("shared", engine=FABRIC_ROOT)
+    return roots.memory_dir("shared")
 
 
 def agent_memory_dir(agent: str) -> str:
-    return roots.memory_dir("agents", agent, engine=FABRIC_ROOT)
+    return roots.memory_dir("agents", agent)
 
 
 # --- project homes ----------------------------------------------------------
@@ -337,7 +344,7 @@ def project_taxonomy_path(project: str) -> str | None:
         candidate = os.path.join(wc, PROJECT_DIRNAME, "taxonomy.json")
         if os.path.isfile(candidate):
             return candidate
-    here = os.path.join(roots.projects_dir(engine=FABRIC_ROOT), project, "taxonomy.json")
+    here = os.path.join(roots.projects_dir(), project, "taxonomy.json")
     return here if os.path.isfile(here) else None
 
 
@@ -427,7 +434,7 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
     # generic ones sat at the end of the fabric's list: a handle in a home
     # path is rewritten as the handle first, as it was.
     sources: list[tuple[str, str, str | None]] = [
-        (roots.policy("hygiene.json", engine=FABRIC_ROOT), "fabric hygiene", None),
+        (roots.policy("hygiene.json"), "fabric hygiene", None),
         (HYGIENE_GENERIC, "generic hygiene", None)]
     for pid in projects or []:
         path = project_hygiene_path(pid)
@@ -513,35 +520,39 @@ def shared_home(klass: str, project: str | None = None) -> str:
 
 
 def fabric_sides() -> list[str]:
-    """The trees an index reaches through `../agent-fabric/`: the operator's
-    (instance data: slices, charters, briefs; ADR-045 rule 2) first, then
-    this checkout. Two trees since ADR-045 step B, the operator's being this
-    checkout's operator/ unless one is exported; one only for a fixture laid
-    out as the old layout. Until stage 4 both are named by the one sibling
-    prefix."""
+    """The trees an index reaches back into: the operator's (instance data:
+    slices, charters, briefs; ADR-045 rule 2) first, then this checkout. Two
+    trees, the operator's being roots.operator_root() (the login's clone unless
+    one is exported); one only for a fixture laid out as the old layout."""
     engine = os.path.abspath(FABRIC_ROOT)
-    operator = os.path.abspath(roots.operator_root(engine=engine))
+    operator = os.path.abspath(roots.operator_root())
     return [operator] if operator == engine else [operator, engine]
+
+
+def _operator_side() -> str | None:
+    """The operator's tree when it is not the engine's (fabric_sides), else None: a fixture laid out as the old layout."""
+    sides = fabric_sides()
+    return sides[0] if len(sides) > 1 else None
 
 
 def link_rel(path: str, project: str | None = None) -> str:
     """A path as an index writes it. Relative to the project's link root; a
     fabric-side path seen from a project's repository is linked through the
-    sibling checkout (`../agent-fabric/...`)."""
+    sibling checkout that holds it: `../blueteam-fabric/...` for the
+    operator's tree, `../agent-fabric/...` for the engine's. With no project,
+    a file of the operator's tree is labelled as its place in this checkout
+    (`identities/...`), the fabric's own view, which fabric_path() finds again."""
     path = os.path.abspath(path)
     fabric = os.path.abspath(FABRIC_ROOT)
-    # A file in the operator's tree is linked as its place in this checkout
-    # would be: an index's links and the fabric's own labels (`identities/...`)
-    # read the same whichever tree holds it, and fabric_path() finds it again
-    # (until stage 4 both are reached through the one sibling prefix). Not
-    # when that tree is the project's own working copy: its slices are linked
-    # from where it stands, like any project's (re-review of #125).
+    operator = _operator_side()
+    in_operator = operator is not None and os.path.commonpath([path, operator]) == operator
+    # Not when the operator's tree is the project's own working copy: its slices are linked from where it stands,
+    # like any project's (re-review of #125).
     base = os.path.abspath(project_link_root(project)) if project else fabric
-    for side in fabric_sides():
-        if os.path.commonpath([path, side]) == side:
-            if os.path.abspath(side) != base:
-                path = os.path.join(fabric, os.path.relpath(path, side))
-            break
+    if in_operator and project and operator != base:
+        return os.path.join(OPERATOR_LINK_PREFIX, os.path.relpath(path, operator))
+    if in_operator and operator != base:
+        path = os.path.join(fabric, os.path.relpath(path, operator))
     # The fabric first, when it is not the base itself: a checkout of the
     # fabric may sit INSIDE the working copy (CI checks it out under the
     # workspace), and a fabric slice is still reached through the sibling
@@ -551,17 +562,45 @@ def link_rel(path: str, project: str | None = None) -> str:
     return os.path.relpath(path, base)
 
 
+def legacy_link_rels(path: str, project: str | None = None) -> list[str]:
+    """The spellings an index rendered before move-plan step D used for `path`, other than link_rel's: a file of
+    the operator's tree at its old place in the engine, behind FABRIC_LINK_PREFIX, or bare in agent-fabric's own
+    index. Empty for any other path. A reader that matches an index's links takes these too, until the first
+    drain after step E renders every index again."""
+    path = os.path.abspath(path)
+    operator = _operator_side()
+    if not project or operator is None or os.path.commonpath([path, operator]) != operator:
+        return []
+    base = os.path.abspath(project_link_root(project))
+    if base == operator:
+        return []
+    fabric = os.path.abspath(FABRIC_ROOT)
+    rel = os.path.relpath(path, operator)
+    old = rel if base == fabric else os.path.join(FABRIC_LINK_PREFIX, rel)
+    return [old] if old != link_rel(path, project) else []
+
+
 def resolve_link(link: str, project: str | None = None) -> str:
-    """The absolute path an index link denotes (the inverse of link_rel)."""
+    """The absolute path an index link denotes (the inverse of link_rel). A
+    link spelled before move-plan step D (legacy_link_rels) resolves to the
+    operator's file it meant, now that no shim serves it in the engine."""
+    sides = fabric_sides()
+    if link.startswith(OPERATOR_LINK_PREFIX + "/"):
+        return os.path.join(sides[0], link[len(OPERATOR_LINK_PREFIX) + 1:])
     if link.startswith(FABRIC_LINK_PREFIX + "/"):
         rel = link[len(FABRIC_LINK_PREFIX) + 1:]
-        sides = fabric_sides()
         # The operator's tree holds what an index links to; a file found only
         # in the engine's (a template) is the engine's.
         return next((os.path.join(t, rel) for t in sides if os.path.exists(os.path.join(t, rel))),
                     os.path.join(sides[0], rel))
     base = project_link_root(project) if project else FABRIC_ROOT
-    return os.path.join(base, link)
+    here = os.path.join(base, link)
+    # agent-fabric's own index linked the operator's files bare, through step B's shims.
+    operator = _operator_side()
+    if (operator is not None and not os.path.lexists(here)
+            and os.path.abspath(base) == os.path.abspath(FABRIC_ROOT) and os.path.exists(os.path.join(operator, link))):
+        return os.path.join(operator, link)
+    return here
 
 
 def fabric_path(rel: str) -> str:

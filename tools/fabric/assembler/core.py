@@ -410,9 +410,9 @@ _MOVED_KEY_DIRS = ("memory/domains/", "memory/shared/", "memory/agents/")
 
 def operator_outside_engine() -> str | None:
     """The operator's tree when it lies outside FABRIC_ROOT (AGENT_FABRIC_OPERATOR naming another repository: ADR-045 step D),
-    else None: inside it (operator/, the default) or equal to it, a path under the operator is already one under FABRIC_ROOT."""
+    else None: inside it or equal to it, a path under the operator is already one under FABRIC_ROOT."""
     engine = os.path.abspath(layout.FABRIC_ROOT)
-    operator = os.path.abspath(layout.roots.operator_root(engine=engine))
+    operator = os.path.abspath(layout.roots.operator_root())
     return None if os.path.commonpath([operator, engine]) == engine else operator
 
 

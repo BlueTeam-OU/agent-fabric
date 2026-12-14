@@ -134,6 +134,41 @@ print(json.dumps({"verdict": got, "cpu": time.process_time() - start}))
 """ % (VERDICT_CEILING_S, VERDICT_CEILING_S + 5)
 
 
+# Whether this host's kernel ends a process at its RLIMIT_CPU. A host that does not (a Qubes AppVM ran a busy loop under a
+# 1 s limit for 12 CPU s, 2026-12-13) cannot show either case that waits on the kernel's stop, and must say it skipped
+# them, never pass them. The probe ends itself on CPU time, so the load stretches only its wall: killed by the limit at
+# 1 CPU s is enforced, reaching 3 CPU s and exiting 0 is not.
+CPU_LIMIT_PROBE = """
+import resource, time
+resource.setrlimit(resource.RLIMIT_CPU, (1, 2))
+while time.process_time() < 3:
+    pass
+"""
+_cpu_limit_unenforced: list[str | None] = []
+
+
+def cpu_limit_unenforced() -> str | None:
+    """None when the kernel stops a child at its RLIMIT_CPU, else why the cases that need that are skipped. A probe
+    that neither is stopped nor ends cleanly answers nothing about the host: a failure here, and the cases run."""
+    if not _cpu_limit_unenforced:
+        why = None
+        try:
+            r = subprocess.run([hook_python(), "-c", CPU_LIMIT_PROBE], capture_output=True, timeout=HANG_S)
+            if r.returncode == 0:
+                why = "this host does not enforce RLIMIT_CPU (a busy loop under a 1 s limit ran 3 CPU s and exited 0)"
+            else:
+                check("the RLIMIT_CPU probe is stopped by the limit or ends cleanly",
+                      r.returncode in (-signal.SIGXCPU, -signal.SIGKILL), f"rc {r.returncode}: {r.stderr[-200:]!r}")
+        except subprocess.TimeoutExpired:
+            check("the RLIMIT_CPU probe answers", False, f"no answer within {HANG_S} s")
+        _cpu_limit_unenforced.append(why)
+    return _cpu_limit_unenforced[0]
+
+
+def skip(label: str, why: str) -> None:
+    print(f"  SKIP {label}: {why}")
+
+
 def hook_python() -> str:
     py = os.environ.get("AGENT_FABRIC_PYTHON") or "/usr/local/bin/fabric-python"
     return py if os.access(py, os.X_OK) else sys.executable
@@ -212,14 +247,19 @@ def in_time() -> None:
         # host leave the verdict alone. A verdict that waits half a second costs none; the burning one below costs it.
         waits = verdict_cpu("x", stand_in("waits", "    time.sleep(0.5)\n    return None\n"))
         slow = verdict_cpu("x", stand_in("slow", "    end = time.process_time() + 1.6\n    while time.process_time() < end: pass\n    return None\n"))
-        endless = verdict_cpu("x", stand_in("endless", "    while True: pass\n"))
         check("positive control: a verdict that returns at once is within the budget", within_budget(quick), f"{quick!r}")
         check("the measure counts CPU and not waiting: a verdict that sleeps 0.5 s costs under 0.2 CPU s",
               isinstance(waits, tuple) and waits[0] is None and waits[1] < 0.2, f"{waits!r}")
         check("…and one that burns 1.6 CPU s is counted as that, past the budget though it ends",
               isinstance(slow, tuple) and slow[1] >= 1.5 and not within_budget(slow), f"{slow!r}")
-        check("a verdict without end is stopped at the CPU ceiling and said so, not waited for",
-              isinstance(endless, str) and "was stopped" in endless and not within_budget(endless), f"{endless!r}")
+        endless_label = "a verdict without end is stopped at the CPU ceiling and said so, not waited for"
+        unenforced = cpu_limit_unenforced()
+        if unenforced:
+            skip(endless_label, unenforced)
+        else:
+            endless = verdict_cpu("x", stand_in("endless", "    while True: pass\n"))
+            check(endless_label, isinstance(endless, str) and "was stopped" in endless and not within_budget(endless),
+                  f"{endless!r}")
     # Through the shim, as the harness runs it: the verdict or the guard's own late-verdict deny, never another answer.
     for label, command in shapes.items():
         got = shim_judgement(command)
@@ -301,20 +341,24 @@ def budget() -> None:
         helper.join()
         check("a verdict child stopped for 3.5 s of wall (starved) is still judged, not denied as slow",
               got is None and time.monotonic() - started >= 3.5, f"{got!r} after {time.monotonic() - started:.1f} s")
-        mod.verdict = spins
+        spins_label = "a verdict that spins on CPU past 3 s is denied as slow by the CPU budget, not the wall ceiling"
+        unenforced = cpu_limit_unenforced()
         # Under host load 3 s of CPU takes more than the 8 s ceiling of wall, and "slow" would then come from the ceiling,
         # not the CPU budget. A ceiling no load reaches leaves the CPU budget as the only way to "slow": without it the
         # spinner ends at 3.6 s of CPU and answers None.
-        ceiling = mod.BUDGET_S
-        mod.BUDGET_S = 120.0
-        try:
-            started = time.monotonic()
-            got = fresh("x")
-            took = time.monotonic() - started
-        finally:
-            mod.BUDGET_S = ceiling
-        check("a verdict that spins on CPU past 3 s is denied as slow by the CPU budget, not the wall ceiling",
-              got == "slow" and took < 120.0, f"{got!r} after {took:.1f} s")
+        if unenforced:
+            skip(spins_label, unenforced)
+        else:
+            mod.verdict = spins
+            ceiling = mod.BUDGET_S
+            mod.BUDGET_S = 120.0
+            try:
+                started = time.monotonic()
+                got = fresh("x")
+                took = time.monotonic() - started
+            finally:
+                mod.BUDGET_S = ceiling
+            check(spins_label, got == "slow" and took < 120.0, f"{got!r} after {took:.1f} s")
         mod.verdict = reports_limit
         check("the child runs the verdict under RLIMIT_CPU (3, 3)", fresh("x") == "git", "limit not set in the child")
         mod.verdict = killed

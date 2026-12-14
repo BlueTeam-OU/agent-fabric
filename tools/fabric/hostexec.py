@@ -35,8 +35,9 @@ $AGENT_FABRIC_HOSTS_REGISTRY points a test at a fixture registry; $SSH
 names the ssh to use (a test puts a fake here).
 
 Contract (ADR-040 Wave 9; ported from the bash hostexec, which this keeps):
-  registry  AGENT_FABRIC_HOSTS_REGISTRY, else this checkout's
-            operator/runtime/hosts/registry.json (ADR-045 step B).
+  registry  AGENT_FABRIC_HOSTS_REGISTRY, else runtime/hosts/registry.json in the
+            operator clone beside this checkout (roots.operator_beside, ADR-045
+            step D), never an exported AGENT_FABRIC_OPERATOR.
             Deliberately not roots.py's
             operator tree: hostexec is the host executor and fabric-host,
             which does consult it, exports the answer.
@@ -153,8 +154,10 @@ def main(argv: list[str]) -> int:
             raise Refused("no host named (an id in runtime/hosts/registry.json; fabric-host list)")
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import roots  # noqa: E402 — beside this file
-        # The checkout's own operator/, never the exported AGENT_FABRIC_OPERATOR (environ={}): see the contract.
-        registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY") or roots.hosts_registry(environ={}, engine=ROOT)
+        # The operator clone beside this checkout, as its operator/ was, never the exported AGENT_FABRIC_OPERATOR:
+        # see the contract.
+        registry = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY") or roots.hosts_registry(root=roots.operator_beside(ROOT),
+                                                                                           environ={})
         sys.path.insert(0, os.path.join(ROOT, "runtime"))
         import identity  # noqa: E402 — runtime/, the one reader of the host id
         backend, dest, operator, fabric = load_host(registry, host, identity.current_host())

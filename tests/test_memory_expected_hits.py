@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import memory_index  # noqa: E402
 import roots  # noqa: E402
-from instance_fixtures import OperatorAbsent, live, skip_line  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line  # noqa: E402 — tests/, the script's own directory
 
 FIXTURE = os.path.join(HERE, "tests", "fixtures", "memory-expected-hits.json")
 ORDER = {"none": 0, "weak": 1, "strong": 2}
@@ -77,9 +77,9 @@ def main() -> int:
 
     with open(FIXTURE, encoding="utf-8") as fh:
         queries = json.load(fh)["queries"]
-    # The fabric's corpus where the server finds it (roots.memory_dir), not HERE/memory: since move-plan step B that is
-    # operator/memory, and the committed tree at HERE/memory holds only the shims, which git does not follow.
-    fabric_memory = roots.memory_dir(engine=HERE)
+    # The fabric's corpus where the server finds it (roots.memory_dir): the operator's tree the runner named, else the
+    # login's clone (move-plan step D), never HERE/memory.
+    fabric_memory = roots.memory_dir(root=OPERATOR)
     index = memory_index.build(fabric_memory, HERE)
     # The fabric's corpus is the operator's data, and the set and the floor were measured on it and the working copy's
     # together: absent, they fail naming it, or, where the run has no operator by design, are said not judged. Judged

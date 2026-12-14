@@ -41,6 +41,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from githook_fixtures import HOST, LOGIN, ROOT, Fabric  # noqa: E402
 from instance_fixtures import own_instance_tree, write_registry  # noqa: E402
+import roots  # noqa: E402  instance_fixtures puts tools/fabric on sys.path; where the hooks look for the operator clone
 own_instance_tree()
 
 GENERIC_TAIL = "agent-fabric is read-only for every role but fabric-coordinator; in a managed\nproject, .agent-fabric/ is."
@@ -166,10 +167,12 @@ class OwnerRole(PreCommit):
         self.assertEqual(self.attempt("corpus-keeper").returncode, 0)
 
     def test_without_an_authority_file_or_with_one_that_cannot_be_read_it_is_the_fabric_coordinator(self):
-        for label, kwargs in (("missing", {"owner_role": None}), ("garbage", {"authority_text": "{nope"}), ("no role_definitions", {"authority_text": "{}"}),
-                              ("a list", {"authority_text": "[1]"})):
+        for label, kwargs in (("missing from the clone", {"owner_role": None}), ("garbage", {"authority_text": "{nope"}),
+                              ("no role_definitions", {"authority_text": "{}"}), ("a list", {"authority_text": "[1]"})):
             with self.subTest(label):
                 self.stage_for(**kwargs)
+                # The operator clone is there; only its file is missing or unusable (no clone at all: NoOperatorClone).
+                os.makedirs(roots.operator_beside(self.fabric.fabric), exist_ok=True)
                 self.assertEqual(self.attempt("fabric-coordinator").returncode, 0)
                 r = self.attempt("backend-dev")
                 self.assertEqual(r.returncode, 1)
@@ -288,6 +291,39 @@ class Linked(PreCommit):
         self.assertEqual(r.stderr.splitlines()[0], "pre-commit: this commit changes .agent-fabric/, which only the owner-by-file role writes.")
 
 
+class NoOperatorClone(PreCommit):
+    """ADR-045 step D: the owner role is the operator clone's authority.json, beside the hooks' checkout. With no clone
+    the owner fell to the default without a word; a guarded change is now refused, the path named, whoever is bound.
+    A commit that stages nothing guarded is not asked. Mutation: the isdir check in owner_role removed."""
+
+    def setUp(self):
+        self.build(owner_role=None)
+        self.repo = self.fabric.project()
+        self.missing = roots.operator_beside(self.fabric.fabric)
+
+    def test_a_guarded_change_is_refused_naming_the_missing_clone(self):
+        self.assertFalse(os.path.exists(self.missing))
+        self.repo.stage(".agent-fabric/memory/backend-dev/new.md")
+        for role in ("fabric-coordinator", "backend-dev", None):
+            with self.subTest(role=role):
+                self.fabric.bind(role)
+                r = self.run_hook(self.repo)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(f"pre-commit: no operator clone at {self.missing} (ADR-045)", r.stderr)
+
+    def test_nothing_guarded_staged_is_still_exit_0(self):
+        self.repo.stage("src/a.txt")
+        r = self.run_hook(self.repo)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+    def test_the_clone_there_without_the_file_keeps_the_default_owner(self):
+        os.makedirs(self.missing)
+        self.repo.stage(".agent-fabric/memory/backend-dev/new.md")
+        self.fabric.bind("fabric-coordinator")
+        r = self.run_hook(self.repo)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+
 class DecisionRecords(PreCommit):
     """The decision records keep their own books in agent-fabric itself (the hook's first leg, before the role is asked)."""
 
@@ -339,6 +375,33 @@ class DecisionRecords(PreCommit):
         r = self.run_hook()
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("the decision records in this commit are not consistent", r.stderr)
+
+    def test_an_engine_records_live_check_is_read_in_the_operators_clone_beside_the_fabric(self):
+        # Since move-plan step D the staged tree has no operator/: an engine record's Evidence under docs/live-checks/
+        # is the operator's, read in the clone beside the fabric whose hooks run. Mutation: the elif of
+        # _check_decision_records gone, the engine's half is judged alone and the live check is missing.
+        sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+        import adr  # noqa: PLC0415
+        import roots  # noqa: PLC0415
+        f, beside = self.fabric.fabric, roots.operator_beside(self.fabric.fabric)
+        record = os.path.join(f, "docs", "adr", "ADR-001-decision-records.md")
+        with open(record, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(record, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("**Pillar:** P2\n", "**Pillar:** P2\n**Evidence:** docs/live-checks/2099-01-01-beside.md\n", 1))
+        adr.write_index(f)
+        self.repo.git("add", "docs/adr")
+        os.makedirs(roots.adr_dir(root=beside, environ={}))
+        os.makedirs(roots.live_checks_dir(root=beside, environ={}))
+        open(os.path.join(roots.live_checks_dir(root=beside, environ={}), "2099-01-01-beside.md"), "w").close()
+        write_registry(os.path.join(beside, "projects"))
+        self.fabric.bind("fabric-coordinator")
+        r = self.run_hook()
+        self.assertEqual((r.returncode, r.stderr), (0, ""), "the live check is in the clone beside the fabric")
+        shutil.rmtree(os.path.join(beside, "docs"))
+        r = self.run_hook()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("2099-01-01-beside.md does not exist", r.stderr)
 
     def test_a_consistent_change_goes_on_to_the_role_question(self):
         self.repo.stage("docs/adr/DIGEST.md", "a note\n")

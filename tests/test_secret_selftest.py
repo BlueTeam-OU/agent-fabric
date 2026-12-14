@@ -42,11 +42,11 @@ def main() -> int:
         store = os.path.join(home, "store")
         os.makedirs(home)
         os.makedirs(gnupg, mode=0o700)
-        os.makedirs(roots.projects_dir(engine=fabric))
-        os.makedirs(roots.keys_dir(engine=fabric))
-        write_secrets_instance(roots.operator_root(engine=fabric))
+        os.makedirs(roots.projects_dir(root=os.path.join(fabric, "operator")))
+        os.makedirs(roots.keys_dir(root=os.path.join(fabric, "operator")))
+        write_secrets_instance(os.path.join(fabric, "operator"))
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": home, "GNUPGHOME": gnupg, "LANG": "C.UTF-8",
-               "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_SECRET_STORE": store, "AGENT_FABRIC_PYTHON": sys.executable,
+               "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": os.path.join(fabric, "operator"), "AGENT_FABRIC_SECRET_STORE": store, "AGENT_FABRIC_PYTHON": sys.executable,
                "GIT_CONFIG_GLOBAL": os.path.join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
         run = lambda args, stdin=None, e=env: subprocess.run(args, env=e, input=stdin, capture_output=True,  # noqa: E731
                                                              text=True, timeout=600, cwd=tmp)
@@ -89,7 +89,8 @@ def main() -> int:
                   and r["steps"][0]["step"] == "precondition" and "in the store already" in r["steps"][0]["reason"]
                   and git("rev-parse", "HEAD") == head1, p.stdout + p.stderr)
             run([SHIM, "store", "rm", "AF_SELFTEST_CANARY"])
-            p = run([SHIM, "selftest", "--json"], e={**env, "AGENT_FABRIC_ROOT": os.path.join(tmp, "no-fabric")})
+            p = run([SHIM, "selftest", "--json"], e={**env, "AGENT_FABRIC_ROOT": os.path.join(tmp, "no-fabric"),
+                                                      "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "no-fabric", "operator")})
             r = json.loads(p.stdout or "{}")
             check("a registry that cannot be read: fail at the precondition",
                   p.returncode == 1 and r.get("steps", [{}])[0].get("reason", "").startswith(os.path.join(tmp, "no-fabric")),

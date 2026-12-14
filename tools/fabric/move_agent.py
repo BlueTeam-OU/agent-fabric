@@ -138,19 +138,19 @@ def make_env(environ: dict[str, str] | None = None) -> Env:
 
     def remote_of(pid: str) -> str | None:
         try:
-            with open(roots.projects_registry(engine=cfg.ROOT), encoding="utf-8") as fh:
+            with open(roots.projects_registry(), encoding="utf-8") as fh:
                 return pc.registry_remote(fh.read(), pid)
         except (OSError, ValueError):
             return None
 
     def canonical(pid: str) -> str:
         try:
-            return workingcopy.canonical_project(pid, workingcopy.load_registry(roots.projects_registry(engine=cfg.ROOT))) or pid
+            return workingcopy.canonical_project(pid, workingcopy.load_registry(roots.projects_registry())) or pid
         except (OSError, ValueError, AttributeError):
             return pid
 
     return Env(hx=Hx(hx, env), worker=cfg.WORKER, fabric_ctl=os.path.join(cfg.ROOT, "bin", "fabric-ctl"),
-               hosts_path=roots.hosts_registry(environ=env, engine=cfg.ROOT), keys_dir=roots.keys_dir(environ=env, engine=cfg.ROOT),
+               hosts_path=roots.hosts_registry(environ=env), keys_dir=roots.keys_dir(environ=env),
                remote_of=remote_of, canonical=canonical)
 
 

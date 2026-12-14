@@ -167,7 +167,7 @@ account answers its newest state record to the `state` op (ADR-029 rule 16).
 | where | uses the relay for | replacement | exists? |
 |---|---|---|---|
 | `tools/fabric/control/agentd.py` `main` (`call`, `post`, `prime`, the read loop) | reads every request on `fabric:control` by `since_id`, posts every reply | `control_link` on the `fabric-control` endpoint | built, on under `dual` and under InterWeave alone (`agentd.control_config` takes `relay`, `dual` or InterWeave alone, `control/carrier_cfg.py`) |
-| `agentd.py` `state_poster`; `control/ctl.py` `states`; `control/queue.py` `read_waits`; `control/pool.py` `state_reader`, `role_from_stream` | the state channel: each account's newest state record, read back from the relay's stored history | a request each agentd answers: the public `state` op (`control/state_record.py`, `control/state_read.py`) | built (#640), asked under InterWeave alone or with `FABRIC_STATE_READ=op`; read back live under `dual` 2026-11-23 (`operator/docs/live-checks/2026-11-23-ctl-state-op-under-dual.md`) |
+| `agentd.py` `state_poster`; `control/ctl.py` `states`; `control/queue.py` `read_waits`; `control/pool.py` `state_reader`, `role_from_stream` | the state channel: each account's newest state record, read back from the relay's stored history | a request each agentd answers: the public `state` op (`control/state_record.py`, `control/state_read.py`) | built (#640), asked under InterWeave alone or with `FABRIC_STATE_READ=op`; read back live under `dual` 2026-11-23 (blueteam-fabric's `docs/live-checks/2026-11-23-ctl-state-op-under-dual.md`) |
 | `control/ctl.py` `main` | posts the request, pages the replies | `_second_carrier`, through the operator's agentd socket | built, used under `dual` |
 | `control/presence.py` `ask_presence`; `control/queue.py` `ask_holder`, `bound_call`, `relay` | public ops asked by any account (`presence`, `pool-list`, `pool-claim`, `job-state`) | the asker's own agentd socket | yes under `dual` (#586, W12): `presence.ask_presence` and `queue.ask_holder` also send through the account's agentd and take a reply from either carrier; `bound_call` and `relay` still post to the relay; the relay-stopped read-back is gate 2's |
 | `control_link.Carrier.start_send` and `reply` for the account's own address | the operator's own row of every `fabric-ctl all`: agentd sent no reply to its own account over InterWeave ("not sent: this account (the relay carries it)"), so that row came by relay alone (all of its own replies 2026-11-12 to 11-14, `control-arrivals.jsonl`) | answered in-process: `_loop_request` hands the request to this agentd's handler, `reply` routes the answer to the waiter (W18) | yes, #618 (2026-11-15): since 00:07:08Z the own row also arrives as `interweave`, `ok` (371 replies to 2026-11-16 02:19Z, 18 ops); the relay copy still comes beside it under `dual`; a `RELAY_ONLY_OPS` op still loops nothing, as the row below; the relay-stopped read-back is gate 2's |
@@ -183,8 +183,8 @@ account answers its newest state record to the `state` op (ADR-029 rule 16).
 | a global order and a seq | one sequence per channel; `--replay <seq>`, `--history <seq>`, the delivery title and the job's `source.seq` cite it | none: one direct send per recipient, no order across senders | given up; the MESSAGE-ID's UUIDv7 time and `IN-REPLY-TO` order a thread (`history.py` `thread_ids`) |
 | history replay | anyone with the token lists the whole channel | each agent's journal holds what it sent and what was addressed to it; nobody holds the whole | own history given (W3 done, #581); the whole-channel record given up |
 | broadcast | one post, every reader | one direct send per roster member and a receipt back (`Carrier.recipients`, ADR-064 rule 6) | given; the roster is the membership, so a login with no valid row receives nothing |
-| the sender's own broadcast | the relay shows a sender its own broadcast or TO-ROLE (`gzcoord-shown.jsonl`) | `Carrier.recipients` sends to every member but the sender | given up; nothing reads the sender's own copy as news and no code path depends on it ([W2 traced](../live-checks/2026-11-17-interweave-misses-and-duplicates-traced.md), class A) |
-| an arrival while the journal's schema moves | the relay holds the record until the watch, on new code, acknowledges | `Carrier.finish` refuses to receipt while the journal will not keep the copy (`not_journaled`), and the sender retries every 5 min: on 2026-10-30 the schema 3 move held every account's arrivals 84 min, until each carrier restarted ([W2 traced](../live-checks/2026-11-17-interweave-misses-and-duplicates-traced.md), the 516 copies) | open: with no relay copy nothing tells anyone; the carrier unit restarts in the same step as a schema move, or `fabric-status` names `not_journaled` |
+| the sender's own broadcast | the relay shows a sender its own broadcast or TO-ROLE (`gzcoord-shown.jsonl`) | `Carrier.recipients` sends to every member but the sender | given up; nothing reads the sender's own copy as news and no code path depends on it (W2 traced: blueteam-fabric's `docs/live-checks/2026-11-17-interweave-misses-and-duplicates-traced.md`, class A) |
+| an arrival while the journal's schema moves | the relay holds the record until the watch, on new code, acknowledges | `Carrier.finish` refuses to receipt while the journal will not keep the copy (`not_journaled`), and the sender retries every 5 min: on 2026-10-30 the schema 3 move held every account's arrivals 84 min, until each carrier restarted (W2 traced: blueteam-fabric's `docs/live-checks/2026-11-17-interweave-misses-and-duplicates-traced.md`, the 516 copies) | open: with no relay copy nothing tells anyone; the carrier unit restarts in the same step as a schema move, or `fabric-status` names `not_journaled` |
 | TO-ROLE fan-out | read by whoever holds the role when its watch reads | sent to every member; each carrier keeps it only if its account holds the role at arrival (`carrier/main.py` `make_me`, read per message) | given, with a difference: a login that binds the role after the arrival never sees it; tested on both routes (W11, #623), and a record the relay serves again is judged again |
 | alerts on others' traffic (`--wait --keyword`) | every reader passes every message | a message not addressed here never reaches the inbox | given up |
 | an authenticated sender | none: `sender` is a claim (agent-fabric ADR-033 §6) | the PeerId, mapped by the roster; a mismatch is shown flagged (ADR-064 rule 9) | gained |
@@ -273,7 +273,7 @@ alone" goes; the dual run ends), ADR-041 rule 7 (its relay-row half ended with W
 rule 1 wants that in the same pull request).
 
 **Gate 3: the relay is retired.** The control parity report ADR-029 rule 18 asks for was filed
-(`operator/docs/live-checks/2026-11-26-control-parity-rule-18.md`, j1071) and the owner's word
+(blueteam-fabric's `docs/live-checks/2026-11-26-control-parity-rule-18.md`, j1071) and the owner's word
 given on it on 2026-11-26 ("Interweave must become the only transport as soon as you have
 completed eventual remaining steps"): ADR-029 was amended that day to record it, with
 `control_carrier` still `dual` and the relay still the record. What remains is the state stream's
@@ -283,7 +283,7 @@ further amendment of ADR-029 (rule 18, §2, §8) for that switch, and a new reco
 retires the relay and supersedes ADR-033's deployment rules (5 and 6) and ADR-034 §7's first
 step; ADR-069 loses the relay rows. This plan sizes it only as far as §5's W16.
 Both read-backs were made on 2026-12-02, and `control_carrier` names InterWeave alone since
-(ADR-029 A 2026-12-02, `operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
+(ADR-029 A 2026-12-02, blueteam-fabric's `docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`,
 j1106): the relay's retirement (W16) is what is left of gate 3.
 
 **#573's place.** It is needed for the window and moot after it. While the relay is the record
@@ -502,7 +502,7 @@ in this order (gate 1's word was given on 2026-11-18, on items 1 to 4 of §4):
    Gate 2's word repeats both at `carrier-only`: two hours on the pair, then one day on every
    account, the coordinator's last (D8 as the owner shortened it on 2026-11-18).
    Every account was in `carrier-record` by 2026-11-18T13:17Z. The day's soak is read in
-   [`docs/live-checks/2026-11-19-carrier-record-soak.md`](../live-checks/2026-11-19-carrier-record-soak.md):
+   blueteam-fabric's `docs/live-checks/2026-11-19-carrier-record-soak.md`:
    nothing stranded or blocked. In one send the carrier did not accept and the relay mirror took a
    copy (exit 3, by design). That kind of failure leaves no durable line, so a `carrier-only` soak
    could not count it. A line for the primary's failure, which parity reads, was to come before

@@ -321,7 +321,7 @@ def model_profile_findings(root: str, doc: dict[str, Any], known_roles: set[str]
     routing = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(routing)
     findings += [f"routing: {f}" for f in routing.check(root)]
-    grade = routing.load_review_grade(root)
+    grade = routing.load_review_grade()
     gated = grade.get("capability", "code-review")
     try:
         columns = routing.load_capabilities(root).get("providers") or {}
@@ -347,7 +347,7 @@ def model_profile_findings(root: str, doc: dict[str, Any], known_roles: set[str]
                 continue
             if not routing.ADAPTERS[provider].is_model(model):
                 continue  # an alias is the harness's choice, ungated
-            if not routing.review_grade_ok(model, root, provider):
+            if not routing.review_grade_ok(model, provider):
                 findings.append(f"{where}: {label} resolves {gated} on {provider} to {model!r}, which is not in "
                                 "routing/policies/review-grade.json; the review class would run on it")
     # The bottom layer must give every launch path a session: the launcher
@@ -413,7 +413,7 @@ def availability_findings(root: str, policy: str, siblings: dict[str, str] | Non
     shape = validate_json(schema, doc, where)
     if shape:
         return findings + shape
-    paths = {n: roots.routing_policy(n, engine=root) for n in ("review-grade.json", "account-switch.json")}
+    paths = {n: roots.routing_policy(n) for n in ("review-grade.json", "account-switch.json")}
     paths.update(siblings or {})
     caps = load_json(os.path.join(root, "routing", "capabilities.json"), "routing/capabilities.json", findings) or {}
     switch = load_json(paths["account-switch.json"], "routing/policies/account-switch.json", findings) or {}

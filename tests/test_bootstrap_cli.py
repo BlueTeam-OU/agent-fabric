@@ -277,8 +277,8 @@ def make_pristine(script: str) -> str:
         "    store = sys.argv[sys.argv.index('--store') + 1]\n"
         "    subprocess.run(['git', '-C', store, 'config', 'agent-fabric.trustedbase', 'HEAD'], check=True)\n"
         "sys.exit(rc)\n")
-    put(roots.projects_registry(environ={}, engine=d), json.dumps(REGISTRY, indent=2) + "\n")
-    put(roots.policy("auto-mode.json", environ={}, engine=d), json.dumps({"environment": {"Organization": "a fixture organization"},
+    put(roots.projects_registry(environ={}, root=os.path.join(d, "operator")), json.dumps(REGISTRY, indent=2) + "\n")
+    put(roots.policy("auto-mode.json", environ={}, root=os.path.join(d, "operator")), json.dumps({"environment": {"Organization": "a fixture organization"},
                                                      "allow": [], "soft_deny": [], "hard_deny": []}) + "\n")
     git("init", "-q", d)
     git("-C", d, "add", "-A")
@@ -337,7 +337,10 @@ class Account:
              "AGENT_FABRIC_LANGID_PYTHON": f"{T}/fakebin/venv-python",
              # The operator checkout's clone has nowhere to go but here: a path that is not a repository, so the
              # run never reaches the network and says the same "!" line every time.
-             "AGENT_FABRIC_OPERATOR_CLONE_URL": f"file://{T}/no-operator.git"}
+             "AGENT_FABRIC_OPERATOR_CLONE_URL": f"file://{T}/no-operator.git",
+             # The fixture's operator data, named: unexported, bootstrap reads the login's own clone, the live one
+             # (move-plan step D: no engine tree selects its operator/).
+             "AGENT_FABRIC_OPERATOR": f"{self.fr}/operator"}
         for k, v in more.items():
             if v is None:
                 e.pop(k, None)
@@ -390,7 +393,7 @@ def bootstrap(acct: Account, *args: str, env: dict[str, str] | None = None, cwd:
     for k in e:
         if k.startswith(("AGENT_FABRIC_", "GITHUB_", "GZCOORD_", "GIT_")) or (k.startswith("CLAUDE") and k != "CLAUDE_CONFIG_DIR"):
             if k not in ("AGENT_FABRIC_DEFER_AGENTD_RESTART", "AGENT_FABRIC_LOCAL_BIN", "AGENT_FABRIC_OPERATOR_CLONE_URL",
-                         "AGENT_FABRIC_LANGID_PYTHON"):
+                         "AGENT_FABRIC_LANGID_PYTHON", "AGENT_FABRIC_OPERATOR"):
                 sys.exit(f"test: refusing to run: {k} reaches the script")
     script = f"{acct.fr}/runtime/claude-code/bootstrap.sh"
     p = subprocess.run([script, *args], env=e, capture_output=True, timeout=300, cwd=cwd or acct.root, stdin=subprocess.DEVNULL)

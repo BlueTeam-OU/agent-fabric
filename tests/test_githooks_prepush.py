@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,9 @@ ZERO = "0" * 40
 fails = 0
 err = ""
 SIGNING_REPO = ""   # the repository the policy is read for; the fixture's origin is a path, with no owner/name
+NAMED = True        # whether env() exports AGENT_FABRIC_OPERATOR; unexported, the hook falls back on the login's clone
+MARKER = False      # whether env() exports AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1, as CI does
+NAMED_AT = None     # what env() exports as AGENT_FABRIC_OPERATOR in place of OPERATOR, when a case names another path
 
 DIRECT = {"description": "fixture", "roles": ["brand-comms"],
           "pr_paths": r"^\.claude/|^\.github/|(^|/)package\.json$|^public/.*\.js$|(^|/)(bin|scripts|tools)/"
@@ -65,7 +69,11 @@ def env() -> dict:
     e = {k: v for k, v in os.environ.items()
          if not k.startswith(("AGENT_FABRIC_", "GITHUB_", "CLAUDE_", "GZCOORD_", "GIT_", "XDG_")) and k != "CLAUDECODE"}
     e.update(HOME=HOME, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
-             AGENT_FABRIC_STATE_DIR=STATE, AGENT_FABRIC_OPERATOR=OPERATOR, GNUPGHOME=GNUPG)
+             AGENT_FABRIC_STATE_DIR=STATE, GNUPGHOME=GNUPG)
+    if NAMED:
+        e["AGENT_FABRIC_OPERATOR"] = NAMED_AT or OPERATOR
+    if MARKER:
+        e[roots.ENV_CHECKS_ELSEWHERE] = "1"
     if SIGNING_REPO:
         e["AGENT_FABRIC_SIGNING_REPOSITORY"] = SIGNING_REPO
     return e
@@ -294,6 +302,90 @@ def run() -> None:
     check("passes", push() == 0, err)
 
     rule_5()
+    no_operator()
+
+
+# The hook with roots.login_home() answering argv[1]: unexported, the operator is the login's clone
+# (roots.operator_root), and a case must name that home rather than read the live login's, which may hold one.
+PREPUSH_AT_HOME = ("import os, runpy, sys\n"
+                   "sys.path.insert(0, os.path.dirname(os.path.realpath(sys.argv[2])))\n"
+                   "import roots\n"
+                   "home = sys.argv[1]\n"
+                   "roots.login_home = lambda: home\n"
+                   "sys.argv = sys.argv[2:]\n"
+                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+
+def hooks_at_home(home: str) -> str:
+    """A hooks directory whose pre-push is this checkout's githooks_prepush.py run as a login whose home is `home`."""
+    d = f"{T}/hooks-at-{os.path.basename(home)}"
+    os.makedirs(d, exist_ok=True)
+    with open(f"{d}/pre-push", "w", encoding="utf-8") as f:
+        f.write(f"#!/bin/sh\nexec {sys.executable} -c {shlex.quote(PREPUSH_AT_HOME)} {home} "
+                f"{HERE}/tools/fabric/githooks_prepush.py \"$@\"\n")
+    os.chmod(f"{d}/pre-push", 0o755)
+    return d
+
+
+def no_operator() -> None:
+    """ADR-045 step D: with AGENT_FABRIC_OPERATOR unset the hook's rules are read from the login's clone. With no
+    clone there, signing rule 5 (FLEET_DEFAULT, no since) and the direct-push rules (no project, no arm.json) would
+    each fall to a permissive default; the hook refuses instead, naming the path. The marker CI sets changes
+    nothing: the hook has no skip path, and CI runs no pre-push. Positive control: the clone there, as before.
+    Mutation each refusal case fails on: the operator check in githooks_prepush.check removed (the push passes)."""
+    global NAMED, MARKER, NAMED_AT
+    print("no operator named and no clone of the login's (ADR-045 step D)")
+    bare = f"{T}/home-bare"
+    clone = f"{T}/home-clone"
+    os.makedirs(bare, exist_ok=True)
+    os.makedirs(f"{clone}/projects", exist_ok=True)
+    if not os.path.lexists(roots.operator_clone(clone)):
+        os.symlink(OPERATOR, roots.operator_clone(clone))
+    missing = roots.operator_clone(bare)
+    write_json(f"{OPERATOR}/projects/direct/integration/gh/arm.json",
+               {"boundary": {"paths": "x", "cases": ["x"]}, "direct": DIRECT})
+    NAMED = False
+    try:
+        for marker in (False, True):
+            MARKER = marker
+            label = " (marker set)" if marker else ""
+            # No marker: the remote decides the project, and with no registry to read none is found, so the
+            # direct-push rules read as absent; no signing.json reads as FLEET_DEFAULT, no since.
+            bind("brand-comms"); fixture("direct")
+            os.remove(f"{REPO}/.agent-fabric-project")
+            git("config", "core.hooksPath", hooks_at_home(bare))
+            commit("package.json")
+            check(f"a push to main: refused{label}", push() == 1, err)
+            check(f"  ... naming the missing clone and ADR-045{label}",
+                  f"pre-push: no operator clone at {missing} (ADR-045)" in err, err)
+            check(f"  ... and nothing reached the remote{label}",
+                  git("rev-parse", "main", cwd=REMOTE)[1].strip() != git("rev-parse", "main")[1].strip(), "main moved")
+        MARKER = False
+
+        # A named operator that is not a directory: its readers would fall to the same permissive defaults, so it is
+        # refused too, the clone beside notwithstanding. Mutation: the named branch of _operator_present returning early.
+        NAMED, NAMED_AT = True, f"{T}/no-such-operator"
+        bind("brand-comms"); fixture("direct")
+        os.remove(f"{REPO}/.agent-fabric-project")
+        git("config", "core.hooksPath", hooks_at_home(clone))
+        commit("package.json")
+        check("a named operator that is not a directory: refused", push() == 1, err)
+        check("  ... naming the path and ADR-045",
+              f"pre-push: AGENT_FABRIC_OPERATOR names {NAMED_AT}, which is not a directory (ADR-045)" in err, err)
+        NAMED, NAMED_AT = False, None
+
+        bind("brand-comms"); fixture("plain")
+        git("config", "core.hooksPath", hooks_at_home(clone))
+        commit("content/b.md")
+        check("the clone there, a plain project: passes as before", push() == 0, err)
+
+        bind("brand-comms"); fixture("direct")
+        git("config", "core.hooksPath", hooks_at_home(clone))
+        commit("package.json")
+        check("the clone there, a direct project: its arm.json is read from the clone, a pr_paths file refused",
+              push() == 1 and "package.json" in err and "ADR-019" in err, err)
+    finally:
+        NAMED, MARKER, NAMED_AT = True, False, None
 
 
 def secret_values_push() -> None:

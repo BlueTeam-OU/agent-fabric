@@ -6,7 +6,7 @@ Durable knowledge agents can retrieve, filed by **scope** and by **kind of
 truth**, with provenance that says who learned it, where, and when.
 
 ```text
-memory/                          (this repository — field knowledge)
+memory/                          (the operator repository, blueteam-fabric — field knowledge)
 ├── domains/<domain>/            reusable knowledge about a field
 ├── agents/<login>/              knowledge genuinely tied to one agent (rare)
 ├── shared/                      field knowledge two or more roles own
@@ -32,12 +32,16 @@ confidential knowledge under the project's own license and access.
 drain writes it, every other role reads it; the git hooks refuse a
 commit under it unless the session's binding holds the role, and CI
 checks the `Fabric-Role:` trailer they write (`policies/AUTHORITY.md`). Index links inside it are
-relative to the working copy; a fabric-side slice is linked as
-`../agent-fabric/<path>`, the sibling-checkout layout.
+relative to the working copy; a fabric-side file is linked through the
+sibling checkout that holds it (`tools/fabric/layout.py` `link_rel`):
+`../blueteam-fabric/<path>` for the operator's tree, `../agent-fabric/<path>`
+for the engine's. An index written before step D, linking an operator file
+as `../agent-fabric/<path>`, is still read.
 
 The reusable definition of a role — its charter, its brief (how it works,
 in any project; in every launch prompt), its recall guide, its skills — is
-**not** memory. It lives under `identities/roles/<role>/`.
+**not** memory. It lives under `identities/roles/<role>/` in the operator
+repository (`~/projects/blueteam-fabric`).
 Where a role applies inside a repository is a project binding under
 the project's `.agent-fabric/taxonomy.json`. This directory holds only what was
 learned.
@@ -436,7 +440,7 @@ it, so a person's name in it is a privacy matter, not a style one
 (decided 2026-09-16). The same holds for the memory an agent writes for
 itself, since a drain carries it verbatim; and for a secret of any
 shape — a password, an API key, a token, key material — which is never
-knowledge. `policies/hygiene.json` (people), the engine's generic shapes
+knowledge. The operator repository's `policies/hygiene.json` (people), the engine's generic shapes
 in `tools/fabric/hygiene-generic.json` (addresses, home and scratch
 paths, private links) and the credential shapes
 in `tools/fabric/layout.py` are the fence, together with each project's

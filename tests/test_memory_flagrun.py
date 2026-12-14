@@ -517,6 +517,8 @@ class TwoTreeReaders(unittest.TestCase):
         os.makedirs(os.path.join(inside, "memory", "domains", "d", "domain"))
         shutil.copy(os.path.join(self.corpus, "domains", "d", "domain", "a.md"), os.path.join(inside, "memory", "domains", "d", "domain", "a.md"))
         self.write(self.engine, "policies/authority.json", "x\n")
+        # A real engine checkout holds roots.ENGINE_MARKER; tree_of takes an operator/ beside it for its nested layout only then.
+        self.write(self.engine, "tools/fabric/roots.py", "x\n")
         with self.env(inside):
             (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
             what, sources = self.flagged()

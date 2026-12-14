@@ -1,7 +1,7 @@
 ---
 class: prompt-translation
 translates: identities/prompt/memory.md
-translates_digest: sha256:4a1bb87ca73eac2e2e2e19230edb37edcb6d2d8e48b59439b59fee61b3942c25
+translates_digest: sha256:13aeca33d142ba7040bbfa8cb82010f30435585841d9eedb339e4700c48b4647
 ---
 # შენი გრძელვადიანი მეხსიერება
 
@@ -15,7 +15,7 @@ translates_digest: sha256:4a1bb87ca73eac2e2e2e19230edb37edcb6d2d8e48b59439b59fee
 ხარ*, და რა უნდა წაიკითხო იქ პირველად.
 
 **რა არის ჭეშმარიტი.** გამოხდილი ნაჭრები, თითოეული — მტკიცება,
-რომელსაც წარმომავლობა ახლავს: `agent-fabric/memory/domains/{role}/` დარგისთვის და
+რომელსაც წარმომავლობა ახლავს: `blueteam-fabric/memory/domains/{role}/` დარგისთვის და
 `<working copy>/.agent-fabric/memory/{role}/` იმ სისტემისთვის, რომელზეც
 მუშაობ. წინასწარ ნუ წაიკითხავ მათ: სანამ კოდს, კონფიგურაციას ან
 გადაწყვეტილებას შეცვლი, მოძებნე `memory_find`-ით; `memory_read`-ით
@@ -54,7 +54,7 @@ fabric-coordinator-ს სთხოვე. ის
 **მეხსიერებაში ადამიანებს როლით ასახელებ (CEO, მფლობელი), აგენტებს —
 ლოგინით, და არც ერთს — პირადი სახელით**: ნაჭერი ყოველ
 რეპოზიტორიაში გადადის, და დრენაჟი ნაპოვნ სახელს ანაცვლებს
-(`policies/hygiene.json`). საიდუმლო — არასოდეს, რა ფორმისაც არ უნდა
+(`~/projects/blueteam-fabric/policies/hygiene.json`). საიდუმლო — არასოდეს, რა ფორმისაც არ უნდა
 იყოს.
 
 **როცა ნაჭერი არასწორია**: თუ ის შენი მეხსიერებიდან გამოიხადა, ეს

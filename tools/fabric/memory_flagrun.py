@@ -90,7 +90,7 @@ class Fleet:
 
 
 def corpora_of(project: str, fabric_root: str, working_copy: str | None) -> list[Corpus]:
-    fabric_memory = roots.memory_dir(engine=fabric_root)
+    fabric_memory = roots.memory_dir()
     # The tree its paths are relative to: the operator's repository when its memory/ lies outside the engine, whose engine
     # paths memory_check.check then judges in the engine (engine_of); the engine itself otherwise.
     tree = memory_check.tree_of(fabric_memory) or fabric_root
@@ -101,17 +101,21 @@ def corpora_of(project: str, fabric_root: str, working_copy: str | None) -> list
         # The fabric's own project has both corpora in one checkout: one label each, or the hints' sources and the
         # flags' keys of the two would be one.
         label = project if project != layout.FABRIC_PROJECT_ID else f"{project}/{layout.PROJECT_DIRNAME}"
+        # engine None: when the working copy is an engine checkout, memory_check.check judges its move-list paths in the
+        # operator's tree itself (engine_operator), the engine keeping none of them since step D.
         out.append(Corpus("p", label, os.path.join(working_copy, layout.PROJECT_MEMORY_SUBDIR), working_copy, None))
     return [c for c in out if os.path.isdir(c.root)]
 
 
-def gather(corpora: list[Corpus], report: dict, history: "memory_check.History | None" = None) -> tuple[list[memory_flags.Flag], dict]:
-    """(the flags, the `sources` memory_hint reads) of the checks, the marks and the horizons."""
+def gather(corpora: list[Corpus], report: dict, history: "memory_check.History | None" = None,
+           notes: list[str] | None = None) -> tuple[list[memory_flags.Flag], dict]:
+    """(the flags, the `sources` memory_hint reads) of the checks, the marks and the horizons. `notes` gets what the checks
+    set aside (memory_check.SKIPPED_NOTE), once for all corpora."""
     history = history or memory_check.History()
     flags: list[memory_flags.Flag] = []
     sources: dict[str, dict] = {}
     for c in corpora:
-        rows = memory_check.check(c.root, c.tree, project=c.own_project, history=history, engine=c.engine)
+        rows = memory_check.check(c.root, c.tree, project=c.own_project, history=history, engine=c.engine, notes=notes)
         flags += memory_flags.flags_from_rows(c.label, rows, memory_flags.REPORT_PREFIX[c.prefix])
         trees = [c.tree]
         for sl in memory_check.read_corpus(c.root):
@@ -342,7 +346,10 @@ def phase(project: str, *, send: bool, record_in_report: bool = False, where: An
     try:
         report = read_report(project, where)
         corpora = corpora_of(project, where.FABRIC_ROOT, where.working_copy_for(project))
-        flags, sources = gather(corpora, report, inject.get("history"))
+        notes: list[str] = []
+        flags, sources = gather(corpora, report, inject.get("history"), notes)
+        for note in notes:
+            print(f"memory flags: skipped {note}", file=sys.stderr)
         fleet = read_fleet(program("AGENT_FABRIC_CTL", "fabric-ctl", where))
         me = gzmsg.whoami()
         if send and not me.get("role"):

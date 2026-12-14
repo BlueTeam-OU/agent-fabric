@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The readers moved onto roots (agent-fabric ADR-045 §5 rules 1-3) follow
-AGENT_FABRIC_OPERATOR and, with it unset, still read the engine's own tree.
+AGENT_FABRIC_OPERATOR and, with it unset, read the login's operator clone
+(move-plan step D), never a tree inside the engine.
 Each case builds its instance files under the test's own temp dir, with
 names no engine file carries, so a reader that still joined the engine's tree
 could not pass."""
@@ -14,7 +15,7 @@ import tempfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
-from instance_fixtures import OperatorAbsent, code_tree, live, skip_line  # noqa: E402
+from instance_fixtures import OPERATOR, OperatorAbsent, code_tree, live, login_home_at, skip_line  # noqa: E402
 import roots  # noqa: E402
 from test_roots_seam import operator  # noqa: E402
 
@@ -35,12 +36,22 @@ def write(path: str, doc: object) -> None:
         fh.write(doc if isinstance(doc, str) else json.dumps(doc))
 
 
+# A home whose operator clone is never there: an unset case must not read the live login's clone.
+NO_HOME = os.path.join(os.sep, "nonexistent", "test-roots-readers-home")
+
+
 class unset_operator:
-    """No operator, no engine override: the readers' own-tree default."""
+    """No operator, no engine override: the readers' default, the clone in `home` (the login's home, standing in for
+    the password database's), NO_HOME unless a case gives one that holds a clone."""
+    def __init__(self, home: str = NO_HOME):
+        self.home_at = login_home_at(roots, home)
+
     def __enter__(self):
         self.saved = {k: os.environ.pop(k, None) for k in NO_OPERATOR_VARS}
+        self.home_at.__enter__()
 
     def __exit__(self, *exc):
+        self.home_at.__exit__(*exc)
         for k, v in self.saved.items():
             if v is not None:
                 os.environ[k] = v
@@ -54,9 +65,10 @@ def case_relay_reads_integrations_from_the_operator() -> None:
               {"relay_url": "https://op.example", "channel": "op-chan"})
         with operator(op):
             assert relay.channels(["opproj"], {}) == ([("https://op.example", "op-chan")], [])
-        with unset_operator():
-            assert relay.config_path("agent-fabric").startswith(ROOT + os.sep)
-            assert relay.config_path("opproj") != os.path.join(op, "projects", "opproj", "integration", "gzcoord", "config.json")
+        login = os.path.join(tmp, "login")
+        with unset_operator(login):
+            assert relay.config_path("opproj") == os.path.join(roots.operator_clone(login), "projects", "opproj", "integration",
+                                                                "gzcoord", "config.json")
 
 
 def case_install_agent_files_finds_the_locale_worker_in_the_operator() -> None:
@@ -73,13 +85,16 @@ def case_install_agent_files_finds_the_locale_worker_in_the_operator() -> None:
             with root_env:
                 inst.locale_worker(os.path.join(tmp, "home"), "language-culture", "xx")
             assert put == expect, (put, expect)
-        write(os.path.join(roots.operator_root(engine=engine, environ={}), rel), "from the engine")
+        # An engine tree's operator/ is no operator since step D; the login's clone is.
+        write(os.path.join(engine, "operator", rel), "from the engine")
+        login = os.path.join(tmp, "login")
+        write(os.path.join(roots.operator_clone(login), rel), "from the clone")
         put = []
         inst = install_agent_files.Installer("claude", True, root=engine)
         inst.put = lambda dest, content: put.append(content)
-        with unset_operator():
+        with unset_operator(login):
             inst.locale_worker(os.path.join(tmp, "home"), "language-culture", "xx")
-        assert put == [b"from the engine"], put
+        assert put == [b"from the clone"], put
 
 
 def case_routing_reads_policy_and_profiles_from_the_operator() -> None:
@@ -94,12 +109,20 @@ def case_routing_reads_policy_and_profiles_from_the_operator() -> None:
         with unset_operator():
             assert routing.load_review_grade()["capability"] == "code-review"
             assert "op-provider" not in routing.load_profiles()["defaults"]
-            # A handed engine tree still wins over the code's own; its data is in its operator/.
-            handed = os.path.join(tmp, "handed")
-            write(roots.routing_policy("review-grade.json", engine=handed, environ={}), {"capability": "op-cap", "models": ["op/model"]})
-            write(roots.routing_profiles(engine=handed, environ={}), {"version": 2, "defaults": {"op-provider": {}}})
-            assert routing.load_review_grade(handed)["capability"] == "op-cap"
-            assert routing.load_profiles(handed)["defaults"].get("op-provider") == {}
+            # An engine tree's operator/ is no operator since step D, and the reader takes no tree to be handed one:
+            # refused, never ignored.
+            for call in (lambda: routing.load_review_grade(tmp), lambda: routing.load_profiles(tmp)):
+                try:
+                    call()
+                except TypeError:
+                    continue
+                raise AssertionError("a routing reader of the operator's files took a tree")
+        login = os.path.join(tmp, "login")
+        write(roots.routing_policy("review-grade.json", root=roots.operator_clone(login)), {"capability": "op-cap", "models": ["op/model"]})
+        write(roots.routing_profiles(root=roots.operator_clone(login)), {"version": 2, "defaults": {"op-provider": {}}})
+        with unset_operator(login):
+            assert routing.load_review_grade()["capability"] == "op-cap"
+            assert routing.load_profiles()["defaults"].get("op-provider") == {}
 
 
 def case_adr_reads_records_and_the_registry_from_the_operator() -> None:
@@ -113,11 +136,12 @@ def case_adr_reads_records_and_the_registry_from_the_operator() -> None:
             assert "opdigest" in adr.cmd_lookup(None, [])[0]
             assert adr.foreign_projects(None) == {"opproj"}
             assert adr.tree(None) == op
-        # No operator: the tree the code is in, here a fixture that holds a project of its own.
-        eng = os.path.join(tmp, "engine")
-        write(roots.projects_registry(engine=eng, environ={}), {"projects": {"engproj": {}, "agent-fabric": {}}})
-        with code_tree(eng, adr), unset_operator():
-            assert adr.adr_dir() == os.path.join(eng, "operator", "docs", "adr")
+        # No operator: the login's clone, never the tree the code is in.
+        eng, login = os.path.join(tmp, "engine"), os.path.join(tmp, "login")
+        write(os.path.join(eng, "operator", "projects", "registry.json"), {"projects": {"wrongproj": {}}})
+        write(roots.projects_registry(root=roots.operator_clone(login)), {"projects": {"engproj": {}, "agent-fabric": {}}})
+        with code_tree(eng, adr), unset_operator(login):
+            assert adr.adr_dir() == os.path.join(roots.operator_clone(login), "docs", "adr")
             assert adr.foreign_projects(None) == {"engproj"}
             assert adr.check() == [f"{adr.ADR_DIR}: missing"]                # the records are read from the same default tree
             assert adr.adr_dir(op) == os.path.join(op, "docs", "adr")      # --root still names the tree
@@ -140,9 +164,10 @@ def case_adr_lookup_reads_the_operators_digest_and_the_engines() -> None:
             assert [h.split(" ")[1] for h in adr.cmd_lookup(op, ["marker"])] == ["ADR-901"]   # --root: that tree alone
         with code_tree(eng, adr), operator(eng):
             assert [h.split(" ")[1] for h in adr.cmd_lookup(None, ["marker"])] == ["ADR-902"]   # one tree, once
-        # Step B: with no operator exported, the operator's records are the engine tree's operator/docs/adr.
-        write(os.path.join(roots.operator_root(engine=eng, environ={}), "docs", "adr", "DIGEST.md"), entry("903", "inword"))
-        with code_tree(eng, adr), unset_operator():
+        # With no operator exported, the operator's records are the login's clone's.
+        login = os.path.join(tmp, "login")
+        write(os.path.join(roots.operator_clone(login), "docs", "adr", "DIGEST.md"), entry("903", "inword"))
+        with code_tree(eng, adr), unset_operator(login):
             assert [h.split(" ")[1] for h in adr.cmd_lookup(None, ["marker"])] == ["ADR-903", "ADR-902"]
         os.remove(os.path.join(eng, "docs", "adr", "DIGEST.md"))
         with code_tree(eng, adr), operator(op):
@@ -171,9 +196,9 @@ def case_workingcopy_reads_the_operators_registry_and_arm_follows() -> None:
                 assert arm.config_path() == os.path.join(op, "projects", "opproj", "integration", "gh", "arm.json")
             finally:
                 local.toplevel = real
-        eng = os.path.join(tmp, "engine")
-        write(roots.projects_registry(engine=eng, environ={}), {"projects": {"engproj": {}}})
-        with code_tree(eng, workingcopy, attr="FABRIC_ROOT"), unset_operator():
+        eng, login = os.path.join(tmp, "engine"), os.path.join(tmp, "login")
+        write(roots.projects_registry(root=roots.operator_clone(login)), {"projects": {"engproj": {}}})
+        with code_tree(eng, workingcopy, attr="FABRIC_ROOT"), unset_operator(login):
             assert "opproj" not in workingcopy.load_registry()["projects"]
             assert "engproj" in workingcopy.load_registry()["projects"]
             # an explicit path is still read as given
@@ -197,7 +222,7 @@ def case_layout_places_memory_roles_and_registry_in_the_operator() -> None:
             write(os.path.join(op, "projects", "opproj", "taxonomy.json"), {})
             assert layout.project_taxonomy_path("opproj") == os.path.join(op, "projects", "opproj", "taxonomy.json")
         with unset_operator():
-            own = roots.operator_root(engine=layout.FABRIC_ROOT, environ={})    # step B: operator/ inside the engine tree
+            own = roots.operator_clone(NO_HOME)    # step D: the login's clone, never operator/ inside the engine tree
             assert layout.roles_dir() == os.path.join(own, "identities", "roles")
             assert layout.domain_dir("d") == os.path.join(own, "memory", "domains", "d")
             assert "opproj" not in layout.project_ids()
@@ -215,13 +240,17 @@ def case_lint_reads_catalogue_and_authority_from_the_operator() -> None:
         write(os.path.join(op, "identities", "roles", "catalog.json"), {"roles": [{"id": "op-role"}]})
         write(os.path.join(op, "policies", "authority.json"), {"contributors": "not a list"})
         with operator(op):
-            assert lint._catalog_roles(engine) == {"op-role"}
+            assert lint._catalog_roles() == {"op-role"}
             assert lint.contributor_findings(engine) == ["policies/authority.json: `contributors` is not a list"]
         with unset_operator():
-            assert lint._catalog_roles(engine) is None          # the engine tree given holds no catalogue
+            assert lint._catalog_roles() is None          # the login's clone holds no catalogue either
             assert lint.contributor_findings(engine) == []
-            write(roots.role_catalog(engine=engine, environ={}), {"roles": [{"id": "engine-role"}]})
-            assert lint._catalog_roles(engine) == {"engine-role"}   # the control: the engine's own catalogue, not the operator's
+            write(os.path.join(engine, "operator", "identities", "roles", "catalog.json"), {"roles": [{"id": "engine-role"}]})
+            assert lint._catalog_roles() is None   # an engine tree's operator/ is no operator since step D
+        login = os.path.join(tmp, "login")
+        write(roots.role_catalog(root=roots.operator_clone(login)), {"roles": [{"id": "clone-role"}]})
+        with unset_operator(login):
+            assert lint._catalog_roles() == {"clone-role"}   # the control: the login's clone is read
 
 
 def case_the_no_operator_environment_drops_every_variable_a_runner_exports() -> None:
@@ -237,25 +266,25 @@ def case_the_no_operator_environment_drops_every_variable_a_runner_exports() -> 
 
 
 def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
-    """The whole corpus lint over an operator tree that is a copy of this
-    checkout prints what it prints with none exported: the
-    index links (`../agent-fabric/...`) and labels resolve in the operator's
-    tree as in the engine's (review of #125: 183 false drift findings)."""
+    """The whole corpus lint over an operator tree that is a copy of the
+    operator's (instance_fixtures.OPERATOR, since move-plan step D a repository
+    of its own) prints what it prints over the operator itself: the index links
+    and labels resolve in the copy as in the original (review of #125: 183 false
+    drift findings)."""
     import re
     import shutil
     import subprocess
-    # The operator tree here is this checkout's own, cloned below, and the probe slice is its: live data. Absent, the
-    # case fails naming it, or, where the run has no operator by design, is said not run.
-    live(roots.memory_dir("domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md",
-                          root=roots.operator_root(engine=ROOT, environ={})))
+    # The operator tree here is the runner's, cloned below, and the probe slice is its: live data. Absent, the case
+    # fails naming it, or, where the run has no operator by design, is said not run.
+    live(roots.memory_dir("domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md", root=OPERATOR))
     base = without_operator(os.environ)
-    def among_neighbours(box: str) -> str:
-        """The path of a tree to clone into `box`, named as this checkout is and with this checkout's neighbours linked beside it. The
+    def among_neighbours(box: str, like: str = OPERATOR) -> str:
+        """The path of a tree to clone into `box`, named as `like` is and with its neighbours linked beside it. The
         staleness pass judges a path a slice cites in another project's working copy (an origin's `../<working_copy>`, or a
         `../NAME/...` citation) only when that checkout is beside the tree, and leaves it unchecked, silent, when not; a login with
         sibling checkouts counted more warnings for this checkout than for a copy in a lone directory (j157). Linked, not copied: the
         temporary directory's removal unlinks them and never reaches the originals."""
-        name, beside = os.path.basename(ROOT), os.path.dirname(ROOT)
+        name, beside = os.path.basename(os.path.abspath(like)), os.path.dirname(os.path.abspath(like))
         for entry in os.listdir(beside):
             if entry != name:
                 os.symlink(os.path.join(beside, entry), os.path.join(box, entry))
@@ -266,17 +295,17 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
         # slice cites in the tree the corpus lies in, and an operator tree is that — a clone, with its history.
         git_env = {**{k: v for k, v in base.items() if not k.startswith("GIT_")}, "GIT_CONFIG_GLOBAL": os.devnull}
         git = lambda *argv, **kw: subprocess.run(["git", *argv], check=True, env=git_env, **kw)  # noqa: E731
-        git("clone", "-q", "--local", "--no-hardlinks", ROOT, tmp)
-        # The checkout as it is, uncommitted edits and new files included: a run before the commit must say what CI says.
-        diff = subprocess.run(["git", "-C", ROOT, "diff", "HEAD", "--binary"], check=True, env=git_env,
+        git("clone", "-q", "--local", "--no-hardlinks", OPERATOR, tmp)
+        # The operator as it is, uncommitted edits and new files included: what lint reads there, it must read here.
+        diff = subprocess.run(["git", "-C", OPERATOR, "diff", "HEAD", "--binary"], check=True, env=git_env,
                               capture_output=True).stdout
         if diff:
             git("-C", tmp, "apply", "--whitespace=nowarn", input=diff)
-        untracked = subprocess.run(["git", "-C", ROOT, "ls-files", "-o", "--exclude-standard", "-z"], check=True,
+        untracked = subprocess.run(["git", "-C", OPERATOR, "ls-files", "-o", "--exclude-standard", "-z"], check=True,
                                    env=git_env, capture_output=True).stdout.decode("utf-8", "surrogateescape").split("\0")
         for rel in filter(None, untracked):
             os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
-            shutil.copy2(os.path.join(ROOT, rel), os.path.join(tmp, rel), follow_symlinks=False)
+            shutil.copy2(os.path.join(OPERATOR, rel), os.path.join(tmp, rel), follow_symlinks=False)
         def run_together(*envs: dict) -> list:
             """One lint per env, started together: each takes ~25 s alone and they read, never write; the order of the
             answers is the order of the envs."""
@@ -298,17 +327,17 @@ def case_lint_with_an_operator_copy_says_what_it_says_without_one() -> None:
         probed_tree = among_neighbours(probe_box)     # its own directory: a neighbour called <checkout>-probe cannot be in the way
         shutil.copytree(tmp, probed_tree, symlinks=True)
         try:
-            probe = os.path.join(probed_tree, "operator", "memory", "domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md")
+            probe = os.path.join(probed_tree, "memory", "domains", "python-dev", "domain", "dead-pid-fixture-must-exceed-pid-max.md")
             with open(probe, "a", encoding="utf-8") as fh:
                 fh.write("\n## A section only the operator tree has\n\nSee `tools/fabric/no_such_module_for_the_probe.py`.\n\n"
                          "*Observed 2026-10-01 (python-dev)*\n")
-            plain, over, probed = run_together(base, {**base, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "operator")},
-                                               {**base, "AGENT_FABRIC_OPERATOR": os.path.join(probed_tree, "operator")})
+            plain, over, probed = run_together({**base, "AGENT_FABRIC_OPERATOR": OPERATOR}, {**base, "AGENT_FABRIC_OPERATOR": tmp},
+                                               {**base, "AGENT_FABRIC_OPERATOR": probed_tree})
         finally:
             shutil.rmtree(probed_tree, ignore_errors=True)
         # A failing lint prints its findings on stderr and nothing on stdout, so the two stdouts alone read '' vs '' (j157).
         said = lambda r: f"rc {r.returncode}\nstdout: {r.stdout[-600:]}\nstderr: {r.stderr[-600:]}"  # noqa: E731
-        assert plain.returncode == 0, f"lint without an operator is not clean: {said(plain)}"
+        assert plain.returncode == 0, f"lint over the operator is not clean: {said(plain)}"
         # The two outputs differ by lines the last 600 characters of each cannot show (a login where only this case is red, j157):
         # say which lines, and where the lint read them from.
         import difflib
@@ -362,7 +391,7 @@ def case_a_project_whose_working_copy_is_the_operator_links_its_own_slices() -> 
             with operator(op):
                 assert layout.link_rel(slice_, "opproj") == ".agent-fabric/memory/fabric-coordinator/x.md"
                 assert layout.link_rel(slice_, "other") == \
-                    f"{layout.FABRIC_LINK_PREFIX}/.agent-fabric/memory/fabric-coordinator/x.md"
+                    f"{layout.OPERATOR_LINK_PREFIX}/.agent-fabric/memory/fabric-coordinator/x.md"
         finally:
             layout.set_working_copy("opproj", None)
             layout.set_working_copy("other", None)
@@ -376,13 +405,13 @@ def case_lint_reads_role_files_only_the_operator_holds() -> None:
     import subprocess
     # The operator here is this checkout's own: with no role files there, every assertion below holds vacuously, so
     # the tree is asked for first (a failure naming it, or a skip where the run has no operator by design).
-    live(roots.roles_dir(root=roots.operator_root(engine=ROOT, environ={})))
+    live(roots.roles_dir(root=OPERATOR))
     base = without_operator(os.environ)
     with tempfile.TemporaryDirectory() as engine:
         os.makedirs(os.path.join(engine, "identities"))
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "lint.py"), "--fabric", engine,
                             "--no-siblings"], capture_output=True, text=True,
-                           env={**base, "AGENT_FABRIC_OPERATOR": roots.operator_root(engine=ROOT, environ={})})
+                           env={**base, "AGENT_FABRIC_OPERATOR": OPERATOR})
         out = r.stdout + r.stderr
         assert "Traceback" not in out, out[-1500:]
         assert "identities/roles/" not in "".join(l for l in out.splitlines(keepends=True) if "does not exist" in l
@@ -392,8 +421,8 @@ def case_lint_reads_role_files_only_the_operator_holds() -> None:
 
 def case_the_memory_readers_handed_the_engine_root_ask_for_the_operators_tree() -> None:
     """links.py and memory_flagrun.py are handed a fabric_root, assembler/report.py and anchorkeep.py take
-    layout.FABRIC_ROOT: all four ask roots.memory_dir(engine=<that root>), so an exported operator outranks it and
-    nothing changes without one."""
+    layout.FABRIC_ROOT: all four ask roots.memory_dir(), the operator's tree whatever root they were handed: the
+    exported operator, else the login's clone."""
     import dataclasses
     import memory_flagrun
     from assembler import links
@@ -401,15 +430,17 @@ def case_the_memory_readers_handed_the_engine_root_ask_for_the_operators_tree() 
         eng, op = os.path.join(tmp, "engine"), os.path.join(tmp, "op")
         write(os.path.join(op, "memory", "domains", "x", "domain", "a.md"), "---\nname: a\n---\n\n## S\n\nsee [[b-of-the-operator]]\n")
         write(os.path.join(op, "memory", "domains", "x", "domain", "b-of-the-operator.md"), "---\nname: b-of-the-operator\n---\n")
-        os.makedirs(roots.memory_dir(engine=eng, environ={}))
+        os.makedirs(os.path.join(eng, "operator", "memory"))
         rel = "memory/domains/x/domain/a.md"
         with operator(op):
             assert dataclasses.astuple(memory_flagrun.corpora_of("p", eng, None)[0])[2] == os.path.join(op, "memory")
             assert links.names_in(os.path.join(op, "memory")) >= {"b-of-the-operator"}
             rows = links.unresolved_links([rel], [op], eng, os.path.join(tmp, "no-project"), [], set())
             assert rows == [], rows
-        with unset_operator():
-            assert dataclasses.astuple(memory_flagrun.corpora_of("p", eng, None)[0])[2] == roots.memory_dir(engine=eng, environ={})
+        login = os.path.join(tmp, "login")
+        os.makedirs(roots.memory_dir(root=roots.operator_clone(login)))
+        with unset_operator(login):
+            assert dataclasses.astuple(memory_flagrun.corpora_of("p", eng, None)[0])[2] == roots.memory_dir(root=roots.operator_clone(login))
             rows = links.unresolved_links([rel], [op], eng, os.path.join(tmp, "no-project"), [], set())
             assert [r["target"] for r in rows] == ["b-of-the-operator"], rows
 
@@ -420,21 +451,21 @@ def case_a_references_entry_is_resolved_by_its_kind() -> None:
     from assembler import links
     refs = "*References: ADR-001, ADR-002, ADR-003, #12, owner/repo#3, a/b.sql, tools/x, https://h/o/r/pull/3, real-topic, no-topic*\n"
     body = "---\nname: a\n---\n\n## S\n\nText.\n\n" + refs
-    with tempfile.TemporaryDirectory() as tmp, unset_operator():
+    with tempfile.TemporaryDirectory() as tmp, unset_operator(os.path.join(tmp, "login")):
         eng, tree = os.path.join(tmp, "engine"), os.path.join(tmp, "proj")
+        clone = roots.operator_clone(os.path.join(tmp, "login"))
         write(os.path.join(eng, "docs", "adr", "ADR-002-fabric-only.md"), "# ADR-002 — x\n")
         write(os.path.join(tree, "docs", "adr", "ADR-001-own.md"), "# ADR-001 — x\n")
         write(os.path.join(tree, "docs", "adr", "ADR-003-own.md"), "# ADR-003 — x\n")
         write(os.path.join(tree, ".agent-fabric", "memory", "p", "solution", "a.md"), body)
         write(os.path.join(tree, ".agent-fabric", "memory", "p", "solution", "real-topic.md"), "---\nname: real-topic\n---\n")
-        os.makedirs(roots.memory_dir(engine=eng, environ={}))
-        write(os.path.join(roots.memory_dir(engine=eng, environ={}), "domains", "x", "domain", "f.md"),
+        write(os.path.join(roots.memory_dir(root=clone), "domains", "x", "domain", "f.md"),
               body.replace("## S", "## F") + "Also [[ADR-001]].\n")
         proj_root = os.path.join(tree, ".agent-fabric", "memory")
         rows = links.unresolved_links(["p/solution/a.md"], [proj_root], eng, proj_root, [], set())
         assert [(r["target"], r["why"]) for r in rows] == [("ADR-002", "no such record"), ("no-topic", "no such topic")], rows
-        rel = os.path.relpath(os.path.join(roots.memory_dir(engine=eng, environ={}), "domains", "x", "domain", "f.md"), eng)
-        rows = links.unresolved_links([rel], [eng], eng, proj_root, [], set())
+        rel = os.path.join("memory", "domains", "x", "domain", "f.md")
+        rows = links.unresolved_links([rel], [clone], eng, proj_root, [], set())
         assert [(r["target"], r["why"], r["in"]) for r in rows] == [
             ("ADR-001", "no such topic", "link"), ("ADR-001", "no such record", "references"),
             ("ADR-003", "no such record", "references"), ("real-topic", "other corpus", "references"),
@@ -497,7 +528,7 @@ def case_the_drain_report_and_anchor_keeper_read_the_operators_corpus() -> None:
     try:
         with tempfile.TemporaryDirectory() as tmp:
             op = os.path.join(tmp, "op")
-            for want, env in ((os.path.join(op, "memory"), operator(op)), (roots.memory_dir(engine=layout.FABRIC_ROOT, environ={}), unset_operator())):
+            for want, env in ((os.path.join(op, "memory"), operator(op)), (roots.memory_dir(root=roots.operator_clone(NO_HOME)), unset_operator())):
                 with env:
                     for name, call in (("report", lambda: report.review_horizons(run, {})),
                                        ("anchorkeep", lambda: anchorkeep.corpus_of(run, os.path.join(tmp, "elsewhere.md")))):

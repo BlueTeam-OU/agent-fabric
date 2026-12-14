@@ -110,7 +110,7 @@ def placement_host(w) -> str | None:
     from gzcoord.carrier import roster as rosterlib
     from provisioning import host_steps
     here = host_steps.host_check(w.a.login).split("\n", 1)[0]    # `hostname -s`, the id the coordinator reached this host as
-    path = roots.hosts_registry(engine=w.root)
+    path = roots.hosts_registry(root=roots.checkout_operator(w.root))    # beside the worker's checkout, as worker.py reads it
     try:
         with open(path, encoding="utf-8") as fh:
             hosts = json.load(fh)["hosts"]

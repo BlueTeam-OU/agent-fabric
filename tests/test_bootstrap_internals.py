@@ -121,9 +121,10 @@ def fabric(s: Scratch, remote: str | None = None) -> tuple[str, str]:
     projects = os.path.join(s.home, "projects")
     root = os.path.join(projects, "agent-fabric")
     os.makedirs(os.path.join(root, "runtime", "claude-code", "workspace"))
+    os.environ[roots.ENV_OPERATOR] = os.path.join(root, "operator")   # the registry below is found only through it; Scratch.close restores the environment
     shutil.copyfile(os.path.join(HERE, "runtime", "claude-code", "workspace", "settings.json"),
                     os.path.join(root, "runtime", "claude-code", "workspace", "settings.json"))
-    put(roots.projects_registry(engine=root), json.dumps({"version": 1, "projects": {
+    put(roots.projects_registry(root=os.path.join(root, "operator")), json.dumps({"version": 1, "projects": {
         "agent-fabric": {"remotes": ["git@github.com:example-org/agent-fabric.git"]},
         "alpha": {"remotes": ["git@github.com:example-org/alpha.git"]}}}))
     git("init", "-q", root)
@@ -232,7 +233,7 @@ def moved_origin_repointed(T: str) -> None:
     s = Scratch(T, "moved")
     try:
         projects, root = fabric(s, remote="git@github.com:old-org/agent-fabric.git")
-        put(roots.projects_registry(engine=root), json.dumps({"version": 1, "projects": {
+        put(roots.projects_registry(root=os.path.join(root, "operator")), json.dumps({"version": 1, "projects": {
             "agent-fabric": {"remotes": ["git@github.com:new-org/agent-fabric.git", "https://github.com/new-org/agent-fabric",
                                          "git@github.com:old-org/agent-fabric.git", "https://github.com/old-org/agent-fabric"],
                              "moved_from": ["git@github.com:old-org/agent-fabric.git", "https://github.com/old-org/agent-fabric"]},
@@ -274,7 +275,7 @@ def moved_origin_repointed(T: str) -> None:
               "origin not re-pointed" in err and b.failed == 1 and origin(alpha) == "https://github.com/new-org/alpha", (out, err, b.failed))
         # No current remote of the origin's scheme: left as it is, never switched to the other scheme.
         git("-C", alpha, "remote", "set-url", "origin", "git@github.com:Old-Org/alpha.git")
-        put(roots.projects_registry(engine=root), json.dumps({"version": 1, "projects": {
+        put(roots.projects_registry(root=os.path.join(root, "operator")), json.dumps({"version": 1, "projects": {
             "agent-fabric": {"remotes": ["git@github.com:new-org/agent-fabric.git"]},
             "alpha": {"remotes": ["https://github.com/new-org/alpha", "git@github.com:Old-Org/alpha.git"],
                       "moved_from": ["git@github.com:Old-Org/alpha.git"]}}}))

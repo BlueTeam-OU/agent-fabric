@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The three shell readers of the hosts registry (both completions and ssh-operator.sh) resolve it as
-tools/fabric/roots.py hosts_registry() will after the operator's data leaves the engine (agent-fabric
-docs/split/move-plan.md §3, step A): AGENT_FABRIC_HOSTS_REGISTRY, then AGENT_FABRIC_OPERATOR, then the engine's operator/
-when it holds the file (the engine writes it until step D, so a clone's copy is stale: precondition 7), then the operator's
-clone <home>/projects/blueteam-fabric when it holds the file, then the engine root said as missing. Each tree here places a login of its own on
-the host, so the login that comes back names the tree that was read, and the first tree that applies wins even
-when a later one has a registry too. A registry that resolves to no file is said and never read from a later tree
-(the positive control for that is the same shell with the file present)."""
+tools/fabric/roots.py hosts_registry() does since the operator's data left the engine (agent-fabric ADR-045):
+AGENT_FABRIC_HOSTS_REGISTRY, then AGENT_FABRIC_OPERATOR, then the operator's clone (<home>/projects/blueteam-fabric for the
+completions, <engine>/../blueteam-fabric for ssh-operator.sh, which runs under sudo with no home). No rung reads
+<engine>/operator, also when a stale one is still on disk. Each tree here places a login of its own on the host, so the
+login that comes back names the tree that was read, and the first tree that applies wins even when a later one has a
+registry too. A registry that resolves to no file is said, with the clone's path when nothing was named, and never read
+from a later tree (the positive control for that is the same shell with the file present)."""
 from __future__ import annotations
 
 import json
@@ -24,7 +24,7 @@ MOVETO = os.path.join(HERE, "runtime", "provisioning", "moveto", "completion.bas
 CTL = os.path.join(HERE, "tools", "fabric", "control", "completion.bash")
 HOST = "here"
 OPKEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb1y2fxD0RkCq3dHn2iN8f3mR1vD0n1QvJx2v0r2X7a"
-SOURCES = ("override", "operator", "clone", "engine")
+SOURCES = ("override", "operator", "clone", "stale")
 
 
 def login(source: str) -> str:
@@ -42,6 +42,8 @@ class Resolution(unittest.TestCase):
             # Beside the clone: ssh-operator.sh looks for the clone next to its own checkout, the completions in the login's home.
             "engine": os.path.join(self.home, "projects", "agent-fabric"),
         }
+        # A leftover operator/ in the engine checkout (a pre-step-D copy): it must never answer.
+        self.trees["stale"] = os.path.join(self.trees["engine"], "operator")
         self.override = os.path.join(self.tmp, "reg-override.json")
         bindir = os.path.join(self.tmp, "bin")
         os.makedirs(bindir)
@@ -65,10 +67,8 @@ class Resolution(unittest.TestCase):
         os.chmod(path, 0o755)
 
     def registry_of(self, source: str) -> str:
-        """Where roots.py puts a tree's registry: the operator's and the clone's are operator trees (the file at
-        their top), the engine's holds it under operator/ (step B). environ={} so no exported variable moves it."""
-        if source == "engine":
-            return roots.hosts_registry(engine=self.trees[source], environ={})
+        """Where roots.py puts a tree's registry; every tree here is an operator tree (the file at its top).
+        environ={} so no exported variable moves it."""
         return roots.hosts_registry(root=self.trees[source], environ={})
 
     def have(self, *sources: str) -> None:
@@ -130,28 +130,26 @@ class Resolution(unittest.TestCase):
         cases = (
             ({"AGENT_FABRIC_HOSTS_REGISTRY": self.override, "AGENT_FABRIC_OPERATOR": self.trees["operator"]}, "override"),
             ({"AGENT_FABRIC_OPERATOR": self.trees["operator"]}, "operator"),
-            ({}, "engine"),
+            ({}, "clone"),
         )
         for name, read in self.each():
             for extra, want in cases:
                 with self.subTest(reader=name, expect=want):
                     self.assertEqual(read(self.env(**extra)), ([login(want)], ""))
 
-    def test_the_clone_answers_when_the_engine_holds_no_registry_and_the_engine_when_both_do(self):
-        self.have("clone")
-        for name, read in self.each():
-            with self.subTest(reader=name, only="clone"):
-                self.assertEqual(read(self.env()), ([login("clone")], ""))
-        self.have("engine")
-        for name, read in self.each():
-            with self.subTest(reader=name, both="engine wins"):
-                self.assertEqual(read(self.env()), ([login("engine")], ""))
-
-    def test_with_no_operator_and_no_clone_the_engine_root_is_read(self):
-        self.have("engine")
+    def test_the_clone_is_read_though_a_stale_engine_operator_holds_a_registry_too(self):
+        self.have("clone", "stale")
         for name, read in self.each():
             with self.subTest(reader=name):
-                self.assertEqual(read(self.env()), ([login("engine")], ""))
+                self.assertEqual(read(self.env()), ([login("clone")], ""))
+
+    def test_a_stale_engine_operator_alone_is_not_read(self):
+        self.have("stale")
+        for name, read in self.each():
+            with self.subTest(reader=name):
+                logins, err = read(self.env())
+                self.assertEqual(logins, [])
+                self.assertIn("no hosts registry at " + self.registry_of("clone"), err)
 
     def test_empty_variables_count_as_unset(self):
         self.have("clone")
@@ -161,24 +159,25 @@ class Resolution(unittest.TestCase):
                 self.assertEqual(got, ([login("clone")], ""))
 
     def test_the_sessions_home_is_never_read_for_the_clone(self):
-        # self.session_home holds a clone with its own registry; neither it nor $HOME's engine default may answer.
-        self.have("engine")
+        # self.session_home holds a clone with its own registry; it must not answer in place of the login's own clone.
+        self.have("clone")
         for name, read in self.each():
             with self.subTest(reader=name):
                 logins, _ = read(self.env())
-                self.assertEqual(logins, [login("engine")])
+                self.assertEqual(logins, [login("clone")])
 
-    def test_an_operator_clone_that_is_not_a_directory_is_not_taken(self):
-        self.have("engine")
+    def test_a_clone_that_is_not_a_directory_holds_no_registry_and_is_said(self):
         os.makedirs(os.path.dirname(self.trees["clone"]), exist_ok=True)
         with open(self.trees["clone"], "w", encoding="utf-8") as fh:
             fh.write("a file, not a clone\n")
         for name, read in self.each():
             with self.subTest(reader=name):
-                self.assertEqual(read(self.env()), ([login("engine")], ""))
+                logins, err = read(self.env())
+                self.assertEqual(logins, [])
+                self.assertIn("no hosts registry at " + self.registry_of("clone"), err)
 
     def test_a_registry_missing_from_the_chosen_tree_is_said_and_the_next_tree_is_not_read(self):
-        self.have("engine")   # present, and never to be read in its place
+        self.have("clone", "stale")   # present, and never to be read in its place
         for extra, where in (
             ({"AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(self.tmp, "nope.json")}, os.path.join(self.tmp, "nope.json")),
             ({"AGENT_FABRIC_OPERATOR": self.trees["operator"]}, os.path.join(self.trees["operator"], "runtime", "hosts", "registry.json")),
@@ -189,26 +188,27 @@ class Resolution(unittest.TestCase):
                     self.assertEqual(logins, [])
                     self.assertIn("no hosts registry at " + where, err)
 
-    def test_a_clone_without_the_file_is_skipped_for_the_engine_root(self):
-        # Until step B the operator's repository is empty: bootstrap clones it and the engine's registry still answers.
-        self.have("engine")
+    def test_a_clone_without_the_file_is_said_and_not_replaced_by_a_stale_engine_operator(self):
+        self.have("stale")
         os.makedirs(self.trees["clone"])
         for name, read in self.each():
             with self.subTest(reader=name):
-                self.assertEqual(read(self.env()), ([login("engine")], ""))
-        # Positive control: the same clone with the file in it is taken once the engine holds none.
-        os.remove(self.registry_of("engine"))
+                logins, err = read(self.env())
+                self.assertEqual(logins, [])
+                self.assertIn("no hosts registry at " + self.registry_of("clone"), err)
+        # Positive control: the same clone with the file in it is read.
         self.have("clone")
         for name, read in self.each():
             with self.subTest(reader=name, control="clone with the file"):
                 self.assertEqual(read(self.env()), ([login("clone")], ""))
 
-    def test_a_missing_engine_registry_is_said(self):
+    def test_with_no_clone_the_missing_path_said_is_the_clones_never_an_engine_path(self):
         for name, read in self.each():
             with self.subTest(reader=name):
                 logins, err = read(self.env())
                 self.assertEqual(logins, [])
-                self.assertIn("no hosts registry at " + self.registry_of("engine"), err)
+                self.assertIn("no hosts registry at " + self.registry_of("clone"), err)
+                self.assertNotIn("operator/runtime", err)
 
     def test_ssh_operator_refuses_with_exit_1_when_there_is_no_registry(self):
         # The registry used to reach python3 as a missing file and end in a traceback; the exit code is the contract.

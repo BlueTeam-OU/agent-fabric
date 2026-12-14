@@ -35,7 +35,7 @@ sections it selects per model and from the server's settings for that
 model, not per build alone (the 2026-11-21 check, read from the
 bundle): the header's `model:` is part of the claim. It matches the
 readers while every language-culture login runs on that model
-(`routing/profiles.json`); a login moved to another model needs a
+(the operator repository's `routing/profiles.json`); a login moved to another model needs a
 capture taken on it.
 
 **Refreshing it.** No flag prints the default prompt; the text changes

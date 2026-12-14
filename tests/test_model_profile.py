@@ -63,7 +63,8 @@ class Fixture:
         # half, not a link to the checkout's.
         os.makedirs(os.path.join(root, "operator", "routing"))
         instance_fixtures.write_routing_overlay(os.path.join(root, "operator", "routing"))
-        self.env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": self.state,
+        self.env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_OPERATOR": os.path.join(root, "operator"),
+                    "AGENT_FABRIC_STATE_DIR": self.state,
                     "CLAUDE_CONFIG_DIR": self.claude,
                     # No managed file: this host's names a snapshot the agent files would be routed from.
                     "AGENT_FABRIC_MANAGED_ETC": os.path.join(root, "no-managed-etc")}

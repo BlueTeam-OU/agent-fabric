@@ -927,7 +927,8 @@ class AccountMemory(Case):
         self.set_policy("12G")
         with unittest.mock.patch.object(phs.roots, "policy", found):
             self.assertEqual(phs.account_memory_max(env, "/some/root", HOST), "12G")
-        self.assertEqual(asked, [("host-load.json", {"engine": "/some/root"})])
+        # Run by sudo as root, it has no login's clone: the operator is the clone beside the checkout it runs from.
+        self.assertEqual(asked, [("host-load.json", {"root": "/some/blueteam-fabric"})], "the clone beside the checkout this runs from")
 
 
 class EntryPoint(Case):

@@ -165,7 +165,8 @@ without answering is exit 3 and "outcome unknown": the carrier retries it,
 and sending the same file again is safe, since it carries the same id.
 
 **First, a `TO` must name an account some host places**
-(`runtime/hosts/registry.json`, read from disk, so `--dry-run`, a missing
+(`runtime/hosts/registry.json` in the operator repository, blueteam-fabric,
+read from disk, so `--dry-run`, a missing
 token and a presence that is down all meet it). A `TO` whose login part
 is a role slug — `<host>/fabric-coordinator` — names nobody: no session
 will ever read it. It is refused with exit 2, and `--force` does not

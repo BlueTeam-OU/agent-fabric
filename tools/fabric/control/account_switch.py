@@ -618,8 +618,8 @@ def _fabric_root() -> str:
     return roots.engine_root()
 
 
-def _policy_file(root: str) -> str:
-    return roots.routing_policy(switch_policy.NAME, engine=root)
+def _policy_file() -> str:
+    return roots.routing_policy(switch_policy.NAME)
 
 
 def _state_dir() -> str:
@@ -641,7 +641,7 @@ def run(*, record: bool, root: str | None = None, state: str | None = None, poli
     a step failed, 2 the policy cannot be run on."""
     root = root or _fabric_root()
     try:
-        policy = switch_policy.load(policy_file or _policy_file(root))
+        policy = switch_policy.load(policy_file or _policy_file())
     except switch_policy.PolicyError as e:
         say(f"account switch: {e}; nothing decided")
         return 2
@@ -718,7 +718,7 @@ def start(ticker: Callable[..., Any], log: Callable[[str], None]) -> None:
     The policy is read at each tick (mode and numbers); its interval when the daemon starts."""
     root = _fabric_root()
     try:
-        every = switch_policy.load(_policy_file(root))["interval_s"]
+        every = switch_policy.load(_policy_file())["interval_s"]
     except switch_policy.PolicyError as e:
         log(f"agentd: account switch not started: {e}")
         return

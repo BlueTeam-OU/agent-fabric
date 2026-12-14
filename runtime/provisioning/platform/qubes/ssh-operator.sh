@@ -24,20 +24,15 @@ here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 fabric="$(cd "$here/../../../.." && pwd)"
 S="${AGENT_FABRIC_SSH_STAGE:-/rw/config/agent-fabric-ssh}"
 RC_LOCAL="${AGENT_FABRIC_RC_LOCAL:-/rw/config/rc.local}"
-# The hosts registry, resolved as tools/fabric/roots.py hosts_registry() will once the operator's data leaves the
-# engine (docs/split/move-plan.md §3, step A): the override, then AGENT_FABRIC_OPERATOR, then the engine checkout's
-# operator/ when it holds the file (until step D the engine writes it, so a clone's copy is never read ahead of it), then the
-# operator's clone when it sits beside this checkout and holds the file (run under sudo, this has no home of its own to look in), then the
-# engine checkout's operator/ (step B). Empty counts as unset. The clone counts only with the file in it: until step B the operator's
-# repository is empty, and a clone that was taken for existing would refuse where the engine's registry answers. An
-# override or an operator that holds no file is the answer all the same, said below, never replaced by the engine's.
+# The hosts registry lives in the operator's repository (agent-fabric ADR-045), never in this checkout:
+# the override, then AGENT_FABRIC_OPERATOR, then the clone beside this checkout (run under sudo, this has no home of
+# its own to look in). Empty counts as unset. The first that applies is the answer, so a registry missing from the
+# chosen tree is said below and never replaced by another tree's.
 if [[ -n "${AGENT_FABRIC_HOSTS_REGISTRY:-}" ]]; then
     REGISTRY="$AGENT_FABRIC_HOSTS_REGISTRY"
 else
     if [[ -n "${AGENT_FABRIC_OPERATOR:-}" ]]; then operator="$AGENT_FABRIC_OPERATOR"
-    elif [[ -f "$fabric/operator/runtime/hosts/registry.json" ]]; then operator="$fabric/operator"   # the engine writes it until move-plan step D: a clone's copy is stale
-    elif [[ -f "$fabric/../blueteam-fabric/runtime/hosts/registry.json" ]]; then operator="$(cd "$fabric/../blueteam-fabric" && pwd)"
-    else operator="$fabric/operator"; fi
+    else operator="$(dirname "$fabric")/blueteam-fabric"; fi
     REGISTRY="$operator/runtime/hosts/registry.json"
 fi
 host="${AGENT_FABRIC_SSH_HOST:-$(hostname -s)}"
@@ -159,7 +154,7 @@ fi
 (( sshd_here || qubes )) || { echo "ssh-operator.sh: sshd is not installed; install openssh-server, then re-run" >&2; exit 1; }
 run "$S/restore.sh"
 echo
-echo "Pin these in runtime/hosts/registry.json, hosts.$host.sshd (the coordinator commits it):"
+echo "Pin these in blueteam-fabric's runtime/hosts/registry.json, hosts.$host.sshd (the coordinator commits it):"
 if (( dry )); then echo "    (the host keys are made on a real run)"; else
     printf '    {"address": "127.0.0.1", "port": 22, "host_keys": ['
     sep=""; for p in "$S/host_keys"/*.pub; do printf '%s"%s"' "$sep" "$(cut -d' ' -f1,2 "$p")"; sep=", "; done; echo ']}'

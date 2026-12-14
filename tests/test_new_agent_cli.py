@@ -257,8 +257,8 @@ def main() -> int:
             os.makedirs(f"{fab}/{d}")
         os.makedirs(f"{sandbox}/home/.local/bin")
         # The role the cases ask for, and the registry's projects; the remotes are the fixture's.
-        put(os.path.join(roots.role_dir("backend-dev", engine=fab, environ={}), "charter.md"), "# backend-dev\n")
-        write_json(roots.projects_registry(engine=fab, environ={}), SECRETS_REGISTRY)
+        put(os.path.join(roots.role_dir("backend-dev", root=os.path.join(fab, "operator"), environ={}), "charter.md"), "# backend-dev\n")
+        write_json(roots.projects_registry(root=os.path.join(fab, "operator"), environ={}), SECRETS_REGISTRY)
         for f in ("new-agent-worker.sh", "github-host-keys"):
             shutil.copy2(f"{HERE}/{f}", f"{fab}/runtime/provisioning/")
         shutil.copytree(f"{ROOT}/runtime/hostexec", f"{fab}/runtime/hostexec", symlinks=True)
@@ -295,6 +295,8 @@ def main() -> int:
             "kinds": {"human-here": "human", "human-far": "human"}}))
         base["AGENT_FABRIC_HOSTS_REGISTRY"] = hosts
         base["AGENT_FABRIC_PYTHON"] = sys.executable
+        # The fixture names its operator: unexported, new_agent reads the login's clone (move-plan step D).
+        base["AGENT_FABRIC_OPERATOR"] = f"{fab}/operator"
         shim = f"{fab}/tools/fabric/new_agent.py"
 
         # The operator's gh is the fake whatever PATH a case gives: never the real one, which would ask GitHub.
@@ -525,13 +527,13 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
         sh("git", "-C", demo_src, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit",
            "-q", "-m", "init")
         sh("git", "-C", demo_src, "push", "-q", demo, "HEAD:main")
-        with open(roots.projects_registry(engine=fab, environ={}), encoding="utf-8") as fh:
+        with open(roots.projects_registry(root=os.path.join(fab, "operator"), environ={}), encoding="utf-8") as fh:
             reg = json.load(fh)
         reg["projects"]["demo"] = {"remotes": [demo], "license": "Apache-2.0"}
         # The fabric's SSH remote is the clone URL's repository under another spelling, so that a switch is visible.
         fabric_ssh = f"file://{bare}"
         reg["projects"]["agent-fabric"] = {"remotes": [fabric_ssh], "license": "Apache-2.0"}
-        put(roots.projects_registry(engine=fab, environ={}), json.dumps(reg))
+        put(roots.projects_registry(root=os.path.join(fab, "operator"), environ={}), json.dumps(reg))
         for name, text in FAKES.items():
             put(f"{bin_}/{name}", filled(text), 0o755)
         put(f"{seq}/farbin/hostname", '#!/usr/bin/env bash\n[[ "$1" == -s ]] && { echo far-host; exit 0; }; '

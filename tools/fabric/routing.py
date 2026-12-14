@@ -328,10 +328,10 @@ def load_shims(root: str | None = None) -> list[dict[str, Any]]:
     return _load(os.path.join(routing_dir(root), "shims.json")).get("shims") or []
 
 
-def load_review_grade(root: str | None = None) -> dict[str, Any]:
-    # `root` is the engine tree the caller was handed (status.py's, a launcher's):
-    # an exported operator still outranks it for the operator's data (roots.operator_root).
-    path = roots.routing_policy("review-grade.json", engine=root or FABRIC_ROOT)
+def load_review_grade() -> dict[str, Any]:
+    # No `root`, unlike this module's readers of the engine's routing files: the review grade is the operator's, read
+    # where roots.operator_root() is, and no engine tree selects it (move-plan step D).
+    path = roots.routing_policy("review-grade.json")
     return _load(path) if os.path.exists(path) else {"capability": "code-review", "models": []}
 
 
@@ -372,8 +372,8 @@ def effort_for(capability: str, provider: str, model: str | None, role: str | No
             "how": adapter(provider).effort_channel if served else "none", "source": source}
 
 
-def load_profiles(root: str | None = None) -> dict[str, Any]:
-    path = roots.routing_profiles(engine=root or FABRIC_ROOT)   # as load_review_grade
+def load_profiles() -> dict[str, Any]:
+    path = roots.routing_profiles()   # as load_review_grade
     return _load(path) if os.path.exists(path) else {"version": 2, "defaults": {}}
 
 
@@ -548,10 +548,9 @@ def normalize_layer(layer: Any, where: str = "", root: str | None = None) -> dic
     return out
 
 
-def layers(role: str | None, agent: str | None, local: dict[str, Any] | None = None,
-           root: str | None = None) -> list[tuple[str, dict[str, Any]]]:
+def layers(role: str | None, agent: str | None, local: dict[str, Any] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """The four layers, bottom first, raw."""
-    profiles = load_profiles(root)
+    profiles = load_profiles()
     return [("defaults", profiles.get("defaults") or {}),
             ("role", ((profiles.get("roles") or {}).get(role) or {}) if role else {}),
             ("agent", ((profiles.get("agents") or {}).get(agent) or {}) if agent else {}),
@@ -566,7 +565,7 @@ def merged_provider(provider: str, role: str | None = None, agent: str | None = 
     ValueError (normalize_layer)."""
     adapter(provider)
     out: dict[str, Any] = {"session": None, "session_effort": None, "capabilities": {}, "effort": {}}
-    for name, body in layers(role, agent, local, root):
+    for name, body in layers(role, agent, local):
         norm = normalize_layer(body, name, root)[provider]
         if "session" in norm:
             out["session"] = {"model": norm["session"], "source": name}
@@ -757,7 +756,7 @@ def session_effort(provider: str = "anthropic", role: str | None = None, agent: 
     return served
 
 
-def review_grade_ok(model: str, root: str | None = None, provider: str | None = None) -> bool:
+def review_grade_ok(model: str, provider: str | None = None) -> bool:
     """Admitted by routing/policies/review-grade.json, whose entries are
     vendor/model ids; a provider's own spelling is compared as its adapter's
     openrouter_id: a native id (claude-…) under `anthropic/`, a Codex id
@@ -771,7 +770,7 @@ def review_grade_ok(model: str, root: str | None = None, provider: str | None = 
             if ad.name != "openrouter" and ad.is_model(model):
                 model = ad.openrouter_id(model)
                 break
-    return model in (load_review_grade(root).get("models") or [])
+    return model in (load_review_grade().get("models") or [])
 
 
 # What `check` cannot judge where the run has no operator by design (roots.operator_checks_elsewhere: agent-fabric's
@@ -785,8 +784,8 @@ OPERATOR_CHECKS = (
 )
 
 
-def operator_checks_elsewhere(root: str | None = None) -> bool:
-    return roots.operator_checks_elsewhere(engine=root or FABRIC_ROOT)
+def operator_checks_elsewhere() -> bool:
+    return roots.operator_checks_elsewhere()
 
 
 def check(root: str | None = None) -> list[str]:
@@ -828,10 +827,18 @@ def check(root: str | None = None) -> list[str]:
             if not os.path.isfile(src):
                 findings.append(f"shims.json: {entry.get('shim')!r} has no source under routing/shims/{slug}/ "
                                 "(tools/fabric/shim.py pull <slug>)")
-    grade = load_review_grade(root)
+    grade = load_review_grade()
     # Without the operator's file, load_review_grade answers its default (no models): every review model would read as
-    # ungraded, which says nothing about the engine. Left out there, and said by main().
-    grade_here = not operator_checks_elsewhere(root)
+    # ungraded, which says nothing about the engine. Where the marker says so, left out and said by main(); without it,
+    # each absent file is the finding, named where it was looked for, and the rules that would judge the default are
+    # left out rather than blame the models (F4, review of #890). The loaders keep their defaults for their other
+    # callers (resolve, fabric-status), which are not checks.
+    elsewhere = operator_checks_elsewhere()
+    absent = [] if elsewhere else [(label, path) for label, path in (
+        ("review-grade.json", roots.routing_policy("review-grade.json")),
+        ("profiles.json", roots.routing_profiles())) if not os.path.exists(path)]
+    findings += [f"{label}: not found at {path}" for label, path in absent]
+    grade_here = not elsewhere and "review-grade.json" not in dict(absent)
     if grade_here and grade.get("capability") not in classes:
         findings.append(f"review-grade.json: gates unknown capability {grade.get('capability')!r}")
     for model in (grade.get("models") or []) if grade_here else []:
@@ -843,7 +850,7 @@ def check(root: str | None = None) -> list[str]:
     for name, prov in (caps.get("providers") or {}).items() if grade_here else ():
         model = (prov.get("models") or {}).get(grade.get("capability"))
         if model and name in ADAPTERS and ADAPTERS[name].is_model(model):
-            if not review_grade_ok(model, root, name):
+            if not review_grade_ok(model, name):
                 findings.append(f"capabilities.json: providers.{name}.{grade.get('capability')} {model!r} "
                                 "is not in routing/policies/review-grade.json")
     # The Claude Code binding: every class rides a harness tier alias (the
@@ -1074,7 +1081,7 @@ def check(root: str | None = None) -> list[str]:
     # agent, and an agent's over the defaults alone: which role it holds is
     # its binding's, not the profile's, so a role's session model under it
     # is not known here.
-    profiles = load_profiles(root)
+    profiles = load_profiles()
     layers = [("defaults", None, None, profiles.get("defaults") or {})]
     layers += [(f"roles.{name}", name, None, body) for name, body in (profiles.get("roles") or {}).items()]
     layers += [(f"agents.{name}", None, name, body) for name, body in (profiles.get("agents") or {}).items()]
@@ -1202,7 +1209,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "check":
         findings = check(root)
-        if operator_checks_elsewhere(root):
+        if operator_checks_elsewhere():
             for label, reads in OPERATOR_CHECKS:
                 print(f"{CHECK_SKIPPED_PREFIX} {label}: reads {reads}; this run has no operator tree and "
                       f"{roots.ENV_CHECKS_ELSEWHERE}=1, so the operator repository's CI runs it")

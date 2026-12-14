@@ -68,7 +68,7 @@ def main() -> int:
     t = tempfile.mkdtemp()
     try:
         fab = f"{t}/fabric"
-        keys = roots.keys_dir(engine=fab)     # step B: published under the fabric's operator/
+        keys = roots.keys_dir(root=os.path.join(fab, "operator"))     # step B: published under the fabric's operator/
         for d in (f"{keys}", f"{t}/remotes", f"{t}/bin"):
             os.makedirs(d)
         # The fabric is a checkout: a store's writers are read at its
@@ -135,6 +135,8 @@ def main() -> int:
         base = {k: v for k, v in os.environ.items()
                 if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_")) and k not in ("GIT_DIR",
                                                                                                      "CLAUDECODE")}
+        # The tools no longer fall back to <fabric>/operator; a fixture names it.
+        base["AGENT_FABRIC_OPERATOR"] = os.path.join(fab, "operator")
         parent = {**base, "HOME": f"{t}/parent", "GNUPGHOME": f"{t}/parent-gnupg", "AGENT_FABRIC_ROOT": fab,
                   "GIT_CONFIG_GLOBAL": f"{t}/parent/.gc", "AGENT_FABRIC_HOSTS_REGISTRY": f"{t}/hosts.json",
                   "AGENT_FABRIC_HOSTEXEC": f"{t}/bin/hostexec", "GH": f"{t}/bin/gh",

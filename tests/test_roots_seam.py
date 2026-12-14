@@ -17,7 +17,7 @@ import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
-from instance_fixtures import code_tree, write_secrets_instance  # noqa: E402
+from instance_fixtures import code_tree, login_home_at, write_secrets_instance  # noqa: E402
 
 # Path components that, joined, are instance data (ADR-045 rule 2).
 SEQUENCES = (
@@ -217,7 +217,7 @@ def case_the_hosts_registry_readers_follow_the_operator_root() -> None:
     import store_provision
     with tempfile.TemporaryDirectory() as tmp, operator(operator_fixture(tmp)):
         assert store_provision.placed_logins() == ["op-login"]
-        placement, drift = status.placement_of({"agent": "op-login", "host": "op-host"}, ROOT, dict(os.environ))
+        placement, drift = status.placement_of({"agent": "op-login", "host": "op-host"}, dict(os.environ))
         assert placement == "op-host" and drift is None, (placement, drift)
 
 
@@ -289,9 +289,9 @@ class engine_env:
 
 
 def case_readers_that_took_their_own_tree_ignore_agent_fabric_root() -> None:
-    """With no operator, results, commit_class, new_agent, store_enroll and the
-    secrets_sync reserved-name check read the tree the code is in, as they did
-    before roots, though AGENT_FABRIC_ROOT names a tree holding nothing."""
+    """With no operator exported, results, commit_class, new_agent, store_enroll and the
+    secrets_sync reserved-name check read the login's operator clone (move-plan step D),
+    though AGENT_FABRIC_ROOT names a tree holding nothing and the code tree holds an operator/ of its own."""
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     import new_agent
     import results
@@ -301,22 +301,23 @@ def case_readers_that_took_their_own_tree_ignore_agent_fabric_root() -> None:
     import store_enroll
     from github import commit_class
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as empty:
-        code = os.path.join(tmp, "code")
-        write_secrets_instance(roots.operator_root(engine=code, environ={}))    # step B: the code tree's own instance data is its operator/
-        with code_tree(code, results, config, store_enroll, secrets_sync), engine_env(empty):
+        code, login = os.path.join(tmp, "code"), os.path.join(tmp, "login")
+        write_secrets_instance(roots.operator_clone(login))
+        os.makedirs(os.path.join(code, "operator", "projects"))     # an engine tree's operator/ is no operator since step D
+        with code_tree(code, results, config, store_enroll, secrets_sync), engine_env(empty), login_home_at(roots, login):
             assert results.registered_repos() == ["fixture-org/agent-fabric", "fixture-org/fixture-proj", "fixture-org/gzapp"], \
                 "results read AGENT_FABRIC_ROOT"
             assert "fixture-proj" in commit_class.known_repos(), "commit_class read AGENT_FABRIC_ROOT"
             assert new_agent.project_remote("fixture-proj"), "new_agent read AGENT_FABRIC_ROOT"
-            assert store_enroll.Enrol(dry=True, born_now=False, host_flag="").hosts == roots.hosts_registry(engine=code, environ={})
+            assert store_enroll.Enrol(dry=True, born_now=False, host_flag="").hosts == roots.hosts_registry(root=roots.operator_clone(login), environ={})
             # an unreadable registry is [] for both, so the code tree's own declarations are the control
             assert "GZAPP_PORT_OFFSET" in secrets_sync.project_agent_env(), "secrets_sync read AGENT_FABRIC_ROOT"
             assert "GZAPP_PORT_OFFSET" in secrets_sync.plain_env_names(), "secrets_sync read AGENT_FABRIC_ROOT"
             try:
                 from secretstore import reserved
-                reserved.registry_agent_env(engine=secrets_sync.ROOT)
+                reserved.registry_agent_env()
             except reserved.RegistryUnreadable as e:
-                raise AssertionError(f"secrets_sync's registry was not the code tree's: {e}") from None
+                raise AssertionError(f"secrets_sync's registry was not the login's clone's: {e}") from None
 
 
 def case_recovery_key_and_keys_dir_follow_the_operator_root() -> None:
@@ -354,8 +355,8 @@ ENGINE_AS_OPERATOR = re.compile(r"\broot=(?:layout\.)?FABRIC_ROOT\b")
 
 def case_no_reader_hands_the_engine_root_to_roots_as_the_operator_root() -> None:
     """An explicit `root=` is the OPERATOR tree: FABRIC_ROOT is the engine's, so `root=FABRIC_ROOT` read <engine>/memory, a path
-    that exists only through step B's shim (assembler/report.py did, until the move plan's seam-callers note found it); the
-    spelling for the engine is `engine=`. Positive control first: the pattern sees both spellings it exists for."""
+    that exists only through step B's shim (assembler/report.py did, until the move plan's seam-callers note found it); since
+    step D no helper takes the engine at all. Positive control first: the pattern sees both spellings it exists for."""
     assert ENGINE_AS_OPERATOR.search("roots.memory_dir(root=layout.FABRIC_ROOT)") and ENGINE_AS_OPERATOR.search("x(root=FABRIC_ROOT)")
     assert not ENGINE_AS_OPERATOR.search("roots.memory_dir(engine=layout.FABRIC_ROOT)")
     bad = []
@@ -364,7 +365,7 @@ def case_no_reader_hands_the_engine_root_to_roots_as_the_operator_root() -> None
             for n, line in enumerate(fh, 1):
                 if ENGINE_AS_OPERATOR.search(line) and not line.lstrip().startswith("#"):
                     bad.append(f"{os.path.relpath(path, ROOT)}:{n}")
-    assert not bad, "root=FABRIC_ROOT (the engine) where the operator's root is meant, use engine=: " + ", ".join(bad)
+    assert not bad, "root=FABRIC_ROOT (the engine) where the operator's root is meant: " + ", ".join(bad)
 
 
 # (path, the call as written) -> why that call reads the exported operator. Every other call names what

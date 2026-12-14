@@ -21,7 +21,7 @@ develop-qzapp only and still needs the fleet read-back named beside it.
 
 ## 1. What the tree says, where it differs from the request
 
-1. **32 placed logins, not 33, and no throwaway is placed.** `operator/runtime/hosts/registry.json`
+1. **32 placed logins, not 33, and no throwaway is placed.** blueteam-fabric's `runtime/hosts/registry.json`
    places 30 on develop-qzapp and 2 on fabric-h2 (`edge-hosting`, `operator-fabric-h2`);
    `runtime/interweave/roster.json` has the same 32 rows. `fabric-probe-h2` was retired on
    2026-12-05 (ADR-069). `fabric-probe` exists as a login on develop-qzapp with a lineage entry

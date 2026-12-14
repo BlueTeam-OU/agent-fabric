@@ -61,7 +61,7 @@ class Fleet:
         self.dir = tempfile.mkdtemp(prefix="fleet-test-")
         test.addCleanup(lambda: __import__("shutil").rmtree(self.dir, ignore_errors=True))
         self.root = os.path.join(self.dir, "root")
-        self.registry_path = roots.hosts_registry(environ={}, engine=self.root)
+        self.registry_path = roots.hosts_registry(environ={}, root=os.path.join(self.root, "operator"))
         os.makedirs(os.path.dirname(self.registry_path))
         with open(self.registry_path, "w") as fh:
             json.dump(registry or REGISTRY, fh)
@@ -73,8 +73,10 @@ class Fleet:
         self.handlers = handlers or {}
         self.env = {"XDG_RUNTIME_DIR": self.xdg} if xdg else {}
         self.sampled: list[list[str]] = []
-        old = os.environ.pop("AGENT_FABRIC_HOSTS_REGISTRY", None)
-        test.addCleanup(lambda: os.environ.__setitem__("AGENT_FABRIC_HOSTS_REGISTRY", old) if old is not None else None)
+        # load_registry reads roots.hosts_registry(), which no longer falls back to <root>/operator.
+        saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_HOSTS_REGISTRY", "AGENT_FABRIC_OPERATOR")}
+        os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(self.root, "operator")
+        test.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in saved.items()])
 
     def run(self, argv, timeout, cwd, env):
         self.calls.append(list(argv))
@@ -224,7 +226,7 @@ class Failures(unittest.TestCase):
             return {a.login: {"v": 1} for a in agents if a.login != "b"}
         f = Fleet(self)
         sec = fleet.Section("x", "C1", 30, (fleet.Source("s1", bad), fleet.Source("s2", good)))
-        recs = fleet.read_section(f.ctx(), sec, list(fleet.load_placements(f.root).values()))
+        recs = fleet.read_section(f.ctx(), sec, list(fleet.load_placements().values()))
         self.assertEqual(calls, ["bad", "good"])
         self.assertEqual((recs["a"]["status"], recs["a"]["src"]), ("ok", "s2"))
         self.assertEqual(recs["b"]["status"], "failed")

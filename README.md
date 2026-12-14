@@ -115,12 +115,12 @@ two agents; a role is held by any number of agents at once.
 | dimension | the question | where the answer lives |
 |---|---|---|
 | **agent** | Which Linux user is this agent? | `runtime/identity.py` (the effective user, nothing else); `bin/fabric-whoami` |
-| **role** | What function is it performing now? | `identities/roles/<role>/` (charter, brief, recall, skills), `identities/roles/catalog.json`; bound before launch from a login shell (`bin/fabric-role bind`), carried in the system prompt |
-| **project** | Which logical system is it working on? | `projects/registry.json`, matched from a working copy's remote |
+| **role** | What function is it performing now? | `identities/roles/<role>/` (charter, brief, recall, skills), `identities/roles/catalog.json`, in the operator repository; bound before launch from a login shell (`bin/fabric-role bind`), carried in the system prompt |
+| **project** | Which logical system is it working on? | `projects/registry.json` in the operator repository, matched from a working copy's remote |
 | **working copy** | Which checkout is in use? | the cwd's git toplevel: a label, not an identity |
-| **host** | Which machine is the account on? | `runtime/hosts/registry.json`, reached through `runtime/hostexec/` and `bin/fabric-host` ([ADR-010](docs/adr/ADR-010-hosts-provisioning-host-execution-and-resources.md)) |
+| **host** | Which machine is the account on? | `runtime/hosts/registry.json` in the operator repository, reached through `runtime/hostexec/` and `bin/fabric-host` ([ADR-010](docs/adr/ADR-010-hosts-provisioning-host-execution-and-resources.md)) |
 | **session** | Which conversation is this? | the harness session id, in the runtime binding ([ADR-003](docs/adr/ADR-003-per-agent-state-is-one-layer.md)) |
-| **capability and model** | How much reasoning does a task need, and which model serves it now? | `routing/capabilities.json` classes: `code-low`, `code-medium`, `code-high`, `code-plan`, `code-review`; layered per role and login by `routing/profiles.json`, with a routed effort in `routing/effort.json` ([ADR-005](docs/adr/ADR-005-models-are-routed-by-capability-class.md), [ADR-006](docs/adr/ADR-006-effort-is-routed.md)) |
+| **capability and model** | How much reasoning does a task need, and which model serves it now? | `routing/capabilities.json` classes: `code-low`, `code-medium`, `code-high`, `code-plan`, `code-review`; layered per role and login by `routing/profiles.json` in the operator repository (blueteam-fabric), with a routed effort in `routing/effort.json` ([ADR-005](docs/adr/ADR-005-models-are-routed-by-capability-class.md), [ADR-006](docs/adr/ADR-006-effort-is-routed.md)) |
 
 ## What an agent knows, and how far to trust it
 
@@ -156,7 +156,7 @@ live in each agent's own state, and no agent reads another's.
 
 | part | what it does | where | decided in |
 |---|---|---|---|
-| **memory** | knowledge by scope (the field, the system, the individual) and kind, written by whoever learnt it and drained with provenance | `memory/` here for the field and what roles share; `<working copy>/.agent-fabric/memory/<role>/` in each project for that system ([manual](memory/README.md)) | ADR-013, ADR-014 |
+| **memory** | knowledge by scope (the field, the system, the individual) and kind, written by whoever learnt it and drained with provenance | `memory/` in the operator repository for the field and what roles share; `<working copy>/.agent-fabric/memory/<role>/` in each project for that system ([manual](memory/README.md)) | ADR-013, ADR-014 |
 | **jobs** | each agent's own list of what it has undertaken, its state, and whether the next one needs a fresh session | `bin/fabric-jobs`, `bin/fabric-fresh`; in the agent's state | ADR-037, ADR-022 |
 | **episodic history** | every GZCoord message the agent sent or received, kept before it is posted or acknowledged; read back with `fabric-history`, threads included | `tools/fabric/episodic.py`, `bin/fabric-history`; `episodic.db` in the agent's state | ADR-041 |
 | **communication** | agents talk to each other over GZCOORD/1, an advisory protocol; the address is `<host>/<login>` | `communication/gzcoord/` | ADR-032, ADR-033 |
@@ -232,8 +232,9 @@ This infrastructure began inside one managed repository and was
 extracted with `git filter-repo` into a control plane of its own; before
 it went public its history was rewritten so that no commit carries that
 project's knowledge or names its internals. What the extraction record
-explained, the decision records now state. `docs/live-checks/` holds
-what was measured live here: the evidence the records cite.
+explained, the decision records now state. The operator repository's
+`docs/live-checks/` holds what was measured live: the evidence the
+records cite.
 
 ## Tests
 
@@ -257,9 +258,9 @@ find ([ADR-021](docs/adr/ADR-021-a-test-run-leaves-nothing-it-did-not-find.md)).
 **Apache-2.0**, throughout (`LICENSE`; `REUSE.toml` assigns nothing else,
 and `reuse lint` passes). A managed project's knowledge lives in the
 project's own repository (`<working copy>/.agent-fabric/memory/`) under
-that project's license and is never here; `projects/<id>/` holds a
-project's binding and integration material, which is this repository's.
-`projects/registry.json` records each project's own license as
-information. `tools/fabric/lint.py` refuses a second license in
+that project's license and is never here. A project's binding and
+integration material (`projects/<id>/`) and the registry that records
+each project's own license are the operator's, in
+`BlueTeam-OU/blueteam-fabric` (ADR-045). `tools/fabric/lint.py` refuses a second license in
 `REUSE.toml`, a project with no stated license, and any project
 knowledge under `memory/projects/`.

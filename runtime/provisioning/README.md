@@ -28,7 +28,7 @@ times ("On another host" below has the order). It has two halves: the orchestrat
 coordinator is and keeps what only the coordinator holds — the
 registries, its own store (the account's parent, ADR-038), the API keys; the host half,
 `new-agent-worker.sh`, runs on the host the account lives on
-(`runtime/hosts/registry.json`; `--host` places a new account) through
+(blueteam-fabric's `runtime/hosts/registry.json`; `--host` places a new account) through
 `runtime/hostexec/` — directly on this host, over ssh to any other — in
 two phases around the secrets step. The host names itself and is
 refused if it answers as anything but its registry id. The host half
@@ -58,13 +58,13 @@ its token written into the new store before the first sync, and its
 fingerprint compared in step 10 (ADR-031).
 
 `--surname <Surname>` claims the agent's surname (agent-fabric ADR-056
-rule 4): it must be on `identities/personas/surnames.json` and unclaimed in
-`identities/personas/claims.json`, checked before anything is made, the
+rule 4): it must be on blueteam-fabric's `identities/personas/surnames.json` and unclaimed in
+blueteam-fabric's `identities/personas/claims.json`, checked before anything is made, the
 dry run too. Once step 5 has given the account its agent id, the claim
-`{surname, first_name: null}` is written into this checkout's
+`{surname, first_name: null}` is written into the operator checkout's (~/projects/blueteam-fabric)
 `claims.json` (5a) and the surname marked taken (`taken_by`) in
 `surnames.json`, both uncommitted: fabric-coordinator commits them with
-`identities/keys/`. The agent chooses its sex and then a first name of
+blueteam-fabric's `identities/keys/`. The agent chooses its sex and then a first name of
 that sex itself (rules 5-6); `fabric-persona` names it "AI <Surname>,
 <role>" until then.
 
@@ -111,7 +111,7 @@ as the account, without a pull (`sync --no-pull`); every
 names, and a clone already there (step 4's https one) has its origin set to
 that remote — the fabric's own clone too when agent-fabric is not a
 `--project` (the worker is given its registry remote, `--fabric-remote`); the provider of its first launch recorded (6b,
-`provisioning/launch_record.py`: a `routing/profiles.json` layer's
+`provisioning/launch_record.py`: a blueteam-fabric `routing/profiles.json` layer's
 `launch_provider` when one names it, else `anthropic` with a Claude
 account, `openrouter` with `--no-claude-account`; a record already there is
 kept); `bootstrap.sh`; `bin/fabric-role bind <role>`; the account's way onto the
@@ -119,7 +119,7 @@ channel, none of it through the relay (7c-7e, `provisioning/carrier_step.py`): t
 carrier release installed as the account, its roster row (valid in its clone, or written to
 `~/.local/state/agent-fabric/new-agent/roster-row-<login>.json` of the operator, on the host the account is placed on, for
 fabric-coordinator to `gzcoord-carrier roster-admit` and merge: the run then ends with exit 3
-after every other step, and its re-run starts the units; exit 3 too when its key is not yet on origin/main (`roster-row` refuses with its own status 4, `gzcoord-carrier roster-row`'s "no committed key": commit and merge `identities/keys/`; no row file
+after every other step, and its re-run starts the units; exit 3 too when its key is not yet on origin/main (`roster-row` refuses with its own status 4, `gzcoord-carrier roster-row`'s "no committed key": commit and merge blueteam-fabric's `identities/keys/`; no row file
 is written then) or the account has no user manager yet, `loginctl enable-linger`), and agentd and the carrier's units started in the account's user manager; the toolchain each
 project's lockfile declares (pnpm under `~/.local`, `pnpm install`,
 `npm ci`, a venv); on a host whose registry entry pins an `sshd` (said and skipped where the staging path is absent; any other staging goes to the script, whose refusal stops the run), the
@@ -145,7 +145,7 @@ toolchain, and a `fill-from` that copied the coordinator's admin keys.
 
 A **human login** (agent-fabric ADR-044) — a person's, such as the one
 Fleet Deck runs on — is placed with `kinds` `human` in
-`runtime/hosts/registry.json` (merged) **before** `python3 tools/fabric/new_agent.py <login>
+blueteam-fabric's `runtime/hosts/registry.json` (merged) **before** `python3 tools/fabric/new_agent.py <login>
 --human`: the kind decides what `fabric-secrets status` requires of it,
 and its clone reads it there. The run makes the account, its fabric
 clone, its key and store with its identity and `CLAUDE_BRIDGE_AUTH_TOKEN`
@@ -206,12 +206,12 @@ tree mid-work, is refused).
 The same command places an account on any host in the registry, with
 `--host <id>`. The host must have been through `runtime/hosts/README.md`
 first. This is the order `fabric-probe-h2` took on `fabric-h2` on
-2026-11-29 (`operator/docs/live-checks/2026-11-29-two-host-read-back-data.md`).
+2026-11-29 (`docs/live-checks/2026-11-29-two-host-read-back-data.md` in blueteam-fabric).
 fabric-coordinator runs every step from its own login unless the step
 says otherwise.
 
 1. **Pick a login no agent has had.** A login already in
-   `operator/identities/keys/lineage.json` is that agent: `store_enroll.py`
+   `~/projects/blueteam-fabric/identities/keys/lineage.json` is that agent: `store_enroll.py`
    reuses the id lineage records for it, so enrolling it on another host
    re-keys the existing agent's store (to move an existing agent with its key,
    see "Moving an agent" below). A new agent on another host takes a
@@ -236,12 +236,13 @@ says otherwise.
    python3 tools/fabric/new_agent.py <login> <role> --no-claude-account --host <host> --project <id>
    ```
 
-   - It prints `placement: add "<login>": "<host>" to runtime/hosts/registry.json placement`.
-     The coordinator writes that placement in
-     `operator/runtime/hosts/registry.json`.
-   - Step 5 writes `operator/identities/keys/` (the account's certified
-     key and `lineage.json`) into the coordinator's root checkout, not the
-     worktree it runs from. Move them to the branch beside the placement.
+   - It prints `placement: add "<login>": "<host>" to runtime/hosts/registry.json placement` (blueteam-fabric's file).
+     The coordinator writes that placement in blueteam-fabric,
+     `~/projects/blueteam-fabric/runtime/hosts/registry.json`.
+   - Step 5 writes blueteam-fabric's `identities/keys/` (the account's certified key and
+     `lineage.json`) into the coordinator's operator clone,
+     `~/projects/blueteam-fabric/identities/keys/`, not a worktree. Move
+     them to the blueteam-fabric branch beside the placement.
    - Step 9b says and skips a host whose ADR-048 ssh staging is absent
      (`9b. ssh: <host> pins an sshd but has no ADR-048 staging …`, #732).
      Off Qubes the staging is `ssh_host.py provision`'s, as
@@ -251,7 +252,7 @@ says otherwise.
      status 4 and step 7d leaves the run open. This is read from the code:
      on fabric-h2 the first run stopped at step 9b, before #732 made it a
      skip.
-5. **Merge `identities/keys/` and the placement** in one PR (#733 for
+5. **Merge blueteam-fabric's `identities/keys/` and the placement** in one PR (#733 for
    fabric-probe-h2). Then `fabric-ctl all upgrade fabric`, and step 3's
    pull again.
 6. **The second run**, the same command. Step 7d now writes the account's
@@ -277,7 +278,7 @@ What a run on another host also shows:
 - **Running as the account.** `fabric-host <host> run --as <login>`
   sets `XDG_RUNTIME_DIR` since #739, so `gzcoord-carrier status` and
   `systemctl --user` work there as here
-  (`operator/docs/live-checks/2026-11-29-fabric-h2-account-journal.md`).
+  (`docs/live-checks/2026-11-29-fabric-h2-account-journal.md` in blueteam-fabric).
 - **The account's journal.** On AlmaLinux an account reads its own
   journal once `fabric-host <host> persist` has run: it flushes journald
   since #740 (read from the code; the live check above ran before it, with
@@ -330,7 +331,7 @@ rule 3); countersign the new row (`gzcoord-carrier roster-admit`) and merge the 
    source: it first reads the jobs on both hosts and refuses when the source has an active job or its jobs are not the ones the move
    carried (the source stays live between the move and here), then stops the source (`fabric-ctl <login> interweave-stop --via hostexec`, then every enabled `agent-fabric-*` user unit
    and every carrier unit disabled and stopped, read back) and exits 3.
-2. change the placement in `runtime/hosts/registry.json` and merge it (the coordinator's).
+2. change the placement in blueteam-fabric's `runtime/hosts/registry.json` and merge it (the coordinator's).
 3. `python3 tools/fabric/move_agent.py <login> --to <host> --cut-over --from <source>`: stops the source again by unit name (once
    the registry names the target, `fabric-ctl` would address the target), then starts the target's control agent and the carrier
    (`interweave-start`) and asks `fabric-ctl <login> ping`. Without `--from` after the merge it refuses: nothing records that the
@@ -360,9 +361,9 @@ tools read:
 | `AGENT_LOGIN`, `AGENT_HOST` | `fabric-secrets sync` refuses a store whose `AGENT_LOGIN` is not the login running it — the invariant, enforced at the secret boundary |
 | `OPENROUTER_API_KEY`, `GH_TOKEN`, `CLAUDE_BRIDGE_AUTH_TOKEN`, `SERPAPI_API_KEY`, `BRAVE_SEARCH_API_KEY` (language-culture logins: the locale search tools, `bin/fabric-websearch-locale`, installed by `runtime/mcp/websearch-locale/install.py`) | written to `~/.config/agent-fabric/secrets.env` (0600) and read from there by the tool that needs one — the launcher, the relay clients, the search tools; no shell sources it. `GH_TOKEN` also goes into gh's own configuration (`gh auth login --with-token`). A session's Bash holds none of them: the SessionStart hook unsets them (ADR-038 rule 9) |
 | `GIT_USER_NAME`, `GIT_USER_EMAIL`, `GIT_SIGNING_KEY` | `git config --global` (strings; the signing key material stays in the keyring) |
-| `GIT_GPG_PROGRAM` (an account's own override, never shared by a parent, never required) | `gpg.program`, only when it is an executable on this host; otherwise named in `skipped`, not written, removed from the store by that sync, and a global `gpg.program` an earlier sync wrote from the same value is unset. Bootstrap sets `gpg.program` (`~/.local/bin/fabric-sign`) per working copy, in the repositories `policies/signing.json` lists (ADR-057 rule 2) |
+| `GIT_GPG_PROGRAM` (an account's own override, never shared by a parent, never required) | `gpg.program`, only when it is an executable on this host; otherwise named in `skipped`, not written, removed from the store by that sync, and a global `gpg.program` an earlier sync wrote from the same value is unset. Bootstrap sets `gpg.program` (`~/.local/bin/fabric-sign`) per working copy, in the repositories blueteam-fabric's `policies/signing.json` lists (ADR-057 rule 2) |
 | `SSH_PRIVATE_KEY`, `SSH_PUBLIC_KEY` | `~/.ssh/id_ed25519(.pub)`, written only when absent (`--force` replaces) |
-| a project's `agent_env` names (`projects/registry.json`; gzapp: `GZAPP_PORT_OFFSET`) | written to `secrets.env` when the store has them, never reported missing; a name the registry also lists in `plain_env` — a per-login value that is not a secret, like the port offset — goes to `~/.config/agent-fabric/env.sh` too, the one file `~/.bashrc` sources. An unmarked name is treated as a secret |
+| a project's `agent_env` names (blueteam-fabric's `projects/registry.json`; gzapp: `GZAPP_PORT_OFFSET`) | written to `secrets.env` when the store has them, never reported missing; a name the registry also lists in `plain_env` — a per-login value that is not a secret, like the port offset — goes to `~/.config/agent-fabric/env.sh` too, the one file `~/.bashrc` sources. An unmarked name is treated as a secret |
 
 - `fabric-secrets sync` (as the account) pulls and applies;
   `--no-pull` applies the copy as it is, once, right after `store

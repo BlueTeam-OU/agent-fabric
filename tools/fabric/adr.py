@@ -95,7 +95,7 @@ def foreign_projects(root: str) -> set[str]:
     """The ids projects/registry.json knows, but this one: a citation named
     with one of them ("<project>'s ADR-075") is that project's, not ours."""
     try:
-        registry = json.load(open(roots.projects_registry(root, engine=ROOT), encoding="utf-8"))
+        registry = json.load(open(roots.projects_registry(root), encoding="utf-8"))
         # A citation written before a rename names the old id, and is that project's still.
         ids = set((registry.get("projects") or {}).keys()) | {old for olds in
                   [e.get("renamed_from") or [] for e in (registry.get("projects") or {}).values() if isinstance(e, dict)] for old in olds}
@@ -126,13 +126,25 @@ def within(root: str, rel: str) -> bool:
 def adr_dir(root: str | None = None) -> str:
     """The decision records are the organization's (ADR-045 rule 2): no root
     given, they are the operator's; a root a tool was handed is the tree it means."""
-    return roots.adr_dir(root, engine=ROOT)
+    return roots.adr_dir(root)
 
 
 def tree(root: str | None) -> str:
     """The repository the records live in: what their Evidence paths and their
     history are relative to."""
-    return root or roots.operator_root(engine=ROOT)
+    return root or roots.operator_root()
+
+
+def judged_tree(root: str | None) -> str:
+    """The repository whose commits staged-check and range-check judge: `root` when given, else the engine checkout
+    they run in. Not tree(): since move-plan step D the operator's records are a repository of their own, judged by
+    its own CI, and the operator's clone is not the branch under test."""
+    return root or roots.engine_root()
+
+
+def judged_adr_dir(root: str | None) -> str:
+    """The records judged_tree() holds."""
+    return adr_dir(root) if root else roots.engine_adr_dir()
 
 
 # Who decided and when are the header's (Date, Decision Makers, Ratified)
@@ -459,7 +471,8 @@ def check(root: str | None = None, other: str | None = None, *, operator_absent:
         findings.append(f"{ADR_DIR}: numbers are not contiguous from ADR-000 — missing {', '.join(f'ADR-{n:03d}' for n in missing)}")
     known = held | set(reserved_map) | elsewhere
     pill = pillars(root, other)
-    foreign = foreign_projects(root)
+    # The registry is the operator's: since move-plan step D the engine's tree keeps none, and its counterpart does.
+    foreign = foreign_projects(root) | (foreign_projects(other) if other else set())
     if not pill:
         findings.append(f"{ADR_DIR}: ADR-000 §5 has no pillar table (| P1 | … |) — the pillars have one source")
 
@@ -502,7 +515,9 @@ def check(root: str | None = None, other: str | None = None, *, operator_absent:
         for ev in [x.strip() for x in f.get("Evidence", "").split(",") if x.strip()]:
             if not within(repo, ev):
                 findings.append(f"{rel(a)}: **Evidence:** {ev} is not a path inside the repository")
-            elif not os.path.exists(os.path.join(repo, ev)) and not (operator_absent and ev.startswith(LIVE_CHECKS)):
+            # A live check is the operator's: since move-plan step D it is in the counterpart tree, not this one.
+            elif not os.path.exists(os.path.join(repo, ev)) and not (ev.startswith(LIVE_CHECKS) and (
+                    operator_absent or (other and os.path.exists(os.path.join(other, ev))))):
                 findings.append(f"{rel(a)}: **Evidence:** {ev} does not exist")
         secs = [s for s in a["sections"] if s != "Amendments"]
         if secs != list(SECTIONS):
@@ -708,8 +723,8 @@ def digests(root: str | None) -> list[str]:
         return [os.path.join(adr_dir(root), "DIGEST.md")]
     operator = os.path.join(adr_dir(None), "DIGEST.md")
     engine = os.path.join(roots.engine_adr_dir(engine=ROOT), "DIGEST.md")
-    # Two trees: since step B the operator's records are the checkout's operator/docs/adr, or an exported
-    # operator's; one only for a tree laid out the old way, where roots answers the engine's.
+    # Two trees: since step B the operator's records are docs/adr in the operator repository (blueteam-fabric, or
+    # AGENT_FABRIC_OPERATOR's tree); one only for a tree laid out the old way, where roots answers the engine's.
     if os.path.realpath(operator) != os.path.realpath(engine) and not os.path.isfile(operator):
         raise SystemExit(f"adr: the operator's {operator} is missing: no lookup without its records")
     paths, seen = [], set()
@@ -948,16 +963,16 @@ def main(argv: list[str] | None = None) -> int:
         hits = cmd_lookup(a.root, a.words)
         print("\n\n".join(hits) if hits else "adr: no DIGEST entry mentions all of that"); return 0 if hits else 1
     if a.cmd == "staged-check":
-        if not os.path.isdir(adr_dir(a.root)):
+        if not os.path.isdir(judged_adr_dir(a.root)):
             return 0
-        if default_range(tree(a.root)) is None:
+        if default_range(judged_tree(a.root)) is None:
             # Said, as range-check says it: silence is never a pass (review of #297, round 2, finding 3).
             print("adr staged-check: no base to compare with — not enforced", file=sys.stderr)
             return 0
         try:
             with open(a.message_file, encoding="utf-8", errors="replace") as fh:
                 message = fh.read()
-            f = staged_check(tree(a.root), message, a.against)
+            f = staged_check(judged_tree(a.root), message, a.against)
         except (OSError, subprocess.CalledProcessError) as e:
             print(f"adr staged-check: could not read the commit being made ({type(e).__name__}); not judged", file=sys.stderr)
             return 0
@@ -966,9 +981,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if f else 0
     if a.cmd == "range-check":
         if a.base is None:
-            if not os.path.isdir(adr_dir(a.root)):
+            if not os.path.isdir(judged_adr_dir(a.root)):
                 print("adr range-check: no docs/adr/ — nothing to check"); return 0
-            found = default_range(tree(a.root))
+            found = default_range(judged_tree(a.root))
             if found is None:
                 print("adr range-check: no base to compare with — not enforced"); return 0
             a.base, a.head = found
@@ -986,7 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         a.head = a.head or "HEAD"
         try:
-            f = range_check(tree(a.root), a.base, a.head)
+            f = range_check(judged_tree(a.root), a.base, a.head)
         except subprocess.CalledProcessError as e:
             print(f"adr range-check: git could not read {a.base}..{a.head}: {(e.stderr or '').strip()[-200:]}", file=sys.stderr)
             return 2

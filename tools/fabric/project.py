@@ -236,7 +236,7 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
         raise Refused("at least one --remote is required")
     if len(set(args.remote)) != len(args.remote) or len(set(args.role)) != len(args.role):
         raise Refused("a --remote or --role is given twice")
-    reg_path = roots.projects_registry(engine=root)
+    reg_path = roots.projects_registry()
     raw = _decode(_read_bytes(reg_path), reg_path)
     projects = _load_json(reg_path).get("projects") or {}
     if args.id in projects:
@@ -246,7 +246,7 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
         raise Refused(f"--id {args.id}: the old id of {renamed_to} (renamed_from in projects/registry.json); an old id is never given to another project")
     # Whatever else projects/ holds (schemas/, registry.json, clients.json) is not an id;
     # a directory of only integration/ is a half-finished import, left to the per-file refusal.
-    held = os.path.join(roots.projects_dir(engine=root), args.id)
+    held = os.path.join(roots.projects_dir(), args.id)
     # A symlink at either level would carry the writes out of the tree.
     if os.path.lexists(held) and not (os.path.isdir(held) and not os.path.islink(held)
                                       and not os.path.islink(os.path.join(held, "integration"))
@@ -272,10 +272,10 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
             raise Refused(f"--remote {r}: not a remote repository URL")
         if key in taken:
             raise Refused(f"--remote {r}: already registered to {taken[key]}")
-    clients = _load_json(roots.clients_registry(engine=root)).get("clients") or {}
+    clients = _load_json(roots.clients_registry()).get("clients") or {}
     if args.client not in clients:
         raise Refused(f"--client {args.client}: not in projects/clients.json (known: {', '.join(sorted(clients))})")
-    catalog = {r.get("id") for r in _load_json(roots.role_catalog(engine=root)).get("roles") or []}
+    catalog = {r.get("id") for r in _load_json(roots.role_catalog()).get("roles") or []}
     for role in args.role:
         if role not in catalog:
             raise Refused(f"--role {role}: not in identities/roles/catalog.json")
@@ -286,8 +286,8 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
 
     files: list[dict] = []
     residue: list[str] = []
-    src_dir = roots.project_integration(args.like, engine=root)
-    dst_dir = roots.project_integration(args.id, engine=root)
+    src_dir = roots.project_integration(args.like)
+    dst_dir = roots.project_integration(args.id)
     present = set()
     for base, dirs, names in os.walk(src_dir):
         dirs.sort()
@@ -429,17 +429,18 @@ def run(argv: list[str], root: str = ROOT, today: str | None = None) -> int:
         raise Refused("at least one --role is required")
     today = today or datetime.date.today().isoformat()
     files, raw, new_raw, residue = plan(args, root, today)
-    reg_path = roots.projects_registry(engine=root)
-    # ROOT is the checkout this file sits in, not the cwd: through a link in
-    # ~/.local/bin the writes land there, so the plan has to say where.
-    print(("writing" if args.write else "dry run, nothing written; would write") + f" {len(files) + 1} files; the fabric tree is {root}, working-copy files are absolute:")
+    operator = roots.operator_root()
+    reg_path = roots.projects_registry(root=operator)
+    # The writes land in the operator's tree (the login's clone, or AGENT_FABRIC_OPERATOR), not in the cwd nor in the
+    # engine checkout this file sits in: the plan says which tree its relative paths are in, and the registry whole.
+    print(("writing" if args.write else "dry run, nothing written; would write") + f" {len(files) + 1} files; the operator tree is {operator}, working-copy files are absolute:")
     for f in files:
-        print(f"  {os.path.relpath(f['path'], root) if f['path'].startswith(root + os.sep) else f['path']}  ({len(f['data'])} bytes)"
+        print(f"  {os.path.relpath(f['path'], operator) if f['path'].startswith(operator + os.sep) else f['path']}  ({len(f['data'])} bytes)"
               + ("  [stub remit]" if f.get("stub") else ""))
     for f in files:
         if f.get("stub"):
             say(f"stub remit for {os.path.basename(f['path'])[:-3]}: {f['stub']}")
-    print("  projects/registry.json  (one entry added)")
+    print(f"  {reg_path}  (one entry added)")
     print("".join(l if l.endswith("\n") else l + "\n" for l in difflib.unified_diff(
         raw.splitlines(True), new_raw.splitlines(True), "a/projects/registry.json", "b/projects/registry.json", n=2)), end="")
     like = _load_json(reg_path)["projects"][args.like]
@@ -455,7 +456,7 @@ def run(argv: list[str], root: str = ROOT, today: str | None = None) -> int:
         # (no operator after step D) would let them into a generic file until someone remembered to export.
         import hygiene
         try:
-            changed = hygiene.export(root, roots.operator_root(engine=root))
+            changed = hygiene.export(root, operator)
         except hygiene.Refused as e:
             raise OSError(f"the project is registered, but {hygiene.hh.HASHES_FILE} was not regenerated ({e}); "
                           "run fabric-hygiene export-hashes") from None

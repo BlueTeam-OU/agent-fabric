@@ -112,7 +112,7 @@ class PoolError(Exception):
 
 
 def _default_registry() -> str:
-    return roots.hosts_registry(engine=gzcoord.FABRIC_ROOT, empty_is_set=True)
+    return roots.hosts_registry(empty_is_set=True)
 
 
 def pool_holder(cfg: dict | None = None, registry: str | None = None) -> str | None:
@@ -253,7 +253,7 @@ def _shown(j: dict) -> dict:
 
 def roles(catalog: str | None = None) -> set | None:
     try:
-        return set(gzcoord.load_taxonomy(catalog or roots.role_catalog(engine=gzcoord.FABRIC_ROOT)).roles)
+        return set(gzcoord.load_taxonomy(catalog or roots.role_catalog()).roles)
     except (OSError, ValueError, AttributeError, TypeError):
         return None
 

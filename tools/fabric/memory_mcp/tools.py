@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import layout
 import memory_index as mi
-from memory_index import INDEX_LINE, Index, section_id, slice_ref
+from memory_index import INDEX_LINE, Index, index_slice_id, section_id, slice_ref
 from memory_mcp import marks
 
 DEFAULT_LIMIT, MAX_LIMIT = 8, 20
@@ -239,7 +239,7 @@ def index(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
         if not m or m.group(1) in seen:
             continue
         seen.add(m.group(1))
-        s = known.get(m.group(1))
+        s = known.get(index_slice_id(m.group(1)))
         if s is None or (project and s.projects and project not in s.projects):
             continue
         out.append((slice_ref(s.slice_id), f"{slice_ref(s.slice_id)} | {s.kind} | {clip(m.group(2), CUE_CLIP)}"))

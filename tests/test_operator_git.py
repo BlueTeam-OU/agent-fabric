@@ -148,13 +148,13 @@ def case_reads_operator_repository_only_for_an_engine_without_operator() -> None
                 assert (root or "empty") in str(e), e
             else:
                 raise AssertionError(f"a missing root {root!r} read as after step D: {got}")
-        # The engine root the environment names is a directory that is not there: operator_root() under it.
-        missing = roots.operator_root({"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")})
-        try:
-            r(missing, {"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")})
-            raise AssertionError("AGENT_FABRIC_ROOT naming a missing directory read as after step D")
-        except ValueError:
-            pass
+        # Since step D operator_root() is the login's clone whatever the engine root names: that clone, absent, is
+        # read as the operator repository (whose reader says it is missing), never refused as a stray path.
+        home = os.path.join(tmp, "home")
+        with login_home_at(roots, home):
+            gone = {"AGENT_FABRIC_ROOT": os.path.join(tmp, "gone")}
+            assert roots.operator_root(gone) == roots.operator_clone(home)
+            assert r(roots.operator_root(gone), gone) is True, "the login's clone, absent, is the operator repository"
 
 
 LINE = "sudo fabric-managed install --sha <main sha>"

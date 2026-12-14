@@ -6,7 +6,7 @@ runtime/hostexec/hostexec --resolve <host>
 bin/fabric-host list | <host> check | <host> run ... | <host> moveto <login> [<clone>] | <host> rename ... | <host> drain <login> ...
 ```
 
-`<host>` is an id in `runtime/hosts/registry.json` — the host's short
+`<host>` is an id in blueteam-fabric's `runtime/hosts/registry.json` — the host's short
 hostname, what `runtime/identity.py current_host()` returns and what a
 GZCoord address carries. The backend follows where the process runs and the registry row
 (`ssh: null` means local *on that host*, not on the host reading it):

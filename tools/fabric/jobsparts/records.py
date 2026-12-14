@@ -275,7 +275,7 @@ def registered_projects_of(repository: str) -> list[str]:
     `request_project` turns that into its fallback, never into a refusal."""
     wc = _load("fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
     roots = _load("fabric_roots", os.path.join(FABRIC_ROOT, "tools", "fabric", "roots.py"))
-    path = roots.projects_registry(engine=FABRIC_ROOT)
+    path = roots.projects_registry()
     # load_registry reads an absent file as an empty registry, which would make every REPOSITORY "unregistered".
     if not os.path.exists(path):
         raise FileNotFoundError(path)

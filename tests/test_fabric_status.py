@@ -169,15 +169,15 @@ def main() -> int:
             reg = os.path.join(tmp, "reg.json")
             env = {"AGENT_FABRIC_HOSTS_REGISTRY": reg}
             put(reg, json.dumps({"placement": {LOGIN: HOST}}))
-            check("placed here: the placement and no drift", status.placement_of(ctx, HERE, env) == (HOST, None))
+            check("placed here: the placement and no drift", status.placement_of(ctx, env) == (HOST, None))
             put(reg, json.dumps({"placement": {LOGIN: "elsewhere"}}))
-            p, d = status.placement_of(ctx, HERE, env)
+            p, d = status.placement_of(ctx, env)
             check("placed elsewhere: both hosts named", p == "elsewhere" and f"registered on elsewhere, running on {HOST}" in d)
             put(reg, json.dumps({"placement": {}}))
-            check("not placed: said", status.placement_of(ctx, HERE, env)[1].startswith("not placed in runtime/hosts/registry.json"))
+            check("not placed: said", status.placement_of(ctx, env)[1].startswith("not placed in runtime/hosts/registry.json"))
             put(reg, "{x")
-            check("an invalid registry says nothing", status.placement_of(ctx, HERE, env) == (None, None))
-            check("a missing registry says nothing", status.placement_of(ctx, HERE, {"AGENT_FABRIC_HOSTS_REGISTRY": reg + ".none"}) == (None, None))
+            check("an invalid registry says nothing", status.placement_of(ctx, env) == (None, None))
+            check("a missing registry says nothing", status.placement_of(ctx, {"AGENT_FABRIC_HOSTS_REGISTRY": reg + ".none"}) == (None, None))
 
             print("the job summary")
 

@@ -648,7 +648,7 @@ def main() -> int:
         def read_holder(role: str, login: str = "kid-renamed"):
             with account(child):
                 try:
-                    return launch.holder.read(fabric, login, role, state)
+                    return launch.holder.read(login, role, state)
                 except launch.Refused as e:
                     return e
 

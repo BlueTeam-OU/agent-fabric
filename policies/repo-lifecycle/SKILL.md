@@ -14,9 +14,15 @@ resolves wrongly.
 | lane | does |
 |---|---|
 | owner's hand | GitHub transfer, rename, create; GitHub settings and secrets the session cannot change; any `!` command |
-| fabric-coordinator | `projects/registry.json`, `projects/clients.json`, `projects/<id>/integration/`, `policies/auto-mode.json`, the tests that name them, the project's `.agent-fabric/` |
+| fabric-coordinator | in the operator repository `BlueTeam-OU/blueteam-fabric`: `projects/registry.json`, `projects/clients.json`, `projects/<id>/integration/`, `policies/auto-mode.json`; in agent-fabric, the tests that name them; the project's `.agent-fabric/` |
 | devex-tooling | the client's settings repository (`repos/<repo>.json`), `fabric-repo-policy`, CI wiring and rulesets |
 | the project's agents | their own clones: origin and `GH_REPO` |
+
+**Where the files are.** The registries, `projects/<id>/`, `policies/*.json` and the
+roles are the operator's data, in `BlueTeam-OU/blueteam-fabric` since ADR-045 step D.
+Each step below that edits one is a pull request there, in the clone beside agent-fabric
+(`~/projects/blueteam-fabric`). A step that names a file of agent-fabric (a test, the
+engine's `tools/fabric/hygiene-hashes.json`) is a pull request on agent-fabric.
 
 **Not automated.** No command performs a move or an import end to end.
 `fabric-repo-policy apply <owner/repo> --yes` writes a repository's arming
@@ -39,7 +45,7 @@ ruleset, the arm refuses on drift).
    whether the client changes. The transfer or rename itself (step 8) may
    happen before or after the registry PR; nothing below depends on that,
    only on its being done before step 9.
-2. **fabric-coordinator**, `projects/registry.json`, one PR:
+2. **fabric-coordinator**, blueteam-fabric's `projects/registry.json`, one PR:
    - `remotes`: new ssh then https remotes first (`new_agent.py` takes the
      first `git@`, `results.py` the first GitHub one), the old two kept
      after them so an old clone still resolves to the project.
@@ -61,7 +67,7 @@ ruleset, the arm refuses on drift).
    `secrets_store` and `channel`. If the project's work used a credential
    from the old client's store, ask the owner; the store changes with the
    client.
-4. **fabric-coordinator**, same PR, `policies/auto-mode.json`: in `Repository
+4. **fabric-coordinator**, same PR, blueteam-fabric's `policies/auto-mode.json`: in `Repository
    visibility` and the secrets `hard_deny` sentence, the new name; in
    `Source control`, the old name as "the older name GitHub redirects to
    <new>". Unmoved clones keep pushing through the old name, and a
@@ -90,7 +96,8 @@ ruleset, the arm refuses on drift).
    (1 is drift, 2 unreadable); `fabric-repo-policy plan <owner/repo>` says
    "no change" or what differs. Confirm CI runs under the new name.
 10. **fabric-coordinator:** find what still names the old repository,
-    `grep -rn "<old owner>/<repo>" projects/ policies/ docs/ communication/`
+    `grep -rn "<old owner>/<repo>" projects/ policies/ docs/` in blueteam-fabric,
+    `grep -rn "<old owner>/<repo>" docs/ communication/` in agent-fabric,
     and in the working copy's `.agent-fabric/` and CLAUDE.md. Fix
     `projects/<id>/integration/`; the project's own files go by a PR there
     (the `.agent-fabric/` fence). `fabric-ref` stays: only a drain moves
@@ -154,16 +161,18 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    `<checkout>/bin/fabric-project import --id ID --like SIBLING --client
    CLIENT --remote SSH --remote HTTPS --default-branch B --license SPDX
    --role ROLE … --title T --working-copy <the project's clone>`. It
-   edits the agent-fabric checkout its own `bin/` sits in, never the
-   directory you stand in, so run it by the path of your branch's
-   checkout: the linked `fabric-project` writes into the checkout
-   bootstrap linked. Without `--working-copy` it writes no step 4 file
+   writes the registry and `projects/<id>/` into the operator tree
+   (`AGENT_FABRIC_OPERATOR`, else the login's blueteam-fabric clone) and
+   the hashes into the agent-fabric checkout its own `bin/` sits in,
+   never the directory you stand in, so run it by the path of your
+   branch's checkout, with `AGENT_FABRIC_OPERATOR` naming your
+   blueteam-fabric branch's checkout. Without `--working-copy` it writes no step 4 file
    and says nothing of it. It prints the plan; `--write` writes the
    files (never commits, never overwrites) and regenerates the engine's
    `tools/fabric/hygiene-hashes.json`. What it leaves to you is in
    each step below and in the lines it lists as still naming the
    sibling.
-2. **fabric-coordinator**, `projects/registry.json`, one new entry
+2. **fabric-coordinator**, blueteam-fabric's `projects/registry.json`, one new entry
    (the import takes the sibling's keys in its order; `title` is the
    sibling's unless `--title`; `tools` empty, and `agent_env` and
    `plain_env` too where the sibling has them; `note` is `imported
@@ -220,7 +229,7 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    until the file is on the settings repository's default branch and,
    when the policy names `required_checks`, until step 7's CI has merged:
    a required check no workflow reports blocks every pull request.
-6. **fabric-coordinator**, `policies/auto-mode.json`: name the repository
+6. **fabric-coordinator**, blueteam-fabric's `policies/auto-mode.json`: name the repository
    under PUBLIC, INTERNAL or PRIVATE in `Repository visibility` (an
    unnamed repository is outside the trust boundary), and in `Source
    control` where main protection is described; keep
@@ -231,7 +240,7 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    (`policies/check_actions_pinned_by_sha.py`), the policy's
    `required_checks` matching the job names.
 8. **Roles:** each role that works there has its remit (step 4); a
-   contributor role also needs an entry in `policies/authority.json`
+   contributor role also needs an entry in blueteam-fabric's `policies/authority.json`
    (fabric-coordinator's PR). After `fabric-ctl all upgrade fabric`,
    bootstrap installs the hooks in the registered working copy.
 9. **Read-back, fabric-coordinator:** `python3 tools/fabric/lint.py

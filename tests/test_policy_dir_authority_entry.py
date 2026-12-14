@@ -80,7 +80,7 @@ class Entry(unittest.TestCase):
             self.write(rel, text)
         if authority:
             # where the guard reads the entry from a repository it is run in: the operator's tree, operator/ unset (roots.operator_prefix)
-            self.write(os.path.relpath(roots.policy("authority.json", environ={}, engine=self.repo), self.repo), authority_json(authority))
+            self.write(os.path.relpath(roots.policy("authority.json", environ={}, root=os.path.join(self.repo, "operator")), self.repo), authority_json(authority))
         self.git("init", "-q")
         self.git("config", "user.email", "t@e")
         self.git("config", "user.name", "t")

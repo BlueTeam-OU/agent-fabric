@@ -239,7 +239,7 @@ def read_registry(registry: str | None) -> Any:
     """The parsed registry, or RegistryUnreadable. For a caller that must tell
     "nobody is placed" from "the registry could not be read" (presence, the
     fabric-ctl gate); _registry is the daemon's lenient read of the same file."""
-    path = roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True) if registry is None else registry
+    path = roots.hosts_registry(empty_is_set=True) if registry is None else registry
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             return js.json_parse(fh.read())
@@ -463,7 +463,7 @@ def background_record(record: Callable[[], Any], say: Callable[[str], None] = _s
 
 
 def _registry_file() -> str:
-    return roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True)
+    return roots.hosts_registry(empty_is_set=True)
 
 
 def operator_keys(registry: str | None = None) -> dict[str, bytes]:

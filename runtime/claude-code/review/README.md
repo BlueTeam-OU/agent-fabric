@@ -255,7 +255,7 @@ PR's head (ADR-053 rule 2), then posts the findings with `fabric-pr post-review 
 shape above do not apply, and the Claude review still has to be dispatched.
 A finding it posts is judged by the review class like any other. Which
 engines a pull request needs is the arming policy's `reviews`
-(`policies/arming.json`); the engine and its settings are in
+(`policies/arming.json` in the operator repository); the engine and its settings are in
 `tools/fabric/review_codex.py`, its answer schema in
 `runtime/claude-code/review/codex-answer.schema.json` (agent-fabric ADR-053).
 
@@ -287,7 +287,7 @@ The model and its reasoning level are routed, like the review class's
 whose one class is `code-review` — `gpt-6.1-sol`, the owner's decision of
 2026-10-12 — merged with the login's layers as `fabric-model list
 --provider openai` shows them, and admitted by
-`routing/policies/review-grade.json` as `openai/gpt-6.1-sol`; its level
+the operator repository's `routing/policies/review-grade.json` as `openai/gpt-6.1-sol`; its level
 is `routing/effort.json`'s `providers.openai` — `high`, chosen for the
 contrarian reviewer where the review class asks `medium`, and because
 Codex's own default on the ChatGPT plan was `none` — sent as
