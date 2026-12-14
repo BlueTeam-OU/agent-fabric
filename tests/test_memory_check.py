@@ -1012,13 +1012,43 @@ class EngineCorpus(unittest.TestCase):
         self.assertIn("ADR-045 step D", paths[self.NESTED_CITED]["why"])
         self.assertIn(os.path.join(self.operator, "docs/legal/x.md"), paths[self.NESTED_CITED]["why"])
         self.assertEqual({a: anchors[a]["status"] for a in self.NESTED_ANCHORS}, dict.fromkeys(self.NESTED_ANCHORS, "stale-hard"))
+        # the anchor branch's own answer: judged in the engine alone an anchor reads "the path is gone" without saying why
+        for a in self.NESTED_ANCHORS:
+            self.assertIn("ADR-045 step D", anchors[a]["why"], anchors[a])
+        self.assertIn(os.path.join(self.operator, "identities/roles/legal-expert/locale/ge"), anchors[self.NESTED_ANCHORS[0]]["why"])
         self.assertEqual({s["verdict"] for s in doc["sections"]}, {"stale-hard"})
+
+    def test_the_step_d_reason_names_the_file_only_where_the_operator_holds_it(self):
+        self.write(self.operator, "docs/legal/kept.md", "x\n")
+        self.engine_slice(("cited", "See `operator/docs/legal/kept.md` and `operator/docs/legal/never-was.md`."))
+        _doc, paths, _anchors = self.nested_rows(self.operator)
+        self.assertIn(f"the file is {os.path.join(self.operator, 'docs/legal/kept.md')}", paths["operator/docs/legal/kept.md"]["why"])
+        gone = paths["operator/docs/legal/never-was.md"]
+        self.assertEqual(gone["status"], "stale-hard", gone)
+        self.assertNotIn("the file is", gone["why"])
+        self.assertIn(f"not in the operator's tree at {self.operator} either", gone["why"])
 
     def test_an_operator_slash_citation_is_stale_hard_under_the_marker_with_no_operator(self):
         self.nested_slice()
         doc, paths, anchors = self.nested_rows(self.absent, marker=True)
         self.assertEqual(paths[self.NESTED_CITED]["status"], "stale-hard", paths)
         self.assertEqual({a: anchors[a]["status"] for a in self.NESTED_ANCHORS}, dict.fromkeys(self.NESTED_ANCHORS, "stale-hard"))
+        self.assertNotIn("the file is", paths[self.NESTED_CITED]["why"])
+        self.assertIn(f"no operator tree at {self.absent}", paths[self.NESTED_CITED]["why"])
+
+    def test_an_operator_slash_citation_in_the_operators_own_corpus_is_stale_hard_too(self):
+        # the operator's corpus apart from the engine (lint's fabric memory, memory_flagrun's `f`): neither tree has operator/
+        self.write(self.operator, "docs/legal/x.md", "x\n")
+        self.write(self.operator, "memory/domains/legal-expert/domain/a.md",
+                   slice_text(("cited", f"See `{self.NESTED_CITED}`."),
+                              ("anchored", anchored("B.", ["operator/identities/roles/legal-expert/locale/ge"], observed=None))))
+        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}):
+            rows = memory_check.check(os.path.join(self.operator, "memory"), self.operator, engine=self.engine)
+        paths = {p["path"]: p for r in rows for p in r["paths"]}
+        anchors = {a["anchor"]: a for r in rows for a in r["anchors"]}
+        self.assertEqual(paths[self.NESTED_CITED]["status"], "stale-hard", rows)
+        self.assertIn(f"the file is {os.path.join(self.operator, 'docs/legal/x.md')}", paths[self.NESTED_CITED]["why"])
+        self.assertIn("ADR-045 step D", anchors["operator/identities/roles/legal-expert/locale/ge"]["why"])
 
     def test_an_engine_that_still_has_operator_keeps_judging_the_nested_path_in_its_tree(self):
         self.write(self.engine, "operator/docs/legal/x.md", "x\n")

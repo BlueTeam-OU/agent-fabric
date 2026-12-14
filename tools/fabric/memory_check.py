@@ -218,19 +218,32 @@ def engine_operator(tree: str, engine: str | None, operator: str | None) -> str 
     return None if os.path.commonpath([top, real]) == top else operator
 
 
-def engine_without_operator(tree: str, engine: str | None) -> bool:
-    """True for a corpus kept in an engine checkout that has no operator/ (engine_operator's own condition, apart from
-    where the operator is): a citation of `operator/…` there is the removed nested layout (ADR-045 step D)."""
-    return not engine and os.path.isfile(os.path.join(tree, roots.ENGINE_MARKER)) and not os.path.isdir(os.path.join(tree, "operator"))
+def nested_layout_gone(tree: str, engine: str | None) -> bool:
+    """True when a citation of `operator/…` in this corpus names the nested layout ADR-045 step D removed: a corpus kept
+    in an engine checkout with no operator/ (engine_operator's own condition, apart from where the operator is), or the
+    operator's own corpus apart from an engine (`engine` set) that has none either. A tree that holds operator/ (before
+    step D) keeps judging the path in itself."""
+    if os.path.isdir(os.path.join(tree, "operator")):
+        return False
+    if engine:
+        return not os.path.isdir(os.path.join(engine, "operator"))
+    return os.path.isfile(os.path.join(tree, roots.ENGINE_MARKER))
 
 
 def operator_left(path: str, operator: str | None) -> str | None:
     """Why `path`, when it starts at operator/, is gone: the engine no longer keeps it, whatever the operator holds.
-    The reason names where the file is now when the operator's root is known; None for any other path."""
+    The reason says where the file is only when it is there; else what was found instead. None for any other path."""
     head, _, rest = path.partition("/")
     if head != "operator" or not rest:
         return None
-    where = f"; the file is {os.path.join(operator, rest)}" if operator else f"; it is in the operator repository at {rest}"
+    if not operator:
+        where = f"; it would be {rest} in the operator repository"
+    elif os.path.lexists(os.path.join(operator, rest)):
+        where = f"; the file is {os.path.join(operator, rest)}"
+    elif not os.path.isdir(operator):
+        where = f"; no operator tree at {operator} to say where {rest} went"
+    else:
+        where = f"; {rest} is not in the operator's tree at {operator} either"
     return f"the path is gone: operator/ left the engine at ADR-045 step D{where}"
 
 
@@ -697,7 +710,9 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
     operator, operator_skipped = operator_tree()
     routed = engine_operator(tree, engine, operator)
     skipped = False
-    nest_gone = engine_without_operator(tree, engine)
+    nest_gone = nested_layout_gone(tree, engine)
+    # where operator/<rest> went: the corpus's own tree when it is the operator's, else the operator this run reads
+    nest_root = tree if engine else operator
 
     def holder(path: str) -> str:
         return holder_of(path, tree, engine, routed)
@@ -736,7 +751,7 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
         for heading, text in sl["sections"].items():
             paths = []
             for p in cited(text, known):
-                gone = operator_left(p, operator) if nest_gone else None
+                gone = operator_left(p, nest_root) if nest_gone else None
                 if gone:
                     paths.append({"path": p, "status": "stale-hard", "why": gone})
                     continue
@@ -747,7 +762,7 @@ def check(corpus: str, tree: str, extra_dirs: list[str] | None = None, project: 
             anchors = []
             for a in slices.anchors_of(text):
                 project, path, _symbol = anchor_syntax.split(a)
-                gone = operator_left(path, operator) if nest_gone and (not project or _current(project) == own) else None
+                gone = operator_left(path, nest_root) if nest_gone and (not project or _current(project) == own) else None
                 if gone:
                     anchors.append({"anchor": a, "path": path, **({"project": project} if project else {}), "status": "stale-hard", "why": gone})
                     continue
