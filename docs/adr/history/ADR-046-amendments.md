@@ -23,8 +23,8 @@ at a job's worktree for any account. The blind review of
 BlueTeam-OU/agent-fabric#881 found it could not run for many of them
 (F11). moveto enters a named clone by sudo only. An account on another
 host is entered by ssh only, and its forced command, `enter-ssh`, takes
-one word and no clone (ADR-048 §5 rule 4). A local account whose host
-has a pinned sshd defaults to ssh too. The owner deferred the finding to
+one word and no clone (ADR-048 §5 rule 4). Without `--via`, moveto
+enters a named clone by sudo, and ssh enters the workspace only. The owner deferred the finding to
 this round on 2026-12-14 ("fix all P3 that are waiting ... in one
 round"). Of the review's two fixes, limiting the action is the smaller
 one. Widening `enter-ssh`'s one-word grammar would move a security
