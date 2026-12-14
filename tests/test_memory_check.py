@@ -1075,6 +1075,18 @@ class EngineCorpus(unittest.TestCase):
         self.assertEqual(paths["operator/docs/legal/x.md"]["status"], "exists", doc)
         self.assertNotIn("ADR-045 step D", paths["operator/docs/legal/gone.md"].get("why", ""))
 
+    def test_a_sibling_origin_holding_its_own_operator_dir_judges_the_path_there(self):
+        # two origins: the engine (no operator/ since step D) and a sibling with a real top-level operator/ (round 11 F7)
+        project = os.path.join(self.base, "gzapp")
+        self.write(project, "src/app.py", "x\n")
+        self.write(os.path.join(self.base, "sib"), "operator/x.md", "x\n")
+        corpus = os.path.join(project, ".agent-fabric", "memory")
+        self.write(corpus, "flutter-dev/domain/b.md",
+                   slice_text(("cited", "See `operator/x.md`."), origins=(("agent-fabric", "agent-fabric"), ("sib", "sib"))))
+        doc = self.run_tool(corpus, "--project", "gzapp", operator=self.operator)
+        paths = {p["path"]: p for s in doc["sections"] for p in s["paths"]}
+        self.assertEqual(paths["operator/x.md"]["status"], "exists", doc)
+
     def test_an_engine_that_still_has_operator_keeps_judging_the_nested_path_in_its_tree(self):
         self.write(self.engine, "operator/docs/legal/x.md", "x\n")
         self.engine_slice(("cited", f"See `{self.NESTED_CITED}`."))
