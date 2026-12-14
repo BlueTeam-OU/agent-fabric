@@ -820,6 +820,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   copy once the host's managed settings carry the plugin, `refused` and
   unchanged until the reinstall, which upgrade says and does not fail on;
   240 s budget (§2, rule 12).
+- A 2026-12-13 — `jobs` carries each job's `branch`, `worktree` and
+  `working_copy`; `worktree`, an operator-only read of one open job's
+  worktree by its id, local refs only, in 105 s (§2, rules 3, 12).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1275,19 +1278,29 @@ its record disagree, the record wins. Look it up, never read it whole:
   fabric-ref, operator checks elsewhere,
   AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
 
-### ADR-046 — Fleet views: the fleet's state read on demand, read-only (Accepted)
+### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
 
 - `tools/fabric/fleet.py` is the one reader for the views: a record per
   account, each value with its source and time; a failed section is a
   value, never a missing account (§5 rule 1).
-- Sections by cost class, a shared 0600 cache (§5 rule 2).
-- A view fetches on open and while focused, and only reads: no herdr
-  socket, no signed action, no environment or transcript (§5 rules 3–4).
+- Sections by cost class, a shared cache in a 0700 directory (§5 rule 2).
+- A view fetches on open and while focused, and acts on nothing: it
+  writes only its cache and a selection file; no herdr socket, no signed
+  action, no environment or transcript (§5 rules 3–4).
 - Two named bridges until the cutover: `/proc` resources, closed jobs
   through the host executor (rules 5–6).
 - Comparisons show resources and counts, never verified work (§5 rule 7).
+- A 2026-12-13 — pull requests in every registered repository, detail
+  when opened; a job's worktree state only through ADR-029's `worktree`
+  read; a person's key opens a new pane running `moveto` at a job's
+  worktree; outside text shown as data, escapes stripped (§5 rules 2,
+  4, 8).
+- A 2026-12-13 — the job's id reaches that action in a 0600 per-pane
+  selection file the view keeps while the job is shown, in a 0700
+  directory; the title says a view acts on nothing (title, §5 rules 2, 4).
 - Keywords: Fleet Deck, herdr, view, dashboard, resources, CPU, memory,
-  comparison, on demand, fabric-fleet, Gantt.
+  comparison, on demand, fabric-fleet, Gantt. moveto, worktree, escape,
+  selection.
 
 ### ADR-047 — Plans: steps the coordinator keeps, each linked to a job (Accepted)
 
@@ -1315,7 +1328,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - Qubes, two phases: the package in the TemplateVM, sshd disabled there;
   the AppVM stages config and host keys (made once) under /rw/config, and
   rc.local restores them, runs `sshd -t`, then sshd at boot (§5 rule 6). sudo stays
-  break-glass; agents' own ssh keys stay future (§5 rules 7–8).
+  break-glass; agents' own ssh keys to fabric accounts stay future (§5 rules 7–8).
 - A 2026-10-13 — loopback exempt from per-source penalties; MaxStartups 100 (§5 rule 1).
 - A 2026-10-31 — `attach`: the deck attaches to the harness pane (§5 rule 4).
 - A 2026-11-04 — harness pane `--resume` once after an idle `harness-restart`, else `--wait` (§5 rule 4).
@@ -1323,6 +1336,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-12 — rule 1's ssh exception names no host: any host reached over ssh; the coordinator's host's address.
 - A 2026-12-01 — off Qubes, one phase: `ssh_host.py` stages under `/etc/agent-fabric-ssh/` and applies with `sshd -t`, `sshd -T` and the banner, `provision` also a fresh coordinator login as proof, else rolls back; no host keys made (rules 1, 6).
 - A 2026-12-02 — an operator may also be placed on its host: `AllowUsers` once, one keys file with the coordinator's line then the deck's; staging keeps them apart, apply merges; hostexec offers the coordinator's key alone; apply's merge landed in #752, hostexec's IdentitiesOnly pending (rules 1, 3, 6).
+- A 2026-12-13 — the coordinator's `from=` names the network its host's address is leased from (fabric-h2: `10.10.10.0/24`), never any address; `ssh_host.py --from` takes a CIDR network (#886) (rule 1).
+- A 2026-12-13 — rule 8's exception also covers a `platform-ops` holder's keys to a project's platform host, no fabric host and no agent account (ADR-074) (rule 8).
 - Keywords: ssh, sshd, operator, Fleet Deck, moveto, enter-ssh, forced
   command, authorized_keys, host key, known_hosts, Qubes, rc.local, attach,
   harness, agent-fabric-harness.service, harness-restart.
@@ -1811,3 +1826,29 @@ its record disagree, the record wins. Look it up, never read it whole:
 - The Codex review's plan declares none; failure class and health stay the
   gateway's (§5 rules 7, 9).
 - Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
+
+### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts; the hypervisor account is fenced with production (Accepted)
+
+- `platform-ops` operates a project's platform VMs through each one's
+  operating account, and the hypervisor carrying them; the edge stays
+  edge-hosting's; one holder per project, `platform-ops-<project>` (§5 rule 1).
+- A platform host is reached, not placed: no registry row, nothing of
+  the fabric on it (§5 rule 2).
+- One key per platform host, made in the holder's account, at rest only
+  under the owner's off-node passphrase, never in its store or `fabric-secrets
+  sync`; used from a memory-only key agent (§5 rule 3; gzapp's ADR-044 r13).
+- Production is a fence: its key, and the hypervisor account's
+  credential, are unlocked only for work an owner's word names, with a
+  lifetime, then removed; the host's operator and the coordinator reach
+  them in that window (§5 rule 4).
+- The host a key or the credential is unlocked on (the agents' host;
+  develop-qzapp for devex-tooling's token) has no unencrypted swap and
+  stores no core dump first, read back (§5 rule 5).
+- `from=` the narrowest network of the agents' host's leases, no
+  forwarding, no forced command; the hypervisor credential is never a
+  way into a guest, and reaches what its effective permissions on the
+  node allow (guests, their storage, node reads), read back before the
+  next owner's word for it (§5 rules 6, 7). ADR-048 rule 8's exception
+  (rule 8).
+- A 2026-12-14 — the hypervisor account is behind the production fence, devex-tooling's token of it too (rules 4, 5, 7).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.

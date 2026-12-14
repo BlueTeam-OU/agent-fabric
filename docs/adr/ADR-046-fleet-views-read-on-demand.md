@@ -1,4 +1,4 @@
-# ADR-046 — Fleet views: the fleet's state read on demand, read-only
+# ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing
 
 **Date:** 2026-10-09
 **Status:** Accepted
@@ -28,7 +28,7 @@ operation can be added before Wave 8's cutover deletes the Node code
 
 The fleet's state is read by one module, `tools/fabric/fleet.py`, and
 drawn by views that run in herdr panes. A view fetches when it opens and
-while it has focus, and stops when focus leaves. The views only read. Until
+while it has focus, and stops when focus leaves. The views act on nothing. Until
 the cutover the module reads what exists, through two named bridges; after
 it, new control-plane operations replace the bridges without changing what
 a view receives.
@@ -63,14 +63,40 @@ bridge visible rather than silent.
    states and presence (cheapest); open jobs, usage, host and fabric;
    pull requests, closed jobs and accounts (read only when a view shows
    them); tokens and disk (read only when asked for). A shared cache under
-   `$XDG_RUNTIME_DIR/fabric-fleet/`, mode 0600, serves a fresh entry to
-   every view.
+   `$XDG_RUNTIME_DIR/fabric-fleet/`, a directory of mode 0700, serves a fresh entry to
+   every view. Pull requests are read in every repository
+   `projects/registry.json` names, not only agent-fabric's; a pull
+   request's detail (body, reviews, commits, files) only when a view opens
+   that pull request, never for every row. A job's worktree state (clean,
+   dirty, missing, ahead, pushed) is read only when a view shows it, and
+   only through the account's own control agent (ADR-029's `worktree`
+   read): a view never reads another account's checkout itself, through
+   `sudo`, the host executor or `/proc`, since rule 5's bridge is for
+   closed jobs alone.
 3. A view fetches when it opens, and refreshes only while it has focus
    (terminal focus reporting); it stops when focus leaves, and `r`
    refetches. Fleet Deck itself adds no polling for the views.
-4. A view only reads. It calls no herdr socket (`server.socket_access`
+4. A view acts on nothing: it writes only rule 2's cache and the
+   selection file below. It calls no herdr socket (`server.socket_access`
    refuses a pane's process), sends no signed action (ADR-029 rule 5), and
-   reads no process environment and no session transcript.
+   reads no process environment and no session transcript. One action
+   stands beside the views, and it is not a view's: a person's key on a
+   job opens a new herdr pane running `moveto` in that job's worktree. It
+   is a herdr `[[actions]]` entry, run by herdr outside the panes, fired
+   by the person's key and never by a view; it opens a new pane and never
+   types into a running one; it takes the job's id from the view, never a
+   path, and reads the worktree path again from the jobs data; it signs
+   nothing and sends nothing to any agent's session. The job's id reaches
+   the action through one file, the only thing a view writes besides rule
+   2's cache: while a job's detail is shown, the view keeps
+   `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, in a
+   `selection/` directory of mode 0700, holding
+   the login, the job and the time it was written, mode 0600, owned by the
+   operator, and removes it when it leaves the job's detail and when it
+   exits. The file is a hand-over the action reads, not an action of the
+   view's. The action takes the focused pane's file, and opens nothing for
+   a file not owned by the operator or not 0600, or whose login and job
+   the jobs data does not list now.
 5. Two bridges stand until the operations that replace them exist, and
    are named in every value they produce: per-login CPU, memory and swap
    from `/proc` on the host the views run on (`proc-local`); closed jobs
@@ -84,6 +110,10 @@ bridge visible rather than silent.
 7. A comparison across agents shows resources and job counts, as
    operational facts, never `fabric-results`' verified work (ADR-026 §5
    rule 4).
+8. Text that comes from outside the fabric — a pull request's body, a
+   review, a comment, a commit message — is shown as data: terminal
+   control and escape sequences are stripped before it is drawn, and a
+   link in it is never opened without a person's key.
 
 ## 6. Consequences
 
@@ -107,3 +137,12 @@ Accepted (the header names the owner's word).
 - ADR-026 (the results number), ADR-029 (the control plane), ADR-040 §7
   (Wave 8, the frozen wire), ADR-047 (plans).
 - `docs/fleet-deck/tab-states.md` (the deck's tabs).
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-046-amendments.md](history/ADR-046-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |
+| 2026-12-13 | The worktree action learns the job from a per-pane selection file | title, §2, §5 rule 2 (0700), §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |

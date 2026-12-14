@@ -77,7 +77,8 @@ sudo are in the loop.
 | `tokens` | the login's own spend per model over a window, direct-path and broker models summed apart; the only place a login's share of a Claude account can be read |
 | `memory` | the drain: the account's own harvest, in bundles (rule 9) |
 | `accounts` | the Claude accounts this login observes and their usage windows (ADR-031) |
-| `jobs` | the account's open jobs (ADR-037) |
+| `jobs` | the account's open jobs (ADR-037), each with its `branch`, `worktree` and `working_copy` as optional fields (A 2026-12-13) |
+| `worktree` | operator only, one argument `job`, an open job's id: its worktree `clean`, `dirty` with a count, or `missing`, and `ahead` and `pushed` from local refs; no fetch, no lock, nothing written; the path from the account's own list, never the request (ADR-046 rule 2) (A 2026-12-13) |
 | `local` | per working copy, the per-clone harness settings: env key names and which are synced secrets, permission rules by count — never a value (ADR-038) |
 | `tools` | the account's tools report: every tool the bound role's projects declare, found or missing, with the report's age; written by the daemon from `fabric-tools --all --json` at start, hourly and after a rebind |
 | `pool-list` | a role's open pool of jobs, a public op (ADR-037) |
@@ -172,7 +173,8 @@ claimant (rule 4).
    reaches a shell. A read op takes no argument but `tokens`'s `days`, a
    number capped at 90, `pool-list`'s role, `pool-claim`'s pool id
    (`pool.py`) and `job-state`'s one `job` or `request` (`jobs.py`
-   `check_job_state_args`) (A 2026-11-09); an action takes only its own closed set of
+   `check_job_state_args`) (A 2026-11-09) and `worktree`'s one `job`, checked
+   the same way (A 2026-12-13); an action takes only its own closed set of
    arguments (`upgrade.py` and `secrets.py` `check_args`, `jobs.py`
    `check_job_args`, `pool.py` `check_pool_args` for `pool-add`, and
    `tools.py` `tools_install`'s one `tool`, matched by `TOOL_NAME`, and
@@ -276,7 +278,9 @@ claimant (rule 4).
     of margin; it downloads nothing) (A 2026-12-08), 60 s a page for `interweave-evidence`
     (`fabric-ctl` sends one request per page, to every account whose
     next page starts at the same time), 480 s for
-    `secrets-selftest`, and an upgrade's
+    `secrets-selftest`, 105 s for `worktree` (the jobs read's 15 s, seven
+    git calls at 10 s and three stop graces of 5 s, with 5 s of margin)
+    (A 2026-12-13), and an upgrade's
     computed budget; `--timeout` overrides it (A 2026-09-27).
 13. `jobs` is an operator's read of an account's open jobs, and
     `jobs-add` an action that puts the owner's job on one login's list
@@ -671,3 +675,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-08 | The InterWeave plugin install is an action, and upgrade fabric runs it | §2: `interweave-plugin-install` row; the `upgrade` row: `upgrade fabric` ends with it and fails with it; rule 12: its 2370 s budget |
 | 2026-12-08 | A carrier render may take 120 s | §5 rule 12: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s, each 90 s more for the render's bound of 120 s (#824, j218) |
 | 2026-12-08 | The plugin action retires the account's copy | §2: `interweave-plugin-install` retires the user-scope copy where the host's managed settings carry the plugin (ADR-043 A 2026-12-08), `refused` and unchanged where they do not; the `upgrade` row: a refusal is said, not a failed upgrade; rule 12: its budget 240 s |
+| 2026-12-13 | The jobs read names each job's branch and worktree; the worktree read | §2 table: the `jobs` row's optional `branch`, `worktree` and `working_copy`; a `worktree` row, operator only; §5 rule 3: its one `job` argument; rule 12: its budget (ADR-046 A 2026-12-13, j143) |

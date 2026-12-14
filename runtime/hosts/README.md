@@ -34,7 +34,10 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
 ## 1. The machine
 
 1. **The VM, and the OS on it.** The owner, or the agent that holds the
-   hypervisor's API credential, on a contract the coordinator writes. For
+   hypervisor's API credential, on a contract the coordinator writes and
+   an owner's word for that piece of work, before and after the
+   credential moves behind ADR-074's fence (§5 rules 4, 5 and 7; it is
+   still in devex-tooling's store, ADR-074 §8). For
    fabric-h2, devex-tooling made VM 101 through the Proxmox API (its j320),
    and the owner installed AlmaLinux 10.2 (x86_64_v2) on its console, with
    the hostname `fabric-h2` and an operator login `op` in `wheel`.
@@ -362,9 +365,14 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       in the operator's checkout; `provision` refuses without it.
     - `--dry-run` as the operator, no root: it prints every file, the
       `AllowUsers` line and the address sshd will listen on.
-      `--from` is the coordinator's address as this host sees it:
-      `$SSH_CLIENT`'s first word in a `fabric-host <host> run`, never a
-      note's (fabric-h2 sees 10.10.10.2, read 2026-12-01).
+      `--from` is the network the coordinator's address is drawn from,
+      as this host sees it (ADR-048 rule 1, A 2026-12-13): read the
+      address from `$SSH_CLIENT`'s first word in a
+      `fabric-host <host> run`, never a note's, and pass the network
+      the owner names for it (fabric-h2: `10.10.10.0/24`; the address
+      was .3 on 11-11, .2 on 12-01, .3 again on 12-13). `--from`
+      takes a CIDR network since #886; its proof accepts a fresh
+      login from any address in it.
     - The real run, as root. While it waits (300 s by default) the
       coordinator's host logs in as the operator once more
       (`fabric-host <host> check`); without that login it puts the old

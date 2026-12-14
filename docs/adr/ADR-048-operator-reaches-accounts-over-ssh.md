@@ -112,8 +112,13 @@ then the forced command.
    way to the operator account (the entry's `ssh`). The drop-in there
    adds the operator login to `AllowUsers`. Its keys file holds the
    coordinator's key with `restrict` and a `from=` naming
-   the coordinator's host's address as that host sees it, and with no forced
-   command, because hostexec runs a command line. The operator MAY also
+   the network the coordinator's host's address is drawn from, as that
+   host sees it (A 2026-12-13): an address leased on that network moves,
+   and a `from=` naming one address refuses the coordinator the day it
+   does. The network is the narrowest that holds every address the
+   coordinator's host is leased there, never any address; `ssh_host.py
+   --from` takes it, an address or a CIDR network (#886). The keys line
+   has no forced command, because hostexec runs a command line. The operator MAY also
    be a login placed there (A 2026-12-02): `AllowUsers` names it once,
    and its one keys file holds two lines, the coordinator's line first
    and then the deck's line of rule 3. sshd takes the first offered key
@@ -226,11 +231,14 @@ then the forced command.
    placed login and runs its `restore.sh`.
 7. sudo (`moveto`) stays the break-glass path: nothing here removes it,
    and a pane that cannot reach sshd is entered through it.
-8. Agents' own ssh keys stay future (ADR-038): no agent login holds an
+8. Agents' own ssh keys to fabric accounts stay future (ADR-038): no agent login holds an
    ssh key that reaches another account, and no key but the operator's
    is placed under `/etc/ssh/authorized_keys/`, except, on a host reached
    over `ssh`, the coordinator's key for the operator login, as rule 1
-   says (A 2026-11-11).
+   says (A 2026-11-11); and a `platform-ops` holder's keys to the
+   operating account of a project's platform host, which is no fabric
+   host and holds no agent account, under ADR-074 §5 rules 3, 4 and 6
+   (A 2026-12-13).
 
 ## 6. Consequences
 
@@ -278,3 +286,5 @@ The body above reads current; each change's full note is in [history/ADR-048-ame
 | 2026-11-12 | rule 1's ssh exception names no host | §5 rule 1: "`fabric-h2` the first" and "develop-qzapp's address" read "a host reached over ssh" and "the coordinator's host" |
 | 2026-12-01 | off Qubes: one phase, staged under `/etc/agent-fabric-ssh/`, applied with a lockout guard | §5 rules 1 and 6; §7; Scope |
 | 2026-12-02 | an operator that is also a placed login: one keys file, the coordinator's line then the deck's | §5 rules 1, 3 and 6 |
+| 2026-12-13 | the coordinator's `from=` names a network, not one address | §5 rule 1 |
+| 2026-12-13 | rule 8: platform-ops' keys to a project's platform hosts (ADR-074) | §5 rule 8 |

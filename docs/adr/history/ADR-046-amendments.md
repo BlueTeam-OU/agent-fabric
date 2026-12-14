@@ -1,0 +1,17 @@
+# ADR-046 — amendments
+
+The full notes; the ADR's body reads current and its Amendments table lists them.
+
+### Amendment 2026-12-13 — A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane
+
+ux-designer-01 specified Fleet Deck's job and host screens from the owner's request in a session on 2026-12-07 (QUESTION 01a25195, Q-C1 to Q-C4; the spec `fleet-deck/design/2026-12-07-fleet-deck-ux.md` in agent-fabric-fleetdeck). fabric-coordinator ruled on them the same day (REPLY 01a25199). This amendment records those rulings.
+
+Rule 4 kept views read-only, and the owner asked for "a shell in the worktree". The exception is an action herdr runs, not something a view does: a person's key opens a new pane running `moveto` at the job's worktree. It never types into a running pane, never takes a path from the view, signs nothing and reaches no session. The owner ratified it in the session on 2026-12-13 ("Ratify as written", answering whether the exception and its four conditions stand). Until it was ratified, the spec's fallback held: copy the path, then `cd` in the account's tab.
+
+Rule 2 already read pull requests only when a view shows them, and did not limit them to one repository. It now names `projects/registry.json` as the list of repositories and reads a pull request's detail only when the pull request is opened. A job's worktree state is a new read. It goes through the account's own control agent (ADR-029 A 2026-12-13), because rule 5's host-executor bridge exists for closed jobs and nothing else. Widening it would let the deck read any checkout with the operator's `sudo`.
+
+Rule 8 is new. The owner asked for a pull request "imported and showed as formatted text", but that text comes from outside the fabric, and a terminal draws whatever escape sequences it contains. Which credential reads the other repositories is for python-dev and devex-tooling to decide, not this record. Drafted by fabric-coordinator as job j143.
+
+### Amendment 2026-12-13 — The worktree action learns the job from a per-pane selection file
+
+Rule 4 now names how the action learns which job to open, at rust-ui-dev-01's request (REQUEST 01a251ba, job j144), so the hand-over is never read later as a view taking an action. A herdr action sees which pane has focus, not what that pane shows. The view therefore leaves one file per pane naming the login and job on screen, in a new `selection/` directory, mode 0700, under rule 2's cache directory. The action trusts nothing in it but the job's id: it reads the worktree again from the jobs data, and a file it did not expect (another owner, other permissions, a job no longer listed) opens nothing. The key and the action's name are the project's, not this record's. This hand-over was written after the ratification of the row above; the owner ratified it on 2026-12-14, in the coordinator's session ("ratify 046"). Rule 4's first sentence and §2 now say a view acts on nothing rather than that it only reads, since it writes this file; the title says so too, and rule 2 names its cache directory 0700, as `tools/fabric/fleet.py` makes it.
