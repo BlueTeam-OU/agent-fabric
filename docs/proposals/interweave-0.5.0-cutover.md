@@ -1,13 +1,14 @@
 # InterWeave 0.4.0 to 0.5.0: the fleet's cutover
 
-**Status 2026-12-13.** A plan for the owner's review, drafted for fabric-coordinator on
+**Status 2026-12-14.** A plan for the owner's review, drafted for fabric-coordinator on
 architect-cto-01's REQUEST 01a26b07-1d49-73d3-a0ce-cd548d52b5da. It decides nothing: `current` in
 `runtime/interweave/release.json` does not move, and no account is touched, before the owner's
 words in §11 and the records in §12. v0.5.0 is tagged and its release published (2026-12-13
-06:19Z), so W7 can be written. InterWeave's side answered §10's eight questions (architect-cto-01,
+06:19Z), and W7 is written (j1301, verified four ways on 2026-12-14; not merged). InterWeave's side answered §10's eight questions (architect-cto-01,
 REPLY 01a26b6a-00b4-7fa1-ac5a-2c7557c889c6, read from the code at bdb6095d0 and tag v0.4.0, not
 run) and ran the bridge cases on the published archive (INFO 01a26e25-6384-7073-a138-e15c5c6e1f4e;
-the evidence file is on InterWeave #901, not yet on its main). Variant A stays the recommendation (D8); what the answers
+the evidence is on InterWeave's main since #901 merged at 513332bca on 2026-12-13, INFO
+01a2718f-1b6a-727b-a053-772052524803). Variant A stays the recommendation (D8); what the answers
 changed is folded into §1 to §9.
 
 Read against agent-fabric origin/main 25b1e255c (the carrier and control-link code is unchanged
@@ -114,13 +115,15 @@ develop-qzapp only and still needs the fleet read-back named beside it.
     a key; the fleet holds no cards, so that is every direct conversation in the store, unread
     and kept rows alike (Q4, `crates/human/store/src/schema.rs`).
 15. **One unconverted entry stops the whole account, the bridge included.** InterWeave's run on
-    the published archive (#901): with three `key:` entries the bridge's `--endpoint claude`
+    the published archive (#901, `packaging/claude-plugin/evidence/2026-12-13-v0.5.0-bridge-three-endpoints-and-b3.md`): with three `key:` entries the bridge's `--endpoint claude`
     holds its lease by alias; with one entry left in the `id:` form the 0.5.0 daemon exits 1
     naming it, and the bridge is refused (`endpoint_alias`), does not retry and does not name the
     entry. A 0.5.0 bridge started with the `claude` id against a 0.4.0 daemon retries to a 30 s
     ceiling and takes its lease after the swap without a restart, but never re-reads the file, so
     it shows no alias until restarted. Not run there: Claude Code itself, the units, `install.sh`, the 0.4.0
-    bridge, two peers.
+    bridge, two peers. The same record says `endpoint init` over a `config.yaml` still in the
+    `id:` form prints a note on stderr that the alias was not checked against the file, and
+    writes the key all the same: W6 sees that line on every account, and it is not a failure.
 
 ## 2. The design
 
@@ -215,7 +218,7 @@ them after G3, so the window's counts are 32.
 ## 5. Preconditions outside the tree
 
 The v0.5.0 tag and its release: done, 2026-12-13. Q1 to Q8: answered from code (§10).
-InterWeave's bridge evidence on its main before W9 (#901, open). D1 to D8 (§11).
+InterWeave's bridge evidence on its main before W9: done, #901 merged at 513332bca (2026-12-13). D1 to D8 (§11).
 
 **Step D's engine pin.** Once blueteam-fabric's `engine-ref` is in force (move plan,
 precondition 3), `upgrade fabric` moves an account only as far as that pin
