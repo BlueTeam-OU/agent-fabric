@@ -43,10 +43,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 # sha256 of ci.yml's bytes as last read against rules (a) to (c) above.
-PINNED = "34f80f07bf67235a0cb86993bd2b3917559e94fafbfd938147175e5f9e6cbb1f"
+PINNED = "3c8310bc0e740a6f2b7d7c7e69ad634b136d5bc8b6e72b085e657181703ef7cd"
 
 RULES = """\
-  (a) nothing before the step "the branch's authority and signatures" runs the branch's own code
+  (a) nothing before the step "the branch's authority, signatures and size" runs the branch's own code
       (command, action, env, shell, container; step, job and workflow level);
   (b) no step between the `.operator-main` checkout and that step;
   (c) a step before that checkout refuses an existing `.operator-main`, unconditionally,

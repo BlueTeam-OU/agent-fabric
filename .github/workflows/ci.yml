@@ -183,10 +183,18 @@ jobs:
       # is on main. Each check runs whatever the others answered, so one
       # refusal does not hide another.
       #
-      # The operator's checkout, when there is one, is named to these three
+      # The branch's size (agent-fabric ADR-019 §5 rule 4, A 2026-11-24): past
+      # commits.refuse_over a commit that adds work carries an Owner-Word:
+      # trailer, judged against the fleet's value, which since step D is the
+      # operator repository's arming.json at its main. It runs here, from
+      # main's code, because the operator's checkout lives only in this step:
+      # a step of its own after it found no operator and refused (exit 4) on
+      # main and on every PR from #890's merge on.
+      #
+      # The operator's checkout, when there is one, is named to these four
       # checks alone, at the commit checked out (main's tip), and removed on
       # the step's exit, failure included.
-      - name: the branch's authority and signatures, judged by main's own guards and data
+      - name: the branch's authority, signatures and size, judged by main's own guards and data
         env:
           OPERATOR_NEEDED: ${{ steps.operator.outputs.needed }}
         run: |
@@ -218,6 +226,7 @@ jobs:
             signing="$sig/$prefix"
           fi
           AGENT_FABRIC_OPERATOR="$signing" /usr/bin/python3 -I "$base/tools/fabric/guards/ban_unsigned_commits.py" || refused=1
+          env "${operator[@]}" /usr/bin/python3 -I "$base/tools/fabric/guards/branch_size.py" ci || refused=1
           exit "$refused"
       # Should the authority step never have started (a cancel between the
       # two), the checkout is still removed before anything else runs.
@@ -255,11 +264,6 @@ jobs:
           apt_get install -y --no-install-recommends paperkey || { apt_get update && apt_get install -y --no-install-recommends paperkey; }
       - name: no machine attribution in commits or the PR description
         run: python3 tools/fabric/guards/ban_generated_by_attribution.py
-      # agent-fabric ADR-019 §5 rule 4 (A 2026-11-24): past commits.refuse_over a
-      # commit that adds work carries an Owner-Word: trailer; judged against the
-      # fleet's value at the PR's base, since this token reads no settings repository.
-      - name: the branch's size (Owner-Word past commits.refuse_over)
-        run: python3 tools/fabric/guards/branch_size.py ci
       # The branch's own authority guards and signing check run here with no operator: past step D they refuse with
       # exit 4, and the authority step above is this job's gate (tests/run.py, AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE).
       - name: the bash suites
