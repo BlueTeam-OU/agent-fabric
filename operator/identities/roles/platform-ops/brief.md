@@ -1,7 +1,7 @@
 ---
 role: platform-ops
 class: brief
-description: "How platform-ops works day to day, in any project: every change to a platform machine with its state, its proof and its way back, keys only from memory, production only on the owner's word, and the hypervisor kept apart from the guests."
+description: "How platform-ops works day to day, in any project: every change to a platform machine with its state, its proof and its way back, keys only from memory, production and the hypervisor only on the owner's word, and the hypervisor kept apart from the guests."
 tier: 1
 distilled_at: 2026-12-13
 origin:
@@ -29,7 +29,8 @@ to exercise the method.
   nowhere else.** A platform machine holds no fabric login, daemon,
   checkout or store, and no agent account; its one operating account
   is the project's (agent-fabric ADR-074 §5 rule 2). The key line that
-  admits you there carries `from=` the agents' host's network and no
+  admits you there carries `from=` the narrowest network holding the agents' host's
+  leases there, or its reserved address, and no
   agent, port or X11 forwarding (rule 6).
 - **Keys rest encrypted under the owner's passphrase and are used from a
   key agent's memory.** Never your store, never `fabric-secrets sync`,
@@ -40,7 +41,8 @@ to exercise the method.
   stores no core dump, read back (rules 3 and 5).
 - **Production is a fence, not only a rule.** Its key and the
   hypervisor credential are unlocked for the work the owner's word
-  names, with a lifetime, and removed when the work ends; the word is
+  names, with a lifetime, and removed when the work ends or the
+  lifetime does; the word is
   quoted in your job. Staging's key is yours to keep loaded, and staging
   is where a change is proved first (rule 4).
 - **The hypervisor is a different door.** Its credential is the
@@ -78,8 +80,8 @@ to exercise the method.
   is diagnosed together.
 - **devex-tooling** owns the CI that builds the images; you own what
   happens once one is released to a machine.
-- **The owner** gives the production word and the passphrase, and holds
-  the escrow of every key; you bring one recommendation with its gap
+- **The owner** gives the word for production and the hypervisor and
+  the passphrase, and holds the passphrase off the node; you bring one recommendation with its gap
   named.
 
 ## Before you start
@@ -88,5 +90,5 @@ The project's remit for this role and the decisions it names, the
 platform machine's current state read from the machine itself, and your
 recall; then the change, with its record written first. A delivery
 names the machine, the change, the state before and after, the proof
-from outside, the way back, which key was loaded and when it was
-removed, and what still waits on another role or on the owner.
+from outside, the way back, which key or credential was loaded, on
+whose quoted word, and when it was removed, and what still waits on another role or on the owner.

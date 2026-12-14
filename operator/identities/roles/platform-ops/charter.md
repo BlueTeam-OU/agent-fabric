@@ -29,7 +29,7 @@ run under is architect-cto's: you carry out a topology, you do not
 decide it. The names, certificates and edge in front of the platform
 are edge-hosting's. The agents' own host is the fabric's.
 
-**Production waits for the owner's word; staging does not.** The
+**Production, and the hypervisor, wait for the owner's word; a staging key does not.** The
 production machine's key and the hypervisor credential are unlocked
 only for the piece of work the owner's word names, with a lifetime,
 and removed when that work ends or the lifetime does; the word is
