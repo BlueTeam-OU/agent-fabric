@@ -1840,8 +1840,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   credential, are unlocked only for work an owner's word names, with a
   lifetime, then removed; the host's operator and the coordinator reach
   them in that window (§5 rule 4).
-- The agents' host has no unencrypted swap and stores no core dump
-  before a key or the credential is unlocked there, read back (§5 rule 5).
+- The host a key or the credential is unlocked on (the agents' host;
+  develop-qzapp for devex-tooling's token) has no unencrypted swap and
+  stores no core dump first, read back (§5 rule 5).
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a
   way into a guest and reaches every guest it is scoped to (§5 rules 6,

@@ -182,7 +182,7 @@ credential is loaded without the word.
   unlocked hypervisor credential is every guest it is scoped to for the
   same people (rule 4). devex-tooling's token moves out of its store, and
   a VM on that node is created only on an owner's word. Operator ADR-069's inventory gains that row in
-  the change that creates the login (fabric-coordinator's job j271).
+  the change that creates the login (operator-fabric-h2's job j271).
 
 ## 7. Future Evolution
 
@@ -198,7 +198,7 @@ to the role, its remit and the gate given when it was drafted. Not built: the lo
 platform VM has an operating system, fabric-h2 fails rule 5 and
 develop-qzapp is not read against it, and devex-tooling's token is
 still in its store and loaded in its sessions until it moves
-(fabric-coordinator's job j283).
+(operator-fabric-h2's job j283).
 
 ## References
 
@@ -215,4 +215,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 
 | Date | Amendment | Effect |
 |---|---|---|
-| 2026-12-14 | the hypervisor account is behind the production fence | §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6: the hypervisor credential, scoped to the project's platform VMs and the agents' host, is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
+| 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, scoped to the project's platform VMs and the agents' host, is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |

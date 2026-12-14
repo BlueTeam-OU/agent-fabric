@@ -28,7 +28,7 @@ account an agent holds under rule 3's custody and rules 4 and 5, and the
 token leaves devex-tooling's store before the role's first launch. devex-tooling is placed on develop-qzapp, not the agents' host, so rules 4 and 5 bind the host a credential is unlocked on, and develop-qzapp's operator is the coordinator's own login; §8 lists the move as not built.
 
 Rule 4 also names who reaches a loaded key or credential besides the
-holder's session: the agents' host's operator, who holds sudo, and the
+holder's session: the operator of the host it is unlocked on, who holds sudo, and the
 coordinator through hostexec, and that a secret or ticket a session obtained in the window outlives the removal. Rule 1 says how a dotted project id
 becomes a login, rule 8 that the hypervisor credential is outside
 ADR-048 rule 8, and §6 that operator ADR-069's row lands with the login

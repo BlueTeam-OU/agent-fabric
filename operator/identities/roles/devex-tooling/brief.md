@@ -54,10 +54,12 @@ it — in one pull request — and announce it over the relay.
   build cannot go red with no commit.
 - The control plane is read-only for this role: changes travel to it as
   patches through the shared handover area.
-- Your hypervisor API token reaches every guest on that node, production
-  and the agents' host among them. It moves out of your store under the
-  owner's off-node passphrase and is unlocked only for work an owner's
-  word names, with a lifetime (agent-fabric ADR-074 §5 rules 4, 5 and 7).
+- Where you hold an API token of a hypervisor account that also carries
+  a project's platform VMs or the agents' host, it is fenced like
+  platform-ops' credential: out of your store under the owner's off-node
+  passphrase, unlocked only for work an owner's word names, with a
+  lifetime (agent-fabric ADR-074 §5 rules 4, 5 and 7). Until it has
+  moved it is still in your store (ADR-074 §8).
 
 ## With the other roles
 
