@@ -16,24 +16,33 @@ Rule 8 is new. The owner asked for a pull request "imported and showed as format
 
 Rule 4 now names how the action learns which job to open, at rust-ui-dev-01's request (REQUEST 01a251ba, job j144), so the hand-over is never read later as a view taking an action. A herdr action sees which pane has focus, not what that pane shows. The view therefore leaves one file per pane naming the login and job on screen, in a new `selection/` directory, mode 0700, under rule 2's cache directory. The action trusts nothing in it but the job's id: it reads the worktree again from the jobs data, and a file it did not expect (another owner, other permissions, a job no longer listed) opens nothing. The key and the action's name are the project's, not this record's. This hand-over was written after the ratification of the row above; the owner ratified it on 2026-12-14, in the coordinator's session ("ratify 046"). Rule 4's first sentence and §2 now say a view acts on nothing rather than that it only reads, since it writes this file; the title says so too, and rule 2 names its cache directory 0700, as `tools/fabric/fleet.py` makes it.
 
-### Amendment 2026-12-14 — the worktree action reaches accounts on the deck's own host only
+### Amendment 2026-12-14 — the worktree action opens the account's shell and shows the worktree's path
 
 §5 rule 4. The worktree action as ratified on 2026-12-13 ran `moveto`
 at a job's worktree for any account. The blind review of
 BlueTeam-OU/agent-fabric#881 found it could not run for many of them
-(F11). moveto enters a named clone by sudo only. An account on another
-host is entered by ssh only, and its forced command, `enter-ssh`, takes
-one word and no clone (ADR-048 §5 rule 4). Without `--via`, moveto
-enters a named clone by sudo, and ssh enters the workspace only. The owner deferred the finding to
-this round on 2026-12-14 ("fix all P3 that are waiting ... in one
-round"). Of the review's two fixes, limiting the action is the smaller
-one. Widening `enter-ssh`'s one-word grammar would move a security
-boundary, so that stays ADR-048's to decide. So the action reaches only
-accounts on the deck's own host, by `--via sudo`, which is ADR-048 rule
-7's path named for this one action. For any other account the view
-shows the worktree's path as data. Nothing of the action is built yet
-(agent-fabric-fleetdeck has no selection file and no worktree action),
-so no code changes with this.
+(F11). An account's forced command, `enter-ssh`, takes one word and no
+clone (ADR-048 §5 rule 4), so ssh enters the workspace only; without
+`--via`, moveto enters a named clone by sudo. The owner deferred the
+finding to this round on 2026-12-14 ("fix all P3 that are waiting ...
+in one round").
+
+The first fix in this round limited the action to accounts on the
+deck's own host, entered by `--via sudo`. The blind review of
+BlueTeam-OU/agent-fabric#893 named that a standing use of the sudo
+ADR-048 §5 rule 7 keeps for break-glass, which no record of ADR-048
+names. Of three ways out (name the use in ADR-048, give up the
+worktree as the starting folder, or let `enter-ssh` take a worktree),
+the owner chose on 2026-12-14 in the coordinator's session ("as you
+recommend, 2 than 3 later low priority") to give it up for now: the
+action runs `moveto <account>`, entered over the pinned sshd in the
+account's `~/projects` as the deck enters it anyway, and prints the
+worktree's path for the person to change into, which was the spec's
+fallback before the action was ratified. It reaches every account,
+on any host, and never chooses sudo. Letting `enter-ssh` take a
+worktree widens a security fence and is queued as its own decision.
+Nothing of the action is built yet (agent-fabric-fleetdeck has no
+selection file and no worktree action), so no code changes with this.
 
 ### Amendment 2026-12-14 — the selection file opens a pane only while its view runs
 

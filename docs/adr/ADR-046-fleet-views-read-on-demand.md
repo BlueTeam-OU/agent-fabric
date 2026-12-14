@@ -81,23 +81,22 @@ bridge visible rather than silent.
    refuses a pane's process), sends no signed action (ADR-029 rule 5), and
    reads no process environment and no session transcript. One action
    stands beside the views, and it is not a view's: a person's key on a
-   job opens a new herdr pane running `moveto` in that job's worktree. It
+   job opens a new herdr pane running `moveto` for that job's account,
+   with the job's worktree path shown above its prompt. It
    is a herdr `[[actions]]` entry, run by herdr outside the panes, fired
    by the person's key and never by a view; it opens a new pane and never
    types into a running one; it takes the job's id from the view, never a
    path, and reads the worktree path again from the jobs data; it signs
-   nothing and sends nothing to any agent's session. The action reaches
-   only an account placed on the deck's own host, and a worktree that is
-   one folder directly under that account's `~/projects`. It runs
-   `moveto <account> <worktree> --via sudo`, because moveto enters a
-   named clone by sudo alone: that is ADR-048 §5 rule 7's path, used
-   here for this one action. An account on another host is entered by
-   ssh, and its forced command takes one word and no clone (ADR-048 §5
-   rule 4). For such an account, and for a worktree that is not one
-   folder directly under the account's `~/projects` (a drain copy under
-   `~/drain-wc/`, say), the action opens nothing, and the view shows the
-   worktree's path as data. Carrying a clone over ssh is
-   ADR-048's to decide, and it is not decided. The job's id reaches
+   nothing and sends nothing to any agent's session. It runs `moveto
+   <account>` with no clone and no `--via`, so the account is entered as
+   moveto enters it by default (over its host's pinned sshd, ADR-048 §5
+   rule 4; by sudo only on a host with none pinned, as rule 7 keeps it),
+   in the account's `~/projects`; the action never chooses sudo itself. It prints the worktree's path, its escapes stripped (rule 8),
+   and the person changes into it: a shell started in the worktree
+   itself would need a clone over ssh, which `enter-ssh`'s one word does
+   not carry, or sudo, which ADR-048 §5 rule 7 keeps for break-glass.
+   Whether `enter-ssh` takes a worktree is ADR-048's to decide, and it
+   is not decided. The job's id reaches
    the action through one file, the only thing a view writes besides rule
    2's cache: while a job's detail is shown, the view keeps
    `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, in a
@@ -161,5 +160,5 @@ The body above reads current; each change's full note is in [history/ADR-046-ame
 |---|---|---|
 | 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |
 | 2026-12-13 | The worktree action learns the job from a per-pane selection file | title, §2, §5 rule 2 (0700), §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |
-| 2026-12-14 | the worktree action reaches accounts on the deck's own host only | §5 rule 4: the action runs `moveto <account> <worktree> --via sudo` for an account on the deck's host, with the worktree one folder under its `~/projects`; for an account on another host, or a worktree not one folder under `~/projects`, it opens nothing and the view shows the path as data; a clone over ssh stays ADR-048's |
+| 2026-12-14 | the worktree action opens the account's shell and shows the worktree's path | §5 rule 4: the action runs `moveto <account>` with no clone and no `--via`, entered over the pinned sshd in `~/projects`, prints the worktree's path (escapes stripped) for the person to change into, and never chooses sudo; a worktree over ssh stays ADR-048's |
 | 2026-12-14 | the selection file opens a pane only while its view runs | §5 rule 4: the file also names the view's process id and its start time; the action opens nothing unless that process runs now with that start time, so a file a killed view left opens nothing |
