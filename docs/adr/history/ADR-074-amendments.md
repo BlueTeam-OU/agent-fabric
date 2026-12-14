@@ -25,7 +25,7 @@ was wrong and the fence could be walked past. The owner chose, on
 2026-12-14 in the same session ("keep it and put it behind the fence"),
 to keep the token and fence it: rule 7 puts every credential of the
 account an agent holds under rule 3's custody and rules 4 and 5, and the
-token leaves devex-tooling's store before the role's first launch.
+token leaves devex-tooling's store before the role's first launch. devex-tooling is placed on develop-qzapp, not the agents' host, so rules 4 and 5 bind the host a credential is unlocked on, and develop-qzapp's operator is the coordinator's own login; §8 lists the move as not built.
 
 Rule 4 also names who reaches a loaded key or credential besides the
 holder's session: the agents' host's operator, who holds sudo, and the

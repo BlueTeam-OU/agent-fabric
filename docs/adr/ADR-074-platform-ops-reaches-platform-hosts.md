@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-12-13, in the coordinator's session ("ADR-074 accepted")
 **Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account, and devex-tooling's token of it, behind the same fence); drafted by fabric-coordinator
-**Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what the agents' host must hold before such a key is unlocked there
+**Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what a host must hold before such a key or credential is unlocked there
 **Pillar:** P3
 **Class:** engine
 
@@ -130,13 +130,14 @@ credential is loaded without the word.
    word is quoted in the job that used it. A staging host's key may stay
    loaded. What the fence does not stop: between the word and the
    removal, the session the word was given to, and whoever can act as the
-   login that holds it on the agents' host — that host's operator, who holds
-   sudo there, and the coordinator through hostexec (ADR-048 §5 rule 1);
+   login that holds it on the host it is unlocked on — that host's
+   operator, who holds sudo there (on develop-qzapp the coordinator's own
+   login), and the coordinator through hostexec (ADR-048 §5 rule 1);
    and an account's secret, or a ticket made from it, that a session
    obtained in that window, which the removal does not revoke.
-5. Before a key or the hypervisor credential is unlocked on the
-   agents' host, that host has no
-   unencrypted swap and stores no core dump, read back and written to
+5. Before a key or the hypervisor credential is unlocked on a host —
+   the agents' host, or develop-qzapp for devex-tooling's token (rule
+   7) — that host has no unencrypted swap and stores no core dump, read back and written to
    `docs/live-checks/` (gzapp's ADR-044 §2.8).
 6. The key's line on a platform host carries `from=` the narrowest
    network that holds every address the agents' host is leased on the
@@ -158,8 +159,9 @@ credential is loaded without the word.
    an agent holds is under the same custody and fence: devex-tooling's
    API token rests as rule 3 keeps a key, out of its store and never
    through `fabric-secrets sync`, and is unlocked only behind rules 4
-   and 5, for the work an owner's word names; it leaves devex-tooling's
-   store before `platform-ops-<project>` is first launched.
+   and 5 on the host its holder is placed on, for the work an owner's
+   word names; it leaves devex-tooling's store before
+   `platform-ops-<project>` is first launched.
 8. ADR-048 §5 rule 8's exception covers rule 3's keys, by an amendment
    of that record in the same change as this one. The hypervisor
    credential is no ssh key to an account; rule 7 governs it.
@@ -193,7 +195,10 @@ time-boxed grant the owner signs; that is a change to rule 4.
 
 Accepted (the header names the owner's word), with the owner's answers
 to the role, its remit and the gate given when it was drafted. Not built: the login does not exist, neither
-platform VM has an operating system, and fabric-h2 fails rule 5.
+platform VM has an operating system, fabric-h2 fails rule 5 and
+develop-qzapp is not read against it, and devex-tooling's token is
+still in its store and loaded in its sessions until it moves
+(fabric-coordinator's job j283).
 
 ## References
 

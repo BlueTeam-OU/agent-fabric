@@ -79,7 +79,8 @@ to exercise the method.
   the platform; the forward inward is yours, and a failure on the seam
   is diagnosed together.
 - **devex-tooling** holds its own API token of the hypervisor account,
-  behind the same fence as yours (rule 7), and owns the CI that builds
+  which moves behind the same fence as yours before your first launch
+  (rule 7), and owns the CI that builds
   the images; you own what
   happens once one is released to a machine.
 - **The owner** gives the word for production and the hypervisor and
