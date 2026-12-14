@@ -41,7 +41,7 @@ def registry_repos() -> tuple[dict[str, str], str | None]:
     project with remotes in two organisations is the first one's, which the registry lists as the primary."""
     wc = _load("fabric_workingcopy", os.path.join(FABRIC_ROOT, "tools", "fabric", "workingcopy.py"))
     roots = _load("fabric_roots", os.path.join(FABRIC_ROOT, "tools", "fabric", "roots.py"))
-    path = roots.projects_registry(engine=FABRIC_ROOT)
+    path = roots.projects_registry()
     try:
         registry = wc.load_registry(path)
         projects = registry.get("projects") or {}

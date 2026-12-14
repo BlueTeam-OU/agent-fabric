@@ -43,6 +43,7 @@ class Completion(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="ctlcomp-", dir=os.environ.get("TMPDIR"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.root = os.path.join(self.tmp, "fabric")
+        self.clone = os.path.join(self.tmp, "projects", "blueteam-fabric")
         self.log = os.path.join(self.tmp, "calls")
         bindir = os.path.join(self.tmp, "bin")
         os.makedirs(bindir)
@@ -58,8 +59,9 @@ class Completion(unittest.TestCase):
         self.registry('{"placement": {"alpha-01": "host-a", "beta-01": "host-a", "gamma-01": "host-b"}}')
 
     def hosts_registry(self) -> str:
-        # The completion's own environment is self.env (no operator, no override), not this process's.
-        return roots.hosts_registry(environ=self.env, engine=self.root)
+        # The completion's own environment is self.env (no operator, no override), not this process's: with neither, the
+        # registry is the login's clone under the passwd home the getent stub gives, never a tree inside the engine.
+        return roots.hosts_registry(environ=self.env, root=self.clone)
 
     def registry(self, text: str | None) -> None:
         path = self.hosts_registry()
@@ -128,7 +130,7 @@ class Completion(unittest.TestCase):
                 if text is not None:
                     self.registry(text)
                 else:
-                    shutil.rmtree(self.root)
+                    shutil.rmtree(self.clone)
                 words, err = self.complete("fabric-ctl", "")
                 self.assertEqual(sorted(words), ["all", "help", "keygen"])
                 # A registry that resolves to no file is said (move-plan §3 step A); one that is there and

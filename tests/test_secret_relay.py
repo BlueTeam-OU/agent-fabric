@@ -86,9 +86,9 @@ def main() -> int:
         for d in (home, scratch, os.path.join(drive, "my-files")):
             os.makedirs(d)
         os.makedirs(gnupg, mode=0o700)
-        os.makedirs(roots.projects_dir(engine=fabric))
-        os.makedirs(roots.keys_dir(engine=fabric))
-        write_secrets_instance(roots.operator_root(engine=fabric))
+        os.makedirs(roots.projects_dir(root=os.path.join(fabric, "operator")))
+        os.makedirs(roots.keys_dir(root=os.path.join(fabric, "operator")))
+        write_secrets_instance(os.path.join(fabric, "operator"))
         fake = os.path.join(tmp, "bin", "proton-drive")
         os.makedirs(os.path.dirname(fake))
         with open(fake, "w") as fh:
@@ -99,7 +99,8 @@ def main() -> int:
         logfile = os.path.join(state, "agents", subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip(),
                                "relay-backup.jsonl")
         env = {"PATH": f"{os.path.dirname(fake)}:/usr/bin:/bin", "HOME": home, "GNUPGHOME": gnupg, "LANG": "C.UTF-8",
-               "TMPDIR": scratch, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_SECRET_STORE": store,
+               "TMPDIR": scratch, "AGENT_FABRIC_ROOT": fabric,
+               "AGENT_FABRIC_OPERATOR": os.path.join(fabric, "operator"),"AGENT_FABRIC_SECRET_STORE": store,
                "AGENT_FABRIC_STATE_DIR": state, "GIT_CONFIG_GLOBAL": os.path.join(home, ".gitconfig"),
                "GIT_CONFIG_NOSYSTEM": "1"}
 
@@ -427,7 +428,7 @@ def main() -> int:
         rfpr = [l.split(":")[9] for l in subprocess.run(["gpg", "--homedir", rhome, "--with-colons", "--list-keys"],
                 capture_output=True, text=True).stdout.splitlines() if l.startswith("fpr:")][0]
         subprocess.run(rg + ["--quick-add-key", rfpr, "cv25519", "encr", "never"], check=True, capture_output=True)
-        with open(roots.recovery_key(engine=fabric), "w") as fh:
+        with open(roots.recovery_key(root=os.path.join(fabric, "operator")), "w") as fh:
             fh.write(subprocess.run(["gpg", "--homedir", rhome, "--armor", "--export", rfpr], capture_output=True, text=True).stdout)
         p = relay("backup", "--db", db)
         opened = subprocess.run(rg + ["--decrypt", blob_path()], capture_output=True)

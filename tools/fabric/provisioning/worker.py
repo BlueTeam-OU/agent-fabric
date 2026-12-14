@@ -504,10 +504,13 @@ def finish(w: Worker) -> int:
     # A project named twice is one project: the batched answers below are read once, before any clone or install.
     a.projects = list(dict.fromkeys(a.projects))
     w.settle_home()
+    # The operator clone beside the checkout this worker runs from (roots.checkout_operator), not this login's: the
+    # hosts registry's `fabric` may put that checkout outside ~/projects, and bootstrap and upgrade clone beside it.
+    operator = roots.checkout_operator(w.root)
     for pid in a.projects:
         # A Python probe (ADR-040) is run with the pin; a project that still has a script gets it run by bash.
-        py_check = roots.project_integration(pid, "provisioning", "host_check.py", engine=w.root)
-        check = roots.project_integration(pid, "provisioning", "host-check.sh", engine=w.root)
+        py_check = roots.project_integration(pid, "provisioning", "host_check.py", root=operator)
+        check = roots.project_integration(pid, "provisioning", "host-check.sh", root=operator)
         argv = [PY, "-I", py_check] if os.path.isfile(py_check) else ["bash", check]
         if os.access(argv[-1], os.R_OK if argv[0] == PY else os.X_OK):
             # A probe: its output is shown indented, its status is ignored, and it never ends the run.
@@ -617,7 +620,7 @@ def record_launch_provider(w: Worker) -> None:
     """---- 6b. the provider of the account's first launch. Before bootstrap, which installs the agent files for the
     recorded provider. A role whose provider nothing names is left to the launcher's default, said."""
     a = w.a
-    profile = lr.profile_provider(roots.routing_profiles(engine=w.root), a.login, a.role)
+    profile = lr.profile_provider(roots.routing_profiles(root=roots.checkout_operator(w.root)), a.login, a.role)
     provider = lr.choose(profile, a.account, a.no_account)
     if provider is None:
         w.say("6b. no launch provider recorded: no profile layer names one and no Claude account was asked for")
@@ -691,7 +694,7 @@ def operator_ssh(w: Worker) -> None:
     (the same line to run later). Anything else — a directory, a file, a symlink, or a stat that fails for another
     reason — goes to the script, whose refusal stops the run: an unknown is never read as "absent"."""
     here = hs.host_check(w.a.login).split("\n", 1)[0]
-    path = roots.hosts_registry(engine=w.root)
+    path = roots.hosts_registry(root=roots.checkout_operator(w.root))
     try:
         with open(path, encoding="utf-8") as fh:
             entry = ((json.load(fh).get("hosts") or {}).get(here) or {})

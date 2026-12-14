@@ -28,7 +28,8 @@ role is never an input either.
 ## Role sourcing
 
 GZCoord keeps no role catalog of its own (`protocol/SPEC.md` §4) — the
-deployment's is agent-fabric's `identities/roles/catalog.json`. The
+deployment's is `identities/roles/catalog.json` in the operator
+repository (`~/projects/blueteam-fabric`), which agent-fabric reads. The
 `ROLE` a message carries MUST be the `id` (slug) of the role the agent
 holds — `backend-dev`, `flutter-dev`, `architect-cto` — never its title;
 a `TO-ROLE` MUST be a slug from the same file. The title stays in the
@@ -41,7 +42,7 @@ holds is its runtime binding (`$AGENT_FABRIC_STATE_DIR/agents/<login>/
 binding.json`), written by `tools/fabric/role.py` (`bin/fabric-role`, from a login shell) and read
 through `whoami()`; `role.name`/`specialties`/`capabilities` in local
 config follow the same source and are never authored independently of
-it. `gzmsg` loads the catalogue from agent-fabric (or a
+it. `gzmsg` loads the catalogue from the operator root (or a
 legacy `.roles/taxonomy.json` found by walking up from the working
 directory) and enforces both slug rules, warning when an address names
 a role other than the message's `ROLE`. A session's own identity

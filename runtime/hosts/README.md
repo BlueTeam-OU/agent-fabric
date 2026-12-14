@@ -1,15 +1,18 @@
 # Hosts: from a bare machine to agents living on it
 
 A host is a machine the fabric's accounts live on. The hosts registry is
-`operator/runtime/hosts/registry.json`; `runtime/hosts/registry.json` links
-to it, and its shape is `runtime/hosts/schema/hosts.schema.json`. The
-registry is fabric-coordinator's to write (ADR-010, `policies/AUTHORITY.md`).
+the operator repository's (ADR-045 step D):
+`~/projects/blueteam-fabric/runtime/hosts/registry.json`, edited there and
+merged in blueteam-fabric. Its shape is the engine's,
+`runtime/hosts/schema/hosts.schema.json`. The registry is
+fabric-coordinator's to write (ADR-010, `policies/AUTHORITY.md`).
 
 This runbook is what the second host, `fabric-h2`, actually took between
 2026-11-11 and 2026-11-29: an AlmaLinux 10 VM, reached over ssh from the
 coordinator's host, develop-qzapp. Where a step is not built, it says so
 and names the job or PR that builds it. Each step names its live check,
-under `operator/docs/live-checks/` (`docs/live-checks/` links there).
+under `docs/live-checks/` in blueteam-fabric
+(`~/projects/blueteam-fabric/docs/live-checks/`).
 
 Who runs each step:
 
@@ -132,7 +135,7 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
    - Check against the branch's registry, before it merges:
 
      ```sh
-     AGENT_FABRIC_HOSTS_REGISTRY=$PWD/runtime/hosts/registry.json bin/fabric-host <host> check
+     AGENT_FABRIC_HOSTS_REGISTRY=~/projects/blueteam-fabric/runtime/hosts/registry.json ~/projects/agent-fabric/bin/fabric-host <host> check
      ```
 
      It prints `host <host>: answers as <host>` and exits 0. Before the
@@ -282,10 +285,11 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       store `BlueTeam-OU/fabric-agent-<agent id>` through the coordinator.
       On fabric-h2 this was the first enrolment over the ssh backend on an
       EL host. It ran with no porting failure.
-    - `store_enroll.py` writes `operator/identities/keys/` into the
-      coordinator's root checkout, not the worktree it runs from. Move the
-      files to the branch, then commit, open the PR and merge (#730 for
-      fabric-h2).
+    - `store_enroll.py` writes `identities/keys/` into the coordinator's
+      operator clone, `~/projects/blueteam-fabric/identities/keys/`, not a
+      worktree. Move the files to a blueteam-fabric branch, then commit,
+      open the PR and merge (#730 for fabric-h2, from the engine's
+      `operator/` before step D).
     - `provision identity` writes `AGENT_LOGIN` and `AGENT_HOST`. No
       `share` and no issued API key: the operator is not an agent.
     - Live check: `2026-11-29-fabric-h2-operator-key.md` (steps 3, 4).
@@ -317,8 +321,9 @@ the coordinator reaches it on (`192.168.200.79` for fabric-h2).
       design.
     - `keygen` prints `fabric-ctl: signing key made — private half in this
       login's store (FABRIC_CONTROL_SIGNING_KEY), public half in
-      operator/runtime/hosts/registry.json (operator_key of <host>)`. The
-      registry it writes is the operator's checkout. The coordinator
+      /home/<op>/projects/blueteam-fabric/runtime/hosts/registry.json
+      (operator_key of <host>)`. The registry it writes is the operator's
+      own blueteam-fabric clone. The coordinator
       copies that one `operator_key` line onto a branch and merges it
       (#731 for fabric-h2). Then the operator's checkout is reset to
       clean.

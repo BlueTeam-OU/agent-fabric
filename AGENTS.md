@@ -50,7 +50,8 @@ makes with a `Fabric-Role:` trailer that CI checks on every commit a
 branch adds (ADR-018, `policies/AUTHORITY.md`). Every account commits
 under one git author, so the trailer is what names the lane. Three
 carve-outs, each set out in `policies/AUTHORITY.md`: a contributor
-role's code (`policies/authority.json` `contributors`), on its own
+role's code (`policies/authority.json` `contributors`, kept in the operator
+repository `BlueTeam-OU/blueteam-fabric`), on its own
 `<host>/<login>/for/<caller>/<what>` branch; a locale's translations,
 by that locale's holder; Dependabot's action-pin bumps. A session becomes
 `fabric-coordinator` only by being launched with it bound; the login it
@@ -75,10 +76,10 @@ directory, the repository, the branch or the session.
 | dimension | what it is | where it is |
 |---|---|---|
 | agent | the Linux login | `runtime/identity.py` |
-| role | the function you currently perform | `identities/roles/<role>/{charter,brief}.md`, bound by `fabric-role` before launch, in your system prompt |
-| project | the logical system being worked on | `projects/registry.json`, matched by a working copy's remote |
+| role | the function you currently perform | `identities/roles/<role>/{charter,brief}.md` in blueteam-fabric, bound by `fabric-role` before launch, in your system prompt |
+| project | the logical system being worked on | `projects/registry.json` in blueteam-fabric, matched by a working copy's remote |
 | working copy | the checkout in use | your cwd's git toplevel; a label, not an identity |
-| host | the machine | recorded beside the agent; where each account lives is `runtime/hosts/registry.json`, reached through `runtime/hostexec/` |
+| host | the machine | recorded beside the agent; where each account lives is `runtime/hosts/registry.json` in blueteam-fabric, reached through `runtime/hostexec/` |
 | session | this conversation | the harness session id, in your runtime binding |
 | capability class | how much reasoning a task needs, and which model and effort serve it | `routing/`, decided at launch (ADR-002, ADR-005) |
 
@@ -115,7 +116,7 @@ directory, the repository, the branch or the session.
 - **A command your own safety check refused is a finding, never a task
   for the owner.** Report the command and
   the refusal text, propose the change to fabric-coordinator
-  (`tools/fabric/bash-allowlist.json`, `policies/auto-mode.json`), and go
+  (`tools/fabric/bash-allowlist.json`, blueteam-fabric's `policies/auto-mode.json`), and go
   on with what you can run.
 - **Compute, then read.** When an answer needs many files or a long
   output (counting, comparing, searching a log), write a short script
@@ -183,10 +184,13 @@ hooks stamp (above, "Read-only, unless you are fabric-coordinator").
 
 ## Licence, runtime state and credentials
 
-This repository is Apache-2.0 throughout (`LICENSE`, `REUSE.toml`),
-`projects/<id>/` included. A project's knowledge lives in the project's
-own repository under its own license — `.agent-fabric/memory/` there —
-and never here.
+This repository is Apache-2.0 throughout (`LICENSE`, `REUSE.toml`).
+The operator's data — roles, registries, policies, keys, the memory
+corpus and `projects/<id>/` — lives in the operator repository,
+`BlueTeam-OU/blueteam-fabric`, cloned beside this one (ADR-045). A change
+to it is made there. A project's knowledge lives in the project's own
+repository under its own license — `.agent-fabric/memory/` there — and
+never here.
 
 Runtime state is never in this repository: your binding, role history,
 model choices and rendered launch prompt live under

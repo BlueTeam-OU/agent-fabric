@@ -354,8 +354,8 @@ def split_humans(agents: list[Agent]) -> tuple[dict[str, Any], list[Agent]]:
     return {a.login: Failed(HUMAN) for a in agents if a.kind == "human"}, [a for a in agents if a.kind != "human"]
 
 
-def agent_count(ctx: Ctx) -> int:
-    return sum(1 for a in load_placements(ctx.root).values() if a.kind != "human")
+def agent_count() -> int:
+    return sum(1 for a in load_placements().values() if a.kind != "human")
 
 
 def ctl_source(op: str) -> Source:
@@ -370,7 +370,7 @@ def ctl_source(op: str) -> Source:
         # fabric-ctl takes one target or `all`: one agent asked is that
         # login's call; any larger subset is read as `all`, one relay round
         # trip, and the rows of the others are not used.
-        target = rest[0].login if len(rest) == 1 and agent_count(ctx) > 1 else "all"
+        target = rest[0].login if len(rest) == 1 and agent_count() > 1 else "all"
         p = call(ctx, [os.path.join(ctx.root, "bin", "fabric-ctl"), target, op, "--json", "--timeout", str(ctx.ctl_s), *tail])
         rows = json_lines(p.stdout)
         if not rows:
@@ -537,7 +537,7 @@ def prs_unplaced_read(ctx: Ctx, _agents: list[Agent]) -> dict[str, Any]:
     """The PRs whose owner is no placed account (a dependabot branch, a
     stranger's, a ref that does not name one): kept, never dropped."""
     doc = ctx.once("pr_rows", lambda: pr_rows(ctx))
-    placed = load_placements(ctx.root)
+    placed = load_placements()
     rows = [r for r in doc["rows"] if owner_login(r) not in placed]
     return {FLEET.login: {"prs": rows, **pr_meta(doc)}}
 
@@ -710,8 +710,8 @@ DEFAULT_SECTIONS = [n for n, s in SECTIONS.items() if s.cost != "C3" and n not i
 
 # ── the registry ────────────────────────────────────────────────────
 
-def load_registry(root: str) -> dict:
-    path = roots.hosts_registry(engine=root)
+def load_registry() -> dict:
+    path = roots.hosts_registry()
     try:
         with open(path, encoding="utf-8") as fh:
             reg = json.load(fh)
@@ -722,15 +722,15 @@ def load_registry(root: str) -> dict:
     return reg
 
 
-def load_placements(root: str) -> dict[str, Agent]:
-    reg = load_registry(root)
+def load_placements() -> dict[str, Agent]:
+    reg = load_registry()
     kinds = reg.get("kinds") if isinstance(reg.get("kinds"), dict) else {}
     return {login: Agent(login, host, "human" if kinds.get(login) == "human" else "agent")
             for login, host in sorted(reg["placement"].items())}
 
 
-def ssh_hosts(root: str) -> frozenset[str]:
-    hosts = load_registry(root).get("hosts")
+def ssh_hosts() -> frozenset[str]:
+    hosts = load_registry().get("hosts")
     hosts = hosts if isinstance(hosts, dict) else {}
     return frozenset(h for h, v in hosts.items() if isinstance(v, dict) and v.get("ssh") is not None)
 
@@ -981,12 +981,12 @@ def fetch(sections: list[str] | None = None, agent: str | None = None, max_age: 
     for n in list(names):
         names += [i for i in SECTIONS[n].derives if i not in names]    # what a derived section is told from is read, and shown
     root = root or roots.engine_root()
-    placed = load_placements(root)
+    placed = load_placements()
     if agent is not None and agent not in placed:
         raise FleetError(f"{agent} is not a placed account (runtime/hosts/registry.json)")
     agents = [placed[agent]] if agent else list(placed.values())
     if ctx is None:
-        ctx = Ctx(root=root, ssh_hosts=ssh_hosts(root), run=run_program)
+        ctx = Ctx(root=root, ssh_hosts=ssh_hosts(), run=run_program)
     if days is not None:
         ctx.days = days
     directory, why = cache_dir(ctx.env)

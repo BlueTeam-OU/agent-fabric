@@ -85,9 +85,9 @@ HOSTS_REGISTRY = {"version": 1, "hosts": {}, "placement": {"fixture-login": "fix
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "fabric"))
 import roots as _roots  # noqa: E402
 
-# engine=code_root(): with no operator exported, this checkout's operator/, as the tests read it before this module; a session
-# that exports AGENT_FABRIC_ROOT at another checkout must not move the data under test.
-OPERATOR = _roots.operator_root(engine=_roots.code_root())
+# With no operator exported, the login's clone (move-plan step D): the engine keeps no operator tree to read, and an
+# AGENT_FABRIC_ROOT a session exports at another checkout does not move the data under test.
+OPERATOR = _roots.operator_root()
 # The operator repository and its ref the runner exported (AGENT_FABRIC_OPERATOR_GIT, _REF: the operator repository's CI
 # after move-plan step D), read here for the same reason, else None: own_instance_tree() pops them too, and a case
 # that reads the live operator's committed data as install does (test_managed_settings' own-HEAD snapshot) must still

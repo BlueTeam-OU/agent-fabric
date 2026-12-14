@@ -103,7 +103,7 @@ def main() -> int:
         os.makedirs(f"{fabric}/operator/routing")
         write_routing_overlay(f"{fabric}/operator/routing")
         base.update(HOME=f"{sandbox}/home", AGENT_FABRIC_STATE_DIR=state, AGENT_FABRIC_HOSTS_REGISTRY=placed,
-                    AGENT_FABRIC_ROOT=fabric)
+                    AGENT_FABRIC_ROOT=fabric, AGENT_FABRIC_OPERATOR=f"{fabric}/operator")
 
         def status(*mode: str, cwd: str | None = None, **env: str) -> str:
             r = subprocess.run(["bash", command, *mode], env={**base, **env}, cwd=cwd, stdout=subprocess.PIPE,

@@ -163,7 +163,7 @@ jobs:
       # symlink shim and not its target, and the branch's roots would name
       # a layout main has not got yet. The prefix is the one
       # AGENT_FABRIC_OPERATOR names under the checkout; unset it is
-      # "operator/", where operator_root() falls back. Until step B is on
+      # "operator/", the layout main had before step D. Until step B is on
       # main the prefix is "" (the pre-move layout); `moved` is read from
       # main's roots, so it follows whichever layout main has. Past step D
       # main's roots still names operator/policies/authority.json, which

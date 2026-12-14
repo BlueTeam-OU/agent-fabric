@@ -665,10 +665,10 @@ class Surfaces(unittest.TestCase):
         said = []
         orig = sw._policy_file
         try:
-            sw._policy_file = lambda root: self.policy
+            sw._policy_file = lambda: self.policy
             sw.start(T, said.append)
             self.assertEqual(started, [("account switch", 300, sw.FIRST_TICK_S)])
-            sw._policy_file = lambda root: os.path.join(self.dir.name, "absent.json")
+            sw._policy_file = lambda: os.path.join(self.dir.name, "absent.json")
             sw.start(T, said.append)
             self.assertEqual(len(started), 1)
             self.assertIn("not started", said[-1])

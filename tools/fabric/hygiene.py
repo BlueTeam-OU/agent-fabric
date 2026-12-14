@@ -258,7 +258,7 @@ def parser() -> argparse.ArgumentParser:
 def run(argv: list[str]) -> int:
     args = parser().parse_args(argv)
     engine = os.path.abspath(args.engine) if args.engine else roots.code_root()
-    operator = os.path.abspath(args.operator) if args.operator else roots.operator_root(engine=engine)
+    operator = os.path.abspath(args.operator) if args.operator else roots.operator_root()
     if args.verb == "export-hashes":
         changed = export(engine, operator)
         print(f"{hh.HASHES_FILE}: {'written' if changed else 'unchanged'}")

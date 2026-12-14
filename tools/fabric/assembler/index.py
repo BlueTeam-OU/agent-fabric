@@ -230,8 +230,8 @@ def index_role(run: Run, role: str) -> None:
     # Paths are relative to the project's working copy, because that is
     # where a session stands; the slices a role knows live in three
     # places (its identity and its domain in the fabric, this project
-    # here), and the fabric ones are reached through ../agent-fabric/ so
-    # a reader never reconstructs `../../..`.
+    # here), and the fabric ones are reached through the sibling checkout
+    # that holds them (layout.link_rel) so a reader never reconstructs `../../..`.
     lines = [
         render_frontmatter({
             "role": role,
@@ -256,7 +256,9 @@ def index_role(run: Run, role: str) -> None:
         "matches what you are doing; a `workflow` slice says how a kind of",
         "work is done here, so read the matching ones before that work.",
         "Paths are relative to this working copy; `../agent-fabric/` is the",
-        "control plane checked out beside it.",
+        "control plane checked out beside it, and `../blueteam-fabric/` the",
+        "operator's repository beside that, which holds the roles, the",
+        "domain and shared memory and the other instance data.",
         "",
     ]
     by_class_index: dict[str, list[dict[str, str]]] = defaultdict(list)

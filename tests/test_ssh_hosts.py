@@ -23,10 +23,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 import lint  # noqa: E402
 import roots  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 # The fixture fabrics below hold their own instance data: an exported operator would outrank them (roots.operator_root).
-# The one case that reads the operator's registry on purpose takes the exported one from here.
-EXPORTED_OPERATOR = os.environ.get(roots.ENV_OPERATOR)
 own_instance_tree()
 from lint_rules import schema as lint_schema  # noqa: E402
 
@@ -38,7 +36,20 @@ HERE_HOST = socket.gethostname().split(".")[0]
 
 def registry_path(root: str) -> str:
     """The fixture fabric's own registry: its operator's, with no hosts-registry override."""
-    return roots.hosts_registry(engine=root, environ={})
+    return roots.hosts_registry(root=os.path.join(root, "operator"), environ={})
+
+
+def findings(root: str) -> list[str]:
+    """lint reads the operator's registry, and the fixture's is only found through the exported operator."""
+    saved = os.environ.get(roots.ENV_OPERATOR)
+    os.environ[roots.ENV_OPERATOR] = os.path.join(root, "operator")
+    try:
+        return lint.host_registry_findings(root)
+    finally:
+        if saved is None:
+            os.environ.pop(roots.ENV_OPERATOR, None)
+        else:
+            os.environ[roots.ENV_OPERATOR] = saved
 
 
 def registry(tmp: str, hosts: dict[str, Any]) -> str:
@@ -72,7 +83,7 @@ def etc_with(tmp: str, *keys: str) -> str:
 
 def both_validators(root: str) -> list[list[str]]:
     """The findings with jsonschema (when present) and without it."""
-    out = [lint.host_registry_findings(root)]
+    out = [findings(root)]
     real = lint_schema.validate_json
     lint_schema.validate_json = lambda s, d, w: lint_schema._structural_check(s, d, w)  # type: ignore[assignment]
     try:
@@ -80,7 +91,7 @@ def both_validators(root: str) -> list[list[str]]:
         saved = shape.validate_json
         shape.validate_json = lint_schema.validate_json
         try:
-            out.append(lint.host_registry_findings(root))
+            out.append(findings(root))
         finally:
             shape.validate_json = saved
     finally:
@@ -163,20 +174,13 @@ def test_lint_refuses_a_malformed_pin() -> None:
 def test_lint_refuses_two_hosts_at_one_address() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = registry(tmp, {"h1": {"sshd": PIN}, "h2": {"sshd": PIN}})
-        f = lint.host_registry_findings(root)
+        f = findings(root)
         assert any("share the sshd address 127.0.0.1:22" in x for x in f), f
 
 
 def test_the_committed_registry_passes() -> None:
     """The operator's own registry, on purpose, through roots as a reader asks for it."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("fabric_roots", os.path.join(ROOT, "tools", "fabric", "roots.py"))
-    roots = importlib.util.module_from_spec(spec); spec.loader.exec_module(roots)
-    path = roots.hosts_registry(engine=ROOT, environ={**{k: v for k, v in os.environ.items() if k != roots.ENV_HOSTS_REGISTRY},
-                                                              **({roots.ENV_OPERATOR: EXPORTED_OPERATOR} if EXPORTED_OPERATOR else {})})
-    if not os.path.isfile(path):
-        print(f"  skip test_the_committed_registry_passes: no hosts registry at {path}")
-        return
+    path = live(roots.hosts_registry(root=OPERATOR, environ={}))
     reg = json.load(open(path, encoding="utf-8"))
     env = {**os.environ, "AGENT_FABRIC_HOSTS_REGISTRY": path}
     r = subprocess.run([sys.executable, TOOL, "known-hosts"], env=env, capture_output=True, text=True, timeout=30)
@@ -191,6 +195,8 @@ def main() -> int:
         try:
             t()
             print(f"  ok   {t.__name__}")
+        except OperatorAbsent as exc:
+            print(skip_line(t.__name__, exc))
         except AssertionError as exc:
             failed += 1
             print(f"  FAIL {t.__name__}: {exc}")

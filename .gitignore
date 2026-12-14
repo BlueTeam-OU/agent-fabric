@@ -4,7 +4,6 @@ __pycache__/
 
 # Machine-local overlays and experiments, never committed
 *.local.json
-projects/*/taxonomy.local.json
 
 # Runtime state never lives in the repository; the canonical location is
 # ${XDG_STATE_HOME:-~/.local/state}/agent-fabric (runtime/identity.py).

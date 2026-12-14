@@ -783,7 +783,7 @@ def launch(argv: list[str]) -> int:
     # The holder's addenda of the bound role (ADR-060): read and verified
     # before the render, which takes them as a file; none is today's prompt.
     # A refusal stops the launch: tamper is never read as absence.
-    held = holder.read(fabric_root, agent, role, state_dir)
+    held = holder.read(agent, role, state_dir)
     r = helper([sys.executable, f"{fabric_root}/tools/fabric/launch_prompt.py", "--out", prompt_file,
                 *(["--holder-file", f"{state_dir}/{holder.HOLDER_FILE}"] if held else [])], quiet=True)
     if r is None or r.returncode != 0:
@@ -808,7 +808,7 @@ def launch(argv: list[str]) -> int:
     # dropped, because inherited from a replaced session it would name another
     # holder's. A timezone not known leaves TZ alone: it is the operator's
     # (holder.settle_tz keeps theirs apart, for a restart).
-    loc = holder.resolve_locale(fabric_root, state_dir, bool(held))
+    loc = holder.resolve_locale(state_dir, bool(held))
     holder.launch_locale.record(state_dir, loc.tag)
     holder.settle_tz(env, loc.timezone)
     for name, value in loc.exports().items():
@@ -818,7 +818,7 @@ def launch(argv: list[str]) -> int:
             env.pop(name, None)
         else:
             env[name] = value
-    locale_dir = roots.locale_dir("language-culture", loc.tag, engine=fabric_root, environ=env)
+    locale_dir = roots.locale_dir("language-culture", loc.tag, environ=env)
     prompt_flag = "--append-system-prompt-file"
     if role == "language-culture" and os.path.isfile(f"{locale_dir}/harness.md"):
         prompt_flag = "--system-prompt-file"

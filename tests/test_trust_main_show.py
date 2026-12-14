@@ -175,7 +175,7 @@ def main() -> int:
                     check("split: keys left at the engine's top level are not the operator's", "nowhere" in str(e), e)
 
             # The production entry (#870 F3): no fabric handed in, so the root is roots.operator_root(), which
-            # after step D is <engine>/operator and does not exist. The engine is AGENT_FABRIC_ROOT, as a session's.
+            # after step D is the login's clone. The engine is AGENT_FABRIC_ROOT, as a session's.
             os.environ["AGENT_FABRIC_ROOT"] = engine
             try:
                 with login_home_at(roots, home):
@@ -209,8 +209,8 @@ def main() -> int:
                         got = e
                     check("split, production entry: an exported operator that does not exist is an error, not the clone",
                           isinstance(got, StoreError) and "missing-operator" in str(got), got)
-                # An engine root that names a directory not there is no engine after step D: said, never the
-                # login's clone, which holds the keys here (j1447).
+                # Since step D the operator is the login's clone whatever the engine root names: one naming a
+                # directory not there does not move it.
                 os.environ.pop("AGENT_FABRIC_OPERATOR")
                 os.environ["AGENT_FABRIC_ROOT"] = os.path.join(tmp, "gone")
                 with login_home_at(roots, home):
@@ -218,8 +218,8 @@ def main() -> int:
                         got = trust.writers(ID)
                     except StoreError as e:
                         got = e
-                    check("split, production entry: AGENT_FABRIC_ROOT naming a missing directory is an error, not the clone",
-                          isinstance(got, StoreError) and "gone" in str(got), got)
+                    check("split, production entry: the login's clone is read whatever AGENT_FABRIC_ROOT names",
+                          got == {FPR: KEY}, got)
             finally:
                 for k in ("AGENT_FABRIC_OPERATOR_GIT", "AGENT_FABRIC_OPERATOR"):
                     os.environ.pop(k, None)

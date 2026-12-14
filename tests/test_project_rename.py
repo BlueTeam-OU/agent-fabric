@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
@@ -24,7 +25,6 @@ from instance_fixtures import write_registry  # noqa: E402
 scrub_process_env()
 import anchors  # noqa: E402
 import layout  # noqa: E402
-import roots  # noqa: E402
 import workingcopy as wc  # noqa: E402
 import memory_index  # noqa: E402
 
@@ -356,13 +356,20 @@ class Lint(unittest.TestCase):
     def tree(self, projects: dict) -> str:
         root = tempfile.mkdtemp(prefix="project-rename-lint-")
         self.addCleanup(shutil.rmtree, root, True)
-        write_registry(os.path.join(roots.operator_root(environ={}, engine=root), "projects"), {"projects": projects})
+        write_registry(os.path.join(os.path.join(root, "operator"), "projects"), {"projects": projects})
+        self.use(root)
         return root
+
+    def use(self, root: str) -> None:
+        """lint reads the registry from the exported operator, so a case that built several trees points it at one."""
+        patch = unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": os.path.join(root, "operator")})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_a_renamed_from_that_collides_is_refused_and_a_clean_one_is_not(self):
         lint = load_lint()
         clean = self.tree({"deck": {"renamed_from": ["old-deck"]}, "other": {}})
-        self.assertEqual(lint.project_rename_findings(clean), [])
+        self.assertEqual(lint.project_rename_findings(), [], clean)
         for label, projects, needle in (
                 ("a current id", {"deck": {"renamed_from": ["other"]}, "other": {}}, "current id of another project"),
                 ("its own id", {"deck": {"renamed_from": ["deck"]}}, "its own id"),
@@ -370,7 +377,8 @@ class Lint(unittest.TestCase):
                 ("twice", {"deck": {"renamed_from": ["x", "x"]}}, "twice"),
                 ("not an id", {"deck": {"renamed_from": ["Not An Id"]}}, "is not a project id"),
                 ("not a list", {"deck": {"renamed_from": "x"}}, "not a list")):
-            got = lint.project_rename_findings(self.tree(projects))
+            self.tree(projects)
+            got = lint.project_rename_findings()
             self.assertTrue(any(needle in f for f in got), (label, got))
 
     def test_a_program_that_is_another_projects_id_or_old_id_is_refused(self):
@@ -378,11 +386,13 @@ class Lint(unittest.TestCase):
         for projects in ({"deck": {"programs": ["other"]}, "other": {}},
                          {"deck": {"programs": ["gone"]}, "other": {"renamed_from": ["gone"]}},
                          {"deck": {"programs": ["a b"]}}, {"deck": {"programs": "deck"}}, {"deck": {"programs": ["x", "x"]}}):
-            self.assertTrue(lint.project_rename_findings(self.tree(projects)), projects)
-        self.assertEqual(lint.project_rename_findings(self.tree({"deck": {"programs": ["deck", "deck-bin"]}, "other": {}})), [])
+            self.tree(projects)
+            self.assertTrue(lint.project_rename_findings(), projects)
+        self.tree({"deck": {"programs": ["deck", "deck-bin"]}, "other": {}})
+        self.assertEqual(lint.project_rename_findings(), [])
         # The project's own old id is its name too: a binary that kept it is no other project's.
-        self.assertEqual(lint.project_rename_findings(self.tree({"deck": {"renamed_from": ["old-deck"], "programs": ["old-deck"]},
-                                                                 "other": {}})), [])
+        self.tree({"deck": {"renamed_from": ["old-deck"], "programs": ["old-deck"]}, "other": {}})
+        self.assertEqual(lint.project_rename_findings(), [])
 
     def write(self, root: str, text: str) -> None:
         path = os.path.join(root, "tools", "fabric", "uses.py")
@@ -406,6 +416,7 @@ class Lint(unittest.TestCase):
         # An exempt match first on a line hides no later one.
         self.write(only_bin, "UNIT = 'deck-bin'; BIN = 'deck'\n")
         self.assertEqual(len(lint.project_name_findings(only_bin)), 1)
+        self.use(root)
         self.write(root, "BIN = 'deck'\nNAMED = 'other'\n")
         got = lint.project_name_findings(root)
         self.assertEqual(len(got), 1, got)

@@ -102,11 +102,12 @@ def main() -> int:
         check("--json is a pass too: the cursor did not move", run("status").stdout.startswith("cursor: row 0"))
 
         broken = os.path.join(tmp, "broken-fabric")
-        broken_hygiene = roots.policy("hygiene.json", engine=broken, environ={})
+        broken_hygiene = roots.policy("hygiene.json", root=os.path.join(broken, "operator"), environ={})
         os.makedirs(os.path.dirname(broken_hygiene))
         with open(broken_hygiene, "w") as f:
             f.write("{not json")
-        r = run(e={**env, "AGENT_FABRIC_ROOT": broken})
+        r = run(e={**env, "AGENT_FABRIC_ROOT": broken,
+                      "AGENT_FABRIC_OPERATOR": os.path.join(broken, "operator")})
         check("a broken hygiene list: refused in one line, nothing shown",
               r.returncode == 1 and r.stdout == "" and "Traceback" not in r.stderr and "hygiene" in r.stderr, r.stderr[-300:])
 

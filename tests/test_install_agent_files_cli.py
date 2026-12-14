@@ -178,7 +178,7 @@ class Fixture(unittest.TestCase):
         routing = os.path.join(self.fabric, "routing")
         shutil.copytree(os.path.join(HERE, "routing"), routing, ignore=shutil.ignore_patterns(*ROUTING_OPERATOR_IGNORE))
         # The operator half sits where roots.py reads it (operator/routing since step B), not beside the engine's.
-        operator_routing = os.path.dirname(roots.routing_profiles(engine=self.fabric, environ={}))
+        operator_routing = os.path.dirname(roots.routing_profiles(root=os.path.join(self.fabric, "operator"), environ={}))
         os.makedirs(operator_routing)
         write_routing_overlay(operator_routing)
         shutil.copy(os.path.join(cc, "aliases.json"), os.path.join(self.fabric, "runtime", "claude-code"))
@@ -209,7 +209,7 @@ class Fixture(unittest.TestCase):
         ws = os.path.join(self.fabric, "runtime", "mcp", "websearch-locale")
         os.makedirs(ws)
         shutil.copy(os.path.join(HERE, "runtime", "mcp", "websearch-locale", "install.py"), ws)
-        self.worker = os.path.join(roots.locale_dir("language-culture", SUFFIX, engine=self.fabric, environ={}), "worker.md")
+        self.worker = os.path.join(roots.locale_dir("language-culture", SUFFIX, root=os.path.join(self.fabric, "operator"), environ={}), "worker.md")
         write(self.worker, WORKER_BODY)
         self.dest = os.path.join(self.home, ".claude", "agents", "locale-worker.md")
         self.agents = os.path.join(self.home, ".claude", "agents")
@@ -232,10 +232,10 @@ class Fixture(unittest.TestCase):
               json.dumps({"agent": LOGIN, "host": HOST, "role": role, "updated_at": "x"}) + "\n")
 
     def env(self) -> dict[str, str]:
-        # An exported operator would outrank the fixture fabric (ADR-045 §5
-        # rule 3) and send the reads to data this suite did not build.
+        # The fixture's operator half is named, or the reads go to the login's clone (ADR-045 §5 rule 3).
         return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.home, "LANG": "C.UTF-8",
                 "TMPDIR": self.sandbox, "AGENT_FABRIC_ROOT": self.fabric, "AGENT_FABRIC_STATE_DIR": self.state,
+                "AGENT_FABRIC_OPERATOR": os.path.join(self.fabric, "operator"),
                 "AGENT_FABRIC_PYTHON": self.pin, "PYTHONPATH": self.login_dir, "PYTHONDONTWRITEBYTECODE": "1",
                 # No managed file: this host's real one names a snapshot the fixture's routing would be bypassed for.
                 "AGENT_FABRIC_MANAGED_ETC": os.path.join(self.sandbox, "no-managed-etc")}
@@ -430,7 +430,7 @@ class RoleChange(Fixture):
         self.run_install()
         self.assertTrue(os.path.isfile(self.dest))
         shutil.rmtree(os.path.dirname(self.worker))
-        other = roots.locale_dir("language-culture", f"{SUFFIX}-other", engine=self.fabric, environ={})
+        other = roots.locale_dir("language-culture", f"{SUFFIX}-other", root=os.path.join(self.fabric, "operator"), environ={})
         write(os.path.join(other, "worker.md"), WORKER_BODY)
         out = self.run_install()
         self.assertFalse(os.path.exists(self.dest), out)

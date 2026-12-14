@@ -25,8 +25,9 @@ file is left alone. The sysctl.d file carries the live value with the range adde
 after ours wins over it, so whoever adds another reservation there must list the range too, and a reservation made
 only after this step ran is in the file once the step runs again. A value that cannot be read gets no such file.
 
-The firewall (agent-fabric ADR-064 rule 1, A 2026-11-27): this host's entry in the hosts registry (roots.hosts_registry, found
-as the roster is: the tree this file is in, AGENT_FABRIC_HOSTS_REGISTRY first; the entry's id is the short hostname,
+The firewall (agent-fabric ADR-064 rule 1, A 2026-11-27): this host's entry in the hosts registry (roots.hosts_registry in
+the operator clone beside the checkout this file is in, roots.checkout_operator: run by sudo as root, it has no login's clone;
+AGENT_FABRIC_HOSTS_REGISTRY first; the entry's id is the short hostname,
 identity.current_host) says who the carrier's wildcard listeners may be reached by.
   neither the address nor the admit field (gzcoord.carrier.roster ADDRESS_KEY, ADMIT_KEY)   nothing to admit: one line, no
                               firewall-cmd run
@@ -55,8 +56,8 @@ Where the root does not persist (a Qubes AppVM, whose /etc is volatile and whose
 The cause is the likely one, not measured on the host from here: the step reads back that its file and directory are as written.
 
 The account memory quota (agent-fabric ADR-010 §5 rule 15, A 2026-12-08, j1362): MemoryMax=<account_memory_max> on every
-user-<uid>.slice, from `hosts.<this host>.account_memory_max` in host-load.json (found as lease.py finds it: the operator's policies/
-through roots.policy, AGENT_FABRIC_HOST_LOAD first; ADR-045), as the drop-in
+user-<uid>.slice, from `hosts.<this host>.account_memory_max` in host-load.json (the operator's policies/ in the clone beside this
+checkout, roots.checkout_operator, as for the registry; AGENT_FABRIC_HOST_LOAD first; ADR-045), as the drop-in
 $AGENT_FABRIC_SYSTEMD_D/user-.slice.d/50-agent-fabric-memory.conf: `[Slice]` and MemoryMax only. Never MemoryHigh (with swap full,
 throttling stalls every process of the account, its session with the build) and never systemd-oomd (its swap rule kills a whole
 harness unit): rule 15 says why, and this step neither writes the one nor touches the other. The value is `<n>`, `<n>K|M|G|T`
@@ -302,7 +303,7 @@ def _admission(admit: object, low: int, high: int) -> tuple[str, str]:
 
 
 def host_entry(env: Mapping[str, str], root: str, host: str) -> Mapping[str, object]:
-    path = roots.hosts_registry(environ=env, engine=root)
+    path = roots.hosts_registry(root=roots.checkout_operator(root, env), environ=env)
     try:
         with open(path, encoding="utf-8") as fh:
             entry = json.load(fh)["hosts"][host]
@@ -432,7 +433,7 @@ class MemoryError_(Exception):
 def account_memory_max(env: Mapping[str, str], root: str, host: str) -> str | None:
     """This host's account_memory_max, None when the host has no entry or no field (no cap, by the policy's own statement). A policy
     that cannot be read or is the wrong shape is an error: whether the host is capped is then unknown."""
-    path = env.get("AGENT_FABRIC_HOST_LOAD") or roots.policy(MEMORY_POLICY, engine=root)
+    path = env.get("AGENT_FABRIC_HOST_LOAD") or roots.policy(MEMORY_POLICY, root=roots.checkout_operator(root, env))
     try:
         with open(path, encoding="utf-8") as fh:
             hosts = json.load(fh).get("hosts", {})

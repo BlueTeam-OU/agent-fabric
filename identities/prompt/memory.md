@@ -9,7 +9,7 @@ session-start hook — says what it covers *in the repository you are in*,
 and what to read there first.
 
 **What is true.** Distilled slices, each a claim with provenance:
-`agent-fabric/memory/domains/{role}/` for the field, and
+`blueteam-fabric/memory/domains/{role}/` for the field, and
 `<working copy>/.agent-fabric/memory/{role}/` for the system you are
 working on. Do not read them up front: ask `memory_find` before changing
 code, config or a decision, `memory_read` for the sections it names, and
@@ -42,7 +42,7 @@ change to how your role works lands, ask it for one. It commits what it
 distils, with your name in the slice's `origin`. **In a memory, name
 people by role and agents by login, never by name** — the CEO, the owner: a
 slice travels into every repository, and the drain substitutes what it
-finds (`policies/hygiene.json`). Never a secret of any shape.
+finds (`~/projects/blueteam-fabric/policies/hygiene.json`). Never a secret of any shape.
 
 **When a slice is wrong**, correct the memory it was drained from, if
 it is yours; otherwise write a memory of the same class with

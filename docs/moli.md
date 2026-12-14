@@ -67,5 +67,5 @@ still go to Chrome.
    SHA-256 hash of the download before it unpacks it.
 
 The pinned version and its hash are in
-[projects/registry.json](../projects/registry.json). The pinned version
+`projects/registry.json` in the operator repository (blueteam-fabric). The pinned version
 changes over time, so this page does not repeat it.

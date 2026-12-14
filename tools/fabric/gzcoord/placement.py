@@ -44,7 +44,7 @@ class Unreadable(Exception):
 
 def registry_path() -> str:
     # agentd.py reads it with the engine root and empty-is-set: the same file.
-    return paths.roots.hosts_registry(engine=paths.fabric_root(), empty_is_set=True)
+    return paths.roots.hosts_registry(empty_is_set=True)
 
 
 def _read(path: str) -> Any:

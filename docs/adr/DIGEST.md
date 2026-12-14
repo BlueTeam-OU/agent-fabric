@@ -1254,8 +1254,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   policies, corpus, rulings, clients) and each client's engagement
   (§2).
 - Engine code reads instance data only through `roots`; the operator
-  root is `AGENT_FABRIC_OPERATOR`, else the engine's own tree; tests
-  read fixtures (§5 rules 1–3).
+  root is `AGENT_FABRIC_OPERATOR`, else the login's blueteam-fabric
+  clone; tests read fixtures (§5 rules 1–3).
 - Record numbers are frozen; a mixed record stays, its organization's
   rules move out by amendment (§5 rule 4).
 - A working copy's client comes from remote, project and client list,
@@ -1269,6 +1269,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - A 2026-12-10 — CI's signing check reads the operator checkout too, same step; with no operator it answers exit 4, set aside where gated elsewhere; a named operator without signing.json refuses, exit 1 (r7).
 - A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
+- A 2026-12-13 — step D: unexported, operator_root() is the login's clone <home>/projects/blueteam-fabric (home from the password database); no engine tree selects it; indexes link the operator's files through ../blueteam-fabric/, readers take the old spelling until re-rendered; operator/ and its shims leave agent-fabric (§5 rule 1).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,

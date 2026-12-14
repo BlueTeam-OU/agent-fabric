@@ -634,14 +634,14 @@ def main(env: dict[str, str]) -> int:
     import ban_generated_by_attribution as attribution
     env = dict(env)
     env["AGENT_FABRIC_ATTRIBUTION_BASE"] = env.get("AGENT_FABRIC_SIGNATURES_BASE", "")
-    # No operator named and the engine keeps none (past move-plan step D, the
+    # No operator named and no clone of this login's (past move-plan step D, the
     # suites' run of this branch's copy): a status of its own, as the authority
     # guards have (common.OPERATOR_UNREADABLE), so a run whose gate is CI's
     # authority step can set this one refusal aside by status (tests/run.py)
     # (j1432). Read later, it would be the registry's PolicyError, exit 1.
     if not roots.operator_named(env) and not os.path.isdir(roots.operator_root(env)):
-        print(f"ban_unsigned_commits: no operator to judge by: {roots.ENV_OPERATOR} is unset and the engine keeps "
-              f"no operator tree ({roots.operator_root(env)}); CI's authority step names one", file=sys.stderr)
+        print(f"ban_unsigned_commits: no operator to judge by: {roots.ENV_OPERATOR} is unset and this login "
+              f"has no operator clone ({roots.operator_root(env)}); CI's authority step names one", file=sys.stderr)
         return common.OPERATOR_UNREADABLE
     # An operator named to judge by is CI's gate (ci.yml names it on both of
     # its paths): its policy must be there, or a main that lost the file would

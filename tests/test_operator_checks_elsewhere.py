@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 import roots  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import login_home_at, own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 from test_lint import make_base  # noqa: E402 — the lint suite's minimal fabric, operator/ included
 from test_routing import scratch_root  # noqa: E402 — the routing suite's engine copy with the fixture overlay
@@ -67,7 +67,15 @@ class Predicate(unittest.TestCase):
             # The tree is operator_root()'s when none is handed: an exported operator that does not exist is absent.
             self.assertTrue(roots.operator_checks_elsewhere({MARKER: "1", roots.ENV_OPERATOR: missing}))
             self.assertFalse(roots.operator_checks_elsewhere({MARKER: "1", roots.ENV_OPERATOR: tmp}))
-            self.assertTrue(roots.operator_checks_elsewhere({MARKER: "1"}, engine=tmp), "<engine>/operator is absent")
+            # Unexported, the tree is the login's clone (step D): absent there, the checks are elsewhere; never the
+            # operator/ of an engine tree, which no longer selects it.
+            os.makedirs(os.path.join(tmp, "operator"))
+            with login_home_at(roots, missing):
+                self.assertTrue(roots.operator_checks_elsewhere({MARKER: "1", "AGENT_FABRIC_ROOT": tmp}),
+                                "<home>/projects/blueteam-fabric is absent, whatever <engine>/operator holds")
+            with login_home_at(roots, tmp):
+                os.makedirs(os.path.join(tmp, "projects", "blueteam-fabric"))
+                self.assertFalse(roots.operator_checks_elsewhere({MARKER: "1"}), "the login's clone is there")
 
 
 # A child that imports instance_fixtures (OPERATOR and the marker are read at its import) and reads one path.
@@ -103,7 +111,7 @@ class LiveHelpers(unittest.TestCase):
             self.assertIn(f"{MARKER}=1", out)
             self.assertIn("RESULT skipped", self.probe("live_glob", op, True, os.path.join(op, "projects"), "*/x.json"))
 
-    def test_no_operator_and_no_marker_fails_as_before(self) -> None:
+    def test_no_operator_and_no_marker_fails_naming_each_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             op = os.path.join(tmp, "operator")
             out = self.probe("live", op, False, os.path.join(op, "policies", "hygiene.json"))
@@ -134,11 +142,13 @@ class CorpusLint(unittest.TestCase):
         shutil.copy2(os.path.join(ROOT, "REUSE.toml"), os.path.join(fabric, "REUSE.toml"))
         shutil.copytree(os.path.join(ROOT, "LICENSES"), os.path.join(fabric, "LICENSES"))
         if not operator:
-            shutil.rmtree(roots.operator_root(environ={}, engine=fabric))
+            shutil.rmtree(os.path.join(fabric, "operator"))
         return fabric
 
     def lint(self, fabric: str, marker: bool) -> tuple[int, str]:
-        return run([sys.executable, LINT, "--fabric", fabric, "--no-siblings"], env(marker))
+        # The fixture names its operator, present or not: unexported, lint would read the login's clone.
+        return run([sys.executable, LINT, "--fabric", fabric, "--no-siblings"],
+                   env(marker, **{roots.ENV_OPERATOR: os.path.join(fabric, "operator")}))
 
     def test_no_operator_and_the_marker_skips_each_operator_rule_by_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,7 +163,7 @@ class CorpusLint(unittest.TestCase):
             self.assertEqual(len(skipped), len(set(skipped)), "one line per rule")
             self.assertIn(f"{len(skipped)} operator rule(s) SKIPPED", out, "the last line counts them, never a bare clean")
 
-    def test_no_operator_and_no_marker_fails_as_before(self) -> None:
+    def test_no_operator_and_no_marker_fails_naming_each_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             code, out = self.lint(self.fabric(tmp, operator=False), False)
             self.assertEqual(code, 1, out)
@@ -168,7 +178,7 @@ class CorpusLint(unittest.TestCase):
                 self.assertEqual(code, 0, out)
                 self.assertNotIn("SKIPPED", out, marker)
             # A defect in the operator's data is found with the marker set: the marker never stands in for a tree.
-            catalog = os.path.join(roots.operator_root(environ={}, engine=fabric), "identities", "roles", "catalog.json")
+            catalog = os.path.join(fabric, "operator", "identities", "roles", "catalog.json")
             doc = read_json(catalog)
             doc["roles"].append({**doc["roles"][0], "id": "no-such-role"})
             with open(catalog, "w", encoding="utf-8") as fh:
@@ -219,11 +229,12 @@ class RoutingCheck(unittest.TestCase):
     def root(self, tmp: str, operator: bool) -> str:
         root = scratch_root(tmp)
         if not operator:
-            shutil.rmtree(roots.operator_root(environ={}, engine=root))
+            shutil.rmtree(os.path.join(root, "operator"))
         return root
 
     def check(self, root: str, marker: bool) -> tuple[int, str]:
-        return run([sys.executable, ROUTING, "--fabric", root, "check"], env(marker))
+        return run([sys.executable, ROUTING, "--fabric", root, "check"],
+                   env(marker, **{roots.ENV_OPERATOR: os.path.join(root, "operator")}))
 
     def test_no_operator_and_the_marker_skips_the_review_grade_by_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -234,11 +245,16 @@ class RoutingCheck(unittest.TestCase):
             self.assertIn("routing: SKIPPED the profiles overlay", out)
             self.assertIn("routing: clean", out)
 
-    def test_no_operator_and_no_marker_fails_as_before(self) -> None:
+    def test_no_operator_and_no_marker_fails_naming_each_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            code, out = self.check(self.root(tmp, operator=False), False)
+            root = self.root(tmp, operator=False)
+            code, out = self.check(root, False)
             self.assertEqual(code, 1, out)
-            self.assertIn("is not in routing/policies/review-grade.json", out)
+            # Each missing file is named where it was looked for, never read as an empty grade (F4, review of #890).
+            operator = os.path.join(root, "operator")
+            self.assertIn(f"review-grade.json: not found at {roots.routing_policy('review-grade.json', root=operator)}", out)
+            self.assertIn(f"profiles.json: not found at {roots.routing_profiles(root=operator)}", out)
+            self.assertNotIn("is not in routing/policies/review-grade.json", out)
             self.assertNotIn("SKIPPED", out)
 
     def test_an_operator_present_is_checked_marker_or_not(self) -> None:
@@ -247,7 +263,7 @@ class RoutingCheck(unittest.TestCase):
             for marker in (True, False):
                 code, out = self.check(root, marker)
                 self.assertEqual((code, "SKIPPED" in out), (0, False), out)
-            grade = roots.routing_policy("review-grade.json", engine=root)
+            grade = roots.routing_policy("review-grade.json", root=os.path.join(root, "operator"))
             doc = read_json(grade)
             doc["models"] = [*doc["models"], "Not A Model"]
             with open(grade, "w", encoding="utf-8") as fh:

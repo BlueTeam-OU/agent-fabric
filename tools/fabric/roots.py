@@ -5,17 +5,16 @@ instance data lives under the latter.
 agent-fabric is being split into a public ENGINE (code, tests, the
 schemas, the default dictionary) and a private OPERATOR repository (what
 describes one fleet: roles, registries, policies, routing overlays,
-memory, decisions, keys). Since move-plan step B the operator's files sit
-in this checkout's operator/ (old paths are symlink shims until step D);
-this module is the one place that knows which is which, so a reader of
-instance data asks it and each later step is a change here.
+memory, decisions, keys). Since move-plan step D the operator's files are
+a repository of their own, cloned beside the engine; this module is the
+one place that knows which is which, so a reader of instance data asks it.
 
     engine_root()    AGENT_FABRIC_ROOT when set (a test, a fixture, the
                      launcher's exports), else the checkout this file is
                      in. Not every reader honoured it before this module:
                      those that took their tree from their own location
-                     (results, usage, new_agent, resume, ...) pass
-                     `engine=code_root()` and keep doing so. Empty
+                     (results, usage, new_agent, resume, ...) ask
+                     code_root() and keep doing so. Empty
                      counts as unset, as the Python readers took it;
                      `empty_is_set=True` is the one reader that took it
                      as set (gzcoord's paths.fabric_root, after
@@ -26,17 +25,20 @@ instance data asks it and each later step is a change here.
     checkout_root()  the same variable, else <home>/projects/agent-fabric: the account's clone, for the control
                      plane's readers that answer for the account and not for the tree their code was loaded from.
     operator_root()  AGENT_FABRIC_OPERATOR when set and non-empty, else
-                     <engine_root()>/operator (step B of docs/split/move-plan.md:
-                     the instance data sits in operator/ inside the engine
-                     checkout until step D gives it a repository of its own).
+                     <home>/projects/blueteam-fabric, the clone of the login
+                     the process runs as, its home from the password database
+                     (step D of docs/split/move-plan.md). No engine tree selects it.
+    checkout_operator(engine)
+                     the same variable, else the clone beside `engine`: for a
+                     root-run or host-provisioning reader, which has no login's
+                     clone to ask (sudo runs it as root).
 
 Every helper below takes `environ` (a mapping, default os.environ: the
 launcher reads the environment of the session it builds, not its own),
-`root` (an explicit operator tree, which wins over everything: a tool's
---root names the tree it means) and `engine` (the engine tree the caller
-was handed; it stands in for the environment's engine root, and an
-exported AGENT_FABRIC_OPERATOR still outranks it). A helper never creates
-or reads anything; it returns a path. The exceptions are operator_git(),
+and `root` (an explicit operator tree, which wins over everything: a tool's
+--root names the tree it means). A helper never creates
+or reads anything; it returns a path (operator_root() asks the password
+database for the login's home). The exceptions are operator_git(),
 which asks git whether a commit holds the operator's tree: what a git-object
 reader reads depends on the commit, not on any tree on disk;
 managed_install_line(), which asks the engine's commit the same to name
@@ -125,6 +127,24 @@ def operator_clone(home: str, *parts: str) -> str:
     return os.path.join(home, "projects", "blueteam-fabric", *parts)
 
 
+def operator_beside(engine: str) -> str:
+    """The operator's clone beside an engine checkout, <dirname(engine)>/blueteam-fabric, where provisioning places
+    the two (account_clone, operator_clone). For a reader that must take the operator from its own code's checkout
+    and never from the environment (the git hooks' owner role): the place, as `<engine>/operator` was before
+    move-plan step D. On an account it is operator_clone(login_home())."""
+    return os.path.join(os.path.dirname(os.path.abspath(engine)), os.path.basename(operator_clone("")))
+
+
+def checkout_operator(engine: str, environ: Mapping[str, str] | None = None) -> str:
+    """AGENT_FABRIC_OPERATOR when set and non-empty, else operator_beside(engine): the operator of a reader that runs
+    from an engine checkout with no login of its own to ask. `sudo` resets the environment and runs as root, whose
+    home holds no clone (fabric-host persist's persist_host_settings.py and install_cpu_shims.py, ssh_host.py
+    provision), and a host's provisioning worker runs from the checkout the hosts registry names, which may sit
+    outside ~/projects, with the clone bootstrap and upgrade put beside it. `engine` is the checkout the reader's own
+    file is in, never AGENT_FABRIC_ROOT; the variable stays first for a test, as it was before move-plan step D."""
+    return _env(environ).get(ENV_OPERATOR) or operator_beside(engine)
+
+
 def sibling_checkout(working_copy: str, environ: Mapping[str, str] | None = None) -> str:
     """AGENT_FABRIC_ROOT when exported (non-empty), else the fabric checkout beside a working copy
     (<working copy>/../agent-fabric): the workspace's layout, for a tool that runs inside a project and has no
@@ -144,29 +164,26 @@ def checkout_root(home: str, environ: Mapping[str, str] | None = None, *, empty_
     return value
 
 
-def operator_root(environ: Mapping[str, str] | None = None, *, empty_is_set: bool = False,
-                  engine: str | None = None) -> str:
-    """`engine` is for a caller that was handed its engine tree (status.py's
-    `root`, a launcher's fabric_root): with no operator exported, that tree's
-    operator/ is the operator's, not the environment's engine's."""
+def operator_root(environ: Mapping[str, str] | None = None) -> str:
+    """AGENT_FABRIC_OPERATOR when set and non-empty, else the operator clone of the login this process runs as,
+    operator_clone(login_home()) (move-plan step D). Never a tree inside the engine: the engine keeps none, and a
+    fixture or a tool handed an engine tree names its operator by the variable or a helper's `root`. A clone that
+    is not there is still this path, which its reader reports missing. ValueError when the login has no home in the
+    password database: there is no clone to name, and the session's $HOME is not asked."""
     value = _env(environ).get(ENV_OPERATOR)
     if value:
         return value
-    tree = engine if engine is not None else engine_root(environ, empty_is_set=empty_is_set)
-    # An empty engine root names nothing found (empty_is_set): joining would turn it into the
-    # relative path "operator", which the working directory could answer.
-    return os.path.join(tree, "operator") if tree else tree
+    return operator_clone(login_home())
 
 
 def operator_named(environ: Mapping[str, str] | None = None) -> bool:
     """Whether operator_root() is the exported AGENT_FABRIC_OPERATOR, not the
-    engine's operator/ fallback: for a reader that holds a named operator to
+    login's clone it falls back on: for a reader that holds a named operator to
     more than a tree it merely fell back on (ban_unsigned_commits, CI's gate)."""
     return bool(_env(environ).get(ENV_OPERATOR))
 
 
-def operator_checks_elsewhere(environ: Mapping[str, str] | None = None, *, root: str | None = None,
-                              engine: str | None = None) -> bool:
+def operator_checks_elsewhere(environ: Mapping[str, str] | None = None, *, root: str | None = None) -> bool:
     """Whether a check that reads operator data is to say it was skipped rather than run or fail: the marker
     (ENV_CHECKS_ELSEWHERE) is exactly "1" AND the operator tree (`root`, else operator_root()) is no directory.
     Keyed on the tree, never on one file: with an operator present, a file it lacks is still the check's failure,
@@ -176,61 +193,61 @@ def operator_checks_elsewhere(environ: Mapping[str, str] | None = None, *, root:
     that looks at the disk."""
     if _env(environ).get(ENV_CHECKS_ELSEWHERE) != "1":
         return False
-    return not os.path.isdir(operator_root(environ, engine=engine) if root is None else root)
+    return not os.path.isdir(operator_root(environ) if root is None else root)
 
 
-def _under(root: str | None, environ: Mapping[str, str] | None, engine: str | None, *parts: str) -> str:
-    return os.path.join(operator_root(environ, engine=engine) if root is None else root, *parts)
+def _under(root: str | None, environ: Mapping[str, str] | None, *parts: str) -> str:
+    return os.path.join(operator_root(environ) if root is None else root, *parts)
 
 
-def role_catalog(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "identities", "roles", "catalog.json")
+def role_catalog(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "identities", "roles", "catalog.json")
 
 
-def personas(name: str, root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
+def personas(name: str, root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
     """identities/personas/<name>: the surname list and the claims (agent-fabric ADR-056), the operator's data."""
-    return _under(root, environ, engine, "identities", "personas", name)
+    return _under(root, environ, "identities", "personas", name)
 
 
-def roles_dir(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "identities", "roles")
+def roles_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "identities", "roles")
 
 
-def role_dir(role: str, root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "identities", "roles", role)
+def role_dir(role: str, root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "identities", "roles", role)
 
 
-def locale_dir(role: str, suffix: str, root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "identities", "roles", role, "locale", suffix)
+def locale_dir(role: str, suffix: str, root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "identities", "roles", role, "locale", suffix)
 
 
-def keys_dir(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "identities", "keys")
+def keys_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "identities", "keys")
 
 
-def recovery_key(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "identities", "recovery.asc")
+def recovery_key(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "identities", "recovery.asc")
 
 
-def projects_registry(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "projects", "registry.json")
+def projects_registry(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "projects", "registry.json")
 
 
-def clients_registry(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "projects", "clients.json")
+def clients_registry(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "projects", "clients.json")
 
 
-def projects_dir(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "projects")
+def projects_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "projects")
 
 
 def project_integration(project: str, *parts: str, root: str | None = None,
-                        environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "projects", project, "integration", *parts)
+                        environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "projects", project, "integration", *parts)
 
 
 def hosts_registry(root: str | None = None, environ: Mapping[str, str] | None = None,
-                   engine: str | None = None, *, empty_is_set: bool = False) -> str:
+                   *, empty_is_set: bool = False) -> str:
     """AGENT_FABRIC_HOSTS_REGISTRY (a test, a one-off fleet) outranks the
     tree; an explicit `root` outranks neither: a tool handed a root and
     an exported registry has always read the registry. Set but empty is
@@ -239,31 +256,31 @@ def hosts_registry(root: str | None = None, environ: Mapping[str, str] | None = 
     override = _env(environ).get(ENV_HOSTS_REGISTRY)
     if override or (override is not None and empty_is_set):
         return override
-    return _under(root, environ, engine, "runtime", "hosts", "registry.json")
+    return _under(root, environ, "runtime", "hosts", "registry.json")
 
 
-def policy(name: str, root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "policies", name)
+def policy(name: str, root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "policies", name)
 
 
-def policies_dir(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "policies")
+def policies_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "policies")
 
 
-def routing_profiles(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "routing", "profiles.json")
+def routing_profiles(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "routing", "profiles.json")
 
 
-def routing_policy(name: str, root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "routing", "policies", name)
+def routing_policy(name: str, root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "routing", "policies", name)
 
 
-def memory_dir(*parts: str, root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "memory", *parts)
+def memory_dir(*parts: str, root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "memory", *parts)
 
 
-def adr_dir(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "docs", "adr")
+def adr_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "docs", "adr")
 
 
 def engine_adr_dir(environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
@@ -272,8 +289,8 @@ def engine_adr_dir(environ: Mapping[str, str] | None = None, engine: str | None 
     return os.path.join(engine_root(environ) if engine is None else engine, "docs", "adr")
 
 
-def live_checks_dir(root: str | None = None, environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
-    return _under(root, environ, engine, "docs", "live-checks")
+def live_checks_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
+    return _under(root, environ, "docs", "live-checks")
 
 
 # What leaves for the operator repository (docs/split/move-plan.md §1), as the
@@ -300,8 +317,12 @@ _MOVING = (
 def operator_prefix(base: str, environ: Mapping[str, str] | None = None) -> str:
     """The operator's tree relative to `base`, with a trailing "/", or "" when
     it is `base` itself (AGENT_FABRIC_OPERATOR equal to it: a fixture tree laid
-    out as the old layout). Unset or empty it is `operator/`, where
-    operator_root() falls back. An operator outside `base` has no
+    out as the old layout). Unset or empty it is `operator/`: where an engine
+    commit from move-plan step B to step D keeps the operator, which is what a
+    reader of the engine's history asks with environ={} (operator_git's layout
+    probe, the decision records' pathspecs). It is not where operator_root()
+    falls back since step D: that clone is a repository of its own, read through
+    operator_git(). An operator outside `base` has no
     repository-relative path there: ValueError, never a guess."""
     value = _env(environ).get(ENV_OPERATOR)
     if not value:
@@ -407,16 +428,22 @@ def operator_repository(environ: Mapping[str, str] | None = None, *, home: str |
 
 def reads_operator_repository(root: str, environ: Mapping[str, str] | None = None) -> bool:
     """Whether a reader handed the operator `root` reads operator_repository() instead: AGENT_FABRIC_OPERATOR_GIT
-    is named (CI's checkout), or `root` is <engine>/operator, absent, of an engine checkout that is there (holds
-    ENGINE_MARKER) and no AGENT_FABRIC_OPERATOR names it: an engine whose tree lacks operator/, after move-plan
-    step D. An exported operator that does not exist is not that case: the reader's git says so, and the login's
+    is named (CI's checkout), or no AGENT_FABRIC_OPERATOR names it and `root` is the login's clone
+    (operator_root()'s fallback since move-plan step D), or <engine>/operator, absent, of an engine checkout that is
+    there (holds ENGINE_MARKER): an engine whose tree lacks operator/, a caller still handed that path. An exported operator that does not exist is not that case: the reader's git says so, and the login's
     clone never stands in for the tree it names. Nor is a root missing for another reason, an AGENT_FABRIC_ROOT
     naming a directory that is not there, or empty: ValueError, said, never read as "after step D", where the
     login's clone would answer for an engine nobody has."""
     env = _env(environ)
     if env.get(ENV_OPERATOR_GIT):
         return True
-    if env.get(ENV_OPERATOR) or (root and os.path.exists(root)):
+    if env.get(ENV_OPERATOR):
+        return False
+    # The login's clone, operator_root()'s own fallback since step D, there or not: it is the operator repository
+    # operator_repository() names, read at its main, and a clone that is missing is said by its reader.
+    if root and os.path.abspath(root) == os.path.abspath(operator_root(env)):
+        return True
+    if root and os.path.exists(root):
         return False
     if not root:
         raise ValueError("no operator root to read: the engine root is empty (AGENT_FABRIC_ROOT set to nothing?)")

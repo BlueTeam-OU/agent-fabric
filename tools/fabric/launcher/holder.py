@@ -32,14 +32,14 @@ _check = _load("fabric_addenda_check", os.path.join(HERE, "addenda_check.py"))
 launch_locale = _load("fabric_launch_locale", os.path.join(HERE, "launch_locale.py"))
 
 
-def policy(fabric_root: str, role: str) -> str:
+def policy(role: str) -> str:
     """holders_specialize of the role in the catalogue, "optional" when the
     entry leaves it out (rule 7). A catalogue that is missing or cannot be
     read, a role it does not list, or a value that is neither stops the
     launch: the flag exists so that a role whose shared text names no
     jurisdiction is never launched without addenda, and a policy that cannot
     be read must not turn into "optional"."""
-    path = roots.role_catalog(engine=fabric_root, environ=os.environ)
+    path = roots.role_catalog(environ=os.environ)
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -54,7 +54,7 @@ def policy(fabric_root: str, role: str) -> str:
     return value
 
 
-def read(fabric_root: str, agent: str, role: str, state_dir: str) -> tuple[str, str] | None:
+def read(agent: str, role: str, state_dir: str) -> tuple[str, str] | None:
     """(store sha, addenda commit) and the Holder at state_dir/launch-holder.json,
     or None with no such file left over from an earlier launch: no addenda."""
     out = os.path.join(state_dir, HOLDER_FILE)
@@ -63,7 +63,7 @@ def read(fabric_root: str, agent: str, role: str, state_dir: str) -> tuple[str, 
     except FileNotFoundError:
         pass
     r = helper([sys.executable, "-I", os.path.join(HERE, "addenda.py"), "--login", agent, "--role", role,
-                "--policy", policy(fabric_root, role), "--out", out])
+                "--policy", policy(role), "--out", out])
     if r is None or r.returncode != 0:
         die(f"the holder addenda of role {role} could not be read (tools/fabric/addenda.py); the launch stops.")
     answer = stripped(r).split()
@@ -103,15 +103,15 @@ def _held_holder_json(state_dir: str, held: bool) -> dict | None:
     return value
 
 
-def _locale_path(fabric_root: str, tag: str) -> str:
-    return os.path.join(roots.locale_dir("language-culture", tag, engine=fabric_root, environ=os.environ), "locale.json")
+def _locale_path(tag: str) -> str:
+    return os.path.join(roots.locale_dir("language-culture", tag, environ=os.environ), "locale.json")
 
 
-def _locale_json(fabric_root: str, tag: str) -> dict:
+def _locale_json(tag: str) -> dict:
     """language-culture's locale.json of the tag, or {} when the fabric authored none. Its deployment values are only
     the fallback of a holder that names none. A file that is absent is no facts; one that is there and unusable stops
     the launch, because dropping its timezone silently would hide it."""
-    path = _locale_path(fabric_root, tag)
+    path = _locale_path(tag)
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -124,7 +124,7 @@ def _locale_json(fabric_root: str, tag: str) -> dict:
     return doc
 
 
-def resolve_locale(fabric_root: str, state_dir: str, held: bool) -> Locale:
+def resolve_locale(state_dir: str, held: bool) -> Locale:
     """The locale the session renders and searches in (ADR-060 rule 8): holder.json's locale; "en" while the holder
     has no holder.json, whatever the login is called. Its timezone and search country come from holder.json, else from
     the locale.json of that locale (serpapi.gl is the country the search answers as). Each is None when nobody names
@@ -135,14 +135,14 @@ def resolve_locale(fabric_root: str, state_dir: str, held: bool) -> Locale:
     tag = data.get("locale")
     if not (isinstance(tag, str) and _check.LOCALE_RE.fullmatch(tag)):
         die("holder.json names no valid locale; the launch stops.")
-    fallback = _locale_json(fabric_root, tag)
+    fallback = _locale_json(tag)
     timezone = data.get("timezone", fallback.get("timezone"))
     search = data.get("search")
     serpapi = fallback.get("serpapi")
     country = search.get("country") if isinstance(search, dict) and "country" in search else \
         serpapi.get("gl") if isinstance(serpapi, dict) else None
     if isinstance(timezone, str) and timezone:
-        source = "holder.json" if "timezone" in data else _locale_path(fabric_root, tag)
+        source = "holder.json" if "timezone" in data else _locale_path(tag)
         try:
             known = _check._is_iana(timezone)
         except RuntimeError as e:

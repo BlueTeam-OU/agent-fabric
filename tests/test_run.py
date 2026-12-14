@@ -61,6 +61,19 @@ def tree(base: str, files: dict[str, str] | None = None, scripts: dict[str, str]
     os.makedirs(os.path.join(base, "tests"))
     for name in ("run.py", "static.py", "run_python_suites.py"):
         shutil.copy(os.path.join(TESTS, name), os.path.join(base, "tests", name))
+    # The tree's runtime directory (env()) sits in this suite's TMPDIR, which inside a full run is that run's scratch on
+    # the account's runtime tmpfs (10% of RAM), shared with every suite running beside this one. Its free space
+    # then fell under run.py's SCRATCH_FLOOR_MB, the nested run took /tmp, and every case that looks for the run's
+    # directory under that runtime failed in the full run and passed alone. The floor itself is judged by the short_dir
+    # case with an injected free(); here it is none, so these runs never depend on the host's free space.
+    copied = os.path.join(base, "tests", "run.py")
+    with open(copied, encoding="utf-8") as fh:
+        text = fh.read()
+    floor = re.compile(r"^SCRATCH_FLOOR_MB = \d+$", re.M)
+    if len(floor.findall(text)) != 1:
+        raise SystemExit("test_run: run.py's SCRATCH_FLOOR_MB line is not where the fixture lowers it")
+    with open(copied, "w", encoding="utf-8") as fh:
+        fh.write(floor.sub("SCRATCH_FLOOR_MB = 0", text))
     if lease:
         os.makedirs(os.path.join(base, "tools", "fabric"))
         for name in ("lease.py", "process.py"):   # lease.py imports process.py

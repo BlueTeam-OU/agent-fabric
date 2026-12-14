@@ -190,8 +190,10 @@ def attach_hints(flags: list, sources: dict[str, dict], *, run: Callable[..., An
                     where = named[0]
                 else:
                     where = src.get("trees", [])
-                # The tree the check judged the path in: the engine's for an engine path of an operator's corpus (held_in_trees).
-                where = memory_check.held_in_trees(path, where, src["tree"], src.get("engine"), project, src.get("own_project")) if "tree" in src else where
+                # The tree the check judged the path in: the engine's for an engine path of an operator's corpus, the
+                # operator's for a move-list path of a corpus in the engine (memory_check.judged_trees).
+                if "tree" in src:
+                    where = memory_check.judged_trees(path, where, [], src["tree"], src.get("engine"), src.get("own_project"), project)[0]
                 tree = holder_tree(reason["what"], where)
                 # Keyed by the checkout as well as the path: `x.py` of the origin and `other:x.py` are two files.
                 label = f"{project}:{path}" if project else path

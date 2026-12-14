@@ -46,6 +46,8 @@ DELIBERATE = {
 # operator by design (AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1, ADR-045 rule 9): there a live read with no operator tree
 # is a skip that names the path (instance_fixtures.OperatorAbsent). Not in ALLOWED: the scan has nothing to allow.
 THROUGH_ROOTS = {
+    "tests/test_ssh_hosts.py": "one case pins the operator's committed hosts registry through known-hosts: the operator's own registry",
+    "tests/test_project_import.py": "the tree cases import beside a sibling the operator's projects registry holds: the operator's own registry",
     "tests/test_availability_policy.py": "one case pins the committed policy's shape (OpenAI the less tolerant): the operator's own data",
     "tests/test_operator_data.py": "the committed operator keys parse as the daemons read them, and every locale carries its reminder: the operator's own data",
     "tests/test_auto_mode_policy.py": "the operator's auto-mode policy names its public repositories and holds no \"$defaults\": the operator's own text",

@@ -12,8 +12,8 @@ found it.
     ssh_host.py apply [--stage DIR]              (what the staged restore.sh runs)
 
 provision, as root on the host (--dry-run needs no root and changes nothing):
-reads this host's registry entry (`ssh`, `operator`, `sshd`) and its placed
-logins, stages everything under /etc/agent-fabric-ssh/ (/etc persists off
+reads this host's registry entry (`ssh`, `operator`, `sshd`; the registry in
+the operator clone beside this checkout, AGENT_FABRIC_HOSTS_REGISTRY first) and its placed logins, stages everything under /etc/agent-fabric-ssh/ (/etc persists off
 Qubes; ssh_add_login.py reads the same path), then applies it.
 
   WHAT IS STAGED  the drop-in (ListenAddress and Port from the entry's sshd,
@@ -77,6 +77,8 @@ DROPIN = "50-agent-fabric.conf"
 KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) (AAAA[A-Za-z0-9+/]+=*)")
 LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 CMD_TIMEOUT_S = 60
+# The engine checkout this file is in: its provisioning assets, and the operator clone beside it (provision runs as root).
+CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 ACCEPTED = re.compile(r"Accepted publickey for (\S+) from (\S+) port \d+ ssh2: \S+ (SHA256:\S+)")
 
 
@@ -640,7 +642,7 @@ def provision(args: argparse.Namespace, tools: Tools, registry: dict, host: str,
               stage: str = STAGE, etc: str = ETC, libexec: str = LIBEXEC, enter: str = ENTER,
               checkout: str | None = None, proof_factory: Callable[..., Callable[[float], None]] = journal_proof,
               sleep: Callable[[float], None] = time.sleep) -> int:
-    checkout = checkout or os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    checkout = checkout or CHECKOUT
     deck = read_key(args.operator_key)
     coord = read_key(args.coordinator_key)
     pl = plan(registry, host, deck_key=deck, coordinator_key=coord, coordinator_addr=args.coordinator_from, libexec=libexec)
@@ -775,7 +777,8 @@ def main(argv: list[str], environ: dict[str, str] | None = None) -> int:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         import roots  # noqa: PLC0415  (only provision reads the registry; the staged copy has no checkout)
         try:
-            with open(roots.hosts_registry(engine=os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))), encoding="utf-8") as fh:
+            # The clone beside this checkout, never root's own home (roots.checkout_operator): provision runs as root.
+            with open(roots.hosts_registry(root=roots.checkout_operator(CHECKOUT, env), environ=env), encoding="utf-8") as fh:
                 registry = json.load(fh)
         except (OSError, ValueError) as exc:
             raise Refused(f"the hosts registry could not be read: {exc}") from exc

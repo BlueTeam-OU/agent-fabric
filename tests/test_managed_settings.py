@@ -35,8 +35,8 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from instance_fixtures import (OPERATOR, OPERATOR_GIT, OPERATOR_REF, OperatorAbsent, live, own_instance_tree,  # noqa: E402
-                               skip_line, split_fabric)
+from instance_fixtures import (OPERATOR, OPERATOR_GIT, OPERATOR_REF, OperatorAbsent, live, login_home_at,  # noqa: E402
+                               own_instance_tree, skip_line, split_fabric)
 from git_env import git_env, scrub_process_env  # noqa: E402
 own_instance_tree()
 scrub_process_env()
@@ -109,7 +109,7 @@ def head_snapshot(engine: str, sha: str, environ: dict | None = None,
 def runner_operator_env(operator: str, operator_git: str | None, operator_ref: str | None,
                         environ: dict) -> dict | None:
     """The environment head_snapshot reads the live operator through, from what the runner exported: `operator`
-    (instance_fixtures.OPERATOR, this checkout's operator/ unless one was exported), `operator_git` and
+    (instance_fixtures.OPERATOR, the login's clone unless one was exported), `operator_git` and
     `operator_ref` (AGENT_FABRIC_OPERATOR_GIT, _REF, else None). In roots.operator_git's order: the operator
     repository the runner exported, at its ref when set (the operator repository's CI after step D); else an operator
     tree it exported (that repository at its HEAD); else, with only a ref exported, the login's clone at that ref;
@@ -117,7 +117,9 @@ def runner_operator_env(operator: str, operator_git: str | None, operator_ref: s
     runner = {k: v for k, v in ((roots.ENV_OPERATOR_GIT, operator_git), (roots.ENV_OPERATOR_REF, operator_ref)) if v}
     if operator_git:
         return {**environ, **runner}
-    if operator != os.path.join(ROOT, "operator") and os.path.isdir(operator):
+    # The login's clone is roots.operator_root()'s own fallback, not a tree the runner exported: it is read at
+    # origin/main below, as install reads it, never at whatever its HEAD has checked out.
+    if operator != roots.operator_root({}) and os.path.isdir(operator):
         return {**environ, roots.ENV_OPERATOR_GIT: operator, roots.ENV_OPERATOR_REF: "HEAD"}
     return {**environ, **runner} if runner else None
 
@@ -1293,9 +1295,12 @@ def main() -> int:
               and any("not read" in line and sha_o1 in line for line in out), out)
 
     print("managed settings: the own-HEAD check asks the operator the runner named")
-    base, own_tree = {"KEEP": "1"}, os.path.join(ROOT, "operator")
+    base = {"KEEP": "1"}
     G, R = roots.ENV_OPERATOR_GIT, roots.ENV_OPERATOR_REF
-    with tempfile.TemporaryDirectory() as exported:
+    with tempfile.TemporaryDirectory() as exported, tempfile.TemporaryDirectory() as home, login_home_at(roots, home):
+        # The unexported operator, the login's clone, there on disk: still the clone at origin/main, never its HEAD.
+        own_tree = roots.operator_root({})
+        os.makedirs(own_tree)
         order = {
             "the runner's repository at its ref": (runner_operator_env(own_tree, "/ci/op", "origin/main", base),
                                                    {**base, G: "/ci/op", R: "origin/main"}),

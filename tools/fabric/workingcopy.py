@@ -145,7 +145,7 @@ def normalize_remote(url: str) -> str:
 
 
 def load_registry(path: str | None = None) -> dict[str, Any]:
-    path = path or roots.projects_registry(engine=FABRIC_ROOT)
+    path = path or roots.projects_registry()
     if not os.path.exists(path):
         return {"version": 1, "projects": {}}
     with open(path, encoding="utf-8") as fh:
@@ -194,7 +194,7 @@ def project_for_remote(url: str | None, registry: dict[str, Any]) -> str | None:
 
 
 def load_clients(path: str | None = None) -> dict[str, Any]:
-    path = path or roots.clients_registry(engine=FABRIC_ROOT)
+    path = path or roots.clients_registry()
     if not os.path.exists(path):
         return {"version": 1, "clients": {}}
     with open(path, encoding="utf-8") as fh:
@@ -271,7 +271,7 @@ def resolve(path: str, registry: dict[str, Any] | None = None, timeout: float | 
     declared = ((registry.get("projects") or {}).get(project) or {}).get("client") if project else None
     return {"path": top, "id": os.path.basename(top), "remote": remote,
             "project": project, "project_source": source,
-            "client": declared or None, "operator": roots.operator_root(engine=FABRIC_ROOT)}
+            "client": declared or None, "operator": roots.operator_root()}
 
 
 def resolve_client(path: str, registry: dict[str, Any] | None = None, clients: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -297,7 +297,7 @@ def sibling_working_copies(root: str, fabric_project_id: str = "agent-fabric") -
     every fabric run must see, the hygiene lists included."""
     out: dict[str, str] = {}
     parent = os.path.dirname(os.path.abspath(root))
-    registry = load_registry(roots.projects_registry(engine=root))
+    registry = load_registry(roots.projects_registry())
     try:
         names = sorted(os.listdir(parent))
     except OSError:

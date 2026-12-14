@@ -63,10 +63,10 @@ def prefix() -> str:
 
 
 def sources(root: str) -> list[tuple[str, str]]:
-    """(absolute source, installed name). The policy is instance data: through roots, because where a
-    checkout keeps it is the operator's (a shim at policies/ is not there on every host)."""
+    """(absolute source, installed name). The policy is instance data, the operator's: the clone beside `root`
+    (roots.checkout_operator), never the login's, since sudo runs this as root, whose home holds no clone."""
     return [(os.path.join(root, src), name) for src, name in PAYLOAD] + [
-        (roots.policy(POLICY, engine=root), POLICY)]
+        (roots.policy(POLICY, root=roots.checkout_operator(root)), POLICY)]
 
 
 def digest(root: str = FABRIC) -> str:

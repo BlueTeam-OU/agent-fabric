@@ -1,7 +1,0 @@
-{
-  "description": "The fabric's own hygiene list: the operator's literals, applied first to every slice, skill and prompt section in every project, then the engine's generic patterns (agent-fabric's tools/fabric/hygiene-generic.json), beside the credential and language checks in tools/fabric/layout.py and each project's .agent-fabric/hygiene.json. A person is named by role, never by name — the CEO, the owner, an agent by its login: a distilled slice travels into every project's repository and a name in it is a privacy matter, not a style one (decided 2026-09-16). refer_as says what the corpus says instead. An entry's literals are the words it bans, which fabric-hygiene export-hashes hashes into agent-fabric's tools/fabric/hygiene-hashes.json, so that agent-fabric's own CI refuses them where no operator is present (agent-fabric ADR-050 §5 rule 12, A 2026-12-12); a literal is added with fabric-hygiene add, which writes the entry and the hashes together. Written by fabric-coordinator.",
-  "patterns": [
-    {"pattern": "(?<![a-z0-9])andrea[-_.]?benetton[a-z0-9]*(?:[-_.][a-z0-9]+)*(?![a-z0-9])", "flags": "i", "label": "an account or handle built from a person's name (a GitHub login, a Claude account, a key's variable) -- name it by whose it is", "refer_as": "the CEO's account", "literals": ["andrea benetton"]},
-    {"pattern": "(?<![a-z0-9])(?:andrea[0-9]*(?:\\s+benetton[a-z0-9]*)?|benetton[0-9]*)(?![a-z0-9])", "flags": "i", "label": "person's name -- refer to the CEO by role", "refer_as": "the CEO", "literals": ["andrea", "benetton"]}
-  ]
-}

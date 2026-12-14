@@ -70,7 +70,7 @@ def main() -> int:
     gnupg = {r: os.path.join(t, f"{r}-gnupg") for r in ("parent", "kid")}
     try:
         fab, remotes, binp = os.path.join(t, "fabric"), os.path.join(t, "remotes"), os.path.join(t, "bin")
-        for d in (roots.keys_dir(engine=fab), remotes, binp,
+        for d in (roots.keys_dir(root=os.path.join(fab, "operator")), remotes, binp,
                   os.path.join(t, "parent", "projects"), os.path.join(t, "kid", "projects")):
             os.makedirs(d)
         for g in gnupg.values():
@@ -100,7 +100,7 @@ def main() -> int:
             f.write(f"""#!/usr/bin/env bash
 [[ "$1" == far-host && "$2" == --as && "$3" == kid && "$4" == -- ]] || {{ echo "unexpected: $*" >&2; exit 9; }}
 shift 4
-cd "{t}/kid" && env HOME="{t}/kid" GNUPGHOME="{gnupg['kid']}" AGENT_FABRIC_ROOT="{fab}" GIT_CONFIG_GLOBAL="{t}/kid/.gc" "$@"
+cd "{t}/kid" && env HOME="{t}/kid" GNUPGHOME="{gnupg['kid']}" AGENT_FABRIC_ROOT="{fab}" AGENT_FABRIC_OPERATOR="{fab}/operator" GIT_CONFIG_GLOBAL="{t}/kid/.gc" "$@"
 """)
         gh = os.path.join(binp, "gh")
         with open(gh, "w") as f:
@@ -115,6 +115,7 @@ esac
         for p in (hx, gh):
             os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
         penv = {**BASE_ENV, "HOME": os.path.join(t, "parent"), "GNUPGHOME": gnupg["parent"], "AGENT_FABRIC_ROOT": fab,
+                "AGENT_FABRIC_OPERATOR": os.path.join(fab, "operator"),
                 "GIT_CONFIG_GLOBAL": os.path.join(t, "parent", ".gc"), "AGENT_FABRIC_HOSTS_REGISTRY": os.path.join(t, "hosts.json"),
                 "AGENT_FABRIC_HOSTEXEC": hx, "GH": gh, "AGENT_FABRIC_SECRETS_REMOTE_BASE": remotes,
                 "AGENT_FABRIC_PYTHON": sys.executable}
@@ -127,7 +128,7 @@ esac
                                   capture_output=True, text=True, timeout=300)
 
         def lineage_id(login: str) -> str:
-            with open(os.path.join(roots.keys_dir(engine=fab), "lineage.json")) as f:
+            with open(os.path.join(roots.keys_dir(root=os.path.join(fab, "operator")), "lineage.json")) as f:
                 return next((a for a, r in json.load(f).items() if r.get("login") == login), "")
 
         print("first contact: the parent, then the control")

@@ -410,13 +410,13 @@ def holder_addenda(environ):
     return record, drift
 
 
-def placement_of(ctx, root, environ=None):
+def placement_of(ctx, environ=None):
     """(placement, drift line). An unreadable or invalid registry says nothing."""
     environ = os.environ if environ is None else environ
     placement = None
     placement_drift = None
     try:
-        with open(roots.hosts_registry(environ=environ, engine=root), encoding="utf-8") as fh:
+        with open(roots.hosts_registry(environ=environ), encoding="utf-8") as fh:
             reg = json.load(fh)
         placement = (reg.get("placement") or {}).get(ctx["agent"])
         if placement and placement != ctx["host"]:
@@ -623,7 +623,7 @@ def build_report(root, environ=None, cred_environ=None):
     # The registry records where an account was provisioned; a session on
     # another host is either a moved account or a stale registry, and either
     # is said here rather than left for a message addressed to the wrong host.
-    placement, placement_drift = placement_of(ctx, root, environ)
+    placement, placement_drift = placement_of(ctx, environ)
 
     jobs = jobs_summary(identity, ctx["agent"])
 
@@ -964,7 +964,7 @@ def account_switch(root, state_dir, policy=None):
             return None
         sp = load("fabric_switch_policy", os.path.join(root, "tools", "fabric", "control", "switch_policy.py"))
         try:
-            mode = sp.load(policy or roots.routing_policy(sp.NAME, engine=root))["mode"]
+            mode = sp.load(policy or roots.routing_policy(sp.NAME))["mode"]
         except sp.PolicyError as e:
             mode = f"not run ({e})"
         told = [e for e in lines if e.get("tell")]

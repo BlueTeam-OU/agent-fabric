@@ -21,7 +21,7 @@ from guards import contributors as co  # noqa: E402
 import roots  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import githook_fixtures  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OPERATOR, OperatorAbsent, live, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 # As tests/test_agent_fabric_dir_authority.py: nothing of the runner's or the
@@ -176,12 +176,18 @@ def main() -> int:
     check("…no holder named: refused, saying so", "none named" in (sb(f"h/{LOGIN}/for/user/x", []) or ""))
 
     print("the fabric's own authority.json")
-    real_path = roots.policy("authority.json", environ={}, engine=HERE)
-    real = open(real_path, encoding="utf-8").read() if os.path.isfile(real_path) else None
+    # The operator's live file (instance_fixtures.OPERATOR, read before own_instance_tree dropped an exported one):
+    # absent, the case fails naming it, or, where the run has no operator by design, is said not run.
     github_suites = ["tests/test_review_checkpoint.py", "tests/test_review_coverage.py", "tests/test_github_common.py"]
-    if real is None:
-        print("  skip the operator's own policy: not in this copy (a stripped run)")
-    else:
+    try:
+        real = open(live(roots.policy("authority.json", root=OPERATOR)), encoding="utf-8").read()
+    except OperatorAbsent as exc:
+        real = None
+        print(skip_line("the operator's own policy", exc))
+    except AssertionError as exc:
+        real = None
+        check("the operator's own policy is there to read", False, exc)
+    if real is not None:
         check("devex-tooling commits the suites that test only tools/fabric/github/ beside it (j574: the fence refused a test on #465)",
               co.admitted(real, "devex-tooling", ["tools/fabric/github/review_checkpoint.py", *github_suites]))
         check("…never the fence's own suite", not co.admitted(real, "devex-tooling", ["tests/test_contributors.py"]))
@@ -248,6 +254,12 @@ def main() -> int:
         # modules); a list kept here went stale when a checker loaded a new module (bf9c1302, j906)
         githook_fixtures.copy_fabric_modules(HERE, fab)
         with auth_file(fab) as f:
+            json.dump(AUTHORITY, f)
+        # The owner role is the operator clone's beside the hooks' checkout (commit_hooks.owner_role), which refuses a
+        # guarded commit when there is none (ADR-045 step D); fab and fab2 both sit in tmp, so one clone serves both.
+        beside = roots.policy("authority.json", root=roots.operator_beside(fab))
+        os.makedirs(os.path.dirname(beside))
+        with open(beside, "w", encoding="utf-8") as f:
             json.dump(AUTHORITY, f)
         for p in ("src/a.py", "tools/a.py", "bin/fabric-x"):
             os.makedirs(os.path.dirname(os.path.join(fab, p)), exist_ok=True)

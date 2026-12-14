@@ -9,6 +9,7 @@ Stdlib only; runnable as `python3 tests/test_process.py`. **Each case names the 
   run_interrupt_ends_tree    <- the `except BaseException` stop_tree in run_bounded dropped
   group_error_ends_tree      <- group's `except BaseException: end_group` dropped
   group_ends_setsid_helper   <- end_group's descendants walk dropped (the group KILL alone misses a helper in a session of its own)
+  group_late_helper_signal   <- end_group's second walk dropped (a helper spawned inside the grace, then a signal there)
   group_interrupt_to_handler <- raise_signal replaced by a bare KeyboardInterrupt in group
   group_interrupt_held       <- _sigint_held not entered before the spawn, or the held interrupt not raised in the body's try
   group_interrupt_no_child   <- the held interrupt not raised when the spawn itself failed
@@ -28,6 +29,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -143,6 +145,55 @@ def case_group_ends_setsid_helper() -> None:
         pass
     try:
         assert gone(pid), "a helper in a session of its own outlived the group's end"
+    finally:
+        reap(pid)
+
+
+def case_group_late_helper_signal() -> None:
+    # A program slow to start spawns its helper after end_group's first walk, inside stop_tree's grace, and a signal
+    # there (tools_install's SIGTERM handler) unwinds past stop_tree's own list: the helper, in a session of its own, is
+    # in no group the KILL reaches. Here the TERM-deaf program spawns it on that TERM, and a signal of this process's
+    # ends the grace once the helper's pid is written. The body waits for the trap to be set (a TERM before it would end
+    # the program with no helper), and the grace is long enough that only the signal ends it.
+    pidfile, ready = os.path.join(TMP, "lh"), os.path.join(TMP, "lh-ready")
+    helper = f"( exec setsid sleep 300 ) & echo $! > {pidfile}.tmp; mv {pidfile}.tmp {pidfile}"
+    argv = ["sh", "-c", f"trap '{helper}' TERM; : > {ready}; while :; do sleep 0.05; done"]
+
+    class InTheGrace(Exception):
+        pass
+
+    def raise_in_the_grace(signum, frame):
+        raise InTheGrace
+
+    def signal_once_spawned() -> None:
+        deadline = time.monotonic() + WAIT_S
+        while not os.path.isfile(pidfile) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if os.path.isfile(pidfile):
+            os.kill(os.getpid(), signal.SIGUSR1)
+
+    previous = signal.signal(signal.SIGUSR1, raise_in_the_grace)
+    grace, process.STOP_GRACE_S = process.STOP_GRACE_S, WAIT_S * 2
+    signaller = threading.Thread(target=signal_once_spawned, daemon=True)
+    try:
+        try:
+            with process.group(argv):
+                until(f"{ready} written", lambda: os.path.isfile(ready))
+                signaller.start()
+                raise TimeoutError
+        except InTheGrace:
+            pass
+        except TimeoutError:
+            raise AssertionError("the grace ended without the signal: the program spawned no helper on TERM") from None
+        finally:
+            if signaller.is_alive():
+                signaller.join()
+    finally:
+        process.STOP_GRACE_S = grace
+        signal.signal(signal.SIGUSR1, previous)
+    pid = pid_from(pidfile)
+    try:
+        assert gone(pid), "a helper spawned inside the grace outlived a signal there"
     finally:
         reap(pid)
 

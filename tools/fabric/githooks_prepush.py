@@ -22,6 +22,11 @@ waiting in the account's spool become notes under refs/notes/fabric-ots, and
 that ref, merged with the remote's, is pushed. A push of that ref alone is
 the hook's own doing and is admitted untouched.
 
+Before them all: with no operator named (AGENT_FABRIC_OPERATOR) and no clone
+of the login's operator repository (roots.operator_root, ADR-045 step D), the
+push is refused, the path named: the signing policy, the registry and arm.json
+are the operator's, and read from nowhere each would default to a pass.
+
 A project that is not managed, or whose arm.json has no `direct` key, gets
 no direct-push rule from here: exit 0, silent unless it adds an unsigned
 commit. Every other doubt about a managed
@@ -90,7 +95,7 @@ def _held_role() -> str:
 def _direct_rules(project: str) -> dict | None:
     """The project's `direct` block, None when it has none (no arm.json
     included: such a project is not direct)."""
-    path = roots.project_integration(project, "gh", "arm.json", engine=FABRIC_ROOT)
+    path = roots.project_integration(project, "gh", "arm.json")
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
@@ -343,10 +348,33 @@ def _rule5(remote_name: str, lines: list[str], excludes: list[str]) -> None:
                                     f"ADR-057 §5 rule 5 ({slug}, since {since[:12]}):", *refused]))
 
 
+def _operator_present(env: dict[str, str]) -> None:
+    """Refuses when no operator is named and the login has no clone (ADR-045 step D): the signing policy and the
+    registry and arm.json the direct-push rules read are the operator's, and each reader turns an absent file into
+    its permissive default (FLEET_DEFAULT with no since, no project, no direct block), so the push would pass with
+    rule 5 and the direct-push rules unjudged and nothing said. The CI marker (roots.ENV_CHECKS_ELSEWHERE) is not
+    asked: CI runs no pre-push, and a skip here would be that silent pass under another name. A named operator that
+    is not a directory is refused the same way: its readers would fall to the same defaults."""
+    if roots.operator_named(env):
+        named = roots.operator_root(env)
+        if not os.path.isdir(named):
+            raise Refused(f"{roots.ENV_OPERATOR} names {named}, which is not a directory (ADR-045): the signing and "
+                          "direct-push rules read it")
+        return
+    try:
+        root = roots.operator_root(env)
+    except ValueError as e:
+        raise Refused(f"no operator clone can be named ({e}) (ADR-045): the signing and direct-push rules read it") from None
+    if not os.path.isdir(root):
+        raise Refused(f"no operator clone at {root} (ADR-045): the signing and direct-push rules read it; clone "
+                      f"the operator repository there, or name one with {roots.ENV_OPERATOR}")
+
+
 def check(remote_name: str, lines: list[str]) -> None:
     lines = _branch_lines(lines)
     if not lines:
         return
+    _operator_present(dict(os.environ))
     _secret_values(lines)
     dry = _dry_run()
     if not dry:

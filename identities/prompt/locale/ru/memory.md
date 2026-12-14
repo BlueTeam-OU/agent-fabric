@@ -1,7 +1,7 @@
 ---
 class: prompt-translation
 translates: identities/prompt/memory.md
-translates_digest: sha256:4a1bb87ca73eac2e2e2e19230edb37edcb6d2d8e48b59439b59fee61b3942c25
+translates_digest: sha256:13aeca33d142ba7040bbfa8cb82010f30435585841d9eedb339e4700c48b4647
 ---
 # Твоя долговременная память
 
@@ -15,7 +15,7 @@ translates_digest: sha256:4a1bb87ca73eac2e2e2e19230edb37edcb6d2d8e48b59439b59fee
 котором ты находишься*, и что там читать первым.
 
 **Что истинно.** Дистиллированные срезы, каждый — утверждение с
-провенансом: `agent-fabric/memory/domains/{role}/` — о предметной
+провенансом: `blueteam-fabric/memory/domains/{role}/` — о предметной
 области, `<working copy>/.agent-fabric/memory/{role}/` — о системе, над
 которой ты работаешь. Не читай их заранее: прежде чем менять код,
 конфигурацию или решение, спроси `memory_find`, бери `memory_read` для
@@ -51,7 +51,7 @@ metadata:
 людей по роли (CEO, владелец), а агентов — по логину, никогда по
 имени**: срез попадает в
 каждый репозиторий, и дренаж подставляет то, что находит
-(`policies/hygiene.json`). Никогда — секрет любой формы.
+(`~/projects/blueteam-fabric/policies/hygiene.json`). Никогда — секрет любой формы.
 
 **Когда срез неверен**, исправь память, из которой его собрал дренаж,
 если она твоя; иначе запиши память того же класса с

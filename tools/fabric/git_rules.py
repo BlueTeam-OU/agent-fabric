@@ -10,7 +10,7 @@ CONTRACT (bin/fabric-git-rules is the command; session-start.py and freshness.py
   arm_policy.load left it (write_threshold_cache).
 
 THE TEXT is the first of three layers found, whole, never merged: the repository's repos/<repo>.git.md as the account's
-copy holds it, operator/prompt/git.md, identities/prompt/git.md. A `{dotted.name}` in it is filled: no prefix from the
+copy holds it, prompt/git.md in the operator repository (blueteam-fabric), identities/prompt/git.md. A `{dotted.name}` in it is filled: no prefix from the
 repository's merged arming policy, `repo.*` from projects/registry.json (plus `id`, the project's), `signing.*` from
 policies/signing.json's default with the repository's entry over it, `integration.*` from the project's
 integration/gh/arm.json. A list renders ", "-joined. A name with no value — absent, null, an empty list, a mapping — is
@@ -244,7 +244,7 @@ def render(working_copy: str | None = None, *, repo: str | None = None, operator
 
 def _render(working_copy: str | None, repo: str | None, operator: str | None, engine: str | None,
             timeout: float | None) -> Rendered:
-    path = roots.projects_registry(root=operator, engine=engine)
+    path = roots.projects_registry(root=operator)
     # Absence is decided by the path, not by the parsed value: a file holding JSON null parses to None too, and
     # that is a malformed registry (target_of refuses it), never an empty one.
     if os.path.lexists(path):
@@ -274,16 +274,16 @@ def _render(working_copy: str | None, repo: str | None, operator: str | None, en
         notes.append(f"agent-fabric: the repository's git.md could not be read ({copy['git_md'].get('why', 'no reason recorded')}); "
                      f"the operator's text (else the engine's) is given in its place.")
     if text is None:
-        opr = roots.operator_root(engine=engine) if operator is None else operator
-        for name, file in (("the operator's git.md", os.path.join(opr, "prompt", "git.md")),
-                           ("the engine's git.md", os.path.join(roots.engine_root() if engine is None else engine,
-                                                                "identities", "prompt", "git.md"))):
+        opr = roots.operator_root() if operator is None else operator
+        operator_git = os.path.join(opr, "prompt", "git.md")
+        engine_git = os.path.join(roots.engine_root() if engine is None else engine, "identities", "prompt", "git.md")
+        for name, file in (("the operator's git.md", operator_git), ("the engine's git.md", engine_git)):
             text = _read_layer(file)
             if text is not None:
                 layer = name
                 break
     if text is None or layer is None:
-        raise GitRulesError("no git.md found: not the repository's copy, operator/prompt/git.md or identities/prompt/git.md")
+        raise GitRulesError(f"no git.md found: not the repository's copy, {operator_git} or {engine_git}")
     body = fill(text, scopes(target, policy, operator))
     return Rendered(f"agent-fabric: git rules for {target.repo or 'no repository'} — text: {layer}; policy: {source}",
                     tuple(notes), body)
@@ -345,7 +345,7 @@ def changed(session: str, working_copy: str | None, state: str | None = None) ->
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fabric-git-rules", description="Print the git rules for a working copy: the repository's "
-                                 "git.md copy, else operator/prompt/git.md, else identities/prompt/git.md, its {placeholders} "
+                                 "git.md copy, else prompt/git.md in the operator repository, else identities/prompt/git.md, its {placeholders} "
                                  "filled from the repository's policy (agent-fabric ADR-019 section 5 rule 9). No API call.")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--repo", metavar="OWNER/NAME", help="a repository by name, not a working copy")

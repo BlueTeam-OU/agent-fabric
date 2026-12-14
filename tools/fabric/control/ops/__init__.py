@@ -146,7 +146,7 @@ def _switch(ctx: Mapping[str, Any]) -> Any:
     import roots
     opts = ctx.get("switch_opts") or {}
     try:
-        mode = switch_policy.load(opts.get("policy") or roots.routing_policy(switch_policy.NAME, engine=ctx.get("root")))["mode"]
+        mode = switch_policy.load(opts.get("policy") or roots.routing_policy(switch_policy.NAME))["mode"]
     except switch_policy.PolicyError:
         mode = None
     return switch_log.section(opts.get("state") or util.state_dir(), mode)

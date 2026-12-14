@@ -81,7 +81,9 @@ def load(path: str, *, required: bool = False) -> dict[str, Any]:
     CI entry point requires it (ban_unsigned_commits.main, when an operator is
     named): there an absent file would admit every commit without a word.
     Bootstrap, the pre-push hook and review coverage keep the default, since a
-    tree with no signing policy is unconfigured, not damaged."""
+    tree with no signing policy is unconfigured, not damaged; the pre-push hook
+    first refuses when there is no operator tree at all (ADR-045 step D), so
+    its default speaks for a clone without the file, never for no clone."""
     if not os.path.exists(path):
         if required:
             raise PolicyError(f"{path} does not exist: the operator named to judge by keeps no signing policy, "

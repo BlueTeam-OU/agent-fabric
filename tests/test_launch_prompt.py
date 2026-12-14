@@ -46,15 +46,17 @@ class Fixture:
         shutil.copytree(os.path.join(ROOT, "identities", "prompt"),
                         os.path.join(self.root, "identities", "prompt"),
                         ignore=shutil.ignore_patterns("locale"))   # the real translations: each case writes the ones it needs
-        write(os.path.join(roots.roles_dir(engine=self.root, environ={}), role, "charter.md"),
+        write(os.path.join(roots.roles_dir(root=os.path.join(self.root, "operator"), environ={}), role, "charter.md"),
               f"---\nrole: {role}\nclass: charter\ndescription: \"x\"\ntier: 1\ndistilled_at: 2026-09-15\n---\n\n"
               f"# {role} — charter\n\nCHARTER-BODY-LINE for {role}.\n")
         if brief:
-            write(os.path.join(roots.roles_dir(engine=self.root, environ={}), role, "brief.md"),
+            write(os.path.join(roots.roles_dir(root=os.path.join(self.root, "operator"), environ={}), role, "brief.md"),
                   f"---\nrole: {role}\nclass: brief\ndescription: \"y\"\ntier: 1\ndistilled_at: 2026-09-15\n---\n\n"
                   f"# {role} — brief\n\nBRIEF-BODY-LINE for {role}.\n")
         self.bind(role)
-        self.env = {**os.environ, "AGENT_FABRIC_ROOT": self.root, "AGENT_FABRIC_STATE_DIR": self.state}
+        # The launcher no longer falls back to <root>/operator; the fixture names it.
+        self.env = {**os.environ, "AGENT_FABRIC_ROOT": self.root, "AGENT_FABRIC_STATE_DIR": self.state,
+                    "AGENT_FABRIC_OPERATOR": os.path.join(self.root, "operator")}
 
     def bind(self, role: str | None) -> None:
         # The binding a fabric-role bind would have written: keyed by the
@@ -136,7 +138,7 @@ def case_missing_brief_is_a_placeholder_not_a_failure() -> None:
 def case_missing_charter_is_a_failure() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp)
-        os.remove(os.path.join(roots.roles_dir(engine=f.root, environ={}), "backend-dev", "charter.md"))
+        os.remove(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "backend-dev", "charter.md"))
         r = f.run("--print")
         assert r.returncode == 1 and "no charter" in r.stderr, r.stderr
 
@@ -209,7 +211,7 @@ def case_nothing_about_who_can_be_passed_in() -> None:
 def case_oversized_prompt_is_refused() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp)
-        write(os.path.join(roots.roles_dir(engine=f.root, environ={}), "backend-dev", "brief.md"),
+        write(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "backend-dev", "brief.md"),
               "---\nrole: backend-dev\nclass: brief\n---\n\n# backend-dev — brief\n\n" + ("padding line\n" * 2000))
         r = f.run("--print")
         assert r.returncode == 1 and "exceeds" in r.stderr, r.stderr
@@ -241,7 +243,7 @@ def case_every_piece_comes_from_the_locale_when_it_carries_one() -> None:
     Kills: a locale rule that knows only the charter."""
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp, role="language-culture", brief=False)
-        loc = os.path.join(roots.roles_dir(engine=f.root, environ={}), "language-culture", "locale", "ge")
+        loc = os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "language-culture", "locale", "ge")
         fm = lambda src: f"---\nclass: prompt-translation\ntranslates: identities/prompt/{src}.md\ntranslates_digest: sha256:x\n---\n"
         write(os.path.join(loc, "header.md"), fm("header") + "# ვინ ხარ\n\nშენ ხარ აგენტი `{agent}` ჰოსტზე `{host}`, როლი **{role}**.\n")
         write(os.path.join(loc, "brief-missing.md"), fm("brief-missing") + "_ბრიფი ჯერ არ არის._\n")
@@ -267,7 +269,7 @@ def case_harness_translation_is_appended_last_and_replaces() -> None:
     charter, or leaving the placeholder in."""
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp, role="language-culture", brief=False)
-        loc = os.path.join(roots.roles_dir(engine=f.root, environ={}), "language-culture", "locale", "ge")
+        loc = os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "language-culture", "locale", "ge")
         write(os.path.join(loc, "harness.md"), "---\nclass: harness-translation\ntranslates: runtime/claude-code/harness/en.md\ntranslates_digest: sha256:x\n---\n"
                                               "შენ ხარ Claude Code.\n\n# მეხსიერება\n\nშენი მეხსიერება არის `{memory_dir}`.\n")
         cwd = os.path.join(tmp, "launch.dir"); os.makedirs(cwd)
@@ -312,7 +314,7 @@ def case_locale_charter_is_rendered_for_the_holder_locale() -> None:
     charter.md, and choosing the locale from the login's suffix."""
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp, role="language-culture", brief=False)
-        write(os.path.join(roots.roles_dir(engine=f.root, environ={}), "language-culture", "locale", "ge", "charter.md"),
+        write(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "language-culture", "locale", "ge", "charter.md"),
               "---\nrole: language-culture\nclass: charter\ndescription: \"x\"\ntier: 1\ndistilled_at: 2026-09-17\n"
               "translates: identities/roles/language-culture/charter.md\ntranslates_digest: sha256:" + "0" * 64 + "\n---\n\n"
               "# language-culture — წესდება\n\nGEORGIAN-BODY-LINE ქართულად.\n")
@@ -333,11 +335,11 @@ def case_locale_render_has_a_wider_ceiling() -> None:
         f = Fixture(tmp, role="language-culture", brief=False)
         pad = "ქართული ხაზი\n" * 1900      # ~24.7k characters of body
         head = "---\nrole: language-culture\nclass: charter\ndescription: \"x\"\ntier: 1\ndistilled_at: 2026-09-17\n---\n\n"
-        write(os.path.join(roots.roles_dir(engine=f.root, environ={}), "language-culture", "charter.md"), head + "# c\n\n" + pad)
+        write(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "language-culture", "charter.md"), head + "# c\n\n" + pad)
         r = f.run("--print")
         assert r.returncode == 1 and "exceeds" in r.stderr, "the English render lost its ceiling"
-        write(os.path.join(roots.roles_dir(engine=f.root, environ={}), "language-culture", "charter.md"), head + "# c\n\nshort\n")
-        write(os.path.join(roots.roles_dir(engine=f.root, environ={}), "language-culture", "locale", "ge", "charter.md"), head + "# c\n\n" + pad)
+        write(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "language-culture", "charter.md"), head + "# c\n\nshort\n")
+        write(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "language-culture", "locale", "ge", "charter.md"), head + "# c\n\n" + pad)
         assert "ქართული ხაზი" in _build_direct(f, "language-culture-ge", "language-culture", locale="ge")
 
 
@@ -436,7 +438,7 @@ def case_holder_ceiling_grows_by_the_addenda_only() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp)
         size = len(f.run("--print").stdout)
-        brief = os.path.join(roots.roles_dir(engine=f.root, environ={}), "backend-dev", "brief.md")
+        brief = os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "backend-dev", "brief.md")
         head = "---\nrole: backend-dev\nclass: brief\n---\n\n# backend-dev — brief\n\n"
         pad = 28000 - size
         for _ in range(3):   # the shared part exactly at MAX_CHARS: no slack to hide an off-by-one
@@ -474,7 +476,7 @@ def case_holder_locale_chooses_the_rendering_not_the_suffix() -> None:
     login whose suffix is another; without one, English, never the suffix."""
     with tempfile.TemporaryDirectory() as tmp:
         f = Fixture(tmp, role="legal-expert", brief=False)
-        write(os.path.join(roots.roles_dir(engine=f.root, environ={}), "legal-expert", "locale", "ge", "charter.md"),
+        write(os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "legal-expert", "locale", "ge", "charter.md"),
               "---\nclass: charter\nrole: legal-expert\ntranslates: identities/roles/legal-expert/charter.md\ntranslates_digest: sha256:x\n---\n\n# ქარტია\n")
         holder = {"role": "legal-expert", "charter": None, "brief": None, "holder": {"locale": "ge"}}
         renamed = _build_holder(f, "legal-expert-tbilisi", "legal-expert", holder)
@@ -502,7 +504,7 @@ def case_shared_pieces_render_per_language_for_every_role() -> None:
             assert piece in text, piece
         for english in ("# Who you are", "Working with the team", "Your long-term memory"):
             assert english not in text, f"an English section survived: {english}"
-        own = os.path.join(roots.roles_dir(engine=f.root, environ={}), "legal-expert", "locale", "ge", "team.md")
+        own = os.path.join(roots.roles_dir(root=os.path.join(f.root, "operator"), environ={}), "legal-expert", "locale", "ge", "team.md")
         write(own, fm("team") + "# გუნდი, იურისტისთვის\n")
         assert "# გუნდი, იურისტისთვის" in _build_direct(f, "legal-expert-ge", "legal-expert", locale="ge"), "the role's own rendering lost"
         assert "# Who you are" in _build_direct(f, "legal-expert-ru", "legal-expert", locale="ru"), "another locale got Georgian"

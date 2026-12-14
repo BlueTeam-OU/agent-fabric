@@ -245,7 +245,10 @@ def main() -> int:
         # proposes only ours. It calls `moveto` by name for clones: the tool
         # under test, through the same mocked getent and sudo.
         comp_root = f"{sandbox}/comp-root"
-        put(roots.hosts_registry(engine=comp_root, environ={}),
+        # The operator is named: the caller's own login is not in the getent mock, so the clone rung has no home here
+        # (the clone's resolution is tests/test_hosts_registry_shell.py's).
+        comp_operator = f"{sandbox}/comp-operator"
+        put(roots.hosts_registry(root=comp_operator, environ={}),
             f'{{"placement":{{"alpha-01":"{host}","beta-01":"{host}","gamma-01":"elsewhere"}}}}\n')
         os.symlink(UNDER_TEST, f"{bin_}/moveto")
 
@@ -254,7 +257,7 @@ def main() -> int:
             script = ('source "$1"; shift; COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); _moveto; '
                       'printf "%s\\n" "${COMPREPLY[@]}"')
             r = subprocess.run(["bash", "-c", script, "_", os.path.join(SRC, "completion.bash"), *words],
-                               env={**env, "AGENT_FABRIC_ROOT": comp_root}, stdout=subprocess.PIPE,
+                               env={**env, "AGENT_FABRIC_ROOT": comp_root, "AGENT_FABRIC_OPERATOR": comp_operator}, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, timeout=60)
             return r.stdout
         out = complete("moveto", "")

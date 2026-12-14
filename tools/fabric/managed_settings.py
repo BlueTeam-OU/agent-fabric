@@ -49,7 +49,7 @@ are already where a reboot left them.
 
 THE CHANNEL PLUGIN (ADR-043 rules 1 and 3, A 2026-12-08). Where the template names the marketplace
 (@MARKETPLACE_PATH@), the managed file registers the carrier's channel plugin from a directory only root
-writes, enables it and fixes its two options, host-wide (the read-back: operator/docs/live-checks/
+writes, enables it and fixes its two options, host-wide (the read-back: blueteam-fabric's docs/live-checks/
 2026-12-08-channel-plugin-managed-marketplace.md), so no login can rewrite the bridge its sessions start. The
 pin is the snapshot's runtime/interweave/release.json, a file of the hash-checked tree, never the login's
 checkout: its current build for this architecture gives the archive's size and SHA-256, its `root`, and

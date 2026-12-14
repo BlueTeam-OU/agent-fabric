@@ -561,7 +561,7 @@ def build_request(args: dict, *, id: str, from_: str, to: Any, cfg: dict, ts: st
 def placements(registry: str | None = None) -> list[dict]:
     """A placed login's kind (ADR-044): an agent runs agentd and answers; a
     human runs none, so `all` never waits on one and naming one is refused."""
-    registry = roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True) if registry is None else registry
+    registry = roots.hosts_registry(empty_is_set=True) if registry is None else registry
     with open(registry, encoding="utf-8", errors="replace") as fh:
         d = js.json_parse(fh.read())
     kinds = nullish(dig(d, "kinds"), {})
@@ -2425,7 +2425,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         if not everyone and not include_self and any(e["login"] == who.get("agent") for e in expected):
             err(f"fabric-ctl: {args['op']} would end this session's own account's session; --include-self says it is meant; nothing run")
             return 2
-        reg_path = registry if registry is not None else roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True)
+        reg_path = registry if registry is not None else roots.hosts_registry(empty_is_set=True)
 
         def probe(op: str) -> Callable[[str], dict]:
             """The row `fabric-ctl <login> <op> --json` prints for one account, asked through this same command (so the
@@ -2462,7 +2462,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             err(f"fabric-ctl: {args['op']} would stop this session's own account's {'agent' if args['op'] == units.STOP else 'session'}; --include-self says it is meant; nothing run")
             return 2
         # The registry the placements came from is the one hostexec reads, however the operator tree is split from the engine.
-        reg_path = registry if registry is not None else roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True)
+        reg_path = registry if registry is not None else roots.hosts_registry(empty_is_set=True)
         unit_rows = units.run_units(args["op"], expected, run=units_run or units.hostexec_run(reg_path), me=who.get("agent"),
                                include_self=include_self, timeout=args["timeout"], sleep=sleep)
         if args["json"]:
@@ -2876,7 +2876,7 @@ def _inactive_control_agents(args: dict, asked: list[dict], *, registry: str | N
         return {}, {}
     if "error" in signing_key():
         return {}, {}   # nothing will be sent: the run says so once, below, and no host is asked first
-    states = units.control_states(asked, run or units.hostexec_run(registry if registry is not None else roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True)),
+    states = units.control_states(asked, run or units.hostexec_run(registry if registry is not None else roots.hosts_registry(empty_is_set=True)),
                                   CONTROL_STATE_TIMEOUT_S)
     inactive = {a: st for a, (st, _why) in states.items() if st in units.STOPPED_STATES}
     notes = {a: f"control agent {st}: asked through hostexec" for a, st in inactive.items()}
@@ -3497,7 +3497,7 @@ def keygen(args: dict, *, registry: str | None = None, run: Callable[..., Any] =
     `operator_key` in the registry, to commit like any other change. A key
     already registered is kept unless --force: a rotation invalidates every
     daemon's trust until the registry change is pulled."""
-    registry = roots.hosts_registry(engine=FABRIC_ROOT, empty_is_set=True) if registry is None else registry
+    registry = roots.hosts_registry(empty_is_set=True) if registry is None else registry
     who = gz_whoami() if who is None else who
     with open(registry, encoding="utf-8", errors="replace") as fh:
         reg = js.json_parse(fh.read())
@@ -3515,7 +3515,7 @@ def keygen(args: dict, *, registry: str | None = None, run: Callable[..., Any] =
     with open(registry, "w", encoding="utf-8") as fh:
         fh.write(js.stringify(reg, 2) + "\n")
     out(f"fabric-ctl: signing key made — private half in this login's store (FABRIC_CONTROL_SIGNING_KEY), public half in "
-        f"{os.path.relpath(registry, FABRIC_ROOT)} (operator_key of {who['host']}).")
+        f"{registry} (operator_key of {who['host']}).")
     # No sync: the key is never written into secrets.env (secrets_sync.py
     # STORE_ONLY); signing decrypts it from the store (review of #96).
     out("  next: commit the registry change; the fleet trusts it once it has pulled that commit.")

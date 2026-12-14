@@ -44,9 +44,11 @@ def scratch_root(tmp: str, distinct: bool = True) -> str:
                     ignore=shutil.ignore_patterns(*instance_fixtures.ROUTING_OPERATOR_IGNORE))
     for name in ("capabilities.json", "effort.json") if distinct else ():
         shutil.copy2(os.path.join(FIXTURE, name), os.path.join(root, "routing", name))
-    overlay = os.path.dirname(roots.routing_profiles(engine=root))    # step B: the operator's half sits in <root>/operator/routing
+    overlay = os.path.dirname(roots.routing_profiles(root=os.path.join(root, "operator")))    # step B: the operator's half sits in <root>/operator/routing
     os.makedirs(overlay)
     instance_fixtures.write_routing_overlay(overlay)
+    # Routing reads the exported operator, never <root>/operator; main() clears it between cases.
+    os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(root, "operator")
     os.makedirs(os.path.join(root, "runtime", "claude-code"))
     shutil.copy2(os.path.join(ROOT, "runtime", "claude-code", "aliases.json"),
                  os.path.join(root, "runtime", "claude-code", "aliases.json"))
@@ -106,9 +108,9 @@ def test_native_path_pins_haiku_and_sonnet_5_5_low_and_opus_5_5_above(tmp: str) 
     assert effort["session"] == "medium", effort["session"]
     assert {k: v["effort"]["level"] for k, v in got.items()} == {
         **dict.fromkeys(got, "medium"), "code-plan": "high", "code-review": "high"}, got
-    assert routing.review_grade_ok("claude-opus-5-5", root), "the native spelling is graded under anthropic/"
-    assert routing.review_grade_ok("claude-opus-5[1m]", root), "the reviewer of 2026-09-15 stays admitted"
-    assert not routing.review_grade_ok("claude-haiku-4-5", root)
+    assert routing.review_grade_ok("claude-opus-5-5"), "the native spelling is graded under anthropic/"
+    assert routing.review_grade_ok("claude-opus-5[1m]"), "the reviewer of 2026-09-15 stays admitted"
+    assert not routing.review_grade_ok("claude-haiku-4-5")
     ex = routing.exports("anthropic", root=root)
     assert {k: v["model"] for k, v in ex.items()} == {
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5", "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
@@ -125,7 +127,7 @@ def test_native_path_pins_haiku_and_sonnet_5_5_low_and_opus_5_5_above(tmp: str) 
     assert (s["model"], s["source"]) == ("claude-opus-5[1m]", "local"), s
     # An agent layer moves that agent's session and nobody else's (the test
     # replaces the live layers with its own, so it holds whatever they say).
-    prof = roots.routing_profiles(engine=root)
+    prof = roots.routing_profiles(root=os.path.join(root, "operator"))
     doc = json.load(open(prof, encoding="utf-8"))
     doc["agents"] = {"architect-cto-01": {"providers": {"anthropic": {"session": "claude-fable-5-1"}}}}
     json.dump(doc, open(prof, "w", encoding="utf-8"))
@@ -302,7 +304,7 @@ def test_the_session_level_is_judged_like_a_class(tmp: str) -> None:
     # class asks medium; code-low's acknowledgement already says so.
     doc["session"] = "code-low"
     json.dump(doc, open(path, "w", encoding="utf-8"))
-    prof = roots.routing_profiles(engine=root)
+    prof = roots.routing_profiles(root=os.path.join(root, "operator"))
     p = json.load(open(prof, encoding="utf-8"))
     p["defaults"]["providers"]["openrouter"]["session"] = "code-low"
     json.dump(p, open(prof, "w", encoding="utf-8"))
@@ -342,7 +344,7 @@ def test_a_profile_layer_names_its_sessions_level(tmp: str) -> None:
     layer's own level: nearest layer first, judged exact on the layer's
     session model, and refused where a provider launches no session."""
     root = scratch_root(tmp)
-    prof = roots.routing_profiles(engine=root)
+    prof = roots.routing_profiles(root=os.path.join(root, "operator"))
     p = json.load(open(prof, encoding="utf-8"))
     base = routing.session_effort("anthropic", root=root)
     p.setdefault("roles", {})["lawyer"] = {"providers": {"anthropic": {"session": "claude-opus-5-5",
@@ -509,12 +511,12 @@ def test_the_openai_review_model_is_graded_under_openai(tmp: str) -> None:
     Codex's bare id, compared as openai/<id> the way a native Claude id is
     compared as anthropic/<id>."""
     root = scratch_root(tmp, distinct=False)
-    assert "openai/gpt-6.1-sol" in routing.load_review_grade(root)["models"]
+    assert "openai/gpt-6.1-sol" in routing.load_review_grade()["models"]
     assert routing.ADAPTERS["openai"].openrouter_id("gpt-6.1-sol") == "openai/gpt-6.1-sol"
-    assert routing.review_grade_ok("gpt-6.1-sol", root, "openai")
-    assert routing.review_grade_ok("gpt-6.1-sol", root), "a bare Codex id is recognised without the provider"
-    assert not routing.review_grade_ok("gpt-6.1-sol", root, "openrouter"), "on the broker an id carries its vendor"
-    assert not routing.review_grade_ok("gpt-5-mini", root, "openai")
+    assert routing.review_grade_ok("gpt-6.1-sol", "openai")
+    assert routing.review_grade_ok("gpt-6.1-sol"), "a bare Codex id is recognised without the provider"
+    assert not routing.review_grade_ok("gpt-6.1-sol", "openrouter"), "on the broker an id carries its vendor"
+    assert not routing.review_grade_ok("gpt-5-mini", "openai")
     set_model(root, "openai", "code-review", "gpt-5-mini")
     assert any("providers.openai.code-review 'gpt-5-mini' is not in routing/policies/review-grade.json" in f
                for f in routing.check(root)), routing.check(root)
@@ -703,11 +705,11 @@ def test_only_live_tested_families_have_a_shim() -> None:
 
 def test_review_grade_gate_is_on_review_only(tmp: str) -> None:
     root = scratch_root(tmp)
-    assert routing.review_grade_ok("anthropic/claude-opus-5", root)
-    assert routing.review_grade_ok("anthropic/claude-opus-5[1m]", root)
-    assert routing.review_grade_ok("z-ai/glm-5.3", root), "admitted by architect-cto 2026-09-13"
-    assert not routing.review_grade_ok("z-ai/glm-5.3-flash", root)
-    assert not routing.review_grade_ok("z-ai/glm-5.2", root)
+    assert routing.review_grade_ok("anthropic/claude-opus-5")
+    assert routing.review_grade_ok("anthropic/claude-opus-5[1m]")
+    assert routing.review_grade_ok("z-ai/glm-5.3"), "admitted by architect-cto 2026-09-13"
+    assert not routing.review_grade_ok("z-ai/glm-5.3-flash")
+    assert not routing.review_grade_ok("z-ai/glm-5.2")
     set_model(root, "openrouter", "code-review", "z-ai/glm-5.3-flash")
     findings = routing.check(root)
     assert any("code-review" in f and "review-grade" in f for f in findings), findings
@@ -727,7 +729,7 @@ def test_a_trailing_newline_does_not_make_a_model_id_or_a_preset(tmp: str) -> No
     """`$` matches before a final newline; the committed JSON files carry
     arbitrary strings, so "x/y\\n" must read as the malformed id it is."""
     root = scratch_root(tmp)
-    path = roots.routing_policy("review-grade.json", engine=root)
+    path = roots.routing_policy("review-grade.json", root=os.path.join(root, "operator"))
     d = json.load(open(path, encoding="utf-8"))
     d["models"].append("z-ai/glm-5.3\n")
     json.dump(d, open(path, "w", encoding="utf-8"))
@@ -819,18 +821,45 @@ def test_an_exported_operator_outranks_the_handed_tree_for_its_data(tmp: str) ->
     doc["defaults"]["providers"]["anthropic"]["session"] = "claude-haiku-5-5"
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(doc, fh)
-    shutil.rmtree(os.path.dirname(roots.routing_policy("x", engine=engine)))
-    assert routing.resolve_session(root=engine, provider="anthropic")["model"] != "claude-haiku-5-5"
     saved = os.environ.get("AGENT_FABRIC_OPERATOR")
-    os.environ["AGENT_FABRIC_OPERATOR"] = operator
     try:
+        # The handed tree's own operator half is no longer a fallback: unexported, routing reads the login's
+        # clone (an empty home here), not <engine>/operator.
+        os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        with instance_fixtures.login_home_at(roots, os.path.join(tmp, "no-clone-home")):
+            try:
+                routing.resolve_session(root=engine, provider="anthropic")
+            except KeyError:
+                pass
+            else:
+                raise AssertionError("routing read <engine>/operator without an exported operator")
+        os.environ["AGENT_FABRIC_OPERATOR"] = operator
         assert routing.resolve_session(root=engine, provider="anthropic")["model"] == "claude-haiku-5-5"
-        assert routing.load_review_grade(engine).get("models"), "the review grade is the operator's"
+        assert routing.load_review_grade().get("models"), "the review grade is the operator's"
     finally:
         if saved is None:
             os.environ.pop("AGENT_FABRIC_OPERATOR", None)
         else:
             os.environ["AGENT_FABRIC_OPERATOR"] = saved
+
+
+def test_check_names_an_operator_file_it_cannot_find(tmp: str) -> None:
+    """With no marker, an absent review grade or profiles overlay is a finding naming the path, never the loaders'
+    defaults: an empty grade read every review model as ungraded, in lines that blamed the model (F4, review of
+    #890). The marker case stays the skip tests/test_operator_checks_elsewhere.py holds. Kills: the absence check
+    in check() removed (the misleading line returns, the path is unsaid)."""
+    root = scratch_root(tmp)
+    operator = os.environ["AGENT_FABRIC_OPERATOR"]
+    grade = roots.routing_policy("review-grade.json", root=operator)
+    profiles = roots.routing_profiles(root=operator)
+    assert not [f for f in routing.check(root) if "not found" in f], "the files present: no such finding"
+    os.remove(grade)
+    found = routing.check(root)
+    assert f"review-grade.json: not found at {grade}" in found, found
+    assert not [f for f in found if "is not in routing/policies/review-grade.json" in f], found
+    os.remove(profiles)
+    found = routing.check(root)
+    assert f"profiles.json: not found at {profiles}" in found, found
 
 
 def main() -> int:
@@ -871,9 +900,11 @@ def main() -> int:
         test_every_shim_has_its_source_under_version_control,
         test_every_class_rides_an_alias_and_only_the_review_class_shares,
         test_committed_files_are_clean,
+        test_check_names_an_operator_file_it_cannot_find,
     ]
     failures = 0
     for case in cases:
+        os.environ.pop("AGENT_FABRIC_OPERATOR", None)
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 case(tmp) if case.__code__.co_argcount else case()

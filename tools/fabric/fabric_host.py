@@ -28,8 +28,8 @@ always does. A path given as @fabric/<rel> is under the fabric checkout
 on the TARGET host, wherever its operator keeps it. ADR-010.
 
 Contract (ADR-040 Wave 9; ported from the bash fabric-host, which this keeps):
-  registry  roots.hosts_registry(engine=code_root()): AGENT_FABRIC_HOSTS_REGISTRY,
-            else the operator's tree, else THIS checkout's — whatever
+  registry  roots.hosts_registry(): AGENT_FABRIC_HOSTS_REGISTRY,
+            else the operator's tree (the login's clone unless exported) — whatever
             AGENT_FABRIC_ROOT (every session exports one) names. An answer
             roots cannot give is a refusal (exit 1), never the checkout's own
             file. It is exported, so hostexec, which keeps its own default,
@@ -85,7 +85,7 @@ def resolve_registry() -> str:
     sys.path.insert(0, HERE)
     try:
         import roots
-        path = roots.hosts_registry(engine=roots.code_root())
+        path = roots.hosts_registry()
     except Exception as e:  # noqa: BLE001 — any failure of the resolver is one refusal, never a fallback
         raise Refused(f"cannot resolve the hosts registry (tools/fabric/roots.py failed: {e.__class__.__name__}: {e})", 1) from None
     if not path:

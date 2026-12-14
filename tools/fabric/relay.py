@@ -29,10 +29,9 @@ TIMEOUT = 30
 
 
 def config_path(project: str) -> str:
-    # A project's integration is the operator's; the checkout the code is in
-    # stands in for the operator when none is exported, as this module took
-    # its tree from its own location, never AGENT_FABRIC_ROOT.
-    return roots.project_integration(project, "gzcoord", "config.json", engine=roots.code_root())
+    # A project's integration is the operator's: the exported operator, else the login's clone, never
+    # AGENT_FABRIC_ROOT.
+    return roots.project_integration(project, "gzcoord", "config.json")
 
 
 def channels(projects: list[str], env: dict[str, str]) -> tuple[list[tuple[str, str]], list[str]]:

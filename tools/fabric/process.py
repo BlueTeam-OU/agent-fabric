@@ -195,6 +195,13 @@ def end_group(proc: subprocess.Popen, label: str = "new-agent") -> None:
     try:
         stop_tree(proc, label)
     finally:
+        # Walked again: a program slow to start (a loaded host) spawns its helper after the walk above, inside the
+        # grace, where only stop_tree's own list held it; a signal there unwound past that list and the helper, in a
+        # session of its own, outlived the run (test_tools_install's SIGTERM-in-the-grace case, red under load).
+        # Only while the command is unreaped: a reaped pid can be another process's by now. returncode, not poll():
+        # poll() could reap the leader here, before the group signal below that must come first.
+        if proc.returncode is None:
+            helpers += [pid for pid in descendants(proc.pid) if pid not in helpers]
         for pid in helpers:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGKILL)

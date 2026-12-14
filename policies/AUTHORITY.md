@@ -36,6 +36,10 @@ apply to this whole repository.
 
 ## The rules
 
+The files these rows name under `identities/roles/`, `routing/policies/`, `policies/authority.json` and
+`memory/` live in the operator repository, `~/projects/blueteam-fabric` (ADR-045), and the rules apply to them
+there; the checks and guards named beside them are here.
+
 | what | who may change it | how it is made visible |
 |---|---|---|
 | `identities/roles/<role>/charter.md` (any role) | `fabric-coordinator` | `policies/check_charter_authority.sh` |

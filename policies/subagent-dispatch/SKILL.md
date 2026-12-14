@@ -97,9 +97,9 @@ settings: `routing/capabilities.json` binds each capability class
 (`code-low`, `code-medium`, `code-high`, `code-plan`, `code-review`) to a
 concrete model per provider, `routing/shims.json` binds a model family
 to its compatibility shim, and `runtime/openrouter/launch` resolves this
-agent's layers in `routing/profiles.json` (by role, by login, and the
+agent's layers in blueteam-fabric's `routing/profiles.json` (by role, by login, and the
 login's own `model-profile.local.json` — `fabric-model`), refuses a
-review model outside `routing/policies/review-grade.json`, and exports
+review model outside blueteam-fabric's `routing/policies/review-grade.json`, and exports
 `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,FABLE}_MODEL` before the exec —
 process env, which every subagent inherits — on the broker and on plain
 `claude` alike. The review class rides `fable` with `code-plan`, and one
@@ -188,7 +188,7 @@ learned one at a time, and each was load-bearing on its own:
   alias: `fable`, not `opus` — code-high rides `opus`, and one alias is
   one export, so a reviewer on `opus` is code-high's model. What the
   reviewer runs on is `code-review` in `routing/capabilities.json` (or a
-  profile layer), gated by `routing/policies/review-grade.json`
+  profile layer), gated by blueteam-fabric's `routing/policies/review-grade.json`
   (architect-cto's decision, not the dispatcher's), through its agent
   file — never the `fable` export, which is `code-plan`'s.
 - **The description prefix** stops a writing dispatch from wearing the

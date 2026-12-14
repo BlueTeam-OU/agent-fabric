@@ -14,7 +14,7 @@ needs on a host beyond the carrier's code, which is
   archive's own `install.sh` (§5 rule 4). The coordinator moves it, for the same reason.
 - the roster's schema, the renderer's inputs for each profile's
   `config.yaml` (§5 rule 2), and the client unit's program (§5 rule 5):
-  python-dev's, under `policies/authority.json`.
+  python-dev's, under the operator repository's `policies/authority.json`.
 
 The names, the framing, the receipt and the adapter channel are
 `communication/gzcoord/docs/CARRIER-CONTRACT.md`.
