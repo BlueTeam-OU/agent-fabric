@@ -3402,9 +3402,17 @@ def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None
         assert run("--project", proj, "--check")[0] == 2, "non-object file"
         write(target, json.dumps({"env": []}))
         assert run("--project", proj, "--write")[0] == 2, "non-dict env"
-        write(target, json.dumps({"hooks": {"Own": []}, "statusLine": "x"}))
-        code, err = run("--project", proj, "--check")
-        assert code == 1 and "Own" in err and "statusLine" in err, (code, err)
+        # A shared event's own group is dropped as surely as a foreign event; the template's own
+        # group in the sibling form is not a loss.
+        mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}
+        for flag, want_code in (("--check", 1), ("--write", 0)):
+            write(target, json.dumps({"hooks": {"Own": [], "PreToolUse": [mine, json.loads(stale)["hooks"]["PreToolUse"][0]]},
+                                      "statusLine": "x"}))
+            code, err = run("--project", proj, flag)
+            assert code == want_code, (flag, code, err)
+            assert 'hook event "Own"' in err and "statusLine" in err, (flag, err)
+            assert 'hook group under "PreToolUse"' in err and "echo mine" in err, (flag, err)
+            assert err.count("hook group under") == 1, (flag, "the template's own group is no loss", err)
         ghost = os.path.join(root, "ghost")
         assert run("--project", ghost, "--write")[0] == 2 and not os.path.exists(ghost), "no DIR is made"
         assert run("--project", "", "--write")[0] == 2 and not os.path.exists(os.path.join(root, ".claude")), \

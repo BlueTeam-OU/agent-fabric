@@ -40,6 +40,7 @@ TEMPLATE = os.path.join("runtime", "claude-code", "workspace", "settings.json")
 TARGET = os.path.join(".claude", "settings.json")
 ROOT_REF = "$CLAUDE_PROJECT_DIR"
 PROJECT_ROOT_REF = "${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}"
+SIBLING_ROOT_REF = "$CLAUDE_PROJECT_DIR/../agent-fabric"
 TEMPLATE_KEYS = ("statusLine", "hooks")
 
 
@@ -99,7 +100,17 @@ def project_losses(have: str | None, root: str = FABRIC) -> list[str]:
     lost = []
     hooks = doc.get("hooks")
     if isinstance(hooks, dict) and "hooks" in tpl:
-        lost += [f'hook event "{k}" is the project\'s own and is dropped' for k in hooks if k not in tpl["hooks"]]
+        for event, groups in hooks.items():
+            if event not in tpl["hooks"]:
+                lost.append(f'hook event "{event}" is the project\'s own and is dropped')
+                continue
+            # The sibling-path form is the template's group before the reroot, so it is no loss.
+            kept = [json.dumps(g, sort_keys=True) for g in tpl["hooks"][event]]
+            for g in groups if isinstance(groups, list) else [groups]:
+                form = json.dumps(g, sort_keys=True).replace(SIBLING_ROOT_REF, PROJECT_ROOT_REF)
+                if form not in kept:
+                    lost.append(f'hook group under "{event}" is the project\'s own and is dropped: '
+                                f'{json.dumps(g, sort_keys=True)}')
     if "statusLine" in doc and "statusLine" in tpl and doc["statusLine"] != tpl["statusLine"]:
         lost.append("statusLine is replaced by the template's")
     return lost
