@@ -105,6 +105,16 @@ check("the reason names a deletion of another path only: open", f is not None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")],
            why="gone.py is fine now")
 check("the reason names the path but no deletion: open", f is not None)
+for why, closes, what in (("deleted data.py", False, "another path whose name contains this one"),
+                          ("a.py was not removed", False, "a negated removal"),
+                          ("deleted `a.py`", True, "a backticked path after the word"),
+                          ("a.py was deleted", True, "the path before the word")):
+    f, _ = run("a.py:9", "fixed", {"paths": {"a.py": entry("not read")}}, lambda b, h: [M("a.py", None, "D")], why=why)
+    check(f"deleted path, reason {why!r} ({what}): {'closes' if closes else 'open as not_reviewed'}",
+          (f is None) == closes and (closes or f.not_reviewed_by == "2"))
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")],
+           why="the fix deletes gone.py", adjudication=True)
+check("an adjudication's reason naming the deletion closes (the reason reaches _unread)", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, lambda b, h: [M("other.py")])
 check("control: the same block, not deleted in the range: closes", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: None)
