@@ -203,11 +203,16 @@ def session_effort_row(provider: str, role: str | None, agent: str, local: dict[
         served = routing.session_effort(provider, role, agent, local)
         over = routing.merged_provider(provider, role, agent, local).get("session_effort")
         want = over["level"] if over else routing.load_effort().get("session")
-        if want in (routing.load_effort().get("classes") or {}):
-            want = (routing.resolve(want, provider, role, agent, local).get("effort") or {}).get("intent")
+        class_source = None
+        if not over and want in (routing.load_effort().get("classes") or {}):
+            klass_effort = routing.resolve(want, provider, role, agent, local).get("effort") or {}
+            class_source = f"{want} via {klass_effort.get('source')}"
+            want = klass_effort.get("intent")
     except (KeyError, ValueError) as exc:
         return {"model": None, "source": None, "error": str(exc)}
-    source = over["source"] if over else "effort.json"
+    # A class-named session takes its level from that class's own resolution, which a local layer can decide: the
+    # source names both, or the row would credit effort.json with a level it did not set.
+    source = over["source"] if over else class_source or "effort.json"
     if not want:
         outcome = "unset"
     elif served == want:
