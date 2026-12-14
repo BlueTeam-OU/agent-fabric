@@ -75,6 +75,10 @@ STRIPPED_RED = {
     # path: not an allowance, but a stripped copy has no policy, so it is red there on purpose.
     "tests/test_contributors.py": "one case reads what the committed authority.json grants devex-tooling (j574): the operator's own policy; skipped on a stripped copy",
     "tests/test_workingcopy.py": "the moved BlueTeam projects resolve under both organizations: a fact of the operator's registry",
+    # Since move-plan step D the operator is the login's clone, which a stripped copy's runner has none of, and the run drops
+    # AGENT_FABRIC_* (the CHECKS_ELSEWHERE marker included): a live() read there fails, as it must without the marker.
+    "tests/test_ssh_hosts.py": "one case pins the operator's committed hosts registry through known-hosts: the operator's own registry",
+    "tests/test_project_import.py": "the tree cases import beside a sibling the operator's projects registry holds: the operator's own registry",
 }
 
 # Read the live instance files in a way no source scan follows — a whole
