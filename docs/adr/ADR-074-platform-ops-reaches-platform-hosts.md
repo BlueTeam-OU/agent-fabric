@@ -76,9 +76,9 @@ same fence, for staging work as for production.
   session that may not follow it, and the owner chose the fence.
 - **The hypervisor credential loaded like a staging key, its acts on
   production gated by a rule.** No step before a staging machine is
-  sized. Lost: the account is scoped to the project's platform VMs and
-  the agents' host, so
-  a staging session would hold production and the agents' host, which
+  sized. Lost: the account acts on the node, production and the
+  agents' host among its guests (rule 7), so a staging session would
+  hold production and the agents' host, which
   the reason for the fence rules out.
 - **The hypervisor layer to a second role.** Keeps a hypervisor
   credential and a VM key in different hands. Deferred, not rejected:
@@ -147,16 +147,17 @@ credential is loaded without the word.
    What keeps the other environment's VM out is that VM's own firewall
    (gzapp's ADR-044 §5 rule 10), and that it holds no key.
 7. The hypervisor credential is the holder's use of the administrative
-   account the owner holds on the provider's node, scoped to the
-   owner's own guests there (gzapp's ADR-044 §2.8): the project's
-   platform VMs and the agents' host, which is a guest of the same node.
-   It is an account, not an ssh key. What it reaches is its effective
-   permissions on the node, not that list: as used so far it also
+   account the owner holds on the provider's node (gzapp's ADR-044
+   §2.8), an account, not an ssh key. What it reaches is its effective
+   permissions on the node: among its guests the project's platform VMs
+   and the agents' host, which is a guest of the same node, and as
+   used so far it also
    created a guest, placed install media on the node's storage and read
    the node's network configuration, so every act on the node through
    it, creating, resizing and removing guests and their storage
    included, is under this rule. Its permissions are read back and
-   written to the operator's live checks before the role's first
+   written to the operator's live checks before the next owner's word
+   for any credential of the account, and before the role's first
    launch. It rests as rule 3 keeps a key, never beside a VM
    key in one file, and is unlocked only behind rule 4's fence, for
    staging work as for production. It is never a way into a
@@ -186,8 +187,8 @@ credential is loaded without the word.
   approve.
 - An unlocked production key on fabric-h2 is a shell on production's
   `op` for whoever runs as that login while it is loaded, and an
-  unlocked hypervisor credential is every guest it is scoped to for the
-  same people (rule 4). devex-tooling's token moves out of its store, and
+  unlocked hypervisor credential is every act its permissions on the
+  node allow, every guest's included, for the same people (rule 4). devex-tooling's token moves out of its store, and
   a VM on that node is created only on an owner's word. The operator's ADR-069 inventory gains that row in
   the change that creates the login (operator-fabric-h2's job j271).
 
@@ -223,4 +224,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 
 | Date | Amendment | Effect |
 |---|---|---|
-| 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, scoped to the project's platform VMs and the agents' host, is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
+| 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |

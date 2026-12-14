@@ -10,9 +10,12 @@ hypervisor "under rule 4's gate", which a session had to choose to
 follow. The blind review of BlueTeam-OU/agent-fabric#881 found that the
 hypervisor credential stayed loaded outside the fence. gzapp's ADR-044
 §2.8 says what it is: the owner's administrative account on the
-provider's node, scoped to the owner's own guests there: the
-project's platform VMs and the agents' host. That scope holds
-production and the agents' host, so §4's "a staging session holds
+provider's node. Its reach is its effective permissions on the node,
+not a list of guests: as used so far it created a guest, placed
+install media on the node's storage and read the node's network
+configuration, and its guests hold production and the agents' host.
+Rule 7 has the permissions read back before the next owner's word for
+any credential of the account. So §4's "a staging session holds
 nothing that reaches production" was not true. The owner chose the
 fence on 2026-12-14, in the coordinator's session ("fence it as you
 recommend"): the credential is unlocked only for work an owner's word

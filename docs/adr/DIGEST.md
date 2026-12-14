@@ -1846,7 +1846,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   stores no core dump first, read back (§5 rule 5).
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a
-  way into a guest and reaches every guest it is scoped to (§5 rules 6,
-  7). ADR-048 rule 8's exception (rule 8).
+  way into a guest, and reaches what its effective permissions on the
+  node allow (guests, their storage, node reads), read back before the
+  next owner's word for it (§5 rules 6, 7). ADR-048 rule 8's exception
+  (rule 8).
 - A 2026-12-14 — the hypervisor account is behind the production fence, devex-tooling's token of it too (rules 4, 5, 7).
 - Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
