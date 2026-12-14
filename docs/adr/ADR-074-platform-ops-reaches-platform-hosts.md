@@ -123,9 +123,10 @@ credential is loaded without the word.
    are never read from `ssh-keyscan`, a first connection's prompt or
    `accept-new`, which trust whatever answers on the network the key is
    about to cross. The holder's ssh to a platform host names that file
-   as `UserKnownHostsFile` and runs with `StrictHostKeyChecking yes` and
-   `UpdateHostKeys no`, so ssh neither learns a key the host announces
-   nor drops one it stops offering: the file changes only by hand. A
+   as `UserKnownHostsFile`, with `GlobalKnownHostsFile none`,
+   `StrictHostKeyChecking yes` and `UpdateHostKeys no`, so ssh trusts no
+   other file, neither learns a key the host announces nor drops one it
+   stops offering: the file changes only by hand. A
    key that differs from the pin is a refusal said to the owner, and it
    is re-pinned only from a new read on the host.
 3. The holder makes one ssh key per platform host, in its own account
@@ -238,4 +239,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
-| 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
+| 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |

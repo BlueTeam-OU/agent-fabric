@@ -55,5 +55,7 @@ OpenSSH's `UpdateHostKeys` is on by default with the default files, so
 after a pinned key authenticates, ssh adds every other key the host
 announces and drops pinned keys it no longer offers, which learns a key
 with no read on the host. Naming a dedicated `UserKnownHostsFile` turns
-that off, and the rule also says `UpdateHostKeys no`, as moveto's and
-`ssh-operator.sh`'s own dedicated file does for fabric hosts.
+that off, as it does for moveto's and `ssh-operator.sh`'s dedicated file
+of fabric hosts, and the rule also says `UpdateHostKeys no` outright. The
+re-review added `GlobalKnownHostsFile none`, so a key in the host's
+system-wide file is not trusted either.
