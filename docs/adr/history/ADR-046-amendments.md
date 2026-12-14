@@ -35,11 +35,13 @@ names. Of three ways out (name the use in ADR-048, give up the
 worktree as the starting folder, or let `enter-ssh` take a worktree),
 the owner chose on 2026-12-14 in the coordinator's session ("as you
 recommend, 2 than 3 later low priority") to give it up for now: the
-action runs `moveto <account>`, entered over the pinned sshd in the
-account's `~/projects` as the deck enters it anyway, and prints the
-worktree's path for the person to change into, which was the spec's
-fallback before the action was ratified. It reaches every account,
-on any host, and never chooses sudo. Letting `enter-ssh` take a
+action runs `moveto <account>`, entered in the account's `~/projects`
+as the deck enters it anyway, and prints the worktree's path for the
+person to change into, which was the spec's fallback before the action
+was ratified. It never chooses sudo itself: moveto uses ssh where the
+account's host has a pinned sshd, sudo only for a local account on a
+host with none, and refuses an account on another host with none,
+which the pane then shows (round 2 of the same review, F9). Letting `enter-ssh` take a
 worktree widens a security fence and is queued as its own decision.
 Nothing of the action is built yet (agent-fabric-fleetdeck has no
 selection file and no worktree action), so no code changes with this.
