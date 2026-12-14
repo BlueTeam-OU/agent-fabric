@@ -1277,14 +1277,15 @@ its record disagree, the record wins. Look it up, never read it whole:
   fabric-ref, operator checks elsewhere,
   AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
 
-### ADR-046 — Fleet views: the fleet's state read on demand, read-only (Accepted)
+### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
 
 - `tools/fabric/fleet.py` is the one reader for the views: a record per
   account, each value with its source and time; a failed section is a
   value, never a missing account (§5 rule 1).
-- Sections by cost class, a shared 0600 cache (§5 rule 2).
-- A view fetches on open and while focused, and only reads: no herdr
-  socket, no signed action, no environment or transcript (§5 rules 3–4).
+- Sections by cost class, a shared cache in a 0700 directory (§5 rule 2).
+- A view fetches on open and while focused, and acts on nothing: it
+  writes only its cache and a selection file; no herdr socket, no signed
+  action, no environment or transcript (§5 rules 3–4).
 - Two named bridges until the cutover: `/proc` resources, closed jobs
   through the host executor (rules 5–6).
 - Comparisons show resources and counts, never verified work (§5 rule 7).

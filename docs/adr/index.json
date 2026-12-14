@@ -464,7 +464,7 @@
     {
       "number": "046",
       "file": "ADR-046-fleet-views-read-on-demand.md",
-      "title": "Fleet views: the fleet's state read on demand, read-only",
+      "title": "Fleet views: the fleet's state read on demand; a view acts on nothing",
       "status": "Accepted",
       "date": "2026-10-09",
       "pillar": "P1",

@@ -128,7 +128,9 @@ credential is loaded without the word.
    loaded. What the fence does not stop: between the word and the
    removal, a session of the holder's, and whoever can act as the
    holder's login on the agents' host — that host's operator, who holds
-   sudo there, and the coordinator through hostexec (ADR-048 §5 rule 1).
+   sudo there, and the coordinator through hostexec (ADR-048 §5 rule 1);
+   and an account's secret, or a ticket made from it, that a session
+   obtained in that window, which the removal does not revoke.
 5. Before a key is unlocked on the agents' host, that host has no
    unencrypted swap and stores no core dump, read back and written to
    `docs/live-checks/` (gzapp's ADR-044 §2.8).
@@ -141,9 +143,9 @@ credential is loaded without the word.
    (gzapp's ADR-044 §5 rule 10), and that it holds no key.
 7. The hypervisor credential is the holder's use of the administrative
    account the owner holds on the provider's node, scoped to the
-   project's VMs (gzapp's ADR-044 §2.8): an account, not an ssh key, and
-   it reaches every guest it is scoped to, production and the agents'
-   host among them. It rests as rule 3 keeps a key, never beside a VM
+   owner's own guests there (gzapp's ADR-044 §2.8): the project's
+   platform VMs and the agents' host, which is a guest of the same node.
+   It is an account, not an ssh key, and it reaches each of them. It rests as rule 3 keeps a key, never beside a VM
    key in one file, and is unlocked only behind rule 4's fence, for
    staging work as for production. It is never a way into a
    guest: no command, file, password or key call through the guest
@@ -168,7 +170,7 @@ credential is loaded without the word.
   `op` for whoever runs as that login while it is loaded, and an
   unlocked hypervisor credential is every guest it is scoped to for the
   same people (rule 4). Operator ADR-069's inventory gains that row in
-  the change that creates the login (job j271).
+  the change that creates the login (fabric-coordinator's job j271).
 
 ## 7. Future Evolution
 

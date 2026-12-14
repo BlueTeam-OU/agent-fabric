@@ -1,4 +1,4 @@
-# ADR-046 — Fleet views: the fleet's state read on demand, read-only
+# ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing
 
 **Date:** 2026-10-09
 **Status:** Accepted
@@ -63,7 +63,7 @@ bridge visible rather than silent.
    states and presence (cheapest); open jobs, usage, host and fabric;
    pull requests, closed jobs and accounts (read only when a view shows
    them); tokens and disk (read only when asked for). A shared cache under
-   `$XDG_RUNTIME_DIR/fabric-fleet/`, mode 0600, serves a fresh entry to
+   `$XDG_RUNTIME_DIR/fabric-fleet/`, a directory of mode 0700, serves a fresh entry to
    every view. Pull requests are read in every repository
    `projects/registry.json` names, not only agent-fabric's; a pull
    request's detail (body, reviews, commits, files) only when a view opens
@@ -145,4 +145,4 @@ The body above reads current; each change's full note is in [history/ADR-046-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-13 | A view may open a pane at a job's worktree; outside text is data; worktree state through the control plane | §5 rule 2: pull requests in every registered repository, their detail when opened; a job's worktree state through ADR-029's `worktree` read only; rule 4: a person's key opens a new pane running `moveto` at a job's worktree (the owner's word); rule 8: outside text shown as data, escapes stripped |
-| 2026-12-13 | The worktree action learns the job from a per-pane selection file | §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |
+| 2026-12-13 | The worktree action learns the job from a per-pane selection file | §2, §5 rule 4: while a job's detail is shown the view keeps a 0600 per-pane file naming the login and job; the action takes the focused pane's, trusts only the job's id, opens nothing for an unexpected file |
