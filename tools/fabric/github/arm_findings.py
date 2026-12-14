@@ -91,33 +91,16 @@ class Reading:
 RangeRecords = Callable[[str, str], "list[tuple[str, str | None, str]] | None"]
 
 
-DELETION_WORD = r"(?:delet|remov)(?:ed|es|ing)"
-_EDGE_BEFORE, _EDGE_AFTER = r"(?:^|(?<=[\s`'\",;:(]))", r"(?=$|[\s`'\",;:)])"
-
-
-def _names_deletion(reason: str, path: str) -> bool:
-    """The judgement's own reason says `path` was deleted or removed. A fix that deletes the finding's file leaves a
-    reviewer nothing to read at the judging head, so the block cannot mark it read; the reason is where the reviewer
-    says what became of it.
-    The path must be a whole token and the deletion word adjacent to it ("deleted a.py", "a.py was removed"): a
-    substring test closes a.py on "data.py", and a deletion word anywhere closes it on "a.py was not removed" or
-    "deletes data.py", each a finding closed that no review judged."""
-    p = re.escape(path)
-    token = rf"{_EDGE_BEFORE}{p}{_EDGE_AFTER}"
-    quote = r"[`'\"]?"
-    before = rf"\b{DELETION_WORD}\s+{quote}{token}"
-    after = rf"{token}{quote}\s+(?:(?:is|was|has been)\s+)?{DELETION_WORD}\b"
-    return re.search(before, reason, re.I) is not None or re.search(after, reason, re.I) is not None
-
-
-def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, cache: dict, reason: str = "") -> str:
+def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, cache: dict) -> str:
     """"not read" when the judging review did not read the finding's path and the path is in its range; "range unknown"
     when only a range that cannot be read keeps it from being outside; "" otherwise.
     post_review refuses a block naming a path outside its range, so a fix-range re-review can never mark an untouched
     path read: such a path keeps today's reading (the judgement closes), or the gate would hold every not-real, and
     every fix landed in another file, open forever. Within the range:
-      - the path deleted at the judging head closes the finding when the block marks it read or the judgement's
-        `reason` names the deletion (_names_deletion); with neither it is "not read";
+      - a path the judging range deletes is judged like any other, by its own entry or the default: a fix that
+        deletes the finding's file leaves nothing to read at the head, so the block's mark is the reviewer's word
+        that the deletion was read (gzapp#1295 F2). Never by the judgement's prose: a guard decides from fields;
+        matching a deletion in free text closed findings on negations and other files' names (#893 F1, F8);
       - a path renamed in the range is the block's to name by either name, and not read under either is not read;
       - an own entry decides; a path left to `default` is in the range only if the range says so, and a range that
         cannot be read is unknown, held open, never assumed outside.
@@ -139,10 +122,6 @@ def _unread(f: Finding, body: str, marker, range_records: RangeRecords | None, c
     records = cache[key]
     names = {path}
     if records is not None:
-        if any(st == "D" and p == path for st, _, p in records):
-            if cov.paths.get(path, (None,))[0] == review_coverage.READ or _names_deletion(reason, path):
-                return ""
-            return "not read"
         names |= {p for _, src, p in records if src == path} | {src for _, src, p in records if p == path and src}
     unknown = False
     for name in names:
@@ -246,7 +225,7 @@ def read(reviews: list, trusted: set[str], range_records: RangeRecords | None = 
             out.unknown.append(f"review {rid} (machine lines do not parse: {'; '.join(parsed.malformed) or 'malformed'})")
             continue
         # Judged before this review's own findings are added: a review never judges what it raises itself.
-        for label, verdict, reason in parsed.judgements:
+        for label, verdict, _ in parsed.judgements:
             # Never a Finding raised on this review's own head, unless its base is that head: a second engine's
             # review of the same range raises its own F1, which this judgement never saw, whether the two bases start
             # two chains (#437 round 3 F5) or continue one (both on a chain's head h0, #437 round 4 F8); closing it
@@ -263,7 +242,7 @@ def read(reviews: list, trusted: set[str], range_records: RangeRecords | None = 
             pool.sort(key=lambda f: -f.order)
             if verdict in CLEARS:
                 pool = [f for f in pool if f.open] + [f for f in pool if not f.open]
-            _apply(pool, verdict, rid, body, marker, range_records, cache, reason)
+            _apply(pool, verdict, rid, body, marker, range_records, cache)
         for label, level in parsed.findings:
             path, summary = _where(body, label)
             out.findings.append(Finding(rid, marker.head, chain, order, label, level, path, summary))
@@ -286,22 +265,21 @@ def _adjudicate(out: Reading, rid: str, marker, body: str, superseded: bool, ran
                 why = "it raises findings, which no later review would judge: an adjudication judges only"
             out.unknown.append(f"review {rid} (an adjudication: {why})")
         return
-    for label, verdict, reason in parsed.judgements:
+    for label, verdict, _ in parsed.judgements:
         pool = sorted((f for f in out.findings if f.label == label and f.head == marker.base and f.head != marker.head),
                       key=lambda f: -f.order)
         if verdict in CLEARS:
             pool = [f for f in pool if f.open] + [f for f in pool if not f.open]
-        _apply(pool, verdict, rid, body, marker, range_records, cache, reason)
+        _apply(pool, verdict, rid, body, marker, range_records, cache)
 
 
-def _apply(pool: list[Finding], verdict: str, rid: str, body: str, marker, range_records, cache: dict,
-           reason: str = "") -> None:
+def _apply(pool: list[Finding], verdict: str, rid: str, body: str, marker, range_records, cache: dict) -> None:
     """One judgement on the first of `pool`. A clearing one on an open finding whose path the judging review did not
     read closes nothing (_unread); a finding already closed is not reopened by that, so it is left as it is."""
     if not pool:
         return
     f = pool[0]
-    why = _unread(f, body, marker, range_records, cache, reason) if verdict in CLEARS and f.open else ""
+    why = _unread(f, body, marker, range_records, cache) if verdict in CLEARS and f.open else ""
     if why:
         f.not_reviewed_by, f.range_unknown = rid, why == "range unknown"
         return

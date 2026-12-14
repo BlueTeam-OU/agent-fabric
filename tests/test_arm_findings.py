@@ -42,9 +42,9 @@ def M(path: str, src: str | None = None, st: str = "M") -> tuple:
     return (st, src, path)
 
 
-def run(path: str, verdict: str, cover: dict | None, range_paths=None, adjudication: bool = False, why: str = "because"):
+def run(path: str, verdict: str, cover: dict | None, range_paths=None, adjudication: bool = False):
     raised = review(1, H0, H1, F1.format(path=path))
-    judge = review(2, H1 if not adjudication else H1, H2, f"Judgement: F1 | {verdict} | {why}\nFinding: none", cover,
+    judge = review(2, H1 if not adjudication else H1, H2, f"Judgement: F1 | {verdict} | because\nFinding: none", cover,
                    adjudication)
     got = arm_findings.read([raised, judge], {"me"}, range_paths)
     return got.open[0] if got.open else None, got
@@ -89,32 +89,20 @@ f, _ = run("new.py:9", "fixed", {"paths": {"old.py": entry("not read")}}, lambda
 check("finding on the new name, the block names the source not read: open", f is not None)
 f, _ = run("old.py:9", "fixed", {"paths": {}, "default": entry("not read")}, lambda b, h: [M("new.py", "old.py", "R")])
 check("renamed in the range, default not read: open", f is not None)
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, lambda b, h: [M("gone.py", None, "D")])
-check("deleted in the range, block marks it read: closes (j181)", f is None)
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")],
-           why="the fix deletes gone.py")
-check("deleted in the range, marked not read but the reason names the deletion: closes (j181)", f is None)
-f, _ = run("gone.py:9", "fixed", {"paths": {}, "default": entry("not read")}, lambda b, h: [M("gone.py", None, "D")],
-           why="gone.py was removed")
-check("deleted in the range, default not read, the reason names the removal: closes (j181)", f is None)
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")])
-check("deleted in the range, neither a read mark nor a named deletion: open as not_reviewed", f is not None and f.not_reviewed_by == "2")
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")],
-           why="deleted other.py")
-check("the reason names a deletion of another path only: open", f is not None)
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")],
-           why="gone.py is fine now")
-check("the reason names the path but no deletion: open", f is not None)
-for why, closes, what in (("deleted data.py", False, "another path whose name contains this one"),
-                          ("a.py was not removed", False, "a negated removal"),
-                          ("deleted `a.py`", True, "a backticked path after the word"),
-                          ("a.py was deleted", True, "the path before the word")):
-    f, _ = run("a.py:9", "fixed", {"paths": {"a.py": entry("not read")}}, lambda b, h: [M("a.py", None, "D")], why=why)
-    check(f"deleted path, reason {why!r} ({what}): {'closes' if closes else 'open as not_reviewed'}",
-          (f is None) == closes and (closes or f.not_reviewed_by == "2"))
-f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: [M("gone.py", None, "D")],
-           why="the fix deletes gone.py", adjudication=True)
-check("an adjudication's reason naming the deletion closes (the reason reaches _unread)", f is None)
+# j181 / #893: a path the judging range deletes is judged by the block's mark like any other path; gzapp#1295 F2
+# was judged fixed with its deleted path marked read and stayed open under the old "never read" rule.
+DEL = lambda b, h: [M("gone.py", None, "D")]  # noqa: E731
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, DEL)
+check("deleted in the judging range, its own entry read: closes", f is None)
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, DEL)
+check("deleted in the judging range, its own entry not read: open as not_reviewed",
+      f is not None and f.not_reviewed_by == "2")
+f, _ = run("gone.py:9", "fixed", {"paths": {}, "default": entry("not read")}, DEL)
+check("deleted in the judging range, left to a not-read default: open", f is not None and f.not_reviewed_by == "2")
+f, _ = run("gone.py:9", "fixed", {"paths": {}, "default": entry("read")}, DEL)
+check("deleted in the judging range, left to a read default: closes", f is None)
+f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, DEL, adjudication=True)
+check("an adjudication marking the deleted path read closes it too", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("read")}}, lambda b, h: [M("other.py")])
 check("control: the same block, not deleted in the range: closes", f is None)
 f, _ = run("gone.py:9", "fixed", {"paths": {"gone.py": entry("not read")}}, lambda b, h: None)

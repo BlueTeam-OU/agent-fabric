@@ -909,9 +909,8 @@ def check_open_findings(repo: str, num: str, pr: dict, defers: list, refuse) -> 
                               f" not read that review's range (run arm from a clone of {repo} that has its commits)"
                               if f.range_unknown else
                               f" NOT_REVIEWED: review {f.not_reviewed_by} judged it fixed or not real but its coverage did"
-                              f" not read {f.path}, so it closes nothing; a review that reads it must judge it, or,"
-                              f" where its range deletes {f.path}, one that marks it read or names its deletion"
-                              f" in the judgement (ADR-065 rule 5)")
+                              f" not read {f.path}, so it closes nothing; a review that reads it, or that marks it"
+                              f" read where its range deletes it, must judge it (ADR-065 rule 5)")
                              if f.not_reviewed_by else "") for f in still[:5])
         rest = still[5:]
         more = (f" (and {len(rest)} more, {sum(1 for f in rest if f.not_reviewed_by)} of them NOT_REVIEWED)"
