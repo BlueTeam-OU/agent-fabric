@@ -78,7 +78,9 @@ to exercise the method.
 - **edge-hosting** owns names, certificates and the edge in front of
   the platform; the forward inward is yours, and a failure on the seam
   is diagnosed together.
-- **devex-tooling** owns the CI that builds the images; you own what
+- **devex-tooling** holds its own API token of the hypervisor account,
+  behind the same fence as yours (rule 7), and owns the CI that builds
+  the images; you own what
   happens once one is released to a machine.
 - **The owner** gives the word for production and the hypervisor and
   the passphrase, and holds the passphrase off the node; you bring one recommendation with its gap

@@ -18,6 +18,15 @@ fence on 2026-12-14, in the coordinator's session ("fence it as you
 recommend"): the credential is unlocked only for work an owner's word
 names, staging work included.
 
+A full review of the next head found that devex-tooling has held an API
+token of the same account in its own store since 2026-11-09 (it created
+`fabric-h2` with it, j320), so §1's "the hypervisor layer has no holder"
+was wrong and the fence could be walked past. The owner chose, on
+2026-12-14 in the same session ("keep it and put it behind the fence"),
+to keep the token and fence it: rule 7 puts every credential of the
+account an agent holds under rule 3's custody and rules 4 and 5, and the
+token leaves devex-tooling's store before the role's first launch.
+
 Rule 4 also names who reaches a loaded key or credential besides the
 holder's session: the agents' host's operator, who holds sudo, and the
 coordinator through hostexec, and that a secret or ticket a session obtained in the window outlives the removal. Rule 1 says how a dotted project id

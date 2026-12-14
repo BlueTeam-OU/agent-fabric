@@ -3,7 +3,7 @@
 **Date:** 2026-12-13
 **Status:** Accepted
 **Ratified:** owner, 2026-12-13, in the coordinator's session ("ADR-074 accepted")
-**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account behind the same fence); drafted by fabric-coordinator
+**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account, and devex-tooling's token of it, behind the same fence); drafted by fabric-coordinator
 **Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what the agents' host must hold before such a key is unlocked there
 **Pillar:** P3
 **Class:** engine
@@ -32,7 +32,9 @@ argues against one role running both the edge and the origin. No agent
 holds an ssh key that reaches another account (ADR-048 §5 rule 8), the
 only exception being the coordinator's key on a reached host's operator.
 And the hypervisor layer, which the owner gave a new role on 2026-11-05,
-has no holder.
+has no role: devex-tooling holds an API token of the same account in its
+own store, with which it created `fabric-h2` (its j320), loaded whenever
+its sessions run.
 
 The agents' host is not ready for such a key either: read on
 2026-12-13, fabric-h2's swap is a plain LVM volume and systemd-coredump
@@ -127,8 +129,8 @@ credential is loaded without the word.
    lifetime, and removed when that work ends or the lifetime does; the
    word is quoted in the job that used it. A staging host's key may stay
    loaded. What the fence does not stop: between the word and the
-   removal, a session of the holder's, and whoever can act as the
-   holder's login on the agents' host — that host's operator, who holds
+   removal, the session the word was given to, and whoever can act as the
+   login that holds it on the agents' host — that host's operator, who holds
    sudo there, and the coordinator through hostexec (ADR-048 §5 rule 1);
    and an account's secret, or a ticket made from it, that a session
    obtained in that window, which the removal does not revoke.
@@ -152,7 +154,12 @@ credential is loaded without the word.
    staging work as for production. It is never a way into a
    guest: no command, file, password or key call through the guest
    agent, no console login to administer it, no read of its disks
-   (gzapp's ADR-044 §5 rule 12).
+   (gzapp's ADR-044 §5 rule 12). Every other credential of that account
+   an agent holds is under the same custody and fence: devex-tooling's
+   API token rests as rule 3 keeps a key, out of its store and never
+   through `fabric-secrets sync`, and is unlocked only behind rules 4
+   and 5, for the work an owner's word names; it leaves devex-tooling's
+   store before `platform-ops-<project>` is first launched.
 8. ADR-048 §5 rule 8's exception covers rule 3's keys, by an amendment
    of that record in the same change as this one. The hypervisor
    credential is no ssh key to an account; rule 7 governs it.
@@ -171,7 +178,8 @@ credential is loaded without the word.
 - An unlocked production key on fabric-h2 is a shell on production's
   `op` for whoever runs as that login while it is loaded, and an
   unlocked hypervisor credential is every guest it is scoped to for the
-  same people (rule 4). Operator ADR-069's inventory gains that row in
+  same people (rule 4). devex-tooling's token moves out of its store, and
+  a VM on that node is created only on an owner's word. Operator ADR-069's inventory gains that row in
   the change that creates the login (fabric-coordinator's job j271).
 
 ## 7. Future Evolution
@@ -202,4 +210,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 
 | Date | Amendment | Effect |
 |---|---|---|
-| 2026-12-14 | the hypervisor account is behind the production fence | §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6: the hypervisor credential, scoped to the project's platform VMs and the agents' host, is unlocked only behind rule 4's fence and rule 5's precondition; who else reaches a loaded key or credential |
+| 2026-12-14 | the hypervisor account is behind the production fence | §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6: the hypervisor credential, scoped to the project's platform VMs and the agents' host, is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
