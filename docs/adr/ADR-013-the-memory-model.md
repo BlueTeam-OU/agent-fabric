@@ -106,7 +106,11 @@ the report. A project's entry may be scoped: `"scope": "others"` is a
 name the project may say in its own slices and nobody else may;
 `"scope": "own"` is a name withheld in the project's own slices only,
 which every other project's corpus may say. Neither scope lifts an entry
-from the fabric's domain slices, read in every project. A language or
+from the fabric's domain slices, read in every project. A project's list
+may also ask, with `"other_projects"`, that every other registered
+project's name be withheld from its own slices, less the projects it
+names in `allow`; the names come from the registry when the list is
+read, and hold in that project's slices only. A language or
 script name is not a place name, and a path is not matched.
 
 ## 3. Alternatives Considered
@@ -206,7 +210,16 @@ arrive, and each can be traced to who learnt it, where and when.
     carries a hit. A project slice is held to its project's view: an
     entry of another project's list scoped `"others"` holds there, one
     scoped `"own"` does not; a domain slice is held to every entry. A
-    scope in `policies/hygiene.json` is refused.
+    scope in `policies/hygiene.json` is refused. A project list's
+    `"other_projects"` holds every registered project's id, old id and
+    repository name, but that project's own, agent-fabric's, the
+    operator's, its own client's settings project's (the registry's
+    `client`, that client's `settings_repo`) and those in its `allow`,
+    in that project's own slices
+    and nowhere else: not in a domain slice, not in another project's,
+    not in a claim re-homed out of it. A list that asks for them where
+    the registry cannot be read, or allows an id the registry does not
+    know, is refused.
 11. The drain report merges every run of one stamp (one per bundle):
     each bundle's harvest under `harvest_sources`, telemetry per
     agent@host, `files` as the tree holds them after the last run.
@@ -311,3 +324,4 @@ The body above reads current; each change's full note is in [history/ADR-013-ame
 | 2026-10-10 | Truth is judged where it lives: anchors, flags, horizons | §5 rules 11, 12, 14 and 15: the drain report lists flags, marks, applied corrections, retitles and horizons; a shared correction names `shared_with` and its author retires what it replaces; the write-time check asks for anchors and warns on events; rule 15 added, truth judged by the role's holder; each unbuilt behaviour is marked decided, not yet built (agent-fabric ADR-050) |
 | 2026-11-21 | A hygiene entry may hold in its own project only | §2 Hygiene and §5 rule 10: `"scope": "own"` beside `"others"`; a domain slice is held to every entry (owner, 2026-11-19) |
 | 2026-11-21 | fabric-coordinator's domain slices in agent-fabric's index only | §2 Two tiers and §5 rule 8: a project's generated index no longer lists fabric-coordinator's domain slices, and lint does not ask for them; built in #621 |
+| 2026-12-15 | A project may withhold every other project's name | §2 Hygiene and §5 rule 10: `"other_projects"` in a project's list, derived from the registry, less its `allow`; held in that project's own slices only |

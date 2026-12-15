@@ -398,9 +398,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   keep every entry (§2, rule 10).
 - A 2026-11-21 — fabric-coordinator's domain slices are listed in
   agent-fabric's index only, never a project's (§2, rule 8).
+- A 2026-12-15 — a project's hygiene list may withhold every other
+  registered project's name (`other_projects`, less its `allow`) in its
+  own slices only (§2, rule 10).
 - Keywords: memory, knowledge, slice, drain, harvest, assemble, roles_class,
   domain, solution, rationale, workflow, threads, INDEX, provenance,
-  watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own.
+  watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own,
+  other_projects, other projects.
 
 ### ADR-014 — The memory assembler's rules: contested claims, same-agent retitle, corrections (Accepted)
 
