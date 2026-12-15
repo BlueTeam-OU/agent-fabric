@@ -34,6 +34,10 @@ def has_owner_word(basis: str) -> bool:
 def has_no_ci_word(basis: str) -> bool:
     # A word of its own, not a longer form of the owner's word: "owner's word" must not lift the checks gate, and this
     # one must not lift the count gate (has_owner_word's pattern does not match it, and that is kept).
+    # The phrase is read whatever role arms: the owner's no-CI word reaches arm typed by an agent session, as the owner's
+    # word does, so a role check would refuse the owner's route and stop no one else. "Never an authority's" (ADR-019
+    # rule 4) is held by reading it from the basis alone, never from an AUTHORIZES or a bound session; who may write it
+    # is the auto-mode classifier's (A 2026-12-16).
     return re.search(r"owner('|’)s no-CI word", basis, re.I) is not None
 
 

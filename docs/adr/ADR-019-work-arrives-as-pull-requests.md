@@ -179,7 +179,11 @@ not on a pipe's exit status.
    the operator, keeps its authority meanwhile; and the owner's no-CI word (a PR-mode repository with no CI
    at all) is the owner's alone, never an authority's: a repository
    without CI is given direct mode or CI in its policy rather than an
-   authority's word per PR (A 2026-11-21). Nobody waits idle on a word: where
+   authority's word per PR (A 2026-11-21). `fabric-pr arm` reads that
+   word from the basis alone, as it reads the owner's word: neither an
+   `AUTHORIZES` nor an authority's bound session lifts a head with no
+   check, and which session may write the phrase is the auto-mode
+   classifier's to hold, as for the owner's word (A 2026-12-16). Nobody waits idle on a word: where
    the dry-run names an arming authority the agent asks it by
    `REQUEST`, never the owner, and works on a job in another repository
    until the word arrives, since a commit on this PR would move the
@@ -376,3 +380,4 @@ The body above reads current; each change's full note is in [history/ADR-019-ame
 | 2026-12-05 | a fold or a sync is judged at its merge | §5 rule 4: only the branch's first-parent line is judged; a commit off it is admitted by the word on the merge that brings it, so an upstream sync longer than `refuse_over` takes one word; a fast-forwarded sync is judged commit by commit |
 | 2026-12-10 | A record of documents commits straight to main too | §5 rule 1: direct mode is not only for brand copy; a repository one role keeps as a record of documents, with no build, declares it as well, its `pr_paths` adding the instruction files and `.agent-fabric/` (the owner, 2026-12-10) |
 | 2026-12-12 | an EL 10 red is filed while another stripped job is open | §6: scheduled-red's marker names the failed job since #681 (python-dev-02's j176), so an open job for one job of `stripped-nightly.yml` no longer hides the other's red; the 2026-11-21 row's gap is closed |
+| 2026-12-16 | the no-CI word is read from the basis alone | §5 rule 4: no authority route lifts a head with no check, held by a test; who may write the phrase stays the classifier's, as for the owner's word, since arm cannot tell the owner's session from another |

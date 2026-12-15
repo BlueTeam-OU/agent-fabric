@@ -1915,6 +1915,19 @@ class ArmRun(unittest.TestCase):
             self.assertEqual(self.reads[0][1], ["--json"])
         self.assertIn("Boundary count gate lifted by me", out)
 
+    def test_no_authority_route_stands_in_for_the_owners_no_ci_word(self):
+        # ADR-019 rule 4 (A 2026-11-21): the no-CI word is the owner's alone. Both of an authority's routes lift the count
+        # gate, and neither lifts a head with no check: only the basis phrase does, which arm reads like "owner's word".
+        policy = claude_only({"mode": "auto", "commits": self.BM})
+        for label, kw in (("an authorization", {"extra": (*self.AUTH, "--dry-run"), "replay": grant(), "presence": presence_of()}),
+                          ("a bound session", {"basis": "architect-cto's word", "extra": ("--any-owner", "--dry-run"),
+                                               "whoami": whoami_of(), "branch": "h/dev/feat/x"})):
+            rc, out = self.run_arm(policy, 3, checks="none-yet", files=("docs/a.md",), **kw)
+            self.assertTrue(str(rc).startswith("refused"), (label, rc))
+            self.assertIn("has no required check", str(rc), label)
+            self.assertIn("the basis carries \"owner's no-CI word\"", str(rc), label)
+            self.assertNotIn("arming on the owner's no-CI word", out, label)
+
     def test_a_holder_arming_on_its_word_without_any_owner_is_refused_at_the_lane_gate_which_names_the_flag_for_it(self):
         rc, _ = self.below(basis="architect-cto's word", extra=("--dry-run",), whoami=whoami_of(), branch="h/dev/feat/x")
         self.assertTrue(str(rc).startswith("refused"), rc)

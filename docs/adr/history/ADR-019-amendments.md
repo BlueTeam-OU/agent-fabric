@@ -481,3 +481,32 @@ What follows: an EL 10 break still merges green (`platform-almalinux`
 stays outside `ci-ok`), and is filed at the next 17:00 UTC read whatever
 else is open for the stripped run. j80 (from develop-qzapp/user j1037,
 REQUEST 01a24d81).
+
+### Amendment 2026-12-16 — the no-CI word is read from the basis alone
+
+What changed: §5 rule 4. The 2026-11-21 amendment made the owner's
+no-CI word the owner's alone, never an arming authority's. The review of
+#674 (rounds 2 and 3) found that `fabric-pr arm` accepts the phrase
+"owner's no-CI word" in a basis whatever role the arming session holds
+(`arm_rules.has_no_ci_word`), and that only the auto-mode classifier's
+entry for an authority's own arming limits it. The rule now says how the
+word is read, and a test holds the half arm can check.
+
+Why prose suffices for the rest: arm cannot tell the owner from anyone
+else. The owner arms through an agent session that writes the basis
+after the owner said it, as for the owner's word under the minimum
+(`has_owner_word`), which every role's session may write the same way.
+A check on the session's role would refuse that route and leave the
+phrase as open to any other session. What arm can check, it does: the
+no-CI word comes from the basis only, so an `AUTHORIZES` grant and a
+session bound to the authority role, which both lift the count gate,
+leave `checks: none-yet` refused. `tests/test_arm_policy.py`
+(`test_no_authority_route_stands_in_for_the_owners_no_ci_word`) fails
+if either route is ever read as the word (checked by making
+`authorized_by` lift it). Who may write the phrase stays where the
+owner's word is held: the classifier, whose authority entry excludes a
+basis carrying the no-CI word, and the arming comment, which records the
+basis as given.
+
+What follows: nothing moves. A repository without CI still gets direct
+mode or CI in its policy, per the 2026-11-21 amendment. j1025.
