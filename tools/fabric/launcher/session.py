@@ -830,12 +830,14 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
         bound_session = bound("session")
         session = resume_session_id(args) or (bound_session if at_home and _SESSION_ID.fullmatch(bound_session) else "")
         names = transcript_cwds(home, session, config_dir) if session else []
-        skipped = ""
+        skipped = newest_refused = ""
         ran = None
         for name in names:
             counts, scratch = folder_counts(name, home)
             if not counts:
                 skipped = skipped or (name if scratch else "")
+                if name == names[0] and os.path.isdir(name):   # a folder that is gone is said gone, as before
+                    newest_refused = "is a scratch folder" if scratch else "is neither under ~/projects nor in a git working copy"
             elif own_dir(name):
                 ran = name
                 break
@@ -847,7 +849,7 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
             newest = names[0] if names else None
             wc = bound("working_copy")
             if names:
-                cause = (f"the folder session {session} last ran in, {skipped}, is a scratch folder" if skipped
+                cause = (f"the folder session {session} ran in, {newest}, {newest_refused}" if newest_refused
                          else f"the folder session {session} ran in, {newest}, is gone or not this account's")
             else:
                 cause = "no transcript of the session names its folder"
@@ -855,7 +857,7 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
                 folder, why = wc, f"{cause}; the binding's working copy"
             else:
                 folder = projects
-                why = ("no folder the session ran in is left; the projects folder" if not skipped
+                why = ("no folder the session ran in is left; the projects folder" if not newest_refused
                        else f"{cause}; the projects folder")
     elif at_home:
         folder, why = projects, "a session is never started in the home directory; the projects folder"

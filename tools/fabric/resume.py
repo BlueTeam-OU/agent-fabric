@@ -485,17 +485,21 @@ def plan() -> tuple[list[str], str, str]:
     session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
     transcript = transcript_of(session)
     home = os.path.expanduser("~")
-    skipped = ""
+    skipped = newest_refused = ""
+    newest = None
     for cwd in (cwds_of(transcript) if transcript else []):
         counts, scratch = folder_counts(cwd, home)
+        newest = newest or cwd
         if not counts:
             skipped = skipped or (cwd if scratch else "")
+            if cwd == newest and os.path.isdir(cwd):   # a folder that is gone is said gone, as before
+                newest_refused = "is a scratch folder" if scratch else "is neither under ~/projects nor in a git working copy"
         elif own_dir(cwd):
             note = f" (the scratch folder {skipped} skipped)" if skipped else ""
             return ["--resume", session], cwd, f"resuming session {session} in {cwd}{note}"
     why = ("no session recorded" if not session else
            f"no transcript of session {session}" if not transcript else
-           f"session {session}'s directory is a scratch folder, {skipped}" if skipped else
+           f"session {session}'s directory, {newest}, {newest_refused}" if newest_refused else
            f"session {session}'s directory is gone, or not this account's")
     # The same ownership predicate as the resume branch: the binding's working
     # copy can be the very directory own_dir() just rejected, and a fresh

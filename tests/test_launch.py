@@ -922,12 +922,21 @@ def main() -> int:
             check(f"…and with no working copy ours, ~/projects ({label})", folder == f"{home}/projects" and sp in why, f"{folder} {why}")
         check("a folder under ~/projects counts without a .git", folder_for([inproj])[0] == inproj)
         folder, why = folder_for([plain])
-        check("a folder outside ~/projects and in no git copy does not count", folder == wcdir and "gone or not this account's" in why, f"{folder} {why}")
+        check("a folder outside ~/projects and in no git copy does not count", folder == wcdir and f"{plain}, is neither under ~/projects nor in a git working copy" in why, f"{folder} {why}")
+        folder, why = folder_for([scratch["TMPDIR"], plain])
+        check("…and a scratch folder older than it is not said to be where the session last ran",
+              folder == wcdir and f"ran in, {plain}, is neither" in why and "scratch" not in why, f"{folder} {why}")
         os.makedirs(f"{ran}/sub/deeper")
         check("a folder below a git copy's root counts", folder_for([f"{ran}/sub/deeper"])[0] == f"{ran}/sub/deeper")
         check("TMPDIR=$HOME does not reject ~/projects", folder_for([inproj], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[0] == inproj)
         check("a scratch root above ~/projects is ignored", folder_for([inproj], TMPDIR=tmp)[0] == inproj)
-        check("a relative TMPDIR names no scratch root", folder_for([inproj], TMPDIR="rel")[0] == inproj)
+        # A relative root resolves against the launcher's cwd: from ~/projects, TMPDIR=copy would otherwise make ~/projects/copy scratch.
+        cwd0 = os.getcwd()
+        os.chdir(f"{home}/projects")
+        try:
+            check("a relative TMPDIR names no scratch root", folder_for([inproj], TMPDIR="copy", CLAUDE_CODE_TMPDIR="copy")[0] == inproj)
+        finally:
+            os.chdir(cwd0)
         check("positive control: the newest of several that count wins", folder_for([ran, inproj])[0] == inproj)
         env_patch.stop()
 

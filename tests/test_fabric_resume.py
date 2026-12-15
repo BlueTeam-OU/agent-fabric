@@ -516,7 +516,15 @@ def main() -> int:
         check("…positive control: the newest of several that count is taken", start == in_projects, (suffix, start, said))
         check("TMPDIR=$HOME does not reject ~/projects", plan_for([in_projects], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[1] == in_projects)
         check("a scratch root above ~/projects is no scratch root either", plan_for([in_projects], TMPDIR=tmp)[1] == in_projects)
-        check("a relative TMPDIR is no scratch root", plan_for([in_projects], TMPDIR="relative")[1] == in_projects)
+        cwd0 = os.getcwd()
+        os.chdir(projects)      # a relative root resolves against the cwd: TMPDIR=copy would otherwise make ~/projects/copy scratch
+        try:
+            check("a relative TMPDIR is no scratch root", plan_for([in_projects], TMPDIR="copy", CLAUDE_CODE_TMPDIR="copy")[1] == in_projects)
+        finally:
+            os.chdir(cwd0)
+        suffix, start, said = plan_for([plain])
+        check("a folder that is neither in ~/projects nor in a git copy is said so, not said gone",
+              f"directory, {plain}, is neither under ~/projects nor in a git working copy" in said, said)
         # The launcher reads the same files the same way.
         sess = sys.modules["fabric_launcher.session"]
         with mock.patch.dict(os.environ, {"TMPDIR": os.path.join(tmp, "tmpdir"), "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct")}):
