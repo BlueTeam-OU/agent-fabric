@@ -103,7 +103,7 @@ def main() -> int:
         print("fabric-jobs tidy: which trees")
         for st in ("active", "queued", "paused", "blocked"):
             t = tree("target/debug/a.o", "node_modules/x/index.js")
-            if st != "active":      # a main clone is held by an active job only (j200); a linked worktree is held in every open state
+            if st != "active":      # a main clone is held by an active job only (j200); a linked worktree is held in every open state unless its head has landed (ADR-010 A 2026-12-15)
                 m = t
                 t = os.path.join(projects, f"lw-{st}")
                 git(m, "worktree", "add", "-q", "-b", f"lw-{st}", t)
@@ -502,7 +502,7 @@ def main() -> int:
         write(os.path.join(linked, "target", "debug", "a.o"))
         listing(job(1, "queued", worktree=None, working_copy=linked))
         rc, out, err = tidy()
-        check("a queued job standing in a linked worktree (its `.git` a file) still holds it: only a main clone is let go",
+        check("a queued job standing in a linked worktree (its `.git` a file) still holds it: it has no remote default branch, so its head cannot have landed",
               rc == 0 and os.path.isdir(os.path.join(linked, "target")) and f"kept {linked}: it is, holds or lies in a checkout of open job j1" in out, out + err)
         listing()
         tidy()
@@ -653,6 +653,20 @@ def main() -> int:
               rc == 0 and f"would remove {w}/target" in out and f"released {w}: its head is on the remote default branch" in out and "(merged head)" in out, out + err)
         rc, out, err = tidy()
         check("(a) …and it goes", rc == 0 and not os.path.exists(os.path.join(w, "target")) and os.path.isfile(os.path.join(w, "Cargo.toml")), out + err)
+        w = linked("lw-nobuild")
+        shutil.rmtree(os.path.join(w, "target"))
+        listing(job(1, "queued", worktree=w, working_copy=None))
+        rc, out, err = tidy()
+        check("(a) a released worktree with no build output says so, beside the merged-head line",
+              rc == 0 and f"released {w}: " in out and f"checked {w}: no build output" in out, out + err)
+        w = linked("lw-aimed", ahead=True)
+        listing(job(1, "queued", worktree=w, working_copy=None))
+        os.environ["GIT_DIR"] = os.path.join(main_r, ".git")      # a landed clone's head: git would answer for it if the variable reached git
+        try:
+            rc, out, err = tidy()
+        finally:
+            del os.environ["GIT_DIR"]
+        check("(b) an inherited GIT_DIR naming a landed clone does not release a worktree that is ahead", rc == 0 and os.path.isdir(os.path.join(w, "target")), out + err)
         w = linked("lw-ahead", ahead=True)
         listing(job(1, "queued", worktree=w, working_copy=None))
         rc, out, err = tidy()

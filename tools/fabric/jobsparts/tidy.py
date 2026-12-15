@@ -32,7 +32,7 @@ import shutil
 import subprocess
 import sys
 from fabric_jobs.base import OPEN, STATES, identity
-from fabric_jobs import leave_targets as lt
+from fabric_jobs import leave_targets as lt, vcs
 
 HOLDING = tuple(s for s in OPEN if s != "delivered")
 # The filesystem under ~/projects warns from here: a disk that is full stops every agent of the host at once (it filled twice, 2026-10-20
@@ -77,7 +77,7 @@ def held_paths() -> tuple[dict[str, str], dict[str, str]] | None:
             real = os.path.realpath(path)
             # Only an ACTIVE job holds a main clone, whatever field names it (the coordinator's rulings, 2026-12-01: a read-back
             # job queued behind others pinned the project's whole build output; `pause` records the toplevel it ran in as the
-            # worktree). A linked worktree (its `.git` a file) stays held in any state. A process standing in a released clone
+            # worktree). A linked worktree (its `.git` a file) stays held unless its head has landed (head_landed). A process standing in a released tree
             # still keeps it: that is decided per tree, where the line can name the process.
             if job["state"] != "active" and (is_main_clone(real) or head_landed(real)):
                 released[real] = job["id"]
@@ -103,8 +103,11 @@ def default_ref(real: str) -> str | None:
 
 def git_ask(real: str, *args: str) -> subprocess.CompletedProcess:
     """git in `real`, no shell, bounded; a git that is missing or hangs answers as a failure (returncode 127)."""
+    # vcs._AIMING stripped: an inherited GIT_DIR would make git answer for another repository, and a worktree that has not landed
+    # would read as landed.
+    env = {k: v for k, v in os.environ.items() if k not in vcs._AIMING}
     try:
-        return subprocess.run(["git", "-C", real, *args], capture_output=True, text=True, timeout=30, check=False)
+        return subprocess.run(["git", "-C", real, *args], capture_output=True, text=True, timeout=30, check=False, env=env)
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
         return subprocess.CompletedProcess(args, 127, "", "")
 
@@ -230,7 +233,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
             line, n = f"warning: {t} not removed: {type(e).__name__}: {e}", 0
         lines.append(line)
         freed += n
-    if not lines:
+    if not found and not links and not mounts and not unseen:
         lines.append(f"checked {tree}: no build output")      # a 0 B run must show what it looked at, or it cannot be checked
     return lines, freed
 
