@@ -379,6 +379,46 @@ class Fetched(Repo):
         os.mkdir(os.path.join(self.wc, ".git", "reftable"))
         self.assertEqual(self.ask()["status"], "failed")
 
+    def test_a_default_branch_outside_the_ascii_grammar_still_answers(self) -> None:
+        o2 = os.path.join(self.tmp, "o2.git")
+        git(self.tmp, "init", "-q", "--bare", "-b", "d\u00e9v", o2)
+        seed = os.path.join(self.tmp, "seed")
+        git(self.tmp, "clone", "-q", o2, seed)
+        git(seed, "checkout", "-q", "-b", "d\u00e9v")
+        git(seed, "commit", "-q", "--allow-empty", "-m", "s")
+        git(seed, "push", "-q", "origin", "d\u00e9v")
+        wc2 = os.path.join(self.tmp, "wc3")
+        at(T1)(self.tmp, "clone", "-q", o2, wc2)
+        git(wc2, "checkout", "-q", "-b", "feat/x")
+        r = self.ask(worktree=wc2)
+        self.assertEqual((r["status"], r["pushed"], r["fetched"]), ("ok", False, iso(T1)), r)
+
+    def test_a_tab_in_a_committer_name_is_still_an_entry(self) -> None:
+        self.advance_main("m1")
+        at(T2)(self.wc, "fetch", "-q", "origin")
+        env = {**GIT_ENV, "GIT_COMMITTER_NAME": "A\tB", "GIT_COMMITTER_DATE": f"{T3} +0000"}
+        r = subprocess.run(["git", "update-ref", "-m", "m", "refs/remotes/origin/main", "HEAD"], cwd=self.wc, env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.ask()["fetched"], iso(T3))
+
+    def test_a_symlinked_log_directory_is_refused_not_followed(self) -> None:
+        d = os.path.join(self.wc, ".git", "logs", "refs", "remotes")
+        elsewhere = os.path.join(self.tmp, "else")
+        shutil.move(d, elsewhere)
+        os.symlink(elsewhere, d)
+        r = self.ask()
+        self.assertEqual(r["status"], "failed", r)
+        os.remove(d)
+        shutil.move(elsewhere, d)   # control: the same tree, put back, answers
+        self.assertEqual(self.ask()["status"], "ok")
+
+    def test_origin_head_that_is_no_symref_is_the_base_and_its_own_log_the_time(self) -> None:
+        head = git(self.wc, "rev-parse", "HEAD").strip()
+        git(self.wc, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        at(T3)(self.wc, "update-ref", "-m", "m", "refs/remotes/origin/HEAD", head)
+        r = self.ask()
+        self.assertEqual((r["status"], r["fetched"]), ("ok", iso(T3)), r)
+
     def test_a_missing_worktree_carries_no_fetched(self) -> None:
         self.assertNotIn("fetched", self.ask(worktree=os.path.join(self.tmp, "gone")))
 

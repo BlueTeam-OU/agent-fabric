@@ -151,7 +151,8 @@ def _has_ref(git: GitRunner, path: str, ref: str) -> bool:
     return r.returncode == 0
 
 
-_LOG_LINE = re.compile(r"[0-9a-f]+ [0-9a-f]+ [^\t\n]*> ([0-9]{1,15}) [+-][0-9]{4}(?:\t([^\n]*))?", re.ASCII)
+# git forbids "<", ">" and a newline in a name, so the identity ends at the first ">" even where the name holds a tab.
+_LOG_LINE = re.compile(r"[0-9a-f]+ [0-9a-f]+ [^>\n]*> ([0-9]{1,15}) [+-][0-9]{4}(?:\t(.*))?", re.ASCII)
 LOG_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -159,12 +160,17 @@ def _log_time(common: str, ref: str, *, clone: bool) -> str | None:
     """The time of `ref`'s newest reflog entry, or with `clone` of its newest `clone:` entry, as ISO 8601 UTC; None where
     there is no such entry (no log, an empty one, entries expired, core.logAllRefUpdates off). The file is read here and
     not asked of git: `git reflog exists` and `git log -g` answer a log they cannot read as absent or empty, and an
-    unreadable log is unknown, never None. Only ENOENT and ENOTDIR are absence; the open never follows a symlink or waits on
-    a FIFO, since the session that owns this tree writes it."""
+    unreadable log is unknown, never None. Only ENOENT and ENOTDIR are absence. The session that owns this tree writes it, so
+    the file is not followed if it is a symlink, a symlinked directory above it is refused (O_NOFOLLOW covers the last
+    component only), and the open neither waits on a FIFO nor takes a terminal as its own (O_NONBLOCK, O_NOCTTY)."""
+    logs = os.path.join(os.path.realpath(common), "logs")
+    if os.path.realpath(os.path.dirname(os.path.join(logs, ref))) != os.path.dirname(os.path.join(logs, ref)):
+        if os.path.lexists(os.path.dirname(os.path.join(logs, ref))):
+            raise _GitFailed(f"the log directory of {ref} is reached through a symlink")
     if os.path.lexists(os.path.join(common, "reftable")):
         raise _GitFailed("the ref storage is reftable: its logs are not files this read can look at")
     try:
-        fd = os.open(os.path.join(common, "logs", ref), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(os.path.join(common, "logs", ref), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as e:
@@ -174,7 +180,9 @@ def _log_time(common: str, ref: str, *, clone: bool) -> str | None:
         if not stat.S_ISREG(st.st_mode) or st.st_size > LOG_MAX_BYTES:
             raise _GitFailed(f"the log of {ref} is not a regular file of a readable size")
         with os.fdopen(fd, "rb", closefd=False) as fh:
-            raw = fh.read()
+            raw = fh.read(LOG_MAX_BYTES + 1)   # a writer appending after the fstat is not read past the cap either
+        if len(raw) > LOG_MAX_BYTES:
+            raise _GitFailed(f"the log of {ref} is not a regular file of a readable size")
     except OSError as e:
         raise _GitFailed(f"the log of {ref} cannot be read: {e.strerror or e}") from None
     finally:
@@ -210,7 +218,10 @@ def _moved(git: GitRunner, path: str, common: str, base: str) -> str | None:
             raise _GitFailed(f"git symbolic-ref: exit {r.returncode}")
         target = r.stdout.strip()
         if r.returncode == 0:
-            if not (target.startswith("refs/remotes/origin/") and _BRANCH.fullmatch(target) and ".." not in target):
+            # git resolved this name already, so its own rules hold: only what would leave logs/ is refused, and the ASCII branch
+            # grammar is not applied (a default branch named dév is a branch). The target never reaches an argv.
+            parts = target.split("/")
+            if not target.startswith("refs/remotes/origin/") or "\0" in target or "\n" in target or any(x in ("", ".", "..") for x in parts):
                 raise _GitFailed("git symbolic-ref: an unexpected target")
             ref = target
         else:
