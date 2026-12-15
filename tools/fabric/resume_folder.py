@@ -2,7 +2,8 @@
 
 The launcher (launcher/session.py launch_folder) and `fabric-resume` (resume.py plan) both choose from the folders a session's
 transcript names, and must not disagree (ADR-009 §5 rule 4, A 2026-12-15, j1420), so the rule is this module's and neither
-reimplements it. It is standard library only and read by path, never from sys.path: the launcher loads it as the code it runs.
+reimplements it. It is standard library only. The launcher loads it by path, as the code it runs (a fixture fabric on sys.path cannot answer for it);
+fabric-resume imports it from its own directory.
 
 A folder counts when it is under ~/projects or inside a git working copy (a .git file or directory at it or an ancestor), and
 under no scratch root. Claude Code has never been asked to trust a session's scratchpad: a resume started there stopped at the

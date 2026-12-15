@@ -332,7 +332,7 @@ from fabric_launcher.session import (mark_onboarding_done, session_command, open
 from fabric_launcher.session import trust_drain_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
-from fabric_launcher.session import transcript_cwds, scratch_roots, folder_counts  # noqa: E402, F401
+from fabric_launcher.session import transcript_cwds  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 

@@ -23,7 +23,6 @@ from fabric_launcher.base import _load, HERE, INSTALL_TIMEOUT_S, RESTART_WAIT_S,
 _record = _load("fabric_launch_provider_record", os.path.join(HERE, "launch_provider_record.py"))
 # The one reading of where a resume starts, shared with fabric-resume (tools/fabric/resume.py plan), which must not disagree.
 resume_folder = _load("fabric_resume_folder", os.path.join(HERE, "resume_folder.py"))
-scratch_roots, folder_counts = resume_folder.scratch_roots, resume_folder.folder_counts
 
 
 def _install_agent_files():

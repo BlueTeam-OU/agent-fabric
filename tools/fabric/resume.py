@@ -84,7 +84,6 @@ import roots  # noqa: E402
 import identity  # noqa: E402
 import install_agent_files  # noqa: E402
 import resume_folder  # noqa: E402
-scratch_roots, folder_counts = resume_folder.scratch_roots, resume_folder.folder_counts
 
 # A test points this at a stub; nothing else sets it.
 LAUNCHER = os.environ.get("AGENT_FABRIC_RESUME_LAUNCHER") or os.path.join(FABRIC, "runtime", "openrouter", "launch")

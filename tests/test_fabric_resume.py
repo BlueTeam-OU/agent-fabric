@@ -539,20 +539,20 @@ def main() -> int:
         suffix, start, said = plan_for([plain])
         check("a folder that is neither in ~/projects nor in a git copy is said so, not said gone",
               f"{plain}, is neither under ~/projects nor in a git working copy" in said, said)
-        # The launcher reads the same files the same way.
-        sess = sys.modules["fabric_launcher.session"]
+        # fabric-resume and the launcher decide from one module; the same transcript must give the same folder in both, the
+        # all-refused case included (a plan() that starts fresh would not resume there).
+        bindfile = os.path.join(state, "agents", agent, "binding.json")
         with mock.patch.dict(os.environ, {"TMPDIR": os.path.join(tmp, "tmpdir"), "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct")}):
-            for cwds in ([in_projects, scratch["TMPDIR"]], [plain, gitdeeper], [scratch["launcher"]]):
-                plan_for(cwds)
+            for cwds in ([in_projects, scratch["TMPDIR"]], [plain, gitdeeper], [scratch["launcher"]], [plain, scratch["launcher"]]):
+                suffix, start, said = plan_for(cwds)
                 with mock.patch.dict(os.environ, {"HOME": home}):
-                    ours = [resume_mod.folder_counts(c, home) for c in cwds]
-                    theirs = [sess.folder_counts(c, home) for c in cwds]
-                check(f"resume.py and the launcher judge {len(cwds)} folders the same", ours == theirs, (ours, theirs))
-            check("resume.py and the launcher name the same scratch roots",
-                  resume_mod.scratch_roots(home) == sess.scratch_roots(home), (resume_mod.scratch_roots(home), sess.scratch_roots(home)))
+                    folder, _why = launch.launch_folder(home, home, ["--resume", SID], bindfile, cfgdir)
+                check(f"fabric-resume and the launcher start the same transcript {[os.path.basename(c) for c in cwds]} in the same folder, resumed",
+                      suffix == ["--resume", SID] and start == folder, (suffix, start, folder))
             import branches
-            check("…and branches.py's claude-<uid> caches are among them",
-                  set(branches.claude_tmp_roots()) <= set(resume_mod.scratch_roots(home)), branches.claude_tmp_roots())
+            import resume_folder
+            check("branches.py's claude-<uid> caches are among the scratch roots",
+                  set(branches.claude_tmp_roots()) <= set(resume_folder.scratch_roots(home)), branches.claude_tmp_roots())
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0
 
