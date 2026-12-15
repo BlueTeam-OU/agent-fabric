@@ -109,6 +109,14 @@ revertable one-line change.
    `~/projects` this account does not own refuses the launch
    (`launch_folder` in `tools/fabric/launcher/session.py`,
    `settle_start_folder` in `tools/fabric/launch.py`) (A 2026-12-02).
+   The folder a transcript names counts only when it is under
+   `~/projects` or inside a git working copy, and under no scratch root
+   (the launcher's `TMPDIR`, `~/agent-fabric-tmp`, and the harness's
+   `claude-<uid>` caches): the resume takes the newest such folder the
+   transcript names, else the binding's working copy, else `~/projects`
+   (A 2026-12-15). A session that moved into its scratchpad otherwise
+   resumed there, at the trust prompt. `fabric-resume` reads the
+   transcript the same way.
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -172,3 +180,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-09-28 | A fresh marker is not a resume | §5 rule 4: a `fresh` marker starts a new session (ADR-022 rule 10) |
 | 2026-09-30 | Doppler is retired: the stores replace it | §6 (the signing key's home) |
 | 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where its transcript ran; from `$HOME` or a gone folder, the working copy, else `~/projects`; a foreign `~/projects` refuses |
+| 2026-12-15 | A resume never starts in a scratchpad | §5 rule 4: a transcript folder counts only under `~/projects` or in a git working copy, under no scratch root; else the working copy, else `~/projects` |

@@ -835,3 +835,24 @@ The `jobs` read drops each job's `branch`, `worktree` and `working_copy`, though
 
 `worktree` is a new operator-only read of one open job's worktree: `clean`, `dirty` with a count of changed paths, or `missing`, and `ahead` and `pushed` from local refs only. It runs no fetch, takes no index lock and writes nothing. It is unsigned like `fabric`, which already says whether the account's clone is dirty. fabric-coordinator's REPLY 01a25199 called it "a signed read", which was wrong: an operator-only read answers the operator's address and nothing else (rule 4), and it carries no body. Its one argument is the job's id, checked as `job-state` checks one. The path comes from the account's own list, never from the request. Both are python-dev's (j143's contract), and both landed on main before this record merged (`tools/fabric/control/worktree.py`, `jobs.py`); rule 12 gives `worktree` its 105 s budget, `worktree.py`'s `BUDGET_S`. Drafted by fabric-coordinator as job j143.
 
+
+### Amendment 2026-12-15 — The deaf alarm does not restart a session held before its first turn
+
+`deaf` reads a session idle from its transcript: no write for ten minutes,
+the last turn ended, no tool call pending. A session that a restart left
+at a startup prompt, before its first turn, has the old transcript of the
+session it is resuming, which ended its turn, so it reads idle. On
+2026-12-10 language-culture-en resumed into its scratchpad and stopped at
+Claude Code's folder-trust prompt (ADR-009 A 2026-12-15); the alarm read
+it idle and restarted it at 10:15Z and 10:25Z, each time into the same
+prompt, until the cap of two in 24 hours stopped it.
+
+A session that is running a turn writes its transcript: a resumed one
+answers the launcher's opening prompt, and a fresh one writes its own
+transcript under the id the session-start hook records. So a claude
+process that started after the transcript's last write, and has not
+written it since, has not begun a turn. `deaf` now says such a session's
+idleness is `unknown`, naming the claude's start and the transcript's
+last write, and the alarm reports it, as it reports a session held at a
+permission prompt, for someone to read its pane. Built by python-dev
+(j1420's contract); recorded by fabric-coordinator, job j1420.

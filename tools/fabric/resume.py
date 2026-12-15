@@ -8,9 +8,12 @@ Run in the account's own shell (after `moveto <account> --resume`, or by a
 person), never inside a session. It reads the account's binding (the
 session id the session-start hook last recorded), finds that session's
 transcript under ~/.claude/projects/, and runs the fabric's launcher with
-`--resume <id>` in the directory the session ran in (the `cwd` of the
-transcript's latest record, the launcher's own reading), so the harness finds it. With no binding session, no transcript or
-no directory left, it starts a fresh session in the binding's working copy,
+`--resume <id>` in the newest directory the session ran in (the `cwd` of a
+transcript record, the launcher's own reading) that is under ~/projects or in
+a git working copy, under no scratch root, and this account's (ADR-009 rule 4,
+A 2026-12-15; tools/fabric/resume_folder.py, the launcher's too). When the transcript names folders and the rule refuses them
+all, it still resumes the session, from the binding's working copy, else ~/projects. With no binding session, no transcript or
+no directory left (a gone one), it starts a fresh session in the binding's working copy,
 else ~/projects, else home, each only if this account owns it (it never creates ~/projects; the launcher does, when it moves a start there), and says so: a resume that
 cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
@@ -80,11 +83,10 @@ sys.path.insert(0, HERE)
 import roots  # noqa: E402
 import identity  # noqa: E402
 import install_agent_files  # noqa: E402
+import resume_folder  # noqa: E402
 
 # A test points this at a stub; nothing else sets it.
 LAUNCHER = os.environ.get("AGENT_FABRIC_RESUME_LAUNCHER") or os.path.join(FABRIC, "runtime", "openrouter", "launch")
-# The launcher reads the same tail (launcher/session.py transcript_cwd).
-TAIL_BYTES = 1 << 20
 # The harness's session id; tools/fabric/control/sessions.py SESSION_ID is the
 # same pattern. Anything else in a binding is no session, never a path.
 # Matched whole (fullmatch): `$` would take a trailing newline, and a
@@ -124,28 +126,20 @@ def transcript_of(session: str) -> str | None:
     return found[0] if found else None
 
 
-def cwd_of(transcript: str) -> str | None:
-    """The directory the session last ran in: the "cwd" of its latest record
-    that names an absolute path, as the launcher reads it
-    (tools/fabric/launcher/session.py transcript_cwd), so the folder printed
-    here is the folder the launch uses. A session that moved folders carries
-    both in its transcript; --resume finds it only from the project of the
-    last one. The tail only: a long session's first lines are its oldest."""
+def cwds_of(transcript: str) -> list[str]:
+    """The directories the session ran in, newest first and without repeats, as the launcher reads them
+    (resume_folder.cwds_in), so the folder printed here is the folder the launch uses. A session that moved folders carries
+    both in its transcript; on Claude Code 2.1.332 --resume <id> finds it from any folder (read back by fabric-coordinator,
+    2026-12-15, ADR-009 history note), so the folder to start in is ours to choose (resume_folder.pick)."""
     try:
-        with open(transcript, "rb") as fh:
-            size = fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, size - TAIL_BYTES))
-            lines = fh.read().splitlines()
+        return resume_folder.cwds_in(transcript)
     except OSError:
-        return None
-    for line in reversed(lines):
-        try:
-            cwd = json.loads(line).get("cwd")
-        except (ValueError, AttributeError, RecursionError):
-            continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
-        if isinstance(cwd, str) and os.path.isabs(cwd):
-            return cwd
-    return None
+        return []
+
+
+def cwd_of(transcript: str) -> str | None:
+    """The newest directory the transcript names, None when it names none."""
+    return next(iter(cwds_of(transcript)), None)
 
 
 def own_dir(path: str) -> bool:
@@ -435,9 +429,21 @@ def plan() -> tuple[list[str], str, str]:
     binding = identity.binding_record(identity.current_agent())
     session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
     transcript = transcript_of(session)
-    cwd = cwd_of(transcript) if transcript else None
-    if transcript and cwd and own_dir(cwd):
-        return ["--resume", session], cwd, f"resuming session {session} in {cwd}"
+    home = os.path.expanduser("~")
+    names = cwds_of(transcript) if transcript else []
+    found, passed, by_rule = resume_folder.pick(names, home, own_dir)
+    said = "".join(f", {p}" for p in passed)
+    if found is not None:
+        return ["--resume", session], found, f"resuming session {session} in {found}" + (f" ({said[2:]})" if said else "")
+    if by_rule:
+        # --resume <id> finds the session from any folder, so a folder the rule refused costs the session nothing: it resumes in
+        # the working copy, else ~/projects, as launch_folder does (the owner, 2026-12-15). Never $HOME: its trust prompt is
+        # what the rule keeps a session out of. A gone folder alone still starts fresh, below.
+        starts = [d for d in (binding.working_copy, os.path.expanduser("~/projects")) if d and own_dir(d)]
+        if not starts:
+            raise Refused(f"session {session}'s folders: {said[2:]}; neither its working copy nor ~/projects is a directory this "
+                          "account owns, so there is nowhere to resume it")
+        return ["--resume", session], starts[0], f"resuming session {session} in {starts[0]} ({said[2:]})"
     why = ("no session recorded" if not session else
            f"no transcript of session {session}" if not transcript else
            f"session {session}'s directory is gone, or not this account's")
@@ -446,7 +452,6 @@ def plan() -> tuple[list[str], str, str]:
     # launch there loads its CLAUDE.md and settings all the same.
     # ~/projects sits before home even when the binding names a working copy: one since removed (a worktree) would
     # otherwise drop the session into home, where the harness stops on its workspace-trust prompt (j1201, 2026-12-01).
-    home = os.path.expanduser("~")
     candidates = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), home) if d]
     start = next((d for d in candidates if own_dir(d)), None)
     if start is None:

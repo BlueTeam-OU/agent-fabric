@@ -298,9 +298,12 @@ its record disagree, the record wins. Look it up, never read it whole:
   or when that folder is gone, the binding's working copy, else
   `~/projects`; nothing starts in `$HOME`, where the trust prompt waits;
   a foreign `~/projects` refuses the launch (rule 4).
+- A 2026-12-15 — a resume's transcript folder counts only under
+  `~/projects` or in a git working copy, never a scratchpad; else the
+  working copy, else `~/projects` (rule 4).
 - Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
-  resume folder, trust prompt.
+  resume folder, trust prompt, scratchpad.
 
 ### ADR-010 — Hosts, provisioning, host execution and resources (Accepted)
 
@@ -823,6 +826,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-13 — `jobs` carries each job's `branch`, `worktree` and
   `working_copy`; `worktree`, an operator-only read of one open job's
   worktree by its id, local refs only, in 105 s (§2, rules 3, 12).
+- A 2026-12-15 — the deaf alarm reports, never restarts, a session
+  whose claude started after its transcript's last write: held at a
+  prompt before its first turn (r20).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,

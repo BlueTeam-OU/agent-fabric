@@ -167,12 +167,14 @@ the role comes from that agent's runtime binding, written from a login
 shell by bin/fabric-role (tools/fabric/role.py) — never from inside a
 session. The launch DIRECTORY decides which settings scopes are fenced
 and which working copy the child starts in; it never decides who the
-agent is. A launch that resumes starts in the folder its transcript last
-names; when that is gone or not this account's, or there is none and the
-launcher stands in $HOME, in the binding's working copy, else ~/projects;
-with no transcript from elsewhere it stays put. One that would start in
-$HOME starts in ~/projects: a folder Claude Code has not met stops at its
-trust prompt (j173, ADR-009 rule 4).
+agent is. A launch that resumes starts in the newest folder its transcript
+names that is under ~/projects or in a git working copy, under no scratch
+root (TMPDIR, ~/agent-fabric-tmp, the claude-<uid> caches), and this
+account's; when none is left, or there is none and the launcher stands in
+$HOME, in the binding's working copy, else ~/projects, the line naming a
+scratch folder it skipped; with no transcript from elsewhere it stays put.
+One that would start in $HOME starts in ~/projects: a folder Claude Code
+has not met stops at its trust prompt (j173, ADR-009 rule 4, A 2026-12-15).
 
 THE ROLE RIDES IN THE SYSTEM PROMPT. tools/fabric/launch_prompt.py
 renders, for the bound role, the identity header, the charter, the
@@ -330,6 +332,7 @@ from fabric_launcher.session import (mark_onboarding_done, session_command, open
 from fabric_launcher.session import trust_drain_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
+from fabric_launcher.session import transcript_cwds  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 
