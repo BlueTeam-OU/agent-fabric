@@ -42,3 +42,32 @@ Read back live on 2026-12-01 through `harness-restart`, and on
 2026-12-02 through the `restart` action. The 12-02 run takes #746's
 launcher path, unchanged since the first read-back; it does not read
 back #749.
+
+### Amendment 2026-12-15 — A resume never starts in a scratchpad
+
+On 2026-12-10 language-culture-en's session was stopped by a control-plane
+restart and resumed in its own scratchpad: the session had moved its
+working directory there (`~/agent-fabric-tmp/.../scratchpad`), and rule 4
+started a resume in the folder its transcript last names whenever the
+account owns it. Claude Code had never been asked to trust that folder,
+so the resumed session stopped at the workspace-trust prompt. The deaf
+alarm then restarted it twice, at 10:15Z and 10:25Z, into the same
+prompt (ADR-029 A 2026-12-15).
+
+A folder the account owns is not therefore a folder to start in. The
+transcript's folder now counts only when it is under `~/projects` or
+inside a git working copy, and under none of the session scratch roots
+(the launcher's `TMPDIR`, `~/agent-fabric-tmp`, and the harness's
+`claude-<uid>` caches under `$CLAUDE_CODE_TMPDIR` and `$TMPDIR`). The
+resume takes the newest folder in the transcript that counts, which is
+where a job's session was working before it moved into its scratch;
+when none does, the binding's working copy, else `~/projects`, as for a
+folder that is gone. `fabric-resume` reads the transcript the same way,
+so the folder it prints is still the one the launch uses.
+
+The choice rests on a read-back on Claude Code 2.1.332
+(`docs/live-checks/2026-12-15-resume-from-another-folder.md`): `--resume
+<id>` from a folder other than the one the session ran in finds it, appends
+to its original transcript, and records the new folder as `cwd`; an
+unknown id from the same folder is refused, the control. Built by
+python-dev (j1420's contract); recorded by fabric-coordinator, job j1420.

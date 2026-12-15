@@ -519,6 +519,10 @@ with Doppler (ADR-038 §5 rule 8).
     - only reports, naming why, a session that is not idle (a tool call
       waiting at a permission prompt, or a turn still running) or whose
       idleness is `unknown`: a restart would discard what it waits on;
+    - only reports a session whose claude started after its transcript
+      was last written (A 2026-12-15): it has not begun a turn, so it
+      is held before one, at a prompt such as folder trust, and a
+      restart brings it back to the same prompt;
     - says in its message what it did and the reply `restart` gave;
     - restarts nothing under `--no-restart` or `--dry-run`.
     Built by python-dev-03's j192 (#722).
@@ -676,3 +680,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-08 | A carrier render may take 120 s | §5 rule 12: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s, each 90 s more for the render's bound of 120 s (#824, j218) |
 | 2026-12-08 | The plugin action retires the account's copy | §2: `interweave-plugin-install` retires the user-scope copy where the host's managed settings carry the plugin (ADR-043 A 2026-12-08), `refused` and unchanged where they do not; the `upgrade` row: a refusal is said, not a failed upgrade; rule 12: its budget 240 s |
 | 2026-12-13 | The jobs read names each job's branch and worktree; the worktree read | §2 table: the `jobs` row's optional `branch`, `worktree` and `working_copy`; a `worktree` row, operator only; §5 rule 3: its one `job` argument; rule 12: its budget (ADR-046 A 2026-12-13, j143) |
+| 2026-12-15 | The deaf alarm does not restart a session held before its first turn | §5 rule 20: a claude started after its transcript's last write is held at a prompt: reported, not restarted (ADR-009 A 2026-12-15, j1420) |
