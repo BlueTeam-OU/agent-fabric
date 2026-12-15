@@ -919,6 +919,12 @@ def _main() -> int:
                     if os.path.isabs(prefix) or prefix.startswith("~"):
                         findings.append(f"{where}: role {rid!r} path {prefix!r} is machine-specific; "
                                         "paths must be repository-relative")
+                    # A path is a prefix, and "" (or "." / "./") is a prefix of every file —
+                    # .agent-fabric/ included — so it binds the role to the whole repository
+                    # without anyone having written that (blueteam-accounting#1 review F2).
+                    elif prefix.strip() in ("", ".", "./"):
+                        findings.append(f"{where}: role {rid!r} path {prefix!r} names no directory and "
+                                        "binds the role to every file; name the prefix it owns")
 
     # --- a candidate that a project binds and a login holds is proved ------
     findings += op.run("a candidate role's proof", "runtime/hosts/registry.json and the role catalogue",

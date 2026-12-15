@@ -1358,6 +1358,26 @@ def case_taxonomy_roles_are_catalogued() -> None:
         assert "machine-specific" in out, out
 
 
+def case_taxonomy_role_path_names_a_directory() -> None:
+    """An empty path is a prefix of every file: lint refuses it, and "." with
+    it, while a named prefix passes."""
+    for bad in ("", "  ", ".", "./"):
+        with tempfile.TemporaryDirectory() as root:
+            fabric = make_base(root)
+            tax = dict(TAXONOMY)
+            tax["roles"] = [{"id": "web-dev", "paths": ["apps/", bad]}]
+            write(OP(fabric, "projects", PROJECT, "taxonomy.json"), json.dumps(tax))
+            code, out = run_lint(fabric)
+            assert code == 1 and f"path {bad!r} names no directory" in out, (bad, out)
+    with tempfile.TemporaryDirectory() as root:
+        fabric = make_base(root)
+        tax = dict(TAXONOMY)
+        tax["roles"] = [{"id": "web-dev", "paths": ["apps/", ".github/"]}]
+        write(OP(fabric, "projects", PROJECT, "taxonomy.json"), json.dumps(tax))
+        code, out = run_lint(fabric)
+        assert "names no directory" not in out, out
+
+
 def write_profiles(fabric: str, doc: dict) -> None:
     write(OP(fabric, "routing", "profiles.json"), json.dumps(doc))
 
@@ -3595,6 +3615,7 @@ def main() -> int:
         case_prompt_templates_are_linted,
         case_knowledge_not_in_identities,
         case_taxonomy_roles_are_catalogued,
+        case_taxonomy_role_path_names_a_directory,
         case_domain_bound_by_an_unseen_project_is_not_judged,
         case_locale_translation_is_a_charter_with_a_digest,
         case_translation_lag_is_reported,
