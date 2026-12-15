@@ -502,16 +502,30 @@ def main() -> int:
             check(f"a transcript whose last folder is under the {label} scratch root resumes in the newest folder that counts",
                   suffix == ["--resume", SID] and start == in_projects and f"scratch folder {sp} skipped" in said, (suffix, start, said))
             suffix, start, said = plan_for([sp, sp])
-            check(f"…all of it scratch ({label}): the binding's working copy, naming the scratch folder",
-                  suffix == [] and start == wc_dir and sp in said, (suffix, start, said))
+            check(f"…all of it scratch ({label}): the session resumed from the binding's working copy, naming the scratch folder",
+                  suffix == ["--resume", SID] and start == wc_dir and sp in said, (suffix, start, said))
         os.rmdir(wc_dir)
         suffix, start, said = plan_for([scratch["TMPDIR"]])
-        check("…and with no working copy left, ~/projects", suffix == [] and start == projects, (suffix, start, said))
+        check("…and with no working copy left, resumed from ~/projects", suffix == ["--resume", SID] and start == projects, (suffix, start, said))
         os.makedirs(wc_dir)
         check("a git copy outside ~/projects counts, at its root and below it",
               plan_for([gitdeeper])[1] == gitdeeper and plan_for([gitcopy])[1] == gitcopy)
         suffix, start, said = plan_for([plain])
-        check("a folder outside ~/projects and in no git copy does not count", suffix == [] and start == wc_dir, (suffix, start, said))
+        check("a folder outside ~/projects and in no git copy does not count: resumed from the working copy, said",
+              suffix == ["--resume", SID] and start == wc_dir and f"{plain}, is neither" in said, (suffix, start, said))
+        suffix, start, said = plan_for([os.path.join(tmp, "gone-folder")])
+        check("positive control: a folder that is gone starts fresh in the working copy, as before",
+              suffix == [] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
+        shutil.rmtree(wc_dir)
+        shutil.rmtree(projects)
+        try:
+            plan_for([plain])
+            refused = ""
+        except resume_mod.Refused as exc:
+            refused = str(exc)
+        check("a folder the rule refused, with neither the working copy nor ~/projects ours: refused, never $HOME", "nowhere to resume" in refused, refused)
+        os.makedirs(wc_dir)
+        os.makedirs(in_projects)
         suffix, start, said = plan_for([gitdeeper, in_projects, plain])
         check("…positive control: the newest of several that count is taken", start == in_projects, (suffix, start, said))
         check("TMPDIR=$HOME does not reject ~/projects", plan_for([in_projects], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[1] == in_projects)
@@ -524,7 +538,7 @@ def main() -> int:
             os.chdir(cwd0)
         suffix, start, said = plan_for([plain])
         check("a folder that is neither in ~/projects nor in a git copy is said so, not said gone",
-              f"{plain} is neither under ~/projects nor in a git working copy" in said, said)
+              f"{plain}, is neither under ~/projects nor in a git working copy" in said, said)
         # The launcher reads the same files the same way.
         sess = sys.modules["fabric_launcher.session"]
         with mock.patch.dict(os.environ, {"TMPDIR": os.path.join(tmp, "tmpdir"), "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct")}):

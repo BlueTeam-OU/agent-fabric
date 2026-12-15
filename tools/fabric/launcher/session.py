@@ -21,6 +21,9 @@ from fabric_launcher.base import _load, HERE, INSTALL_TIMEOUT_S, RESTART_WAIT_S,
 
 # By path, as base.py loads its siblings: a fixture fabric on sys.path cannot answer for it.
 _record = _load("fabric_launch_provider_record", os.path.join(HERE, "launch_provider_record.py"))
+# The one reading of where a resume starts, shared with fabric-resume (tools/fabric/resume.py plan), which must not disagree.
+resume_folder = _load("fabric_resume_folder", os.path.join(HERE, "resume_folder.py"))
+scratch_roots, folder_counts = resume_folder.scratch_roots, resume_folder.folder_counts
 
 
 def _install_agent_files():
@@ -714,20 +717,9 @@ def transcript_cwds(home: str, session_id: str, config_dir: str = "") -> list[st
             return 0.0      # gone between the glob and here: sorted last, then skipped by the open
     for path in sorted(glob.glob(pattern), key=age):
         try:
-            with open(path, "rb") as fh:
-                size = fh.seek(0, os.SEEK_END)
-                fh.seek(max(0, size - (1 << 20)))
-                lines = fh.read().splitlines()
+            found = resume_folder.cwds_in(path)
         except OSError:
             continue
-        found: list[str] = []
-        for line in reversed(lines):
-            try:
-                cwd = json.loads(line).get("cwd")
-            except (ValueError, AttributeError, RecursionError):
-                continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
-            if isinstance(cwd, str) and os.path.isabs(cwd) and cwd not in found:
-                found.append(cwd)
         if found:
             return found
     return []
@@ -736,56 +728,6 @@ def transcript_cwds(home: str, session_id: str, config_dir: str = "") -> list[st
 def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | None:
     """The folder a session last ran in: the newest of transcript_cwds, None when it names none."""
     return next(iter(transcript_cwds(home, session_id, config_dir)), None)
-
-
-def scratch_roots(home: str) -> list[str]:
-    """The folders a session's scratch lives in, resolved: the launcher's TMPDIR (default_tmpdir), $TMPDIR,
-    $CLAUDE_CODE_TMPDIR and the harness's claude-<uid> caches under the last two (tools/fabric/branches.py
-    claude_tmp_roots names the same; a test compares them). One that is $HOME or holds ~/projects is dropped:
-    a TMPDIR of $HOME would otherwise put every folder of the account under scratch, and rejecting everything
-    is no rule. tools/fabric/resume.py scratch_roots is the same reading."""
-    projects = os.path.realpath(os.path.join(home, "projects"))
-    uid_dir = f"claude-{os.geteuid()}"
-    claude_code, tmpdir = os.environ.get("CLAUDE_CODE_TMPDIR"), os.environ.get("TMPDIR")
-    candidates = [default_tmpdir({"HOME": home}), claude_code, tmpdir,
-                  os.path.join(claude_code, uid_dir) if claude_code else None, os.path.join(tmpdir or "/tmp", uid_dir)]
-    roots: list[str] = []
-    for candidate in candidates:
-        if not candidate or not os.path.isabs(candidate):
-            continue
-        root = os.path.realpath(candidate)
-        if root in (os.path.realpath(home), os.sep) or _within(projects, root):
-            continue
-        if root not in roots:
-            roots.append(root)
-    return roots
-
-
-def _within(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
-
-
-def folder_counts(path: str, home: str) -> tuple[bool, str]:
-    """(counts, scratch): whether a transcript's folder is one a resume may start in, and the scratch root
-    it was refused under ("" when it was refused for another reason or counts). It counts when it is under
-    ~/projects or inside a git working copy (a .git file or directory at it or an ancestor), and under no
-    scratch root: the harness has never been asked to trust a session's scratchpad, and a resume started
-    there stopped at the trust prompt (language-culture-en, 2026-12-10; ADR-009 §5 rule 4, A 2026-12-15).
-    tools/fabric/resume.py folder_counts is the same rule."""
-    real = os.path.realpath(path)
-    for root in scratch_roots(home):
-        if _within(real, root):
-            return False, root
-    if _within(real, os.path.realpath(os.path.join(home, "projects"))):
-        return True, ""
-    probe = real
-    while True:
-        if os.path.lexists(os.path.join(probe, ".git")):
-            return True, ""
-        parent = os.path.dirname(probe)
-        if parent == probe:
-            return False, ""
-        probe = parent
 
 
 def own_dir(path: str) -> bool:
@@ -804,7 +746,7 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
     stands in and nothing need be said. Claude Code stops at its trust prompt in a folder it
     has not met, $HOME first (j173: 14 resumed agents sat there), and a session's scratchpad
     (language-culture-en, 2026-12-10). A resume starts in the newest folder its transcript names
-    that folder_counts (under ~/projects or in a git working copy, under no scratch root) and
+    that resume_folder.folder_counts (under ~/projects or in a git working copy, under no scratch root) and
     this account owns; a scratch folder skipped is named in the line returned. When none is
     left, or no transcript names one and the launcher stands in $HOME, it starts in the binding's
     working copy if that is ours, else ~/projects; a resume with no transcript from any other
@@ -830,20 +772,7 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
         bound_session = bound("session")
         session = resume_session_id(args) or (bound_session if at_home and _SESSION_ID.fullmatch(bound_session) else "")
         names = transcript_cwds(home, session, config_dir) if session else []
-        passed: list[str] = []      # what was said of each folder passed over, newest first
-        ran = None
-        for name in names:
-            counts, scratch = folder_counts(name, home)
-            if counts and own_dir(name):
-                ran = name
-                break
-            # Gone or not ours is said of the newest folder only, as before the scratch rule: the older ones were never named.
-            if scratch:
-                passed.append(f"the scratch folder {name} skipped")
-            elif not counts and os.path.isdir(name):
-                passed.append(f"{name}, is neither under ~/projects nor in a git working copy")
-            elif name == names[0]:
-                passed.append(f"{name}, is gone or not this account's")
+        ran, passed, by_rule = resume_folder.pick(names, home, own_dir)
         said = "".join(f", {p}" for p in passed)
         if ran is not None:
             folder, why = ran, f"the folder session {session} ran in{said}"
@@ -854,8 +783,7 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
                 folder, why = wc, f"{cause}; the binding's working copy"
             else:
                 folder = projects
-                refused_by_rule = any(not p.endswith("is gone or not this account's") for p in passed)
-                why = (f"{cause}; the projects folder" if refused_by_rule else "no folder the session ran in is left; the projects folder")
+                why = f"{cause}; the projects folder" if by_rule else "no folder the session ran in is left; the projects folder"
     elif at_home:
         folder, why = projects, "a session is never started in the home directory; the projects folder"
     if same(folder, home):
