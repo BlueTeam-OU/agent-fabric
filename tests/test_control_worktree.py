@@ -419,6 +419,11 @@ class Fetched(Repo):
         r = self.ask()
         self.assertEqual((r["status"], r["fetched"]), ("ok", iso(T3)), r)
 
+    def test_a_log_over_the_size_cap_fails_the_op(self) -> None:
+        with mock.patch.object(wt, "LOG_MAX_BYTES", 10):
+            self.assertEqual(self.ask()["status"], "failed")
+        self.assertEqual(self.ask()["status"], "ok")   # control: the same tree under the real cap
+
     def test_a_missing_worktree_carries_no_fetched(self) -> None:
         self.assertNotIn("fetched", self.ask(worktree=os.path.join(self.tmp, "gone")))
 
