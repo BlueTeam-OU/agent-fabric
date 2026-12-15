@@ -31,7 +31,9 @@ transcript quiet, the last turn ended, no tool call pending) is restarted with `
   - at most one restart per episode, and MAX_RESTARTS per account in RESTART_WINDOW_S; past the cap the alarm says the restarts did not
     restore a watch. The times outlive a recovery: only the window ages them out;
   - never this login's own account (a session does not stop the one it waits on; the control agent's `yours` is the second guard);
-  - idle false or "unknown", or no idle in the row (an older control agent): alarm only, naming why, so the pane is read;
+  - idle false or "unknown", or no idle in the row (an older control agent): alarm only, naming why, so the pane is read. A session
+    held before its first turn (claude started after its transcript's last write: a startup prompt such as folder trust) is "unknown",
+    never restarted: it would come back to the same prompt (2026-12-10, language-culture-en, restarted twice; ADR-029 rule 20);
   - --no-restart and --dry-run restart nothing and write no restart ledger. The cap is per account running this unit.
 The INFO of a restarted episode is a message of its own (ledger value `<episode>#restart`): an alarm already sent while the session was
 held at a prompt does not stand in for "restarted it".

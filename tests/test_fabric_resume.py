@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,7 @@ def never_second(check, run, bind, transcript, bdir: str, tmp: str, env: dict, s
         with open(states, "w") as f:
             f.write(doc if isinstance(doc, str) else json.dumps({"sessions": doc}))
 
-    os.makedirs(session_dir, exist_ok=True)
+    os.makedirs(os.path.join(session_dir, ".git"), exist_ok=True)   # a git copy: the only kind a resume starts in outside ~/projects
     bind(SID)
     transcript(session_dir)
     sleeper = subprocess.Popen(["sleep", "300"])
@@ -180,7 +181,10 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="test_fabric_resume.") as tmp:
         state, cfg, wc, ran = (os.path.join(tmp, n) for n in ("state", "claude", "wc", "launched"))
-        os.makedirs(wc)
+        # A folder a resume may start in is under ~/projects or in a git copy (ADR-009 rule 4, A 2026-12-15): the fixtures' are
+        # git copies, and HOME and TMPDIR are the test's own, since a run from a session's scratch would otherwise place every fixture
+        # under the session's TMPDIR, which no resume starts in.
+        os.makedirs(os.path.join(wc, ".git"))
         agent = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
         host = subprocess.run(["hostname", "-s"], capture_output=True, text=True, check=True).stdout.strip()
         bdir = os.path.join(state, "agents", agent)
@@ -210,7 +214,8 @@ def main() -> int:
         with open(noprof, "w") as f:
             json.dump({"version": 1, "defaults": {}}, f)
         env.update(AGENT_FABRIC_STATE_DIR=state, CLAUDE_CONFIG_DIR=cfg, AGENT_FABRIC_RESUME_LAUNCHER=stub,
-                   AGENT_FABRIC_PYTHON=sys.executable, AGENT_FABRIC_RESUME_PROFILES=noprof)
+                   AGENT_FABRIC_PYTHON=sys.executable, AGENT_FABRIC_RESUME_PROFILES=noprof,
+                   HOME=tmp, TMPDIR=os.path.join(tmp, "scratch"))
 
         def run(*args: str, **extra: str) -> subprocess.CompletedProcess:
             return subprocess.run(["bash", SHIM, *args], env={**env, **extra}, capture_output=True, text=True,
@@ -218,7 +223,7 @@ def main() -> int:
 
         bind(SID)
         session_dir = os.path.join(tmp, "launched-from")
-        os.makedirs(session_dir)
+        os.makedirs(os.path.join(session_dir, ".git"))
         transcript(session_dir)
         r = run("--print")
         check("a session with its transcript: resumed where it ran", r.returncode == 0
@@ -243,7 +248,7 @@ def main() -> int:
         check("…the launcher runs there, the caller's arguments first, then --resume <id>",
               r.returncode == 0 and line == f"{session_dir}|--provider anthropic --resume {SID}", line or r.stderr)
 
-        os.rmdir(session_dir)
+        shutil.rmtree(session_dir)
         r = run("--print")
         check("its directory gone: a fresh start in the working copy, said",
               f"directory is gone, or not this account's; starting fresh in {wc}" in r.stdout, r.stdout)
@@ -291,8 +296,9 @@ def main() -> int:
         # is planned (positive control: the same binding plans when owned).
         bind(SID)
         transcript(wc)
-        saved = {k: os.environ.get(k) for k in ("HOME", "AGENT_FABRIC_STATE_DIR", "CLAUDE_CONFIG_DIR")}
-        os.environ.update(HOME=tmp, AGENT_FABRIC_STATE_DIR=state, CLAUDE_CONFIG_DIR=cfg)
+        saved = {k: os.environ.get(k) for k in ("HOME", "AGENT_FABRIC_STATE_DIR", "CLAUDE_CONFIG_DIR", "TMPDIR", "CLAUDE_CODE_TMPDIR")}
+        os.environ.update(HOME=tmp, AGENT_FABRIC_STATE_DIR=state, CLAUDE_CONFIG_DIR=cfg, TMPDIR=os.path.join(tmp, "scratch"))
+        os.environ.pop("CLAUDE_CODE_TMPDIR", None)
         try:
             check("control: owned working copy plans a resume there",
                   resume.plan()[0] == ["--resume", SID] and resume.plan()[1] == wc)
@@ -458,6 +464,95 @@ def main() -> int:
             fh.write(json.dumps({"cwd": first}) + "\n" + json.dumps({"pad": "x" * (1 << 20)}) + "\n")
         check("a transcript whose only cwd is beyond the tail is unknown to both, never the old folder",
               resume_mod.cwd_of(path) is None and launch.transcript_cwd(tmp, "abcdefgh", cfgdir) is None)
+
+    # j1420: a resume never starts in a scratchpad (ADR-009 rule 4, A 2026-12-15): the newest folder the transcript names that
+    # counts (under ~/projects or in a git copy, under no scratch root), else the binding's working copy, else ~/projects.
+    with tempfile.TemporaryDirectory(prefix="test_fabric_resume.scratch.") as tmp:
+        tmp = os.path.realpath(tmp)
+        home, state, cfgdir = (os.path.join(tmp, n) for n in ("home", "state", "cfg"))
+        projects = os.path.join(home, "projects")
+        in_projects = os.path.join(projects, "copy")
+        gitcopy = os.path.join(tmp, "elsewhere", "copy")
+        gitdeeper = os.path.join(gitcopy, "sub", "dir")
+        plain = os.path.join(tmp, "plain")     # outside ~/projects, in no git copy
+        scratch = {"launcher": os.path.join(home, "agent-fabric-tmp", "claude-1", "sp"), "TMPDIR": os.path.join(tmp, "tmpdir", "sp"),
+                   "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct", "sp"), "claude-uid": os.path.join(tmp, "tmpdir", f"claude-{os.geteuid()}", "x", "sp")}
+        for d in (in_projects, gitdeeper, plain, *scratch.values()):
+            os.makedirs(d)
+        os.mkdir(os.path.join(gitcopy, ".git"))
+        agent = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+        host = subprocess.run(["hostname", "-s"], capture_output=True, text=True, check=True).stdout.strip()
+        os.makedirs(os.path.join(state, "agents", agent))
+        wc_dir = os.path.join(tmp, "wc")
+        os.makedirs(wc_dir)
+
+        def plan_for(cwds: list[str], **env: str) -> tuple[list[str], str, str]:
+            with open(os.path.join(state, "agents", agent, "binding.json"), "w") as f:
+                json.dump({"agent": agent, "host": host, "updated_at": "x", "role": "python-dev", "working_copy": wc_dir, "session": SID}, f)
+            os.makedirs(os.path.join(cfgdir, "projects", "-s"), exist_ok=True)
+            with open(os.path.join(cfgdir, "projects", "-s", f"{SID}.jsonl"), "w") as f:
+                f.write("".join(json.dumps({"type": "user", "cwd": c}) + "\n" for c in cwds))
+            base = {"HOME": home, "AGENT_FABRIC_STATE_DIR": state, "CLAUDE_CONFIG_DIR": cfgdir, "TMPDIR": os.path.join(tmp, "tmpdir"),
+                    "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct")}
+            with mock.patch.dict(os.environ, {**base, **env}):
+                return resume_mod.plan()
+
+        for label, sp in scratch.items():
+            suffix, start, said = plan_for([in_projects, sp])
+            check(f"a transcript whose last folder is under the {label} scratch root resumes in the newest folder that counts",
+                  suffix == ["--resume", SID] and start == in_projects and f"scratch folder {sp} skipped" in said, (suffix, start, said))
+            suffix, start, said = plan_for([sp, sp])
+            check(f"…all of it scratch ({label}): the session resumed from the binding's working copy, naming the scratch folder",
+                  suffix == ["--resume", SID] and start == wc_dir and sp in said, (suffix, start, said))
+        os.rmdir(wc_dir)
+        suffix, start, said = plan_for([scratch["TMPDIR"]])
+        check("…and with no working copy left, resumed from ~/projects", suffix == ["--resume", SID] and start == projects, (suffix, start, said))
+        os.makedirs(wc_dir)
+        check("a git copy outside ~/projects counts, at its root and below it",
+              plan_for([gitdeeper])[1] == gitdeeper and plan_for([gitcopy])[1] == gitcopy)
+        suffix, start, said = plan_for([plain])
+        check("a folder outside ~/projects and in no git copy does not count: resumed from the working copy, said",
+              suffix == ["--resume", SID] and start == wc_dir and f"{plain}, is neither" in said, (suffix, start, said))
+        suffix, start, said = plan_for([os.path.join(tmp, "gone-folder")])
+        check("positive control: a folder that is gone starts fresh in the working copy, as before",
+              suffix == [] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
+        shutil.rmtree(wc_dir)
+        shutil.rmtree(projects)
+        try:
+            plan_for([plain])
+            refused = ""
+        except resume_mod.Refused as exc:
+            refused = str(exc)
+        check("a folder the rule refused, with neither the working copy nor ~/projects ours: refused, never $HOME", "nowhere to resume" in refused, refused)
+        os.makedirs(wc_dir)
+        os.makedirs(in_projects)
+        suffix, start, said = plan_for([gitdeeper, in_projects, plain])
+        check("…positive control: the newest of several that count is taken", start == in_projects, (suffix, start, said))
+        check("TMPDIR=$HOME does not reject ~/projects", plan_for([in_projects], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[1] == in_projects)
+        check("a scratch root above ~/projects is no scratch root either", plan_for([in_projects], TMPDIR=tmp)[1] == in_projects)
+        cwd0 = os.getcwd()
+        os.chdir(projects)      # a relative root resolves against the cwd: TMPDIR=copy would otherwise make ~/projects/copy scratch
+        try:
+            check("a relative TMPDIR is no scratch root", plan_for([in_projects], TMPDIR="copy", CLAUDE_CODE_TMPDIR="copy")[1] == in_projects)
+        finally:
+            os.chdir(cwd0)
+        suffix, start, said = plan_for([plain])
+        check("a folder that is neither in ~/projects nor in a git copy is said so, not said gone",
+              f"{plain}, is neither under ~/projects nor in a git working copy" in said, said)
+        # fabric-resume and the launcher decide from one module; the same transcript must give the same folder in both, the
+        # all-refused case included (a plan() that starts fresh would not resume there).
+        bindfile = os.path.join(state, "agents", agent, "binding.json")
+        with mock.patch.dict(os.environ, {"TMPDIR": os.path.join(tmp, "tmpdir"), "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct")}):
+            for cwds in ([in_projects, scratch["TMPDIR"]], [plain, gitdeeper], [scratch["launcher"]], [plain, scratch["launcher"]]):
+                suffix, start, said = plan_for(cwds)
+                with mock.patch.dict(os.environ, {"HOME": home}):
+                    folder, _why = launch.launch_folder(home, home, ["--resume", SID], bindfile, cfgdir)
+                check(f"fabric-resume and the launcher start the same transcript {[os.path.basename(c) for c in cwds]} in the same folder, resumed",
+                      suffix == ["--resume", SID] and start == folder, (suffix, start, folder))
+            import branches
+            import resume_folder
+            check("branches.py's claude-<uid> caches are among the scratch roots",
+                  set(branches.claude_tmp_roots()) <= set(resume_folder.scratch_roots(home)), branches.claude_tmp_roots())
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0
 
