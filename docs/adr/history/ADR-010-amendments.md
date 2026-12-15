@@ -473,3 +473,30 @@ Two exceptions were left as they are and declined as jobs:
 The live read-back on a real host is job j982, at j924's first run. It is not done in this amendment.
 
 Written by fabric-coordinator as job j73 (moved from develop-qzapp/user's j981, REQUEST 01a24d81).
+
+### Amendment 2026-12-15 — A landed worktree is held only by an active job
+
+rust-ui-dev-02 (REPLY 01a26deb-d16c-7fd3-955c-a59035efb195) freed 96.2 GiB by hand with
+`cargo clean` in the copy of its job j206, whose pull request (InterWeave#894) had merged.
+`fabric-jobs tidy --dry-run` had kept that copy whole: a later queued job, j273, was
+recorded against it, though j273's work ran on another job's branch and built nothing
+there. /home went from 94% to 78% full.
+
+Rule 13 now releases a linked worktree as it releases a main clone, when only jobs that
+are not active name it and the commit checked out in it is on the remote default branch
+as last fetched (an ancestor of `origin/HEAD`, or of the remote's default branch where
+that ref is absent). The work in such a copy has landed, so its build output belongs to
+no job: a later job that wants it rebuilds, and a build is cheaper than a full disk.
+Uncommitted edits are not build output and are never touched. A process of the account
+standing in the copy still keeps it, and the kept line names that process, as for a main
+clone. An active job still holds any tree it names, because its session builds there.
+
+What stays held: a head with any commit not on the remote default branch (a branch not
+yet merged, or one merged by squash or rebase, which ancestry cannot see: the safe side),
+a copy whose remote default branch cannot be read, and any copy git cannot be asked
+about. Tidy runs offline on a timer and fetches nothing, so a ref that lags keeps a copy
+held until the next fetch, never the other way round. A worktree created for a queued job
+and not yet worked on has its head on the default branch and is released; it has no
+build output unless someone built there.
+
+Written by fabric-coordinator as job j1469; the build is python-dev's.
