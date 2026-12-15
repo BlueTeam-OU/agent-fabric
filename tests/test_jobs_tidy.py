@@ -628,6 +628,88 @@ def main() -> int:
         shutil.rmtree(os.path.join(t, "target"), ignore_errors=True)
         shutil.rmtree(os.path.join(sub, "target"), ignore_errors=True)
 
+        print("fabric-jobs tidy: a linked worktree whose head landed is held by an active job only (ADR-010 A 2026-12-15, j1469)")
+        bare = os.path.join(tmp, "origin.git")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", bare], check=True, capture_output=True, env=git_env(), timeout=60)
+        main_r = tree()
+        git(main_r, "remote", "add", "origin", bare)
+        git(main_r, "push", "-q", "origin", "main")
+        git(main_r, "fetch", "-q", "origin")      # origin/main only: origin/HEAD is absent, the fallback ref decides
+        subprocess.run(["git", "-C", main_r, "remote", "set-head", "origin", "-d"], capture_output=True, env=git_env(), timeout=60)      # git 2.48+ sets it on fetch
+
+        def linked(name: str, ahead: bool = False, repo: str = main_r) -> str:
+            w = os.path.join(projects, name)
+            git(repo, "worktree", "add", "-q", "-b", name, w)
+            if ahead:
+                write(os.path.join(w, "new.txt"), 10)
+                git(w, "add", "new.txt")
+                git(w, "commit", "-q", "-m", "ahead")
+            write(os.path.join(w, "target", "debug", "a.o"))
+            return w
+        w = linked("lw-merged")
+        listing(job(1, "queued", worktree=w, working_copy=None))
+        rc, out, err = tidy("--dry-run")
+        check("(a) a queued job's linked worktree, head on origin's default branch: its target would go, the line says merged head",
+              rc == 0 and f"would remove {w}/target" in out and f"released {w}: its head is on the remote default branch" in out and "(merged head)" in out, out + err)
+        rc, out, err = tidy()
+        check("(a) …and it goes", rc == 0 and not os.path.exists(os.path.join(w, "target")) and os.path.isfile(os.path.join(w, "Cargo.toml")), out + err)
+        w = linked("lw-ahead", ahead=True)
+        listing(job(1, "queued", worktree=w, working_copy=None))
+        rc, out, err = tidy()
+        check("(b) head one commit ahead of origin's default branch: held, its build output measured",
+              rc == 0 and os.path.isdir(os.path.join(w, "target")) and f"kept {w}: it is, holds or lies in a checkout of open job j1; its build output is " in out, out + err)
+        git(main_r, "remote", "set-head", "origin", "main")
+        rc, out, err = tidy()
+        check("(b) …also with origin/HEAD set", rc == 0 and os.path.isdir(os.path.join(w, "target")), out + err)
+        git(w, "push", "-q", "origin", "lw-ahead")
+        git(main_r, "fetch", "-q", "origin")
+        git(main_r, "remote", "set-head", "origin", "main")      # a fetch may unset it; this step is the origin/HEAD one
+        rc, out, err = tidy()
+        check("(b) …a branch pushed but not on the default branch is still held", rc == 0 and os.path.isdir(os.path.join(w, "target")), out + err)
+        git(main_r, "update-ref", "refs/remotes/origin/main", subprocess.run(["git", "-C", w, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+        rc, out, err = tidy()
+        check("(b) …positive control: once origin's default branch has that head (origin/HEAD set), the target goes",
+              rc == 0 and not os.path.exists(os.path.join(w, "target")), out + err)
+        w = linked("lw-active")
+        listing(job(1, "active", worktree=w, working_copy=None))
+        rc, out, err = tidy()
+        check("(c) an active job holds a landed worktree", rc == 0 and os.path.isdir(os.path.join(w, "target")) and f"kept {w}: it is, holds or lies in a checkout of open job j1" in out, out + err)
+        listing(job(1, "queued", worktree=w, working_copy=w), job(2, "active", worktree=None, working_copy=w))
+        rc, out, err = tidy()
+        check("(c) …a queued and an active job naming it: held wins", rc == 0 and os.path.isdir(os.path.join(w, "target")), out + err)
+        listing(job(1, "paused", worktree=w, working_copy=None))
+        standing = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=w)
+        try:
+            rc, out, err = tidy()
+        finally:
+            standing.kill()
+            standing.wait()
+        check("(e) a process standing in a released worktree keeps it, the line naming pid and comm",
+              rc == 0 and os.path.isdir(os.path.join(w, "target"))
+              and re.search(rf"kept {re.escape(w)}: process {standing.pid} \(\S+\) stands in a worktree whose head is on the remote default branch no active job holds", out)
+              and "open job" not in out, out + err)
+        rc, out, err = tidy()
+        check("(e) …positive control: with that process gone the target goes", rc == 0 and not os.path.exists(os.path.join(w, "target")), out + err)
+        lone = tree()
+        w = linked("lw-noremote", repo=lone)
+        listing(job(1, "queued", worktree=w, working_copy=None))
+        rc, out, err = tidy()
+        check("(d) no remote default ref: held, size measured", rc == 0 and os.path.isdir(os.path.join(w, "target")) and "its build output is " in out, out + err)
+        both = linked("lw-both-refs")
+        subprocess.run(["git", "-C", main_r, "remote", "set-head", "origin", "-d"], capture_output=True, env=git_env(), timeout=60)      # the (b) step set it
+        git(main_r, "update-ref", "refs/remotes/origin/master", "refs/remotes/origin/main")
+        listing(job(1, "queued", worktree=both, working_copy=None))
+        rc, out, err = tidy()
+        check("(d) origin/HEAD absent and both origin/main and origin/master present: ambiguous, held", rc == 0 and os.path.isdir(os.path.join(both, "target")), out + err)
+        git(main_r, "update-ref", "refs/remotes/origin/trunk", "refs/remotes/origin/main")
+        git(main_r, "update-ref", "-d", "refs/remotes/origin/main")
+        git(main_r, "update-ref", "-d", "refs/remotes/origin/master")
+        rc, out, err = tidy()
+        check("(d) …only a ref that is not origin/main or master, origin/HEAD absent: held", rc == 0 and os.path.isdir(os.path.join(both, "target")), out + err)
+        git(main_r, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        rc, out, err = tidy()
+        check("…positive control: origin/HEAD naming that ref decides, and the target goes", rc == 0 and not os.path.exists(os.path.join(both, "target")), out + err)
+
         print("fabric-jobs tidy: what was looked at (j199)")
         listing()
         t_none = tree()
