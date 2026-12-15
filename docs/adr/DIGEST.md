@@ -1729,7 +1729,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-12 — a roster change reaches a running pair at the next
   `upgrade fabric`: re-rendered and restarted when the render differs,
   then checked; the old file put back only on a failed restart (§5 rules 2 and 14).
-- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel, re-render.
+- A 2026-12-15 — a fabric-coordinator holder's profile takes the fan-in:
+  its daemon-wide direct bucket is 120 a minute and 32 burst per peer,
+  held to 60000 and 2048; others keep the defaults (§5 rule 2).
+- Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel, re-render, fan-in, inbound rate limit, Overloaded.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
 
