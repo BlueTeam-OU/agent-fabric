@@ -7,12 +7,16 @@ shows it; nothing here changes it.
 CONTRACT
   worktree(request, home, root, run, git)
       request["args"] = {"job": "j<n>"}   (control/jobs.py check_job_state_args's grammar, `job` only)
-      {"status": "ok", "job", "state": "clean" | "dirty" | "missing", "changed": N, "branch", "ahead", "pushed"}
+      {"status": "ok", "job", "state": "clean" | "dirty" | "missing", "changed": N, "branch", "ahead", "pushed", "fetched"}
           `changed` is the count of changed paths (0 for clean) and, with `ahead` and `pushed`, is absent for
           `missing`. `pushed`: whether the remote-tracking ref of the job's branch exists here, null when the
           job records no usable branch. `ahead`: the commits HEAD has beyond that ref; where the branch has
           none, beyond the remote's default branch ref; null where neither ref exists. Never a fetch: both
-          are as old as the last fetch of the working copy, and say so by being local refs.
+          are as old as the last fetch of the working copy, and say so by being local refs. `fetched` says how old: when
+          the ref `ahead` counts from last moved, from that ref's own log (the default branch's ref, never origin/HEAD's
+          own log), ISO 8601 UTC to the second; where that ref has no log, the `clone:` entry of origin/HEAD's. It can be
+          older than the last fetch (a fetch that moves nothing writes no entry), never newer. null where `ahead` has no
+          ref or neither log exists; a log that cannot be read fails the op.
       {"status": "refused", "reason"}     a bad argument, no open job of that id, a job with no worktree recorded
       {"status": "failed", "error"}       the list or git could not answer; never `missing` or `clean` for unknown
 
@@ -41,6 +45,7 @@ import os
 import re
 import stat
 import subprocess
+from datetime import datetime, timezone
 from typing import Callable
 
 import process
@@ -48,10 +53,11 @@ from control import jobs as jobs_mod
 from control.jobs import JobsError, Runner, check_job_state_args, run_python
 
 GIT_TIMEOUT_S = 10
-# ADR-029 rule 12 sums these: the list (jobs.JOBS_TIMEOUT_S), at most seven git calls (the top level, the filtered paths,
-# status, the branch's remote ref, the two default refs it may try, one count) and the one stop run_bounded may spend
+# ADR-029 rule 12 sums these: the list (jobs.JOBS_TIMEOUT_S), at most ten git calls (the top level, the filtered paths,
+# status, the branch's remote ref, origin/HEAD, the count, its symref target, then for the target's log and origin/HEAD's a
+# `reflog exists` each and a `log -g` for the second: the longest path) and the one stop run_bounded may spend
 # ending a timed-out tree: three grace periods (process.stop_tree, then the final communicate).
-GIT_CALLS = 7
+GIT_CALLS = 10
 BUDGET_S = jobs_mod.JOBS_TIMEOUT_S + GIT_CALLS * GIT_TIMEOUT_S + 3 * process.STOP_GRACE_S + 5
 
 # A branch name that is safe to put into a ref path as one revision; anything else is not looked up.
@@ -140,21 +146,80 @@ def _has_ref(git: GitRunner, path: str, ref: str) -> bool:
     return r.returncode == 0
 
 
-def _position(git: GitRunner, path: str, branch: object) -> tuple[int | None, bool | None]:
-    """(ahead, pushed) from refs this clone already has."""
+def _log_time(git: GitRunner, path: str, ref: str, *, clone: bool) -> str | None:
+    """The time of `ref`'s newest reflog entry, or with `clone` of its newest `clone:` entry, as ISO 8601 UTC; None where
+    there is no such entry (core.logAllRefUpdates off, entries expired, a ref written by update-ref, a clone that wrote no
+    log). git answers a log it cannot read as an empty one, so the log's existence is asked first: a log that exists and
+    yields nothing is unknown, never None."""
+    r = _git(git, path, "reflog", "exists", ref)
+    if r.returncode == 1:
+        return None
+    if r.returncode != 0:
+        raise _GitFailed(f"git reflog exists: exit {r.returncode}")
+    r = _git(git, path, "log", "-g", "--date=unix", "--format=%gd%x09%gs", ref, "--")
+    if r.returncode != 0:
+        raise _GitFailed(f"git log -g: exit {r.returncode}")
+    if not r.stdout.strip():
+        raise _GitFailed("git log -g: the log exists and could not be read")
+    for line in r.stdout.splitlines():   # newest first
+        when, _, subject = line.partition("\t")
+        if clone and not subject.startswith("clone:"):
+            continue
+        m = re.search(r"@\{([0-9]{1,15})\}\Z", when, re.ASCII)
+        if m is None:
+            raise _GitFailed("git log -g: no time in the answer")
+        try:
+            return datetime.fromtimestamp(int(m.group(1)), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OverflowError, OSError, ValueError):
+            raise _GitFailed("git log -g: a time out of range") from None
+    return None
+
+
+def _moved(git: GitRunner, path: str, base: str, head_exists: bool | None) -> str | None:
+    """When the ref `ahead` counts from last moved: the time of its newest log entry. A fetch that leaves a ref where it
+    was writes no entry, and one that fetches another ref writes none for this one, so the time can be older than what is
+    known and never newer, which FETCH_HEAD's mtime is not. The log of origin/HEAD is never the answer, for the default
+    branch's ref is the one a fetch moves: origin/HEAD's own log records only writes through it (`remote set-head`).
+    A clone writes a log for origin/HEAD alone, so where the ref has none yet the `clone:` entry of origin/HEAD's log is the
+    time: the clone read the remote then. None where neither exists; a failed read is unknown, never None."""
+    ref = base
+    if base == "refs/remotes/origin/HEAD":
+        r = _git(git, path, "symbolic-ref", "-q", base)
+        if r.returncode not in (0, 1):
+            raise _GitFailed(f"git symbolic-ref: exit {r.returncode}")
+        target = r.stdout.strip()
+        if r.returncode == 0:
+            if not (target.startswith("refs/remotes/origin/") and _BRANCH.fullmatch(target) and ".." not in target):
+                raise _GitFailed("git symbolic-ref: an unexpected target")
+            ref = target
+    if ref == base and base == "refs/remotes/origin/HEAD":
+        # A HEAD that is no symref has only its own log, and it is the base: nothing newer to prefer.
+        return _log_time(git, path, base, clone=False)
+    moved = _log_time(git, path, ref, clone=False)
+    if moved is not None:
+        return moved
+    if head_exists is None:
+        head_exists = _has_ref(git, path, "refs/remotes/origin/HEAD")
+    return _log_time(git, path, "refs/remotes/origin/HEAD", clone=True) if head_exists else None
+
+
+def _position(git: GitRunner, path: str, branch: object) -> tuple[int | None, bool | None, str | None, bool | None]:
+    """(ahead, pushed, the ref ahead counts from, whether origin/HEAD exists: None where not looked at) from refs this clone already has."""
     base = None
     pushed = None
+    head_exists = None
     if isinstance(branch, str) and _BRANCH.fullmatch(branch) and not branch.startswith(("-", "/")) and ".." not in branch:
         remote = f"refs/remotes/origin/{branch}"
         pushed = _has_ref(git, path, remote)
         if pushed:
             base = remote
     if base is None:
-        for ref in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main"):
-            if _has_ref(git, path, ref):
-                base = ref
-                break
-    return (_count(git, path, f"{base}..HEAD") if base else None), pushed
+        head_exists = _has_ref(git, path, "refs/remotes/origin/HEAD")
+        if head_exists:
+            base = "refs/remotes/origin/HEAD"
+        elif _has_ref(git, path, "refs/remotes/origin/main"):
+            base = "refs/remotes/origin/main"
+    return (_count(git, path, f"{base}..HEAD") if base else None), pushed, base, head_exists
 
 
 def worktree(request: dict, home: str | None = None, root: str | None = None, run: Runner = run_python,
@@ -197,10 +262,11 @@ def worktree(request: dict, home: str | None = None, root: str | None = None, ru
             # A directory that is no work tree is not a missing one: its state is unknown, and says so.
             return {"status": "failed", "error": f"git status: exit {r.returncode} in the recorded worktree"}
         changed = _changed(r.stdout)
-        ahead, pushed = _position(git, path, found.get("branch"))
+        ahead, pushed, base, head_exists = _position(git, path, found.get("branch"))
+        fetched = _moved(git, path, base, head_exists) if base else None
     except _GitFailed as e:
         return {"status": "failed", "error": str(e)[:200]}
     except ValueError:
         return {"status": "failed", "error": "git rev-list: the count is not a number"}
     return {**out, "state": "dirty" if changed else "clean", "changed": changed, "branch": found.get("branch") if isinstance(found.get("branch"), str) else None,
-            "ahead": ahead, "pushed": pushed}
+            "ahead": ahead, "pushed": pushed, "fetched": fetched}

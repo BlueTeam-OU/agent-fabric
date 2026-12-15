@@ -229,6 +229,115 @@ class Position(Repo):
             self.assertEqual(r["ahead"], 0, branch)   # still counted against the default
 
 
+def at(when: int):
+    """A git call made at a given second: the reflog entry takes the committer date."""
+    def run(cwd: str, *argv: str) -> str:
+        env = {**GIT_ENV, "GIT_COMMITTER_DATE": f"{when} +0000"}
+        r = subprocess.run(["git", *argv], cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        assert r.returncode == 0, (argv, r.stderr)
+        return r.stdout
+    return run
+
+
+def iso(when: int) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))
+
+
+T0, T1, T2, T3, T4 = 1_700_000_000, 1_700_100_000, 1_700_200_000, 1_700_300_000, 1_700_400_000
+
+
+class Fetched(Repo):
+    """`fetched`: when the ref `ahead` counts from last moved, from its own log; older than known, never newer."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # A second clone moves origin's main; self.wc learns of it by fetching at a time the test chooses.
+        self.other = os.path.join(self.tmp, "other")
+        git(self.tmp, "clone", "-q", self.origin, self.other)
+        git(self.other, "checkout", "-q", "main")
+
+    def advance_main(self, name: str) -> None:
+        with open(os.path.join(self.other, name), "w") as fh:
+            fh.write(name)
+        git(self.other, "add", ".")
+        git(self.other, "commit", "-q", "-m", name)
+        git(self.other, "push", "-q", "origin", "main")
+
+    def test_a_pushed_branch_is_the_time_its_own_ref_last_moved(self) -> None:
+        at(T1)(self.wc, "push", "-q", "-u", "origin", "feat/x")
+        self.advance_main("m1")
+        at(T2)(self.wc, "fetch", "-q", "origin")   # moves origin/main, not origin/feat/x
+        r = self.ask()
+        self.assertEqual((r["pushed"], r["fetched"]), (True, iso(T1)))
+
+    def test_an_unpushed_branch_is_the_time_the_default_branchs_ref_last_moved(self) -> None:
+        self.advance_main("m1")
+        at(T2)(self.wc, "fetch", "-q", "origin")
+        r = self.ask()
+        self.assertEqual((r["pushed"], r["fetched"]), (False, iso(T2)))
+
+    def test_a_fetch_of_another_ref_leaves_it_unchanged_though_fetch_head_is_newer(self) -> None:
+        self.advance_main("m1")
+        at(T2)(self.wc, "fetch", "-q", "origin")
+        git(self.other, "push", "-q", "origin", "HEAD:refs/pull/1/head")
+        at(T3)(self.wc, "fetch", "-q", "origin", "refs/pull/1/head")
+        at(T4)(self.wc, "fetch", "-q", "origin")   # nothing moves: no entry either
+        self.assertGreater(os.stat(os.path.join(self.wc, ".git", "FETCH_HEAD")).st_mtime, T3)
+        self.assertEqual(self.ask()["fetched"], iso(T2))
+
+    def test_a_fresh_clone_has_the_clone_entrys_time_a_set_head_does_not_move_it_a_fetch_does(self) -> None:
+        wc2 = os.path.join(self.tmp, "wc2")
+        at(T1)(self.tmp, "clone", "-q", self.origin, wc2)
+        at(T1)(wc2, "checkout", "-q", "-b", "feat/x")
+        r = self.ask(worktree=wc2)
+        self.assertEqual((r["pushed"], r["fetched"]), (False, iso(T1)))
+        at(T2)(wc2, "remote", "set-head", "origin", "-a")
+        at(T3)(wc2, "remote", "set-head", "origin", "main")
+        self.assertEqual(self.ask(worktree=wc2)["fetched"], iso(T1))
+        self.advance_main("m1")
+        at(T4)(wc2, "fetch", "-q", "origin")
+        self.assertEqual(self.ask(worktree=wc2)["fetched"], iso(T4))
+
+    def test_the_newest_entry_is_the_time_not_the_first_or_last_in_name_order(self) -> None:
+        self.advance_main("m1")
+        at(T2)(self.wc, "fetch", "-q", "origin")
+        self.advance_main("m2")
+        at(T3)(self.wc, "fetch", "-q", "origin")
+        self.assertEqual(self.ask()["fetched"], iso(T3))
+
+    def test_a_set_head_alone_never_moves_it_where_the_default_ref_has_a_log(self) -> None:
+        self.advance_main("m1")
+        at(T1)(self.wc, "fetch", "-q", "origin")
+        at(T3)(self.wc, "remote", "set-head", "origin", "main")
+        self.assertEqual(self.ask()["fetched"], iso(T1))
+
+    def test_a_ref_with_no_log_and_no_clone_entry_is_null_not_a_time(self) -> None:
+        shutil.rmtree(os.path.join(self.wc, ".git", "logs", "refs", "remotes"))
+        r = self.ask()
+        self.assertEqual((r["status"], r["fetched"], r["ahead"]), ("ok", None, 0))
+
+    def test_no_ref_to_count_from_is_null(self) -> None:
+        git(self.wc, "remote", "remove", "origin")
+        r = self.ask()
+        self.assertEqual((r["ahead"], r["fetched"]), (None, None))
+
+    def test_a_log_that_cannot_be_read_fails_the_op_never_null(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("root reads any file")
+        log = os.path.join(self.wc, ".git", "logs", "refs", "remotes", "origin", "main")
+        self.assertTrue(os.path.exists(log))   # positive control: the log is there to be read
+        os.chmod(log, 0)
+        self.addCleanup(os.chmod, log, 0o644)
+        r = self.ask()
+        self.assertEqual(r["status"], "failed", r)
+        self.assertNotIn("fetched", r)
+        os.chmod(log, 0o644)   # control: the same tree, readable, answers
+        self.assertEqual(self.ask()["status"], "ok")
+
+    def test_a_missing_worktree_carries_no_fetched(self) -> None:
+        self.assertNotIn("fetched", self.ask(worktree=os.path.join(self.tmp, "gone")))
+
+
 class ReadOnly(Repo):
     def test_no_fetch_every_git_call_takes_no_optional_locks_and_never_a_shell(self) -> None:
         spy = Spy()
@@ -453,6 +562,11 @@ class ReadOnly(Repo):
 
 
 class Wiring(unittest.TestCase):
+    def test_the_op_runs_beside_the_loop_so_a_slow_ask_holds_no_other_read(self) -> None:
+        self.assertTrue(agentd.beside_loop("worktree", False))
+        self.assertTrue(agentd.beside_loop("worktree", True))
+        self.assertFalse(agentd.beside_loop("jobs", False))   # positive control: an inline op still answers False
+
     def test_the_op_is_known_operator_only_and_not_an_action(self) -> None:
         self.assertIn("worktree", ops.OPS)
         self.assertNotIn("worktree", ops.PUBLIC_OPS)
@@ -517,12 +631,19 @@ class Wiring(unittest.TestCase):
         git(t, "commit", "-q", "--allow-empty", "-m", "x")
         git(t, "update-ref", "refs/remotes/origin/feat", "HEAD")
         git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        shutil.rmtree(os.path.join(t, ".git", "logs", "refs", "remotes"))
         wt.worktree({"from": OPERATOR, "args": {"job": "j1"}}, home=t, root=HERE, run=listing({"id": "j1", "worktree": t, "branch": "feat"}), git=spy)
         self.assertLessEqual(len(spy.calls), wt.GIT_CALLS)
-        # The longest path: the branch's remote ref absent, origin/HEAD absent, origin/main there.
+        # The longest path: the branch's remote ref absent, origin/HEAD a symref whose target has no log but which has its clone entry.
         git(t, "update-ref", "-d", "refs/remotes/origin/feat")
+        os.makedirs(os.path.join(t, ".git", "logs", "refs", "remotes", "origin"))
+        zero = "0" * 40
+        with open(os.path.join(t, ".git", "logs", "refs", "remotes", "origin", "HEAD"), "w") as fh:
+            fh.write(f"{zero} {git(t, 'rev-parse', 'HEAD').strip()} t <t@t> {T0} +0000\tclone: from x\n")
         worst = Spy()
-        wt.worktree({"from": OPERATOR, "args": {"job": "j1"}}, home=t, root=HERE, run=listing({"id": "j1", "worktree": t, "branch": "feat"}), git=worst)
+        r = wt.worktree({"from": OPERATOR, "args": {"job": "j1"}}, home=t, root=HERE, run=listing({"id": "j1", "worktree": t, "branch": "feat"}), git=worst)
+        self.assertEqual(r["fetched"], iso(T0))
         self.assertEqual(len(worst.calls), wt.GIT_CALLS)
 
 
