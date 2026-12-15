@@ -334,6 +334,51 @@ class Fetched(Repo):
         os.chmod(log, 0o644)   # control: the same tree, readable, answers
         self.assertEqual(self.ask()["status"], "ok")
 
+    def test_an_expired_log_is_no_entry_not_a_failure(self) -> None:
+        wc2 = os.path.join(self.tmp, "wc2")
+        at(T1)(self.tmp, "clone", "-q", self.origin, wc2)
+        at(T1)(wc2, "checkout", "-q", "-b", "feat/x")
+        self.advance_main("m1")
+        at(T2)(wc2, "fetch", "-q", "origin")
+        self.assertEqual(self.ask(worktree=wc2)["fetched"], iso(T2))
+        git(wc2, "reflog", "expire", "--expire=now", "refs/remotes/origin/main")
+        log = os.path.join(wc2, ".git", "logs", "refs", "remotes", "origin", "main")
+        self.assertEqual(os.stat(log).st_size, 0)   # control: the log is there and empty, as gc leaves it
+        r = self.ask(worktree=wc2)
+        self.assertEqual((r["status"], r["fetched"]), ("ok", iso(T1)))   # the clone entry of origin/HEAD's log
+        git(wc2, "reflog", "expire", "--expire=now", "--all")
+        r = self.ask(worktree=wc2)
+        self.assertEqual((r["status"], r["fetched"]), ("ok", None))
+
+    def test_an_unsearchable_log_directory_fails_the_op_never_null(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("root reads any file")
+        d = os.path.join(self.wc, ".git", "logs", "refs", "remotes", "origin")
+        os.chmod(d, 0o644)
+        self.addCleanup(os.chmod, d, 0o755)
+        r = self.ask()
+        self.assertEqual(r["status"], "failed", r)
+
+    def test_a_log_that_is_a_fifo_or_a_symlink_fails_without_waiting(self) -> None:
+        log = os.path.join(self.wc, ".git", "logs", "refs", "remotes", "origin", "main")
+        for make in (lambda: os.mkfifo(log), lambda: os.symlink(os.path.join(self.tmp, "elsewhere"), log)):
+            os.remove(log)
+            make()
+            t0 = time.monotonic()
+            r = self.ask()
+            self.assertEqual(r["status"], "failed", r)
+            self.assertLess(time.monotonic() - t0, 5)
+
+    def test_a_log_line_that_is_no_entry_fails_the_op(self) -> None:
+        log = os.path.join(self.wc, ".git", "logs", "refs", "remotes", "origin", "main")
+        with open(log, "a") as fh:
+            fh.write("garbage\n")
+        self.assertEqual(self.ask()["status"], "failed")
+
+    def test_reftable_storage_is_unknown_not_null(self) -> None:
+        os.mkdir(os.path.join(self.wc, ".git", "reftable"))
+        self.assertEqual(self.ask()["status"], "failed")
+
     def test_a_missing_worktree_carries_no_fetched(self) -> None:
         self.assertNotIn("fetched", self.ask(worktree=os.path.join(self.tmp, "gone")))
 
