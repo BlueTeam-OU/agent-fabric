@@ -696,14 +696,14 @@ def resume_session_id(args: list[str]) -> str:
     return ""
 
 
-def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | None:
-    """The folder a session last ran in, read from its transcript: the "cwd" of its latest
-    record, in <config>/projects/*/<id>.jsonl. Claude Code 2.1.322 (measured, -p) finds a
-    --resume <id> from any folder but runs it in the folder the launcher stood in, and
-    --continue only looks in the launcher's own folder's project: so the launcher must stand
-    where the session ran. None when no transcript has a cwd (unknown, not home)."""
+def transcript_cwds(home: str, session_id: str, config_dir: str = "") -> list[str]:
+    """The folders a session ran in, newest first and without repeats, read from its transcript: the "cwd"
+    of each record, in <config>/projects/*/<id>.jsonl (the newest file that names any). Claude Code 2.1.332
+    (read back 2026-12-15) finds a --resume <id> from any folder, appends to the original transcript and
+    records the folder it ran in as the new cwd; an unknown id from the same folder is refused. --continue
+    only looks in the launcher's own folder's project. [] when no transcript has a cwd (unknown, not home)."""
     if not _SESSION_ID.fullmatch(session_id):
-        return None     # a binding's session is data too: "*" or "../x" is no id, never a pattern
+        return []       # a binding's session is data too: "*" or "../x" is no id, never a pattern
     config = config_dir or os.path.join(home, ".claude")
     pattern = os.path.join(glob.escape(config), "projects", "*", glob.escape(session_id) + ".jsonl")
 
@@ -720,14 +720,72 @@ def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | No
                 lines = fh.read().splitlines()
         except OSError:
             continue
+        found: list[str] = []
         for line in reversed(lines):
             try:
                 cwd = json.loads(line).get("cwd")
             except (ValueError, AttributeError, RecursionError):
                 continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
-            if isinstance(cwd, str) and os.path.isabs(cwd):
-                return cwd
-    return None
+            if isinstance(cwd, str) and os.path.isabs(cwd) and cwd not in found:
+                found.append(cwd)
+        if found:
+            return found
+    return []
+
+
+def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | None:
+    """The folder a session last ran in: the newest of transcript_cwds, None when it names none."""
+    return next(iter(transcript_cwds(home, session_id, config_dir)), None)
+
+
+def scratch_roots(home: str) -> list[str]:
+    """The folders a session's scratch lives in, resolved: the launcher's TMPDIR (default_tmpdir), $TMPDIR,
+    $CLAUDE_CODE_TMPDIR and the harness's claude-<uid> caches under the last two (tools/fabric/branches.py
+    claude_tmp_roots names the same; a test compares them). One that is $HOME or holds ~/projects is dropped:
+    a TMPDIR of $HOME would otherwise put every folder of the account under scratch, and rejecting everything
+    is no rule. tools/fabric/resume.py scratch_roots is the same reading."""
+    projects = os.path.realpath(os.path.join(home, "projects"))
+    uid_dir = f"claude-{os.geteuid()}"
+    claude_code, tmpdir = os.environ.get("CLAUDE_CODE_TMPDIR"), os.environ.get("TMPDIR")
+    candidates = [default_tmpdir({"HOME": home}), claude_code, tmpdir,
+                  os.path.join(claude_code, uid_dir) if claude_code else None, os.path.join(tmpdir or "/tmp", uid_dir)]
+    roots: list[str] = []
+    for candidate in candidates:
+        if not candidate or not os.path.isabs(candidate):
+            continue
+        root = os.path.realpath(candidate)
+        if root in (os.path.realpath(home), os.sep) or _within(projects, root):
+            continue
+        if root not in roots:
+            roots.append(root)
+    return roots
+
+
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def folder_counts(path: str, home: str) -> tuple[bool, str]:
+    """(counts, scratch): whether a transcript's folder is one a resume may start in, and the scratch root
+    it was refused under ("" when it was refused for another reason or counts). It counts when it is under
+    ~/projects or inside a git working copy (a .git file or directory at it or an ancestor), and under no
+    scratch root: the harness has never been asked to trust a session's scratchpad, and a resume started
+    there stopped at the trust prompt (language-culture-en, 2026-12-10; ADR-009 §5 rule 4, A 2026-12-15).
+    tools/fabric/resume.py folder_counts is the same rule."""
+    real = os.path.realpath(path)
+    for root in scratch_roots(home):
+        if _within(real, root):
+            return False, root
+    if _within(real, os.path.realpath(os.path.join(home, "projects"))):
+        return True, ""
+    probe = real
+    while True:
+        if os.path.lexists(os.path.join(probe, ".git")):
+            return True, ""
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return False, ""
+        probe = parent
 
 
 def own_dir(path: str) -> bool:
@@ -744,9 +802,11 @@ def own_dir(path: str) -> bool:
 def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir: str = "") -> tuple[str, str]:
     """(folder, why) the session is to start in; why is "" when it is the folder the launcher
     stands in and nothing need be said. Claude Code stops at its trust prompt in a folder it
-    has not met, $HOME first (j173: 14 resumed agents sat there). A resume starts in the folder
-    its transcript last names when this account owns it. When that folder is gone or not ours,
-    or no transcript names one and the launcher stands in $HOME, it starts in the binding's
+    has not met, $HOME first (j173: 14 resumed agents sat there), and a session's scratchpad
+    (language-culture-en, 2026-12-10). A resume starts in the newest folder its transcript names
+    that folder_counts (under ~/projects or in a git working copy, under no scratch root) and
+    this account owns; a scratch folder skipped is named in the line returned. When none is
+    left, or no transcript names one and the launcher stands in $HOME, it starts in the binding's
     working copy if that is ours, else ~/projects; a resume with no transcript from any other
     folder stays where it was launched. A launch from $HOME that is no resume, and any result
     that would be $HOME, start in ~/projects. A ~/projects this account does not own is not
@@ -769,18 +829,34 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
     if resuming:
         bound_session = bound("session")
         session = resume_session_id(args) or (bound_session if at_home and _SESSION_ID.fullmatch(bound_session) else "")
-        ran = transcript_cwd(home, session, config_dir) if session else None
-        if ran is not None and own_dir(ran):
+        names = transcript_cwds(home, session, config_dir) if session else []
+        skipped = ""
+        ran = None
+        for name in names:
+            counts, scratch = folder_counts(name, home)
+            if not counts:
+                skipped = skipped or (name if scratch else "")
+            elif own_dir(name):
+                ran = name
+                break
+        if ran is not None:
             folder, why = ran, f"the folder session {session} ran in"
-        elif ran is not None or at_home:
+            if skipped:
+                why += f", the scratch folder {skipped} skipped"
+        elif names or at_home:
+            newest = names[0] if names else None
             wc = bound("working_copy")
+            if names:
+                cause = (f"the folder session {session} last ran in, {skipped}, is a scratch folder" if skipped
+                         else f"the folder session {session} ran in, {newest}, is gone or not this account's")
+            else:
+                cause = "no transcript of the session names its folder"
             if wc and own_dir(wc):
-                folder = wc
-                why = (f"the folder session {session} ran in, {ran}, is gone or not this account's; the binding's working copy"
-                       if ran is not None else "no transcript of the session names its folder; the binding's working copy")
+                folder, why = wc, f"{cause}; the binding's working copy"
             else:
                 folder = projects
-                why = "no folder the session ran in is left; the projects folder"
+                why = ("no folder the session ran in is left; the projects folder" if not skipped
+                       else f"{cause}; the projects folder")
     elif at_home:
         folder, why = projects, "a session is never started in the home directory; the projects folder"
     if same(folder, home):

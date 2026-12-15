@@ -8,8 +8,10 @@ Run in the account's own shell (after `moveto <account> --resume`, or by a
 person), never inside a session. It reads the account's binding (the
 session id the session-start hook last recorded), finds that session's
 transcript under ~/.claude/projects/, and runs the fabric's launcher with
-`--resume <id>` in the directory the session ran in (the `cwd` of the
-transcript's latest record, the launcher's own reading), so the harness finds it. With no binding session, no transcript or
+`--resume <id>` in the newest directory the session ran in (the `cwd` of a
+transcript record, the launcher's own reading) that is under ~/projects or in
+a git working copy, under no scratch root, and this account's (ADR-009 rule 4,
+A 2026-12-15). With no binding session, no transcript or
 no directory left, it starts a fresh session in the binding's working copy,
 else ~/projects, else home, each only if this account owns it (it never creates ~/projects; the launcher does, when it moves a start there), and says so: a resume that
 cannot happen is a fresh start said, never a failure — unless no owned
@@ -124,28 +126,75 @@ def transcript_of(session: str) -> str | None:
     return found[0] if found else None
 
 
-def cwd_of(transcript: str) -> str | None:
-    """The directory the session last ran in: the "cwd" of its latest record
-    that names an absolute path, as the launcher reads it
-    (tools/fabric/launcher/session.py transcript_cwd), so the folder printed
-    here is the folder the launch uses. A session that moved folders carries
-    both in its transcript; --resume finds it only from the project of the
-    last one. The tail only: a long session's first lines are its oldest."""
+def cwds_of(transcript: str) -> list[str]:
+    """The directories the session ran in, newest first and without repeats: the "cwd" of each record that names
+    an absolute path, as the launcher reads them (tools/fabric/launcher/session.py transcript_cwds), so the folder
+    printed here is the folder the launch uses. A session that moved folders carries both in its transcript; on
+    Claude Code 2.1.332 --resume <id> finds it from any folder (read back 2026-12-15), so the folder to start in is
+    ours to choose (folder_counts). The tail only: a long session's first lines are its oldest."""
     try:
         with open(transcript, "rb") as fh:
             size = fh.seek(0, os.SEEK_END)
             fh.seek(max(0, size - TAIL_BYTES))
             lines = fh.read().splitlines()
     except OSError:
-        return None
+        return []
+    found: list[str] = []
     for line in reversed(lines):
         try:
             cwd = json.loads(line).get("cwd")
         except (ValueError, AttributeError, RecursionError):
             continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
-        if isinstance(cwd, str) and os.path.isabs(cwd):
-            return cwd
-    return None
+        if isinstance(cwd, str) and os.path.isabs(cwd) and cwd not in found:
+            found.append(cwd)
+    return found
+
+
+def cwd_of(transcript: str) -> str | None:
+    """The newest directory the transcript names, None when it names none."""
+    return next(iter(cwds_of(transcript)), None)
+
+
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def scratch_roots(home: str) -> list[str]:
+    """The same reading as tools/fabric/launcher/session.py scratch_roots, which says why (a test compares them)."""
+    projects = os.path.realpath(os.path.join(home, "projects"))
+    uid_dir = f"claude-{os.geteuid()}"
+    claude_code, tmpdir = os.environ.get("CLAUDE_CODE_TMPDIR"), os.environ.get("TMPDIR")
+    candidates = [os.path.join(home, "agent-fabric-tmp"), claude_code, tmpdir,
+                  os.path.join(claude_code, uid_dir) if claude_code else None, os.path.join(tmpdir or "/tmp", uid_dir)]
+    roots: list[str] = []
+    for candidate in candidates:
+        if not candidate or not os.path.isabs(candidate):
+            continue
+        root = os.path.realpath(candidate)
+        if root in (os.path.realpath(home), os.sep) or _within(projects, root):
+            continue
+        if root not in roots:
+            roots.append(root)
+    return roots
+
+
+def folder_counts(path: str, home: str) -> tuple[bool, str]:
+    """(counts, scratch), as tools/fabric/launcher/session.py folder_counts: a folder counts when it is under
+    ~/projects or inside a git working copy and under no scratch root; `scratch` names the root it was refused under."""
+    real = os.path.realpath(path)
+    for root in scratch_roots(home):
+        if _within(real, root):
+            return False, root
+    if _within(real, os.path.realpath(os.path.join(home, "projects"))):
+        return True, ""
+    probe = real
+    while True:
+        if os.path.lexists(os.path.join(probe, ".git")):
+            return True, ""
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return False, ""
+        probe = parent
 
 
 def own_dir(path: str) -> bool:
@@ -435,18 +484,24 @@ def plan() -> tuple[list[str], str, str]:
     binding = identity.binding_record(identity.current_agent())
     session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
     transcript = transcript_of(session)
-    cwd = cwd_of(transcript) if transcript else None
-    if transcript and cwd and own_dir(cwd):
-        return ["--resume", session], cwd, f"resuming session {session} in {cwd}"
+    home = os.path.expanduser("~")
+    skipped = ""
+    for cwd in (cwds_of(transcript) if transcript else []):
+        counts, scratch = folder_counts(cwd, home)
+        if not counts:
+            skipped = skipped or (cwd if scratch else "")
+        elif own_dir(cwd):
+            note = f" (the scratch folder {skipped} skipped)" if skipped else ""
+            return ["--resume", session], cwd, f"resuming session {session} in {cwd}{note}"
     why = ("no session recorded" if not session else
            f"no transcript of session {session}" if not transcript else
+           f"session {session}'s directory is a scratch folder, {skipped}" if skipped else
            f"session {session}'s directory is gone, or not this account's")
     # The same ownership predicate as the resume branch: the binding's working
     # copy can be the very directory own_dir() just rejected, and a fresh
     # launch there loads its CLAUDE.md and settings all the same.
     # ~/projects sits before home even when the binding names a working copy: one since removed (a worktree) would
     # otherwise drop the session into home, where the harness stops on its workspace-trust prompt (j1201, 2026-12-01).
-    home = os.path.expanduser("~")
     candidates = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), home) if d]
     start = next((d for d in candidates if own_dir(d)), None)
     if start is None:

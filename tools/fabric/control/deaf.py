@@ -38,6 +38,9 @@ The why names the pending calls (j203): newest first, at most three, each by too
 subcommand word, for Agent its subagent_type, and how long since its record's timestamp; never an argument, path or any other input. A transcript
 that cannot be found or read, or has no user or assistant record, is "unknown", never idle. NOT COVERED: a background shell or
 agent still running after an ended turn reads as idle.
+A session HELD BEFORE ITS FIRST TURN is "unknown" too (ADR-029 rule 20, A 2026-12-15, j1420): when the claude's start (presence `since`) is
+later than the transcript's last write, it has not begun a turn, whatever the old transcript's last record says, and idle_why names both
+times. deaf_alarm.py then only reports it, as for any unknown, so a person reads its pane; a restart would bring it back to the same prompt.
 
 The episode: `episode` is the watch-log line's own event and time, which does not change between polls, so the alarm
 (deaf_alarm.py) sends one message for it and not one per poll; a new `end` or `start` line, or a recovery, is a new episode.
@@ -230,10 +233,23 @@ def judge_transcript(records: list[dict], now: float | None = None) -> tuple[boo
     return "unknown", f"the last assistant record's stop_reason is {str(reason)[:40]!r}"
 
 
-def idle_of(session: Callable[[], str | None], home: str, now: float, min_age_s: int = MIN_AGE_S) -> tuple[bool | str, str]:
+def _utc(t: float) -> str:
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def idle_of(session: Callable[[], str | None], home: str, now: float, min_age_s: int = MIN_AGE_S,
+            started: float | None = None) -> tuple[bool | str, str]:
+    """`started` is the running claude's start (presence `since`)."""
     try:
         path = transcript_path(session(), home)
-        age = now - os.stat(path).st_mtime
+        written = os.stat(path).st_mtime
+        # A session that is running a turn writes its transcript: a resumed one answers the launcher's opening prompt, a fresh one
+        # writes its own. A claude that started after the last write has not begun a turn, so its old transcript's ended turn says
+        # nothing about it: it is held at a startup prompt (folder trust, 2026-12-10), and a restart brings it back to the same one.
+        if started is not None and started > written:
+            return "unknown", (f"it has not begun a turn: claude started {_utc(started)}, after the transcript's last write "
+                               f"{_utc(written)}; held at a startup prompt such as folder trust, read its pane")
+        age = now - written
         if age < min_age_s:
             return False, f"in a turn (the transcript was written {max(int(age), 0)} s ago)"
         return judge_transcript(read_tail(path), now)
@@ -312,7 +328,7 @@ def judge(*, session: Any, last: dict | None, watching: bool | None, now: float,
     else:
         idle, idle_why = ask_idle() if ask_idle else ("unknown", "no transcript reader")
     return {"status": "ok", "deaf": True, "watch": how, "age_s": age,
-            "since": datetime.datetime.fromtimestamp(began, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "since": _utc(began),
             "episode": f"{last['event']}@{last['t']}", "pending": pending, "idle": idle, "idle_why": idle_why}
 
 
@@ -340,6 +356,9 @@ def section(ctx: Mapping[str, Any], *, presence: Callable[[], Any], inbox: Calla
             watching = live_watch(opts.get("uid", os.getuid()), is_watch, opts.get("proc", "/proc"))
         except Exception:  # noqa: BLE001 — an unreadable command table or process table is unknown, never "no watch"
             watching = None
-    return judge(session=presence(), last=last, watching=watching, now=now,
+    here = presence()
+    started = parse_t(here["since"]) if isinstance(here, dict) and isinstance(here.get("since"), str) else None
+    return judge(session=here, last=last, watching=watching, now=now,
                  ask_pending=lambda: pending_work(inbox, jobs),
-                 ask_idle=lambda: idle_of(opts.get("session") or _binding_session, opts.get("home") or os.path.expanduser("~"), now))
+                 ask_idle=lambda: idle_of(opts.get("session") or _binding_session, opts.get("home") or os.path.expanduser("~"), now,
+                                          started=started))

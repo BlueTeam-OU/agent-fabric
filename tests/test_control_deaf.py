@@ -971,6 +971,31 @@ class Idle(Scratch):
             os.chmod(path, 0o600)
         self.assertEqual(self.idle()[0], True)
 
+    def test_a_claude_started_after_the_last_write_has_not_begun_a_turn(self) -> None:
+        # j1420: folder-trust prompt after a resume; the old transcript's ended turn is not this session's
+        path = self.transcript(ENDED, age_s=3600)
+        written = NOW - 3600
+        r = self.idle(started=written + 60)
+        self.assertEqual(r[0], "unknown")
+        self.assertIn(deaf._utc(written), r[1])
+        self.assertIn(deaf._utc(written + 60), r[1])
+        self.assertIn("pane", r[1])
+        # the control: a claude that started before the last write is judged as before
+        self.assertEqual(self.idle(started=written - 60)[0], True)
+        self.assertEqual(self.idle(started=None)[0], True)
+        self.assertEqual(self.idle(started=written)[0], True)   # a write at the very start is a turn begun
+        self.assertTrue(os.path.exists(path))
+
+    def test_the_section_reads_the_start_from_presence(self) -> None:
+        self.transcript(ENDED, age_s=3600)
+        self.log({"t": iso(-3600), "event": "start", "pid": 11}, {**END5, "t": iso(-3000)})
+        ctx = {"deaf_opts": {"now": NOW, "state": self.state, "uid": UID, "proc": self.proc, "home": self.home, "session": lambda: SID, "is_watch": lambda a: False}}
+        for since, want in ((iso(-1800), "unknown"), (iso(-7200), True)):
+            sec = deaf.section(ctx, presence=lambda: {"status": "ok", "online": True, "sessions": 1, "since": since},
+                               inbox=lambda: {"status": "ok", "source": "interweave", "unread": 0},
+                               jobs=lambda: {"status": "ok", "jobs": [{"id": "j1", "state": "queued", "title": "x (REQUEST 01a2180d-ab5f-7fd1-82dd-a3347d5076f0)"}]})
+            self.assertEqual((sec["deaf"], sec["idle"]), (True, want), sec)
+
     def test_the_section_carries_idle_and_why_only_when_deaf(self) -> None:
         self.transcript(PENDING_TOOL)
         self.log({"t": iso(-3600), "event": "start", "pid": 11}, {**END5, "t": iso(-3000)})

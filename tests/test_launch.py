@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import types
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -850,6 +851,12 @@ def main() -> int:
         home, ran, other, wcdir = (f"{tmp}/{n}" for n in ("home", "ran", "other", "wc"))
         for d in (home, ran, other, wcdir):
             os.makedirs(d)
+        # ran is a git copy, the kind of folder outside ~/projects a resume starts in; TMPDIR is the test's own, not the session's
+        # (a run from a scratchpad would put every fixture under a scratch root).
+        os.mkdir(f"{ran}/.git")
+        env_patch = mock.patch.dict(os.environ, {"TMPDIR": f"{tmp}/own-tmp"})
+        env_patch.start()
+        os.environ.pop("CLAUDE_CODE_TMPDIR", None)
 
         def write_transcript(root: str, session: str, lines: list[str]) -> None:
             os.makedirs(f"{root}/projects/-p-{session}", exist_ok=True)
@@ -887,6 +894,42 @@ def main() -> int:
             sess_mod.own_dir = real_own
         check("a binding that is not JSON is unknown: ~/projects, never home",
               launch.launch_folder(home, home, ["--continue"], f"{tmp}/missing.json")[0] == f"{home}/projects")
+
+        # j1420: a transcript folder counts only under ~/projects or in a git copy, and under no scratch root.
+        os.makedirs(f"{home}/projects/copy")
+        plain = f"{tmp}/plain"
+        os.makedirs(plain)
+        scratch = {"launcher": f"{home}/agent-fabric-tmp/claude-1/sp", "TMPDIR": f"{tmp}/own-tmp/sp",
+                   "CLAUDE_CODE_TMPDIR": f"{tmp}/cct/sp", "claude-uid": f"{tmp}/own-tmp/claude-{os.geteuid()}/s/sp"}
+        for d in scratch.values():
+            os.makedirs(d)
+        inproj = f"{home}/projects/copy"
+
+        def folder_for(cwds: list[str], session: str = "s9", wc: str = wcdir, **env: str) -> tuple[str, str]:
+            write_transcript(f"{home}/.claude", session, [json.dumps({"cwd": c}) for c in cwds])
+            with open(binding, "w", encoding="utf-8") as fh:
+                json.dump({"session": session, "working_copy": wc}, fh)
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_TMPDIR": f"{tmp}/cct", **env}):
+                return launch.launch_folder(home, home, ["--resume", session], binding)
+        for label, sp in scratch.items():
+            folder, why = folder_for([ran, sp])
+            check(f"a transcript whose last folder is under the {label} scratch root resumes in the newest earlier one that counts",
+                  folder == ran and f"scratch folder {sp} skipped" in why, f"{folder} {why}")
+            folder, why = folder_for([sp])
+            check(f"…all of it scratch ({label}): the binding's working copy, naming the folder",
+                  folder == wcdir and sp in why, f"{folder} {why}")
+            folder, why = folder_for([sp], wc=f"{tmp}/gone")
+            check(f"…and with no working copy ours, ~/projects ({label})", folder == f"{home}/projects" and sp in why, f"{folder} {why}")
+        check("a folder under ~/projects counts without a .git", folder_for([inproj])[0] == inproj)
+        folder, why = folder_for([plain])
+        check("a folder outside ~/projects and in no git copy does not count", folder == wcdir and "gone or not this account's" in why, f"{folder} {why}")
+        os.makedirs(f"{ran}/sub/deeper")
+        check("a folder below a git copy's root counts", folder_for([f"{ran}/sub/deeper"])[0] == f"{ran}/sub/deeper")
+        check("TMPDIR=$HOME does not reject ~/projects", folder_for([inproj], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[0] == inproj)
+        check("a scratch root above ~/projects is ignored", folder_for([inproj], TMPDIR=tmp)[0] == inproj)
+        check("a relative TMPDIR names no scratch root", folder_for([inproj], TMPDIR="rel")[0] == inproj)
+        check("positive control: the newest of several that count wins", folder_for([ran, inproj])[0] == inproj)
+        env_patch.stop()
 
     print("test_launch.py: OK" if not fails else f"test_launch.py: {fails} FAILED")
     return 1 if fails else 0
