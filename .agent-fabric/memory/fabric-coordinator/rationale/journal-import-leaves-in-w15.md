@@ -5,7 +5,7 @@ topic: "journal-import-leaves-in-w15"
 description: "Bootstrap.journal_import (relay history import) is removed in cutover W15, not W14; and where j849's Q5 stands"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 0bda0e36d90f0c26
+  - 4233d48e383240f6
 ---
 
 ## Bootstrap.journal_import (relay history import) is removed in cutover W15, not W14; and where j849's Q5 stands
@@ -25,7 +26,7 @@ W15 PD-supply. Removing it amends ADR-041 rule 9. The plan rows say so in 5ba727
 
 Q6 (exit 4 for "no committed key") landed in #626 (python-dev-01, j248). Q5, the scratch-login
 read-back, is python-dev-03's j158 on fabric-probe (uid 1032). It waits on the owner running
-`sudo bash /run/user/1000/probecut/cut.sh` as root. Then I send "go", re-run new_agent,
+the owner cut script as root. Then I send "go", re-run new_agent,
 roster-admit, re-run, and undo with undo.sh. See [[h2-agents-live-first]].
 
 *References: h2-agents-live-first*

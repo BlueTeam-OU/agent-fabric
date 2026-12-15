@@ -5,10 +5,14 @@ topic: "inbox-watch-only-via-background-tool"
 description: "Start gzcoord-inbox only as the harness's background command, never with & or disown inside another command"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-14"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
+  - agent: "edge-hosting"
+    host: "fabric-h2"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:

@@ -5,7 +5,7 @@ topic: "request-verify-premise-before-sending"
 description: Before a REQUEST, INFO or broadcast, check its premises on origin/main (the code, caller, branch and field it names exist; search by purpose, not file name) and run each step it asks for in my own session; carry content, never a pointer…
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-05"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 1ae437ddcc05bce1
   - 6946d46770829876
+  - 92c79ea04838907a
 ---
 
 ## Before a REQUEST, INFO or broadcast, check its premises on origin/main (the code, caller, branch and field it names exist; search by purpose, not file name) and run each step it asks for in my own session; carry content, never a pointer the recipient cannot read
@@ -27,6 +28,8 @@ W43 added six of my own corrections. "Fails on main too" was never run. "Arm on 
 
 W44 (reflection 2026-W44) added two more kinds of premise. First, facts relayed from the owner or recalled from memory and fanned out to several agents unchecked: a device port (one higher in fact, found by a recipient's refused connection), a lease name short enough to let two agents share one phone, and environment advice to the owner that made 25 panes ask for a passphrase. Probe it, or say "unverified". Second, a negative claim ("no caller") from a path-limited grep. Grep the whole tree, unscoped. Messages: 01a18b21-667e-7895-8ebb-04a197262507, 01a18b22-b27e-76b0-8705-bbc873e7b58a, 01a18b2f-9f04-745e-b944-f62cc4d53a51, 01a18b15-74bf-7256-98b8-2fb4a71679b4, 01a175a6-98e4-78a5-ba96-129892a391a4, 01a175cd-c9fa-78f1-84e2-73d746452018.
 
+W47 (reflection 2026-W47) added two more. First, a private label as a dependency: "After r546", "After r523", "After r527" named my own request counters, so a recipient had to ask what r546 was (01a19b06-90ae-78e4-8716-3f9517c6f344, 01a19b07-512d-7322-87b8-c8471c912454). Name a dependency by MESSAGE-ID, PR or branch, never by a job or request label of mine. Second, a premise the recipient had already answered: a REQUEST asking a peer what was in its dirty checkout, sent ninety minutes after it had told me (01a197cb-0f78-7d6d-8255-01d495f5d429, 01a197cc-14e0-7a1d-9ae1-0c00ae41dc37). Read `fabric-history` with that login before asking it about its own state.
+
 *References: find-oracle-by-docstring, owner-commands-one-line, request-check-authority-fence*
 
-*Observed 2026-11-01 (fabric-coordinator)*
+*Observed 2026-12-09 (fabric-coordinator)*

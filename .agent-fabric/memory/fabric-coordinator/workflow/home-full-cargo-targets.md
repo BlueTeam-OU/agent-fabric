@@ -5,7 +5,7 @@ topic: "home-full-cargo-targets"
 description: "when /home on the host fills up, cargo target directories are the cause; measure with fabric-ctl all disk, and each agent cleans its own"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -15,6 +15,7 @@ derived_from:
   - 83c4e8efb4f3ff10
   - c6daa1ef13fa0c24
   - d061da996176a62f
+  - d991cf3782b8f60e
 ---
 
 ## when /home on the host fills up, cargo target directories are the cause; measure with fabric-ctl all disk, and each agent cleans its own
@@ -40,6 +41,8 @@ at 91% (62G free, 00:30Z), before anything failed. One REQUEST to rust-ui-dev-02
 within the hour: cargo clean on the j205 worktree (109 GiB) plus fabric-jobs tidy (86.9 GB), the active j219 target
 (118G) kept until its PR lands. Read-back `df -h /home`: 62%, 246G free. So the alarm now works; a single
 active InterWeave target still reaches ~120G, so expect the next alarm from that clone.
+
+2026-12-09, the fifth time, caught early by the self-INFO alarm (01a25c33) at 91%: `fabric-ctl all disk --timeout 120` showed rust-ui-dev-02 206.7G and rust-ui-dev-01 27.6G in InterWeave job-copy targets. `fabric-jobs tidy` keeps an open job's target, so both ran `cargo clean` there by hand; plus a 45.5G stale worktree target tidy removed. 91% → 46% in ~15 min (REQUESTs 01a25c36-654a, -71fb). Open-job targets are the residual tidy cannot reach.
 
 *References: agents-clean-stale-things, tmpdir-in-home-2026-10-17*
 

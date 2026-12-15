@@ -5,10 +5,14 @@ topic: "cite-other-repo-paths-as-siblings"
 description: "In a memory about another repository, cite its paths as ../<repo>/path, and anchor them with the project prefix <id>:path::literal, never bare"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
+  - agent: "edge-hosting"
+    host: "fabric-h2"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:

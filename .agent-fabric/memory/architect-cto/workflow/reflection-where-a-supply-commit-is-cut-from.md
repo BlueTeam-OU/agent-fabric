@@ -5,13 +5,14 @@ topic: "reflection-where-a-supply-commit-is-cut-from"
 description: "A supply onto another lane's work is cut from their PUSHED head; when their branch is not on origin yet, from origin/main at their base and touching only files they do not, so it folds without conflict; a commit is pushed fast-forward…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 996d77bef5d2e36a
   - 9af0226f8b55f4b8
   - bb0757d2955434ae
 ---
@@ -52,4 +53,15 @@ commit after its REQUEST gets a new REQUEST naming the new tip and
 whether the earlier commit's text changed: a caller folds the sha it
 was given.
 
-*Observed 2026-11-27 (architect-cto)*
+**Where the text is placed (reflection of 2026-W50, two supplies):** in
+a document that grows by insertion at a fixed point (a dated-note
+section, the end of a list), the obvious place is where another lane's
+open pull request, or a newer main, inserts too, and two insertions at
+one line conflict however the supply was cut. Before naming the commit,
+list the open pull requests that touch the file, place the text where
+none of them and no newer main inserts, trial-merge the tip against
+origin/main and against each of those heads, and say in the REQUEST
+where it sits and that the trial merge was clean. A place announced in
+an earlier REPLY and then moved is corrected in the REQUEST by name.
+
+*Observed 2026-12-07 (architect-cto)*

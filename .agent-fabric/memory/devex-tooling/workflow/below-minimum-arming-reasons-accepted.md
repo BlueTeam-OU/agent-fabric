@@ -5,7 +5,7 @@ topic: "below-minimum-arming-reasons-accepted"
 description: "when to ask the arming authority for a below-minimum AUTHORIZES instead of waiting for a batch, and what the request carries; the word covers that head only"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -15,6 +15,7 @@ derived_from:
   - 35eb242d3fc6027b
   - 36ed34d82353f4d4
   - cbd6c2d9eec227a6
+  - d953f7e903e1ed7e
 ---
 
 ## when to ask the arming authority for a below-minimum AUTHORIZES instead of waiting for a batch, and what the request carries; the word covers that head only
@@ -60,6 +61,17 @@ that cannot wait", and the next job, on any topic, is another commit on the open
 InterWeave's architect-cto and nothing is queued to bundle, a small PR with a clean review may
 ask, saying so. In agent-fabric, bundle to 8 first.
 
+**2026-W48/49: five more out of five, each within about a minute,** in InterWeave (#790, #798,
+#816), kutaisi-shop-transit (#7) and gzapp.decks (#43). Since 2026-11-21, architect-cto is the
+below-minimum authority in the brand repositories too ([[gzapp-decks-arming-owner-only]]). Two
+more reasons were accepted. **A check that reported OK on nothing**: an empty range read as
+passing (#790). **The other repository's half of a fix already armed**: the same wording fix in a
+second repo's ci.yml (#7). What every REQUEST carried: the head sha, the
+counts, the review rounds with their verdicts, the check states, and "nothing of mine queued here
+to bundle". For a repository with no CI it said "no CI; the full suite passes (N tests)".
+
+*References: gzapp-decks-arming-owner-only*
+
 *Anchors: `policies/pull-requests/SKILL.md::AUTHORIZES: <owner/repo>#<n>@<head>`*
 
-*Observed 2026-11-27 (devex-tooling)*
+*Observed 2026-12-07 (devex-tooling)*
