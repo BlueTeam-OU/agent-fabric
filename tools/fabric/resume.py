@@ -485,21 +485,23 @@ def plan() -> tuple[list[str], str, str]:
     session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
     transcript = transcript_of(session)
     home = os.path.expanduser("~")
-    skipped = newest_refused = ""
-    newest = None
-    for cwd in (cwds_of(transcript) if transcript else []):
+    passed: list[str] = []      # what was said of each folder passed over, newest first (as launcher/session.py launch_folder)
+    cwds = cwds_of(transcript) if transcript else []
+    newest = cwds[0] if cwds else None
+    for cwd in cwds:
         counts, scratch = folder_counts(cwd, home)
-        newest = newest or cwd
-        if not counts:
-            skipped = skipped or (cwd if scratch else "")
-            if cwd == newest and os.path.isdir(cwd):   # a folder that is gone is said gone, as before
-                newest_refused = "is a scratch folder" if scratch else "is neither under ~/projects nor in a git working copy"
-        elif own_dir(cwd):
-            note = f" (the scratch folder {skipped} skipped)" if skipped else ""
-            return ["--resume", session], cwd, f"resuming session {session} in {cwd}{note}"
+        if counts and own_dir(cwd):
+            note = "".join(f", {p}" for p in passed)
+            return ["--resume", session], cwd, f"resuming session {session} in {cwd}" + (f" ({note[2:]})" if note else "")
+        if scratch:
+            passed.append(f"the scratch folder {cwd} skipped")
+        elif not counts and os.path.isdir(cwd):
+            passed.append(f"{cwd} is neither under ~/projects nor in a git working copy")
+        elif cwd == newest:     # gone or not ours: of the newest only, as before the scratch rule
+            passed.append(f"{cwd} is gone or not this account's")
     why = ("no session recorded" if not session else
            f"no transcript of session {session}" if not transcript else
-           f"session {session}'s directory, {newest}, {newest_refused}" if newest_refused else
+           f"session {session}'s folders: {'; '.join(passed)}" if any(not p.endswith("is gone or not this account's") for p in passed) else
            f"session {session}'s directory is gone, or not this account's")
     # The same ownership predicate as the resume branch: the binding's working
     # copy can be the very directory own_dir() just rejected, and a fresh

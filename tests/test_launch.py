@@ -920,12 +920,15 @@ def main() -> int:
                   folder == wcdir and sp in why, f"{folder} {why}")
             folder, why = folder_for([sp], wc=f"{tmp}/gone")
             check(f"…and with no working copy ours, ~/projects ({label})", folder == f"{home}/projects" and sp in why, f"{folder} {why}")
+        folder, why = folder_for([ran, plain])
+        check("a newer folder passed over for an older that counts is named, with why",
+              folder == ran and f", {plain}, is neither under ~/projects" in why, f"{folder} {why}")
         check("a folder under ~/projects counts without a .git", folder_for([inproj])[0] == inproj)
         folder, why = folder_for([plain])
-        check("a folder outside ~/projects and in no git copy does not count", folder == wcdir and f"{plain}, is neither under ~/projects nor in a git working copy" in why, f"{folder} {why}")
+        check("a folder outside ~/projects and in no git copy does not count", folder == wcdir and f"ran in, {plain}, is neither under ~/projects nor in a git working copy" in why, f"{folder} {why}")
         folder, why = folder_for([scratch["TMPDIR"], plain])
-        check("…and a scratch folder older than it is not said to be where the session last ran",
-              folder == wcdir and f"ran in, {plain}, is neither" in why and "scratch" not in why, f"{folder} {why}")
+        check("…and a scratch folder behind it is named too, in order",
+              folder == wcdir and f"ran in, {plain}, is neither under ~/projects nor in a git working copy, the scratch folder {scratch['TMPDIR']} skipped" in why, f"{folder} {why}")
         os.makedirs(f"{ran}/sub/deeper")
         check("a folder below a git copy's root counts", folder_for([f"{ran}/sub/deeper"])[0] == f"{ran}/sub/deeper")
         check("TMPDIR=$HOME does not reject ~/projects", folder_for([inproj], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[0] == inproj)

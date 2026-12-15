@@ -524,7 +524,7 @@ def main() -> int:
             os.chdir(cwd0)
         suffix, start, said = plan_for([plain])
         check("a folder that is neither in ~/projects nor in a git copy is said so, not said gone",
-              f"directory, {plain}, is neither under ~/projects nor in a git working copy" in said, said)
+              f"{plain} is neither under ~/projects nor in a git working copy" in said, said)
         # The launcher reads the same files the same way.
         sess = sys.modules["fabric_launcher.session"]
         with mock.patch.dict(os.environ, {"TMPDIR": os.path.join(tmp, "tmpdir"), "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "cct")}):

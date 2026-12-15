@@ -830,35 +830,32 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
         bound_session = bound("session")
         session = resume_session_id(args) or (bound_session if at_home and _SESSION_ID.fullmatch(bound_session) else "")
         names = transcript_cwds(home, session, config_dir) if session else []
-        skipped = newest_refused = ""
+        passed: list[str] = []      # what was said of each folder passed over, newest first
         ran = None
         for name in names:
             counts, scratch = folder_counts(name, home)
-            if not counts:
-                skipped = skipped or (name if scratch else "")
-                if name == names[0] and os.path.isdir(name):   # a folder that is gone is said gone, as before
-                    newest_refused = "is a scratch folder" if scratch else "is neither under ~/projects nor in a git working copy"
-            elif own_dir(name):
+            if counts and own_dir(name):
                 ran = name
                 break
+            # Gone or not ours is said of the newest folder only, as before the scratch rule: the older ones were never named.
+            if scratch:
+                passed.append(f"the scratch folder {name} skipped")
+            elif not counts and os.path.isdir(name):
+                passed.append(f"{name}, is neither under ~/projects nor in a git working copy")
+            elif name == names[0]:
+                passed.append(f"{name}, is gone or not this account's")
+        said = "".join(f", {p}" for p in passed)
         if ran is not None:
-            folder, why = ran, f"the folder session {session} ran in"
-            if skipped:
-                why += f", the scratch folder {skipped} skipped"
+            folder, why = ran, f"the folder session {session} ran in{said}"
         elif names or at_home:
-            newest = names[0] if names else None
             wc = bound("working_copy")
-            if names:
-                cause = (f"the folder session {session} ran in, {newest}, {newest_refused}" if newest_refused
-                         else f"the folder session {session} ran in, {newest}, is gone or not this account's")
-            else:
-                cause = "no transcript of the session names its folder"
+            cause = f"the folder session {session} ran in{said}" if names else "no transcript of the session names its folder"
             if wc and own_dir(wc):
                 folder, why = wc, f"{cause}; the binding's working copy"
             else:
                 folder = projects
-                why = ("no folder the session ran in is left; the projects folder" if not newest_refused
-                       else f"{cause}; the projects folder")
+                refused_by_rule = any(not p.endswith("is gone or not this account's") for p in passed)
+                why = (f"{cause}; the projects folder" if refused_by_rule else "no folder the session ran in is left; the projects folder")
     elif at_home:
         folder, why = projects, "a session is never started in the home directory; the projects folder"
     if same(folder, home):
