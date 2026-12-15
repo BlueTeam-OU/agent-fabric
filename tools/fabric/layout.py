@@ -405,6 +405,22 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
     slices (domain classes) are held to, because they are read in every
     project, so an "own" name must not leak into them either.
 
+    A project's list may also carry, beside "patterns", "other_projects":
+    {"allow": [<project id>...]?, "label": <str>?, "refer_as": <str>?}: one
+    entry derived from the projects registry at each load, withholding
+    every other registered project's names (id, `renamed_from` ids, the
+    repository name of each `remotes` and `moved_from` URL) as whole
+    tokens, longest first; the listing project, agent-fabric, the operator,
+    the project's own client's settings project (clients.json
+    `settings_repo`) and each `allow`ed id are exempt, and so is any name
+    one of them shares.
+    It holds in the listing project's own slices only (`for_project` is the
+    listing project): not in the strictest set, not in another project's,
+    not through `carried_from` (_other_projects_pattern). In the fabric's
+    list or the generic one it raises HygieneError, as does an unknown key
+    in it, an `allow` id the registry does not hold, or a registry that
+    cannot be read while a list carries it.
+
     A list that exists but cannot be read, does not parse, or holds an
     entry that is not a pattern this reads raises HygieneError, naming the
     file and the entry: an absent list is no list, a broken one is an
@@ -492,7 +508,138 @@ def load_hygiene_patterns(projects: list[str] | None = None, for_project: str | 
             if scope == "own" and for_project is not None and owner not in (for_project, carried_from):
                 continue   # held in its listing project's slices only, and in what is re-homed out of them
             out.append((compiled, entry.get("label") or default_label, entry.get("refer_as")))
+        if "other_projects" in doc:
+            if owner is None:
+                raise HygieneError(f"{path}: other_projects belongs in a project's list, not the fabric's")
+            # Validated and expanded in every view, not only the one it holds in: a broken key must refuse the run that
+            # never applies it too, or lint's strictest pass would accept a list the owner's own drain then refuses.
+            derived = _other_projects_pattern(path, owner, doc["other_projects"])
+            # Held in the listing project's own slices only. Unlike "scope": "own", not in the strictest set: the
+            # fabric's domain slices are its text, read in every project, and may name a project; nor in what is
+            # re-homed out of the project (`carried_from`), since the control plane may name one there.
+            if derived is not None and owner == for_project:
+                out.append(derived)
     return out
+
+
+OTHER_PROJECTS_KEYS = {"allow", "label", "refer_as"}
+OTHER_PROJECTS_LABEL = "another managed project's name"
+OTHER_PROJECTS_REFER_AS = "another project"
+# The operator's own repository, exempt as the fabric's is. lint_rules/docs.py OPERATOR_PROJECT_ID spells it; that
+# module imports this one, so here it is taken from the place provisioning clones the operator into.
+OPERATOR_PROJECT_ID = os.path.basename(roots.operator_clone(""))
+
+
+def _repo_name(remote: str) -> str:
+    """git@host:owner/name.git, https://host/owner/name -> name (as hygiene.repo_name, which imports this module)."""
+    tail = remote.strip().rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+    return tail[:-4] if tail.endswith(".git") else tail
+
+
+def _own_settings_projects(project: str, projects: dict) -> set[str]:
+    """The registry ids whose remotes are `project`'s client's settings repository (projects/clients.json
+    `settings_repo`, <owner>/<repo>, matched in any case). Empty when the project names no client, the clients file
+    does not list it or gives it no settings repository, or the file cannot be read: what is not found here stays
+    withheld, the safe side, and settings_repo_findings in lint is what holds the two files to each other."""
+    client = (projects.get(project) or {}).get("client")
+    if not isinstance(client, str) or not client:
+        return set()
+    try:
+        with open(roots.clients_registry(), encoding="utf-8") as fh:
+            entry = ((json.load(fh).get("clients") or {}).get(client)) or {}
+    except (OSError, ValueError, AttributeError):
+        return set()
+    repo = entry.get("settings_repo") if isinstance(entry, dict) else None
+    if not isinstance(repo, str) or not repo.strip():
+        return set()
+    wanted = repo.strip().strip("/").removesuffix(".git").lower()
+    found = set()
+    for pid, e in projects.items():
+        for url in e.get("remotes") or []:
+            parsed = workingcopy.parse_remote(url) if isinstance(url, str) else None
+            if parsed and parsed["path"].lower() == wanted:
+                found.add(pid)
+    return found
+
+
+def _other_projects_pattern(path: str, owner: str, spec: object) -> tuple | None:
+    """A project list's "other_projects": one (pattern, label, refer_as) triple matching, as a whole token in any case,
+    every name of every registered project but the listing one, the fabric, the operator, the listing project's own
+    client's settings project and the `allow`ed: its id, its
+    `renamed_from` ids, and the repository name of each `remotes` and `moved_from` URL. Derived from the registry at
+    every load, so a project registered tomorrow is withheld without anyone editing a hand list. None when no name is
+    left to withhold."""
+    import re
+    where = f"{path}: other_projects"
+    if not isinstance(spec, dict):
+        raise HygieneError(f"{where} is not an object")
+    unknown = sorted(set(spec) - OTHER_PROJECTS_KEYS)
+    if unknown:
+        raise HygieneError(f"{where} has keys this does not read: {', '.join(unknown)}")
+    for key in ("label", "refer_as"):
+        if spec.get(key) is not None and not isinstance(spec[key], str):
+            raise HygieneError(f"{where}: {key} is not a string")
+    allow = spec.get("allow", [])
+    if not isinstance(allow, list) or not all(isinstance(a, str) and a.strip() for a in allow):
+        raise HygieneError(f"{where}: allow is not a list of non-empty strings")
+    # Read here, strictly, not through _registry() or project_ids(): both answer an absent registry as an empty one,
+    # and a list that asks to withhold every other project must not withhold none because the registry went missing.
+    registry_path = roots.projects_registry()
+    try:
+        with open(registry_path, encoding="utf-8") as fh:
+            registry = json.load(fh)
+    except OSError as exc:
+        raise HygieneError(f"{where} needs the projects registry, which cannot be read at {registry_path} "
+                           f"({exc.strerror or exc})") from None
+    except ValueError as exc:
+        raise HygieneError(f"{where} needs the projects registry, which does not parse at {registry_path} ({exc})") from None
+    projects = registry.get("projects") if isinstance(registry, dict) else None
+    if not isinstance(projects, dict) or not all(isinstance(e, dict) for e in projects.values()):
+        raise HygieneError(f"{where} needs the projects registry, and {registry_path} has no \"projects\" object of objects")
+    # Current ids only: an old id allowed would be the stale spelling this key exists to stop trusting.
+    strays = [a for a in allow if a not in projects]
+    if strays:
+        raise HygieneError(f"{where}: allow names {', '.join(map(repr, strays))}, which the projects registry does not hold")
+
+    def names(pid: str) -> set[str]:
+        entry = projects.get(pid) or {}
+        found = {pid}
+        found |= {old for old in entry.get("renamed_from") or [] if isinstance(old, str)}
+        found |= {_repo_name(u) for u in (entry.get("remotes") or []) + (entry.get("moved_from") or []) if isinstance(u, str)}
+        return {n for n in found if n}
+
+    self_id = workingcopy.canonical_project(owner, registry) or owner
+    # The project's own client's settings repository holds the project's own arming policy: naming it describes the
+    # project's control plane, not a neighbour. Another client's settings project stays withheld.
+    exempt_ids = {owner, self_id, FABRIC_PROJECT_ID, OPERATOR_PROJECT_ID, *allow, *_own_settings_projects(self_id, projects)}
+    # A name an exempt project shares (its repository named as another's id) is that project's own too: never withheld.
+    exempt = {n.lower() for pid in exempt_ids for n in names(pid)}
+    # Not the `programs` exemption project_name_findings reads: a program may be spelled as a project's id, and a
+    # project that really uses another says so in `allow` rather than inherit a silent hole.
+    withheld: dict[str, str] = {}
+    for pid in projects:
+        if pid in exempt_ids:
+            continue
+        for n in names(pid):
+            if n.lower() not in exempt:
+                withheld.setdefault(n.lower(), n)
+    if not withheld:
+        return None
+    # Longest first: an alternation takes the first alternative that matches, so a dotted or hyphenated name is
+    # withheld whole before a shorter name that begins it would leave its tail behind.
+    ordered = sorted(withheld.values(), key=lambda n: (-len(n), n.lower()))
+    alternatives = []
+    for n in ordered:
+        # A withheld name that is a token of an exempt one ("alpha" in the listing project's own "alpha.docs") stays where
+        # the text around it spells the exempt name: refusing equal names alone left "another project.docs" behind.
+        guards = []
+        for e in sorted(exempt):
+            for m in re.finditer(r"(?<![a-z0-9])" + re.escape(n.lower()) + r"(?![a-z0-9])", e):
+                head, tail = e[:m.end()], e[m.end():]
+                guards.append(f"(?!(?<={re.escape(head)}){re.escape(tail)}(?![A-Za-z0-9]))")
+        alternatives.append(re.escape(n) + "".join(guards))
+    compiled = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(alternatives) + r")(?![A-Za-z0-9])", re.I)
+    return (compiled, spec.get("label") or OTHER_PROJECTS_LABEL, spec.get("refer_as") or OTHER_PROJECTS_REFER_AS)
 
 
 def project_link_root(project: str) -> str:

@@ -173,7 +173,9 @@ def open_layout(args: argparse.Namespace) -> str:
     # entry's "scope" says otherwise: "others" is allowed in its own project;
     # "own" is held in the fabric's domain slices (this strictest set), in its
     # own project's slices and in claims re-homed out of them, and in no other
-    # project's slices (layout.load_hygiene_patterns). The working copies
+    # project's slices (layout.load_hygiene_patterns). A list's "other_projects"
+    # holds in its own project's slices alone (PROJECT_PATTERNS), not in this
+    # strictest set nor in what is re-homed out of it. The working copies
     # beside the fabric are found the way lint finds them, so each list is
     # actually read, not skipped for want of a known checkout.
     # A checkout named PROJECT=DIR is found, and outranks one discovered beside the tree (the owner's decision on #544's open
