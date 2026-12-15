@@ -130,7 +130,7 @@ Why these choices:
    its own job's change. `switch` settles that job and counts the replies
    owed since its start (`last_worked`, `session_start`), which read the
    id and not the flag (A 2026-11-22).
-   When in doubt it judges a directory to be outside. Reading any
+   When in doubt the hook judges a directory to be outside. Reading any
    working copy stays allowed, as does a session that has worked no
    job and has none active. A delivered REQUEST for another copy is
    queued as a job (rule 11), and only the fresh session that `switch`
