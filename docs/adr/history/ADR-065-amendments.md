@@ -88,8 +88,11 @@ reviews used (A 2026-10-31), but nothing held a report to it, and a
 re-review was told no number at all. `post-review` now refuses a report
 whose `Finding:` line raises a label any review of the PR carrying a
 marker already raised, whoever posted it, and fails closed on a review
-whose body cannot be read, since a posted review cannot be withdrawn
-(python-dev, 79c567c7a and 6485f722b, BlueTeam-OU/agent-fabric#855).
+GitHub returns without a body, since a posted review cannot be withdrawn
+(python-dev, 79c567c7a and 6485f722b, BlueTeam-OU/agent-fabric#855). A
+marked review whose machine lines do not parse is skipped, so it holds
+no label: narrower than the full review's brief, which refuses on one
+(#902 round 1 F4); the rule states what the tool does.
 `Judgement:` lines are not held: naming an earlier label is what they
 are for. The Codex re-review numbers past the used labels in the same
 merge; the Claude re-review brief does so in the pull request of this
