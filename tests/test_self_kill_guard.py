@@ -598,6 +598,9 @@ def main() -> int:
                        ("BASH_ALIASES by a nameref",
                         "y=ALIASES; declare -n r=BASH_$y; r[x]=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
                        ("printf -v", "printf -v $v sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       # Review of #902, round 1 F2: the name read, not the value. Kills: reading the value only.
+                       ("BASH_ALIASES as a declared name built from an expansion",
+                        "y=ALIASES; declare \"BASH_$y[q]\"=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
                        ("an unquoted body joined over its delimiter",
                         "cat <<A >/dev/null\nx\\\nA\ncat <<'Y'\nA\npkill -f claude-fable\nY"),
                        ("a here-document inside a shell's body", "bash <<'EOF'\ncat <<'Y'\nEOF\npkill -f claude-fable\nY")):
@@ -620,6 +623,10 @@ def main() -> int:
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n[ -f x ] && echo y"),
                        ("a { … } group after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n{ echo y; } >/dev/null"),
+                       # Review of #902, round 1 F2: a `$` in an exported value names no variable. Kills: reading
+                       # the whole `name=value` word of export, declare and the rest.
+                       ("export PATH=\"$HOME/bin:$PATH\" before the body",
+                        "export PATH=\"$HOME/bin:$PATH\"\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
                        # Round 3 F7: a reader named by its path, as _data_only reads it. Kills: the exact name.
                        ("/usr/bin/grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n/usr/bin/grep sh notes")):
