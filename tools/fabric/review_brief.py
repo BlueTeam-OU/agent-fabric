@@ -363,13 +363,20 @@ def carried_findings(pr: int, head_sha: str, repo: str) -> tuple[dict | None, li
 
 
 def carried_for(req: dict, info: dict) -> tuple[dict | None, list[str]]:
-    """carried_findings for a PR's full review of a resolved range; (None, []) for anything else, which asks nothing.
-    The Claude brief's only: Codex's brief carries no findings, and its labels are numbered past the PR's used ones by
-    review_codex.label_start, which reads carried_findings itself and refuses on the same failures."""
+    """carried_findings for a PR's full review or re-review of a resolved range; (None, []) for anything else, which
+    asks nothing (an adjudication raises no finding). The Claude brief's only: Codex's brief carries no findings, and
+    its labels are numbered past the PR's used ones by review_codex.label_start, which reads carried_findings itself
+    and refuses on the same failures. A re-review carries the label start alone: its previous findings come from its
+    last posted review (ADR-065 rule 5), and handing it the earlier chains' open findings too would ask it to judge
+    what that review already did."""
     pr = _count(req.get("pr"))
-    if not pr or req.get("mode") != "review":
+    mode = req.get("mode")
+    if not pr or mode not in ("review", "re-review"):
         return None, []
-    return carried_findings(pr, info["head_sha"], req["repository"])
+    handed, refusals = carried_findings(pr, info["head_sha"], req["repository"])
+    if handed and mode == "re-review":
+        handed = {**handed, "findings": []}
+    return handed, refusals
 
 
 def resolve_range(req: dict) -> tuple[dict | None, list[str]]:
@@ -984,7 +991,8 @@ def render(req: dict, lenses_dir: str | None = None, allow_rationale: bool = Fal
             raise RequestError(refused)
     if handed and handed["next"] > 1:
         pr = _count(req.get("pr"))
-        out.append("## Open findings from earlier reviews")
+        # A re-review lists no findings, so the heading "Open findings" would promise a list that is not there.
+        out.append("## Finding labels" if mode == "re-review" else "## Open findings from earlier reviews")
         if handed["findings"]:
             out += [f"Earlier reviews of #{pr} left these findings open, each with the head it was raised on. Answer "
                     f"each by its label in a `{review_lines.JUDGEMENT_SHAPE}` line: fixed or not-real where the range's "

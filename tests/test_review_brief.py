@@ -835,6 +835,8 @@ def test_a_prs_re_review_starts_at_its_last_checkpoint(tmp: str) -> None:
         assert info is None and any("has no review a re-review can start from" in r for r in refused), refused
         assert asked == [(9, head)], asked
         rb.checkpoint = lambda pr, h, r: (base, mid, base, "<!-- marker -->\nPOSTED REPORT\n")
+        # a PR's re-review reads its reviews for the label start too (the finish below puts the real reader back)
+        rb.earlier_reviews = lambda pr, r: arm_findings.Reading()
         info, refused = rb.resolve_range(req)
         assert not refused and info == {"base_sha": mid, "head_sha": head, "card_base": base,
                                         "previous_report": "<!-- marker -->\nPOSTED REPORT\n"}, (info, refused)
@@ -1000,6 +1002,44 @@ def test_a_prs_full_review_carries_the_findings_earlier_reviews_left_open(tmp: s
         rb.earlier_reviews = saved
 
 
+def test_a_prs_re_review_numbers_its_findings_past_the_labels_the_pr_used(tmp: str) -> None:
+    """ADR-065 §5 rule 5: post-review refuses a label the PR's reviews already carry, so a re-review's brief says where
+    to start numbering, as a full review's does; its previous findings come from its last posted review, so the
+    earlier chains' open findings are not listed, and a PR whose reviews cannot be read refuses it."""
+    repo = mkrepo(tmp, "relabel")
+    base, mid = g(repo, "rev-parse", "main"), g(repo, "rev-parse", "HEAD")
+    commit(repo, "fix", {"a.txt": "b\n"})
+    old, other = "a" * 40, "c" * 40
+    body = review_coverage.format_marker(other, old, "d" * 40, "e" * 64) + "\nreport\n" \
+        + "Finding: F1 | P2 | certain | a.txt:1 | open one\nFinding: F4 | P3 | likely | - | open four\n"
+    reviews = [{"id": 1, "user": {"login": "me"}, "submitted_at": "2026-10-31T00:00:00Z", "body": body}]
+    saved, saved_cp = rb.earlier_reviews, rb.checkpoint
+    try:
+        rb.earlier_reviews = lambda pr, r: arm_findings.read(reviews, {"me"})
+        rb.checkpoint = lambda pr, h, r, exclude_head=None: (base, mid, base, "<!-- marker -->\nPOSTED REPORT\n")
+        req = {**base_request(repo), "mode": "re-review", "range": f"{mid}..HEAD", "pr": 12}
+        out = rb.render(req)
+        section = out.split("## Finding labels\n", 1)[1].split("\n## ", 1)[0]
+        assert section == "Earlier reviews of #12 used the labels up to F4: number your own findings from F5.", section
+        assert "## Open findings from earlier reviews" not in out and "open one" not in out and "open four" not in out
+        assert "POSTED REPORT" in out, "the previous findings are the last posted review's"
+        # the same PR's full review keeps its own heading and list
+        assert "## Open findings from earlier reviews" in rb.render({**req, "mode": "review", "range": f"{base}..HEAD"})
+        # reviews that cannot be listed or read refuse a re-review as they do a full review
+        rb.earlier_reviews = lambda pr, r: None
+        assert any(p.startswith("pr: #12's reviews cannot be listed") for p in refusals(req)), refusals(req)
+        try:
+            rb.render(req)
+            raise AssertionError("a re-review rendered without its labels")
+        except rb.RequestError as e:
+            assert "cannot be listed" in str(e), e
+        reviews.append({"id": 2, "user": {"login": "me"}, "submitted_at": "2026-10-31T01:00:00Z", "body": None})
+        rb.earlier_reviews = lambda pr, r: arm_findings.read(reviews, {"me"})
+        assert any("whose findings cannot be read" in p for p in refusals(req)), refusals(req)
+    finally:
+        rb.earlier_reviews, rb.checkpoint = saved, saved_cp
+
+
 def test_the_report_lines_ask_for_the_coverage_block(tmp: str) -> None:
     """ADR-065 §5 rule 4: post-review refuses any v2 post without the block (v2_report reads it before it tells an
     adjudication from a review), so the brief asks for it on every mode, an adjudication's included."""
@@ -1101,6 +1141,7 @@ def main() -> int:
              test_the_readme_example_renders_as_documented, test_the_config_fingerprint_follows_the_card_and_the_agent_file,
              test_a_prs_re_review_starts_at_its_last_checkpoint, test_a_prs_full_review_carries_the_findings_earlier_reviews_left_open,
              test_earlier_reviews_reads_the_accounts_gate_4c_reads,
+             test_a_prs_re_review_numbers_its_findings_past_the_labels_the_pr_used,
              test_the_report_lines_ask_for_the_coverage_block, test_a_prs_adjudication_of_an_earlier_round]
     failures = 0
     # Removed when the run ends, however it ends: tests/run.sh names every
