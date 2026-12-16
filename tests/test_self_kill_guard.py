@@ -146,6 +146,12 @@ def main() -> int:
         ("killall by a path to the session's binary", "killall /home/user/.local/share/claude/versions/9.9.9/claude"),
         ("env -u X", "env -u HOME pkill -f 'gzcoord-inbox'"),
         ("xargs -I {}", "pgrep -f 'inbox --follow' | xargs -I {} kill {}"),
+        # Review of #902, F1: an interpreter's kill method fed by a pgrep; a `.` before kill keeps it a kill word.
+        ("pgrep into python's os.kill",
+         "pgrep -f claude-fable | python3 -c 'import os,sys; [os.kill(int(p), 9) for p in sys.stdin]'"),
+        ("pgrep into node's process.kill",
+         "pgrep -f claude-fable | node -e 'require(\"fs\").readFileSync(0,\"utf8\").split(\"\\n\").forEach(p=>process.kill(+p))'"),
+        ("pgrep into ruby's Process.kill", "pgrep -f claude-fable | ruby -e 'STDIN.each{|p| Process.kill(9, p.to_i)}'"),
     ]
     for label, cmd in refused:
         check(f"refused: {label}", g.verdict(cmd, CLAUDE) is not None, g.kill_patterns(cmd))
@@ -177,6 +183,8 @@ def main() -> int:
         ("a listing pgrep beside a file named self-kill-guard.py",
          'pgrep -u $(id -u) -f "gzcoord-inbox|claude-fable" | wc -l; grep -n "^KILLS" hooks/self-kill-guard.py'),
         ("a listing pgrep beside a file named kill.log", "pgrep -f gzcoord-inbox > kill.log"),
+        # Review of #902, F1, decided: a script named kill.sh is read no more than one named stop.sh; neither is judged.
+        ("a pgrep into xargs ./kill.sh", "pgrep -f claude-fable | xargs ./kill.sh"),
     ]
     for label, cmd in allowed:
         check(f"allowed: {label}", g.verdict(cmd, CLAUDE) is None, g.kill_patterns(cmd))

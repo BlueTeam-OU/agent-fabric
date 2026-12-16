@@ -137,7 +137,10 @@ VALUE_OPTIONS = {
 # runs as kill, and every listing pgrep beside such a name was then judged as a kill (j1058). A `-` or `.` glued to the
 # word is literal; a kill cut out of such a name by an expansion (`a=${b-kill}; $a`) is a name built from pieces, out
 # of scope, and was never judged further (no kill command word follows it for the pid and pattern readers).
-KILLS = re.compile(r"(?<![\w.-])(?:kill|pkill|killall)(?![\w.-])")
+# A `.` before the word still counts, unlike KILL_TOOL_WORD's: an interpreter's `os.kill`, `process.kill` or
+# `Process.kill` fed by a pgrep kills what it lists, and the base's `\b` judged it (review of #902, F1). A `.` after it
+# does not: `./kill.sh` behind xargs is a script the guard cannot read, judged as `./stop.sh` would be, by nothing.
+KILLS = re.compile(r"(?<![\w-])(?:kill|pkill|killall)(?![\w.-])")
 
 
 def unquoted(command: str) -> str:
