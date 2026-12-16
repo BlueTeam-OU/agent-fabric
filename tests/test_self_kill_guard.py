@@ -134,6 +134,13 @@ def main() -> int:
         ("a heredoc fed to /bin/sh", "/bin/sh <<EOF\npkill -f claude-fable\nEOF"),
         # Review of #612, round 2: only a quoted delimiter drops a body, so an unquoted <<- body is judged.
         ("an unquoted <<- heredoc's body", "cat <<-EOF > f\n\tpkill -f claude-fable\n\tEOF"),
+        # j1054: a pipe into a program opened before a quoted body reaches it, whatever the opening line names.
+        ("exec into a process substitution of a variable shell", "exec > >($SHELL)\ncat <<'n'\npkill -f claude-fable\nn"),
+        ("exec into a process substitution of a quoted shell", 'exec > >("sh")\ncat <<\'n\'\npkill -f claude-fable\nn'),
+        ("exec fd 3 into a process substitution, then >&3", "exec 3> >(f)\ncat <<'n' >&3\npkill -f claude-fable\nn"),
+        ("a block's fd into a process substitution", "{ :; } 3> >(f)\ncat <<'n' >&3\npkill -f claude-fable\nn"),
+        ("a coprocess fed through its fd", "coproc f\ncat <<'n' >&63\npkill -f claude-fable\nn"),
+        ("a coprocess fed through exec", "coproc f\nexec >&63\ncat <<'n'\npkill -f claude-fable\nn"),
         ("pkill -c by the session's name", "pkill -c claude"),
         # A value glued to its option ends the cluster: the pattern after
         # it is the pattern (tenth round).
@@ -170,6 +177,12 @@ def main() -> int:
         ("a commit message in a heredoc quoting a kill",
          "git commit -q -F - <<'EOF'\nfix: `pgrep -d -- -f claude-fable` and pkill -f claude-fable\nEOF"),
         ("a <<- heredoc with a quoted, tab-indented delimiter", "cat <<-'EOF' > f\n\tpkill -f claude-fable\n\tEOF"),
+        # j1054: a quoted >( or coproc is text, an input process substitution is no pipe into a program, and an exec
+        # that only duplicates an fd points it at the harness.
+        ("a quoted exec > >(sh) beside a commit message",
+         "echo 'exec > >(sh); coproc f'\ngit commit -q -F - <<'EOF'\nfix: pkill -f claude-fable\nEOF"),
+        ("diff <( … ) beside a commit message", "diff <(ls) <(ls a)\ngit commit -q -F - <<'EOF'\nfix: pkill -f claude-fable\nEOF"),
+        ("exec 3>&1 beside a commit message", "exec 3>&1\ngit commit -q -F - <<'EOF'\nfix: pkill -f claude-fable\nEOF"),
         ("pkill by name with a short option value that is in 'claude'", "pkill -u a sleep"),
         ("a listing pgrep by the session's name, no kill anywhere",
          "for c in $(pgrep -x claude); do ls -l /proc/$c/exe; done"),

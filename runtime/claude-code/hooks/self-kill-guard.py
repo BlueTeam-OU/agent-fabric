@@ -608,10 +608,30 @@ def drop_heredoc_bodies(text: str) -> str:
     body is code, and it and what follows are kept to be judged. A shell run as a command anywhere else in the command
     keeps every body too: a compound command's closing line pipes its whole block, here-documents included, into the
     shell (`if true; then` NL `cat <<'n'` NL `kill N` NL `n` NL `fi | sh` runs the kill; review of #612, round 4,
-    pre-existing), and which closer ends which block is bash's to say (_runs_a_shell). A commit message quoting a
-    kill beside a later `bash x.sh` is then a rephrase."""
+    pre-existing), and which closer ends which block is bash's to say (_runs_a_shell). So does a pipe the command
+    opens into a program, a `>(` or a coprocess, which an earlier `exec` or a later `>&N` may send a reader's output
+    into (_sends_output_elsewhere). A commit message quoting a kill beside a later `bash x.sh` is then a rephrase."""
     rest = _drop_bodies(text, lambda line: not SHELLS.search(line) and not _expands_outside_reader(line))
-    return text if rest != text and _runs_a_shell(rest) else rest
+    return text if rest != text and (_runs_a_shell(rest) or _sends_output_elsewhere(rest)) else rest
+
+
+# What opens a pipe into a program the command started, which a data reader's output may then be sent to: an output
+# process substitution, `>(`, and a coprocess, `coproc` as a word.
+PROGRAM_SINK = re.compile(r">\(|(?:^|[\s;&|(){}])coproc(?=$|[\s;&|(){}])")
+
+
+def _sends_output_elsewhere(rest: str) -> bool:
+    """Whether `rest` (the command with its dropped bodies left out) opens a pipe into a program (PROGRAM_SINK), so
+    that what a data reader prints may reach that program instead of the harness. An `exec` redirection lasts for the
+    rest of the command and a coprocess's fd is open to every later line, so a body that no opening line sends to a
+    shell still reaches what an earlier line named: `exec > >("$SHELL")` NL `cat <<'n'` NL `pkill -f claude` NL `n`,
+    `exec 3> >(f)` NL `cat <<'n' >&3`, and `coproc f` NL `cat <<'n' >&63` all passed with the body dropped, since
+    _runs_a_shell reads neither a quoted nor a variable shell and `f` may be any program (j1054, found probing j895).
+    Not `exec` as such: one that writes a file is a runner word for _runs_what_it_writes already, and one that only
+    duplicates an fd (`exec 2>&1`, `exec 3>&1`) points it at the harness. Read on the quote-blanked, comment-free
+    text, so a quoted `>(` or `coproc` in a message counts for nothing. The cost, accepted: a `>(` or a coprocess
+    beside a dropped body keeps it judged though it reads no body (`tee >(wc -l)`), a rephrase."""
+    return bool(PROGRAM_SINK.search(_blank_quoted(rest)))
 
 
 def _blank_quoted(text: str) -> str:
