@@ -13,6 +13,7 @@ import http.server
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -1034,21 +1035,15 @@ class AgainstMinisign(Case):
         return subprocess.run(["minisign", *argv], cwd=cwd, env=env, capture_output=True, text=True, timeout=30, check=False)
 
     def keyed(self):
-        """An Ed25519 key pair made by the installed minisign: the verifier and the release keys are Ed25519 alone. minisign 0.x makes
-        one with -G; 2.x makes SLH-DSA with -G and takes -E for Ed25519 (its README: `minisign -G -E`). Where neither yields one the
-        class is skipped with the version named, never passed."""
-        for flags in (("-G",), ("-G", "-E", "-f")):
-            d = tempfile.mkdtemp(dir=self._tmp.name)
-            r = self.run_minisign(*flags, "-W", "-p", "k.pub", "-s", "k.key", cwd=d)
-            try:
-                with open(os.path.join(d, "k.pub")) as fh:
-                    key = fh.read().splitlines()[1]
-                if r.returncode == 0 and base64.b64decode(key)[:2] == b"Ed":
-                    return d, key
-            except (OSError, IndexError, ValueError):
-                pass
-        version = self.run_minisign("-v", cwd=d)
-        self.skipTest(f"this minisign cannot make an Ed25519 key ({(version.stdout or version.stderr).strip()}): the cross-check did not run")
+        d = tempfile.mkdtemp(dir=self._tmp.name)
+        # minisign 2.x generates an SLH-DSA key unless told `-E`, and refuses `-l` (the legacy format these cases check) on one;
+        # 0.x has no `-E` and only makes Ed25519 keys. The help text is how the program says which it is.
+        usage = self.run_minisign(cwd=d)
+        ed25519_flag = ["-E"] if re.search(r"^-E\s", usage.stdout + usage.stderr, re.M) else []
+        r = self.run_minisign("-G", *ed25519_flag, "-W", "-p", "k.pub", "-s", "k.key", cwd=d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(d, "k.pub")) as fh:
+            return d, fh.read().splitlines()[1]
 
     def signed_by_minisign(self, d, content: bytes, *flags):
         with open(os.path.join(d, "a.tar.gz"), "wb") as fh:

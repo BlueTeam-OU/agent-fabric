@@ -75,6 +75,9 @@ def main() -> int:
             for a in (root, me, peer):
                 with open(os.path.join(fab, "identities", "keys", f"{a.agent_id}.asc"), "wb") as fh:
                     fh.write(a.pub)
+            os.makedirs(os.path.join(fab, "policies"))
+            with open(os.path.join(fab, "policies", "authority.json"), "w") as fh:
+                json.dump({"role_definitions": {"role": "fabric-coordinator", "holders": ["user"]}}, fh)
             git(fab, "init", "-q", "-b", "main")
             git(fab, "add", "-A")
             git(fab, "commit", "-q", "-m", "keys")
