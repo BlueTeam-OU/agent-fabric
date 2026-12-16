@@ -117,7 +117,12 @@ the PR's last posted v2 review, every path read, and the previous report
 is that review's posted body, read by the renderer: a typed
 `previous_findings` or `card_base` that disagrees is refused, and so is
 a diff file, which names no commits to look it up against; no such
-review means a full review (agent-fabric ADR-065 §5 rule 5). Without a
+review means a full review (agent-fabric ADR-065 §5 rule 5). Its brief
+has the reviewer number new findings past every label the PR's reviews
+used, under "Finding labels", and lists no earlier chain's findings;
+reviews that cannot be listed, or a listed one that cannot be read,
+refuse the render, since its labels could not be numbered past them
+(A 2026-12-16). Without a
 PR, `previous_findings: <the previous report, a file>` is given as
 before. The
 constitution then starts from those hunks and findings, answering by
