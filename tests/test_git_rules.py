@@ -186,6 +186,29 @@ class Refresh(Tree):
         self.assertEqual(called, [])
         self.assertFalse(os.path.exists(os.path.join(self.state, "agents")), "a state tree was made for a repository with no copy")
 
+    def test_a_repo_typed_in_another_case_refreshes_the_copy_the_readers_use(self):
+        write(os.path.join(self.op, "projects", "registry.json"), json.dumps({"projects": {"fix": {
+            "client": "c", "remotes": ["git@github.com:Fix-Org/Fix-Repo.git"], "default_branch": "trunk"}}}))
+        inner = self.api({"commits": {"advice_over": 7, "refuse_over": 11}}, "NEW\n")
+        line = git_rules.refresh(None, "fix-org/fix-repo", operator=self.op, api=lambda p: inner(p.lower()))
+        written = branch_size.cache_path("Fix-Org/Fix-Repo")
+        self.assertTrue(os.path.isfile(written), line)
+        self.assertIn("copy of Fix-Org/Fix-Repo's policy", line)
+        self.assertFalse(os.path.exists(branch_size.cache_path("fix-org/fix-repo")))
+
+    def test_a_working_copy_whose_marker_is_not_utf8_is_one_line_not_a_traceback(self):
+        wc = self.clone("badmarker", "")
+        with open(os.path.join(wc, ".agent-fabric-project"), "wb") as fh:
+            fh.write(b"\xff\xfe\xfa")
+        env = {**os.environ, "AGENT_FABRIC_PYTHON": sys.executable}
+        out = subprocess.run([BIN, "--refresh", wc], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual((out.returncode, out.stdout, len(out.stderr.strip().splitlines())), (1, "", 1), out.stderr)
+        self.assertTrue(out.stderr.startswith("fabric-git-rules: "), out.stderr)
+
+    def test_the_help_does_not_claim_no_api_call_for_refresh(self):
+        out = subprocess.run([BIN, "--help"], capture_output=True, text=True, env={**os.environ, "AGENT_FABRIC_PYTHON": sys.executable}, timeout=60)
+        self.assertIn("Rendering makes no API call; --refresh does.", " ".join(out.stdout.split()))
+
     def test_the_policy_reader_itself_refuses_a_repository_no_project_has_and_writes_nothing(self):
         with self.assertRaises(arm_policy.PolicyUnavailable) as cm:
             arm_policy.refresh_copy("other-org/other", root=self.op, api=lambda *a, **k: self.fail("an API call"))
@@ -233,7 +256,8 @@ class Refresh(Tree):
     def test_the_line_about_a_missing_copy_names_the_command(self):
         out = git_rules.render(repo=REPO, operator=self.op, engine=self.eng)
         self.assertTrue(any("`fabric-git-rules --refresh`" in n for n in out.notes), out.notes)
-        self.assertIn("--refresh", open(BIN, encoding="utf-8").read().split("exec", 1)[0])
+        with open(BIN, encoding="utf-8") as fh:
+            self.assertIn("--refresh", fh.read().split("exec", 1)[0])
 
 
 class Layers(Tree):

@@ -350,10 +350,35 @@ def changed(session: str, working_copy: str | None, state: str | None = None) ->
     return last is None or last != (os.path.realpath(working_copy) if working_copy else "")
 
 
+def _registered_spelling(spec: dict, typed: str) -> str:
+    """`typed` in the spelling of the registry remote that names the same repository. project_of matches without case,
+    but the copy is keyed on the spelling as written and its readers (the hooks, render) use the origin's: a copy
+    written under another case would be reported refreshed and read by nobody."""
+    want = workingcopy.canonical_remote(f"https://github.com/{typed}")
+    for remote in spec.get("remotes") or []:
+        if workingcopy.canonical_remote(remote) == want:
+            parsed = workingcopy.parse_remote(remote)
+            if parsed and parsed["host"] == "github.com" and REPO_NAME.fullmatch(parsed["path"]):
+                return parsed["path"]
+    return typed
+
+
 def refresh(working_copy: str | None, repo: str | None = None, *, operator: str | None = None, timeout: float | None = None,
             api: Any = None) -> str:
     """Replace the account's copy of the repository's policy and git.md (arm_policy.refresh_copy) and return the one
-    line that says what was read. GitRulesError, with the copy as it was, for anything else."""
+    line that says what was read. GitRulesError, with the copy as it was, for anything else; the readers of the working
+    copy and the registry fail as render's do (one line, never a traceback)."""
+    try:
+        return _refresh(working_copy, repo, operator, timeout, api)
+    except GitRulesError:
+        raise
+    except workingcopy.GitTimeout as e:
+        raise GitRulesError(f"a git call did not answer within {timeout:g} s ({e})") from None
+    except (arm_policy.PolicyError, arm_policy.PolicyUnavailable, OSError, ValueError) as e:
+        raise GitRulesError(f"{type(e).__name__}: {e}") from None
+
+
+def _refresh(working_copy: str | None, repo: str | None, operator: str | None, timeout: float | None, api: Any) -> str:
     registry_path = roots.projects_registry(root=operator)
     registry = _read_json(registry_path) if os.path.lexists(registry_path) else {"projects": {}}
     target = target_of(working_copy, repo, registry, timeout)
@@ -361,6 +386,8 @@ def refresh(working_copy: str | None, repo: str | None = None, *, operator: str 
         raise GitRulesError("no repository to refresh: the directory has no GitHub origin (pass --repo <owner>/<name>)")
     if not target.project:
         raise GitRulesError(f"no copy is kept for {target.repo}: it is no registered project's")
+    if repo and target.spec is not None:
+        target = target._replace(repo=_registered_spelling(target.spec, target.repo))
     try:
         got = arm_policy.refresh_copy(target.repo, root=operator, registry=registry, **({} if api is None else {"api": api}))
     except (arm_policy.PolicyError, arm_policy.PolicyUnavailable) as e:
@@ -377,7 +404,7 @@ def refresh(working_copy: str | None, repo: str | None = None, *, operator: str 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fabric-git-rules", description="Print the git rules for a working copy: the repository's "
                                  "git.md copy, else prompt/git.md in the operator repository, else identities/prompt/git.md, its {placeholders} "
-                                 "filled from the repository's policy (agent-fabric ADR-019 section 5 rule 9). No API call.")
+                                 "filled from the repository's policy (agent-fabric ADR-019 section 5 rule 9). Rendering makes no API call; --refresh does.")
     ap.add_argument("--refresh", action="store_true", help="replace the account's copy of the repository's policy and git.md "
                     "from its settings repository (GitHub API calls) instead of rendering; the one way to do it without a pull request")
     group = ap.add_mutually_exclusive_group()
