@@ -728,12 +728,19 @@ NAMING_BUILTINS = {"declare", "typeset", "local", "export", "readonly", "read", 
 # later `s=BASH_$y`, `export s=BASH_$y` or `declare s=BASH_$y` names the variable s stands for, and a
 # following `s=sh` defines an alias (review of #902, round 2 F7, each read back in bash 5.3). Which later word
 # assigns to the nameref is not worth reading out, so any -n among these builtins' words keeps every body judged;
-# read's and mapfile's -n is a count and makes no nameref. An option word that is not plain letters (`-{n,g}`,
-# `-[n]`) or a `{` in a name (`BASH_{ALIASE,}S[q]`) is one bash may expand into -n or BASH_ALIASES, which no word
-# holds, so it counts as both (review of #902, round 3, F7 left open).
+# read's and mapfile's -n is a count and makes no nameref. Brace expansion and a glob build a word no word holds
+# (`-{n,g}`, `?n` beside a file named -n, `BASH_{ALIASE,}S[q]`); a list of such spellings lost to a new one in
+# each of three review rounds (#902, F7), so the rule is a shape: every word these builtins are given is a plain
+# option, or before any `=` (or `+=`) an identifier with at most a subscript; any other word may be -n or
+# BASH_ALIASES.
 ASSIGNING_BUILTINS = {"declare", "typeset", "local", "export", "readonly"}
 NAMEREF_OPTION = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
-PLAIN_OPTION = re.compile(r"[-+][A-Za-z]+|--")
+# `-` alone is `local -` (save the shell's options), `--` the end of options; neither can become -n.
+PLAIN_OPTION = re.compile(r"[-+][A-Za-z]*|--")
+ASSIGNED_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^]$`]*\])?\+?")
+# read's and mapfile's words are option values too (`read -n 1`, `read -d ''`), so no shape holds for them: an
+# expansion, a brace or a glob character in any of them is what may make a name (`read BASH_{ALIASE,}S <<< sh`).
+READ_EXPANSION = re.compile(r"[$`{*?\[]")
 # A command word bash may make into another by expansion, brace expansion or a glob (`$a`, `{al,}ias`, `al?as`);
 # `[` and `[[` are tests (a group's `{` and `}` are COMPOUND, never a command word).
 EXPANDING_WORD = re.compile(r"[$`{}\[\]*?]")
@@ -747,11 +754,12 @@ def _may_alias(rest: str) -> bool:
     can see (j1057; #689 round 4, pre-existing). Which name an alias makes is the shell's to say, so any definition
     keeps every body judged: `alias` or BASH_ALIASES as any word, quotes and backslashes removed (`'al'ias`,
     `\\alias`, `builtin alias`, `printf -v 'BASH_ALIASES[x]' sh`); a command word bash may expand into another
-    (`$a x=sh`, `{al,}ias x=sh`; which also catches `} | "$SHELL"`, a shell _runs_a_shell cannot read); a naming
-    builtin with an expansion in a name it is given, or printf -v; and an assigning builtin given -n in any segment,
-    since a nameref turns any later assignment to it, plain or builtin, into one whose value names a variable
-    (ASSIGNING_BUILTINS says how). The cost, accepted: such a word beside a data reader's quoted kill (`echo alias`,
-    `$PY x.py`, `read -r "$v"`, `export -n v`) keeps the kill judged, which is a rephrase. An alias already in the
+    (`$a x=sh`, `{al,}ias x=sh`; which also catches `} | "$SHELL"`, a shell _runs_a_shell cannot read); an assigning
+    builtin given -n in any segment, since a nameref turns any later assignment to it, plain or builtin, into one
+    whose value names a variable, or given a word that is neither a plain option nor a plain name (ASSIGNING_BUILTINS
+    says how); read or mapfile given an expansion, brace or glob character; or printf -v. The cost, accepted: such
+    a word beside a data reader's quoted kill (`echo alias`, `$PY x.py`, `read -r "$v"`, `read -p 'go? '`, `export
+    -n v`, `declare a[$i]=1`) keeps the kill judged, which is a rephrase. An alias already in the
     snapshot (grep, which, egrep …) names no shell."""
     for words in segments(rest):
         plain = [re.sub(r"[\\'\"]", "", w) for w in words]
@@ -763,14 +771,12 @@ def _may_alias(rest: str) -> bool:
         word, args = plain[i], plain[i + 1:]
         if word not in {"[", "[["} and EXPANDING_WORD.search(word):
             return True
-        if word in NAMING_BUILTINS:
-            if word in ASSIGNING_BUILTINS and any(
-                    NAMEREF_OPTION.fullmatch(a) or (a[:1] in {"-", "+"} and not PLAIN_OPTION.fullmatch(a))
-                    for a in args):
+        if word in ASSIGNING_BUILTINS:
+            if any(NAMEREF_OPTION.fullmatch(a) if PLAIN_OPTION.fullmatch(a)
+                   else not ASSIGNED_NAME.fullmatch(a.split("=", 1)[0]) for a in args):
                 return True
-            names = [a.split("=", 1)[0] for a in args] if word in ASSIGNING_BUILTINS else args
-            if any(re.search(r"[$`{]" if word in ASSIGNING_BUILTINS else r"[$`]", a) for a in names):
-                return True
+        elif word in NAMING_BUILTINS and any(READ_EXPANSION.search(a) for a in args):
+            return True
         if word == "printf" and any(a.startswith("-v") for a in args):
             return True
     return False

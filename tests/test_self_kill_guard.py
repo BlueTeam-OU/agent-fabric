@@ -618,6 +618,19 @@ def main() -> int:
                         "y=ALIASES; declare -{n,g} r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
                        ("BASH_ALIASES as a declared name built by brace expansion",
                         "declare BASH_{ALIASE,}S[q]=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
+                       # Round 4, F7 and F8: a glob that becomes -n beside a file named -n, starting with - or not.
+                       # Kills: reading only words that start with - or +, or a brace alone, as not plain.
+                       ("a nameref option globbed from a bracket",
+                        "y=ALIASES; touch -- -n; declare -[n] s; s=BASH_$y; s=sh\n"
+                        "cat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref option globbed from ?n",
+                        "y=ALIASES; touch -- -n; declare ?n s; export s=BASH_$y; s=sh\n"
+                        "cat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref option and target globbed from *n",
+                        "y=ALIASES; touch -- -n; declare *n r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 4, pre-existing: read given a brace-expanded name. Kills: read checked for $ alone.
+                       ("BASH_ALIASES as a read name built by brace expansion",
+                        "read BASH_{ALIASE,}S <<< sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
                        # Review of #902, round 1 F2: the name read, not the value. Kills: reading the value only.
                        ("BASH_ALIASES as a declared name built from an expansion",
                         "y=ALIASES; declare \"BASH_$y[q]\"=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
@@ -649,7 +662,11 @@ def main() -> int:
                         "export PATH=\"$HOME/bin:$PATH\"\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
                        # Round 2 F7: read's -n is a count, never a nameref, so it names no variable.
                        ("read -n 1 before the body",
-                        "read -n 1 k\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),                       # Round 3 F7: a reader named by its path, as _data_only reads it. Kills: the exact name.
+                        "read -n 1 k\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
+                       # Round 4 F9: `local -` saves the shell's options and can never become -n.
+                       ("local - before the body",
+                        "local -\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
+                       # Round 3 F7: a reader named by its path, as _data_only reads it. Kills: the exact name.
                        ("/usr/bin/grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n/usr/bin/grep sh notes")):
         d = g.decision(cmd, CLAUDE, shell=False)
