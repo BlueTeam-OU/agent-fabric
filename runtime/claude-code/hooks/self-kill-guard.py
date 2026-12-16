@@ -728,9 +728,12 @@ NAMING_BUILTINS = {"declare", "typeset", "local", "export", "readonly", "read", 
 # later `s=BASH_$y`, `export s=BASH_$y` or `declare s=BASH_$y` names the variable s stands for, and a
 # following `s=sh` defines an alias (review of #902, round 2 F7, each read back in bash 5.3). Which later word
 # assigns to the nameref is not worth reading out, so any -n among these builtins' words keeps every body judged;
-# read's and mapfile's -n is a count and makes no nameref.
+# read's and mapfile's -n is a count and makes no nameref. An option word that is not plain letters (`-{n,g}`,
+# `-[n]`) or a `{` in a name (`BASH_{ALIASE,}S[q]`) is one bash may expand into -n or BASH_ALIASES, which no word
+# holds, so it counts as both (review of #902, round 3, F7 left open).
 ASSIGNING_BUILTINS = {"declare", "typeset", "local", "export", "readonly"}
 NAMEREF_OPTION = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
+PLAIN_OPTION = re.compile(r"[-+][A-Za-z]+|--")
 # A command word bash may make into another by expansion, brace expansion or a glob (`$a`, `{al,}ias`, `al?as`);
 # `[` and `[[` are tests (a group's `{` and `}` are COMPOUND, never a command word).
 EXPANDING_WORD = re.compile(r"[$`{}\[\]*?]")
@@ -761,10 +764,12 @@ def _may_alias(rest: str) -> bool:
         if word not in {"[", "[["} and EXPANDING_WORD.search(word):
             return True
         if word in NAMING_BUILTINS:
-            if word in ASSIGNING_BUILTINS and any(NAMEREF_OPTION.fullmatch(a) for a in args):
+            if word in ASSIGNING_BUILTINS and any(
+                    NAMEREF_OPTION.fullmatch(a) or (a[:1] in {"-", "+"} and not PLAIN_OPTION.fullmatch(a))
+                    for a in args):
                 return True
             names = [a.split("=", 1)[0] for a in args] if word in ASSIGNING_BUILTINS else args
-            if any(re.search(r"[$`]", a) for a in names):
+            if any(re.search(r"[$`{]" if word in ASSIGNING_BUILTINS else r"[$`]", a) for a in names):
                 return True
         if word == "printf" and any(a.startswith("-v") for a in args):
             return True
