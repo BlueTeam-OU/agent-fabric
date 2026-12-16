@@ -97,6 +97,7 @@ def main() -> int:
     check("the rate cap binds from 500 peers",
           pair(render(501, one)) == (60000, 2048) and pair(render(1000, one)) == (60000, 2048) and pair(render(500, one)) == (59880, 2048),
           [pair(render(n, one)) for n in (500, 501, 1000)])
+    check("a holder with no other row keeps the defaults: no zero-sized bucket", pair(render(1, one)) is None and "direct: {" not in render(1, one))
     non = render(33)
     check("a non-holder's render is today's, byte for byte: the plain transport line, no direct",
           non == render(33, frozenset()) and non.endswith(GOLDEN_TRANSPORT + "observability: { log_level: info }\n") and "direct: {" not in non)

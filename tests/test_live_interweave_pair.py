@@ -42,19 +42,22 @@ class WholeRosterRender(unittest.TestCase):
     ME = types.SimpleNamespace(agent_id="id-alpha", address="h1/alpha")
 
     def seams(self, rows, hosts=None, me=None):
+        # The holders list is the committed operator's; this suite stubs the roster and reads no operator clone.
+        no_holders = types.SimpleNamespace(coordinator_holders=lambda: frozenset())
         return (unittest.mock.patch.object(M, "verified_roster", return_value=(roster(rows, hosts), list(rows))),
-                unittest.mock.patch.object(M, "make_me", return_value=me or self.ME))
+                unittest.mock.patch.object(M, "make_me", return_value=me or self.ME),
+                unittest.mock.patch.object(M.roster, "GitMainKeys", return_value=no_holders))
 
     def cmd_render_text(self, rows, hosts=None) -> str:
-        a, b = self.seams(rows, hosts)
+        a, b, c = self.seams(rows, hosts)
         out = io.StringIO()
-        with a, b, contextlib.redirect_stdout(out):
+        with a, b, c, contextlib.redirect_stdout(out):
             self.assertEqual(M.cmd_render(None), 0)
         return out.getvalue()
 
     def live_render_text(self, rows, hosts=None) -> str:
-        a, b = self.seams(rows, hosts)
-        with a, b:
+        a, b, c = self.seams(rows, hosts)
+        with a, b, c:
             return live.render_text()
 
     def test_render_text_is_what_render_config_prints_for_the_whole_roster(self):
@@ -67,14 +70,14 @@ class WholeRosterRender(unittest.TestCase):
 
     def test_own_host_refusal_comes_through_render_text(self):
         rows = [row("alpha", 47101, host="h2"), self.B]
-        a, b = self.seams(rows, HOSTS)
-        with a, b, self.assertRaises(live.RenderRefused) as ctx:
+        a, b, c = self.seams(rows, HOSTS)
+        with a, b, c, self.assertRaises(live.RenderRefused) as ctx:
             live.render_text()
         self.assertIn("the row and the address must agree", str(ctx.exception))
 
     def test_judged_roster_drops_no_row(self):
         rows = [self.A, self.B, self.G]
-        a, b = self.seams(rows)
+        a, b, _ = self.seams(rows)
         with a, b:
             r, good = live.judged_roster()
         self.assertEqual([x["login"] for x in r.rows], ["alpha", "beta", "gamma"])
@@ -82,7 +85,7 @@ class WholeRosterRender(unittest.TestCase):
 
     def serve(self, rows, existing: str | None = None):
         """phase_serve with the processes faked; returns (rc, config text or None)."""
-        a, b = self.seams(rows)
+        a, b, _ = self.seams(rows)
         with tempfile.TemporaryDirectory() as d:
             cfg = os.path.join(d, "config.yaml")
             if existing is not None:
@@ -122,7 +125,7 @@ class WholeRosterRender(unittest.TestCase):
         self.assertIn("peer-gamma", self.serve([self.A, self.B, self.G])[1])
 
     def check(self, rows) -> int:
-        a, b = self.seams(rows)
+        a, b, _ = self.seams(rows)
         with a, b, unittest.mock.patch.object(live, "LOGIN", "alpha"), unittest.mock.patch.object(live, "PEER", "beta"), \
                 unittest.mock.patch.object(live, "pinned_build", return_value={"reports": {}, "program_sha256": {}}), \
                 contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):

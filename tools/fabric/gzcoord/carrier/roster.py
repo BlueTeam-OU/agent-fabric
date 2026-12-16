@@ -125,7 +125,8 @@ class KeySource(Protocol):
 
 
 class GitMainKeys:
-    """identities/keys/ as the fabric's origin/main has it (the same rule as
+    """identities/keys/, and policies/authority.json for the coordinator's holders (coordinator_holders, its own
+    one-file read), as the fabric's origin/main has it (the same rule as
     secretstore.trust: a checkout with no origin/main is an error, never a
     fallback to the working tree).
 
@@ -606,7 +607,8 @@ def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: 
         return f"/{proto}/{'0.0.0.0' if proto == 'ip4' else '::'}/tcp/{me['port']}"
     # Only the two global keys: pinned 0.4.0 exits 1 on any other `direct` key off its default and on a misspelt one.
     direct = ""
-    if me["login"] in coordinator_holders:
+    # No peer, no bucket to size: 0 is below the schema's minimum for all this code knows, and defaults serve an empty fan-in.
+    if me["login"] in coordinator_holders and others:
         per_minute = min(GLOBAL_PER_MINUTE_MAX, PEER_PER_MINUTE * len(others))
         burst = min(GLOBAL_BURST_MAX, PEER_BURST * len(others))
         direct = f", direct: {{ inbound_rate_limit: {{ global_per_minute: {per_minute}, global_burst: {burst} }} }}"

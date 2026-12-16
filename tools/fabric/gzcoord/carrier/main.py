@@ -46,7 +46,10 @@ CONTRACT
                                to PATH (0600). Refuses when this agent has no
                                valid roster row, or its row is on another host than
                                its identity address's (a row without host is on the
-                               coordinator's host)
+                               coordinator's host), or when the committed holders list
+                               (policies/authority.json) cannot be read whole. A fabric-coordinator
+                               holder's profile also carries the daemon-wide direct bucket
+                               (ADR-064 rule 2, A 2026-12-15)
           roster-row           in the login's account (ADR-064 rule 3): refuses unless
                                the transportctl in ~/.local/bin (where the release's
                                install.sh puts it, never a PATH lookup) reports the version
