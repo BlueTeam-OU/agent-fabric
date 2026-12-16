@@ -587,7 +587,7 @@ def main() -> int:
                         "for i in 1; do\ncat <<'n'\npkill -f claude-fable\nn\ndone | taskset -c 0 bash"),
                        # j1057 (#689 round 4, pre-existing): the Bash tool's shell expands aliases, so an alias may
                        # name the shell that reads the body or open its block. Kills: _may_alias -> False, for the
-                       # alias=sh spellings and the nameref; the others are caught by other readings as well.
+                       # alias=sh spellings, the nameref and printf -v; the others are caught by other readings too.
                        ("an alias opening the block", "alias x='{'\nx\ncat <<'n'\npkill -f claude-fable\nn\n} | sh"),
                        ("an alias naming sh", "alias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
                        ("a quoted alias builtin", "'al'ias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
@@ -595,9 +595,12 @@ def main() -> int:
                        ("BASH_ALIASES", "BASH_ALIASES[x]=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
                        ("an expanded command word", "a=alias; $a x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
                        ("a globbed command word", "al?as x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       # Review of #902, round 1 F3: no subscript on a command word and no shell's name, so only
+                       # their own branch reads these (`r=sh` and printf -v into BASH_ALIASES both define the alias
+                       # 0). Kills: NAMING_BUILTINS emptied; the printf -v test dropped.
                        ("BASH_ALIASES by a nameref",
-                        "y=ALIASES; declare -n r=BASH_$y; r[x]=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
-                       ("printf -v", "printf -v $v sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                        "y=ALIASES; declare -n r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("printf -v", "y=ALIASES; printf -v BASH_$y %s%s s h\ncat <<'n' | 0\npkill -f claude-fable\nn"),
                        # Review of #902, round 1 F2: the name read, not the value. Kills: reading the value only.
                        ("BASH_ALIASES as a declared name built from an expansion",
                         "y=ALIASES; declare \"BASH_$y[q]\"=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
