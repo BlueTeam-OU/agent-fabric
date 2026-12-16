@@ -8,7 +8,11 @@ session checkout); a link, a tree another uid owns and a tree on another filesys
 that is, holds or lies in the `worktree` or `working copy` of a job that is active, queued, paused or blocked is left alone
 whole, except a main clone (its `.git` a directory) named, in either field, only by jobs that are not active: only an active job
 holds a main clone (the coordinator's rulings of 2026-12-01: a read-back job queued behind others pinned the project's whole
-build output). A process of this uid standing in it, an idle shell included, still keeps it, and the kept line names that process
+build output). A linked worktree named only by jobs that are not active is released the same way when the commit checked out in
+it is an ancestor of the remote default branch as last fetched (`origin/HEAD`, else the one of `origin/main` and `origin/master`
+that exists; ADR-010 amendment 2026-12-15, j1469): its work has landed, so its build output belongs to no job. Nothing is fetched.
+A head not on that ref, a ref that cannot be read, and git that cannot be asked keep the worktree held; an active job still holds
+any tree, and a tree both a held and a released job name is held. A process of this uid standing in it, an idle shell included, still keeps it, and the kept line names that process
 (`process <pid> (<comm>)`) or says `process table unreadable`, never the job. In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
 package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, stands anywhere in the checkout (the nearest directory above it with a `.git`: a build at its crate, a subagent in its worktree) or has a file under it open or running (`process <pid> (<comm>) ...`, j206; open files that cannot be listed keep everything), when its `.cargo-lock` is
 held, when a cargo configuration points the target elsewhere, a link, another filesystem, git tracks a file under it or cannot be asked, or
@@ -25,9 +29,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from fabric_jobs.base import OPEN, STATES, identity
-from fabric_jobs import leave_targets as lt
+from fabric_jobs import leave_targets as lt, vcs
 
 HOLDING = tuple(s for s in OPEN if s != "delivered")
 # The filesystem under ~/projects warns from here: a disk that is full stops every agent of the host at once (it filled twice, 2026-10-20
@@ -40,8 +45,8 @@ class Unreadable(Exception):
 
 
 def held_paths() -> tuple[dict[str, str], dict[str, str]] | None:
-    """({real path: job id} of every worktree and working copy an open job holds, {real path: job id} of the main clones only a
-    non-active job names); None when there is no job list at all."""
+    """({real path: job id} of every worktree and working copy an open job holds, {real path: job id} of the main clones and the
+    landed linked worktrees only a non-active job names); None when there is no job list at all."""
     try:
         os.stat(identity.jobs_path())      # follows a link: a dangling one is absent
     except FileNotFoundError:      # not read_jobs' empty list: absent is unknown, an empty list that is there is a fact
@@ -72,26 +77,68 @@ def held_paths() -> tuple[dict[str, str], dict[str, str]] | None:
             real = os.path.realpath(path)
             # Only an ACTIVE job holds a main clone, whatever field names it (the coordinator's rulings, 2026-12-01: a read-back
             # job queued behind others pinned the project's whole build output; `pause` records the toplevel it ran in as the
-            # worktree). A linked worktree (its `.git` a file) stays held in any state. A process standing in a released clone
+            # worktree). A linked worktree (its `.git` a file) stays held unless its head has landed (head_landed). A process standing in a released tree
             # still keeps it: that is decided per tree, where the line can name the process.
-            if job["state"] != "active" and is_main_clone(real):
+            if job["state"] != "active" and (is_main_clone(real) or head_landed(real)):
                 released[real] = job["id"]
                 continue
             held[real] = job["id"]
     return held, released      # tidy_tree reads held first, so an active job's hold wins over another job's release of the same clone
 
 
+def default_ref(real: str) -> str | None:
+    """The remote default branch ref of the checkout, as last fetched: origin/HEAD, else the only one of origin/main and
+    origin/master that exists. Both existing is ambiguous and None, like an unreadable ref: unknown stays held, never a guess."""
+    def ref_exists(ref: str) -> bool:
+        return git_ask(real, "rev-parse", "--verify", "-q", ref + "^{commit}").returncode == 0
+    p = git_ask(real, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if p.returncode == 0:
+        ref = p.stdout.strip()
+        return ref if ref.startswith("refs/remotes/origin/") and ref_exists(ref) else None
+    if p.returncode != 1:      # 1 is "not a symbolic ref"; anything else is git failing
+        return None
+    found = [r for r in ("refs/remotes/origin/main", "refs/remotes/origin/master") if ref_exists(r)]
+    return found[0] if len(found) == 1 else None
+
+
+def git_ask(real: str, *args: str) -> subprocess.CompletedProcess:
+    """git in `real`, no shell, bounded; a git that is missing or hangs answers as a failure (returncode 127)."""
+    # vcs._AIMING stripped: an inherited GIT_DIR would make git answer for another repository, and a worktree that has not landed
+    # would read as landed.
+    env = {k: v for k, v in os.environ.items() if k not in vcs._AIMING}
+    try:
+        return subprocess.run(["git", "-C", real, *args], capture_output=True, text=True, timeout=30, check=False, env=env)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return subprocess.CompletedProcess(args, 127, "", "")
+
+
+def head_landed(real: str) -> bool:
+    """A linked worktree whose checked-out commit is an ancestor of the remote default branch as last fetched. Offline. Not
+    landed, or not known to be: False, and the tree stays held."""
+    try:
+        if not os.path.isfile(os.path.join(real, ".git")) or os.path.islink(os.path.join(real, ".git")):
+            return False
+    except OSError:
+        return False
+    ref = default_ref(real)
+    if ref is None:
+        return False
+    head = git_ask(real, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    return head.returncode == 0 and git_ask(real, "merge-base", "--is-ancestor", head.stdout.strip(), ref).returncode == 0
+
+
 def standing(real: str) -> str | None:
-    """Why a released clone is kept after all: "process <pid> (<comm>) stands in <what it keeps>" for a live process of this uid
+    """Why a released tree is kept after all: "process <pid> (<comm>) stands in <what it keeps>" for a live process of this uid
     with its cwd in it; when the process table cannot be read, that and the cause (unknown stays held, and the line must not claim
     a process that was never seen); None when none stands there."""
+    what = "a main clone" if is_main_clone(real) else "a worktree whose head is on the remote default branch"
     me = os.getpid()      # tidy's own directory is the timer unit's, never a process standing in the clone (as in users())
     try:
         for pid, comm, cwd in lt.live_procs():
             if pid != me and (cwd == real or cwd.startswith(real + os.sep)):
-                return f"process {pid} ({comm}) stands in a main clone no active job holds"
+                return f"process {pid} ({comm}) stands in {what} no active job holds"
     except lt.Unknown as e:
-        return f"process table unreadable ({e}); a process may stand in a main clone no active job holds"
+        return f"process table unreadable ({e}); a process may stand in {what} no active job holds"
     return None
 
 
@@ -161,9 +208,13 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
     for path, job in held.items():
         if lt.overlaps(real, path):
             return [f"kept {tree}: it is, holds or lies in a checkout of open job {job}{held_output(real)}"], 0
+    merged = ""
     for path in released:
-        if lt.overlaps(real, path) and (who := standing(path)):
-            return [f"kept {tree}: {who}{held_output(real)}"], 0
+        if lt.overlaps(real, path):
+            if who := standing(path):
+                return [f"kept {tree}: {who}{held_output(real)}"], 0
+            if not is_main_clone(path):
+                merged = f"released {tree}: its head is on the remote default branch and no active job holds it (merged head)"
     st = os.lstat(real)
     if st.st_uid != os.getuid():
         return [f"kept {tree}: owned by another account"], 0
@@ -172,7 +223,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
     mounts: list[str] = []
     unseen: list[OSError] = []      # os.walk says nothing of a directory it cannot list: its build output would read as none
     found, links = lt.find_targets(real, lt.BUILD_OUTPUT, unseen, max_depth=None, mounts=mounts)
-    lines = [f"kept {t}: a link, not followed" for t in links] + [f"kept {m}: another filesystem, not entered" for m in mounts]
+    lines = ([merged] if merged else []) + [f"kept {t}: a link, not followed" for t in links] + [f"kept {m}: another filesystem, not entered" for m in mounts]
     lines += [f"warning: {e.filename or tree} could not be searched for build output ({e.strerror or e})" for e in unseen]
     freed = 0
     for t in found:
@@ -182,7 +233,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
             line, n = f"warning: {t} not removed: {type(e).__name__}: {e}", 0
         lines.append(line)
         freed += n
-    if not lines:
+    if not found and not links and not mounts and not unseen:
         lines.append(f"checked {tree}: no build output")      # a 0 B run must show what it looked at, or it cannot be checked
     return lines, freed
 
