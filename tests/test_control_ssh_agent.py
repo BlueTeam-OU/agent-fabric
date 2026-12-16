@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
