@@ -302,8 +302,9 @@ LEDGER_LOCK_WAIT_S = 5.0
 # Reads that run beside the read loop, like the actions: each can take
 # minutes, and the loop must keep answering behind it. `gateway` hashes
 # the installed binary and runs it, up to ten seconds; `branches` asks git of every working copy of the account
-# (a status per copy and per linked worktree), up to a minute each; `ssh-agent` asks the user manager and ssh-add, five seconds each.
-BESIDE_LOOP_OPS = ["disk", "gateway", CARRIER_NAME, "branches", "drift", "ssh-agent"]
+# (a status per copy and per linked worktree), up to a minute each; `worktree` runs the jobs list and up to seven git calls (worktree.BUDGET_S,
+# ADR-029 rule 12), which must not hold another read of the account; `ssh-agent` asks the user manager and ssh-add, five seconds each.
+BESIDE_LOOP_OPS = ["disk", "gateway", CARRIER_NAME, "branches", "drift", "worktree", "ssh-agent"]
 # Beside the loop too, but only where the reader asks the op: `pool-claim` then asks its claimant's state over the carrier, whose
 # answer comes in on the thread that handles requests, so the claim must not be handled there. Its race is the pool's own flock, not
 # this loop's one-at-a-time. Where the relay is read, the claim stays inline as it was.
