@@ -9,6 +9,7 @@ bin/fabric-ctl runs this on the pinned Python).
     fabric-ctl <login|all> upgrade claude [--version V] | upgrade fabric
     fabric-ctl <login|all> secrets-sync [--expect SHA12] [--restart]
     fabric-ctl <login|all> restart
+    fabric-ctl <login|all> ssh-agent
     fabric-ctl <login|all> deaf | presence | jobs | tools | local | local-prune | secrets-selftest
     fabric-ctl <login|all> branches [--sweep]
     fabric-ctl <login|all> drift
@@ -206,6 +207,8 @@ VERBS: tuple[Verb, ...] = (
                   ("--restart", "resume a session on the result")) + COMMON),
     Verb("deaf", "Each account whose session is idle with no inbox watch while work waits (j188): how the watch ended and for how long.",
          "fabric-ctl all deaf", usage=(("<login|all> deaf", None),), options=COMMON),
+    Verb("ssh-agent", "Each account's own ssh-agent.service: whether it is active, its MainPID and start, command line, cgroup, core limit, who owns its environ, the unit's drop-ins, and the keys it holds as ssh-add -l lists them (fingerprint, comment, type). Never key material; an absent unit or no agent is said.",
+         "fabric-ctl platform-ops-gzapp ssh-agent", usage=(("<login|all> ssh-agent", "an operator's read of the account's own user unit ssh-agent.service and the keys loaded in it"),), options=COMMON),
     Verb("presence", "Whether each account has a session running, since when, as which role.", "fabric-ctl all presence",
          usage=(("<login|all> presence", "any placed account may ask"),), options=COMMON),
     Verb("state", "Each account's newest state record, as the account itself keeps and answers it: one table row each, asked of the accounts under any carrier.",
@@ -991,7 +994,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
                     **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold") if dig(d, k) is not UNDEFINED},
-                    **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("worktree", "worktree"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
+                    **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("worktree", "worktree"), ("sshAgent", "ssh-agent"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
     return out
 
 
@@ -2182,6 +2185,56 @@ def _table_deaf(rs: list) -> list[str]:
     return lines
 
 
+def _table_ssh_agent(rs: list) -> list[str]:
+    """One block per account (control/ssh_agent.py): the unit's line, then what was read of the agent process and the keys it holds.
+    Everything the account sent is escaped; a field it could not read is `?`, never a guess."""
+    def lim(v: Any) -> str:
+        return esc(S(v)) if v is not None else "?"
+    lines = []
+    for r in rs:
+        u = r.get("sshAgent")
+        if _unless(r, u):
+            lines.append(_row(r))
+            continue
+        if dig(u, "status") != "ok":
+            lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {S(dig(u, 'status'))}  {S(nullish(dig(u, 'reason'), nullish(dig(u, 'error'), '')))}")))
+            continue
+        unit = dig(u, "unit")
+        sub = dig(unit, "sub")
+        head = f"{S(dig(unit, 'name'))} {S(dig(unit, 'load'))}" if dig(unit, "load") != "loaded" else \
+            f"{S(dig(unit, 'name'))} {S(dig(unit, 'active'))}" + (f" ({S(sub)})" if sub not in (None, UNDEFINED) else "")
+        agent = u.get("agent")
+        if isinstance(agent, dict):
+            head += f"  pid {lim(agent.get('pid'))}  tick {lim(agent.get('start_tick'))}  started {lim(agent.get('started'))}"
+        lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {head}")))
+        pad = " " * 4
+        if isinstance(agent, dict):
+            cmd = agent.get("cmdline")
+            cg = agent.get("cgroup")
+            core = agent.get("core_limit")
+            own = agent.get("environ_owner")
+            lines.append(esc(f"{pad}cmdline   " + (" ".join(S(a) for a in cmd) if isinstance(cmd, list) else "?")))
+            for ln in (cg if isinstance(cg, list) else ["?"]):
+                lines.append(esc(f"{pad}cgroup    {S(ln)}"))
+            lines.append(esc(f"{pad}core      " + (f"soft {lim(core.get('soft'))} hard {lim(core.get('hard'))}" if isinstance(core, dict) else "?")
+                             + f"  (unit LimitCORE {lim(dig(unit, 'limit_core') if dig(unit, 'limit_core') is not UNDEFINED else None)})"))
+            lines.append(esc(f"{pad}environ   " + (f"owner uid {lim(own.get('uid'))} ({lim(own.get('user'))})" if isinstance(own, dict) else "?")))
+        drop = dig(unit, "drop_ins")
+        lines.append(esc(f"{pad}unit      {lim(dig(unit, 'fragment') if dig(unit, 'fragment') is not UNDEFINED else None)}"))
+        for p in (drop if isinstance(drop, list) else []):
+            lines.append(esc(f"{pad}drop-in   {S(p)}"))
+        k = u.get("keys")
+        st = dig(k, "status")
+        if st == "ok" and isinstance(k.get("loaded"), list):
+            for e in k["loaded"]:
+                lines.append(esc(f"{pad}key       {S(dig(e, 'bits'))} {S(dig(e, 'fingerprint'))} {S(dig(e, 'comment'))} ({S(dig(e, 'type'))})"))
+        elif st == "unknown":
+            lines.append(esc(f"{pad}keys      unknown: {S(nullish(dig(k, 'reason'), ''))}"))
+        else:
+            lines.append(esc(f"{pad}keys      {S(st) if st is not UNDEFINED else '?'}"))
+    return lines
+
+
 def _drift_cells(r: dict) -> str:
     """The harness and inbox cells of a status row (tools/fabric/drift.py), named when they are wrong and
     empty for a control agent that does not answer them: Claude Code installed against the pin, and the
@@ -2330,6 +2383,8 @@ def table(op: str, rs: list) -> str:
         lines = _table_pool_add(rs)
     elif op == "deaf":
         lines = _table_deaf(rs)
+    elif op == "ssh-agent":
+        lines = _table_ssh_agent(rs)
     elif op == "presence":
         lines = _table_presence(rs)
     elif op == "state":

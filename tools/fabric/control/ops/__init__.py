@@ -57,6 +57,7 @@ from .host import host, DISK_TIMEOUT_MS, DISK_MAX_BUFFER, DISK_TOP, disk  # noqa
 from .activity import (script_counts, langid_cmd, languages, recall_kind, recall, notes_dir, script,  # noqa: F401
                        WORKER_TYPE, worker_transcripts, source_locale, SOURCE_TAG)
 from .. import space  # noqa: F401
+from .. import ssh_agent  # noqa: F401
 from .. import fleet_hold  # noqa: F401
 from .memory import MEMORY_PART_BYTES, memory_slug, memory_dirs, memory  # noqa: F401
 from .account_drift import FINDINGS_MAX, drift_report, section as _drift_section  # noqa: F401
@@ -258,6 +259,7 @@ SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
     CARRIER_NAME: _carrier,
     "switch": _switch,
     "deaf": _deaf,
+    "ssh-agent": lambda c: ssh_agent.section(c.get("home"), **(c.get("ssh_agent_opts") or {})),
     "space": lambda c: space.section(c.get("home")),
     "fleet_hold": lambda c: fleet_hold.section(c.get("hold_read")),
     "accounts": lambda c: c["accounts_cached"]() if c.get("accounts_cached") else accounts(c.get("home"), **(c.get("accounts_opts") or {})),
