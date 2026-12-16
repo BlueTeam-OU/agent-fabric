@@ -222,6 +222,16 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
    trusts only the peers its `config.yaml` was rendered from, so a row
    merged since the pair started reaches it then, never by hand. A pair
    not both running is left for its next start (A 2026-12-12).
+   The profile of a login that holds fabric-coordinator in
+   `policies/authority.json` takes every account's reply to a fleet-wide
+   fan-out at once, so its daemon-wide direct bucket
+   (`transport.direct.inbound_rate_limit.global_per_minute` and
+   `global_burst`) is the sum of its peers' per-peer buckets: 120 a
+   minute and a burst of 32 for every other valid row, each held to the
+   schema's maximum, 60000 and 2048 (A 2026-12-15). Every other profile
+   renders no `direct` block and keeps InterWeave's defaults, and the
+   per-peer pair is never rendered: the pinned daemon refuses to start
+   on it off its default.
 3. A transport key is minted in its own account by `transportctl identity
    init` and never leaves that account; the roster records the PeerId the
    command prints and nothing secret. A re-keyed login's old PeerId is
@@ -604,3 +614,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-12-08 | The profile gains the claude endpoint for a session's channel | §5 rule 12: the render adds a `claude` endpoint (client kind `claude-channel`) for a session's channel; the default endpoint stays `gzcoord`; nothing delivers to it yet |
 | 2026-12-08 | The sending carrier rings a session's claude endpoint after its receipt | §5 rule 15: a doorbell per direct `TO` delivery, best effort, after the receipt; `TO-ROLE`, broadcast, self and presence ring nothing; a `claude` process that is no session passes `--strict-mcp-config`; the inbox stays the delivery of record. §6: a channel session's second turn and a third direct message per delivery |
 | 2026-12-12 | A roster change reaches a running pair at the next upgrade fabric | §5 rule 2: a running pair re-rendered and restarted by `upgrade fabric` when the roster's render differs, under the install/start/stop lock; a pair not both running renders at its next start (ADR-029 rule 18, #727). Rule 14: the re-render's restart is checked; the old file put back only on a failed restart, a failed check reported and the new file kept |
+| 2026-12-15 | A coordinator's profile takes the fleet's fan-in: its daemon-wide direct bucket is the sum of its peers' | §5 rule 2: a fabric-coordinator holder's profile renders `global_per_minute` 120 and `global_burst` 32 per other valid row, held to 60000 and 2048; every other profile and the per-peer pair keep InterWeave's defaults (F4 of InterWeave's 2026-11-17 fleet run) |
