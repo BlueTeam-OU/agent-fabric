@@ -1025,9 +1025,15 @@ def test_a_prs_re_review_numbers_its_findings_past_the_labels_the_pr_used(tmp: s
         assert "POSTED REPORT" in out, "the previous findings are the last posted review's"
         # the same PR's full review keeps its own heading and list
         assert "## Open findings from earlier reviews" in rb.render({**req, "mode": "review", "range": f"{base}..HEAD"})
-        # reviews that cannot be listed or read refuse a re-review as they do a full review
+        # reviews that cannot be listed or read refuse a re-review as they do a full review, worded for what a
+        # re-review loses, its label start: it carries no open findings, and leaving pr out would drop its checkpoint
+        # (review of #902, round 1 F5); the full review keeps its own wording
         rb.earlier_reviews = lambda pr, r: None
-        assert any(p.startswith("pr: #12's reviews cannot be listed") for p in refusals(req)), refusals(req)
+        unlisted = [p for p in refusals(req) if p.startswith("pr: #12's reviews cannot be listed")]
+        assert len(unlisted) == 1 and "label this re-review's findings start at" in unlisted[0], refusals(req)
+        assert "leave pr out" not in unlisted[0] and "carried" not in unlisted[0], unlisted
+        full = {**req, "mode": "review", "range": f"{base}..HEAD"}
+        assert any("cannot be carried" in p and "leave pr out" in p for p in refusals(full)), refusals(full)
         try:
             rb.render(req)
             raise AssertionError("a re-review rendered without its labels")
@@ -1035,7 +1041,10 @@ def test_a_prs_re_review_numbers_its_findings_past_the_labels_the_pr_used(tmp: s
             assert "cannot be listed" in str(e), e
         reviews.append({"id": 2, "user": {"login": "me"}, "submitted_at": "2026-10-31T01:00:00Z", "body": None})
         rb.earlier_reviews = lambda pr, r: arm_findings.read(reviews, {"me"})
-        assert any("whose findings cannot be read" in p for p in refusals(req)), refusals(req)
+        unread = [p for p in refusals(req) if "whose findings cannot be read" in p]
+        assert len(unread) == 1 and "label this re-review's findings start at" in unread[0], refusals(req)
+        assert "leave pr out" not in unread[0] and "left open" not in unread[0], unread
+        assert any("left open" in p and "leave pr out" in p for p in refusals(full)), refusals(full)
     finally:
         rb.earlier_reviews, rb.checkpoint = saved, saved_cp
 
