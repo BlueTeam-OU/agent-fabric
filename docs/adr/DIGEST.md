@@ -346,14 +346,15 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A managed project's `.agent-fabric/fabric-ref` names the fabric commit
   its indexes match; its CI checks that commit out, never the fabric's
   default branch (§2, §5 rules 1–2).
-- A drain lands fabric first, then `fabric-ref` written and the project
-  PRs armed at once; the ref moves only with matching indexes (§5 rules
-  3–4).
+- A drain lands the operator half first, then `fabric-ref` and
+  `operator-ref` written and the project PRs armed at once; the refs move
+  only with matching indexes (§5 rules 3–4, 8).
 - Until a project's pin is live, a fabric push that changes its index
   waits for an empty queue and goes out with the index PR (§5 rule 5).
 - A 2026-12-16 — past ADR-045 step D a project's CI also checks out the
   operator at `.agent-fabric/operator-ref`, with a read-only token the
-  owner holds as an organisation secret (§5 rules 6–8).
+  owner holds as an organisation secret (§5 rules 6–9); a public
+  project's CI checks the operator's data elsewhere instead (rule 9).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
   CI, project checkout, operator-ref, operator checkout, read token.
 
