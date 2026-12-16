@@ -346,9 +346,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A managed project's `.agent-fabric/fabric-ref` names the fabric commit
   its indexes match; its CI checks that commit out, never the fabric's
   default branch (§2, §5 rules 1–2).
-- A drain lands the operator half first, then `fabric-ref` and
-  `operator-ref` written and the project PRs armed at once; the refs move
-  only with matching indexes (§5 rules 3–4, 8).
+- A drain lands the operator half first, then `fabric-ref` (and, in a
+  private project, `operator-ref`) written and the project PRs armed at
+  once; the refs move only with matching indexes (§5 rules 3–4, 8).
 - Until a project's pin is live, a fabric push that changes its index
   waits for an empty queue and goes out with the index PR (§5 rule 5).
 - A 2026-12-16 — past ADR-045 step D a project's CI also checks out the

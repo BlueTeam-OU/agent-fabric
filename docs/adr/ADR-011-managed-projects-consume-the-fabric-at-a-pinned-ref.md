@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-09-27, by arming agent-fabric #51 (ratification by merge, the owner's rule of 2026-09-27)
 **Decision Makers:** fabric-coordinator, after the CEO's challenge of 2026-09-18 ("all time the same error … did you learn?"); the pin in gzapp's CI landed there (gzapp#854, gzapp#857)
-**Scope:** `<working copy>/.agent-fabric/fabric-ref` and `.agent-fabric/operator-ref` in every managed project; the checkout step of a project's CI that runs the fabric's guards; the order in which a drain lands (memory/README.md, "Landing a drain"); `fabric_ref_findings` in tools/fabric/lint.py
+**Scope:** `<working copy>/.agent-fabric/fabric-ref` in every managed project and `.agent-fabric/operator-ref` in every private one; the checkout step of a project's CI that runs the fabric's guards; the order in which a drain lands (memory/README.md, "Landing a drain"); `fabric_ref_findings` in tools/fabric/lint.py
 **Pillar:** P1
 **Class:** engine
 
@@ -72,8 +72,10 @@ and the indexes that match it.
    operator repository since ADR-045 step D; then, on each project's
    drain branch, `fabric-ref` is written with the engine's `origin/main`
    (`git -C agent-fabric rev-parse origin/main >
-   <wc>/.agent-fabric/fabric-ref`) and `operator-ref` with the operator's
-   (rule 8), and the project pull requests are opened and armed at once.
+   <wc>/.agent-fabric/fabric-ref`), on a private project's also
+   `operator-ref` with the operator's (rules 6, 8; a public project has
+   none, rule 9), and the project pull requests are opened and armed at
+   once.
 4. The ref moves only in a project pull request that carries the indexes
    matching it.
 5. While a project's CI has not pinned the ref, a fabric push that changes
@@ -101,7 +103,7 @@ and the indexes that match it.
    expires. It never enters an agent's store, a committed file or a
    message.
 8. `operator-ref` moves with `fabric-ref` under rules 3 and 4: a drain
-   writes both, the operator commit being the one its operator half
+   writes both on a private project's branch, the operator commit being the one its operator half
    landed at, and a change to a project's taxonomy that names a role the
    pinned operator does not know moves `operator-ref` in the same pull
    request.
@@ -121,7 +123,7 @@ and the indexes that match it.
   and the ref says which.
 - `fabric-ref` is optional: a project without it is still read at the
   fabric's head, and rule 5 applies to it.
-- A project's required check now depends on a credential the owner holds:
+- A private project's required check now depends on a credential the owner holds:
   an expired or missing token turns the check red with a checkout error,
   which says so, rather than letting the operator-dependent checks pass
   unseen.
