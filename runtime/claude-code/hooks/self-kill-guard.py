@@ -133,7 +133,11 @@ VALUE_OPTIONS = {
     "nice": {"-n", "--adjustment"},
     "stdbuf": {"-i", "-o", "-e"},
 }
-KILLS = re.compile(r"\b(kill|pkill|killall|xargs\s+(?:-\S+\s+)*kill)\b")
+# A whole word, as KILL_TOOL_WORD reads it: `\b` took the kill in `self-kill-guard.py` or `kill.log`, which bash never
+# runs as kill, and every listing pgrep beside such a name was then judged as a kill (j1058). A `-` or `.` glued to the
+# word is literal; a kill cut out of such a name by an expansion (`a=${b-kill}; $a`) is a name built from pieces, out
+# of scope, and was never judged further (no kill command word follows it for the pid and pattern readers).
+KILLS = re.compile(r"(?<![\w.-])(?:kill|pkill|killall)(?![\w.-])")
 
 
 def unquoted(command: str) -> str:

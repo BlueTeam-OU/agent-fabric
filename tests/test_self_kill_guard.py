@@ -173,6 +173,10 @@ def main() -> int:
         ("pkill by name with a short option value that is in 'claude'", "pkill -u a sleep"),
         ("a listing pgrep by the session's name, no kill anywhere",
          "for c in $(pgrep -x claude); do ls -l /proc/$c/exe; done"),
+        # j1058, as refused 2026-11-23: kill inside a file name is no kill word, so the listing pgrep is not a kill's.
+        ("a listing pgrep beside a file named self-kill-guard.py",
+         'pgrep -u $(id -u) -f "gzcoord-inbox|claude-fable" | wc -l; grep -n "^KILLS" hooks/self-kill-guard.py'),
+        ("a listing pgrep beside a file named kill.log", "pgrep -f gzcoord-inbox > kill.log"),
     ]
     for label, cmd in allowed:
         check(f"allowed: {label}", g.verdict(cmd, CLAUDE) is None, g.kill_patterns(cmd))
@@ -193,6 +197,15 @@ def main() -> int:
     for cmd in ("sleep 9 & kill $!", "kill -l", "kill -l 9", "echo the word kill, no number", "kill $(pgrep -x zzqx-nothing-qx)", "kill 999999999"):
         check(f"a readable or harmless kill: no decision: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
+    # j1058: the listing pgrep beside a name holding kill passes, and beside a kill word it is still judged.
+    for cmd in ('pgrep -u $(id -u) -f "gzcoord-inbox|claude-fable" | wc -l; grep -n x hooks/self-kill-guard.py',
+                "pgrep -f gzcoord-inbox > kill.log"):
+        check(f"j1058: no kill word, no decision: {cmd}", not g.kills(cmd)
+              and g.decision(cmd, CLAUDE, shell=False) is None, g.decision(cmd, CLAUDE, shell=False))
+    for cmd in ("pgrep -f gzcoord-inbox; echo kill", "pgrep -f gzcoord-inbox | xargs -r kill",
+                "pgrep -f gzcoord-inbox; /usr/bin/kill -l", '"$x"kill -l; pgrep -f gzcoord-inbox'):
+        check(f"j1058: a kill word keeps the pgrep judged: {cmd}", g.kills(cmd)
+              and (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "deny", g.decision(cmd, CLAUDE, shell=False))
     check("kill_operands: every number, its sign dropped", g.kill_operands("kill -s TERM +42 -- -43")
           == ([42, 43], []), g.kill_operands("kill -s TERM +42 -- -43"))
     # -1 is every process the user may signal, -N a process group (round 2).
