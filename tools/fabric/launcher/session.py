@@ -174,27 +174,32 @@ def settle_tmpdir(env: dict, *, now: float | None = None, login: str | None = No
     prune_tmpdir(env["TMPDIR"], now=now)
 
 
-def _parse_effort_outcomes(text: str) -> dict[str, tuple[str, str]]:
-    """`routing.py efforts` lines as {class: (level or "", outcome)}. install_agent_files.parse_efforts drops the
-    outcome column and the `-` lines because the installer needs only the levels it writes; --print needs both."""
-    out: dict[str, tuple[str, str]] = {}
+def _parse_effort_outcomes(text: str) -> dict[str, tuple[str, str, str | None]]:
+    """`routing.py efforts` lines as {class: (level or "", outcome, asked)}: asked is "" for a `-`, and None when the
+    row has no fourth column — a snapshot older than the column, whose asked level is not known.
+    install_agent_files.parse_efforts drops the outcome column and the `-` lines because the installer needs only the
+    levels it writes; --print needs all of them."""
+    out: dict[str, tuple[str, str, str | None]] = {}
     for line in text.splitlines():
         parts = line.split()
         if len(parts) >= 3:
-            out[parts[0]] = ("" if parts[1] == "-" else parts[1], parts[2])
+            asked = ("" if parts[3] == "-" else parts[3]) if len(parts) >= 4 else None
+            out[parts[0]] = ("" if parts[1] == "-" else parts[1], parts[2], asked)
     return out
 
 
-def _snapshot_effort(row: tuple[str, str] | None, checkout: dict | None) -> dict | None:
-    """The effort dict routing.effort_phrase consumes, from a snapshot's `<level|-> <outcome>` row. The row does not
-    carry the asked level, so `intent` is this checkout's routed intent only when the checkout's own (level, outcome)
-    for the class equals the row: after a routing merge the two can differ, and an asked level the snapshot never had
-    would be printed as fact. Equal rows are necessary, not sufficient: an adapter maps several asked levels onto one
-    served pair, so a checkout that asks otherwise can still agree with the row; the snapshot's routing run does not
-    emit the asked level, and taking it from there is routing.py's. Otherwise `intent` is None and the phrase leaves the asked level out."""
+def _snapshot_effort(row: tuple[str, str, str | None] | None, checkout: dict | None) -> dict | None:
+    """The effort dict routing.effort_phrase consumes, from a snapshot's `<level|-> <outcome> [<asked|->]` row. The
+    asked level is the snapshot's own column: this checkout's routing can ask otherwise after a merge, and an adapter
+    maps several asked levels onto one (level, outcome) pair, so no match of the pair proves the checkout asks what the
+    snapshot asked (#693). A snapshot older than the column has none; then `intent` is this checkout's only where its
+    (level, outcome) equals the row, and otherwise None, so the phrase leaves the asked level out. An equal pair can
+    still hide another asked level: that limit is left only for such a snapshot, until it is reinstalled."""
     if row is None:
         return None
-    level, outcome = row
+    level, outcome, asked = row
+    if asked is not None:
+        return {"outcome": outcome, "level": level or None, "intent": asked or None}
     same = isinstance(checkout, dict) and (checkout.get("level") or "") == level and checkout.get("outcome") == outcome
     return {"outcome": outcome, "level": level or None, "intent": (checkout.get("intent") or None) if same else None}
 
@@ -249,7 +254,7 @@ def print_report(d: dict, routing, *, label: str, agent: str, role: str, provide
         iaf = _install_agent_files()
         tree = iaf.dispatch_guard_tree()
         snap_pins: dict[str, str] | None = None
-        snap_outcomes: dict[str, tuple[str, str]] = {}
+        snap_outcomes: dict[str, tuple[str, str, str | None]] = {}
         if tree is not None:
             try:
                 runs = {sub: iaf.routing_run(sub, provider, fabric_root, tree, stderr=subprocess.DEVNULL, timeout=20)

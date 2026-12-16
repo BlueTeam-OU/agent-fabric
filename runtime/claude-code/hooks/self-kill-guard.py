@@ -66,7 +66,11 @@ the bare written name behind a wrapper not in RUN_WRAPPERS (`mywrap k`).
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
-any static reading of bash, and is out of scope. What is not static is the second layer's pgrep ground truth against
+any static reading of bash, and is out of scope. A pattern handed to pgrep, pkill or killall by xargs is neither: it is
+often literal in the command (`echo -f claude-fable | xargs pkill`, a here-document or here-string into `xargs pkill
+-f`), and modelling what xargs reads (its splitting, -I, -d, -0, -a, -E) is the exact reading this guard gave up for
+pgrep's own options. Such a tool is denied by its shape, whatever feeds it (XARGS_MARK; j1055); `| xargs kill`, which
+takes pids, is judged by pid as before. What is not static is the second layer's pgrep ground truth against
 the live tree, where it applies.
 
 Seven review rounds on #69 and #70 each found a spelling a
@@ -103,6 +107,9 @@ NAME_PREFIX = "__NAME__:"
 # killall -g: it kills the whole process group of what it names, which no
 # pattern reading can see.
 GROUP_MARK = "__GROUP__"
+# A pgrep, pkill or killall behind xargs: xargs adds the arguments it reads from its input, so the pattern (and an -f)
+# may be words no reading of this command's text places on the tool's line (j1055).
+XARGS_MARK = "__XARGS__"
 # A name a pattern without -f is judged against, beside the session process's own comm (main reads it): under
 # 2.1.322's bg-pty-host layout that comm is the version, while `claude` still names the harness processes above the
 # session, so `pkill claude` stays refused.
@@ -126,7 +133,14 @@ VALUE_OPTIONS = {
     "nice": {"-n", "--adjustment"},
     "stdbuf": {"-i", "-o", "-e"},
 }
-KILLS = re.compile(r"\b(kill|pkill|killall|xargs\s+(?:-\S+\s+)*kill)\b")
+# A whole word, as KILL_TOOL_WORD reads it: `\b` took the kill in `self-kill-guard.py` or `kill.log`, which bash never
+# runs as kill, and every listing pgrep beside such a name was then judged as a kill (j1058). A `-` or `.` glued to the
+# word is literal; a kill cut out of such a name by an expansion (`a=${b-kill}; $a`) is a name built from pieces, out
+# of scope, and was never judged further (no kill command word follows it for the pid and pattern readers).
+# A `.` before the word still counts, unlike KILL_TOOL_WORD's: an interpreter's `os.kill`, `process.kill` or
+# `Process.kill` fed by a pgrep kills what it lists, and the base's `\b` judged it (review of #902, F1). A `.` after it
+# does not: `./kill.sh` behind xargs is a script the guard cannot read, judged as `./stop.sh` would be, by nothing.
+KILLS = re.compile(r"(?<![\w-])(?:kill|pkill|killall)(?![\w.-])")
 
 
 def unquoted(command: str) -> str:
@@ -611,7 +625,7 @@ def drop_heredoc_bodies(text: str) -> str:
     pre-existing), and which closer ends which block is bash's to say (_runs_a_shell). A commit message quoting a
     kill beside a later `bash x.sh` is then a rephrase."""
     rest = _drop_bodies(text, lambda line: not SHELLS.search(line) and not _expands_outside_reader(line))
-    return text if rest != text and _runs_a_shell(rest) else rest
+    return text if rest != text and (_runs_a_shell(rest) or _may_alias(rest)) else rest
 
 
 def _blank_quoted(text: str) -> str:
@@ -690,6 +704,89 @@ def _system_reader(word: str) -> bool:
     return word in readers or (os.path.dirname(word) + "/" in SYSTEM_BIN and os.path.basename(word) in readers)
 
 
+def _command_word(words: list[str]) -> int:
+    """The index of a simple command's command word: past compound keywords (and `time -p`), assignments and the
+    prefixes the guard knows with their options."""
+    i = 0
+    while i < len(words) and (words[i] in COMPOUND or WRAPPER_OPERAND.fullmatch(words[i])):
+        # time's one option, so `time -p grep sh notes` has grep as its command word.
+        i += 2 if words[i] == "time" and words[i + 1:i + 2] == ["-p"] else 1
+    while i < len(words) and os.path.basename(words[i]) in PREFIXES:
+        takes = VALUE_OPTIONS.get(os.path.basename(words[i]), set())
+        i += 1
+        while i < len(words) and (words[i].startswith("-") or WRAPPER_OPERAND.fullmatch(words[i])):
+            i += 2 if words[i] in takes else 1
+    return i
+
+
+# The builtins that assign a variable they are given by name: with an expansion among their words, the name may be
+# BASH_ALIASES, spelled so no word holds it (`y=ALIASES; declare -n r=BASH_$y; r[x]=sh`).
+NAMING_BUILTINS = {"declare", "typeset", "local", "export", "readonly", "read", "mapfile", "readarray"}
+# Those whose words are `name=value`: only the name may be BASH_ALIASES, so a `$` in a value (`export
+# PATH="$HOME/bin:$PATH"`) names nothing (review of #902, round 1 F2), unless the command declares a nameref
+# anywhere. Assigning to a nameref that has no target yet sets its target, so after `declare -n s` the value of a
+# later `s=BASH_$y`, `export s=BASH_$y` or `declare s=BASH_$y` names the variable s stands for, and a
+# following `s=sh` defines an alias (review of #902, round 2 F7, each read back in bash 5.3). Which later word
+# assigns to the nameref is not worth reading out, so any -n among these builtins' words keeps every body judged;
+# read's and mapfile's -n is a count and makes no nameref. Brace expansion and a glob build a word no word holds
+# (`-{n,g}`, `?n` beside a file named -n, `BASH_{ALIASE,}S[q]`); a list of such spellings lost to a new one in
+# each of three review rounds (#902, F7), so the rule is a shape: every word these builtins are given is a plain
+# option, or before any `=` (or `+=`) a bare identifier; any other word may be -n or BASH_ALIASES. A subscript is
+# not plain: a quote in the name or the `=` stops bash reading the word as an assignment, so `BASH_ALIASE[S]'='sh`
+# is a glob, matching a file named `BASH_ALIASES=sh`, and quote removal leaves no trace of it (#902 round 5).
+ASSIGNING_BUILTINS = {"declare", "typeset", "local", "export", "readonly"}
+NAMEREF_OPTION = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
+# `-` alone is `local -` (save the shell's options), `--` the end of options; neither can become -n.
+PLAIN_OPTION = re.compile(r"[-+][A-Za-z]*|--")
+ASSIGNED_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?")
+# mapfile's -C names a command it runs for each line read, `builtin alias` as well as any other (#902 round 5).
+MAPFILE_CALLBACK = re.compile(r"-[A-Za-z]*C.*")
+# read's and mapfile's words are option values too (`read -n 1`, `read -d ''`), so no shape holds for them: an
+# expansion, a brace or a glob character in any of them is what may make a name (`read BASH_{ALIASE,}S <<< sh`).
+READ_EXPANSION = re.compile(r"[$`{*?\[]")
+# A command word bash may make into another by expansion, brace expansion or a glob (`$a`, `{al,}ias`, `al?as`);
+# `[` and `[[` are tests (a group's `{` and `}` are COMPOUND, never a command word).
+EXPANDING_WORD = re.compile(r"[$`{}\[\]*?]")
+
+
+def _may_alias(rest: str) -> bool:
+    """Whether `rest` (the command with its dropped bodies left out) may define an alias. The Bash tool's shell
+    expands aliases (its snapshot sets expand_aliases, read back 2026-12-16), and bash expands one on every line read
+    after its definition, inside the harness's eval as well: `alias x='{'` NL `x` NL `cat <<'n'` NL … NL `n` NL
+    `} | sh` ran the body, and `alias x=sh` NL `cat <<'n' | x` hands it to a shell no reading of the opening line
+    can see (j1057; #689 round 4, pre-existing). Which name an alias makes is the shell's to say, so any definition
+    keeps every body judged: `alias` or BASH_ALIASES as any word, quotes and backslashes removed (`'al'ias`,
+    `\\alias`, `builtin alias`, `printf -v 'BASH_ALIASES[x]' sh`); a command word bash may expand into another
+    (`$a x=sh`, `{al,}ias x=sh`; which also catches `} | "$SHELL"`, a shell _runs_a_shell cannot read); an assigning
+    builtin given -n in any segment, since a nameref turns any later assignment to it, plain or builtin, into one
+    whose value names a variable, or given a word that is neither a plain option nor a plain name (ASSIGNING_BUILTINS
+    says how); read or mapfile given an expansion, brace or glob character; printf -v; or mapfile -C. The cost,
+    accepted: such a word beside a data reader's quoted kill (`echo alias`, `$PY x.py`, `read -r "$v"`, `read -p
+    'go? '`, `export -n v`, `declare a[0]=1`) keeps the kill judged, which is a rephrase. An alias already in the
+    snapshot (grep, which, egrep …) names no shell."""
+    for words in segments(rest):
+        plain = [re.sub(r"[\\'\"]", "", w) for w in words]
+        if any(w == "alias" or "BASH_ALIASES" in w for w in plain):
+            return True
+        i = _command_word(plain)
+        if i >= len(plain):
+            continue
+        word, args = plain[i], plain[i + 1:]
+        if word not in {"[", "[["} and EXPANDING_WORD.search(word):
+            return True
+        if word in ASSIGNING_BUILTINS:
+            if any(NAMEREF_OPTION.fullmatch(a) if PLAIN_OPTION.fullmatch(a)
+                   else not ASSIGNED_NAME.fullmatch(a.split("=", 1)[0]) for a in args):
+                return True
+        elif word in NAMING_BUILTINS and any(READ_EXPANSION.search(a) for a in args):
+            return True
+        if word == "printf" and any(a.startswith("-v") for a in args):
+            return True
+        if word in {"mapfile", "readarray"} and any(MAPFILE_CALLBACK.fullmatch(a) for a in args):
+            return True
+    return False
+
+
 def _runs_a_shell(rest: str) -> bool:
     """Whether `rest` (the command with its dropped bodies left out) may hand a block to a shell: a shell as the
     command word of any simple command, behind compound keywords (and `time -p`), assignments and the prefixes the
@@ -700,19 +797,11 @@ def _runs_a_shell(rest: str) -> bool:
     in an argument run nothing, and searching the raw text for the names denied data-only commands main passes
     (review of #694, round 1 F2). The cost, accepted: a shell's name as another program's argument (`ls ~/sh`, pinned
     in the tests, or `which bash`) beside a dropped body keeps it judged, since that program may be the wrapper. `.` and `source` only as the command word: no wrapper execs a builtin, and `git
-    add .` is common. A quoted or variable shell (`fi | "bash"`, `fi | $SHELL`) is not seen here; a `{` or `(` left
-    open on its line is caught by heredoc_operators instead. Linear in the text: a regex here once crossed every blank
-    line from every line start (review of #694, round 1 F3)."""
+    add .` is common. A quoted shell (`fi | "bash"`) is not seen here, and a variable one (`fi | $SHELL`) is
+    _may_alias's; a `{` or `(` left open on its line is caught by heredoc_operators instead. Linear in the text: a
+    regex here once crossed every blank line from every line start (review of #694, round 1 F3)."""
     for words in segments(_blank_quoted(rest)):
-        i = 0
-        while i < len(words) and (words[i] in COMPOUND or WRAPPER_OPERAND.fullmatch(words[i])):
-            # time's one option, so `time -p grep sh notes` has grep as its command word.
-            i += 2 if words[i] == "time" and words[i + 1:i + 2] == ["-p"] else 1
-        while i < len(words) and os.path.basename(words[i]) in PREFIXES:
-            takes = VALUE_OPTIONS.get(os.path.basename(words[i]), set())
-            i += 1
-            while i < len(words) and (words[i].startswith("-") or WRAPPER_OPERAND.fullmatch(words[i])):
-                i += 2 if words[i] in takes else 1
+        i = _command_word(words)
         if i < len(words) and os.path.basename(words[i]) in BLOCK_SHELLS:
             return True
         if i < len(words) and not _system_reader(words[i]) \
@@ -1272,10 +1361,15 @@ def _tool_commands(pieces: list[str], depth: int) -> list[list[str]]:
         if not words:
             continue
         reach = parsed
+        fed = False
         if {os.path.basename(n) for n in command_names(words[0])} & PREFIXES:
+            head = words
             words, reach = kill_after_prefixes(words, reach)
             if not words:
                 continue
+            # An option value spelt xargs (`sudo -u xargs pkill …`) counts too: a false deny, a rephrase.
+            fed = any("xargs" in {os.path.basename(n) for n in command_names(w)}
+                      for w in head[:len(head) - len(words)])
         # Each tool the command word may run is judged (command_names).
         for name in command_names(words[0], reach):
             if os.path.basename(name) in NESTED:
@@ -1283,7 +1377,7 @@ def _tool_commands(pieces: list[str], depth: int) -> list[list[str]]:
                     texts = list(dict.fromkeys([" ".join(words[1:]), *words[1:]]))
                     out += _tool_commands([drop_heredoc_bodies(t) for t in texts], depth + 1)
             elif os.path.basename(name) in KILL_TOOLS:
-                out.append([name, *words[1:]])
+                out.append([name, *words[1:], *([XARGS_MARK] if fed and os.path.basename(name) != "kill" else [])])
     return out
 
 
@@ -1328,6 +1422,9 @@ def kill_patterns(command: str) -> list[str]:
     in a command that kills at all."""
     out = []
     for words in kill_commands(command):
+        if XARGS_MARK in words:
+            out.append(XARGS_MARK)
+            words = [w for w in words if w != XARGS_MARK]
         tool = os.path.basename(words[0])
         if tool in ("pgrep", "pkill"):
             # EVERY word that is not an option is a candidate, wherever it
@@ -1584,7 +1681,7 @@ def hits(command: str, tgts: list[Target]) -> list[tuple[str, str, bool]]:
     before the ask could say why (review of #242, C5); it asks instead."""
     out = []
     for pat in kill_patterns(command):
-        if pat == GROUP_MARK or unresolved(pat):
+        if pat in (GROUP_MARK, XARGS_MARK) or unresolved(pat):
             continue
         by_name = pat.startswith(NAME_PREFIX)
         pat = pat[len(NAME_PREFIX):] if by_name else pat
@@ -1691,7 +1788,7 @@ def pgrep_argvs(words: list[str]) -> list[list[str]] | None:
     name): an answer that does not mean "these pids" must not read as "not
     selected" (review of #70, eighth and ninth rounds)."""
     tool, args = os.path.basename(words[0]), words[1:]
-    if any("$" in w or "`" in w or SUBST in w for w in args):
+    if any("$" in w or "`" in w or SUBST in w or w == XARGS_MARK for w in args):
         return None
     if tool in ("pgrep", "pkill"):
         return [["pgrep", *_without_output_options([w for w in args if tool == "pgrep" or not _is_signal_option(w)])]]
@@ -1934,6 +2031,14 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
                         "you may signal, 0 the command's own process group (a signal 0 is spelt -0) and -N a whole process group, any "
                         "of which can hold this session's claude process, its shell and its tasks. Kill by the "
                         "exact pid of a process outside this session's tree.")
+    # Denied, not asked like a pattern in a variable: the rephrase is always at hand (the pattern on the tool's own
+    # line, or the pid), and an ask in an unattended session waits for no one (j1055).
+    if cmdline and XARGS_MARK in kill_patterns(command):
+        return "deny", ("This command runs pgrep, pkill or killall behind xargs, which adds the arguments it reads "
+                        "from its input: the pattern it kills by, and whether it is matched against command lines "
+                        "(-f), are not on that tool's line, so they cannot be checked against this session's claude "
+                        "process, its shell, its tasks or an inbox watch. Write the pattern on the tool's own line "
+                        "(pkill -f PATTERN), or kill by the exact pid of a process you started.")
     # procps's own answer, when it can be asked: it adds denials, never
     # removes one — the reading above stays as the floor.
     truth = ground_truth(command, pid, tree, shell, prefix)

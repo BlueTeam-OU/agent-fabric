@@ -341,35 +341,52 @@ def earlier_reviews(pr: int, repo: str):
         return None
 
 
-def carried_findings(pr: int, head_sha: str, repo: str) -> tuple[dict | None, list[str]]:
+def carried_findings(pr: int, head_sha: str, repo: str, mode: str = "review") -> tuple[dict | None, list[str]]:
     """({"findings": the open findings to carry, "next": the first free label number}, refusals) for a PR's full
     review. #425 merged with F5 open: a fresh full review starts a chain of its own, so a finding an earlier chain
     left open is judged by nothing unless the brief hands it over, and gate 4c refuses the arm on it. Its own labels
     start past every label the PR's reviews used, closed ones included: a judgement goes to its own chain whenever
     that chain raised the label (arm_findings), so a new F5 would take the judgement meant for the old one. A finding
     raised on this head is another engine's same round, which is not this review's to see (blind review, ADR-020),
-    but its label still counts."""
+    but its label still counts. `mode` words the refusals: a re-review carries no findings and cannot leave pr out
+    (its checkpoint is the PR's last review), so its refusal names the label start alone (review of #902, round 1
+    F5); review_codex.label_start keeps the review wording and splits each cause off it."""
+    rereview = mode == "re-review"
     got = earlier_reviews(pr, repo)
     if got is None:
+        if rereview:
+            return None, [f"pr: #{pr}'s reviews cannot be listed, so the label this re-review's findings start at, "
+                          "past every label they used, is unknown; render again when GitHub answers"]
         return None, [f"pr: #{pr}'s reviews cannot be listed, so the findings earlier reviews left open cannot be "
                       "carried into this review; render again when GitHub answers, or leave pr out"]
     if got.unknown:
         # Listed but unread is the same gap as not listed: its open findings would go uncarried and its labels reused.
-        return None, [f"pr: #{pr} has {len(got.unknown)} review(s) whose findings cannot be read — "
-                      f"{'; '.join(got.unknown[:3])}{' …' if len(got.unknown) > 3 else ''}: what they left open and the "
-                      "labels they used are unknown; re-post them with their machine lines (Finding:/Judgement:), or leave pr out"]
+        unread = (f"pr: #{pr} has {len(got.unknown)} review(s) whose findings cannot be read — "
+                  f"{'; '.join(got.unknown[:3])}{' …' if len(got.unknown) > 3 else ''}: ")
+        if rereview:
+            return None, [unread + "the labels they used are unknown, so the label this re-review's findings start at "
+                          "is too; re-post them with their machine lines (Finding:/Judgement:)"]
+        return None, [unread + "what they left open and the labels they used are unknown; re-post them with their "
+                      "machine lines (Finding:/Judgement:), or leave pr out"]
     numbers = [int(f.label[1:]) for f in got.findings]
     return {"findings": [f for f in got.open if f.head != head_sha], "next": max(numbers, default=0) + 1}, []
 
 
 def carried_for(req: dict, info: dict) -> tuple[dict | None, list[str]]:
-    """carried_findings for a PR's full review of a resolved range; (None, []) for anything else, which asks nothing.
-    The Claude brief's only: Codex's brief carries no findings, and its labels are numbered past the PR's used ones by
-    review_codex.label_start, which reads carried_findings itself and refuses on the same failures."""
+    """carried_findings for a PR's full review or re-review of a resolved range; (None, []) for anything else, which
+    asks nothing (an adjudication raises no finding). The Claude brief's only: Codex's brief carries no findings, and
+    its labels are numbered past the PR's used ones by review_codex.label_start, which reads carried_findings itself
+    and refuses on the same failures. A re-review carries the label start alone: its previous findings come from its
+    last posted review (ADR-065 rule 5), and handing it the earlier chains' open findings too would ask it to judge
+    what that review already did."""
     pr = _count(req.get("pr"))
-    if not pr or req.get("mode") != "review":
+    mode = req.get("mode")
+    if not pr or mode not in ("review", "re-review"):
         return None, []
-    return carried_findings(pr, info["head_sha"], req["repository"])
+    handed, refusals = carried_findings(pr, info["head_sha"], req["repository"], mode)
+    if handed and mode == "re-review":
+        handed = {**handed, "findings": []}
+    return handed, refusals
 
 
 def resolve_range(req: dict) -> tuple[dict | None, list[str]]:
@@ -984,7 +1001,8 @@ def render(req: dict, lenses_dir: str | None = None, allow_rationale: bool = Fal
             raise RequestError(refused)
     if handed and handed["next"] > 1:
         pr = _count(req.get("pr"))
-        out.append("## Open findings from earlier reviews")
+        # A re-review lists no findings, so the heading "Open findings" would promise a list that is not there.
+        out.append("## Finding labels" if mode == "re-review" else "## Open findings from earlier reviews")
         if handed["findings"]:
             out += [f"Earlier reviews of #{pr} left these findings open, each with the head it was raised on. Answer "
                     f"each by its label in a `{review_lines.JUDGEMENT_SHAPE}` line: fixed or not-real where the range's "

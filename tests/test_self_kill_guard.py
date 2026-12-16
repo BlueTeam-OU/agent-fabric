@@ -146,6 +146,12 @@ def main() -> int:
         ("killall by a path to the session's binary", "killall /home/user/.local/share/claude/versions/9.9.9/claude"),
         ("env -u X", "env -u HOME pkill -f 'gzcoord-inbox'"),
         ("xargs -I {}", "pgrep -f 'inbox --follow' | xargs -I {} kill {}"),
+        # Review of #902, F1: an interpreter's kill method fed by a pgrep; a `.` before kill keeps it a kill word.
+        ("pgrep into python's os.kill",
+         "pgrep -f claude-fable | python3 -c 'import os,sys; [os.kill(int(p), 9) for p in sys.stdin]'"),
+        ("pgrep into node's process.kill",
+         "pgrep -f claude-fable | node -e 'require(\"fs\").readFileSync(0,\"utf8\").split(\"\\n\").forEach(p=>process.kill(+p))'"),
+        ("pgrep into ruby's Process.kill", "pgrep -f claude-fable | ruby -e 'STDIN.each{|p| Process.kill(9, p.to_i)}'"),
     ]
     for label, cmd in refused:
         check(f"refused: {label}", g.verdict(cmd, CLAUDE) is not None, g.kill_patterns(cmd))
@@ -173,6 +179,12 @@ def main() -> int:
         ("pkill by name with a short option value that is in 'claude'", "pkill -u a sleep"),
         ("a listing pgrep by the session's name, no kill anywhere",
          "for c in $(pgrep -x claude); do ls -l /proc/$c/exe; done"),
+        # j1058, as refused 2026-11-23: kill inside a file name is no kill word, so the listing pgrep is not a kill's.
+        ("a listing pgrep beside a file named self-kill-guard.py",
+         'pgrep -u $(id -u) -f "gzcoord-inbox|claude-fable" | wc -l; grep -n "^KILLS" hooks/self-kill-guard.py'),
+        ("a listing pgrep beside a file named kill.log", "pgrep -f gzcoord-inbox > kill.log"),
+        # Review of #902, F1, decided: a script named kill.sh is read no more than one named stop.sh; neither is judged.
+        ("a pgrep into xargs ./kill.sh", "pgrep -f claude-fable | xargs ./kill.sh"),
     ]
     for label, cmd in allowed:
         check(f"allowed: {label}", g.verdict(cmd, CLAUDE) is None, g.kill_patterns(cmd))
@@ -193,6 +205,15 @@ def main() -> int:
     for cmd in ("sleep 9 & kill $!", "kill -l", "kill -l 9", "echo the word kill, no number", "kill $(pgrep -x zzqx-nothing-qx)", "kill 999999999"):
         check(f"a readable or harmless kill: no decision: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
+    # j1058: the listing pgrep beside a name holding kill passes, and beside a kill word it is still judged.
+    for cmd in ('pgrep -u $(id -u) -f "gzcoord-inbox|claude-fable" | wc -l; grep -n x hooks/self-kill-guard.py',
+                "pgrep -f gzcoord-inbox > kill.log"):
+        check(f"j1058: no kill word, no decision: {cmd}", not g.kills(cmd)
+              and g.decision(cmd, CLAUDE, shell=False) is None, g.decision(cmd, CLAUDE, shell=False))
+    for cmd in ("pgrep -f gzcoord-inbox; echo kill", "pgrep -f gzcoord-inbox | xargs -r kill",
+                "pgrep -f gzcoord-inbox; /usr/bin/kill -l", '"$x"kill -l; pgrep -f gzcoord-inbox'):
+        check(f"j1058: a kill word keeps the pgrep judged: {cmd}", g.kills(cmd)
+              and (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "deny", g.decision(cmd, CLAUDE, shell=False))
     check("kill_operands: every number, its sign dropped", g.kill_operands("kill -s TERM +42 -- -43")
           == ([42, 43], []), g.kill_operands("kill -s TERM +42 -- -43"))
     # -1 is every process the user may signal, -N a process group (round 2).
@@ -564,6 +585,63 @@ def main() -> int:
                        ("if … fi | time -p sh", "if true; then\ncat <<'n'\npkill -f claude-fable\nn\nfi | time -p sh"),
                        ("for … done | taskset -c 0 bash",
                         "for i in 1; do\ncat <<'n'\npkill -f claude-fable\nn\ndone | taskset -c 0 bash"),
+                       # j1057 (#689 round 4, pre-existing): the Bash tool's shell expands aliases, so an alias may
+                       # name the shell that reads the body or open its block. Kills: _may_alias -> False, for the
+                       # alias=sh spellings, the nameref and printf -v; the others are caught by other readings too.
+                       ("an alias opening the block", "alias x='{'\nx\ncat <<'n'\npkill -f claude-fable\nn\n} | sh"),
+                       ("an alias naming sh", "alias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("a quoted alias builtin", "'al'ias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("builtin alias", "builtin alias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("BASH_ALIASES", "BASH_ALIASES[x]=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("an expanded command word", "a=alias; $a x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("a globbed command word", "al?as x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       # Review of #902, round 1 F3: no subscript on a command word and no shell's name, so only
+                       # their own branch reads these (`r=sh` and printf -v into BASH_ALIASES both define the alias
+                       # 0). Kills: NAMING_BUILTINS emptied; the printf -v test dropped.
+                       ("BASH_ALIASES by a nameref",
+                        "y=ALIASES; declare -n r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("printf -v", "y=ALIASES; printf -v BASH_$y %s%s s h\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Review of #902, round 2 F7: a nameref with no target takes one from the next assignment to
+                       # it, whatever spells it; each defined alias 0 in bash 5.3. Kills: reading -n only on the
+                       # word that assigns.
+                       ("a nameref's target set by export",
+                        "y=ALIASES; declare -n s; export s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref's target set by a plain assignment",
+                        "y=ALIASES; declare -n s; s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref's target set by declare",
+                        "y=ALIASES; declare -n s; declare s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 3, F7 left open: an option or a name bash builds by brace expansion. Kills: only a
+                       # literal -n or a `$` in a name counting.
+                       ("a nameref option built by brace expansion",
+                        "y=ALIASES; declare -{n,n} s; export s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref option and target in one brace-expanded declare",
+                        "y=ALIASES; declare -{n,g} r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("BASH_ALIASES as a declared name built by brace expansion",
+                        "declare BASH_{ALIASE,}S[q]=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
+                       # Round 4, F7 and F8: a glob that becomes -n beside a file named -n, starting with - or not.
+                       # Kills: reading only words that start with - or +, or a brace alone, as not plain.
+                       ("a nameref option globbed from a bracket",
+                        "y=ALIASES; touch -- -n; declare -[n] s; s=BASH_$y; s=sh\n"
+                        "cat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref option globbed from ?n",
+                        "y=ALIASES; touch -- -n; declare ?n s; export s=BASH_$y; s=sh\n"
+                        "cat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref option and target globbed from *n",
+                        "y=ALIASES; touch -- -n; declare *n r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 4, pre-existing: read given a brace-expanded name. Kills: read checked for $ alone.
+                       ("BASH_ALIASES as a read name built by brace expansion",
+                        "read BASH_{ALIASE,}S <<< sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 5, pre-existing: a quoted `=` makes a subscript a glob onto a file named
+                       # BASH_ALIASES=sh. Kills: a subscript read as part of a plain name.
+                       ("BASH_ALIASES globbed from a subscript behind a quoted =",
+                        "touch BASH_ALIASE{S,}=sh; declare BASH_ALIASE[S]'='sh\n"
+                        "cat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 5, pre-existing: mapfile's callback runs a command per line. Kills: -C not read.
+                       ("mapfile -C running builtin alias",
+                        "mapfile -c 1 -C 'builtin alias' x <<< 'q=sh'\ncat <<'n' | q\npkill -f claude-fable\nn"),
+                       # Review of #902, round 1 F2: the name read, not the value. Kills: reading the value only.
+                       ("BASH_ALIASES as a declared name built from an expansion",
+                        "y=ALIASES; declare \"BASH_$y[q]\"=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
                        ("an unquoted body joined over its delimiter",
                         "cat <<A >/dev/null\nx\\\nA\ncat <<'Y'\nA\npkill -f claude-fable\nY"),
                        ("a here-document inside a shell's body", "bash <<'EOF'\ncat <<'Y'\nEOF\npkill -f claude-fable\nY")):
@@ -581,6 +659,21 @@ def main() -> int:
                        ("git add . after the body", "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\ngit add ."),
                        ("time -p grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\ntime -p grep sh notes"),
+                       # j1057: _may_alias passes a test's [ and a group's {. Kills: dropping the [ exemption.
+                       ("[ -f x ] after the body",
+                        "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n[ -f x ] && echo y"),
+                       ("a { … } group after the body",
+                        "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n{ echo y; } >/dev/null"),
+                       # Review of #902, round 1 F2: a `$` in an exported value names no variable. Kills: reading
+                       # the whole `name=value` word of export, declare and the rest.
+                       ("export PATH=\"$HOME/bin:$PATH\" before the body",
+                        "export PATH=\"$HOME/bin:$PATH\"\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
+                       # Round 2 F7: read's -n is a count, never a nameref, so it names no variable.
+                       ("read -n 1 before the body",
+                        "read -n 1 k\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
+                       # Round 4 F9: `local -` saves the shell's options and can never become -n.
+                       ("local - before the body",
+                        "local -\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
                        # Round 3 F7: a reader named by its path, as _data_only reads it. Kills: the exact name.
                        ("/usr/bin/grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n/usr/bin/grep sh notes")):
@@ -893,6 +986,28 @@ def main() -> int:
     check("the launcher's new prompt: the old kill no longer matches the session",
           g.verdict("pgrep -f 'gzcoord-inbox --follow' | xargs kill", fixed) is None)
     check("no claude ancestor (outside a session): nothing refused", g.verdict("pkill -f claude", None) is None)
+
+    # A pattern tool behind xargs takes its pattern, and its -f, from xargs's input: denied by its shape, whatever
+    # feeds it, since modelling xargs is the reading the guard gave up (j1055; #689 round 2 P-4). zzqk-unmatched
+    # appears nowhere else, so only the shape can deny.
+    for label, cmd in (("a here-document into xargs pkill -f", "xargs pkill -f <<'n'\nclaude-fable\nn"),
+                       ("-f and the pattern both from echo", "echo -f claude-fable | xargs pkill"),
+                       ("a here-string", "xargs pkill -f <<< claude-fable"),
+                       ("printf into xargs -r killall", "printf '%s\\n' zzqk-unmatched | xargs -r killall"),
+                       ("an argument file", "xargs -a zzqk-unmatched pkill -f"),
+                       ("xargs pgrep feeding a kill", "echo zzqk-unmatched | xargs pgrep -f | xargs kill"),
+                       ("behind sudo", "echo zzqk-unmatched | sudo xargs -n1 pkill -f")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"xargs-fed pattern tool refused: {label}", d is not None and d[0] == "deny" and "xargs" in d[1], d)
+    d = g.decision("echo x | xargs pkill -f 'gzcoord-inbox'", CLAUDE, shell=False, tree={})
+    check("a literal pattern behind xargs keeps its own deny", d is not None and "this session's own claude" in d[1], d)
+    for label, cmd in (("xargs kill takes pids, judged by pid", "pgrep -x node | xargs kill"),
+                       ("a quoted mention", "echo 'xargs pkill -f x'"),
+                       ("a commit message", "git commit -m 'xargs pkill'")):
+        check(f"no xargs deny: {label}", g.decision(cmd, CLAUDE, shell=False, tree={}) is None)
+    check("outside a session the xargs shape decides nothing",
+          g.decision("echo zzqk-unmatched | xargs pkill -f", None, shell=False, tree={}) is None)
+    check("pgrep is not asked for an xargs-fed tool", g.pgrep_argvs(["pkill", "-f", g.XARGS_MARK]) is None)
 
     # Ground truth: pgrep itself is asked, against a real process standing
     # in for the session (argv0 claude-zzqk, name "sleep"). The reading
