@@ -351,8 +351,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   3–4).
 - Until a project's pin is live, a fabric push that changes its index
   waits for an empty queue and goes out with the index PR (§5 rule 5).
+- A 2026-12-16 — past ADR-045 step D a project's CI also checks out the
+  operator at `.agent-fabric/operator-ref`, with a read-only token the
+  owner holds as an organisation secret (§5 rules 6–8).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
-  CI, project checkout.
+  CI, project checkout, operator-ref, operator checkout, read token.
 
 ### ADR-012 — Credentials (Accepted)
 
