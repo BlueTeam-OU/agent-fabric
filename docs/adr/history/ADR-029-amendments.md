@@ -864,9 +864,11 @@ The `worktree` read counts `ahead` from local refs and never fetches, so
 its answer is as old as the working copy's last fetch, which the reply
 did not say. It now carries `fetched`: when the ref `ahead` counts from
 last moved, read from that ref's own log (the default branch's ref where
-the job's branch has none, never origin/HEAD's own log), ISO 8601 UTC to
-the second, or null where `ahead` has no ref or neither log exists; a log
-that cannot be read fails the read. A fetch that moves nothing writes no
+the job's branch has none), ISO 8601 UTC to the second. Where that ref
+has no log, as in a clone that has not fetched since `git clone`, the
+time is the `clone:` entry of origin/HEAD's log; null only where `ahead`
+has no ref or neither log gives a time; a log that cannot be read fails
+the read. A fetch that moves nothing writes no
 log entry, so `fetched` can be older than the last fetch, never newer.
 
 It also runs beside the control agent's read loop, as an action does

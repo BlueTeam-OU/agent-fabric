@@ -831,7 +831,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   whose claude started after its transcript's last write: held at a
   prompt before its first turn (r20).
 - A 2026-12-16 — `worktree` says `fetched`, when the ref `ahead` counts
-  from last moved, from its log; it runs beside the read loop (§2).
+  from last moved, from its log or else the clone's; it runs beside the
+  read loop (§2).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
