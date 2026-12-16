@@ -306,7 +306,9 @@ def cmd_render(path: str | None) -> int:
     try:
         r, good = verified_roster()
         me = make_me()
-        text = roster.render_config(r, good, me.agent_id, own_host=me.address.split("/")[0])
+        from gzcoord import paths
+        holders = roster.GitMainKeys(paths.operator_root()).coordinator_holders()
+        text = roster.render_config(r, good, me.agent_id, own_host=me.address.split("/")[0], coordinator_holders=holders)
     except (roster.RosterError, OSError) as e:
         return _refuse(str(e))
     if path:
