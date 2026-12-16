@@ -57,7 +57,7 @@ import datetime
 import os
 import re
 import sys
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, NamedTuple
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -515,13 +515,14 @@ def git_md_state(settings: str, repo: str, api: Callable[..., Any]) -> dict:
     return {"state": "absent"} if text is None else {"state": "present", "text": text}
 
 
-def write_threshold_cache(repo: str, policy: dict, git_md: dict | None = None) -> None:
+def write_threshold_cache(repo: str, policy: dict, git_md: dict | None = None) -> bool:
     """Leave this account's reading of the repository's merged policy, and of its git.md, where the commit-msg hook,
     the session-start line and the git-rules renderer find them without a GitHub call. One file, one atomic
     replace: the policy and the text a session is given were read together. advice_over and refuse_over stay at
     the top, beside `policy`, because branch_size (the guards' code, not this module's to change) reads them there.
     Atomic, so a hook never reads half a file; a failure is said and never fails the load, since the policy itself
-    was read."""
+    was read. True when the copy was replaced: load ignores it, the refresh command (refresh_copy) must not say it
+    refreshed a copy it could not write."""
     path = ""
     try:
         path = branch_size.cache_path(repo)
@@ -542,6 +543,32 @@ def write_threshold_cache(repo: str, policy: dict, git_md: dict | None = None) -
             raise
     except (OSError, ValueError, RuntimeError, KeyError) as e:
         print(f"arm_policy: the branch-size copy for {repo} was not written ({path or 'no path'}): {e}", file=sys.stderr)
+        return False
+    return True
+
+
+class Refreshed(NamedTuple):
+    settings: str
+    policy_file: str  # "present", "absent" or "describes only" (sets_policy's distinction)
+    git_md: dict
+
+
+def refresh_copy(repo: str, *, root: str | None = None, registry: Any = None, clients: Any = None,
+                 api: Callable[..., Any] = gh.api) -> Refreshed:
+    """Read `repo`'s policy and git.md as load does and replace the account's copy through write_threshold_cache, the
+    copy's one writer. PolicyUnavailable, the copy left as it was, for a read that fails and for a repository that is no
+    registered project's (load writes none for it either, and there is no copy to refresh). A git.md that cannot be read fails the refresh:
+    load records it as unreadable so a run goes on, but a command asked to refresh must not replace a good text with
+    the absence of one."""
+    policy, settings, doc = load_with_file(repo, root=root, registry=registry, clients=clients, api=api)
+    if not settings:
+        raise PolicyUnavailable(f"no copy is kept for {repo}: it is no registered project's")
+    git_md = git_md_state(settings, repo, api)
+    if git_md["state"] == "unreadable":
+        raise PolicyUnavailable(f"{git_md.get('why', 'no reason recorded')}")
+    if not write_threshold_cache(repo, policy, git_md):
+        raise PolicyUnavailable(f"the copy of {repo}'s policy could not be written")
+    return Refreshed(settings, "absent" if doc is None else "present" if sets_policy(doc) else "describes only", git_md)
 
 
 def with_classes(policy: dict, classes: dict[str, str]) -> dict:
