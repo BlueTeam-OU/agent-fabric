@@ -134,6 +134,9 @@ def _layout(git: GitRunner, path: str) -> tuple[str, str]:
     if len(lines) != 3 or lines[2] or not lines[0] or not lines[1]:
         # A path with a newline in it cannot be told from a missing line: unknown, never a guess at which is which.
         raise _GitFailed("git rev-parse: not two paths")
+    if "\ufffd" in lines[1]:
+        # run_git decodes with replacement, so a common dir that is not UTF-8 names no directory and its log would read as absent.
+        raise _GitFailed("git rev-parse: a git dir that is not UTF-8")
     return lines[0], lines[1]
 
 
@@ -157,7 +160,8 @@ LOG_MAX_BYTES = 16 * 1024 * 1024
 
 
 def _log_time(common: str, ref: str, *, clone: bool) -> str | None:
-    """The time of `ref`'s newest reflog entry, or with `clone` of its newest `clone:` entry, as ISO 8601 UTC; None where
+    """The time of `ref`'s newest reflog entry that moved the ref (old id != new id: `remote rename` writes one that did not), or with
+    `clone` of its newest `clone:` entry, as ISO 8601 UTC; None where
     there is no such entry (no log, an empty one, entries expired, core.logAllRefUpdates off). The file is read here and
     not asked of git: `git reflog exists` and `git log -g` answer a log they cannot read as absent or empty, and an
     unreadable log is unknown, never None. Only ENOENT and ENOTDIR are absence. The session that owns this tree writes it, so
@@ -207,7 +211,7 @@ def _log_time(common: str, ref: str, *, clone: bool) -> str | None:
 
 
 def _moved(git: GitRunner, path: str, common: str, base: str) -> str | None:
-    """When the ref `ahead` counts from last moved: the time of its newest log entry. A fetch that leaves a ref where it
+    """When the ref `ahead` counts from last moved: the time of its newest log entry that moved it. A fetch that leaves a ref where it
     was writes no entry, and one that fetches another ref writes none for this one, so the time can be older than what is
     known and never newer, which FETCH_HEAD's mtime is not. The log of origin/HEAD is never the answer, for the default
     branch's ref is the one a fetch moves: origin/HEAD's own log records only writes through it (`remote set-head`).

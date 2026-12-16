@@ -419,6 +419,14 @@ class Fetched(Repo):
             self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.ask(branch="feat/unpushed")["status"], "failed")
 
+    def test_a_git_dir_that_is_not_utf8_fails_rather_than_reading_as_no_log(self) -> None:
+        main = os.path.join(os.fsencode(self.tmp), b"w\xe9c")
+        os.rename(os.fsencode(self.wc), main)
+        linked = os.path.join(self.tmp, "linked")
+        git(main, "worktree", "add", "-q", "-b", "feat/z", linked)
+        r = self.ask(worktree=linked, branch="feat/z")
+        self.assertEqual(r["status"], "failed", r)
+
     def test_the_logs_are_read_from_the_common_dir_of_a_linked_worktree(self) -> None:
         linked = os.path.join(self.tmp, "linked")
         git(self.wc, "worktree", "add", "-q", "-b", "feat/y", linked)
