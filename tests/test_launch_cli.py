@@ -362,15 +362,18 @@ def main() -> int:
                       "iaf.routing_run = lambda sub, *a, **k: run({'pins': PINS, 'efforts': EFFORTS}[sub])\n"
                       "session._install_agent_files = lambda: iaf\n"
                       "PINS = 'code-review opus z-ai/glm-5.2@preset/glm2claude-shim\\ncode-plan fable @preset/bare\\n'\n"
-                      "EFFORTS = 'code-low - unexpressible\\ncode-medium high raised\\ncode-high - unexpressible\\ncode-plan low approximated\\ncode-review - unknown-model\\ncode-extra high approximated\\n'\n"
+                      "EFFORTS = 'code-low - unexpressible\\ncode-medium high raised\\ncode-high - unexpressible\\ncode-plan low approximated\\ncode-review - unknown-model\\ncode-extra high approximated\\ncode-asked low approximated xhigh\\ncode-none - unexpressible medium\\ncode-unset - unset -\\n'\n"
                       "ef = lambda lvl, i, o='applied': {'level': lvl, 'intent': i, 'outcome': o, 'how': '', 'source': ''}\n"
                       "mk = lambda via: {'model': 'm', 'shim': None, 'composite': 'm', 'via': via, 'source': 'x', 'effort': ef('low', 'low')}\n"
                       "d = {'session': {'source': 'x'}, 'provider': 'openrouter', 'exports': {},\n"
-                      "     'classes': {k: mk('file' if k in ('code-review', 'code-plan', 'code-nopin') else 'export') for k in ('code-low', 'code-medium', 'code-high', 'code-plan', 'code-review', 'code-extra', 'code-nopin')}}\n"
+                      "     'classes': {k: mk('file' if k in ('code-review', 'code-plan', 'code-nopin') else 'export') for k in ('code-low', 'code-medium', 'code-high', 'code-plan', 'code-review', 'code-extra', 'code-nopin', 'code-asked', 'code-none', 'code-unset')}}\n"
                       "d['classes']['code-nopin'].update(model='CHECKOUT-MODEL', composite='CHECKOUT-MODEL', alias='opus')\n"
                       "d['classes']['code-low']['effort'] = ef(None, 'low', 'unexpressible'); d['classes']['code-medium']['effort'] = ef('high', 'medium', 'raised')\n"
                       "d['classes']['code-high']['effort'] = ef('low', 'xhigh', 'approximated')\n"
                       "d['classes']['code-extra']['effort'] = ef('low', 'xhigh', 'approximated')\n"
+                      "d['classes']['code-asked']['effort'] = ef('low', 'high', 'approximated')\n"
+                      "d['classes']['code-none']['effort'] = ef('low', 'low', 'applied')\n"
+                      "d['classes']['code-unset']['effort'] = ef('low', 'low', 'applied')\n"
                       "d['classes']['code-plan']['effort'] = ef('low', 'low', 'applied')\n"
                       "d['classes']['code-review']['effort'] = ef('low', 'low', 'applied')\n"
                       "pf = tempfile.NamedTemporaryFile(delete=False); pf.write(b'x\\n'); pf.close()\n"
@@ -391,6 +394,14 @@ def main() -> int:
                   "effort low (approximated; the asked level is not known here)" in rl("code-plan"), rr.stdout + rr.stderr)
             check("a managed snapshot row with the checkout's outcome and another level prints no asked level (F11)",
                   "effort high (approximated; the asked level is not known here)" in rl("code-extra"), rr.stdout + rr.stderr)
+            # A snapshot that emits the asked level (the fourth column) is read for it, never this checkout's: an equal
+            # (level, outcome) pair with another asked level is the case the pair alone could not tell apart (#693).
+            check("a managed snapshot's asked column wins over the checkout's, though the served pair is equal",
+                  "effort low (asked xhigh)" in rl("code-asked") and "asked high" not in rl("code-asked"), rr.stdout + rr.stderr)
+            check("a managed snapshot's asked column is printed for an unexpressible row the checkout disagrees on",
+                  "effort - (asked medium; this model expresses none)" in rl("code-none"), rr.stdout + rr.stderr)
+            check("a managed snapshot's `- unset -` row prints no effort and no asked level",
+                  "effort" not in rl("code-unset") and "asked" not in rl("code-unset"), rr.stdout + rr.stderr)
             check("a file-pinned class the snapshot pins nothing for prints the tier alias, never this checkout's model",
                   re.search(r"code-nopin  *: opus  shim -  => opus  \(harness default for its tier\)", rl("code-nopin")) is not None
                   and "CHECKOUT-MODEL" not in rr.stdout, rr.stdout + rr.stderr)
