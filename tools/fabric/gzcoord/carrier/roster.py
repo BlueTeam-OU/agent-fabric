@@ -199,7 +199,11 @@ class GitMainKeys:
         except (ValueError, AttributeError):
             definitions = None
         holders = definitions.get("holders") if isinstance(definitions, dict) else None
-        if (not isinstance(definitions, dict) or definitions.get("role") != COORDINATOR_ROLE
+        # A missing, empty or non-string role is the default role, fabric-coordinator, as common.role_of reads it for the guards.
+        role = definitions.get("role") if isinstance(definitions, dict) else None
+        if not isinstance(role, str):
+            role = None
+        if (not isinstance(definitions, dict) or role not in (None, "", COORDINATOR_ROLE)
                 or not isinstance(holders, list) or not all(isinstance(h, str) and h for h in holders)):
             raise RosterError(f"policies/authority.json {self._read_from} has no readable {COORDINATOR_ROLE} "
                               "role_definitions.holders: no holder can be named")

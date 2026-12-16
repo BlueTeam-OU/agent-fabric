@@ -77,21 +77,21 @@ class WholeRosterRender(unittest.TestCase):
 
     def test_judged_roster_drops_no_row(self):
         rows = [self.A, self.B, self.G]
-        a, b, _ = self.seams(rows)
-        with a, b:
+        a, b, c = self.seams(rows)
+        with a, b, c:
             r, good = live.judged_roster()
         self.assertEqual([x["login"] for x in r.rows], ["alpha", "beta", "gamma"])
         self.assertEqual([x["login"] for x in good], ["alpha", "beta", "gamma"])
 
     def serve(self, rows, existing: str | None = None):
         """phase_serve with the processes faked; returns (rc, config text or None)."""
-        a, b, _ = self.seams(rows)
+        a, b, c = self.seams(rows)
         with tempfile.TemporaryDirectory() as d:
             cfg = os.path.join(d, "config.yaml")
             if existing is not None:
                 with open(cfg, "w", encoding="utf-8") as fh:
                     fh.write(existing)
-            with a, b, unittest.mock.patch.object(live, "LOGIN", "alpha"), unittest.mock.patch.object(live, "PEER", "beta"), \
+            with a, b, c, unittest.mock.patch.object(live, "LOGIN", "alpha"), unittest.mock.patch.object(live, "PEER", "beta"), \
                     unittest.mock.patch.object(live, "WORK", os.path.join(d, "work")), \
                     unittest.mock.patch.object(live, "config_path", return_value=cfg), \
                     unittest.mock.patch.object(live, "phase_check", return_value=0), \
@@ -125,8 +125,8 @@ class WholeRosterRender(unittest.TestCase):
         self.assertIn("peer-gamma", self.serve([self.A, self.B, self.G])[1])
 
     def check(self, rows) -> int:
-        a, b, _ = self.seams(rows)
-        with a, b, unittest.mock.patch.object(live, "LOGIN", "alpha"), unittest.mock.patch.object(live, "PEER", "beta"), \
+        a, b, c = self.seams(rows)
+        with a, b, c, unittest.mock.patch.object(live, "LOGIN", "alpha"), unittest.mock.patch.object(live, "PEER", "beta"), \
                 unittest.mock.patch.object(live, "pinned_build", return_value={"reports": {}, "program_sha256": {}}), \
                 contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             return live.phase_check()

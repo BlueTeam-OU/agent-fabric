@@ -116,6 +116,10 @@ def main() -> int:
                   R.GitMainKeys(authority_repo(tmp, "flat", good, "")).coordinator_holders() == frozenset({"user", "ops"}))
             check("an empty holders list is readable: it names nobody",
                   R.GitMainKeys(authority_repo(tmp, "empty", role_doc([]), "operator")).coordinator_holders() == frozenset())
+            for n, text in enumerate((json.dumps({"role_definitions": {"holders": ["user"]}}),
+                                      json.dumps({"role_definitions": {"role": "", "holders": ["user"]}}))):
+                check(f"a role_definitions with no role is the default role's, as the charter guard reads it ({n})",
+                      R.GitMainKeys(authority_repo(tmp, f"norole{n}", text, "operator")).coordinator_holders() == frozenset({"user"}))
             bad_cases = (
                 ("missing file", None), ("not JSON", "{"), ("no role_definitions", "{}"),
                 ("holders not a list", role_doc("user")),
