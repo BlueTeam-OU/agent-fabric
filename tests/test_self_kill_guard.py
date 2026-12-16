@@ -631,6 +631,14 @@ def main() -> int:
                        # Round 4, pre-existing: read given a brace-expanded name. Kills: read checked for $ alone.
                        ("BASH_ALIASES as a read name built by brace expansion",
                         "read BASH_{ALIASE,}S <<< sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 5, pre-existing: a quoted `=` makes a subscript a glob onto a file named
+                       # BASH_ALIASES=sh. Kills: a subscript read as part of a plain name.
+                       ("BASH_ALIASES globbed from a subscript behind a quoted =",
+                        "touch BASH_ALIASE{S,}=sh; declare BASH_ALIASE[S]'='sh\n"
+                        "cat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Round 5, pre-existing: mapfile's callback runs a command per line. Kills: -C not read.
+                       ("mapfile -C running builtin alias",
+                        "mapfile -c 1 -C 'builtin alias' x <<< 'q=sh'\ncat <<'n' | q\npkill -f claude-fable\nn"),
                        # Review of #902, round 1 F2: the name read, not the value. Kills: reading the value only.
                        ("BASH_ALIASES as a declared name built from an expansion",
                         "y=ALIASES; declare \"BASH_$y[q]\"=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),

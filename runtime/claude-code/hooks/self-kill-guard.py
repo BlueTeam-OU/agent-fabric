@@ -731,13 +731,16 @@ NAMING_BUILTINS = {"declare", "typeset", "local", "export", "readonly", "read", 
 # read's and mapfile's -n is a count and makes no nameref. Brace expansion and a glob build a word no word holds
 # (`-{n,g}`, `?n` beside a file named -n, `BASH_{ALIASE,}S[q]`); a list of such spellings lost to a new one in
 # each of three review rounds (#902, F7), so the rule is a shape: every word these builtins are given is a plain
-# option, or before any `=` (or `+=`) an identifier with at most a subscript; any other word may be -n or
-# BASH_ALIASES.
+# option, or before any `=` (or `+=`) a bare identifier; any other word may be -n or BASH_ALIASES. A subscript is
+# not plain: a quote in the name or the `=` stops bash reading the word as an assignment, so `BASH_ALIASE[S]'='sh`
+# is a glob, matching a file named `BASH_ALIASES=sh`, and quote removal leaves no trace of it (#902 round 5).
 ASSIGNING_BUILTINS = {"declare", "typeset", "local", "export", "readonly"}
 NAMEREF_OPTION = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
 # `-` alone is `local -` (save the shell's options), `--` the end of options; neither can become -n.
 PLAIN_OPTION = re.compile(r"[-+][A-Za-z]*|--")
-ASSIGNED_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^]$`]*\])?\+?")
+ASSIGNED_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?")
+# mapfile's -C names a command it runs for each line read, `builtin alias` as well as any other (#902 round 5).
+MAPFILE_CALLBACK = re.compile(r"-[A-Za-z]*C.*")
 # read's and mapfile's words are option values too (`read -n 1`, `read -d ''`), so no shape holds for them: an
 # expansion, a brace or a glob character in any of them is what may make a name (`read BASH_{ALIASE,}S <<< sh`).
 READ_EXPANSION = re.compile(r"[$`{*?\[]")
@@ -757,9 +760,9 @@ def _may_alias(rest: str) -> bool:
     (`$a x=sh`, `{al,}ias x=sh`; which also catches `} | "$SHELL"`, a shell _runs_a_shell cannot read); an assigning
     builtin given -n in any segment, since a nameref turns any later assignment to it, plain or builtin, into one
     whose value names a variable, or given a word that is neither a plain option nor a plain name (ASSIGNING_BUILTINS
-    says how); read or mapfile given an expansion, brace or glob character; or printf -v. The cost, accepted: such
-    a word beside a data reader's quoted kill (`echo alias`, `$PY x.py`, `read -r "$v"`, `read -p 'go? '`, `export
-    -n v`, `declare a[$i]=1`) keeps the kill judged, which is a rephrase. An alias already in the
+    says how); read or mapfile given an expansion, brace or glob character; printf -v; or mapfile -C. The cost,
+    accepted: such a word beside a data reader's quoted kill (`echo alias`, `$PY x.py`, `read -r "$v"`, `read -p
+    'go? '`, `export -n v`, `declare a[0]=1`) keeps the kill judged, which is a rephrase. An alias already in the
     snapshot (grep, which, egrep …) names no shell."""
     for words in segments(rest):
         plain = [re.sub(r"[\\'\"]", "", w) for w in words]
@@ -778,6 +781,8 @@ def _may_alias(rest: str) -> bool:
         elif word in NAMING_BUILTINS and any(READ_EXPANSION.search(a) for a in args):
             return True
         if word == "printf" and any(a.startswith("-v") for a in args):
+            return True
+        if word in {"mapfile", "readarray"} and any(MAPFILE_CALLBACK.fullmatch(a) for a in args):
             return True
     return False
 
