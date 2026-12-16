@@ -78,7 +78,7 @@ sudo are in the loop.
 | `memory` | the drain: the account's own harvest, in bundles (rule 9) |
 | `accounts` | the Claude accounts this login observes and their usage windows (ADR-031) |
 | `jobs` | the account's open jobs (ADR-037), each with its `branch`, `worktree` and `working_copy` as optional fields (A 2026-12-13) |
-| `worktree` | operator only, one argument `job`, an open job's id: its worktree `clean`, `dirty` with a count, or `missing`, and `ahead` and `pushed` from local refs; no fetch, no lock, nothing written; the path from the account's own list, never the request (ADR-046 rule 2) (A 2026-12-13) |
+| `worktree` | operator only, one argument `job`, an open job's id: its worktree `clean`, `dirty` with a count, or `missing`, and `ahead` and `pushed` from local refs; no fetch, no lock, nothing written; the path from the account's own list, never the request (ADR-046 rule 2) (A 2026-12-13); `fetched`, when the ref `ahead` counts from last moved, from that ref's own log, ISO 8601 UTC, null where there is no ref or no log; it runs beside the read loop, as an action does (rule 12), so its git calls hold no other read of the account (A 2026-12-16) |
 | `local` | per working copy, the per-clone harness settings: env key names and which are synced secrets, permission rules by count — never a value (ADR-038) |
 | `tools` | the account's tools report: every tool the bound role's projects declare, found or missing, with the report's age; written by the daemon from `fabric-tools --all --json` at start, hourly and after a rebind |
 | `pool-list` | a role's open pool of jobs, a public op (ADR-037) |
@@ -681,3 +681,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-08 | The plugin action retires the account's copy | §2: `interweave-plugin-install` retires the user-scope copy where the host's managed settings carry the plugin (ADR-043 A 2026-12-08), `refused` and unchanged where they do not; the `upgrade` row: a refusal is said, not a failed upgrade; rule 12: its budget 240 s |
 | 2026-12-13 | The jobs read names each job's branch and worktree; the worktree read | §2 table: the `jobs` row's optional `branch`, `worktree` and `working_copy`; a `worktree` row, operator only; §5 rule 3: its one `job` argument; rule 12: its budget (ADR-046 A 2026-12-13, j143) |
 | 2026-12-15 | The deaf alarm does not restart a session held before its first turn | §5 rule 20: a claude started after its transcript's last write is held at a prompt: reported, not restarted (ADR-009 A 2026-12-15, j1420) |
+| 2026-12-16 | The worktree read says how old its refs are, and runs beside the loop | §2 table: the `worktree` row's `fetched` and its running beside the read loop (#896, j325; j1543) |

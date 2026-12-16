@@ -856,3 +856,21 @@ idleness is `unknown`, naming the claude's start and the transcript's
 last write, and the alarm reports it, as it reports a session held at a
 permission prompt, for someone to read its pane. Built by python-dev
 (j1420's contract); recorded by fabric-coordinator, job j1420.
+
+
+### Amendment 2026-12-16 — The worktree read says how old its refs are, and runs beside the loop
+
+The `worktree` read counts `ahead` from local refs and never fetches, so
+its answer is as old as the working copy's last fetch, which the reply
+did not say. It now carries `fetched`: when the ref `ahead` counts from
+last moved, read from that ref's own log (the default branch's ref where
+the job's branch has none, never origin/HEAD's own log), ISO 8601 UTC to
+the second, or null where `ahead` has no ref or neither log exists; a log
+that cannot be read fails the read. A fetch that moves nothing writes no
+log entry, so `fetched` can be older than the last fetch, never newer.
+
+It also runs beside the control agent's read loop, as an action does
+(rule 12): up to seven git calls held every other read of the account
+behind them. Its 105 s budget is unchanged. Built by python-dev in #896
+(j325's contract, `tools/fabric/control/worktree.py`, agentd's
+`BESIDE_LOOP_OPS`); recorded by fabric-coordinator, job j1543.
