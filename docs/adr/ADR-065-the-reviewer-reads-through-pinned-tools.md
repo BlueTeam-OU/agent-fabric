@@ -234,6 +234,15 @@ means a full review.
    the reviewer to judge by label, and has it number its own findings
    past every label the PR's reviews used; reviews that cannot be listed,
    or a listed one that cannot be read, refuse the render (A 2026-10-31).
+   A PR's re-review numbers its new findings past them the same way, and
+   the labels of one PR never collide: `post-review` refuses a report
+   whose `Finding:` line raises a label any marked review of the PR
+   already raised, whoever posted it, and refuses when one of them
+   cannot be read; a `Judgement:` line names an earlier label, which is
+   what it is for (A 2026-12-16). Reviews of one head briefed side by
+   side all start from the same label, so the session posts them one at
+   a time, and renumbers a refused report's finding labels, and nothing
+   else in it, past the highest posted before it posts again.
    An adjudication judges an earlier round's findings at a later commit:
    its base is the head of an earlier posted review of the PR that raised
    findings, its report only `Judgement:` lines on labels raised on that
@@ -339,3 +348,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-07 | An imported path counts as read | §2 C, §5 rule 4: a path not read whose content came in only through a `policies/signing.json` `imported` tip (ADR-057 §5 rule 10), its blob at the head the tip's and at the base the shared one, is covered; the policy is the control plane's; no clone or no tip, not covered |
 | 2026-12-07 | A judgement on a path its review did not read is absent | §5 rule 5: at gate 4c a `fixed` or `not-real` judgement from a review whose range holds the finding's path and whose block marks it `not read` (or that path deleted at its head) counts as absent; a finding left open by it is named `not_reviewed`; an unreadable range holds it the same way; out-of-range paths, no path and no readable block unchanged |
 | 2026-12-14 | a deleted path is judged by its block's mark | §5 rule 5: a path the judging range deletes is no longer absent whatever the block says; the block's mark on it decides, as for any path, and the judgement's prose is never read for it |
+| 2026-12-16 | The labels of one PR never collide | §5 rule 5: a PR's re-review brief numbers new findings past every label the PR's reviews used; `post-review` refuses a `Finding:` label a marked review of the PR already raised, and unread reviews; parallel reviews of one head post one at a time, a refused one renumbered past the highest |

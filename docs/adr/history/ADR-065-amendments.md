@@ -74,3 +74,33 @@ decide from. The named deletion was dropped. A deleted path is now
 judged by the block's mark on it, as any other path is: its own entry,
 else the default.
 
+### Amendment 2026-12-16 — The labels of one PR never collide
+
+§5 rule 5. Arm's gate 4c tells two findings with one label apart only
+by their order, and `--defer <head>:F<n>` lifts every finding of that
+label at once. BlueTeam-OU/InterWeave#752 had six partial reviews of
+one head, briefed side by side, every one numbering from F1: the PR's
+F1 was six findings, and one deferral would have lifted them all
+(REQUEST 01a25f46-ca20-7297-bb59-013f729c1659, 2026-12-10).
+
+The brief already numbered a full review past every label the PR's
+reviews used (A 2026-10-31), but nothing held a report to it, and a
+re-review was told no number at all. `post-review` now refuses a report
+whose `Finding:` line raises a label any review of the PR carrying a
+marker already raised, whoever posted it, and fails closed on a review
+whose body cannot be read, since a posted review cannot be withdrawn
+(python-dev, 79c567c7a and 6485f722b, BlueTeam-OU/agent-fabric#855).
+`Judgement:` lines are not held: naming an earlier label is what they
+are for. The Codex re-review numbers past the used labels in the same
+merge; the Claude re-review brief does so in the pull request of this
+amendment (j1075).
+
+A brief cannot prevent the parallel case: briefs rendered before any
+report posts all read the same labels. The refusal catches it, and
+the rule says what follows it, so no blind review is thrown away for
+its numbering: the session posts reviews of one head one at a time, and
+renumbers a refused report's finding labels, and nothing else in it,
+past the highest posted before it posts again. Disjoint label starts
+handed to each parallel brief were considered and left out: they need
+a request field every session would have to set right, where the
+refusal is already the one place every report passes.

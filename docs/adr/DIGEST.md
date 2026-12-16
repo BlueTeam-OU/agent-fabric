@@ -1768,11 +1768,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-14 — a path the judging range deletes is judged by the
   block's mark on it, like any path; never by the judgement's prose
   (§5 rule 5).
+- A 2026-12-16 — the labels of one PR never collide: a re-review numbers
+  past every used label, post-review refuses a Finding label already
+  posted, and parallel reviews of one head post one at a time (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
-  open-code-review, P3, not_reviewed.
+  open-code-review, P3, not_reviewed, label collision, parallel reviews.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 
