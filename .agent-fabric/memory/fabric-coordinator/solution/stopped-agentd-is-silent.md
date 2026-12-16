@@ -5,8 +5,12 @@ topic: "stopped-agentd-is-silent"
 description: "why a control agent can lie dead for a day — an explicit control-stop is never undone by Restart=, and nothing in the fleet reports it"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
+  - agent: "operator-fabric-h2"
+    host: "fabric-h2"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
   - agent: "operator-fabric-h2"
     host: "fabric-h2"
     project: "agent-fabric"

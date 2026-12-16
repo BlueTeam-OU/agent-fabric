@@ -5,8 +5,12 @@ topic: "gzcoord-send-as-another-login"
 description: "sending a GZCoord message as another login (runuser) from root: the message file and its directory must be that login's"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
+  - agent: "operator-fabric-h2"
+    host: "fabric-h2"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
   - agent: "operator-fabric-h2"
     host: "fabric-h2"
     project: "agent-fabric"

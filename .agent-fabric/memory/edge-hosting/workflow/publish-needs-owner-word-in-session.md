@@ -5,10 +5,14 @@ topic: "publish-needs-owner-word-in-session"
 description: "A live upload of a site goes only on the owner's word given in my own session, for exactly the commit being uploaded"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
+  - agent: "edge-hosting"
+    host: "fabric-h2"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:

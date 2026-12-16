@@ -5,8 +5,12 @@ topic: "status-agent-file-drift-provider-mismatch"
 description: "fabric-status \"agent files ... differs from the snapshot\" outside a session can be a provider mismatch, not drift"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
+  - agent: "operator-fabric-h2"
+    host: "fabric-h2"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
   - agent: "operator-fabric-h2"
     host: "fabric-h2"
     project: "agent-fabric"

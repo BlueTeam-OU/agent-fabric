@@ -5,7 +5,7 @@ topic: "request-job-project-is-the-senders"
 description: "A REQUEST's intake job is filed under the sender's REPOSITORY, not where the work lands; re-point it before starting"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-14"
 origin:
   - agent: "brand-comms-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 9cf45d4cc4f30300
+  - c6c01e9576b4562b
 ---
 
 ## A REQUEST's intake job is filed under the sender's REPOSITORY, not where the work lands; re-point it before starting
@@ -34,6 +35,12 @@ job has no branch yet, `fabric-jobs project <id> <project> --working-copy …`;
 if it already has one, add a job in the right project at once, before any
 edit, and close the misfiled one pointing to it.
 
+A REQUEST whose work lands in several repositories is one job per
+repository, each with its own worktree; the REQUEST's job stays open,
+blocked with `--on job:<login>/j<n>` for each, and sends the one REPLY
+when they clear (j86 → j87–j90, 2026-12-10: the guard refused a commit in
+the second repository).
+
 *Anchors: `tools/fabric/jobsparts/verbs.py::not re-pointed`*
 
-*Observed 2026-11-11 (brand-comms)*
+*Observed 2026-12-10 (brand-comms)*

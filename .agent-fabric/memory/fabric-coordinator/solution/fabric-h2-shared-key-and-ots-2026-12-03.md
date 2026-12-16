@@ -5,13 +5,14 @@ topic: "fabric-h2-shared-key-and-ots-2026-12-03"
 description: "2026-12-03 — fabric-h2 signs InterWeave commits through fabric-sign with the owner's shared key (#772 merged b61aaed24); develop-qzapp not switched yet (needs root install_ots.py here)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 8da4fb68ab08d870
   - 8f1ee8f1cc551fcb
 ---
 
@@ -24,7 +25,7 @@ Done by fabric-coordinator, j1244, at the owner's request, over `ssh -T operator
 - #772 merged as b61aaed24 (13 work, 19 fix, 6 review rounds): signing.json default = openpgp + that key;
   BlueTeam-OU/InterWeave listed. After `fabric-ctl operator-fabric-h2 upgrade fabric` its interweave copy had local
   gpg.program=fabric-sign, openpgp, key `<fpr>!`; a throwaway-worktree commit signed `G 6E760A4C55CBA02F` with its
-  note (removed after). Scripts: $XDG_RUNTIME_DIR/j1244/*.sh.
+  note (removed after). Scripts: owner scripts for j1244, gone with the runtime dir.
 
 **Why:** the owner's maximum priority (fabric-h2 must commit to InterWeave).
 **How to apply:** develop-qzapp switches only after root runs install_ots.py HERE (j1247); then devex-tooling removes

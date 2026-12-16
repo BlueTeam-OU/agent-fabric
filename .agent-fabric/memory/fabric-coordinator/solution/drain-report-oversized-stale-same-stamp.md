@@ -5,7 +5,7 @@ topic: "drain-report-oversized-stale-same-stamp"
 description: "A drain report's oversized claim count that disagrees with the slice usually comes from an earlier run of the same stamp; the merge appends instead of replacing"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "operator-fabric-h2"
     host: "fabric-h2"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 0f4c9b31da9db609
+  - 20cf3daa4cf3793b
 ---
 
 ## A drain report's oversized claim count that disagrees with the slice usually comes from an earlier run of the same stamp; the merge appends instead of replacing
@@ -33,6 +34,11 @@ earlier run's oversized detail with the same identity. A detail without a
 heading is kept, never matched by guess. Not yet confirmed on live data:
 InterWeave's report was cleaned by hand (bb236594b) and the 12-04 bundle
 was not kept, so only the next drain shows it (my j34, clock 2026-12-11).
+Read back 2026-12-11 on interweave a28ca1cfb (12-07 drain, one run, new
+stamp): 24 oversized entries, no slice twice, the en-phrases-read-two-ways
+row gone; claims_assembled is stripped from the committed report by design
+(slices.py merge hand-off). The rewrite-between-same-stamp-runs path did not
+occur live; test_assemble covers it. j34 closed on that.
 When a report is cleaned by hand, keep the bundle so a fix can be replayed.
 Related: [[drain-report-stale-writer-keys]].
 
@@ -40,4 +46,4 @@ Related: [[drain-report-stale-writer-keys]].
 
 *Anchors: `tools/fabric/assembler/slices.py::claim_identity`, `tools/fabric/assembler/core.py::claims_assembled`*
 
-*Observed 2026-12-05 (fabric-coordinator)*
+*Observed 2026-12-11 (fabric-coordinator)*
