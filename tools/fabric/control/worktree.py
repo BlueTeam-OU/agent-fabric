@@ -152,7 +152,7 @@ def _has_ref(git: GitRunner, path: str, ref: str) -> bool:
 
 
 # git forbids "<", ">" and a newline in a name, so the identity ends at the first ">" even where the name holds a tab.
-_LOG_LINE = re.compile(r"[0-9a-f]+ [0-9a-f]+ [^>\n]*> ([0-9]{1,15}) [+-][0-9]{4}(?:\t(.*))?", re.ASCII)
+_LOG_LINE = re.compile(r"([0-9a-f]+) ([0-9a-f]+) [^>\n]*> ([0-9]{1,15}) [+-][0-9]{4}(?:\t(.*))?", re.ASCII)
 LOG_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -195,10 +195,12 @@ def _log_time(common: str, ref: str, *, clone: bool) -> str | None:
         m = _LOG_LINE.fullmatch(line)
         if m is None:
             raise _GitFailed(f"the log of {ref} has a line that is no entry")
-        if clone and not (m.group(2) or "").startswith("clone:"):
+        if m.group(1) == m.group(2):
+            continue   # `remote rename` logs an entry that moves nothing; the ref did not move then
+        if clone and not (m.group(4) or "").startswith("clone:"):
             continue
         try:
-            return datetime.fromtimestamp(int(m.group(1)), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return datetime.fromtimestamp(int(m.group(3)), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         except (OverflowError, OSError, ValueError):
             raise _GitFailed(f"the log of {ref} has a time out of range") from None
     return None
@@ -219,9 +221,10 @@ def _moved(git: GitRunner, path: str, common: str, base: str) -> str | None:
         target = r.stdout.strip()
         if r.returncode == 0:
             # git resolved this name already, so its own rules hold: only what would leave logs/ is refused, and the ASCII branch
-            # grammar is not applied (a default branch named dév is a branch). The target never reaches an argv.
+            # grammar is not applied (a default branch named dév is a branch). The target never reaches an argv. A name that is
+            # not UTF-8 reached us with U+FFFD for its bytes and names no file, so its log would read as absent: refused.
             parts = target.split("/")
-            if not target.startswith("refs/remotes/origin/") or "\0" in target or "\n" in target or any(x in ("", ".", "..") for x in parts):
+            if not target.startswith("refs/remotes/origin/") or "\0" in target or "\ufffd" in target or "\n" in target or any(x in ("", ".", "..") for x in parts):
                 raise _GitFailed("git symbolic-ref: an unexpected target")
             ref = target
         else:

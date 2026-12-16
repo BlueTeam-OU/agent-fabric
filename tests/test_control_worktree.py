@@ -401,6 +401,33 @@ class Fetched(Repo):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.ask()["fetched"], iso(T3))
 
+    def test_a_remote_rename_after_the_fetch_moved_nothing_and_is_not_the_time(self) -> None:
+        self.advance_main("m1")
+        at(T2)(self.wc, "fetch", "-q", "origin")
+        at(T3)(self.wc, "remote", "rename", "origin", "up")
+        at(T3)(self.wc, "remote", "rename", "up", "origin")
+        with open(os.path.join(self.wc, ".git", "logs", "refs", "remotes", "origin", "main")) as fh:
+            log = fh.read()
+        self.assertIn("remote: renamed", log)   # control: the entries are there, and are the file's newest
+        self.assertEqual(self.ask()["fetched"], iso(T2))
+
+    def test_a_default_branch_that_is_not_utf8_fails_rather_than_reading_as_no_log(self) -> None:
+        name = os.fsencode("refs/remotes/origin/d") + b"\xe9v"
+        env = {**GIT_ENV}
+        for argv in (["update-ref", name, "HEAD"], ["symbolic-ref", b"refs/remotes/origin/HEAD", name]):
+            r = subprocess.run([b"git", *argv], cwd=self.wc, env=env, capture_output=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.ask(branch="feat/unpushed")["status"], "failed")
+
+    def test_the_logs_are_read_from_the_common_dir_of_a_linked_worktree(self) -> None:
+        linked = os.path.join(self.tmp, "linked")
+        git(self.wc, "worktree", "add", "-q", "-b", "feat/y", linked)
+        self.advance_main("m1")
+        at(T2)(linked, "fetch", "-q", "origin")   # the log is the main clone's, not under the linked git dir
+        self.assertNotEqual(git(linked, "rev-parse", "--git-dir").strip(), git(linked, "rev-parse", "--git-common-dir").strip())
+        r = self.ask(worktree=linked, branch="feat/y")
+        self.assertEqual((r["status"], r["fetched"]), ("ok", iso(T2)), r)
+
     def test_a_symlinked_log_directory_is_refused_not_followed(self) -> None:
         d = os.path.join(self.wc, ".git", "logs", "refs", "remotes")
         elsewhere = os.path.join(self.tmp, "else")
