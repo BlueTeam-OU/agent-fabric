@@ -727,7 +727,8 @@ NAMING_BUILTINS = {"declare", "typeset", "local", "export", "readonly", "read", 
 # anywhere. Assigning to a nameref that has no target yet sets its target, so after `declare -n s` the value of a
 # later `s=BASH_$y`, `export s=BASH_$y` or `declare s=BASH_$y` names the variable s stands for, and a
 # following `s=sh` defines an alias (review of #902, round 2 F7, each read back in bash 5.3). Which later word
-# assigns to the nameref is not worth reading out, so any -n among a naming builtin's words keeps every body judged.
+# assigns to the nameref is not worth reading out, so any -n among these builtins' words keeps every body judged;
+# read's and mapfile's -n is a count and makes no nameref.
 ASSIGNING_BUILTINS = {"declare", "typeset", "local", "export", "readonly"}
 NAMEREF_OPTION = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
 # A command word bash may make into another by expansion, brace expansion or a glob (`$a`, `{al,}ias`, `al?as`);
@@ -744,10 +745,10 @@ def _may_alias(rest: str) -> bool:
     keeps every body judged: `alias` or BASH_ALIASES as any word, quotes and backslashes removed (`'al'ias`,
     `\\alias`, `builtin alias`, `printf -v 'BASH_ALIASES[x]' sh`); a command word bash may expand into another
     (`$a x=sh`, `{al,}ias x=sh`; which also catches `} | "$SHELL"`, a shell _runs_a_shell cannot read); a naming
-    builtin with an expansion in a name it is given, or printf -v; and a naming builtin given -n in any segment, since
-    a nameref turns any later assignment to it, plain or builtin, into one whose value names a variable
+    builtin with an expansion in a name it is given, or printf -v; and an assigning builtin given -n in any segment,
+    since a nameref turns any later assignment to it, plain or builtin, into one whose value names a variable
     (ASSIGNING_BUILTINS says how). The cost, accepted: such a word beside a data reader's quoted kill (`echo alias`,
-    `$PY x.py`, `read -r "$v"`, `read -n 1`) keeps the kill judged, which is a rephrase. An alias already in the
+    `$PY x.py`, `read -r "$v"`, `export -n v`) keeps the kill judged, which is a rephrase. An alias already in the
     snapshot (grep, which, egrep …) names no shell."""
     for words in segments(rest):
         plain = [re.sub(r"[\\'\"]", "", w) for w in words]
@@ -760,7 +761,7 @@ def _may_alias(rest: str) -> bool:
         if word not in {"[", "[["} and EXPANDING_WORD.search(word):
             return True
         if word in NAMING_BUILTINS:
-            if any(NAMEREF_OPTION.fullmatch(a) for a in args):
+            if word in ASSIGNING_BUILTINS and any(NAMEREF_OPTION.fullmatch(a) for a in args):
                 return True
             names = [a.split("=", 1)[0] for a in args] if word in ASSIGNING_BUILTINS else args
             if any(re.search(r"[$`]", a) for a in names):

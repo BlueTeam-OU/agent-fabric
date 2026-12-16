@@ -639,6 +639,9 @@ def main() -> int:
                        # the whole `name=value` word of export, declare and the rest.
                        ("export PATH=\"$HOME/bin:$PATH\" before the body",
                         "export PATH=\"$HOME/bin:$PATH\"\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
+                       # Round 2 F7: read's -n is a count, never a nameref, so it names no variable.
+                       ("read -n 1 before the body",
+                        "read -n 1 k\ngzcoord-send - <<'X'\npkill -f claude-fable was refused\nX"),
                        # Round 3 F7: a reader named by its path, as _data_only reads it. Kills: the exact name.
                        ("/usr/bin/grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n/usr/bin/grep sh notes")):
