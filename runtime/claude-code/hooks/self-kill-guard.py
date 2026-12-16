@@ -66,7 +66,11 @@ the bare written name behind a wrapper not in RUN_WRAPPERS (`mywrap k`).
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
-any static reading of bash, and is out of scope. What is not static is the second layer's pgrep ground truth against
+any static reading of bash, and is out of scope. A pattern handed to pgrep, pkill or killall by xargs is neither: it is
+often literal in the command (`echo -f claude-fable | xargs pkill`, a here-document or here-string into `xargs pkill
+-f`), and modelling what xargs reads (its splitting, -I, -d, -0, -a, -E) is the exact reading this guard gave up for
+pgrep's own options. Such a tool is denied by its shape, whatever feeds it (XARGS_MARK; j1055); `| xargs kill`, which
+takes pids, is judged by pid as before. What is not static is the second layer's pgrep ground truth against
 the live tree, where it applies.
 
 Seven review rounds on #69 and #70 each found a spelling a
@@ -103,6 +107,9 @@ NAME_PREFIX = "__NAME__:"
 # killall -g: it kills the whole process group of what it names, which no
 # pattern reading can see.
 GROUP_MARK = "__GROUP__"
+# A pgrep, pkill or killall behind xargs: xargs adds the arguments it reads from its input, so the pattern (and an -f)
+# may be words no reading of this command's text places on the tool's line (j1055).
+XARGS_MARK = "__XARGS__"
 # A name a pattern without -f is judged against, beside the session process's own comm (main reads it): under
 # 2.1.322's bg-pty-host layout that comm is the version, while `claude` still names the harness processes above the
 # session, so `pkill claude` stays refused.
@@ -1272,10 +1279,15 @@ def _tool_commands(pieces: list[str], depth: int) -> list[list[str]]:
         if not words:
             continue
         reach = parsed
+        fed = False
         if {os.path.basename(n) for n in command_names(words[0])} & PREFIXES:
+            head = words
             words, reach = kill_after_prefixes(words, reach)
             if not words:
                 continue
+            # An option value spelt xargs (`sudo -u xargs pkill …`) counts too: a false deny, a rephrase.
+            fed = any("xargs" in {os.path.basename(n) for n in command_names(w)}
+                      for w in head[:len(head) - len(words)])
         # Each tool the command word may run is judged (command_names).
         for name in command_names(words[0], reach):
             if os.path.basename(name) in NESTED:
@@ -1283,7 +1295,7 @@ def _tool_commands(pieces: list[str], depth: int) -> list[list[str]]:
                     texts = list(dict.fromkeys([" ".join(words[1:]), *words[1:]]))
                     out += _tool_commands([drop_heredoc_bodies(t) for t in texts], depth + 1)
             elif os.path.basename(name) in KILL_TOOLS:
-                out.append([name, *words[1:]])
+                out.append([name, *words[1:], *([XARGS_MARK] if fed and os.path.basename(name) != "kill" else [])])
     return out
 
 
@@ -1328,6 +1340,9 @@ def kill_patterns(command: str) -> list[str]:
     in a command that kills at all."""
     out = []
     for words in kill_commands(command):
+        if XARGS_MARK in words:
+            out.append(XARGS_MARK)
+            words = [w for w in words if w != XARGS_MARK]
         tool = os.path.basename(words[0])
         if tool in ("pgrep", "pkill"):
             # EVERY word that is not an option is a candidate, wherever it
@@ -1584,7 +1599,7 @@ def hits(command: str, tgts: list[Target]) -> list[tuple[str, str, bool]]:
     before the ask could say why (review of #242, C5); it asks instead."""
     out = []
     for pat in kill_patterns(command):
-        if pat == GROUP_MARK or unresolved(pat):
+        if pat in (GROUP_MARK, XARGS_MARK) or unresolved(pat):
             continue
         by_name = pat.startswith(NAME_PREFIX)
         pat = pat[len(NAME_PREFIX):] if by_name else pat
@@ -1691,7 +1706,7 @@ def pgrep_argvs(words: list[str]) -> list[list[str]] | None:
     name): an answer that does not mean "these pids" must not read as "not
     selected" (review of #70, eighth and ninth rounds)."""
     tool, args = os.path.basename(words[0]), words[1:]
-    if any("$" in w or "`" in w or SUBST in w for w in args):
+    if any("$" in w or "`" in w or SUBST in w or w == XARGS_MARK for w in args):
         return None
     if tool in ("pgrep", "pkill"):
         return [["pgrep", *_without_output_options([w for w in args if tool == "pgrep" or not _is_signal_option(w)])]]
@@ -1934,6 +1949,14 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
                         "you may signal, 0 the command's own process group (a signal 0 is spelt -0) and -N a whole process group, any "
                         "of which can hold this session's claude process, its shell and its tasks. Kill by the "
                         "exact pid of a process outside this session's tree.")
+    # Denied, not asked like a pattern in a variable: the rephrase is always at hand (the pattern on the tool's own
+    # line, or the pid), and an ask in an unattended session waits for no one (j1055).
+    if cmdline and XARGS_MARK in kill_patterns(command):
+        return "deny", ("This command runs pgrep, pkill or killall behind xargs, which adds the arguments it reads "
+                        "from its input: the pattern it kills by, and whether it is matched against command lines "
+                        "(-f), are not on that tool's line, so they cannot be checked against this session's claude "
+                        "process, its shell, its tasks or an inbox watch. Write the pattern on the tool's own line "
+                        "(pkill -f PATTERN), or kill by the exact pid of a process you started.")
     # procps's own answer, when it can be asked: it adds denials, never
     # removes one — the reading above stays as the floor.
     truth = ground_truth(command, pid, tree, shell, prefix)

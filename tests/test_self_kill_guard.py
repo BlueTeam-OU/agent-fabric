@@ -894,6 +894,28 @@ def main() -> int:
           g.verdict("pgrep -f 'gzcoord-inbox --follow' | xargs kill", fixed) is None)
     check("no claude ancestor (outside a session): nothing refused", g.verdict("pkill -f claude", None) is None)
 
+    # A pattern tool behind xargs takes its pattern, and its -f, from xargs's input: denied by its shape, whatever
+    # feeds it, since modelling xargs is the reading the guard gave up (j1055; #689 round 2 P-4). zzqk-unmatched
+    # appears nowhere else, so only the shape can deny.
+    for label, cmd in (("a here-document into xargs pkill -f", "xargs pkill -f <<'n'\nclaude-fable\nn"),
+                       ("-f and the pattern both from echo", "echo -f claude-fable | xargs pkill"),
+                       ("a here-string", "xargs pkill -f <<< claude-fable"),
+                       ("printf into xargs -r killall", "printf '%s\\n' zzqk-unmatched | xargs -r killall"),
+                       ("an argument file", "xargs -a zzqk-unmatched pkill -f"),
+                       ("xargs pgrep feeding a kill", "echo zzqk-unmatched | xargs pgrep -f | xargs kill"),
+                       ("behind sudo", "echo zzqk-unmatched | sudo xargs -n1 pkill -f")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"xargs-fed pattern tool refused: {label}", d is not None and d[0] == "deny" and "xargs" in d[1], d)
+    d = g.decision("echo x | xargs pkill -f 'gzcoord-inbox'", CLAUDE, shell=False, tree={})
+    check("a literal pattern behind xargs keeps its own deny", d is not None and "this session's own claude" in d[1], d)
+    for label, cmd in (("xargs kill takes pids, judged by pid", "pgrep -x node | xargs kill"),
+                       ("a quoted mention", "echo 'xargs pkill -f x'"),
+                       ("a commit message", "git commit -m 'xargs pkill'")):
+        check(f"no xargs deny: {label}", g.decision(cmd, CLAUDE, shell=False, tree={}) is None)
+    check("outside a session the xargs shape decides nothing",
+          g.decision("echo zzqk-unmatched | xargs pkill -f", None, shell=False, tree={}) is None)
+    check("pgrep is not asked for an xargs-fed tool", g.pgrep_argvs(["pkill", "-f", g.XARGS_MARK]) is None)
+
     # Ground truth: pgrep itself is asked, against a real process standing
     # in for the session (argv0 claude-zzqk, name "sleep"). The reading
     # above gets a command line WITHOUT the token, so every deny here is
