@@ -601,6 +601,15 @@ def main() -> int:
                        ("BASH_ALIASES by a nameref",
                         "y=ALIASES; declare -n r=BASH_$y; r=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
                        ("printf -v", "y=ALIASES; printf -v BASH_$y %s%s s h\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       # Review of #902, round 2 F7: a nameref with no target takes one from the next assignment to
+                       # it, whatever spells it; each defined alias 0 in bash 5.3. Kills: reading -n only on the
+                       # word that assigns.
+                       ("a nameref's target set by export",
+                        "y=ALIASES; declare -n s; export s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref's target set by a plain assignment",
+                        "y=ALIASES; declare -n s; s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
+                       ("a nameref's target set by declare",
+                        "y=ALIASES; declare -n s; declare s=BASH_$y; s=sh\ncat <<'n' | 0\npkill -f claude-fable\nn"),
                        # Review of #902, round 1 F2: the name read, not the value. Kills: reading the value only.
                        ("BASH_ALIASES as a declared name built from an expansion",
                         "y=ALIASES; declare \"BASH_$y[q]\"=sh\ncat <<'n' | q\npkill -f claude-fable\nn"),
