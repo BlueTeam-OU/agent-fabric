@@ -564,6 +564,19 @@ def main() -> int:
                        ("if … fi | time -p sh", "if true; then\ncat <<'n'\npkill -f claude-fable\nn\nfi | time -p sh"),
                        ("for … done | taskset -c 0 bash",
                         "for i in 1; do\ncat <<'n'\npkill -f claude-fable\nn\ndone | taskset -c 0 bash"),
+                       # j1057 (#689 round 4, pre-existing): the Bash tool's shell expands aliases, so an alias may
+                       # name the shell that reads the body or open its block. Kills: _may_alias -> False, for the
+                       # alias=sh spellings and the nameref; the others are caught by other readings as well.
+                       ("an alias opening the block", "alias x='{'\nx\ncat <<'n'\npkill -f claude-fable\nn\n} | sh"),
+                       ("an alias naming sh", "alias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("a quoted alias builtin", "'al'ias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("builtin alias", "builtin alias x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("BASH_ALIASES", "BASH_ALIASES[x]=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("an expanded command word", "a=alias; $a x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("a globbed command word", "al?as x=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("BASH_ALIASES by a nameref",
+                        "y=ALIASES; declare -n r=BASH_$y; r[x]=sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
+                       ("printf -v", "printf -v $v sh\ncat <<'n' | x\npkill -f claude-fable\nn"),
                        ("an unquoted body joined over its delimiter",
                         "cat <<A >/dev/null\nx\\\nA\ncat <<'Y'\nA\npkill -f claude-fable\nY"),
                        ("a here-document inside a shell's body", "bash <<'EOF'\ncat <<'Y'\nEOF\npkill -f claude-fable\nY")):
@@ -581,6 +594,11 @@ def main() -> int:
                        ("git add . after the body", "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\ngit add ."),
                        ("time -p grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\ntime -p grep sh notes"),
+                       # j1057: _may_alias passes a test's [ and a group's {. Kills: dropping the [ exemption.
+                       ("[ -f x ] after the body",
+                        "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n[ -f x ] && echo y"),
+                       ("a { … } group after the body",
+                        "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n{ echo y; } >/dev/null"),
                        # Round 3 F7: a reader named by its path, as _data_only reads it. Kills: the exact name.
                        ("/usr/bin/grep sh after the body",
                         "gzcoord-send - <<'X'\npkill -f claude-fable was refused\nX\n/usr/bin/grep sh notes")):

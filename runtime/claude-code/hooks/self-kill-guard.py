@@ -618,7 +618,7 @@ def drop_heredoc_bodies(text: str) -> str:
     pre-existing), and which closer ends which block is bash's to say (_runs_a_shell). A commit message quoting a
     kill beside a later `bash x.sh` is then a rephrase."""
     rest = _drop_bodies(text, lambda line: not SHELLS.search(line) and not _expands_outside_reader(line))
-    return text if rest != text and _runs_a_shell(rest) else rest
+    return text if rest != text and (_runs_a_shell(rest) or _may_alias(rest)) else rest
 
 
 def _blank_quoted(text: str) -> str:
@@ -697,6 +697,57 @@ def _system_reader(word: str) -> bool:
     return word in readers or (os.path.dirname(word) + "/" in SYSTEM_BIN and os.path.basename(word) in readers)
 
 
+def _command_word(words: list[str]) -> int:
+    """The index of a simple command's command word: past compound keywords (and `time -p`), assignments and the
+    prefixes the guard knows with their options."""
+    i = 0
+    while i < len(words) and (words[i] in COMPOUND or WRAPPER_OPERAND.fullmatch(words[i])):
+        # time's one option, so `time -p grep sh notes` has grep as its command word.
+        i += 2 if words[i] == "time" and words[i + 1:i + 2] == ["-p"] else 1
+    while i < len(words) and os.path.basename(words[i]) in PREFIXES:
+        takes = VALUE_OPTIONS.get(os.path.basename(words[i]), set())
+        i += 1
+        while i < len(words) and (words[i].startswith("-") or WRAPPER_OPERAND.fullmatch(words[i])):
+            i += 2 if words[i] in takes else 1
+    return i
+
+
+# The builtins that assign a variable they are given by name: with an expansion among their words, the name may be
+# BASH_ALIASES, spelled so no word holds it (`y=ALIASES; declare -n r=BASH_$y; r[x]=sh`).
+NAMING_BUILTINS = {"declare", "typeset", "local", "export", "readonly", "read", "mapfile", "readarray"}
+# A command word bash may make into another by expansion, brace expansion or a glob (`$a`, `{al,}ias`, `al?as`);
+# `[` and `[[` are tests (a group's `{` and `}` are COMPOUND, never a command word).
+EXPANDING_WORD = re.compile(r"[$`{}\[\]*?]")
+
+
+def _may_alias(rest: str) -> bool:
+    """Whether `rest` (the command with its dropped bodies left out) may define an alias. The Bash tool's shell
+    expands aliases (its snapshot sets expand_aliases, read back 2026-12-16), and bash expands one on every line read
+    after its definition, inside the harness's eval as well: `alias x='{'` NL `x` NL `cat <<'n'` NL … NL `n` NL
+    `} | sh` ran the body, and `alias x=sh` NL `cat <<'n' | x` hands it to a shell no reading of the opening line
+    can see (j1057; #689 round 4, pre-existing). Which name an alias makes is the shell's to say, so any definition
+    keeps every body judged: `alias` or BASH_ALIASES as any word, quotes and backslashes removed (`'al'ias`,
+    `\\alias`, `builtin alias`, `printf -v 'BASH_ALIASES[x]' sh`); a command word bash may expand into another
+    (`$a x=sh`, `{al,}ias x=sh`; which also catches `} | "$SHELL"`, a shell _runs_a_shell cannot read); and a
+    naming builtin with an expansion among its words, or printf -v. The cost, accepted: such a word beside a data
+    reader's quoted kill (`echo alias`, `$PY x.py`, `read -r "$v"`) keeps the kill judged, which is a rephrase. An
+    alias already in the snapshot (grep, which, egrep …) names no shell."""
+    for words in segments(rest):
+        plain = [re.sub(r"[\\'\"]", "", w) for w in words]
+        if any(w == "alias" or "BASH_ALIASES" in w for w in plain):
+            return True
+        i = _command_word(plain)
+        if i >= len(plain):
+            continue
+        word, args = plain[i], plain[i + 1:]
+        if word not in {"[", "[["} and EXPANDING_WORD.search(word):
+            return True
+        if (word in NAMING_BUILTINS and any(re.search(r"[$`]", a) for a in args)) \
+                or (word == "printf" and any(a.startswith("-v") for a in args)):
+            return True
+    return False
+
+
 def _runs_a_shell(rest: str) -> bool:
     """Whether `rest` (the command with its dropped bodies left out) may hand a block to a shell: a shell as the
     command word of any simple command, behind compound keywords (and `time -p`), assignments and the prefixes the
@@ -707,19 +758,11 @@ def _runs_a_shell(rest: str) -> bool:
     in an argument run nothing, and searching the raw text for the names denied data-only commands main passes
     (review of #694, round 1 F2). The cost, accepted: a shell's name as another program's argument (`ls ~/sh`, pinned
     in the tests, or `which bash`) beside a dropped body keeps it judged, since that program may be the wrapper. `.` and `source` only as the command word: no wrapper execs a builtin, and `git
-    add .` is common. A quoted or variable shell (`fi | "bash"`, `fi | $SHELL`) is not seen here; a `{` or `(` left
-    open on its line is caught by heredoc_operators instead. Linear in the text: a regex here once crossed every blank
-    line from every line start (review of #694, round 1 F3)."""
+    add .` is common. A quoted shell (`fi | "bash"`) is not seen here, and a variable one (`fi | $SHELL`) is
+    _may_alias's; a `{` or `(` left open on its line is caught by heredoc_operators instead. Linear in the text: a
+    regex here once crossed every blank line from every line start (review of #694, round 1 F3)."""
     for words in segments(_blank_quoted(rest)):
-        i = 0
-        while i < len(words) and (words[i] in COMPOUND or WRAPPER_OPERAND.fullmatch(words[i])):
-            # time's one option, so `time -p grep sh notes` has grep as its command word.
-            i += 2 if words[i] == "time" and words[i + 1:i + 2] == ["-p"] else 1
-        while i < len(words) and os.path.basename(words[i]) in PREFIXES:
-            takes = VALUE_OPTIONS.get(os.path.basename(words[i]), set())
-            i += 1
-            while i < len(words) and (words[i].startswith("-") or WRAPPER_OPERAND.fullmatch(words[i])):
-                i += 2 if words[i] in takes else 1
+        i = _command_word(words)
         if i < len(words) and os.path.basename(words[i]) in BLOCK_SHELLS:
             return True
         if i < len(words) and not _system_reader(words[i]) \
