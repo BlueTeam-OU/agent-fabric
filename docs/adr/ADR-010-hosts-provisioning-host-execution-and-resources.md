@@ -164,7 +164,13 @@ that killed the host without privilege and without anything going stale.
     directory) is the exception: only an active job holds it, whichever
     field names it, or a process of the account standing in it (a
     process table that cannot be read holds it too); a linked worktree
-    stays held by any active, queued, paused or blocked job. Each run
+    stays held by any active, queued, paused or blocked job, unless
+    only jobs that are not active name it and its checked-out commit is
+    on the remote default branch as last fetched: its work has landed,
+    and a later job recorded against the copy holds no build there, so
+    it is released as a main clone is, a process standing in it still
+    keeping it. A head not on that branch, or a branch that cannot be
+    read, keeps it held; tidy fetches nothing (A 2026-12-15). Each run
     that reaches the checkouts names every one it looked at, "no build
     output" where there is none, so a run that frees nothing can be
     checked (A 2026-12-01).
@@ -317,3 +323,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-08 | The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim | §2, §5 rules 9 and 15, §7 (j1362) |
 | 2026-12-09 | A rustup account's cargo reaches the cpu shim through a per-login wrapper | §5 rule 9: the October rejection of a per-login shim is narrowed (#834, j1362, j1397) |
 | 2026-12-12 | Provisioning's privileged surface: batching only inside the account's own shell; a probe error stops the run | §5 rule 6: what a probe's error means; §5 rule 17 (#663, j168, j73) |
+| 2026-12-15 | A landed worktree is held only by an active job | §5 rule 13: a linked worktree whose head is on the remote default branch is released like a main clone (j1469) |
