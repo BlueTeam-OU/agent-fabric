@@ -28,6 +28,7 @@ class ScriptedChild:
 
     def __init__(self, script: dict[int, str] | None = None, back_after: int = 0) -> None:
         self.script, self.back_after = script or {}, back_after
+        self.max_handed = 10**9   # wait_ok brings the child back only while fewer hand-overs than this were made
         self.state = "ok"
         self.events: list[tuple[str, str]] = []   # ("send"|"settle"|"pause"|"wait_ok", record id or "")
         self.delivered: list[str] = []            # record ids the receiver took, in arrival order
@@ -54,6 +55,9 @@ class ScriptedChild:
             s.finish(False, "the child ended")
         elif how == "refused":
             s.finish(False, "the daemon refused it: overloaded")
+        elif how == "restarting":
+            self.state = "restarting"
+            s.finish(False, "the InterWeave channel is restarting")
         # "silent": never finished
         return s
 
@@ -67,7 +71,7 @@ class ScriptedChild:
         self.events.append(("wait_ok", ""))
         if self.state == "ok":
             return True
-        if self.back_after >= 0 and timeout_s > 0:
+        if self.state == "restarting" and self.back_after >= 0 and timeout_s > 0 and self.handed < self.max_handed:
             self.state = "ok"
             return True
         return False
@@ -154,6 +158,33 @@ class PartsInOrder(Scratch):
         self.assertEqual(len(logs), 3)
         self.assertIn("no roster row", logs[0])
 
+    def test_an_off_channel_fails_at_once_and_is_not_waited_for(self):
+        child = ScriptedChild()
+        child.state = "off"
+        logs: list[str] = []
+        started = time.monotonic()
+        results = carrier_over(self, child, logs).send_to(["h/bob"], request(), 30.0, retry=True)
+        self.assertEqual(results, {"h/bob": (False, "the InterWeave channel is off")})
+        self.assertEqual((child.handed, child.pauses), (1, []))
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_refused_line_is_not_retried(self):
+        for why in ("the child refused the line: too long", "the daemon refused it: route-unavailable"):
+            with self.subTest(why=why):
+                child = ScriptedChild()
+                child.send = lambda c, t, w=0, _why=why: cc.failed(_why)   # type: ignore[method-assign]
+                results = carrier_over(self, child, []).send_to(["h/bob"], request(), 30.0, retry=True)
+                self.assertEqual(results, {"h/bob": (False, why)})
+                self.assertEqual(child.pauses, [])
+
+    def test_a_later_never_sent_reason_does_not_hide_an_earlier_one_that_may_have_been_delivered(self):
+        child = ScriptedChild({1: "ended", 2: "restarting"})
+        child.max_handed = 2   # the child is not back for a third try
+        results = carrier_over(self, child, []).send_to(["h/bob"], request(), 30.0, retry=True)
+        self.assertEqual(results, {"h/bob": (False, "the child ended")})
+        self.assertFalse(cc.never_sent(results["h/bob"][1]), "unknown stays unknown")
+        self.assertEqual(child.handed, 2)
+
     def test_a_retry_is_stopped_by_the_child_being_stopped(self):
         child = ScriptedChild({1: "ended"})
         child.pause = lambda seconds: True   # type: ignore[method-assign]
@@ -188,8 +219,6 @@ class FanOut(Scratch):
         self.assertEqual({a: r[0] for a, r in results.items()}, {f"h/{n}": True for n in names}, (results, logs))
         self.assertTrue(any("wedged" in line for line in logs), "the wedge happened: " + str(logs))
         self.assertLess(took, 60, "inside the budget")
-        # Every ask reached the child's successor: it wrote one file (or its own listener already took it) per peer.
-        self.assertEqual(sum(1 for r in results.values() if r[0]), 32)
 
     def test_without_retry_the_same_wedge_loses_sends_and_says_so(self):
         """Positive control for the test above: the failure is real without `retry`."""

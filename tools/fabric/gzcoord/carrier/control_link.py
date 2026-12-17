@@ -853,7 +853,7 @@ class Carrier:
         and the request's ttl_s, which the child would still deliver after agentd had reported it unsent.
 
         `retry`: a send that failed for a reason a later child may not share (the child ended under it, did not drain its
-        input, was restarting, answered nothing, or the daemon refused it as overloaded) is handed over again, the same
+        input, was restarting, answered nothing, or the daemon refused it as overloaded: a transient reason, never an `off` channel or a refused line) is handed over again, the same
         record under the same id, after BACKOFF_S and once the child is `ok`, until `wait_s` is spent. The wedged-child kill
         (Child._write) fails every send that child held, and one fan-out of 32 asks lost ten to twenty of them to it (j334).
         A copy the first try did deliver arrives twice: every receiver keeps the first of an id (accept()'s seen set, fabric-ctl's
@@ -866,7 +866,7 @@ class Carrier:
         results = self._round(targets, record, min(start + per, final) if retry else final)
         rnd = 0
         while retry:
-            again = [a for a, (ok, why) in results.items() if not ok and not _permanent(why)]
+            again = [a for a, (ok, why) in results.items() if not ok and _transient(why)]
             left = final - time.monotonic()
             if not again or left <= 0:
                 break
@@ -875,8 +875,13 @@ class Carrier:
             rnd += 1
             if not self.child.wait_ok(final - time.monotonic()):
                 break
-            # A round that ran out of time before it handed anything over says nothing new: the earlier failure is the cause.
-            results.update({a: r for a, r in self._round(again, record, min(time.monotonic() + per, final)).items() if r[1] != OUT_OF_TIME})
+            for a, r in self._round(again, record, min(time.monotonic() + per, final)).items():
+                # A round that ran out of time before it handed anything over says nothing new, and a later "never left"
+                # (the channel restarting) must not replace an earlier "the child ended under it", which may have been
+                # delivered: fabric-ctl reads never_sent() to say "nothing sent", and a re-run of an action is no retry.
+                if r[1] == OUT_OF_TIME or (not r[0] and never_sent(r[1]) and not never_sent(results[a][1])):
+                    continue
+                results[a] = r
         return results
 
     def _round(self, addresses: list[str], record: dict, deadline: float) -> dict[str, tuple[bool, str]]:
@@ -929,9 +934,16 @@ def part_label(record: dict) -> str:
     return "the first record"
 
 
-def _permanent(why: str) -> bool:
-    """A failure no later try changes: no roster row for the address, or a record this account may not loop back."""
-    return why.startswith("no roster row") or why.startswith("this account (")
+_TRANSIENT = ("the child ended", "the child does not drain", "the InterWeave channel is restarting", "no answer from the child")
+
+
+def _transient(why: str) -> bool:
+    """A failure a later child may not share. An allow-list: an `off` channel, a refused line, a roster miss or a refused
+    loopback fails at once, so fabric-ctl's `sent-all` is never held for a budget by a failure no wait changes. The daemon's
+    own refusal is retried only as Overloaded, the one the receiver's rate bounds clear (InterWeave's ruling: retry under the same id)."""
+    if why.startswith("the daemon refused it:"):
+        return "overloaded" in why.lower()
+    return why.startswith(_TRANSIENT)
 
 
 # ── fabric-ctl's socket ──────────────────────────────────────────────
