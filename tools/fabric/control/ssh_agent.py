@@ -34,6 +34,7 @@ running would START one, and a read op must not change what it reads.
 """
 from __future__ import annotations
 
+import json
 import os
 import pwd
 import re
@@ -51,6 +52,9 @@ MAX_TEXT = 300
 MAX_ARGS = 64
 MAX_CGROUP = 16
 MAX_DROP_INS = 64
+# The reply is posted as a JSON string inside a JSON message and the relay refuses over 128 KiB: control characters
+# grow sevenfold by that double encoding, so the element caps alone do not bound the size. Measured as posted.
+MAX_POSTED_BYTES = 100_000
 
 # `ssh-add -l`: "<bits> <fingerprint> <comment> (<TYPE>)"; the comment may hold spaces and parentheses, the type is the last group.
 _KEY_LINE = re.compile(r"(\d+) (\S+) (.*) \(([A-Za-z0-9@._-]+)\)", re.ASCII)
@@ -158,23 +162,45 @@ def _agent(pid: int, props: dict[str, str], proc: str) -> dict:
     return out
 
 
+# ssh-agent's getopt string is "cDdksE:a:O:P:t:": a cluster such as `-Da /path` or `-Da/path` is valid, and the options
+# that take a value take the rest of the word, else the next word.
+_VALUE_OPTS = "EaOPt"
+
+
+def _socket_words(argv: list) -> list[tuple[int, int]]:
+    """Where the command line names the agent's socket, as (word index, offset in that word): the socket text is
+    argv[index][offset:]. One parse for _socket (which path to ask) and _redact (what to hide), so they cannot disagree."""
+    found, i = [], 1   # word 0 is the program
+    while i < len(argv):
+        w = argv[i]
+        if w == "--" or not w.startswith("-") or w == "-":
+            break   # getopt stops at the first word that is no option
+        for j in range(1, len(w)):
+            if w[j] in _VALUE_OPTS:
+                if j + 1 < len(w):
+                    value_at = (i, j + 1)
+                elif i + 1 < len(argv):
+                    value_at, i = (i + 1, 0), i + 1
+                else:
+                    break
+                if w[j] == "a":
+                    found.append(value_at)
+                break
+        i += 1
+    return found
+
+
 def _redact(argv: list, sock: str | None) -> tuple[list, int]:
-    """The command line as the reply carries it: the socket path (after `-a`, joined to it, or anywhere in an argument)
-    is the one capability-bearing name on it and is never handed to the caller. Capped at MAX_ARGS; returns the dropped count."""
-    out, skip = [], False
-    for a in argv:
-        if skip:
-            out.append("<socket>")
-            skip = False
-        elif a == "-a":
-            out.append(a)
-            skip = True
-        elif a.startswith("-a") and len(a) > 2:
-            out.append("-a<socket>")
+    """The command line as the reply carries it: the socket path (as _socket_words finds it, or anywhere in a word) is the
+    one capability-bearing name on it and is never handed to the caller. Every word is clipped; capped at MAX_ARGS; returns the dropped count."""
+    hidden = dict(_socket_words(argv))
+    out = []
+    for i, a in enumerate(argv):
+        if i in hidden:
+            a = a[:hidden[i]] + "<socket>"
         elif sock and sock in a:
-            out.append(a.replace(sock, "<socket>"))
-        else:
-            out.append(_clip(a))
+            a = a.replace(sock, "<socket>")
+        out.append(_clip(a))   # after the replacement: the clip can then never keep a part of the path
     return out[:MAX_ARGS], max(0, len(out) - MAX_ARGS)
 
 
@@ -182,12 +208,9 @@ def _socket(agent: dict, runtime_dir: str | None) -> str | None:
     """Where this unit's agent listens: the `-a <path>` its command line names, else the socket unit's own
     $XDG_RUNTIME_DIR/ssh-agent.socket (ssh-agent.socket's ListenStream, which hands `ssh-agent -D` its descriptor)."""
     argv = agent.get("cmdline") or []
-    for i, a in enumerate(argv[:-1]):
-        if a == "-a" and os.path.isabs(argv[i + 1]):
-            return argv[i + 1]
-    for a in argv:
-        if a.startswith("-a/"):
-            return a[2:]
+    for i, off in _socket_words(argv):
+        if os.path.isabs(argv[i][off:]):
+            return argv[i][off:]
     return os.path.join(runtime_dir, "ssh-agent.socket") if runtime_dir else None
 
 
@@ -216,7 +239,7 @@ def _keys(run: Run, home: str | None, sock: str | None) -> dict:
         return {"status": "unknown", "reason": "ssh-add -l exited 0 and listed nothing"}
     out: dict[str, Any] = {"status": "ok", "loaded": loaded}
     if len(lines) > MAX_KEYS:
-        out["truncated"] = len(lines) - MAX_KEYS
+        out["truncated"] = {"loaded": len(lines) - MAX_KEYS}
     return out
 
 
@@ -257,7 +280,31 @@ def section(home: str | None = None, run: Run = _run, proc: str = "/proc", runti
         agent["cmdline"], dropped = _redact(agent["cmdline"], sock)
         if dropped:
             agent["truncated"] = {**agent.get("truncated", {}), "cmdline": dropped}
-    return out
+    return _fit(out)
+
+
+def _posted(section: dict) -> int:
+    return len(json.dumps(json.dumps(section)))
+
+
+def _fit(section: dict) -> dict:
+    """Drop list tails, largest list first, until the reply as posted fits MAX_POSTED_BYTES; each drop is counted in
+    `truncated` (shown by the table), never silent."""
+    def lists() -> list[tuple[list, dict, str]]:
+        found = []
+        for holder, key in ((section.get("agent"), "cmdline"), (section.get("agent"), "cgroup"), (section["unit"], "drop_ins"), (section["keys"], "loaded")):
+            if isinstance(holder, dict) and isinstance(holder.get(key), list) and holder[key]:
+                found.append((holder[key], holder, key))
+        return found
+    while _posted(section) > MAX_POSTED_BYTES:
+        candidates = lists()
+        if not candidates:
+            break   # nothing left to drop: every remaining string is clipped, so this is small
+        items, holder, key = max(candidates, key=lambda c: len(json.dumps(c[0])))
+        keep = len(items) // 2
+        holder["truncated"] = {**holder.get("truncated", {}), key: holder.get("truncated", {}).get(key, 0) + len(items) - keep}
+        holder[key] = items[:keep]
+    return section
 
 
 def _tick_now(pid: int, proc: str) -> int | None:

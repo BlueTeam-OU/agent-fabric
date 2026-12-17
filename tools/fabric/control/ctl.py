@@ -2190,6 +2190,11 @@ def _table_ssh_agent(rs: list) -> list[str]:
     Everything the account sent is escaped; a field it could not read is `?`, never a guess."""
     def lim(v: Any) -> str:
         return esc(S(v)) if v is not None else "?"
+
+    def more(holder: Any, key: str) -> list[str]:
+        """A list the account's reply capped says how many it dropped: a hidden drop-in is what this verb exists to show."""
+        n = dig(dig(holder, "truncated"), key)
+        return [f"    ... {S(n)} more {key.replace('_', '-')} not shown (--json shows what the account sent)"] if _finite(n) else []
     lines = []
     for r in rs:
         u = r.get("sshAgent")
@@ -2214,8 +2219,10 @@ def _table_ssh_agent(rs: list) -> list[str]:
             core = agent.get("core_limit")
             own = agent.get("environ_owner")
             lines.append(esc(f"{pad}cmdline   " + (" ".join(S(a) for a in cmd) if isinstance(cmd, list) else "?")))
+            lines += more(agent, "cmdline")
             for ln in (cg if isinstance(cg, list) else ["?"]):
                 lines.append(esc(f"{pad}cgroup    {S(ln)}"))
+            lines += more(agent, "cgroup")
             lines.append(esc(f"{pad}core      " + (f"soft {lim(core.get('soft'))} hard {lim(core.get('hard'))}" if isinstance(core, dict) else "?")
                              + f"  (unit LimitCORE {lim(dig(unit, 'limit_core') if dig(unit, 'limit_core') is not UNDEFINED else None)})"))
             lines.append(esc(f"{pad}environ   " + (f"owner uid {lim(own.get('uid'))} ({lim(own.get('user'))})" if isinstance(own, dict) else "?")))
@@ -2223,11 +2230,13 @@ def _table_ssh_agent(rs: list) -> list[str]:
         lines.append(esc(f"{pad}unit      {lim(dig(unit, 'fragment') if dig(unit, 'fragment') is not UNDEFINED else None)}"))
         for p in (drop if isinstance(drop, list) else []):
             lines.append(esc(f"{pad}drop-in   {S(p)}"))
+        lines += more(unit, "drop_ins")
         k = u.get("keys")
         st = dig(k, "status")
         if st == "ok" and isinstance(k.get("loaded"), list):
             for e in k["loaded"]:
                 lines.append(esc(f"{pad}key       {S(dig(e, 'bits'))} {S(dig(e, 'fingerprint'))} {S(dig(e, 'comment'))} ({S(dig(e, 'type'))})"))
+            lines += more(k, "loaded")
         elif st == "unknown":
             lines.append(esc(f"{pad}keys      unknown: {S(nullish(dig(k, 'reason'), ''))}"))
         else:

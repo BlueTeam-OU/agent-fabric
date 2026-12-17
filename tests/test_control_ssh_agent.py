@@ -207,6 +207,42 @@ class Logic(Base):
         self.assertEqual(s["unit"]["truncated"], {"drop_ins": 36})
         self.assertTrue(all(len(p) <= ssh_agent.MAX_TEXT + 1 for p in s["unit"]["drop_ins"]))
 
+    def test_getopt_clusters_naming_the_socket_are_redacted_and_used(self) -> None:
+        sock = "/run/user/1020/agent-x.sock"
+        for argv in (b"/usr/bin/ssh-agent\0-Da\0" + sock.encode() + b"\0", b"/usr/bin/ssh-agent\0-Da" + sock.encode() + b"\0",
+                     b"/usr/bin/ssh-agent\x00-t\x00300\x00-a\x00" + sock.encode() + b"\0"):
+            self.write_proc(4242, cmdline=argv)
+            fake = Fake()
+            s = self.section(fake)
+            self.assertEqual(fake.ran("ssh-add")[0][1]["SSH_AUTH_SOCK"], sock, argv)
+            self.assertNotIn(sock, json.dumps(s), argv)
+        self.write_proc(4242, cmdline=b"/usr/bin/ssh-agent\0-D\0--\0-a\0/not/a/socket\0")   # after `--` nothing is an option
+        self.assertIn("/not/a/socket", json.dumps(self.section(Fake())))
+
+    def test_an_argument_holding_the_socket_path_is_clipped_after_the_replacement(self) -> None:
+        self.write_proc(4242, cmdline=b"/usr/bin/ssh-agent\x00-D\x00-a\x00/run/user/1020/agent-x.sock\x00--\x00--x=/run/user/1020/agent-x.sock" + b"y" * 40000 + b"\0")
+        s = self.section(Fake())
+        self.assertTrue(all(len(a) <= ssh_agent.MAX_TEXT + 1 for a in s["agent"]["cmdline"]))
+        self.assertNotIn("agent-x.sock", json.dumps(s))
+
+    def test_the_reply_as_posted_fits_whatever_control_characters_the_account_sends(self) -> None:
+        # Each control character is 7 bytes once the reply is a JSON string inside a JSON message (review of #905, round 2).
+        self.write_proc(4242, cmdline=b"/usr/bin/ssh-agent\0" + (b"\x01" * 300 + b"\0") * 80)
+        s = self.section(Fake())
+        self.assertLessEqual(len(json.dumps(json.dumps(s))), ssh_agent.MAX_POSTED_BYTES)
+        self.assertGreater(s["agent"]["truncated"]["cmdline"], 16)   # said, with the element caps' own drop counted in
+        self.assertGreater(len(s["agent"]["cmdline"]), 0)   # positive control: some of it is kept
+
+    def test_the_table_says_how_many_rows_were_dropped(self) -> None:
+        many = b"/usr/bin/ssh-agent\0" + b"x\0" * 200
+        self.write_proc(4242, cmdline=many)
+        s = self.section(Fake(show=show_text(DropInPaths=" ".join(f"/d/{i}.conf" for i in range(100)))))
+        rs = ctl.rows([{"login": "a", "host": "h", "address": "h/a"}],
+                      [{"kind": "reply", "from": "h/a", "op": "ssh-agent", "latency_ms": 1, "data": {"ssh-agent": s}}])
+        table = ctl.table("ssh-agent", rs)
+        self.assertIn("... 36 more drop-ins not shown", table)
+        self.assertIn("... 137 more cmdline not shown", table)
+
     def test_a_systemd_that_prints_no_drop_in_property_is_unknown_not_no_drop_ins(self) -> None:
         text = "".join(f"{k}={v}\n" for k, v in SHOW.items() if k != "DropInPaths")
         s = self.section(Fake(show=text))
