@@ -104,7 +104,7 @@ class Tree(unittest.TestCase):
 
 
 class Refresh(Tree):
-    """--refresh: the account's copy replaced without a pull request, through arm_policy.write_threshold_cache."""
+    """--refresh: the account's copy replaced without a pull request, through arm_policy.write_copy, the copy's one writer."""
 
     SETTINGS = "fix-org/settings"
 
@@ -212,6 +212,24 @@ class Refresh(Tree):
     def test_the_help_does_not_claim_no_api_call_for_refresh(self):
         out = subprocess.run([BIN, "--help"], capture_output=True, text=True, env={**os.environ, "AGENT_FABRIC_PYTHON": sys.executable}, timeout=60)
         self.assertIn("Rendering makes no API call; --refresh does.", " ".join(out.stdout.split()))
+
+    def test_a_fork_under_a_projects_marker_is_told_no_copy_is_kept_and_the_note_offers_no_refresh(self):
+        wc = self.clone("fork", "git@github.com:someone/fork.git")
+        write(os.path.join(wc, ".agent-fabric-project"), "fix\n")
+        with self.assertRaises(git_rules.GitRulesError) as cm:
+            git_rules.refresh(wc, operator=self.op, api=lambda *a, **k: self.fail("an API call"))
+        self.assertEqual(str(cm.exception), "no copy is kept for someone/fork: it is no remote of project fix, whose working copy this is")
+        out = git_rules.render(wc, operator=self.op, engine=self.eng)
+        self.assertEqual(len(out.notes), 1, out.notes)
+        self.assertNotIn("--refresh", out.notes[0])
+        # A repository that is another project's remote is no remote of the marker's project either.
+        write(os.path.join(self.op, "projects", "registry.json"), json.dumps({"projects": {
+            "fix": {"client": "c", "remotes": [f"git@github.com:{REPO}.git"], "default_branch": "trunk"},
+            "oth": {"client": "c", "remotes": ["git@github.com:someone/fork.git"], "default_branch": "trunk"}}}))
+        with self.assertRaises(git_rules.GitRulesError) as cm:
+            git_rules.refresh(wc, operator=self.op, api=lambda *a, **k: self.fail("an API call"))
+        self.assertIn("no remote of project fix", str(cm.exception))
+        # Control: the project's own repository is offered it (test_the_line_about_a_missing_copy_names_the_command).
 
     def test_the_policy_reader_itself_refuses_a_repository_no_project_has_and_writes_nothing(self):
         with self.assertRaises(arm_policy.PolicyUnavailable) as cm:

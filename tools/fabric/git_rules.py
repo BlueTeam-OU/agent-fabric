@@ -7,7 +7,7 @@ CONTRACT (bin/fabric-git-rules is the command; session-start.py and freshness.py
            policy), a blank line, the rendered text; nothing else, exit 0.
   stderr   one `fabric-git-rules: <reason>` line on failure, nothing on stdout, exit 1; a usage error exits 2.
   No API call and no write: the account's copy of the policy and of the repository's git.md is read as
-  arm_policy.load left it (write_threshold_cache).
+  arm_policy.load or --refresh left it (arm_policy.write_copy).
 
   --refresh  the one way to replace that copy without a pull request: it reads the repository's policy and git.md from the
            settings repository as load does (GitHub API calls) and writes the copy through arm_policy.write_copy, the
@@ -268,7 +268,10 @@ def _render(working_copy: str | None, repo: str | None, operator: str | None, en
     if target.repo and target.project:
         copy, why = _copy_of(target.repo)
         if copy is None:
-            notes.append(f"agent-fabric: {why}; `fabric-git-rules --refresh` reads it again; no repository layer is available, so the operator's text (else the engine's) is given, "
+            # --refresh refuses a repository that is no remote of its project (a fork under the project's marker): the
+            # hint is given only where the command can succeed.
+            hint = "`fabric-git-rules --refresh` reads it again; " if _is_remote_of_project(registry, target) else ""
+            notes.append(f"agent-fabric: {why}; {hint}no repository layer is available, so the operator's text (else the engine's) is given, "
                          f"on the fleet's policy values.")
     if copy is not None:
         policy = copy["policy"]
@@ -352,6 +355,13 @@ def changed(session: str, working_copy: str | None, state: str | None = None) ->
     return last is None or last != (os.path.realpath(working_copy) if working_copy else "")
 
 
+def _is_remote_of_project(registry: dict, target: Target) -> bool:
+    """Whether the repository is one of its project's remotes. The working-copy route takes the project from a marker
+    and the repository from the origin, so a fork can have a project and still no copy: load writes none for it."""
+    found = arm_policy.project_of(registry, target.repo) if target.repo else None
+    return found is not None and found[0] == target.project
+
+
 def _registered_spelling(spec: dict, typed: str) -> str:
     """`typed` in the spelling of the registry remote that names the same repository (project_of matches without case).
     Used by target_of's --repo route for render and refresh alike, so the copy one writes is the copy the other reads;
@@ -388,6 +398,8 @@ def _refresh(working_copy: str | None, repo: str | None, operator: str | None, t
         raise GitRulesError("no repository to refresh: the directory has no GitHub origin (pass --repo <owner>/<name>)")
     if not target.project:
         raise GitRulesError(f"no copy is kept for {target.repo}: it is no registered project's")
+    if not _is_remote_of_project(registry, target):
+        raise GitRulesError(f"no copy is kept for {target.repo}: it is no remote of project {target.project}, whose working copy this is")
     try:
         got = arm_policy.refresh_copy(target.repo, root=operator, registry=registry, **({} if api is None else {"api": api}))
     except (arm_policy.PolicyError, arm_policy.PolicyUnavailable) as e:
