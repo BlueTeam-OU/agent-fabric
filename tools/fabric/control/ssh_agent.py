@@ -1,7 +1,7 @@
 """tools/fabric/control/ssh_agent.py — the `ssh-agent` read op (j248, REQUEST 01a27f78-523a-75c1-a1d7-15b4850d1d18).
 
 WHY. A key loaded into an account's ssh-agent is only as safe as the agent holding it: the same process before and after
-the load, a core limit of 0, an environ the account alone owns, no drop-in that changes any of it. The operator checks that
+the load, a core limit of 0, an environ no other process can read, no drop-in that changes any of it. The operator checks that
 from outside the account, and a direct /proc read of another login is refused by policy ("another login's processes are
 reached only through the fabric's commands"), so the account's own control agent reads its own agent and says what it saw.
 
@@ -12,8 +12,12 @@ CONTRACT  (an operator's read, unsigned; not in opnames.PUBLIC_OPS; the request 
            Paths only: a drop-in's text is never read (it may carry an Environment= value).
     agent  None unless the unit is active with a MainPID; else
            {"pid", "start_tick": /proc/<pid>/stat field 22, "started": ExecMainStartTimestamp as systemd prints it,
-            "cmdline": [argv...], "cgroup": [lines of /proc/<pid>/cgroup], "core_limit": {"soft", "hard"},
-            "environ_owner": {"uid", "user"}, "unreadable": [field names that could not be read]}
+            "cmdline": [argv...] (the socket path an `-a` names is replaced by "<socket>"),
+            "cgroup": [lines of /proc/<pid>/cgroup], "core_limit": {"soft", "hard"},
+            "environ_owner": {"uid", "user"}: the owner of the /proc/<pid>/environ file. A healthy ssh-agent
+            makes itself non-dumpable, so the kernel gives its /proc files to root: root is the protective value,
+            and the account's own uid would mean other processes of the account can read the agent's memory,
+            "unreadable": [field names that could not be read], "truncated": {field: dropped count} when capped}
            A field that could not be read is null and named in `unreadable`: never a plausible default.
     keys   {"status": "ok", "loaded": [{"bits", "fingerprint", "comment", "type"}]}   `ssh-add -l` listed them
            {"status": "none"}                 the agent holds no identity (ssh-add exit 1)
@@ -44,6 +48,9 @@ _PROPS = ("LoadState", "ActiveState", "SubState", "MainPID", "ExecMainStartTimes
 # Bounds on what a request's reply may carry from a process the account runs: an agent's comment is whatever its owner typed.
 MAX_KEYS = 200
 MAX_TEXT = 300
+MAX_ARGS = 64
+MAX_CGROUP = 16
+MAX_DROP_INS = 64
 
 # `ssh-add -l`: "<bits> <fingerprint> <comment> (<TYPE>)"; the comment may hold spaces and parentheses, the type is the last group.
 _KEY_LINE = re.compile(r"(\d+) (\S+) (.*) \(([A-Za-z0-9@._-]+)\)", re.ASCII)
@@ -76,8 +83,10 @@ def _show(run: Run, home: str | None) -> dict[str, str]:
         lines = [ln for ln in (r.stderr or "").strip().splitlines() if ln.strip()]
         raise _Unknown(f"systemctl --user show exited {r.returncode}" + (f": {_clip(lines[-1])}" if lines else ""))
     props = dict(ln.split("=", 1) for ln in (r.stdout or "").splitlines() if "=" in ln)
-    if "LoadState" not in props or "ActiveState" not in props:
-        raise _Unknown("systemctl --user show answered without LoadState and ActiveState")
+    # DropInPaths too: a systemd that does not know it prints nothing, which must not read as "no drop-ins".
+    missing = [k for k in ("LoadState", "ActiveState", "DropInPaths") if k not in props]
+    if missing:
+        raise _Unknown(f"systemctl --user show answered without {' and '.join(missing)}")
     return props
 
 
@@ -87,9 +96,13 @@ class _Unknown(Exception):
 
 def _unit(props: dict[str, str]) -> dict:
     # `show` prints a property it has no value for as an empty string; that is "none", not a value.
-    drop_ins = [p for p in props.get("DropInPaths", "").split(" ") if p]
-    return {"name": UNIT, "load": props["LoadState"], "active": props["ActiveState"], "sub": props.get("SubState") or None,
-            "fragment": props.get("FragmentPath") or None, "drop_ins": drop_ins, "limit_core": props.get("LimitCORE") or None}
+    drop_ins = [_clip(p) for p in props["DropInPaths"].split(" ") if p]
+    out = {"name": UNIT, "load": props["LoadState"], "active": props["ActiveState"], "sub": props.get("SubState") or None,
+           "fragment": _clip(props["FragmentPath"]) if props.get("FragmentPath") else None, "drop_ins": drop_ins[:MAX_DROP_INS],
+           "limit_core": props.get("LimitCORE") or None}
+    if len(drop_ins) > MAX_DROP_INS:
+        out["truncated"] = {"drop_ins": len(drop_ins) - MAX_DROP_INS}
+    return out
 
 
 def _start_tick(stat_text: str) -> int:
@@ -131,14 +144,38 @@ def _agent(pid: int, props: dict[str, str], proc: str) -> dict:
         return {"uid": uid, "user": user}
 
     read("start_tick", lambda: _start_tick(text("stat")))
-    read("cmdline", lambda: [_clip(a) for a in text("cmdline").rstrip("\0").split("\0")])
+    # Whole, here: _socket needs the real `-a` path; section() redacts it before the reply leaves.
+    read("cmdline", lambda: text("cmdline").rstrip("\0").split("\0"))
     read("cgroup", lambda: [_clip(ln) for ln in text("cgroup").splitlines()])
     read("core_limit", lambda: _core_limit(text("limits")))
     read("environ_owner", environ_owner)
     if out["started"] is None:
         unreadable.append("started")
     out["unreadable"] = unreadable
+    if isinstance(out["cgroup"], list) and len(out["cgroup"]) > MAX_CGROUP:
+        out["truncated"] = {"cgroup": len(out["cgroup"]) - MAX_CGROUP}
+        out["cgroup"] = out["cgroup"][:MAX_CGROUP]
     return out
+
+
+def _redact(argv: list, sock: str | None) -> tuple[list, int]:
+    """The command line as the reply carries it: the socket path (after `-a`, joined to it, or anywhere in an argument)
+    is the one capability-bearing name on it and is never handed to the caller. Capped at MAX_ARGS; returns the dropped count."""
+    out, skip = [], False
+    for a in argv:
+        if skip:
+            out.append("<socket>")
+            skip = False
+        elif a == "-a":
+            out.append(a)
+            skip = True
+        elif a.startswith("-a") and len(a) > 2:
+            out.append("-a<socket>")
+        elif sock and sock in a:
+            out.append(a.replace(sock, "<socket>"))
+        else:
+            out.append(_clip(a))
+    return out[:MAX_ARGS], max(0, len(out) - MAX_ARGS)
 
 
 def _socket(agent: dict, runtime_dir: str | None) -> str | None:
@@ -148,6 +185,9 @@ def _socket(agent: dict, runtime_dir: str | None) -> str | None:
     for i, a in enumerate(argv[:-1]):
         if a == "-a" and os.path.isabs(argv[i + 1]):
             return argv[i + 1]
+    for a in argv:
+        if a.startswith("-a/"):
+            return a[2:]
     return os.path.join(runtime_dir, "ssh-agent.socket") if runtime_dir else None
 
 
@@ -202,5 +242,27 @@ def section(home: str | None = None, run: Run = _run, proc: str = "/proc", runti
         return {**out, "keys": {"status": "unknown", "reason": "the unit is active and has no MainPID"}}
     agent = _agent(pid, props, proc)
     out["agent"] = agent
-    out["keys"] = _keys(run, home, _socket(agent, runtime_dir))
+    sock = _socket(agent, runtime_dir)
+    if agent["start_tick"] is None:
+        # The process was gone (or unreadable) when read: connecting to the socket of a socket-activated unit would start
+        # a new agent and report ITS keys under a pid that no longer exists.
+        out["keys"] = {"status": "unknown", "reason": "the agent's /proc entry could not be read (it may have exited during the read); ssh-add was not asked"}
+    else:
+        out["keys"] = _keys(run, home, sock)
+        # An agent that exited after the read above and was replaced (or started by the connection itself) is not the one
+        # whose pid and start tick the reply names.
+        if out["keys"]["status"] in ("ok", "none") and _tick_now(pid, proc) != agent["start_tick"]:
+            out["keys"] = {"status": "unknown", "reason": "the agent's start tick changed while ssh-add was asked: not the process this reply names"}
+    if isinstance(agent["cmdline"], list):
+        agent["cmdline"], dropped = _redact(agent["cmdline"], sock)
+        if dropped:
+            agent["truncated"] = {**agent.get("truncated", {}), "cmdline": dropped}
     return out
+
+
+def _tick_now(pid: int, proc: str) -> int | None:
+    try:
+        with open(os.path.join(proc, str(pid), "stat"), encoding="utf-8", errors="replace") as fh:
+            return _start_tick(fh.read())
+    except (OSError, ValueError, IndexError):
+        return None

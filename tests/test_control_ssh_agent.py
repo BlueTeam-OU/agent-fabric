@@ -91,7 +91,8 @@ class Logic(Base):
         self.assertEqual(a["cmdline"], ["/usr/bin/ssh-agent", "-D"])
         self.assertEqual(a["cgroup"], ["0::/user.slice/user-1020.slice/ssh-agent.service"])
         self.assertEqual(a["core_limit"], {"soft": "0", "hard": "unlimited"})
-        self.assertEqual(a["environ_owner"]["uid"], os.getuid())
+        # The owner of the /proc file as read: a real, non-dumpable ssh-agent shows root here (docstring), the fixture's file is ours.
+        self.assertEqual(a["environ_owner"]["uid"], os.stat(os.path.join(self.proc, "4242", "environ")).st_uid)
         self.assertEqual(a["unreadable"], [])
         self.assertEqual(s["keys"], {"status": "ok", "loaded": [{"bits": 256, "fingerprint": FP, "comment": "me@host", "type": "ED25519"}]})
 
@@ -144,11 +145,15 @@ class Logic(Base):
         self.assertEqual(ssh_agent.section(self.tmp, run=missing, proc=self.proc)["status"], "unknown")
 
     def test_a_process_that_vanished_leaves_fields_null_and_named(self) -> None:
-        s = ssh_agent.section(self.tmp, run=Fake(show=show_text(MainPID="999")), proc=self.proc, runtime_dir="/run/user/1020")
+        fake = Fake(show=show_text(MainPID="999"))
+        s = ssh_agent.section(self.tmp, run=fake, proc=self.proc, runtime_dir="/run/user/1020")
         a = s["agent"]
         self.assertEqual({k: a[k] for k in ("start_tick", "cmdline", "cgroup", "core_limit", "environ_owner")}, dict.fromkeys(("start_tick", "cmdline", "cgroup", "core_limit", "environ_owner")))
         self.assertEqual(sorted(a["unreadable"]), ["cgroup", "cmdline", "core_limit", "environ_owner", "start_tick"])
         self.assertEqual(a["started"], "Wed 2026-12-16 10:00:00 UTC")   # what systemd said stays
+        # F2 (review of #905 round 1): connecting would start a new agent on a socket-activated unit and report its keys under this pid.
+        self.assertEqual(s["keys"]["status"], "unknown")
+        self.assertEqual(fake.ran("ssh-add"), [])
 
     def test_no_secret_reaches_the_output(self) -> None:
         # The environ holds TOKEN and a drop-in file holds an Environment=: only the owner and the path come out.
@@ -158,6 +163,55 @@ class Logic(Base):
         self.assertIn("core.conf", json.dumps(s))   # positive control: the path is there
         self.assertNotIn(SECRET, json.dumps(s))
         self.assertNotIn("/run/user/1020/ssh-agent.socket", json.dumps(s))
+
+    def test_the_socket_path_is_not_in_the_reply_whichever_way_the_command_line_names_it(self) -> None:
+        sock = "/run/user/1020/agent-x.sock"
+        for argv in (b"/usr/bin/ssh-agent\0-D\0-a\0" + sock.encode() + b"\0", b"/usr/bin/ssh-agent\0-D\0-a" + sock.encode() + b"\0",
+                     b"/usr/bin/ssh-agent\0--x=" + sock.encode() + b"\0-a\0" + sock.encode() + b"\0"):
+            self.write_proc(4242, cmdline=argv)
+            fake = Fake()
+            s = self.section(fake)
+            self.assertEqual(fake.ran("ssh-add")[0][1]["SSH_AUTH_SOCK"], sock, argv)   # positive control: the real path was used
+            self.assertNotIn(sock, json.dumps(s), argv)
+            self.assertIn("<socket>", json.dumps(s))
+
+    def test_a_relative_joined_socket_argument_is_redacted_too(self) -> None:
+        self.write_proc(4242, cmdline=b"/usr/bin/ssh-agent\0-arel.sock\0")
+        s = self.section(Fake())
+        self.assertEqual(s["agent"]["cmdline"], ["/usr/bin/ssh-agent", "-a<socket>"])
+
+    def test_an_agent_replaced_while_ssh_add_ran_is_unknown(self) -> None:
+        fake = Fake()
+        real = fake.__call__
+
+        def swap(argv, *, env, timeout=5):
+            r = real(argv, env=env, timeout=timeout)
+            if argv[0] == "ssh-add":
+                with open(os.path.join(self.proc, "4242", "stat"), "w", encoding="utf-8") as fh:
+                    fh.write(STAT.replace("987654321", "987654999"))
+            return r
+        s = ssh_agent.section(self.tmp, run=swap, proc=self.proc, runtime_dir="/r")
+        self.assertEqual(s["keys"]["status"], "unknown")
+        self.assertIn("start tick changed", s["keys"]["reason"])
+
+    def test_oversized_lists_are_capped_and_counted(self) -> None:
+        many = b"/usr/bin/ssh-agent\0" + b"x\0" * 500
+        self.write_proc(4242, cmdline=many)
+        with open(os.path.join(self.proc, "4242", "cgroup"), "w", encoding="utf-8") as fh:
+            fh.write("0::/a\n" * 100)
+        drops = " ".join(f"/d/{'p' * 400}{i}.conf" for i in range(100))
+        s = self.section(Fake(show=show_text(DropInPaths=drops)))
+        self.assertEqual((len(s["agent"]["cmdline"]), len(s["agent"]["cgroup"]), len(s["unit"]["drop_ins"])),
+                         (ssh_agent.MAX_ARGS, ssh_agent.MAX_CGROUP, ssh_agent.MAX_DROP_INS))
+        self.assertEqual(s["agent"]["truncated"], {"cgroup": 84, "cmdline": 437})
+        self.assertEqual(s["unit"]["truncated"], {"drop_ins": 36})
+        self.assertTrue(all(len(p) <= ssh_agent.MAX_TEXT + 1 for p in s["unit"]["drop_ins"]))
+
+    def test_a_systemd_that_prints_no_drop_in_property_is_unknown_not_no_drop_ins(self) -> None:
+        text = "".join(f"{k}={v}\n" for k, v in SHOW.items() if k != "DropInPaths")
+        s = self.section(Fake(show=text))
+        self.assertEqual(s["status"], "unknown")
+        self.assertIn("DropInPaths", s["reason"])
 
     def test_the_socket_is_the_one_the_command_line_names_else_the_socket_units(self) -> None:
         self.write_proc(4242, cmdline=b"/usr/bin/ssh-agent\0-D\0-a\0/run/user/1020/agent-x.sock\0")
