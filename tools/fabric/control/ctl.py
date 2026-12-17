@@ -208,7 +208,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("deaf", "Each account whose session is idle with no inbox watch while work waits (j188): how the watch ended and for how long.",
          "fabric-ctl all deaf", usage=(("<login|all> deaf", None),), options=COMMON),
     Verb("ssh-agent", "Each account's own ssh-agent.service: whether it is active, its MainPID and start, command line, cgroup, core limit, who owns its environ, the unit's drop-ins, and the keys it holds as ssh-add -l lists them (fingerprint, comment, type). Never key material; an absent unit or no agent is said.",
-         "fabric-ctl platform-ops-gzapp ssh-agent", usage=(("<login|all> ssh-agent", "an operator's read of the account's own user unit ssh-agent.service and the keys loaded in it"),), options=COMMON),
+         "fabric-ctl db-admin ssh-agent", usage=(("<login|all> ssh-agent", "an operator's read of the account's own user unit ssh-agent.service and the keys loaded in it"),), options=COMMON),
     Verb("presence", "Whether each account has a session running, since when, as which role.", "fabric-ctl all presence",
          usage=(("<login|all> presence", "any placed account may ask"),), options=COMMON),
     Verb("state", "Each account's newest state record, as the account itself keeps and answers it: one table row each, asked of the accounts under any carrier.",

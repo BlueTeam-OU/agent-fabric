@@ -20,7 +20,7 @@ from control import agentd, ctl, ops, ssh_agent  # noqa: E402
 OPERATOR = "develop-qzapp/user"
 ME = {"login": "me", "host": "develop-qzapp", "address": "develop-qzapp/me"}
 FP = "SHA256:" + "A" * 43
-SECRET = "S3CRET-MARKER-must-not-appear"
+CANARY = "canary-value-must-not-appear"
 # comm holds a space and parentheses: field 22 is found after the LAST ')'.
 STAT = "4242 (ssh-agent (x) y) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654321 12345 100 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n"
 LIMITS = ("Limit                     Soft Limit           Hard Limit           Units     \n"
@@ -67,7 +67,7 @@ class Base(unittest.TestCase):
         d = os.path.join(self.proc, str(pid))
         os.makedirs(d, exist_ok=True)
         for name, body in (("stat", STAT), ("limits", LIMITS), ("cgroup", "0::/user.slice/user-1020.slice/ssh-agent.service\n"),
-                           ("environ", f"SSH_AUTH_SOCK=/x\0TOKEN={SECRET}\0")):
+                           ("environ", f"SSH_AUTH_SOCK=/x\0CANARY_VAR={CANARY}\0")):
             with open(os.path.join(d, name), "w", encoding="utf-8") as fh:
                 fh.write(body)
         with open(os.path.join(d, "cmdline"), "wb") as fh:
@@ -122,9 +122,9 @@ class Logic(Base):
         self.assertNotIn("/run/user", json.dumps(k))
 
     def test_a_line_not_in_the_list_form_is_unknown_and_not_echoed(self) -> None:
-        k = self.section(Fake(add=(0, f"256 {FP} ok (ED25519)\n{SECRET}\n", "")))["keys"]
+        k = self.section(Fake(add=(0, f"256 {FP} ok (ED25519)\n{CANARY}\n", "")))["keys"]
         self.assertEqual(k["status"], "unknown")
-        self.assertNotIn(SECRET, json.dumps(k))
+        self.assertNotIn(CANARY, json.dumps(k))
 
     def test_a_comment_with_spaces_and_parentheses_keeps_its_type(self) -> None:
         k = self.section(Fake(add=(0, f"4096 {FP} work key (2026) laptop (RSA)\n256 {FP} b (ED25519-SK)\n", "")))["keys"]
@@ -156,12 +156,12 @@ class Logic(Base):
         self.assertEqual(fake.ran("ssh-add"), [])
 
     def test_no_secret_reaches_the_output(self) -> None:
-        # The environ holds TOKEN and a drop-in file holds an Environment=: only the owner and the path come out.
+        # The environ holds CANARY_VAR and a drop-in file holds an Environment=: only the owner and the path come out.
         with open(os.path.join(self.tmp, "core.conf"), "w", encoding="utf-8") as fh:
-            fh.write(f"[Service]\nEnvironment=TOKEN={SECRET}\n")
+            fh.write(f"[Service]\nEnvironment=CANARY_VAR={CANARY}\n")
         s = self.section(Fake(show=show_text(DropInPaths=os.path.join(self.tmp, "core.conf"))))
         self.assertIn("core.conf", json.dumps(s))   # positive control: the path is there
-        self.assertNotIn(SECRET, json.dumps(s))
+        self.assertNotIn(CANARY, json.dumps(s))
         self.assertNotIn("/run/user/1020/ssh-agent.socket", json.dumps(s))
 
     def test_the_socket_path_is_not_in_the_reply_whichever_way_the_command_line_names_it(self) -> None:
@@ -336,7 +336,7 @@ class Wiring(unittest.TestCase):
         self.assertTrue(agentd.accept({"content": json.dumps(body)}, me=ME, operators={OPERATOR}, accounts=set(), ttl_s=30, seen=agentd.Seen())["ok"])
 
     def test_fabric_ctl_asks_it_of_any_login_and_prints_a_table_and_json_row(self) -> None:
-        a = ctl.parse_args(["platform-ops-gzapp", "ssh-agent"])
+        a = ctl.parse_args(["db-admin", "ssh-agent"])
         self.assertEqual(a["op"], "ssh-agent")
         self.assertEqual(ctl.parse_args(["all", "ssh-agent", "--json"])["op"], "ssh-agent")
         with tempfile.TemporaryDirectory(prefix="sa") as tmp:
@@ -352,7 +352,7 @@ class Wiring(unittest.TestCase):
         for want in ("ssh-agent.service active (running)", "pid 4242", "tick 987654321", "cmdline   /usr/bin/ssh-agent -D", "soft 0 hard unlimited",
                      "LimitCORE 0", "core.conf", f"key       256 {FP} evil\\x1b[2Jcomment (ED25519)"):
             self.assertIn(want, table)
-        self.assertNotIn(SECRET, table)
+        self.assertNotIn(CANARY, table)
 
     def test_the_table_says_an_absent_unit_and_an_unanswered_account(self) -> None:
         absent = ssh_agent.section("/nonexistent", run=Fake(show=show_text(LoadState="not-found", ActiveState="inactive", MainPID="0")))
