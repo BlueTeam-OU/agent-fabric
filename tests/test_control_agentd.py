@@ -1422,5 +1422,24 @@ class JobsSweep(unittest.TestCase):
 
 
 
+
+class PartsBound(unittest.TestCase):
+    NOW = 1_800_000_000_000.0
+
+    @staticmethod
+    def req(ts_ms, ttl):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ts_ms / 1000)) + ".000Z"
+        return {"ts": stamp, "ttl_s": ttl}
+
+    def test_the_bound_is_the_requests_remaining_life_up_to_the_constant(self):
+        for ttl, left, want in ((120, 0, 100.0), (60, 0, 60.0), (120, 70, 50.0)):
+            with self.subTest(ttl=ttl, left=left):
+                self.assertEqual(agentd.parts_bound_s(self.req(self.NOW - left * 1000, ttl), self.NOW), want)
+
+    def test_a_request_that_ran_out_still_gets_one_send_wait_and_one_without_a_clock_the_constant(self):
+        self.assertEqual(agentd.parts_bound_s(self.req(self.NOW - 500_000, 30), self.NOW), agentd.control_link.SEND_WAIT_S)
+        for bad in ({}, {"ts": "yesterday", "ttl_s": 30}, {"ts": "2026-12-14T00:00:00.000Z"}, {"ts": "2026-12-14T00:00:00.000Z", "ttl_s": [30]}):
+            self.assertEqual(agentd.parts_bound_s(bad, self.NOW), agentd.PARTS_BOUND_S, bad)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

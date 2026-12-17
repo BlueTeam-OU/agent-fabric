@@ -27,8 +27,16 @@ CONTRACT (ADR-029 rule 18, line for line):
              carrier brought it, so a request on both is answered once.
   budgets    a send is `"pending": false`: when its wait runs out the child
              cancels it, so nothing is left in the human store for a later
-             run to send. A send is never retried here. A request's send is
-             bounded by the request's ttl_s. The wait is the line's `wait_ms`
+             run to send. A send is never queued for a later child. Two sends are
+             handed over again (Carrier.send_to retry) when the child ended
+             under them, did not drain, was restarting, answered nothing or
+             was refused as overloaded: a request's send within its own
+             budget (a fan-out loses none to a wedged-child kill) and the
+             parts of a memory reply (Carrier.reply_in_order) within
+             agentd's PARTS_BOUND_S, each after BACKOFF_S and once the child
+             is `ok`, the same record under the same id, one part settled
+             before the next is handed over. A reply that is one record is
+             tried once. A request's send is bounded by the request's ttl_s. The wait is the line's `wait_ms`
              (an int, 0..86400000; the child refuses a line outside it and
              does not send): a reply's SEND_WAIT_S, a request's budget (the
              smaller of the ask's wait_s and the request's ttl_s, less any
@@ -422,7 +430,9 @@ class Child:
         self.argv, self.env, self._on_message, self._log, self._popen, self._backoff = argv, env, on_message, log, popen, backoff
         self.stopped = threading.Event()
         self._wait = wait_stop or self.stopped.wait
-        self.state = "restarting"
+        # A condition, not a poll: a sender that must wait for the child to come back wakes on the `ok` that ends its wait.
+        self._state_changed = threading.Condition()
+        self._state = "restarting"
         self.restarts = 0
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
@@ -434,11 +444,33 @@ class Child:
         self._answered_at = 0.0
         self._thread = threading.Thread(target=self._supervise, name="control-carrier-child", daemon=True)
 
+    @property
+    def state(self) -> str:
+        return self._state
+
+    @state.setter
+    def state(self, value: str) -> None:
+        with self._state_changed:
+            self._state = value
+            self._state_changed.notify_all()
+
+    def wait_ok(self, timeout_s: float) -> bool:
+        """True once the child's session is open, False when `timeout_s` passes or the child is stopped first."""
+        with self._state_changed:
+            self._state_changed.wait_for(lambda: self._state == "ok" or self.stopped.is_set(), max(0.0, timeout_s))
+            return self._state == "ok" and not self.stopped.is_set()
+
+    def pause(self, seconds: float) -> bool:
+        """A retry's backoff, ended early (True) only by the child being stopped; the supervisor's own wait, so a test's clock reaches both."""
+        return bool(self._wait(max(0.0, seconds)))
+
     def start(self) -> None:
         self._thread.start()
 
     def stop(self) -> None:
         self.stopped.set()
+        with self._state_changed:
+            self._state_changed.notify_all()
         with self._lock:
             proc = self._proc
         if proc is not None:
@@ -807,7 +839,8 @@ class Carrier:
             return failed("no roster row")
         return self.child.send(f"{peer}/{ENDPOINT}", frame(record), wait_s)
 
-    def send_to(self, addresses: Iterable[str], record: dict, wait_s: float) -> dict[str, tuple[bool, str]]:
+    def send_to(self, addresses: Iterable[str], record: dict, wait_s: float, *, retry: bool = False,
+                attempt_s: float | None = None) -> dict[str, tuple[bool, str]]:
         """One direct send per address, all handed to the child before any is waited on; every hand-over STARTS inside `wait_s`.
         The last may run WRITE_WAIT_S past it: a hand-over is not cut by this budget, because a line cut off half way leaves
         half a line in the child's pipe and Child._write ends the child as wedged for that. A waiter therefore allows the
@@ -817,8 +850,36 @@ class Carrier:
         ctl gave up at its budget + 5 s and the answer went to a closed socket). A send not yet handed over when the
         time is out is not made; it fails, never sent, and the relay carries it. Each hand-over carries the time LEFT as its
         child-side wait, not the whole budget: a send handed over late and held for the whole budget would outlive the deadline
-        and the request's ttl_s, which the child would still deliver after agentd had reported it unsent."""
-        deadline = time.monotonic() + wait_s
+        and the request's ttl_s, which the child would still deliver after agentd had reported it unsent.
+
+        `retry`: a send that failed for a reason a later child may not share (the child ended under it, did not drain its
+        input, was restarting, answered nothing, or the daemon refused it as overloaded) is handed over again, the same
+        record under the same id, after BACKOFF_S and once the child is `ok`, until `wait_s` is spent. The wedged-child kill
+        (Child._write) fails every send that child held, and one fan-out of 32 asks lost ten to twenty of them to it (j334).
+        A copy the first try did deliver arrives twice: every receiver keeps the first of an id (accept()'s seen set, fabric-ctl's
+        parts by slug and number). `attempt_s` caps one round's wait, so a reply's part that no daemon answers is tried again
+        within the bound rather than holding it whole. Without `retry` a failure is the answer, as it always was."""
+        start = time.monotonic()
+        final = start + wait_s
+        per = wait_s if attempt_s is None else attempt_s
+        targets = list(addresses)
+        results = self._round(targets, record, min(start + per, final) if retry else final)
+        rnd = 0
+        while retry:
+            again = [a for a, (ok, why) in results.items() if not ok and not _permanent(why)]
+            left = final - time.monotonic()
+            if not again or left <= 0:
+                break
+            if self.child.pause(min(BACKOFF_S[min(rnd, len(BACKOFF_S) - 1)], left)):
+                break
+            rnd += 1
+            if not self.child.wait_ok(final - time.monotonic()):
+                break
+            # A round that ran out of time before it handed anything over says nothing new: the earlier failure is the cause.
+            results.update({a: r for a, r in self._round(again, record, min(time.monotonic() + per, final)).items() if r[1] != OUT_OF_TIME})
+        return results
+
+    def _round(self, addresses: list[str], record: dict, deadline: float) -> dict[str, tuple[bool, str]]:
         started = [(a, self.start_send(a, record, max(0.0, deadline - time.monotonic())) if time.monotonic() < deadline else failed(OUT_OF_TIME)) for a in addresses]
         return {a: self.child.settle(s, deadline - time.monotonic()) for a, s in started}
 
@@ -826,16 +887,51 @@ class Carrier:
         """The same reply a relay copy was posted for, to the sender's own PeerId (in-process to the waiter when the
         sender is this account). Nothing here raises: the relay
         copy is posted first and is the record."""
+        self.reply_in_order(request, [reply], None)
+
+    def reply_in_order(self, request: dict, records: list[dict], bound_s: float | None) -> None:
+        """A reply and the parts that follow it, each settled before the next is handed to the child, so a fleet's burst
+        meets the child's pipe one send per account and never thirty at once (the 2026-12-14 harvest lost 6 of 31 accounts' parts).
+        With `bound_s` a part that fails is handed over again (send_to's retry) until the bound, the same record each time; a
+        part still unsent then, and every part after it, is journalled with its number and the reply's id, never dropped
+        silently. Without it (one reply) one attempt, as before."""
         op = request.get("op")
         if isinstance(op, str) and op in self.refused_ops:
             return
         to = request.get("from")
         if to == self.me:
-            self._route_reply(reply, self.me)   # the requester is this account: no peer to send to
+            for record in records:
+                self._route_reply(record, self.me)   # the requester is this account: no peer to send to
             return
-        ok, why = self.send_to([to], reply, SEND_WAIT_S)[to] if isinstance(to, str) else (False, "no sender")
-        if not ok:
-            self._log(f"reply {short_id(js.string(reply.get('id')))} to {js.slice(js.string(to), 60)} not sent: {why}")
+        final = None if bound_s is None else time.monotonic() + bound_s
+        for i, record in enumerate(records):
+            if not isinstance(to, str):
+                ok, why = False, "no sender"
+            elif final is None:
+                ok, why = self.send_to([to], record, SEND_WAIT_S)[to]
+            else:
+                ok, why = self.send_to([to], record, max(0.0, final - time.monotonic()), retry=True, attempt_s=SEND_WAIT_S)[to]
+            if not ok:
+                bound = "" if bound_s is None else f" within {bound_s:g} s"
+                for j, lost in enumerate(records[i:]):
+                    cause = why if j == 0 else f"{part_label(record)} was not sent"
+                    self._log(f"reply {short_id(js.string(lost.get('id')))} ({part_label(lost)}, to request "
+                              f"{short_id(js.string(lost.get('in_reply_to')))}) to {js.slice(js.string(to), 60)} not sent{bound}: {cause}")
+                return
+
+
+def part_label(record: dict) -> str:
+    """Which record of a memory reply this is, for a journal line: the first, or part n of m of a bundle."""
+    data = record.get("data")
+    part = data.get("part") if isinstance(data, dict) else None
+    if isinstance(part, dict):
+        return f"part {js.string(part.get('part'))} of {js.string(part.get('parts'))} of {js.slice(js.string(part.get('slug')), 60)}"
+    return "the first record"
+
+
+def _permanent(why: str) -> bool:
+    """A failure no later try changes: no roster row for the address, or a record this account may not loop back."""
+    return why.startswith("no roster row") or why.startswith("this account (")
 
 
 # ── fabric-ctl's socket ──────────────────────────────────────────────
@@ -1054,7 +1150,7 @@ class Server:
                 # Only the send budget loses the held time: the reply window stays the ask's whole wait_s, which fabric-ctl's own
                 # --timeout counts from after the hand-off (a window cut by the hold dropped late replies as no-waiter).
                 budget -= time.monotonic() - held_from
-            for address, (ok, why) in self.carrier.send_to(targets, rec, budget).items():
+            for address, (ok, why) in self.carrier.send_to(targets, rec, budget, retry=True).items():
                 put({"event": "sent", "to": address, "ok": ok, "why": why})
             put({"event": "sent-all"})
             end = time.monotonic() + wait_s
@@ -1293,6 +1389,9 @@ class Running:
 
     def reply(self, request: dict, reply: dict) -> None:
         self.carrier.reply(request, reply)
+
+    def reply_in_order(self, request: dict, records: list[dict], bound_s: float | None) -> None:
+        self.carrier.reply_in_order(request, records, bound_s)
 
     def begin(self) -> None:
         self.carrier.begin_inbox()
