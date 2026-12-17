@@ -15,7 +15,9 @@ THE RULE. A consuming run's stdout goes to the session or to a file, never throu
     matched as whole words, as inbox.py tests `"--replay" in argv`: `--replay=ID` drains.
   - Refused: `|` or `|&` after the run in its pipeline (`2>&1 |` included), and `tee` with it: a pipe of any kind
     keeps the rule one sentence, and a tee that is killed or filtered loses the same page. A run inside `$( … )`,
-    backticks or `<( … )`/`>( … )` is refused too: the page goes into another command, not the session.
+    backticks or `<( … )`/`>( … )` is refused too: the page goes into another command, not the session. So is a
+    command that stands under `coproc`: bash gives the coprocess a pipe for its stdout (read back 2026-12-17 with a
+    stub that logs `[ -p /dev/stdout ]`), and a `bash -c` that never reads it drops the page whole (j1095).
   - Allowed: the run bare, `> file`, `>> file`, `&> file` (the page is whole and can be read whole), and every run of
     the three read-only modes, piped or not. Stdout to /dev/null is allowed: it is outside the loss this guard was
     asked to fence (the page is discarded whole, not cut), and refusing it is the coordinator's call.
@@ -110,6 +112,8 @@ PIPES = {"|", "|&"}
 # The operators the lexer may glue into one punctuation token, longest first (self-kill-guard.py's OPERATOR).
 OPERATOR = re.compile(r"&>>|<<<|<<-?|>>|\|&|&&|\|\||;;|&>|>&|<&|<>|>\||[|;&\n()<>]")
 GROUP_WORDS = {"{", "}", "fi", "done", "esac"}
+# A reserved word that pipes the stdout of all it runs, as `|` does; read as a group word is, by the closed reading.
+COPROC = "coproc"
 SUBSTITUTION = re.compile(r"\$\(|`|<\(|>\(")
 # A loose word, for the closed reading: what ends it is an operator, a quote or an expansion mark.
 LOOSE_WORD = re.compile(r"[^\s;&|()<>`\"'$\\{}]+")
@@ -393,14 +397,16 @@ def refused(command: str) -> bool:
         return True
     toks = tokens(live)
     if toks is None:
-        return piped_or_captured and loosely_consuming(live)
+        return (piped_or_captured or re.search(rf"\b{COPROC}\b", live) is not None) and loosely_consuming(live)
     # live_text gives a runner's quoted payload back at the end of the text, not where it stood, and a double-quoted
     # payload is one word here: beside a runner, as beside a group or a substitution, positions are not read.
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
-    # `.` only as a command word: as an argument it is a path (`grep -rn gzcoord-inbox . | head`).
+    # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`).
+    if any(words[:1] == [COPROC] for words, _ in commands):
+        piped_or_captured = True
     closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks)
               or any(os.path.basename(t) in shape.RUNNERS for t in toks)
-              or any(words[:1] == [DOT] for words, _ in commands))
+              or any(words[:1] in ([DOT], [COPROC]) for words, _ in commands))
     if closed and piped_or_captured and loosely_consuming(live):
         return True
     for words, piped in commands:
