@@ -10,7 +10,7 @@ CONTRACT (bin/fabric-git-rules is the command; session-start.py and freshness.py
   arm_policy.load left it (write_threshold_cache).
 
   --refresh  the one way to replace that copy without a pull request: it reads the repository's policy and git.md from the
-           settings repository as load does (GitHub API calls) and writes the copy through write_threshold_cache, the
+           settings repository as load does (GitHub API calls) and writes the copy through arm_policy.write_copy, the
            copy's one writer. stdout one line: what was read (the policy file, the git.md state) and the copy's read_at;
            exit 0. Exit 1 with one stderr line, and the copy as it was, when the read or the write fails (a git.md that
            cannot be read included) or when no copy is kept for the repository (no registered project's, or the project's
@@ -138,7 +138,9 @@ def target_of(working_copy: str | None, repo: str | None, registry: dict, timeou
             found = arm_policy.project_of(registry, repo)
         except arm_policy.PolicyUnavailable as e:
             raise GitRulesError(str(e)) from None
-        return Target(repo, found[0], found[1]) if found else Target(repo, None, None)
+        # The copy is keyed on the spelling as written, and the registry's is the one spelling every route can agree on:
+        # a typed one differing in case would be matched but read and written under another name.
+        return Target(_registered_spelling(found[1], repo), found[0], found[1]) if found else Target(repo, None, None)
     top = workingcopy.toplevel(working_copy, **_bound(timeout)) if working_copy else None
     if not top:
         return Target(None, None, None)
@@ -351,9 +353,9 @@ def changed(session: str, working_copy: str | None, state: str | None = None) ->
 
 
 def _registered_spelling(spec: dict, typed: str) -> str:
-    """`typed` in the spelling of the registry remote that names the same repository. project_of matches without case,
-    but the copy is keyed on the spelling as written and its readers (the hooks, render) use the origin's: a copy
-    written under another case would be reported refreshed and read by nobody."""
+    """`typed` in the spelling of the registry remote that names the same repository (project_of matches without case).
+    Used by target_of's --repo route for render and refresh alike, so the copy one writes is the copy the other reads;
+    the hooks key on each clone's own origin, which agrees where the clone and the registry do."""
     want = workingcopy.canonical_remote(f"https://github.com/{typed}")
     for remote in spec.get("remotes") or []:
         if workingcopy.canonical_remote(remote) == want:
@@ -386,8 +388,6 @@ def _refresh(working_copy: str | None, repo: str | None, operator: str | None, t
         raise GitRulesError("no repository to refresh: the directory has no GitHub origin (pass --repo <owner>/<name>)")
     if not target.project:
         raise GitRulesError(f"no copy is kept for {target.repo}: it is no registered project's")
-    if repo and target.spec is not None:
-        target = target._replace(repo=_registered_spelling(target.spec, target.repo))
     try:
         got = arm_policy.refresh_copy(target.repo, root=operator, registry=registry, **({} if api is None else {"api": api}))
     except (arm_policy.PolicyError, arm_policy.PolicyUnavailable) as e:

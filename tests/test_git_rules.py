@@ -195,6 +195,10 @@ class Refresh(Tree):
         self.assertTrue(os.path.isfile(written), line)
         self.assertIn("copy of Fix-Org/Fix-Repo's policy", line)
         self.assertFalse(os.path.exists(branch_size.cache_path("fix-org/fix-repo")))
+        # Review of #904, F2: the render for the same typed name reads the copy the refresh wrote.
+        out = git_rules.render(repo="fix-org/fix-repo", operator=self.op, engine=self.eng)
+        self.assertEqual(out.notes, ())
+        self.assertIn("Fix-Org/Fix-Repo", out.header)
 
     def test_a_working_copy_whose_marker_is_not_utf8_is_one_line_not_a_traceback(self):
         wc = self.clone("badmarker", "")
@@ -231,10 +235,12 @@ class Refresh(Tree):
     def test_a_copy_that_cannot_be_written_is_a_failure_and_leaves_no_temporary(self):
         self.copy({"state": "absent"})
         before = self.age_copy()
-        with mock.patch.object(arm_policy.os, "replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(io.StringIO()):
+        err = io.StringIO()
+        with mock.patch.object(arm_policy.os, "replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
             with self.assertRaises(git_rules.GitRulesError) as cm:
                 self.refresh(self.api())
-        self.assertIn("could not be written", str(cm.exception))
+        self.assertEqual(err.getvalue(), "", "the writer said its own line beside the command's one")   # review of #904, F1
+        self.assertIn("could not be written (OSError: disk full)", str(cm.exception))
         with open(self.path(), "rb") as fh:
             self.assertEqual(fh.read(), before)
         self.assertEqual(os.listdir(os.path.dirname(self.path())), [os.path.basename(self.path())])
