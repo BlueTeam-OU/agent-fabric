@@ -3,7 +3,7 @@ role: "brand-comms"
 class: index
 description: "What brand-comms knows and where it lives."
 tier: 1
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 ---
 
 # brand-comms — knowledge index
@@ -14,22 +14,24 @@ session-start hook) — nothing below. Open a slice when its cue
 matches what you are doing; a `workflow` slice says how a kind of
 work is done here, so read the matching ones before that work.
 Paths are relative to this working copy; `../agent-fabric/` is the
-control plane checked out beside it.
+control plane checked out beside it, and `../blueteam-fabric/` the
+operator's repository beside that, which holds the roles, the
+domain and shared memory and the other instance data.
 
 ## charter
 
-- [`identities/roles/brand-comms/charter.md`](identities/roles/brand-comms/charter.md) — The company's public voice on every surface that is not the product: brand, bilingual copy, decks, the website's content, assets and what may be claimed.
+- [`../blueteam-fabric/identities/roles/brand-comms/charter.md`](../blueteam-fabric/identities/roles/brand-comms/charter.md) — The company's public voice on every surface that is not the product: brand, bilingual copy, decks, the website's content, assets and what may be claimed.
 
 ## brief
 
-- [`identities/roles/brand-comms/brief.md`](identities/roles/brand-comms/brief.md) — How brand-comms works day to day, in any project: authors every language, keeps the brand's source of authority its own, checks claims by audience, proposes and holds the gate while the owner decides.
+- [`../blueteam-fabric/identities/roles/brand-comms/brief.md`](../blueteam-fabric/identities/roles/brand-comms/brief.md) — How brand-comms works day to day, in any project: authors every language, keeps the brand's source of authority its own, checks claims by audience, proposes and holds the gate while the owner decides.
 
 ## domain
 
-- [`memory/domains/brand-comms/domain/gita-grant-programmes-2026.md`](memory/domains/brand-comms/domain/gita-grant-programmes-2026.md) — The three instruments a national innovation agency offers startups — staged accelerator grants, matching grants, regional grants — with the figures verified 2026-09-17 for the one this company applies to.
-- [`memory/domains/brand-comms/domain/marp-overflow-eats-margins.md`](memory/domains/brand-comms/domain/marp-overflow-eats-margins.md) — A Marp slide that is too tall does not clip — vertical centring spends its margins first, so "it fits" by eye can be an overflow; measure section scrollHeight, per language
-- [`memory/domains/brand-comms/domain/node-to-python-port-parity-traps.md`](memory/domains/brand-comms/domain/node-to-python-port-parity-traps.md) — Porting a Node script to Python (ADR-040 Wave 10): where the two runtimes differ silently, and how to run the old script as an oracle without touching the clone.
-- [`memory/shared/domain-claude-code-attribution-reminder.md`](memory/shared/domain-claude-code-attribution-reminder.md) — The attribution key is written by runtime/claude-code/user-settings.py, run from tools/fabric/bootstrap.py (shared)
+- [`../blueteam-fabric/memory/domains/brand-comms/domain/gita-grant-programmes-2026.md`](../blueteam-fabric/memory/domains/brand-comms/domain/gita-grant-programmes-2026.md) — The three instruments a national innovation agency offers startups — staged accelerator grants, matching grants, regional grants — with the figures verified 2026-09-17 for the one this company applies to.
+- [`../blueteam-fabric/memory/domains/brand-comms/domain/marp-overflow-eats-margins.md`](../blueteam-fabric/memory/domains/brand-comms/domain/marp-overflow-eats-margins.md) — A Marp slide that is too tall does not clip — vertical centring spends its margins first, so "it fits" by eye can be an overflow; measure section scrollHeight, per language
+- [`../blueteam-fabric/memory/domains/brand-comms/domain/node-to-python-port-parity-traps.md`](../blueteam-fabric/memory/domains/brand-comms/domain/node-to-python-port-parity-traps.md) — Porting a Node script to Python (ADR-040 Wave 10): where the two runtimes differ silently, and how to run the old script as an oracle without touching the clone.
+- [`../blueteam-fabric/memory/shared/domain-claude-code-attribution-reminder.md`](../blueteam-fabric/memory/shared/domain-claude-code-attribution-reminder.md) — The attribution key is written by runtime/claude-code/user-settings.py, run from tools/fabric/bootstrap.py (shared)
 
 ## solution
 
@@ -62,6 +64,7 @@ control plane checked out beside it.
 - [`.agent-fabric/memory/brand-comms/workflow/live-publish-needs-owner-in-edge-hosting-session.md`](.agent-fabric/memory/brand-comms/workflow/live-publish-needs-owner-in-edge-hosting-session.md) — When asking edge-hosting to publish a site commit, expect the live upload to wait for the owner's word in edge-hosting's own session; a relayed "the owner asked" does not cover it
 - [`.agent-fabric/memory/brand-comms/workflow/memory-filed-under-the-project-it-describes.md`](.agent-fabric/memory/brand-comms/workflow/memory-filed-under-the-project-it-describes.md) — Before saving a memory with a roles_class — file it in the memory directory of the project it is about, not the one the session stands in; each directory drains to its own project's corpus
 - [`.agent-fabric/memory/brand-comms/workflow/memory-states-no-transient-state.md`](.agent-fabric/memory/brand-comms/workflow/memory-states-no-transient-state.md) — Writing or keeping a memory with a roles_class — no 'uncommitted', 'waits on the owner', 'open job' or open-PR work stated as done; point at the authority instead of copying its list; correct it the moment the state changes
+- [`.agent-fabric/memory/brand-comms/workflow/owner-ruling-against-a-record-goes-into-a-record.md`](.agent-fabric/memory/brand-comms/workflow/owner-ruling-against-a-record-goes-into-a-record.md) — When the owner rules something an accepted brand decision record contradicts — propose the amending record in the same step, and every memory that carries the ruling quotes the record verbatim and is scoped to the surface the ruling covers
 - [`.agent-fabric/memory/brand-comms/workflow/pr-paths-is-route-not-owner.md`](.agent-fabric/memory/brand-comms/workflow/pr-paths-is-route-not-owner.md) — arm.json pr_paths says a file reaches main by PR instead of direct, not which role owns it
 - [`.agent-fabric/memory/brand-comms/workflow/publish-request-after-merges-settle.md`](.agent-fabric/memory/brand-comms/workflow/publish-request-after-merges-settle.md) — When asking edge-hosting to publish a site, wait until the owner's run of merges settles; if main moves after the request, send an update naming the new commit and its delta.
 - [`.agent-fabric/memory/brand-comms/workflow/request-job-lands-in-senders-clone.md`](.agent-fabric/memory/brand-comms/workflow/request-job-lands-in-senders-clone.md) — Before starting a job queued from a REQUEST, check which project and working copy fabric-jobs filed it under: it follows the message's PROJECT, which names the sender's clone, not necessarily where the work is
@@ -70,4 +73,4 @@ control plane checked out beside it.
 
 ## recall
 
-- [`identities/roles/brand-comms/recall.md`](identities/roles/brand-comms/recall.md) — Where brand-comms's knowledge lives — charter, remit, distilled slices, this agent's memory — and how to trace a claim to its sources.
+- [`../blueteam-fabric/identities/roles/brand-comms/recall.md`](../blueteam-fabric/identities/roles/brand-comms/recall.md) — Where brand-comms's knowledge lives — charter, remit, distilled slices, this agent's memory — and how to trace a claim to its sources.

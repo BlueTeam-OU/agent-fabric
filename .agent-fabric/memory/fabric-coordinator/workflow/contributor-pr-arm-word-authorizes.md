@@ -5,7 +5,7 @@ topic: "contributor-pr-arm-word-authorizes"
 description: "A merging contributor asks for my arm word below the minimum — read the settings override by gh api when dry-run is refused, answer with an AUTHORIZES header"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 4210b42de31484ed
+  - e1c0b3a302116d3f
 ---
 
 ## A merging contributor asks for my arm word below the minimum — read the settings override by gh api when dry-run is refused, answer with an AUTHORIZES header
@@ -33,6 +34,8 @@ sending. Defer a P3 by name in the body (`--defer "<head8>:F<n>"`). Tell the con
 for CI, because the word does not lift checks. python-dev-04 armed and merged 4 minutes later.
 
 Related: [[arming-word-read-settings-override]], [[never-wait-on-owner-to-arm]].
+
+Bit again 2026-12-13 (#888, python-dev-02): sent the word as a REQUEST with no AUTHORIZES header; arm --dry-run refused it. Compose the REPLY with the header line before anything else.
 
 *References: arming-word-read-settings-override, never-wait-on-owner-to-arm*
 

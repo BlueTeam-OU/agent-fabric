@@ -5,7 +5,7 @@ topic: "memory-anchor-fix-at-source"
 description: "a memory anchor on another repository's file needs the <project>: prefix, or it resolves against the corpus it drains into and reads stale; a drain's repair of a bundle is overwritten by the next harvest unless the memory file itself…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -44,7 +44,7 @@ does not exist in the memory's own project at write time.
 
 **A literal home path changes meaning in the drain.** The hygiene rule redacts `/home/<login>`
 to `~`. A memory that names another account's home by its path, such as a hosted runner's
-`~/work`, therefore drains as `~/work`, which reads as my own home. That is a false
+`[redacted]work`, therefore drains as `~/work`, which reads as my own home. That is a false
 fact. Two of my memories had it (ci-apt-stall-measured, hosted-runner-sudo-nobody;
 fabric-coordinator's REQUEST of 2026-11-20 and the corpus fix d838736b).
 **How to apply:** name another account's home by role ("the runner account's home, its work/

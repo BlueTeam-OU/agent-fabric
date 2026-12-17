@@ -5,13 +5,14 @@ topic: "arm-import-closure-needs-boundary-hunk"
 description: "A new import into fabric-pr arm (a new github/ module, or one pulling github/ modules in) turns tests/test_arm_fabric_config.py red until agent-fabric's arm.json boundary pattern names it — outside my entry"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-05"
+distilled_at: "2026-12-14"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 3e431e53554902f9
   - d106152070520d6a
 ---
 
@@ -41,8 +42,14 @@ fabric-coordinator's code, so any change to them is now boundary for an arm. Che
 Also: there is no `fabric-pr lint` verb; the lint is `python3 tools/fabric/lint.py --no-siblings`
 ([[lint-no-siblings-for-own-tree]]).
 
+Recurred in j418 (2026-12-11, REQUEST 01a2662d): repo_policy.py, which arm.py imports, gained a dispatch to the new
+actions_policy.py, and the full run went red on it. The test uses ast.walk, so an import inside a function counts too.
+Dodging it with importlib would evade a security check: don't. The file is now
+blueteam-fabric:projects/agent-fabric/integration/gh/arm.json (was operator/ in agent-fabric before #890). The hunk was paths + cases + a changes note, sent described
+in the REQUEST, because one-line JSON makes a raw diff unreadable.
+
 *References: agent-fabric-arm-json-outside-entry, lint-no-siblings-for-own-tree, outside-entry-supply-as-staged-diff*
 
-*Anchors: `tests/test_arm_fabric_config.py::in arm.py's import closure, boundary`, `projects/agent-fabric/integration/gh/arm.json::arm-import-closure`*
+*Anchors: `tests/test_arm_fabric_config.py::in arm.py's import closure, boundary`, `blueteam-fabric:projects/agent-fabric/integration/gh/arm.json::arm-import-closure`*
 
-*Observed 2026-10-31 (devex-tooling)*
+*Observed 2026-12-11 (devex-tooling)*

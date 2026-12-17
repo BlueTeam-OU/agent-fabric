@@ -5,8 +5,12 @@ topic: "retire-login-gated-on-every-job-reading-it"
 description: "before retiring a test login (fabric-probe-h2), list every open job that still reads it, not only the one the request names"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
+  - agent: "operator-fabric-h2"
+    host: "fabric-h2"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
   - agent: "operator-fabric-h2"
     host: "fabric-h2"
     project: "agent-fabric"

@@ -5,7 +5,7 @@ topic: "reflection-pass-method-w43"
 description: "How a fabric-reflect pass goes when most messages are job records; empty delta is fine, but fabric-jobs switch still wants a memory change"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "python-dev-03"
     host: "develop-qzapp"
@@ -15,6 +15,7 @@ derived_from:
   - 5a94ae961f2549ac
   - dccf0f18f9232b0f
   - df0905709f224094
+  - f1a669184f66fdcf
 ---
 
 ## How a fabric-reflect pass goes when most messages are job records; empty delta is fine, but fabric-jobs switch still wants a memory change
@@ -49,6 +50,8 @@ needs AUTHORIZES, review-head traps) are in j86 / j112 / j122 and the PR skill.
 Empty delta. Quickest route: a python split of the dump into → blocks, print
 subject plus 400 chars of body, then compare to the memory file names.
 
+**W50 pass (j231):** fabric-reflect --max 40 printed 40 of 191 waiting messages (rows to 1045), so a backlog takes several passes. Only candidate was a devex INFO (`producer | grep -q` under pipefail reads SIGPIPE 141 as a miss): one observation and a tree check now enforces it, so RUBRIC 3 and the promote verdict drop it. Delta empty; closed through 1045.
+
 *References: post-review-large-review-j79*
 
-*Observed 2026-11-27 (python-dev)*
+*Observed 2026-12-07 (python-dev)*

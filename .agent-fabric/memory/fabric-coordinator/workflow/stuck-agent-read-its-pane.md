@@ -5,13 +5,14 @@ topic: "stuck-agent-read-its-pane"
 description: "An agent 'idle' with a queued job may be stuck on its own session's auto-mode refusal; read its pane with agent-fabric-fleetdeck pane read and answer what it could not send"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 468153fce3368398
   - 9d46cd97416c9641
   - cd915735f3bfeeaf
 ---
@@ -38,6 +39,10 @@ its human's to answer, so tell the owner. `pane list` is JSON (filter `tokens.ac
 
 
 2026-11-27 (j1022): deaf.py reported rust-ui-dev-02 "idle and deaf" (watch ended on a delivery, 734 s); its pane showed it mid-turn (agent_status working, sending a REPLY, a code-plan subagent running). A long turn acting on the delivery reads as deaf; check `agent_status` in `pane list` before acting.
+
+2026-12-09 (j1372): a "deaf" job queued a day earlier was stale on arrival: `fabric-ctl <login> deaf` read "no (a watch runs)"
+and the pane showed the agent had worked since, then gone idle with jobs queued. Run the deaf op first; an idle agent whose
+watch runs is woken by a GZCoord INFO (its doorbell fires within seconds), no pane typing needed.
 
 *References: nudge-idle-agent-by-message*
 

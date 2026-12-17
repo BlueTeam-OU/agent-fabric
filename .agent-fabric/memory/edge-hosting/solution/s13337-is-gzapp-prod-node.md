@@ -5,10 +5,14 @@ topic: "s13337-is-gzapp-prod-node"
 description: s13337 is the Proxmox node running gzapp production; no agent runs on it — agent stage hosts are VMs on it (H2, AlmaLinux 10)
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
+  - agent: "edge-hosting"
+    host: "fabric-h2"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:

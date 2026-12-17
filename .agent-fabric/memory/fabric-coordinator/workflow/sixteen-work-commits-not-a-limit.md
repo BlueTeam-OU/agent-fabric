@@ -2,10 +2,10 @@
 role: "fabric-coordinator"
 class: workflow
 topic: "sixteen-work-commits-not-a-limit"
-description: "SUPERSEDED 2026-11-24: owner now: warn at 16 work commits, refuse at 32 (see branch-size-warn-16-refuse-32); the 11-12 \"16 is not a limit\" no longer stands"
+description: "RETIRED: '16 is not a limit' (11-12), superseded 11-24 by warn 16 / refuse 32 (branch-size-warn-16-refuse-32)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,10 +14,11 @@ origin:
 derived_from:
   - 24aad023b9d6a64d
   - 412116b29ebc92d7
+  - 627a5ff9b1547dfe
   - ed1b3f4db58df5cb
 ---
 
-## the charter's "at most sixteen work commits" does not stop the next piece of work riding the open PR; the owner said add it there
+## RETIRED: '16 is not a limit' (11-12), superseded 11-24 by warn 16 / refuse 32 (branch-size-warn-16-refuse-32)
 
 Retired. On 2026-11-12 the owner said "16 is not a limit, add there" (j766's PR took a 17th work commit). That was
 superseded on 2026-11-24, after InterWeave#752 (220 work) and #692 (48 work): a branch lands at 16 work commits and a
@@ -32,19 +33,3 @@ or over 16 work commits.
 *Anchors: `identities/prompt/git.md::A branch lands at`*
 
 *Observed 2026-11-30 (fabric-coordinator)*
-
-## SUPERSEDED 2026-11-24: owner now: warn at 16 work commits, refuse at 32 (see branch-size-warn-16-refuse-32); the 11-12 "16 is not a limit" no longer stands
-
-2026-11-12 (j766 PR, then at 16 work commits): I proposed putting j801's auto-mode entry on a later PR because the charter says "at most sixteen work commits". The owner: "16 is not a limit, add there". It landed as 61c39a35, the 17th.
-
-**Why:** the owner reads the open PR as the place for the next piece of work; splitting by a count makes a second PR, which is what the one-PR rule exists to prevent.
-
-**How to apply:** when the open PR reaches 16 work commits, still put the next piece of work on it and say the count in the report; do not move work to a later PR or squash commits to fit 16 without asking. The charter text is fabric-coordinator's to propose changing ([[next-work-rides-the-open-pr]]).
-
-**Superseded 2026-11-24** by the owner's word after InterWeave#752 (220 work) and my #692 (48 work): a branch warns at 16 work commits and is refused at 32 without the owner's word. See [[branch-size-warn-16-refuse-32]].
-
-*References: branch-size-warn-16-refuse-32, next-work-rides-the-open-pr*
-
-*Anchors: `identities/roles/fabric-coordinator/charter.md::at most sixteen work commits`*
-
-*Observed 2026-11-12 (fabric-coordinator)*

@@ -5,10 +5,14 @@ topic: "credential-scope-covers-the-way-back"
 description: "Asking for a provider token: scope it to the change's API calls AND its way back's, not to the README's deploy rights; when it arrives, measure it read-only against the ask (expiry, entry shapes, each right) and record what was measured…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "edge-hosting"
     host: "develop-qzapp"
+    project: "agent-fabric"
+    working_copy: "agent-fabric"
+  - agent: "edge-hosting"
+    host: "fabric-h2"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:

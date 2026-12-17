@@ -5,13 +5,14 @@ topic: "threads-2026-10-13-shutdown"
 description: "Open threads when the owner shut the fleet down on 2026-10-13 ~17:10: #238 to arm, #239, settings-put on #236, avatars, store remotes"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 3941aedcfd497b09
   - b1358afc53095add
 ---
 
@@ -34,7 +35,7 @@ At the 2026-10-13 shutdown (sessions SIGTERMed, deck/herdr and 25 control agents
   python-dev-01, maybe 5 "delivered") pushed by hand: python-dev-02 checks verify-on-pull.
 - **Avatars** in /usr/local/share/agent-fabric/avatars/<id>/ (brand-comms-01 owns, 0755); sheet.png;
   language-culture-ru asked for a redraw. Mine: AI Rowan Babbage, M.
-- **Owner pending:** store remotes `! /run/user/1000/store-remotes/fix.sh --apply` (all 26 still on
+- **Owner pending:** store remotes an owner fix script with --apply (since gone) (all 26 still on
   gzapi-org via redirect; /run is lost at reboot: rewrite the script then); Tereza/Vera duplicate
   first names; arm #236.
 - arm false-failure fix requested of devex-tooling (REQUEST 01a13565, job j115).

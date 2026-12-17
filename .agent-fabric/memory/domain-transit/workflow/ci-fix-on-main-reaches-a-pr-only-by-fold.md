@@ -5,13 +5,14 @@ topic: "ci-fix-on-main-reaches-a-pr-only-by-fold"
 description: "A PR that is red from a test or runner breakage already fixed on main stays red until origin/main is folded in; a re-run does not help, and the fold disarms"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "domain-transit"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 7a02c3f3ee4085da
   - d2fe9e3da1a35afc
   - e52c9e1a039f7abc
 ---
@@ -26,7 +27,8 @@ ubuntu-latest runner image moved, and the merge queue's status_web time-zone tes
 A dependency advisory does the same thing. In InterWeave (2026-11-11), a new RUSTSEC entry
 turned the dependency audit red for every branch whose Cargo.lock held the affected crate,
 main included. The fix was a single lockfile bump on main, and each branch cleared by folding.
-A second bump PR only duplicates it.
+A second bump PR only duplicates it. The same happened again on 2026-12-07 (serde_json):
+whoever announces the bump owns it; leave the lockfile and deny config alone in my own PR.
 
 **Why:** the fix is in main's copy of the test, which the PR's branch does not contain.
 **How to apply:** when my PR fails a check its diff cannot explain, first look for a fix
