@@ -10,6 +10,7 @@ CONTRACT  (an operator's read, unsigned; not in opnames.PUBLIC_OPS; the request 
     unit   {"name": "ssh-agent.service", "load": "loaded"|"not-found"|..., "active": "active"|"inactive"|...,
             "sub": SubState, "fragment": path|None, "drop_ins": [path...], "limit_core": "0"|"infinity"|N|None}
            Paths only: a drop-in's text is never read (it may carry an Environment= value).
+           "truncated": {"drop_ins": n} when the list was cut (SIZE, below).
     agent  None unless the unit is active with a MainPID; else
            {"pid", "start_tick": /proc/<pid>/stat field 22, "started": ExecMainStartTimestamp as systemd prints it,
             "cmdline": [argv...] (the socket path an `-a` names is replaced by "<socket>"),
@@ -19,12 +20,16 @@ CONTRACT  (an operator's read, unsigned; not in opnames.PUBLIC_OPS; the request 
             and the account's own uid would mean other processes of the account can read the agent's memory,
             "unreadable": [field names that could not be read], "truncated": {field: dropped count} when capped}
            A field that could not be read is null and named in `unreadable`: never a plausible default.
-    keys   {"status": "ok", "loaded": [{"bits", "fingerprint", "comment", "type"}]}   `ssh-add -l` listed them
+    keys   {"status": "ok", "loaded": [{"bits", "fingerprint", "comment", "type"}], "truncated": {"loaded": n}}   `ssh-add -l` listed them
            {"status": "none"}                 the agent holds no identity (ssh-add exit 1)
            {"status": "absent"}               no agent to ask
            {"status": "unknown", "reason"}    ssh-add could not answer, or printed what is not its list form
   An absent unit or an inactive agent is said (unit.load / unit.active, agent null, keys absent), not an error.
   {"status": "unknown", "reason"} instead of the whole section when systemctl itself cannot answer.
+
+SIZE: the reply is posted as a JSON string inside a JSON message and the relay refuses over 128 KiB, so every list (cmdline,
+cgroup, drop_ins, loaded) is capped by count and, last, halved largest-first until the doubly-encoded reply fits
+MAX_POSTED_BYTES; each cut is counted in the owning block's `truncated`, and the fabric-ctl table says how many rows it hid.
 
 NEVER: key material (ssh-add -l prints a fingerprint, not a key), the agent's socket handed to the caller (it is used
 here, once, by ssh-add, and its path is not in the reply), the environ's content (only its owner), a drop-in's text.
@@ -208,7 +213,7 @@ def _socket(agent: dict, runtime_dir: str | None) -> str | None:
     """Where this unit's agent listens: the `-a <path>` its command line names, else the socket unit's own
     $XDG_RUNTIME_DIR/ssh-agent.socket (ssh-agent.socket's ListenStream, which hands `ssh-agent -D` its descriptor)."""
     argv = agent.get("cmdline") or []
-    for i, off in _socket_words(argv):
+    for i, off in reversed(_socket_words(argv)):   # getopt keeps the last -a
         if os.path.isabs(argv[i][off:]):
             return argv[i][off:]
     return os.path.join(runtime_dir, "ssh-agent.socket") if runtime_dir else None
@@ -244,6 +249,11 @@ def _keys(run: Run, home: str | None, sock: str | None) -> dict:
 
 
 def section(home: str | None = None, run: Run = _run, proc: str = "/proc", runtime_dir: str | None = None) -> dict:
+    # Every return path is fitted, the inactive-unit ones too: their drop-in names are the account's text as well.
+    return _fit(_section(home, run, proc, runtime_dir))
+
+
+def _section(home: str | None, run: Run, proc: str, runtime_dir: str | None) -> dict:
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") if runtime_dir is None else runtime_dir
     try:
         props = _show(run, home)
@@ -280,7 +290,7 @@ def section(home: str | None = None, run: Run = _run, proc: str = "/proc", runti
         agent["cmdline"], dropped = _redact(agent["cmdline"], sock)
         if dropped:
             agent["truncated"] = {**agent.get("truncated", {}), "cmdline": dropped}
-    return _fit(out)
+    return out
 
 
 def _posted(section: dict) -> int:
@@ -290,16 +300,19 @@ def _posted(section: dict) -> int:
 def _fit(section: dict) -> dict:
     """Drop list tails, largest list first, until the reply as posted fits MAX_POSTED_BYTES; each drop is counted in
     `truncated` (shown by the table), never silent."""
+    if "unit" not in section:
+        return section   # the section that could not be read: a reason and nothing to cut
+
     def lists() -> list[tuple[list, dict, str]]:
         found = []
-        for holder, key in ((section.get("agent"), "cmdline"), (section.get("agent"), "cgroup"), (section["unit"], "drop_ins"), (section["keys"], "loaded")):
+        for holder, key in ((section.get("agent"), "cmdline"), (section.get("agent"), "cgroup"), (section["unit"], "drop_ins"), (section.get("keys"), "loaded")):
             if isinstance(holder, dict) and isinstance(holder.get(key), list) and holder[key]:
                 found.append((holder[key], holder, key))
         return found
     while _posted(section) > MAX_POSTED_BYTES:
         candidates = lists()
         if not candidates:
-            break   # nothing left to drop: every remaining string is clipped, so this is small
+            break   # nothing left to drop: what remains is systemd's and the kernel's own short text, not the account's
         items, holder, key = max(candidates, key=lambda c: len(json.dumps(c[0])))
         keep = len(items) // 2
         holder["truncated"] = {**holder.get("truncated", {}), key: holder.get("truncated", {}).get(key, 0) + len(items) - keep}

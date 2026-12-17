@@ -233,6 +233,30 @@ class Logic(Base):
         self.assertGreater(s["agent"]["truncated"]["cmdline"], 16)   # said, with the element caps' own drop counted in
         self.assertGreater(len(s["agent"]["cmdline"]), 0)   # positive control: some of it is kept
 
+    def test_the_last_a_option_wins_as_in_getopt(self) -> None:
+        self.write_proc(4242, cmdline=b"/usr/bin/ssh-agent\x00-a\x00/run/first.sock\x00-a\x00/run/last.sock\x00")
+        fake = Fake()
+        s = self.section(fake)
+        self.assertEqual(fake.ran("ssh-add")[0][1]["SSH_AUTH_SOCK"], "/run/last.sock")
+        self.assertNotIn(".sock", json.dumps(s))
+
+    def test_an_inactive_unit_with_hostile_drop_in_names_is_fitted_too(self) -> None:
+        names = " ".join(f"/d/{chr(1) * 245}{i:02d}" for i in range(64))
+        s = self.section(Fake(show=show_text(ActiveState="inactive", MainPID="0", DropInPaths=names)))
+        self.assertLessEqual(len(json.dumps(json.dumps(s))), ssh_agent.MAX_POSTED_BYTES)
+        self.assertIn("drop_ins", s["unit"]["truncated"])
+
+    def test_the_table_says_how_many_cgroup_and_key_rows_were_dropped(self) -> None:
+        with open(os.path.join(self.proc, "4242", "cgroup"), "w", encoding="utf-8") as fh:
+            fh.write("0::/a\n" * 30)
+        keys = "".join(f"256 {FP} k{i} (ED25519)\n" for i in range(ssh_agent.MAX_KEYS + 5))
+        s = self.section(Fake(add=(0, keys, "")))
+        rs = ctl.rows([{"login": "a", "host": "h", "address": "h/a"}],
+                      [{"kind": "reply", "from": "h/a", "op": "ssh-agent", "latency_ms": 1, "data": {"ssh-agent": s}}])
+        table = ctl.table("ssh-agent", rs)
+        self.assertIn("... 14 more cgroup not shown", table)
+        self.assertIn("... 5 more loaded not shown", table)
+
     def test_the_table_says_how_many_rows_were_dropped(self) -> None:
         many = b"/usr/bin/ssh-agent\0" + b"x\0" * 200
         self.write_proc(4242, cmdline=many)
