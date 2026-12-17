@@ -222,6 +222,43 @@ def scan_collisions(dirs: list[str], rel: Callable[[str], str] = layout.root_rel
     return sorted(found)
 
 
+def heading_key(heading: str) -> str:
+    """Headings compare case-folded with whitespace collapsed; the assembler has no other heading normalisation."""
+    return " ".join(heading.casefold().split())
+
+
+def scan_duplicate_headings(dirs: list[str], rel: Callable[[str], str] = layout.root_rel) -> list[str]:
+    """Report-only: a `##` heading held by two slice files of one `<base>/<role>/<class>/` directory.
+
+    The scope is that directory alone: the same heading under two roles or two classes of a role is a shared subject,
+    allowed, and a file directly under `<base>` or `<base>/<role>` (authored documents, a flat shared directory) is
+    not in a class directory. Two sections in ONE file with the same heading are `collisions`, recorded by the writer, not
+    this. Read from the tree, as scan_collisions is, so the entry stays while both sections do. Blocks nothing and
+    changes no slice.
+    """
+    found: list[str] = []
+    for base in dirs:
+        if not os.path.isdir(base):
+            continue
+        for role in sorted(os.listdir(base)):
+            for klass in sorted(os.listdir(os.path.join(base, role))) if os.path.isdir(os.path.join(base, role)) else []:
+                directory = os.path.join(base, role, klass)
+                if not os.path.isdir(directory):
+                    continue
+                held: dict[str, tuple[str, list[str]]] = {}
+                for name in sorted(os.listdir(directory)):
+                    path = os.path.join(directory, name)
+                    if not name.endswith(".md") or not os.path.isfile(path):
+                        continue
+                    for heading in read_existing_slice(path)[1]:
+                        shown, files = held.setdefault(heading_key(heading), (heading, []))
+                        files.append(rel(path))
+                for shown, files in held.values():
+                    if len(files) > 1:
+                        found.append(f"{', '.join(files)}: {shown!r} appears in each")
+    return sorted(found)
+
+
 def decode_scalar(text: str) -> str:
     """Undo what `yaml_scalar` did.
 

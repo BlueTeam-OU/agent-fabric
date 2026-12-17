@@ -1229,6 +1229,37 @@ def test_collision_scan_ignores_authored_documents(tmp: str) -> None:
         f"authored headings must not be reported: {report['title_collisions']}"
 
 
+def test_duplicate_headings_are_reported_within_one_class_directory_only(tmp: str) -> None:
+    """The same `##` heading in two slice files of one <role>/<class>/ directory is reported, report-only, beside
+    title_collisions; the same pair split across two classes or two roles (a shared subject) is not, and
+    title_collisions is untouched."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "domain", "topic": "one", "title": "Ordinary", "body": "b", "evidence": ["h1"]},
+    ])})
+    run_assemble(drain, claims_dir, out)
+
+    def slice_file(path: str, heading: str) -> None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(f"---\nrole: alpha\nclass: domain\ndescription: d\n---\n\n## {heading}\n\ntext\n")
+
+    slice_file(dom(out, "alpha", "domain", "first.md"), "Shared Topic")
+    slice_file(dom(out, "alpha", "domain", "second.md"), "shared   topic")        # case and whitespace folded
+    slice_file(dom(out, "alpha", "domain", "split-class.md"), "Across classes")
+    slice_file(dom(out, "alpha", "workflow", "split-class.md"), "Across classes")
+    slice_file(dom(out, "alpha", "domain", "split-role.md"), "Across roles")
+    slice_file(dom(out, "beta", "domain", "split-role.md"), "Across roles")
+    before = json.loads(read(report_path(out)))["title_collisions"]
+
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(read(report_path(out)))
+    duplicates = report["duplicate_headings"]
+    assert len(duplicates) == 1 and "first.md" in duplicates[0] and "second.md" in duplicates[0] \
+        and "Shared Topic" in duplicates[0], duplicates
+    assert report["title_collisions"] == before == []
+
+
 def test_authored_headings_are_not_mistaken_for_collisions(tmp: str) -> None:
     """An authored document may legitimately carry "X" and "X (2)". Inferring
     a collision from heading shape reported one where nothing collided, and
@@ -5051,6 +5082,7 @@ def main() -> int:
         test_collision_is_reported_on_every_run,
         test_collision_survives_a_drain_with_an_empty_delta,
         test_authored_headings_are_not_mistaken_for_collisions,
+        test_duplicate_headings_are_reported_within_one_class_directory_only,
         test_a_collision_slice_passes_lint,
         test_quoted_titles_survive_repeated_drains,
         test_merge_target_clears_the_collision_it_resolves,

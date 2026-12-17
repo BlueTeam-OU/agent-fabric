@@ -12,7 +12,7 @@ from typing import Any
 import roots
 import memory_horizons
 from assembler.core import report_candidates, report_files, CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
-from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
+from assembler.slices import merge_reports, scan_collisions, scan_duplicate_headings, drop_held, read_existing_slice
 from corrections import section_key
 from assembler.shapes import still_replaced
 from assembler.links import unresolved_links, unresolved_sections, NO_SUCH_RECORD, THIS_FILE
@@ -430,6 +430,10 @@ def report(run: Run) -> int:
         layout.project_memory_root(run.project),
         layout.shared_dir(),
     ], functools.partial(in_report, run))
+    duplicate_headings = scan_duplicate_headings([
+        roots.memory_dir("domains"),
+        layout.project_memory_root(run.project),
+    ], functools.partial(in_report, run))
 
     # The harvest's own provenance has to survive into the COMMITTED record,
     # because the drain directory it lives in is temporary. Two things were
@@ -513,6 +517,7 @@ def report(run: Run) -> int:
         "clipped_descriptions": run.clipped_descriptions,
         "migrated": run.migrated,
         "title_collisions": collisions,
+        "duplicate_headings": duplicate_headings,
         "collision_decisions": run.applied_decisions,
         "retitles": run.retitles,
         "merge_target_unresolved": run.unresolved_targets,
