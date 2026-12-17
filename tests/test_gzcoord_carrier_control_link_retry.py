@@ -54,7 +54,7 @@ class ScriptedChild:
             self.state = "restarting"
             s.finish(False, "the child ended")
         elif how == "refused":
-            s.finish(False, "the daemon refused it: overloaded")
+            s.finish(False, "the daemon refused it: busy")   # the word the human client prints for Overloaded
         elif how == "restarting":
             self.state = "restarting"
             s.finish(False, "the InterWeave channel is restarting")
@@ -167,6 +167,31 @@ class PartsInOrder(Scratch):
         self.assertEqual(results, {"h/bob": (False, "the InterWeave channel is off")})
         self.assertEqual((child.handed, child.pauses), (1, []))
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_every_way_a_send_dies_with_the_child_is_retried_and_the_daemons_overloaded_in_both_spellings(self):
+        for why in ("the child's input is closed ([Errno 32] Broken pipe)", "the InterWeave channel is ok", "the InterWeave channel is restarting",
+                    "the child does not drain its input", "the child ended", "the daemon refused it: busy", "the daemon refused it: Overloaded"):
+            with self.subTest(why=why):
+                self.assertTrue(cc._transient(why))
+        for why in ("the InterWeave channel is off", "no roster row", "this account (only a request may loop back)",
+                    "the child refused the line: x", "the daemon refused it: route-unavailable"):
+            with self.subTest(why=why):
+                self.assertFalse(cc._transient(why))
+
+    def test_a_send_that_failed_on_a_closed_pipe_is_handed_over_again_once_the_child_is_back(self):
+        child = ScriptedChild()
+        sends = []
+
+        def send(conversation, text, wait_s=cc.SEND_WAIT_S, _real=child.send):
+            sends.append(1)
+            if len(sends) == 1:
+                child.state = "restarting"
+                return cc.failed("the child's input is closed ([Errno 32] Broken pipe)")
+            return _real(conversation, text, wait_s)
+        child.send = send   # type: ignore[method-assign]
+        results = carrier_over(self, child, []).send_to(["h/bob"], request(), 30.0, retry=True)
+        self.assertEqual(results, {"h/bob": (True, "")})
+        self.assertEqual(len(sends), 2)
 
     def test_a_refused_line_is_not_retried(self):
         for why in ("the child refused the line: too long", "the daemon refused it: route-unavailable"):

@@ -934,15 +934,20 @@ def part_label(record: dict) -> str:
     return "the first record"
 
 
-_TRANSIENT = ("the child ended", "the child does not drain", "the InterWeave channel is restarting", "no answer from the child")
+_TRANSIENT = ("the child ended", "the child does not drain", "the child's input is closed", "no answer from the child")
+_OFF = "the InterWeave channel is off"
 
 
 def _transient(why: str) -> bool:
     """A failure a later child may not share. An allow-list: an `off` channel, a refused line, a roster miss or a refused
-    loopback fails at once, so fabric-ctl's `sent-all` is never held for a budget by a failure no wait changes. The daemon's
-    own refusal is retried only as Overloaded, the one the receiver's rate bounds clear (InterWeave's ruling: retry under the same id)."""
+    loopback fails at once, so fabric-ctl's `sent-all` is never held for a budget by a failure no wait changes. "The channel is
+    <state>" is every state but `off` (Child.send names `ok` too, in the supervisor's window after the process ended and before
+    it says `restarting`), and "input is closed" is the pipe of a child that just ended. The daemon's own refusal is retried only
+    as Overloaded, which the human client prints as `busy` (ADR-064's 2026-12-14 harvest): the one the receiver's rate bounds clear."""
     if why.startswith("the daemon refused it:"):
-        return "overloaded" in why.lower()
+        return "busy" in why.lower() or "overloaded" in why.lower()
+    if why.startswith("the InterWeave channel is "):
+        return not why.startswith(_OFF)
     return why.startswith(_TRANSIENT)
 
 
