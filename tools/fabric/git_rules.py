@@ -270,7 +270,7 @@ def _render(working_copy: str | None, repo: str | None, operator: str | None, en
         if copy is None:
             # --refresh refuses a repository that is no remote of its project (a fork under the project's marker): the
             # hint is given only where the command can succeed.
-            hint = "`fabric-git-rules --refresh` reads it again; " if _is_remote_of_project(registry, target) else ""
+            hint = "`fabric-git-rules --refresh` reads it again; " if _is_remote_of_project(target) else ""
             notes.append(f"agent-fabric: {why}; {hint}no repository layer is available, so the operator's text (else the engine's) is given, "
                          f"on the fleet's policy values.")
     if copy is not None:
@@ -355,11 +355,12 @@ def changed(session: str, working_copy: str | None, state: str | None = None) ->
     return last is None or last != (os.path.realpath(working_copy) if working_copy else "")
 
 
-def _is_remote_of_project(registry: dict, target: Target) -> bool:
-    """Whether the repository is one of its project's remotes. The working-copy route takes the project from a marker
-    and the repository from the origin, so a fork can have a project and still no copy: load writes none for it."""
-    found = arm_policy.project_of(registry, target.repo) if target.repo else None
-    return found is not None and found[0] == target.project
+def _is_remote_of_project(target: Target) -> bool:
+    """Whether the repository is one of its own project's remotes (not another project's: a remote two projects share
+    is both's). The working-copy route takes the project from a marker and the repository from the origin, so a fork
+    can have a project and still no copy: load writes none for it."""
+    want = workingcopy.canonical_remote(f"https://github.com/{target.repo}")
+    return any(workingcopy.canonical_remote(r) == want for r in (target.spec or {}).get("remotes") or [] if isinstance(r, str))
 
 
 def _registered_spelling(spec: dict, typed: str) -> str:
@@ -398,7 +399,7 @@ def _refresh(working_copy: str | None, repo: str | None, operator: str | None, t
         raise GitRulesError("no repository to refresh: the directory has no GitHub origin (pass --repo <owner>/<name>)")
     if not target.project:
         raise GitRulesError(f"no copy is kept for {target.repo}: it is no registered project's")
-    if not _is_remote_of_project(registry, target):
+    if not _is_remote_of_project(target):
         raise GitRulesError(f"no copy is kept for {target.repo}: it is no remote of project {target.project}, whose working copy this is")
     try:
         got = arm_policy.refresh_copy(target.repo, root=operator, registry=registry, **({} if api is None else {"api": api}))

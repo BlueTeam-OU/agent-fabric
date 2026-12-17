@@ -229,6 +229,12 @@ class Refresh(Tree):
         with self.assertRaises(git_rules.GitRulesError) as cm:
             git_rules.refresh(wc, operator=self.op, api=lambda *a, **k: self.fail("an API call"))
         self.assertIn("no remote of project fix", str(cm.exception))
+        # A remote two projects share is each one's: the marker's project is not refused it (review of #904, F3).
+        write(os.path.join(self.op, "projects", "registry.json"), json.dumps({"projects": {
+            "oth": {"client": "c", "remotes": ["git@github.com:someone/fork.git"], "default_branch": "trunk"},
+            "fix": {"client": "c", "remotes": ["git@github.com:someone/fork.git"], "default_branch": "trunk"}}}))
+        out = git_rules.render(wc, operator=self.op, engine=self.eng)
+        self.assertIn("--refresh", out.notes[0])
         # Control: the project's own repository is offered it (test_the_line_about_a_missing_copy_names_the_command).
 
     def test_the_policy_reader_itself_refuses_a_repository_no_project_has_and_writes_nothing(self):
