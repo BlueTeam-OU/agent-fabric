@@ -6,9 +6,13 @@ here: each layer is rendered from the real identities/prompt/git.md and its numb
 policy. The environment is the test's own (state dir, operator and engine trees in a scratch directory)."""
 from __future__ import annotations
 
+import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -23,8 +27,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 from git_env import git_env, scrub_process_env  # noqa: E402
 
 scrub_process_env()
+import gh  # noqa: E402
 import git_rules  # noqa: E402
 from github import arm_policy  # noqa: E402
+from guards import branch_size  # noqa: E402
 
 REPO = "fix-org/fix-repo"
 ENGINE_TEXT = open(os.path.join(ROOT, "identities", "prompt", "git.md"), encoding="utf-8").read()
@@ -95,6 +101,193 @@ class Tree(unittest.TestCase):
         self.assertIn(f"merged with GitHub's `{policy['method']}` method", out.body)
         self.assertIn(f"{', '.join(policy['reviews'])} on the head", out.body)
         self.assertIsNone(git_rules.PLACEHOLDER.search(out.body), out.body)
+
+
+class Refresh(Tree):
+    """--refresh: the account's copy replaced without a pull request, through arm_policy.write_copy, the copy's one writer."""
+
+    SETTINGS = "fix-org/settings"
+
+    def setUp(self):
+        super().setUp()
+        write(os.path.join(self.op, "projects", "clients.json"), json.dumps({"clients": {"c": {"settings_repo": self.SETTINGS}}}))
+        self.real_before = self.real_footprint()
+
+    def real_footprint(self) -> dict:
+        """(mtime_ns, size) of every arming-cache file under the account's own state root, which the Tree pins away from."""
+        root = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "agent-fabric")
+        found = {}
+        for top, _dirs, names in os.walk(root):
+            if "arming-cache" in top.split(os.sep):
+                for name in names:
+                    st = os.stat(os.path.join(top, name))
+                    found[os.path.join(top, name)] = (st.st_mtime_ns, st.st_size)
+        return found
+
+    def api(self, policy: dict | None = None, git_md: str | None = None, *, policy_error: Exception | None = None,
+            md_error: Exception | None = None):
+        def file(text: str) -> dict:
+            return {"type": "file", "encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
+
+        def answer(path: str):
+            if path == f"repos/{self.SETTINGS}":
+                return {}
+            for suffix, value, error in ((".git.md", git_md, md_error), (".json", None if policy is None else json.dumps(policy), policy_error)):
+                if path == f"repos/{self.SETTINGS}/contents/repos/fix-repo{suffix}":
+                    if error:
+                        raise error
+                    if value is None:
+                        raise gh.GhError("gh api GET " + path, "Not Found", 404)
+                    return file(value)
+            raise AssertionError(path)
+        return answer
+
+    def path(self) -> str:
+        return branch_size.cache_path(REPO)
+
+    def read_copy(self) -> dict:
+        with open(self.path(), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def refresh(self, api) -> str:
+        return git_rules.refresh(None, REPO, operator=self.op, api=api)
+
+    def age_copy(self) -> bytes:
+        """The copy as an old read left it: the stamp is the oracle for "rewritten", a clock tick is no proof."""
+        doc = self.read_copy()
+        doc["read_at"] = "2001-01-01T00:00:00+00:00"
+        write(self.path(), json.dumps(doc))
+        with open(self.path(), "rb") as fh:
+            return fh.read()
+
+    def test_a_refresh_replaces_a_stale_copy_and_says_what_it_read(self):
+        self.copy({"state": "present", "text": "OLD {commits.advice_over}\n"}, {"advice_over": 20, "refuse_over": 40})
+        self.age_copy()
+        line = self.refresh(self.api({"commits": {"advice_over": 7, "refuse_over": 11}}, "NEW {commits.advice_over}\n"))
+        copy = self.read_copy()
+        self.assertGreater(copy["read_at"], "2001-01-01T00:00:00+00:00")
+        self.assertEqual((copy["advice_over"], copy["refuse_over"], copy["git_md"]), (7, 11, {"state": "present", "text": "NEW {commits.advice_over}\n"}))
+        self.assertEqual(line, f"agent-fabric: refreshed the copy of {REPO}'s policy, read {copy['read_at']}: policy from "
+                               f"{self.SETTINGS} (present), git.md present (26 bytes)")
+        self.assertEqual(git_rules.render(repo=REPO, operator=self.op, engine=self.eng).body.strip(), "NEW 7")
+
+    def test_the_policy_file_and_the_git_md_each_say_their_state(self):
+        for policy, word in ((None, "absent"), ({"description": "x"}, "describes only")):
+            self.copy({"state": "present", "text": "OLD\n"})
+            line = self.refresh(self.api(policy, None))
+            self.assertTrue(line.endswith(f"({word}), git.md absent"), line)
+            self.assertEqual(self.read_copy()["git_md"], {"state": "absent"})
+
+    def test_a_repository_no_project_has_keeps_no_copy_and_none_is_written(self):
+        called = []
+        with self.assertRaises(git_rules.GitRulesError) as cm:
+            git_rules.refresh(None, "other-org/other", operator=self.op, api=lambda *a, **k: called.append(a))
+        self.assertEqual(str(cm.exception), "no copy is kept for other-org/other: it is no registered project's")
+        self.assertEqual(called, [])
+        self.assertFalse(os.path.exists(os.path.join(self.state, "agents")), "a state tree was made for a repository with no copy")
+
+    def test_a_repo_typed_in_another_case_refreshes_the_copy_the_readers_use(self):
+        write(os.path.join(self.op, "projects", "registry.json"), json.dumps({"projects": {"fix": {
+            "client": "c", "remotes": ["git@github.com:Fix-Org/Fix-Repo.git"], "default_branch": "trunk"}}}))
+        inner = self.api({"commits": {"advice_over": 7, "refuse_over": 11}}, "NEW\n")
+        line = git_rules.refresh(None, "fix-org/fix-repo", operator=self.op, api=lambda p: inner(p.lower()))
+        written = branch_size.cache_path("Fix-Org/Fix-Repo")
+        self.assertTrue(os.path.isfile(written), line)
+        self.assertIn("copy of Fix-Org/Fix-Repo's policy", line)
+        self.assertFalse(os.path.exists(branch_size.cache_path("fix-org/fix-repo")))
+        # Review of #904, F2: the render for the same typed name reads the copy the refresh wrote.
+        out = git_rules.render(repo="fix-org/fix-repo", operator=self.op, engine=self.eng)
+        self.assertEqual(out.notes, ())
+        self.assertIn("Fix-Org/Fix-Repo", out.header)
+
+    def test_a_working_copy_whose_marker_is_not_utf8_is_one_line_not_a_traceback(self):
+        wc = self.clone("badmarker", "")
+        with open(os.path.join(wc, ".agent-fabric-project"), "wb") as fh:
+            fh.write(b"\xff\xfe\xfa")
+        env = {**os.environ, "AGENT_FABRIC_PYTHON": sys.executable}
+        out = subprocess.run([BIN, "--refresh", wc], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual((out.returncode, out.stdout, len(out.stderr.strip().splitlines())), (1, "", 1), out.stderr)
+        self.assertTrue(out.stderr.startswith("fabric-git-rules: "), out.stderr)
+
+    def test_the_help_does_not_claim_no_api_call_for_refresh(self):
+        out = subprocess.run([BIN, "--help"], capture_output=True, text=True, env={**os.environ, "AGENT_FABRIC_PYTHON": sys.executable}, timeout=60)
+        self.assertIn("Rendering makes no API call; --refresh does.", " ".join(out.stdout.split()))
+
+    def test_a_fork_under_a_projects_marker_is_told_no_copy_is_kept_and_the_note_offers_no_refresh(self):
+        wc = self.clone("fork", "git@github.com:someone/fork.git")
+        write(os.path.join(wc, ".agent-fabric-project"), "fix\n")
+        with self.assertRaises(git_rules.GitRulesError) as cm:
+            git_rules.refresh(wc, operator=self.op, api=lambda *a, **k: self.fail("an API call"))
+        self.assertEqual(str(cm.exception), "no copy is kept for someone/fork: it is no remote of project fix, whose working copy this is")
+        out = git_rules.render(wc, operator=self.op, engine=self.eng)
+        self.assertEqual(len(out.notes), 1, out.notes)
+        self.assertNotIn("--refresh", out.notes[0])
+        # A repository that is another project's remote is no remote of the marker's project either.
+        write(os.path.join(self.op, "projects", "registry.json"), json.dumps({"projects": {
+            "fix": {"client": "c", "remotes": [f"git@github.com:{REPO}.git"], "default_branch": "trunk"},
+            "oth": {"client": "c", "remotes": ["git@github.com:someone/fork.git"], "default_branch": "trunk"}}}))
+        with self.assertRaises(git_rules.GitRulesError) as cm:
+            git_rules.refresh(wc, operator=self.op, api=lambda *a, **k: self.fail("an API call"))
+        self.assertIn("no remote of project fix", str(cm.exception))
+        # A remote two projects share is each one's: the marker's project is not refused it (review of #904, F3).
+        write(os.path.join(self.op, "projects", "registry.json"), json.dumps({"projects": {
+            "oth": {"client": "c", "remotes": ["git@github.com:someone/fork.git"], "default_branch": "trunk"},
+            "fix": {"client": "c", "remotes": ["git@github.com:someone/fork.git"], "default_branch": "trunk"}}}))
+        out = git_rules.render(wc, operator=self.op, engine=self.eng)
+        self.assertIn("--refresh", out.notes[0])
+        # Control: the project's own repository is offered it (test_the_line_about_a_missing_copy_names_the_command).
+
+    def test_the_policy_reader_itself_refuses_a_repository_no_project_has_and_writes_nothing(self):
+        with self.assertRaises(arm_policy.PolicyUnavailable) as cm:
+            arm_policy.refresh_copy("other-org/other", root=self.op, api=lambda *a, **k: self.fail("an API call"))
+        self.assertEqual(str(cm.exception), "no copy is kept for other-org/other: it is no registered project's")
+        self.assertFalse(os.path.exists(os.path.join(self.state, "agents")))
+
+    def test_a_read_that_fails_leaves_the_copy_as_it_was_and_says_so(self):
+        self.copy({"state": "present", "text": "OLD\n"}, {"advice_over": 20, "refuse_over": 40})
+        before = self.age_copy()
+        down = gh.GhError("gh api GET", "Bad Gateway", 502)
+        for label, api in (("policy 502", self.api(None, "N\n", policy_error=down)),
+                           ("git.md 502", self.api({"commits": {"advice_over": 7, "refuse_over": 11}}, md_error=down)),
+                           ("invalid policy", self.api({"commits": {"advice_over": "many"}}, "N\n"))):
+            with self.assertRaises(git_rules.GitRulesError, msg=label) as cm:
+                self.refresh(api)
+            self.assertIn(f"{REPO}'s copy was not refreshed and is as it was: ", str(cm.exception), label)
+            with open(self.path(), "rb") as fh:
+                self.assertEqual(fh.read(), before, label)
+
+    def test_a_copy_that_cannot_be_written_is_a_failure_and_leaves_no_temporary(self):
+        self.copy({"state": "absent"})
+        before = self.age_copy()
+        err = io.StringIO()
+        with mock.patch.object(arm_policy.os, "replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
+            with self.assertRaises(git_rules.GitRulesError) as cm:
+                self.refresh(self.api())
+        self.assertEqual(err.getvalue(), "", "the writer said its own line beside the command's one")   # review of #904, F1
+        self.assertIn("could not be written (OSError: disk full)", str(cm.exception))
+        with open(self.path(), "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(os.listdir(os.path.dirname(self.path())), [os.path.basename(self.path())])
+
+    def test_the_accounts_real_state_root_is_untouched(self):
+        self.refresh(self.api())
+        self.assertTrue(os.path.isfile(self.path()))   # the control: the copy went to the pinned root
+        self.assertTrue(self.path().startswith(self.state + os.sep), self.path())
+        self.assertEqual(self.real_footprint(), self.real_before)
+
+    def test_the_command_refuses_a_repository_no_project_has_with_one_line(self):
+        env = {**os.environ, "AGENT_FABRIC_PYTHON": sys.executable}
+        out = subprocess.run([BIN, "--refresh", "--repo", "other-org/other"], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual((out.returncode, out.stdout), (1, ""))
+        self.assertEqual(out.stderr.strip(), "fabric-git-rules: no copy is kept for other-org/other: it is no registered project's")
+        bad = subprocess.run([BIN, "--refresh", "--repo", REPO, self.tmp], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(bad.returncode, 2)
+
+    def test_the_line_about_a_missing_copy_names_the_command(self):
+        out = git_rules.render(repo=REPO, operator=self.op, engine=self.eng)
+        self.assertTrue(any("`fabric-git-rules --refresh`" in n for n in out.notes), out.notes)
+        with open(BIN, encoding="utf-8") as fh:
+            self.assertIn("--refresh", fh.read().split("exec", 1)[0])
 
 
 class Layers(Tree):
