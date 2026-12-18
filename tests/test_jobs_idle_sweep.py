@@ -5,6 +5,7 @@ Time is an input: file ages are set with os.utime and the disk reading is the mo
 from __future__ import annotations
 
 import collections
+import shutil
 import contextlib
 import fcntl
 import importlib.util
@@ -252,9 +253,13 @@ def main() -> int:
 
         print("fabric-jobs tidy --idle: mapped files, a stale snapshot, a fresh file under old directories (review of #908 round 1)")
         t = tree()
-        mapped = os.path.join(t, "target", "debug", "a.o")
+        mapped = os.path.join(t, "target", "debug", "libx.so")
+        # dlopen closes its descriptor and keeps the mapping (Python's own mmap would keep a duplicate descriptor open, proving nothing).
+        with open("/proc/self/maps") as maps:      # a shared library this very process has loaded: one a loader accepts, whatever the distribution
+            lib = next(r.split(None, 5)[5].strip() for r in maps if re.search(r"/libm\.so[.\d]*$", r.strip()))
+        shutil.copy(os.path.realpath(lib), mapped)
         age(os.path.join(t, "target"), 5 * HOUR)
-        code = f"import mmap, os\nfd = os.open({mapped!r}, os.O_RDONLY)\nm = mmap.mmap(fd, 0, prot=mmap.PROT_READ)\nos.close(fd)\nprint('up', flush=True)\nimport time; time.sleep(60)"
+        code = f"import ctypes\nctypes.CDLL({mapped!r})\nprint('up', flush=True)\nimport time; time.sleep(60)"
         proc = subprocess.Popen([sys.executable, "-c", code], cwd=t, stdout=subprocess.PIPE)
         proc.stdout.readline()
         try:
