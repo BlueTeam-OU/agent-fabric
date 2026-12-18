@@ -519,9 +519,38 @@ def main() -> int:
                        ("./python3 - <<'X'", "./python3 - <<'X'\nkill $P\nX"),
                        # A name the command may make a shell.
                        ("an alias", "alias python3=sh\npython3 - <<'X'\nkill $P\nX"),
-                       ("a function", "python3(){ sh; }\npython3 - <<'X'\nkill $P\nX")):
+                       ("a function", "python3(){ sh; }\npython3 - <<'X'\nkill $P\nX"),
+                       # Review of #906, F1: the & or | of a redirection split the command before the brace.
+                       ("2>&1 before the brace", "kill 2>&1 4321{7,8}"), ("&> before the brace", "kill &>/dev/null 4321{7,8}"),
+                       (">&2 before the brace", "kill -9 >&2 4321{7,8}"), (">| before the brace", "kill >|/tmp/o 4321{7,8}"),
+                       ("<&- before the brace", "kill 0<&- 4321{7,8}"), ("2>&1 before a range", "kill 2>&1 4321{8..8}"),
+                       ("2>&1 and -- before the brace", "kill -s TERM 2>&1 -- 4321{7,8} || true"),
+                       # F2: a string a shell runs: trap's action, su -c, runuser -c, sg's command.
+                       ("trap's action", "trap 'kill 4321{7,8}' EXIT"), ("command trap", "command trap 'kill 4321{7,8}' EXIT"),
+                       ("su -c", "su -c 'kill 4321{7,8}' me"), ("runuser -c", "runuser -c 'kill 4321{7,8}' me"),
+                       ("sg's command", "sg wheel 'kill 4321{7,8}'"), ("sudo su -c", "sudo su -c 'kill 4321{7,8}'"),
+                       ("a held pid in trap's action", "trap 'kill $PPID' EXIT"),
+                       # F3: a program that runs its operands after bash expanded them.
+                       ("find -exec kill", "find . -maxdepth 0 -exec kill 4321{7,8} \\;"),
+                       ("find -exec sh -c", "find . -exec sh -c 'kill 4321{7,8}' \\;"),
+                       ("busybox kill", "busybox kill 4321{7,8}"), ("unbuffer kill", "unbuffer kill 4321{7,8}"),
+                       ("ssh-agent kill", "ssh-agent kill 4321{7,8}"),
+                       # Review of #906, §3: an apostrophe in a kept body a non-shell reads paired with a later quote.
+                       ("a quote in a kept body", "python3 k.py <<'X'\nit's\nX\nkill 'x;' 4321{7,8}\necho it's")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
+    # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.
+    data = "cat > f.txt <<'X'\nkill " + " ".join(str(900000000 + i) for i in range(600)) + "\nX\ngit add f.txt"
+    d = g.decision(data, CLAUDE, shell=False, tree={})
+    check("a data file naming kill beside more than MAX_PIDS numbers, no decision", d is None, d)
+    d = g.decision("python3 - <<'X'\nimport subprocess\nsubprocess.run(['kill', "
+                   + ", ".join(f"'{900000000 + i}'" for i in range(g.MAX_PIDS + 5)) + "])\nX", CLAUDE, shell=False, tree={})
+    check("an interpreter's many numbers are refused without naming a kill command",
+          d is not None and d[0] == "deny" and "This kill" not in d[1], d)
+    # A trap whose action kills nothing, and the job's own pid, pass; trap's signal names are no kill operands.
+    for cmd in ("trap 'rm -f \"$tmp\"' EXIT", "trap 'kill $!' EXIT", "trap 'kill' 0"):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"a trap that kills nothing protected, no decision: {cmd}", d is None, d)
     # Behind a prefix the guard reads surely, an interpreter still reads the here-document as its program
     # (_past_prefixes). The brief's body passed on the base too (its kill is a comment); `kill $P` is the body that
     # tells: refused as a held pid on the base. Mutation: drop _past_prefixes from _feeds_interpreter and those fail.
