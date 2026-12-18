@@ -515,6 +515,10 @@ def main() -> int:
                        ("piped into a shell", "grep kill f{1,2}.log | bash"),
                        # Round 12, F31: a substitution mark is read quotes and all, failing closed.
                        ("as a single-quoted substitution in a job title", "fabric-jobs add 'fix $(kill {a,b}) title'"),
+                       # Round 13, F32: an inert command's substitution or newline that runs no kill keeps it judged.
+                       ("in a job title beside a $(date) note",
+                        "fabric-jobs add 'guard: kill on {a,b} fails' --note \"$(date)\""),
+                       ("in a job title over two lines", "fabric-jobs add \"kill title\nsecond {a,b}\""),
                        ("beside echo", "echo kill {a,b}")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"accepted false deny, a payload naming kill beside a brace {label}", d is not None and d[0] == "deny", d)
@@ -644,7 +648,10 @@ def main() -> int:
                        ("a kill in a case arm of a here-string's substitution",
                         "grep x <<< \"$(case x in x) kill 4321{6..8};; esac)\""),
                        ("a subshell kill after a data reader's unreadable here-document",
-                        "cat ${f} <<'X'\nit's\nX\n(kill 4321{6..8})")):
+                        "cat ${f} <<'X'\nit's\nX\n(kill 4321{6..8})"),
+                       # Round 13, F33: bash 5.3's command substitution in the current shell.
+                       ("a kill in a data reader's ${ cmd; } substitution", "cat ${ kill 4321{6..8}; }"),
+                       ("a kill in a job title's ${ cmd; } substitution", "fabric-jobs add \"${ kill 4321{6..8}; }\"")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

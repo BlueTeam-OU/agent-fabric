@@ -71,8 +71,8 @@ variable or a substitution, killall -g, an expansion the hook does not evaluate.
 (rust-ui-dev-01 sat 34 h), and a deny costs the agent one rephrase, which each reason spells out (the pid echoed
 first, then killed by its literal number). The argument the layers above make for a false deny holds for these too.
 Those refusals judge the simple commands of shell text that name kill, pkill or killall as a whole word, save one
-whose literal command word runs nothing it reads (a data reader, `fabric-jobs`) where no shell stands and no kill tool
-runs inside it (_kill_texts), and look for the unevaluated expansion in those commands' own words; an interpreter's
+whose literal command word runs nothing it reads (a data reader, `fabric-jobs`) where no shell stands and it holds no
+substitution mark, no newline and no kill tool of its own (_kill_texts), and look for the unevaluated expansion in those commands' own words; an interpreter's
 here-document program (`python3 - <<'X'`, also behind a prefix the guard reads surely: `timeout 60 python3 - <<'X'`)
 is its language, not bash's, to them (drop_interpreter_bodies), while the denies above still read it: prose saying
 kill beside a brace or a `$` in a python here-document stopped sessions on the old ask (j1547 for 34 h; j1198, j1253,
@@ -212,8 +212,9 @@ def unevaluated(command: str) -> str | None:
 def _kill_texts(shell: str) -> list[str]:
     """The simple commands of shell text that name kill, pkill or killall as a whole word (_names_kill), each with
     what its substitutions hold (`kill $(echo 1{2,3})` runs the brace for the kill), except a command whose literal
-    command word is known to run nothing it reads while no shell or runner stands anywhere in the
-    text (DATA_READERS and INERT_EXTRA). Asked per simple command: a word reader over the whole text pairs a quote across a kept here-document body
+    command word is known to run nothing it reads (DATA_READERS and INERT_EXTRA) while no shell or runner stands
+    anywhere in the text and the command holds no substitution mark (SUBST_MARK), no newline and no kill tool its
+    words resolve to. Asked per simple command: a word reader over the whole text pairs a quote across a kept here-document body
     (_heredoc_chunks), and read `kill` after `python3 k.py <<'X'` NL `it's` as a quoted word.
 
     WHY THE NAME, NOT THE WAYS. This gate asked which ways bash can run a kill (a command word, a wrapper, a string
@@ -222,7 +223,8 @@ def _kill_texts(shell: str) -> list[str]:
     timeout (F25), where a hook counts as no objection. The set is open; the base's reading, the word kill anywhere,
     is not. So the word decides, and the exemption is a closed list of what never runs its input. The cost, accepted:
     any other command naming kill beside a brace, `$'` or `$"` is refused (`echo kill {a,b}`,
-    `bash -c 'grep kill f{1,2}.log'`), a rephrase."""
+    `bash -c 'grep kill f{1,2}.log'`), and so is an inert one holding a substitution or a newline that runs no kill
+    (`fabric-jobs add 'kill {a,b}' --note "$(date)"`, a quoted title over two lines), a rephrase."""
     runs = _runs_a_shell(shell) or _may_alias(shell)
     # An inert command is inert only as one plain command: a substitution mark anywhere in it (`cat <(kill …)`, a
     # `case` arm whose `)` lift() takes for the substitution's end), or a newline (the whole text when the scan could
@@ -234,8 +236,9 @@ def _kill_texts(shell: str) -> list[str]:
         or any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(t)))]
 
 
-# What opens a command inside another: a command or process substitution, or a backtick.
-SUBST_MARK = re.compile(r"\$\(|[<>]\(|`")
+# What opens a command inside another: a command or process substitution, a backtick, or bash 5.3's `${ cmd; }` and
+# `${| cmd; }` (review of #906 round 13, F33).
+SUBST_MARK = re.compile(r"\$\(|\$\{[\s|]|[<>]\(|`")
 
 
 # Commands that never run what they read, by their literal command word (bare or at a system bin path,
