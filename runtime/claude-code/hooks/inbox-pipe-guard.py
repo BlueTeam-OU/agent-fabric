@@ -448,7 +448,9 @@ def main() -> int:
         return 0
     # A coproc already sent to a file is refused too (review of #906 round 2, F8-F10), so REASON's "redirect it to a
     # file" alone would send the agent back into the same refusal (round 3, F12).
-    reason = REASON + (COPROC_REASON if runs_coproc(command) else "")
+    # runs_coproc lexes the text again, so it runs only where the word stands at all: a second full reading doubled
+    # the time of a long refusal past the timing test's budget (CI on #906, 80,000 nested substitutions).
+    reason = REASON + (COPROC_REASON if COPROC in command.replace("\\\n", "") and runs_coproc(command) else "")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}, separators=(",", ":")))
     return 0
