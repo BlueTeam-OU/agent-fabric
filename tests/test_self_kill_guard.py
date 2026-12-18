@@ -513,6 +513,8 @@ def main() -> int:
                        ("behind -O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
                        ("behind --rcfile x", "bash --rcfile x -c 'grep kill f{1,2}.log'"),
                        ("piped into a shell", "grep kill f{1,2}.log | bash"),
+                       # Round 12, F31: a substitution mark is read quotes and all, failing closed.
+                       ("as a single-quoted substitution in a job title", "fabric-jobs add 'fix $(kill {a,b}) title'"),
                        ("beside echo", "echo kill {a,b}")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"accepted false deny, a payload naming kill beside a brace {label}", d is not None and d[0] == "deny", d)
@@ -634,7 +636,15 @@ def main() -> int:
                        ("a here-string piped into an aliased shell",
                         "alias g=bash\ncat <<< 'kill 4321{6..8}' | g"),
                        ("a here-string piped into $SHELL", "cat <<< 'kill 4321{6..8}' | $SHELL"),
-                       ("a data reader's name at a path that is no system bin", "./grep kill f{1,2}.log")):
+                       ("a data reader's name at a path that is no system bin", "./grep kill f{1,2}.log"),
+                       # Round 12 section 2: a case arm's `)` ends lift()'s substitution early, and a subshell on a
+                       # later line of a text the scan could not split; a substitution mark or a newline keeps it.
+                       ("a kill in a case arm of a data reader's process substitution",
+                        "cat <(case x in x) kill 4321{6..8};; esac)"),
+                       ("a kill in a case arm of a here-string's substitution",
+                        "grep x <<< \"$(case x in x) kill 4321{6..8};; esac)\""),
+                       ("a subshell kill after a data reader's unreadable here-document",
+                        "cat ${f} <<'X'\nit's\nX\n(kill 4321{6..8})")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

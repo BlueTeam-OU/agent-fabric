@@ -224,11 +224,18 @@ def _kill_texts(shell: str) -> list[str]:
     any other command naming kill beside a brace, `$'` or `$"` is refused (`echo kill {a,b}`,
     `bash -c 'grep kill f{1,2}.log'`), a rephrase."""
     runs = _runs_a_shell(shell) or _may_alias(shell)
-    # A kill tool in the command's own resolved words (a substitution's `cat <(kill …)`, or the whole text when the
-    # scan could not split it, which _inert reads by its first word alone) keeps it judged, inert or not (review of
-    # #906 round 11, F27, F28).
+    # An inert command is inert only as one plain command: a substitution mark anywhere in it (`cat <(kill …)`, a
+    # `case` arm whose `)` lift() takes for the substitution's end), or a newline (the whole text when the scan could
+    # not split it, a subshell on a later line), or a kill tool its words resolve to, keeps it judged. Marks are read
+    # in the raw text, quotes and all, failing closed (review of #906 rounds 11-12, F27, F28; F31, a single-quoted
+    # `$(kill {a,b})` refused, is the accepted cost, a rephrase).
     return [t for t in simple_command_texts(shell) if _names_kill(t) and (
-        runs or not _inert(t) or any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(t)))]
+        runs or not _inert(t) or "\n" in t or SUBST_MARK.search(t)
+        or any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(t)))]
+
+
+# What opens a command inside another: a command or process substitution, or a backtick.
+SUBST_MARK = re.compile(r"\$\(|[<>]\(|`")
 
 
 # Commands that never run what they read, by their literal command word (bare or at a system bin path,
