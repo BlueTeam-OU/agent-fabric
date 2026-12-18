@@ -283,6 +283,13 @@ def main() -> int:
           (deny.returncode, deny.stdout, deny.stderr))
     check("deny: the reason names the way out (bare, a file, --replay)",
           "bare" in reason and "file" in reason and "gzcoord-inbox --replay <MESSAGE-ID>" in reason, reason)
+    check("deny: a pipe's reason does not speak of coproc", "coproc" not in reason, reason)
+    # Review of #906 round 3, F12: a coproc already sent to a file is refused, so its reason must name coproc.
+    co = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "coproc gzcoord-inbox > out.txt"}}))
+    co_reason = (json.loads(co.stdout) if co.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+        "permissionDecisionReason", "")
+    check("deny: a coproc's reason says to drop coproc",
+          decision(co.stdout) == "deny" and "drop coproc" in co_reason, co_reason)
     sub = run(json.dumps({"tool_name": "Bash", "agent_id": "a1", "agent_type": "code-low",
                           "tool_input": {"command": "gzcoord-inbox | tail -2"}}))
     check("a subagent's call is judged as the session's", decision(sub.stdout) == "deny", sub.stdout)

@@ -493,7 +493,10 @@ def main() -> int:
              "git commit -F - <<'EOF'\nself-kill-guard: the kill guard reads shell text\nEOF\n"
              "git push -q origin HEAD 2>&1 | grep -v -i \"vulnerab\\|dependabot\\|^remote: *$\""),
             ("perl, ruby and node programs on stdin",
-             "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ")):
+             "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ"),
+            # Review of #906 round 3, F11: a shell's payload is judged alone, never joined behind its -c.
+            ("a data reader in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
+            ("a data reader in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"no kill command bash runs, no decision: {label}", d is None, d)
     # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.

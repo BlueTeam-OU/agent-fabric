@@ -131,6 +131,8 @@ REASON = ("A consuming gzcoord-inbox run acknowledges its whole page before a pi
           "your scratchpad and read the whole file. A message already consumed is read again with "
           "`gzcoord-inbox --replay <MESSAGE-ID>`, never through a filter; a command that only mentions the name puts it "
           "in single quotes.")
+COPROC_REASON = (" Under coproc the run's stdout is a pipe whatever its redirections: drop coproc and run it bare, or "
+                 "with its output redirected to a file.")
 # A $( … ) or backtick span is blanked to PLACEHOLDER when the loose scan finds no consuming run in it and no runner
 # or process substitution stands in it (_kept):
 # `f=$(mktemp -t inbox.XXXXXX); gzcoord-inbox > "$f"` is the way out the reason names, and
@@ -432,8 +434,11 @@ def main() -> int:
         return 0
     if not isinstance(command, str) or not refused(command):
         return 0
+    # A coproc already sent to a file is refused too (review of #906 round 2, F8-F10), so REASON's "redirect it to a
+    # file" alone would send the agent back into the same refusal (round 3, F12).
+    reason = REASON + (COPROC_REASON if re.search(rf"\b{COPROC}\b", command) else "")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": REASON}}, separators=(",", ":")))
+                                             "permissionDecisionReason": reason}}, separators=(",", ":")))
     return 0
 
 

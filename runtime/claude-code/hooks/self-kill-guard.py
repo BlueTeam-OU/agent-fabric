@@ -285,8 +285,10 @@ def _kills_as_command_at(text: str, depth: int) -> bool:
             words, _ = kill_after_prefixes(words)
         names = {os.path.basename(n) for n in command_names(words[0])} if len(words) > 1 else set()
         if names & (NESTED | {TRAP}):
-            # trap's words are never joined, as in _tool_commands: its signal names would read as the action's words.
-            joined = [] if names <= {TRAP} else [" ".join(words[1:])]
+            # Only eval's words are joined, as bash joins them. A shell's joined words would make an option (`-c`) the
+            # command word and judge a data reader's payload as a kill (review of #906 round 3, F11); its payload is
+            # one of words[1:]. trap's words are never joined: its signal names would read as the action's words.
+            joined = [" ".join(words[1:])] if "eval" in names else []
             if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
                 return True
     return False
