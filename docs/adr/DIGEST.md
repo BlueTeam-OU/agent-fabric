@@ -1055,7 +1055,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
 - A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
-- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline.
+- A 2026-12-18 — idle sweep: a 15-minute user timer runs tidy --idle, removing build output no process holds and unchanged 3 h (15 min under 10% free), open jobs ignored (r10).
+- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline, idle sweep, tidy --idle.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
 
