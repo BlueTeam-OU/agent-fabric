@@ -184,7 +184,7 @@ def main() -> int:
         print("fabric-jobs tidy --idle: the quiet threshold")
         t = tree(age_s=HOUR)
         rc, out, err = run()
-        check("a target changed an hour ago is kept at 3 h, the line says how long ago", rc == 0 and os.path.isdir(os.path.join(t, "target")) and re.search(rf"kept {re.escape(t)}/target: something in it changed 1 h \d+ min ago", out), out + err)
+        check("a target changed an hour ago is kept at 3 h, the line says how long ago", rc == 0 and os.path.isdir(os.path.join(t, "target")) and re.search(rf"kept {re.escape(t)}/target: something in it changed within the last 1 h \d+ min", out), out + err)
         age(os.path.join(t, "target", "debug"), 10)      # one fresh file deep inside, the rest old
         age(os.path.join(t, "target", "debug", "a.o"), 10)
         rc, out, err = run("--quiet-minutes", "1")
@@ -250,9 +250,48 @@ def main() -> int:
                 rc = jobs.main(["tidy", "--idle", "--quiet-minutes", bad])
             check(f"--quiet-minutes {bad} is refused, exit 2, nothing removed", rc == 2 and "at least 1" in err_io.getvalue() and os.path.isdir(os.path.join(tq, "target")), err_io.getvalue())
 
+        print("fabric-jobs tidy --idle: mapped files, a stale snapshot, a fresh file under old directories (review of #908 round 1)")
+        t = tree()
+        mapped = os.path.join(t, "target", "debug", "a.o")
+        age(os.path.join(t, "target"), 5 * HOUR)
+        code = f"import mmap, os\nfd = os.open({mapped!r}, os.O_RDONLY)\nm = mmap.mmap(fd, 0, prot=mmap.PROT_READ)\nos.close(fd)\nprint('up', flush=True)\nimport time; time.sleep(60)"
+        proc = subprocess.Popen([sys.executable, "-c", code], cwd=t, stdout=subprocess.PIPE)
+        proc.stdout.readline()
+        try:
+            rc, out, err = run()
+        finally:
+            stop(proc)
+        check("a file a process has mapped, its descriptor closed, keeps the target, naming the process",
+              rc == 0 and os.path.isdir(os.path.join(t, "target")) and re.search(rf"kept {re.escape(t)}/target: process {proc.pid} \(\S+\) has {re.escape(mapped)} open", out), out + err)
+        rc, out, err = run()
+        check("…positive control: the mapping gone, the target goes", rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
+        t = tree()
+        proc = holder(t, hold=os.path.join(t, "target", "debug", "a.o"))
+        real_files, real_cwds = lt.live_files, lt.live_cwds
+        taken = []
+
+        def stale_first(real_fn):
+            def fn():
+                taken.append(1)
+                return [] if len(taken) <= 2 else real_fn()      # the snapshot of the start of the run knows no such process; later ones do
+            return fn
+        lt.live_files, lt.live_cwds = stale_first(real_files), stale_first(real_cwds)
+        try:
+            rc, out, err = run()
+        finally:
+            lt.live_files, lt.live_cwds = real_files, real_cwds
+            stop(proc)
+        check("a process the first snapshot did not see keeps the target: it is read again before the removal", rc == 0 and os.path.isdir(os.path.join(t, "target")) and "has" in out and "open" in out, out + err)
+        t = tree()
+        os.utime(os.path.join(t, "target", "debug", "a.o"), (time.time() - 10,) * 2)      # only the file is fresh: its directories stay old
+        for d in ("debug", ""):
+            os.utime(os.path.join(t, "target", d), (time.time() - 5 * HOUR,) * 2)
+        rc, out, err = run("--quiet-minutes", "1")
+        check("a file rewritten in place under old directories keeps the target (a directory's mtime does not move)", rc == 0 and os.path.isdir(os.path.join(t, "target")), out + err)
+
         print("fabric-jobs tidy --idle: a change after the first check, and a mount (review of #908)")
         t = tree()
-        real_newest = lt.newest_change
+        real_newest = lt.first_change_after
         calls = []
 
         def build_starts(target: str, cutoff: float, dev: int):
@@ -262,18 +301,18 @@ def main() -> int:
             if len(calls) == 2:      # the second look, just before the removal: a build wrote a file since the first
                 return time.time()
             return real_newest(target, cutoff, dev)
-        lt.newest_change = build_starts
+        lt.first_change_after = build_starts
         try:
             rc, out, err = run()
         finally:
-            lt.newest_change = real_newest
+            lt.first_change_after = real_newest
         check("a file that appears between the first check and the removal keeps the target", rc == 0 and os.path.isdir(os.path.join(t, "target")) and len(calls) == 2
               and "inside the quiet threshold" in out, out + err)
         rc, out, err = run()
         check("…positive control: no change after the first check, it goes", rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
         t = tree()
         try:
-            lt.newest_change(os.path.join(t, "target"), time.time(), os.lstat(t).st_dev + 1)
+            lt.first_change_after(os.path.join(t, "target"), time.time(), os.lstat(t).st_dev + 1)
             walked_mount = True
         except lt.Unknown:
             walked_mount = False

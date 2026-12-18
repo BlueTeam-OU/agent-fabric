@@ -218,7 +218,8 @@ def disk_line(path: str) -> str | None:
 
 
 def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict[str, str], cwds: list[str], why_blind: str, dry_run: bool,
-              busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None) -> tuple[list[str], int]:
+              busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None,
+              resnap=None) -> tuple[list[str], int]:
     if os.path.islink(tree):
         return [f"kept {tree}: a link, not followed"], 0
     real = os.path.realpath(tree)
@@ -245,7 +246,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
     freed = 0
     for t in found:
         try:
-            line, n = lt.judge(t, real, st.st_dev, cwds, why_blind, dry_run, busy, quiet_since)
+            line, n = lt.judge(t, real, st.st_dev, cwds, why_blind, dry_run, busy, quiet_since, resnap)
         except Exception as e:      # one directory's failure is its own line: the others are still judged
             line, n = f"warning: {t} not removed: {type(e).__name__}: {e}", 0
         lines.append(line)
@@ -291,17 +292,21 @@ def idle(args) -> int:
         print(f"fabric-jobs: tidy --idle: {e}; nothing was removed", file=sys.stderr)
         return 1
     try:
-        # Read after the threshold and before the walk: a build that starts later changes files under the target, which the quiet rule sees.
+        # The first snapshot serves the cheap early checks of every target; each target is judged again on a fresh one before its removal (resnap).
         cwds, why_blind = lt.live_cwds(), ""
         busy = ([], lt.live_files())      # no process list: only a file held under the target counts, not a cwd elsewhere in the checkout
     except lt.Unknown as e:
         cwds, why_blind, busy = [], str(e), None
     cutoff = time.time() - quiet_s
+
+    def resnap():
+        # Per target, just before its removal: the walk of the others takes minutes. An unreadable /proc raises Unknown: kept.
+        return lt.live_cwds(), ([], lt.live_files())
     total = 0
     print(f"looking at {len(found)} checkout(s) under {projects}")
     for tree in found:
         try:
-            lines, freed = tidy_tree(tree, projects_dev, {}, {}, cwds, why_blind, args.dry_run, busy, cutoff)
+            lines, freed = tidy_tree(tree, projects_dev, {}, {}, cwds, why_blind, args.dry_run, busy, cutoff, resnap)
         except Exception as e:      # one tree's failure is its own line
             lines, freed = [f"warning: {tree} not swept: {type(e).__name__}: {e}"], 0
         for line in lines:
