@@ -1091,6 +1091,20 @@ def jobs_sweep(run: Callable[..., Any] = subprocess.run, log: Callable[[str], No
 # The holder reads its claimants' state records for the pool's own end (ADR-037 rule 14, R2c and R2d). A record is posted at
 # least every ten minutes, so a quarter of an hour sees each claimant's newest; the reopening waits a day on top of it.
 POOL_CLAIMS_EVERY_S = 900
+# What a reply's parts may spend being sent again: inside fabric-ctl's wait for a memory read (120 s by default; ctl.py), and
+# never past the request's own ts + ttl_s, which ctl's --timeout never exceeds (ctl.py: ttl = max(cfg ttl, ceil(timeout))).
+PARTS_BOUND_S = 100.0
+
+
+def parts_bound_s(request: dict, now_ms: float | None = None) -> float:
+    """The seconds a memory reply's parts may take in all, retries included: PARTS_BOUND_S, less than the request has left.
+    Never under one send's own wait, so a request that expired while it was answered still has its parts tried once."""
+    now = time.time() * 1000 if now_ms is None else now_ms
+    ts = sessions.date_parse(request.get("ts")) if isinstance(request.get("ts"), str) else math.nan
+    ttl = number_of(_scalar_or_nan(request.get("ttl_s", js.UNDEFINED)))   # as accept() reads it: a list is no ttl
+    if not math.isnan(ts) and math.isfinite(ttl) and ttl > 0:
+        return max(control_link.SEND_WAIT_S, min(PARTS_BOUND_S, (ts + ttl * 1000 - now) / 1000))
+    return PARTS_BOUND_S
 
 
 def pool_claims_tick(*, me: str, holder: Callable[[], str | None], file: Callable[[], str], state_of, log: Callable[[str], None] = _stderr) -> None:
@@ -1270,7 +1284,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     carrier_box: list[Any] = [None]
     inline_lock = threading.Lock()   # the ops answered inline run one at a time, as the one read loop made them
 
-    def deliver(reply: dict, request: dict, via: str) -> None:
+    def deliver(reply: dict, request: dict, via: str, followups: list[dict] | None = None) -> None:
         """Both carriers at once: a relay that is down or slow must not hold the other copy back, and a
         second channel that is off must not stop the relay's. A relay failure is the read loop's (raised, as
         before) for a request that came by the relay; for one that came by the second carrier there is no relay loop to
@@ -1282,7 +1296,11 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             # which may be the only one the operator gets.
             def second() -> None:
                 try:
-                    iw.reply(request, reply)
+                    if followups:
+                        # One thread for the whole reply: its parts leave in order, each settled before the next is handed over.
+                        iw.reply_in_order(request, [reply, *followups], parts_bound_s(request))
+                    else:
+                        iw.reply(request, reply)
                 finally:
                     with leave.lock:
                         inflight.discard(thread)
@@ -1293,12 +1311,13 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             thread.start()
         if alone:
             return   # the other carrier's copy is the only one: the relay's control channel is not posted to
-        try:
-            post(reply)
-        except Exception as e:  # noqa: BLE001
-            if via == "relay":
-                raise
-            _stderr(f"agentd: relay copy of {request['op']} reply for {request['from']} not posted: {e}")
+        for record in [reply, *(followups or [])]:
+            try:
+                post(record)
+            except Exception as e:  # noqa: BLE001
+                if via == "relay":
+                    raise
+                _stderr(f"agentd: relay copy of {request['op']} reply for {request['from']} not posted: {e}")
 
     def beside(rec: dict, ledgered: bool, via: str = "relay") -> None:
         """An action can take minutes (a session to stop, an install): run
@@ -1400,9 +1419,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         with inline_lock:
             reply = answer(request, ctx)
         followups = reply.pop("_followups", None) or []
-        deliver(reply, request, via)
-        for f in followups:
-            deliver(f, request, via)
+        deliver(reply, request, via, followups)
         _stderr(f"agentd: answered {request['op']} for {request['from']} ({request['id'][:8]}){tag}{control_link.id_tail(request['id'])}")
 
     def hold_for_ctl() -> Callable[[], None] | None:

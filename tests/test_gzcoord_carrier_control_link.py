@@ -1096,6 +1096,24 @@ class SocketCases(Net):
         self.assertTrue(until(lambda: got.extend(s.poll(0.2)) or got), "the reply was not streamed back")
         self.assertEqual((got[0]["carrier"], got[0]["from"], got[0]["record"]["id"]), ("interweave", "h/alice", "a1"))
 
+    def test_a_request_the_child_could_not_take_is_handed_over_again_inside_the_ask_and_arrives_once(self):
+        # j334: the wedged-child kill fails the sends the child held; fabric-ctl was told "not sent" for them.
+        op, calls = self.nodes["op"], []
+        real = op.child.send
+
+        def flaky(conversation, text, wait_s=cc.SEND_WAIT_S):
+            calls.append(text)
+            return cc.failed("the child ended") if len(calls) == 1 else real(conversation, text, wait_s)
+        with mock.patch.object(op.child, "send", flaky):
+            s2 = cc.Session(self.path, request(rid="q6", to=["h/alice"]), ["h/alice"], 10)
+            self.addCleanup(s2.close)
+            s2.wait_sent(8)
+        self.assertEqual(s2.sent["h/alice"], (True, ""))
+        self.assertEqual(len(calls), 2)
+        alice = self.nodes["alice"]
+        self.assertTrue(until(lambda: any(r["id"] == "q6" for r, _ in alice.requests)), alice.logs)
+        self.assertEqual([r["id"] for r, _ in alice.requests].count("q6"), 1)
+
     def test_this_accounts_own_reply_that_beats_its_waiter_is_kept_and_handed_over_at_watch(self):
         # The operator's own row in dual (j164): the relay copy is answered before fabric-ctl's session registers.
         a = self.nodes["alice"]

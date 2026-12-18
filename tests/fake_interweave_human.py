@@ -22,6 +22,8 @@ this process's own PeerId. Knobs (environment), each for one failure the tests n
                        daemon retries); FAKE_RETRY_FOREVER=1 then never answers (still retrying at the deadline)
   FAKE_ARGV=<file>     write the argv it was started with, one JSON line (append)
   FAKE_DEAF=1          print ready, then never read stdin again (a child that does not drain)
+  FAKE_DEAF_ONCE=<file> as FAKE_DEAF for the first child that starts: it creates <file>, and a child started after it reads
+                       (a wedge that a restart clears)
   FAKE_SENDS=<file>    append each send object it is given, one JSON line
   FAKE_DOUBLE_START=1  print `session ready` only after FAKE_READY_FILE exists (a child that comes up late)
 """
@@ -78,6 +80,11 @@ def main() -> int:
                      "sent_at_ms": msg["at"], "status": "unread", "text": msg["text"]})
             time.sleep(0.02)
     threading.Thread(target=deliver, daemon=True).start()
+    deaf_once = env.get("FAKE_DEAF_ONCE")
+    if deaf_once and not os.path.exists(deaf_once):
+        with open(deaf_once, "w", encoding="utf-8"):
+            pass
+        env = {**env, "FAKE_DEAF": "1"}
     if env.get("FAKE_DEAF"):
         while True:
             time.sleep(1)

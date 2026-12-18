@@ -3050,8 +3050,8 @@ def _restart_own_agentd(err: Callable[[str], None], run: Callable[..., Any] = su
 
 def _operator_last(args: dict, expected: list[dict], me: dict, alone: bool) -> list[dict]:
     """The targets whose `upgrade fabric` never rides the carrier: with the second carrier alone, the account this command runs as. A roster change
-    restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; sends
-    on it are never retried (control_link.py), so a restart in the middle loses the replies still to come. It runs by hostexec once
+    restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; a one-record
+    reply on it is tried once (control_link.py Carrier.reply), so a restart in the middle loses the replies still to come. It runs by hostexec once
     the others have answered. The others' replies leave by their own agentd after their own daemon passed its check; that they survive
     that daemon's restart is not measured here (a roster-changing run with the second carrier alone would show it).
     Under relay and dual the relay's copy survives the restart, and nothing changes."""
