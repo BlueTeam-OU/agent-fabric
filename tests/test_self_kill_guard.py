@@ -496,7 +496,8 @@ def main() -> int:
              "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ"),
             # Round 6, F18: an empty word among a shell's words crashes nothing.
             ("an empty payload", "bash -c '' x"),
-            # A data reader's own words are data where no shell or runner stands (INERT, _kill_texts).
+            # A data reader's own words are data where no shell or runner stands (DATA_READERS, INERT_EXTRA,
+            # _kill_texts).
             ("a data reader naming kill beside a brace", "grep -n kill src/{a,b}.py"),
             ("the job tool naming kill beside a brace", "fabric-jobs add 'kill guard: a {a,b} title'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
@@ -620,7 +621,20 @@ def main() -> int:
                         "bash -c 'eval -- \"$0 $1\" #' '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
                        # j1557 (round 3 section 2): a shell fed its program on stdin.
                        ("a kill in a here-string a shell runs", "bash <<< 'kill 4321{7,8}'"),
-                       ("a kill echoed into a shell", "echo 'kill 4321{7,8}' | bash")):
+                       ("a kill echoed into a shell", "echo 'kill 4321{7,8}' | bash"),
+                       # Round 11, F27: a kill inside a substitution of an inert command; a range brace hides the
+                       # pid from the pid path, so only this gate sees it.
+                       ("a kill in a data reader's process substitution", "cat <(kill 4321{6..8})"),
+                       ("a kill in a job title's command substitution", "fabric-jobs add \"$(kill 4321{6..8})\""),
+                       ("a kill in a data reader's backticks", "wc -l `kill 4321{6..8}`"),
+                       # Round 11, F28: a text the scan cannot split is judged whole, not by its first word.
+                       ("a kill after a data reader's unreadable here-document",
+                        "cat ${f} <<'X'\nit's\nX\nkill 4321{6..8}"),
+                       # Round 11, F30: an alias or a variable shell runs an inert command's text.
+                       ("a here-string piped into an aliased shell",
+                        "alias g=bash\ncat <<< 'kill 4321{6..8}' | g"),
+                       ("a here-string piped into $SHELL", "cat <<< 'kill 4321{6..8}' | $SHELL"),
+                       ("a data reader's name at a path that is no system bin", "./grep kill f{1,2}.log")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

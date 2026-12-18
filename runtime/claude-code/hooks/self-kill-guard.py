@@ -71,12 +71,13 @@ variable or a substitution, killall -g, an expansion the hook does not evaluate.
 (rust-ui-dev-01 sat 34 h), and a deny costs the agent one rephrase, which each reason spells out (the pid echoed
 first, then killed by its literal number). The argument the layers above make for a false deny holds for these too.
 Those refusals judge the simple commands of shell text that name kill, pkill or killall as a whole word, save one
-whose literal command word runs nothing it reads (a data reader, `fabric-jobs`) where no shell stands (_kill_texts),
-and look for the unevaluated expansion in those commands' own words; an interpreter's here-document program (`python3 - <<'X'`, also
-behind a prefix the guard reads surely: `timeout 60 python3 - <<'X'`) is its language, not bash's, to them
-(drop_interpreter_bodies), while the denies above still read it. Prose that said kill beside a brace or a `$` stopped
-sessions on the old ask (j1547 for 34 h; j1198, j1253, j1538, j1552); as a deny it would refuse a command that kills
-nothing, with no kill to rephrase.
+whose literal command word runs nothing it reads (a data reader, `fabric-jobs`) where no shell stands and no kill tool
+runs inside it (_kill_texts), and look for the unevaluated expansion in those commands' own words; an interpreter's
+here-document program (`python3 - <<'X'`, also behind a prefix the guard reads surely: `timeout 60 python3 - <<'X'`)
+is its language, not bash's, to them (drop_interpreter_bodies), while the denies above still read it: prose saying
+kill beside a brace or a `$` in a python here-document stopped sessions on the old ask (j1547 for 34 h; j1198, j1253,
+j1538, j1552). The cost, accepted: any other command naming kill beside a brace, `$'` or `$"` is refused though it
+kills nothing (`git commit -m 'kill {a,b} case'`, `bash -c 'grep kill f{1,2}.log'`), and its reason says so.
 
 SCOPE. This guard stops a session killing its own tree by accident or by a straightforward command. A session that
 deliberately hides the kill (text read from elsewhere at run time, built from pieces, a renamed copy) is not stopped by
@@ -223,7 +224,11 @@ def _kill_texts(shell: str) -> list[str]:
     any other command naming kill beside a brace, `$'` or `$"` is refused (`echo kill {a,b}`,
     `bash -c 'grep kill f{1,2}.log'`), a rephrase."""
     runs = _runs_a_shell(shell) or _may_alias(shell)
-    return [t for t in simple_command_texts(shell) if _names_kill(t) and (runs or not _inert(t))]
+    # A kill tool in the command's own resolved words (a substitution's `cat <(kill …)`, or the whole text when the
+    # scan could not split it, which _inert reads by its first word alone) keeps it judged, inert or not (review of
+    # #906 round 11, F27, F28).
+    return [t for t in simple_command_texts(shell) if _names_kill(t) and (
+        runs or not _inert(t) or any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(t)))]
 
 
 # Commands that never run what they read, by their literal command word (bare or at a system bin path,
@@ -2393,7 +2398,8 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
                         f"more than {MAX_PIDS} numbers, and kill each pid by its literal number.")
     if expansion:
         how = ("Kill fewer pids per command, each by its literal number." if count
-               else "Say the pid plainly, without $'…', $\"…\", braces or a backslash-newline.")
+               else "Say the pid plainly, without $'…', $\"…\", braces or a backslash-newline; a command that kills "
+                    "nothing but names kill (a message, a commit, a payload) drops the brace or that quoting from it.")
         return "deny", (f"This kill uses an expansion the guard does not evaluate ({expansion}), so what it "
                         "would kill cannot be checked against this session's claude process, its shell, its "
                         f"tasks or an inbox watch. {how}")
