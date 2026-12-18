@@ -497,27 +497,26 @@ def main() -> int:
             # Review of #906 round 3, F11: a shell's payload is judged alone, never joined behind its -c.
             ("a data reader in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
             ("a data reader in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'"),
-            # Rounds 5-7 (F16, F17, F19, F20): whatever bash's options, a payload that references no parameter is
-            # judged as its own text; no option spelling makes a value or an option its command word.
-            ("a data reader behind -o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
-            ("a data reader behind -login -o pipefail", "bash -login -o pipefail -c 'grep kill f{1,2}.log'"),
-            ("a data reader behind -posix -O extglob", "bash -posix -O extglob -c 'grep kill f{1,2}.log'"),
-            ("a data reader behind -rcfile", "bash -rcfile x -c 'grep kill f{1,2}.log'"),
+            # Options that take no value start no join: the payload is judged as its own text.
+            ("a data reader behind -login", "bash -login -c 'grep kill f{1,2}.log'"),
             ("a data reader behind a lone - and a dash word", "bash - -x 'grep kill f{1,2}.log'"),
-            ("a data reader behind -euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
             ("a data reader behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
             ("a data reader behind sh -c --", "sh -c -- 'grep -n kill src/{a,b}.py'"),
-            ("a data reader behind --rcfile", "bash --rcfile x -c 'grep kill f{1,2}.log'"),
-            # Rounds 6-8 (F19, F22): more option spellings, none of which makes a value the command word.
-            ("a data reader behind -O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
-            ("a data reader behind --init-file", "bash --init-file x -c 'grep kill f{1,2}.log'"),
             ("a data reader behind a lone -", "bash - 'grep kill f{1,2}.log'"),
-            ("a data reader behind -oe pipefail", "bash -oe pipefail -c 'grep kill f{1,2}.log'"),
             # Round 6, F18: an empty word among a shell's words is no option.
             ("an empty payload", "bash -c '' x"),
             ("an empty payload beside a data reader", "bash -c '' 'grep kill f{1,2}.log'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"no kill command bash runs, no decision: {label}", d is None, d)
+    # The accepted cost of joining from every word that is no option (review of #906 round 9): an option's value
+    # starts a join, so a payload naming kill beside a brace behind it is refused though nothing kills. Pinned so the
+    # cost stays a conscious one; reading which word is a value is what let split kills through in rounds 5-9.
+    for label, cmd in (("-o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
+                       ("-euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
+                       ("-O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
+                       ("--rcfile x", "bash --rcfile x -c 'grep kill f{1,2}.log'")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"accepted false deny, a data reader behind {label}", d is not None and d[0] == "deny", d)
     # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.
     d = g.decision(f"python3 - <<EOF\n{adr}EOF", CLAUDE, shell=False, tree={})
     check("an interpreter's unquoted here-document is still read as shell", d is not None and d[0] == "deny", d)
@@ -588,13 +587,25 @@ def main() -> int:
                         "bash -login --rcfile -ooo -c 'eval \"$0 $1\"' 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across ${@} parameters",
                         "sh -c 'eval \"${@}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
-                       # Round 8, F21: parameters reached with no literal $@, or by a script this hook cannot read.
+                       # Rounds 8-9, F21, F23: parameters reached with no literal $@, or by a script this hook
+                       # cannot read. No ` . ` in the parameters: each case needs the join from its payload or script
+                       # word, and none is caught by a word of its parameters alone.
                        ("a kill split across parameters a for loop joins",
-                        "bash -c 'for a do c=\"$c $a\"; done; eval $c' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                        "bash -c 'for a do c=\"$c $a\"; done; eval $c' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across parameters an indirect expansion reads",
-                        "bash -c 'i=1; j=2; eval \"${!i} ${!j}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                        "bash -c 'i=1; j=2; eval \"${!i} ${!j}\"' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across a script's parameters",
-                        "bash /tmp/w.sh 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'")):
+                        "bash /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters behind -norc",
+                        "bash -norc /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters after its own -c",
+                        "bash /tmp/w.sh -c 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters a sourced script reads in a subshell",
+                        "bash -c '(. /tmp/w.sh)' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters a quoted source reads",
+                        "bash -c 'so\"\"urce /tmp/w.sh' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters behind --rcfile '#'",
+                        "bash --rcfile '#' /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

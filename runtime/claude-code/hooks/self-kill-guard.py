@@ -285,26 +285,22 @@ def _kills_as_command_at(text: str, depth: int) -> bool:
             words, _ = kill_after_prefixes(words)
         names = {os.path.basename(n) for n in command_names(words[0])} if len(words) > 1 else set()
         if names & (NESTED | {TRAP}):
-            # eval's words are joined, as bash joins them. A shell's words after its payload are its positional
-            # parameters, which the payload may join and run (`eval "$@"`, `bash -c "$*"`, `eval "find . -name $0"`;
-            # review of #906 round 4, F13; round 7, F20). No option is parsed: three rounds of walking bash's options
-            # to find the payload each misread a spelling (rounds 5-7, F16, F18, F20). Which words may reach the
-            # parameters fails toward the join: any word holding an expansion or a backtick, or a parameter loop or
-            # reader (`for a do`, `select`, `getopts`, `.`, `source`), since bash reaches them without a literal $@
-            # (`${!i}`, `BASH_ARGV`, round 8, F21); and with no -c the shell runs a script whose text this hook cannot
-            # read, so its first word that is no option is joined with what follows. A word joined this way only adds
-            # denials: each of words[1:] is still judged alone. trap's words are never joined: its signal names would
-            # read as the action's words.
+            # eval's words are joined, as bash joins them. A shell's words after its payload or script are its
+            # positional parameters, which the payload or script may join and run (`eval "$@"`, a `for a do` loop,
+            # `${!i}`, a script this hook cannot read; review of #906 rounds 4, 7-9: F13, F20, F21). Every word that
+            # is no option starts a join with the words after it: which word is the payload, and whether it reaches
+            # its parameters, was read from bash's options and the payload's spelling in five rounds, and each reading
+            # let a split kill through (F16, F18, F20, F21, F23). Joining from every such word only adds denials; each
+            # of words[1:] is still judged alone. The cost, accepted: an option's value starts a join too, so a
+            # payload naming kill beside a brace behind `-o pipefail` is refused, a rephrase. trap's words are never
+            # joined: its signal names would read as the action's words.
             if names <= {TRAP}:
                 joined = []
             elif "eval" in names:
                 joined = [" ".join(words[1:])]
             else:
                 rest = words[1:]
-                starts = {i for i, w in enumerate(rest[:-1]) if REACHES_PARAMETERS.search(w)}
-                if not any(w[:1] == "-" and "c" in w[1:] and w[:2] != "--" for w in rest):
-                    starts |= {next((i for i, w in enumerate(rest) if w[:1] not in ("-", "+")), len(rest))}
-                joined = [" ".join(rest[i:]) for i in sorted(starts) if i < len(rest) - 1]
+                joined = [" ".join(rest[i:]) for i, w in enumerate(rest[:-1]) if w[:1] not in ("-", "+")]
             if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
                 return True
     return False
@@ -631,10 +627,6 @@ NESTED_DEPTH = 4
 # of NESTED and TOOL_NAMES, which also make a runner of it beside a written file and let a glued word ending in trap
 # lose the kill its spelling reads.
 TRAP = "trap"
-# A word that may reach a shell's positional parameters, and so join the words after it (_kills_as_command_at): any
-# expansion or backtick (a literal $@ is one way among ${!i}, BASH_ARGV and the rest), or a loop or reader over them
-# that names none (`for a do`, `for a;`, select, getopts, `.`, source). Broad on purpose: it only adds denials.
-REACHES_PARAMETERS = re.compile(r"[$`]|\bfor\s+\w+\s*(?:;|\bdo\b|$)|\b(?:select|getopts|source)\b|(?:^|[;&|\s])\.\s")
 TOOL_NAMES = KILL_TOOLS | PREFIXES | NESTED
 # An expansion whose end is unambiguous: ${…}, a lifted substitution, a special parameter.
 EXPANSION = re.compile(r"\$\{[^}]*\}|" + re.escape(SUBST) + r"\d+_|\$[0-9#?!$*@-]")
