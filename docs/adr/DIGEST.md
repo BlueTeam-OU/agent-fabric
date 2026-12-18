@@ -335,6 +335,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — on a rustup account, tools_install's `~/.local/bin/cargo` is a wrapper that hands cargo to the cpu shim with `AGENT_FABRIC_CPU_TOOLS=~/.cargo/bin`, so the rustup cargo runs leased. This narrows the October rejection of a per-login shim: the wrapper forwards and takes no slot itself (§5 rule 9).
 - A 2026-12-12 — provisioning batches calls only inside the account's own shell; no new root helper and never one root batch to save calls; a probe's error stops the run, only ENOENT/ENOTDIR read as absent (§5 rules 6 and 17).
 - A 2026-12-15 — a linked worktree that only non-active jobs name is released like a main clone once its head is on the remote default branch as last fetched; a process standing in it keeps it; tidy fetches nothing (§5 rule 13).
+- A 2026-12-18 — held build output is no longer kept for good: the idle sweep (ADR-037 r10) removes what no process holds, unchanged 3 h (r13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
