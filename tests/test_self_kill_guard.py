@@ -502,7 +502,15 @@ def main() -> int:
             ("a data reader behind -euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
             ("a data reader behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
             ("a data reader behind sh -c --", "sh -c -- 'grep -n kill src/{a,b}.py'"),
-            ("a data reader behind --rcfile", "bash --rcfile x -c 'grep kill f{1,2}.log'")):
+            ("a data reader behind --rcfile", "bash --rcfile x -c 'grep kill f{1,2}.log'"),
+            # Round 6, F19: each arm of the walk pinned; and an o inside a cluster takes a value too.
+            ("a data reader behind -O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind --init-file", "bash --init-file x -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind a lone -", "bash - 'grep kill f{1,2}.log'"),
+            ("a data reader behind -oe pipefail", "bash -oe pipefail -c 'grep kill f{1,2}.log'"),
+            # Round 6, F18: an empty word among a shell's words is no option.
+            ("an empty payload", "bash -c '' x"),
+            ("an empty payload beside a data reader", "bash -c '' 'grep kill f{1,2}.log'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"no kill command bash runs, no decision: {label}", d is None, d)
     # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.
@@ -562,7 +570,12 @@ def main() -> int:
                        ("a kill split across a shell payload's eval of its parameters",
                         "bash -c 'eval \"$@\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across a shell payload's $*",
-                        "bash -c 'bash -c \"$*\"' _ 'find . -name' 'grep -exec kill 4321{7,8} \\;'")):
+                        "bash -c 'bash -c \"$*\"' _ 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 6, F18: an empty word in a shell's words crashed the hook before this deny.
+                       ("a brace kill beside a shell with an empty payload", "kill 12{3,4}; bash -c '' x"),
+                       ("a held pid beside a shell with an empty payload", "kill $PID; bash -c '' true"),
+                       ("a brace kill beside an empty word deeper in a payload",
+                        "kill 12{3,4}; bash -c \"sh -c '' x\"")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

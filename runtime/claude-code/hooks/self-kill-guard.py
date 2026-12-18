@@ -297,14 +297,21 @@ def _kills_as_command_at(text: str, depth: int) -> bool:
                 # The walk takes `-`/`--` as the end of options, an option cluster ending in o or O (`-euo pipefail`)
                 # and --rcfile/--init-file with their value; stopping early made a value or `--` the command word,
                 # the F11 false deny again (round 5, F16).
+                # An empty word ('' or "") is a payload or a script name, never an option: `'' in "-+"` is True, and
+                # the walk indexed it and crashed the hook into the fallback ask (round 6, F18). bash gives an o or O
+                # anywhere in a short cluster (`-oe pipefail`) the next word as its value, one word per letter.
                 rest, k = words[1:], 0
-                while k < len(rest) and rest[k][:1] in "-+":
+                while k < len(rest) and rest[k][:1] in ("-", "+"):
                     w = rest[k]
                     if w in ("-", "--"):
                         k += 1
                         break
-                    takes = w in ("--rcfile", "--init-file") or (w[:2] != "--" and w[-1] in "oO")
-                    k += 2 if takes else 1
+                    if w in ("--rcfile", "--init-file"):
+                        k += 2
+                    elif w[:2] == "--":
+                        k += 1
+                    else:
+                        k += 1 + sum(c in "oO" for c in w[1:])
                 joined = [" ".join(rest[k:])] if rest[k:] else []
             if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
                 return True
