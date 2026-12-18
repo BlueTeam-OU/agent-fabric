@@ -434,9 +434,10 @@ def main() -> int:
                        ("a glued kill with a brace list", '"$x"kill 12{3,}4'),
                        # Re-review round 4, F13, the accepted cost: a function body running python3 beside a write
                        # from a here-document keeps that body judged, so its brace list asks (with `make t` it
-                       # does not, above).
+                       # does not, above). The kept body's kill is a command line: a comment naming kill is no
+                       # kill bash runs, and asks no more (j1547).
                        ("a function body running python3 beside a write",
-                        "run(){ (timeout 300 python3 t.py); echo rc=$?; }\ncat > f <<'EOF'\n# a timeout's kill {a,b}\nEOF\nrun")):
+                        "run(){ (timeout 300 python3 t.py); echo rc=$?; }\ncat > f <<'EOF'\nkill 12{3,4}\nEOF\nrun")):
         check(f"a kill tool with a brace expansion still asks: {label}", g.unevaluated(cmd) is not None, cmd)
     # A here-document a data reader takes is data for the pid and kill-word search too (j866 / OBSERVATION
     # 01a1d8ab: a gzcoord-send body reporting a watch's pid was denied as killing it). Any other reader keeps its body
@@ -446,6 +447,75 @@ def main() -> int:
 
     def by_pid(cmd):
         return g.decision(cmd, CLAUDE, tree=watch_tree, shell=False)
+    # Only what bash runs as a kill asks (j1547: an ask held an unattended session 34 h; j1198, j1253, j1538, j1552):
+    # kill, pkill or killall as a command word of shell text, its unevaluated expansion in that command's own words.
+    # An interpreter's quoted here-document program is its own language, and a quoted argument naming kill is no
+    # kill. Each of these asked on the base, for the reason its comment gives.
+    review = ("python3 - <<'EOF'\nt='''<!-- agent-fabric-review v2 base=7931253b head=e2e90ba6 -->\n"
+              "# Re-review of 7931253b..e2e90ba6 (round 3)\n"
+              "- **F6: fixed.** Even if that list assertion lost the race with the ask thread, the following\n"
+              "  `assertTrue(...due)` would still kill the mutant every time, because `start` replaces the ask.\n"
+              "```agent-fabric-coverage v1\n"
+              '{"paths":{"README.md":{"status":"read"}},"lenses":{"concurrency":"applied","protocol":"applied"}}\n'
+              "```\n'''\nopen('/tmp/r5.txt','w').write(t)\nEOF\ngzcoord-send --to host/someone --file /tmp/r5.txt")
+    adr = ("p = '''The guard's reading: a `kill` word with `$(pgrep zzqx)` beside it.\n"
+           "kill `x`,1) is how the prose wrapped\n'''\nopen('docs/adr/x.md', 'a').write(p)\n")
+    for label, cmd in (
+            # A brace list in a python comment that says kill (the minimal j1547 repro).
+            ("a python dict beside a comment saying kill", "python3 - <<'EOF'\nx={1,2}  # kill the mutant\nEOF"),
+            # The j1547 input: review prose saying "kill the mutant" and a JSON object's braces.
+            ("a python here-document writing a review, then gzcoord-send", review),
+            # A quoted job title naming kill and $' (j1552): the `$'` was searched in the whole command.
+            ("a quoted argument naming kill and $'",
+             "fabric-jobs add \"kill guard asks on a command that is no kill: a heredoc edit with \\$'…' quoting got "
+             "'This kill uses an expansion the guard does not evaluate'\" 2>&1 | tail -1"),
+            # Rust source in a python here-document (j1253).
+            ("Rust braces and a comment saying kill in a python here-document",
+             "python3 - <<'PY'\nsrc = '''\nfn f() { let (a, b) = {a, b}; }\n// kill the old task\n'''\n"
+             "open('x.rs', 'w').write(src)\nPY"),
+            # ADR prose with backticks and a line starting "kill" (j1547's quoted `…,1)` pid).
+            ("ADR prose with a line starting kill in a python here-document", f"python3 - <<'EOF'\n{adr}EOF"),
+            # A markdown table cell starting with kill and holding backticks and $(…) (j1538).
+            ("a markdown table row in a python here-document",
+             "python3 - <<'PY'\nt = '''The guard's table:\n| tool | operand |\n|---|---|\n"
+             "| kill `cat x.pid` | $(pgrep -f zzqx) |\n'''\nopen('t.md', 'w').write(t)\nPY"),
+            # 2026-12-03: the `$"` of a grep pattern beside a commit message saying kill.
+            ("a python edit, a commit message saying kill, a push filtered by grep",
+             "python3 - <<'EOF'\np = 'f.py'\ns = open(p).read().replace('a', 'b')\nopen(p, 'w').write(s)\nEOF\n"
+             "git commit -F - <<'EOF'\nself-kill-guard: the kill guard reads shell text\nEOF\n"
+             "git push -q origin HEAD 2>&1 | grep -v -i \"vulnerab\\|dependabot\\|^remote: *$\""),
+            ("perl, ruby and node programs on stdin",
+             "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"no kill command bash runs, no ask: {label}", d is None, d)
+    # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.
+    d = g.decision(f"python3 - <<EOF\n{adr}EOF", CLAUDE, shell=False, tree={})
+    check("an interpreter's unquoted here-document is still read as shell", d is not None and d[0] == "ask", d)
+    for label, cmd in (("a kill after an interpreter's here-document", "python3 - <<'EOF'\nprint(1)\nEOF\nkill 1234{5,6}"),
+                       ("kill $pid", "kill $pid"), ("kill \"$(cat pidfile)\"", 'kill "$(cat pidfile)"'),
+                       ("a stored body bash runs", "cat > k.sh <<'X'\nkill $P\nX\nbash k.sh"),
+                       ("bash <<'X'", "bash <<'X'\nkill $P\nX"),
+                       ("ki$'l'l", "ki$'l'l 123"),
+                       ("a brace in a substitution a kill reads", "kill $(echo 1{2,3})"),
+                       ("a brace upstream of xargs kill", "echo 1{2,3} | xargs kill"),
+                       # Behind a run-wrapper tool_commands does not walk; the old whole-text regex asked for these.
+                       ("ionice -c3 kill $'…'", "ionice -c3 kill $'\\x31\\x32'"), ("doas kill 1{2,3}", "doas kill 1{2,3}"),
+                       ("a brace upstream of parallel kill", "echo 1{2,3} | parallel kill"),
+                       # The count backs the deny's MAX_PIDS reach, which reads an interpreter's program too.
+                       (f"more than {g.MAX_PIDS} numbers in an interpreter's kill",
+                        "python3 - <<'X'\nimport subprocess\nsubprocess.run(['kill', "
+                        + ", ".join(f"'{900000000 + i}'" for i in range(g.MAX_PIDS + 5)) + "])\nX"),
+                       # Not a program on stdin: the body is k.py's data, or -c's, and either may hand it to a shell.
+                       ("python3 k.py <<'X'", "python3 k.py <<'X'\nkill $P\nX"),
+                       ("python3 -c … <<'X'", "python3 -c 'import os,sys; os.system(sys.stdin.read())' <<'X'\nkill $P\nX"),
+                       ("./python3 - <<'X'", "./python3 - <<'X'\nkill $P\nX"),
+                       # A name the command may make a shell.
+                       ("an alias", "alias python3=sh\npython3 - <<'X'\nkill $P\nX"),
+                       ("a function", "python3(){ sh; }\npython3 - <<'X'\nkill $P\nX")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"a kill bash runs still asks: {label}", d is not None and d[0] == "ask", d)
+    d = by_pid(f"python3 - <<'X'\nimport subprocess\nsubprocess.run(['kill', '{W}'])\nX")
+    check("an interpreter's here-document still denies a protected pid", d is not None and d[0] == "deny", d)
     for label, cmd in (("cat > /dev/null", f"cat > /dev/null <<'X'\nkill -TERM {W}\nX"),
                        ("gzcoord-send -", f"gzcoord-send - <<'X'\nOBSERVATION: kill {W} refused\nX"),
                        ("tee /dev/null", f"tee /dev/null <<'X' >/dev/null\nkill -9 {W}\nX"),

@@ -45,6 +45,11 @@ is a candidate, refused when it is claude, of the tree, or an inbox watch
 by its /proc command line — outside a quoted here-document's body in an
 input of data readers alone (drop_data_heredoc_bodies, _drop_bodies); a negative `kill` operand
 (-1, a group) is refused outright; an operand held in a variable or a substitution asks.
+An ask judges only what bash would run as a kill: kill, pkill or killall as a command word of shell text, its
+unevaluated expansion in that command's own words; an interpreter's here-document program (`python3 - <<'X'`) is its
+language, not bash's, to every ask (drop_interpreter_bodies), while the denies above still read it. In an unattended
+session an ask is a stop, and prose that said kill beside a brace or a `$` stopped sessions (j1547 for 34 h; j1198,
+j1253, j1538, j1552).
 A command word whose expansions hide its name (`k"$p"i"$q"ll`) is kill when its letters spell it in order and bash,
 its expansions empty or split, can reach kill, pkill or killall from it (command_names, _reaches_kill_tool): the
 spelling alone took a kept here-document's prose for kill and held a session five hours (j1103).
@@ -133,11 +138,11 @@ VALUE_OPTIONS = {
     "nice": {"-n", "--adjustment"},
     "stdbuf": {"-i", "-o", "-e"},
 }
-# A whole word, as KILL_TOOL_WORD reads it: `\b` took the kill in `self-kill-guard.py` or `kill.log`, which bash never
+# A whole word, as KILL_WORD reads it: `\b` took the kill in `self-kill-guard.py` or `kill.log`, which bash never
 # runs as kill, and every listing pgrep beside such a name was then judged as a kill (j1058). A `-` or `.` glued to the
 # word is literal; a kill cut out of such a name by an expansion (`a=${b-kill}; $a`) is a name built from pieces, out
 # of scope, and was never judged further (no kill command word follows it for the pid and pattern readers).
-# A `.` before the word still counts, unlike KILL_TOOL_WORD's: an interpreter's `os.kill`, `process.kill` or
+# A `.` before the word still counts, unlike KILL_WORD's: an interpreter's `os.kill`, `process.kill` or
 # `Process.kill` fed by a pgrep kills what it lists, and the base's `\b` judged it (review of #902, F1). A `.` after it
 # does not: `./kill.sh` behind xargs is a script the guard cannot read, judged as `./stop.sh` would be, by nothing.
 KILLS = re.compile(r"(?<![\w-])(?:kill|pkill|killall)(?![\w.-])")
@@ -160,28 +165,83 @@ def unevaluated(command: str) -> str | None:
     expansion — or None. Chasing each spelling took four review rounds on
     #242; what is left asks instead of passing (round 4).
 
-    Judged on the text a shell runs: a here-document's body is data unless
-    a shell reads it (drop_heredoc_bodies, as the word readers do), and kill,
-    pkill or killall count only as command words (KILL_TOOL_WORD), so an edit script's
-    `os.kill`, a `self_kill` file name or a Python dict's braces no longer
-    ask (two sessions stopped on it, 2026-10-15)."""
-    command = drop_heredoc_bodies(command)
-    # The raw text as well as the unquoted one, as kills() reads: unquoted() turns "$x"kill and ${x}kill into
-    # $xkill, whose x hides the word, and bash runs either as kill when x is empty (review of #268, F1).
-    # And the resolved command words: a kill whose name is split by expansions (k"$p"i"$q"l"$r"l"$t") is spelled by
-    # neither text, and its brace or backslash-newline operand must still ask (review of #300, F1).
-    if not (KILL_TOOL_WORD.search(command) or KILL_TOOL_WORD.search(unquoted(command))
-            or any(os.path.basename(w[0]) in {"kill", "pkill", "killall"} for w in tool_commands(command))):
-        return None
+    Judged on the text a shell runs (shell_view) and there only in the simple commands whose command word bash
+    resolves to kill, pkill or killall (tool_commands, so `ki$'l'l`, `k"$p"ill` and `\\kill` count): a regex for the
+    word over the whole text took prose for a kill and a `$'` or a brace anywhere for its operand, so a python
+    here-document saying "kill the mutant" beside a dict, or a quoted job title naming kill and `$'`, asked, and an
+    unattended session stopped on the ask (j1547 for 34 h; j1198, j1253, j1538, j1552). A kill behind xargs reads its
+    operands from elsewhere in the command (xargs, parallel), so there the whole text is searched. The count of
+    numbers is asked of the whole input whether or not shell text kills: it backs the deny's [:MAX_PIDS] reach
+    (kill_operands), which reads every body, an interpreter's `subprocess.run(["kill", …])` included; the cost, a
+    python program holding the word kill and more than MAX_PIDS numbers asks."""
+    too_many = f"more than {MAX_PIDS} numbers" if len(pid_candidates(command)) > MAX_PIDS else None
+    shell = shell_view(command)
+    if not _kills_as_command(shell):
+        return too_many
+    # Each span is searched with what its substitutions hold: `kill $(echo 1{2,3})` runs the brace for the kill.
+    texts = [t for t in simple_command_texts(shell) if _kills_as_command(t)] or [shell]
+    if any(FED_WORD.search(t) for t in texts):
+        texts = [shell]
     for mark, what in (("$'", "ANSI-C quoting $'…'"), ('$"', 'locale quoting $"…"'),
                        ("\\\n", "a backslash-newline")):
-        if mark in command:
+        if any(mark in t for t in texts):
             return what
-    if re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", command):
+    if any(re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", t) for t in texts):
         return "a brace expansion {…}"
-    if len(pid_candidates(command)) > MAX_PIDS:
-        return f"more than {MAX_PIDS} numbers"
-    return None
+    return too_many
+
+
+# A program that adds the words it reads from its input to the command it runs.
+FED_WORD = re.compile(r"(?<![\w.-])(?:xargs|parallel)(?![\w.-])")
+
+
+def _kills_as_command(text: str) -> bool:
+    """Whether a kill tool is a command word of the text: as tool_commands resolves it, or as any word behind a
+    RUN_WRAPPERS program (`ionice -c3 kill`, `doas kill`, `parallel kill`), which tool_commands does not walk; the
+    regex this replaced asked for those, and their brace or `$'` operand still must."""
+    if any(os.path.basename(w[0]) in {"kill", "pkill", "killall"} for w in tool_commands(text)):
+        return True
+    for words in segments(drop_heredoc_bodies(text)):
+        while words and (words[0] in COMPOUND or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])):
+            words = words[1:]
+        if words and os.path.basename(words[0]) in RUN_WRAPPERS \
+                and any(os.path.basename(n) in {"kill", "pkill", "killall"} for w in words[1:] for n in command_names(w)):
+            return True
+    return False
+
+
+def simple_command_texts(text: str) -> list[str]:
+    """The raw text of each simple command, comments out (strip_non_arguments), split at |, ;, &, a newline and a
+    subshell's parentheses outside quotes, a substitution kept whole inside the command that holds it. The words
+    tool_commands gives have their quotes removed, and with them the `$'` and `$"` unevaluated looks for. Fails closed:
+    a quote or substitution the scan leaves open gives the whole text as one command."""
+    s = strip_non_arguments(text)
+    out, start, i, n, quote, depth = [], 0, 0, len(s), None, 0
+    while i < n:
+        c = s[i]
+        if quote:
+            if c == "\\" and quote != "'":
+                i += 1
+            elif c == quote[-1]:
+                quote = None
+        elif c == "\\":
+            i += 1
+        elif c == "$" and s.startswith("'", i + 1):
+            quote, i = "$'", i + 1
+        elif c in "'\"`":
+            quote = c
+        elif c == "(" and (depth or (i and s[i - 1] in "$<>")):
+            depth += 1
+        elif c == ")" and depth:
+            depth -= 1
+        elif not depth and c in "|;&\n()":
+            out.append(s[start:i])
+            start = i + 1
+        i += 1
+    if quote or depth:
+        return [s]
+    out.append(s[start:])
+    return [t for t in out if t.strip()]
 
 
 def kills(command: str) -> bool:
@@ -1074,9 +1134,90 @@ def _data_only(rest: str) -> bool:
 def drop_data_heredoc_bodies(text: str) -> str:
     """drop_heredoc_bodies, narrowed for the searches that read the raw text: the bodies _drop_bodies is sure of are
     dropped only when what is left of the whole input is data readers alone (_data_only); otherwise nothing is.
-    drop_heredoc_bodies's own callers (tool_commands, lift, unevaluated) keep the broader drop."""
+    drop_heredoc_bodies's own callers (tool_commands, lift, unevaluated) keep the broader drop, and the ask paths
+    drop an interpreter's program on top of it (shell_view)."""
     rest = _drop_bodies(text, lambda line: True)
     return rest if rest != text and _data_only(rest) else text
+
+
+# Interpreters whose here-document, on their stdin as the program, is their own language and never bash's.
+STDIN_INTERPRETERS = {"perl", "ruby", "node"}
+# An option that makes something other than stdin the program (python -c/-m, perl and ruby -e/-E/-n/-p, node -e/-p),
+# after which the body is data to a program the guard does not read, which may hand it to a shell.
+PROGRAM_OPTION_LETTERS = set("cemnpE")
+# A function of an interpreter's name, defined in the command, runs whatever its body says (`python3(){ sh; }`).
+DEFINES_INTERPRETER = re.compile(r"(?:\bfunction\s+|(?<![\w.-]))(?:python[\d.]*|perl|ruby|node)\s*\(\s*\)|"
+                                 r"\bfunction\s+(?:python[\d.]*|perl|ruby|node)(?![\w.-])")
+
+
+def _feeds_interpreter(line: str) -> bool:
+    """Whether every simple command of an opening line that holds a `<<` is an interpreter by its bare name or at a
+    system bin path (_system_reader's rule: `./python3` is any program), reading its program from stdin: options free
+    of PROGRAM_OPTION_LETTERS, then no operand or `-` (the words after `-` are the program's own arguments). Not `python3 k.py <<'X'`, whose body is
+    k.py's data, which k.py may run."""
+    marks: list[tuple[str, bool]] = []
+    receivers = [words for words, (_, heredoc) in zip(segments(line, marks), marks) if heredoc]
+    if not receivers:
+        return False
+    for words in receivers:
+        while words and (words[0] in COMPOUND or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])):
+            words = words[1:]
+        if not words:
+            return False
+        word, base = words[0], os.path.basename(words[0])
+        if not (word == base or os.path.dirname(word) + "/" in SYSTEM_BIN) \
+                or not (base in STDIN_INTERPRETERS or INTERPRETER.fullmatch(base)):
+            return False
+        for a in words[1:]:
+            if a == "-":
+                break
+            if not re.fullmatch(r"-[A-Za-z]+", a) or set(a[1:]) & PROGRAM_OPTION_LETTERS:
+                return False
+    return True
+
+
+def drop_interpreter_bodies(text: str) -> str:
+    """The text with the body of each quoted here-document an interpreter reads as its program emptied
+    (_feeds_interpreter), its opening and delimiter lines kept: python, perl, ruby or node source is not bash, and
+    bash's syntax read into it (a dict's braces, prose saying "kill the mutant", a markdown cell `| kill | $(…) |`) made
+    the ask paths stop sessions (j1547, j1198, j1253, j1538, j1552). For the ask paths alone (shell_view, decision):
+    the deny side's pid candidates and pgrep ground truth still read such a body, since python can
+    `subprocess.run(["kill", …])`, and a false deny is a rephrase. A here-document of any other reader is kept whole
+    and the scan goes on past its delimiter line. Fails closed as _strip_bodies does: an unquoted delimiter (bash
+    expands `$(…)` and backticks in that body and joins its backslash-newlines), a line heredoc_operators cannot read,
+    or a missing delimiter line keeps everything from there on; and nothing is emptied when what is left may define
+    an alias (_may_alias) or a function named like an interpreter, either of which may make `python3` a shell."""
+    lines, out, i = text.split("\n"), [], 0
+    while i < len(lines):
+        end_of_line = _logical_end(lines, i)
+        physical = lines[i:end_of_line]
+        joined = "".join(p[:-1] for p in physical[:-1]) + physical[-1]
+        out += physical
+        i = end_of_line
+        delims = heredoc_operators(joined)
+        if delims is None or not all(quoted for _, _, quoted in delims):
+            out += lines[i:]
+            break
+        interpreter = bool(delims) and _feeds_interpreter(joined)
+        for strip_tabs, delim, _ in delims:
+            end = next((j for j in range(i, len(lines))
+                        if (lines[j].lstrip("\t") if strip_tabs else lines[j]) == delim), None)
+            if end is None:
+                out += lines[i:]
+                i = len(lines)
+                break
+            out += lines[end:end + 1] if interpreter else lines[i:end + 1]
+            i = end + 1
+    view = "\n".join(out)
+    if view == text or _may_alias(view) or DEFINES_INTERPRETER.search(view):
+        return text
+    return view
+
+
+def shell_view(text: str) -> str:
+    """What bash reads as shell, for the ask paths: interpreters' programs emptied (drop_interpreter_bodies), then the
+    bodies drop_heredoc_bodies is sure are data dropped. A body a shell may read is kept as before."""
+    return drop_heredoc_bodies(drop_interpreter_bodies(text))
 
 
 def strip_non_arguments(text: str) -> str:
@@ -1221,8 +1362,6 @@ def _zero_probe(words: list[str]) -> bool:
 # kill`, inside any quoting or nested shell), not pkill, killall or a
 # hyphenated name; and an integer-looking token, its sign dropped.
 KILL_WORD = re.compile(r"(?<![\w.-])kill(?![\w.-])")
-# kill, pkill or killall as a command word: what unevaluated() asks about.
-KILL_TOOL_WORD = re.compile(r"(?<![\w.-])(?:kill|pkill|killall)(?![\w.-])")
 INTEGER = re.compile(r"(?<![\w.])[+-]?(\d{1,10})(?![\w.])")
 MAX_PIDS = 512
 
@@ -2052,8 +2191,12 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
         return "ask", (f"This kill uses an expansion the guard does not evaluate ({expansion}), so what it "
                        "would kill cannot be checked against this session's claude process, its shell, its "
                        "tasks or an inbox watch; say the pid plainly.")
+    # The asks below read only what bash reads as shell: an interpreter's program is no kill command, and its `$`,
+    # backticks or a line starting "kill" are no held pattern or pid (drop_interpreter_bodies). The denies above read
+    # the whole command.
+    asked = drop_interpreter_bodies(command)
     if cmdline:
-        pats = kill_patterns(command)
+        pats = kill_patterns(asked)
         if GROUP_MARK in pats:
             return "ask", ("killall -g kills the whole process group of what it names, and which group this "
                            "session is in is not something this hook can read from the command; allow it "
@@ -2066,7 +2209,7 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
                            "Kill by the exact pid of a process you started instead, or allow it knowing the value.")
         # A pid held the same way ($PPID, $$, $(head lock)) can be the
         # session's own (review of #242, pre-existing B).
-        held = kill_operands(command)[1]
+        held = kill_operands(asked)[1]
         if held:
             return "ask", (f"This command kills a pid held in a variable or a command substitution ({held[0]}), "
                            "whose value this hook cannot see; if it is this session's claude process, its shell "
