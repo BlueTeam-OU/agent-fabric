@@ -496,7 +496,13 @@ def main() -> int:
              "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ"),
             # Review of #906 round 3, F11: a shell's payload is judged alone, never joined behind its -c.
             ("a data reader in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
-            ("a data reader in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'")):
+            ("a data reader in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'"),
+            # Round 5, F16 and F17: the option walk steps over every option spelling, values included.
+            ("a data reader behind -o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind -euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
+            ("a data reader behind sh -c --", "sh -c -- 'grep -n kill src/{a,b}.py'"),
+            ("a data reader behind --rcfile", "bash --rcfile x -c 'grep kill f{1,2}.log'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"no kill command bash runs, no decision: {label}", d is None, d)
     # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.

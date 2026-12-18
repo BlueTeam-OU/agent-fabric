@@ -294,9 +294,17 @@ def _kills_as_command_at(text: str, depth: int) -> bool:
             elif "eval" in names:
                 joined = [" ".join(words[1:])]
             else:
+                # The walk takes `-`/`--` as the end of options, an option cluster ending in o or O (`-euo pipefail`)
+                # and --rcfile/--init-file with their value; stopping early made a value or `--` the command word,
+                # the F11 false deny again (round 5, F16).
                 rest, k = words[1:], 0
-                while k < len(rest) and rest[k][:1] in "-+" and rest[k] not in ("-", "--"):
-                    k += 2 if rest[k] in ("-o", "+o", "-O", "+O") else 1
+                while k < len(rest) and rest[k][:1] in "-+":
+                    w = rest[k]
+                    if w in ("-", "--"):
+                        k += 1
+                        break
+                    takes = w in ("--rcfile", "--init-file") or (w[:2] != "--" and w[-1] in "oO")
+                    k += 2 if takes else 1
                 joined = [" ".join(rest[k:])] if rest[k:] else []
             if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
                 return True
