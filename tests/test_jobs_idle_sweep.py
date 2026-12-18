@@ -54,6 +54,7 @@ def main() -> int:
         jobs_file = os.path.join(state, "agents", login, "jobs.json")
         os.makedirs(os.path.dirname(jobs_file))
         tidy_mod = sys.modules["fabric_jobs"].tidy
+        lt = sys.modules["fabric_jobs"].leave_targets
 
         def git(repo: str, *args: str) -> None:
             subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, env=git_env(), timeout=60)
@@ -235,10 +236,48 @@ def main() -> int:
             rc = jobs.main(["tidy", "--quiet-minutes", "5"])
         check("--quiet-minutes without --idle is refused: exit 2, nothing removed", rc == 2 and "belongs to --idle" in err_io.getvalue(), err_io.getvalue())
         t = tree()
-        with contextlib.redirect_stdout(io.StringIO()):
-            jobs.main(["tidy", "--dry-run"])
+        listing({"id": "j1", "title": "t", "state": "active", "worktree": t, "working_copy": t})
+        out_io = io.StringIO()
+        with contextlib.redirect_stdout(out_io):
+            rc = jobs.main(["tidy", "--dry-run"])
         listing()
-        check("tidy without --idle still reads the job list and is unchanged by the flag's existence", os.path.exists(jobs_file) and os.path.isdir(os.path.join(t, "target")))
+        check("tidy without --idle still reads the job list and keeps an open job's target", rc == 0 and out_io.getvalue().startswith("job list: ")
+              and f"kept {t}: it is, holds or lies in a checkout of open job j1" in out_io.getvalue(), out_io.getvalue())
+        for bad in ("0", "-5"):
+            err_io = io.StringIO()
+            tq = tree()
+            with contextlib.redirect_stderr(err_io), contextlib.redirect_stdout(io.StringIO()):
+                rc = jobs.main(["tidy", "--idle", "--quiet-minutes", bad])
+            check(f"--quiet-minutes {bad} is refused, exit 2, nothing removed", rc == 2 and "at least 1" in err_io.getvalue() and os.path.isdir(os.path.join(tq, "target")), err_io.getvalue())
+
+        print("fabric-jobs tidy --idle: a change after the first check, and a mount (review of #908)")
+        t = tree()
+        real_newest = lt.newest_change
+        calls = []
+
+        def build_starts(target: str, cutoff: float, dev: int):
+            if target != os.path.join(t, "target"):
+                return real_newest(target, cutoff, dev)
+            calls.append(target)
+            if len(calls) == 2:      # the second look, just before the removal: a build wrote a file since the first
+                return time.time()
+            return real_newest(target, cutoff, dev)
+        lt.newest_change = build_starts
+        try:
+            rc, out, err = run()
+        finally:
+            lt.newest_change = real_newest
+        check("a file that appears between the first check and the removal keeps the target", rc == 0 and os.path.isdir(os.path.join(t, "target")) and len(calls) == 2
+              and "inside the quiet threshold" in out, out + err)
+        rc, out, err = run()
+        check("…positive control: no change after the first check, it goes", rc == 0 and not os.path.exists(os.path.join(t, "target")), out + err)
+        t = tree()
+        try:
+            lt.newest_change(os.path.join(t, "target"), time.time(), os.lstat(t).st_dev + 1)
+            walked_mount = True
+        except lt.Unknown:
+            walked_mount = False
+        check("an entry on another filesystem than the target's makes the quiet check Unknown, never a walk through it", not walked_mount)
 
     print(f"{'FAILED' if fails else 'all ok'}: {fails} failed")
     return 1 if fails else 0
