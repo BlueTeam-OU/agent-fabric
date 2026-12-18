@@ -20,6 +20,7 @@ import fcntl
 import os
 import shutil
 import time
+from typing import Callable
 from fabric_jobs import vcs
 from fabric_jobs.base import session_proc
 
@@ -203,6 +204,15 @@ def live_files() -> list[tuple[int, str, str]]:
         except OSError:
             comm = "unnamed"
         links = [f"/proc/{pid}/fd/{n}" for n in names] + [f"/proc/{pid}/exe"]
+        # A library dlopen'd from a build directory is held by its mapping, its descriptor long closed (a node addon, a proc-macro server).
+        try:
+            with open(f"/proc/{pid}/maps", encoding="utf-8", errors="replace") as maps:
+                for row in maps:
+                    parts = row.rstrip("\n").split(None, 5)
+                    if len(parts) == 6 and parts[5].startswith(os.sep):
+                        files.append((int(pid), comm, parts[5].removesuffix(" (deleted)")))
+        except OSError:
+            pass      # as an unreadable fd directory: skipped, the process's other files still count
         for link in links:
             try:
                 path = os.readlink(link).removesuffix(" (deleted)")
@@ -436,8 +446,9 @@ def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str,
     return judge(target, root, dev, cwds, why_blind, busy=busy)[0]
 
 
-def newest_change(target: str, cutoff: float, dev: int) -> float | None:
-    """The mtime of the newest thing under `target` (itself included) that is newer than `cutoff`, else None; stops at the first.
+def first_change_after(target: str, cutoff: float, dev: int) -> float | None:
+    """The mtime of the first thing found under `target` (itself included) that is newer than `cutoff`, else None; stops there, so it is
+    not the newest: the age it gives is an upper bound of the newest change's age.
     Directories count: a build that only deletes or renames changes a directory and no file. Unknown on anything that cannot be
     statted or listed, and on another filesystem mounted in it, which is never entered: a tree that could not be read through is not
     shown to be quiet."""
@@ -461,16 +472,17 @@ def newest_change(target: str, cutoff: float, dev: int) -> float | None:
 
 
 def recently_changed(target: str, cutoff: float, dev: int) -> str | None:
-    changed = newest_change(target, cutoff, dev)
-    return None if changed is None else f"something in it changed {human_age(time.time() - changed)} ago, inside the quiet threshold"
+    changed = first_change_after(target, cutoff, dev)
+    return None if changed is None else f"something in it changed within the last {human_age(time.time() - changed)}, inside the quiet threshold"
 
 
 def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,
-          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None) -> tuple[str, int]:
+          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None,
+          resnap: Callable[[], tuple[list[str], tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]]]] | None = None) -> tuple[str, int]:
     """(the line for one build-output directory, the bytes freed). A dry run says "would remove" after every check a removal
     makes, the lock included. `busy` is (the processes' directories, the files they hold) as tidy reads them: with it a process
     in the checkout around the target or holding a file under it keeps the target, named in the line (users). `quiet_since` (the idle
-    sweep, j250) keeps a target that something under it changed after that time (epoch seconds), before the scan."""
+    sweep, j250) keeps a target that something under it changed after that time (epoch seconds), before the scan and again just before the removal."""
     fds: list[int] = []
     cargo = os.path.basename(target) == "target"
 
@@ -500,6 +512,14 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
         # After the lock: a build holds the lock file open too, and the line that names the lock is the older, specific one.
         if busy is not None and (why := users(real, root, *busy)):
             return kept(why)
+        if resnap is not None:
+            # A process reading or running from the target writes nothing and takes no lock: the snapshot of the start of the run,
+            # minutes old after the walk of many checkouts, cannot see one that began since.
+            cwds, busy = resnap()
+            if any(c == real or inside(c, real) for c in cwds):
+                return kept("a process of this uid stands in it")
+            if why := users(real, root, *busy):
+                return kept(why)
         # Again, with the locks held and nothing left to wait for: a build that started during the scan above (a new profile
         # directory has no lock in `locks`, a node_modules has none at all) is in neither the process snapshot nor the first check.
         if quiet_since is not None and (why := recently_changed(target, quiet_since, dev)):
