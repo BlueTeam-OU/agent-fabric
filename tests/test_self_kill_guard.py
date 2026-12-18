@@ -536,7 +536,16 @@ def main() -> int:
                        ("busybox kill", "busybox kill 4321{7,8}"), ("unbuffer kill", "unbuffer kill 4321{7,8}"),
                        ("ssh-agent kill", "ssh-agent kill 4321{7,8}"),
                        # Review of #906, §3: an apostrophe in a kept body a non-shell reads paired with a later quote.
-                       ("a quote in a kept body", "python3 k.py <<'X'\nit's\nX\nkill 'x;' 4321{7,8}\necho it's")):
+                       ("a quote in a kept body", "python3 k.py <<'X'\nit's\nX\nkill 'x;' 4321{7,8}\necho it's"),
+                       # Review of #906 round 2, §2: the same body inside a here-document a shell reads.
+                       ("a quote in a kept body inside a shell's here-document",
+                        "bash <<'Z'\npython3 k.py <<'X'\nit's\nX\nkill 'x;' 4321{7,8}\necho it's\nZ"),
+                       # Round 2, F2 and F3: the same strings and programs inside a NESTED payload.
+                       ("su -c in a bash -c payload", "bash -c \"su -c 'kill 4321{7,8}' me\""),
+                       ("busybox in a bash -c payload", "bash -c 'busybox kill 4321{7,8}'"),
+                       ("find -exec kill in an sh -c payload", "sh -c 'find . -exec kill 4321{7,8} \\;'"),
+                       ("busybox in an eval payload", "eval 'busybox kill 4321{7,8}'"),
+                       ("busybox in a sudo bash -c payload", "sudo bash -c 'busybox kill 4321{7,8}'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

@@ -246,7 +246,16 @@ def _kills_as_command(text: str) -> bool:
     The unquoted test is on _blank_quoted's words and by the whole name: a quoted argument of a program that runs no
     string is no kill (j1552's `fabric-jobs add "kill guard … $'…'"` title), and neither is a name holding kill
     (`test_self_kill_guard.py`). A data reader's words are its data (`grep kill f{1,2}.log`). Past these, a
-    program not known to run its operands is judged as if it did, a rephrase when it does not (`echo kill {a,b}`)."""
+    program not known to run its operands is judged as if it did, a rephrase when it does not (`echo kill {a,b}`).
+
+    A NESTED payload or trap's action is shell text of its own, judged by all of the above up to NESTED_DEPTH, as
+    _tool_commands reads it: the last loop blanks it as quoted, and the string runners' test reads only the outer
+    words, so `bash -c 'busybox kill 4321{7,8}'` and `bash -c "su -c 'kill …' me"` passed (review of #906 round 2,
+    F2 and F3)."""
+    return _kills_as_command_at(text, 0)
+
+
+def _kills_as_command_at(text: str, depth: int) -> bool:
     if any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(text)):
         return True
     text = drop_heredoc_bodies(text)
@@ -268,6 +277,18 @@ def _kills_as_command(text: str) -> bool:
         if words and os.path.basename(words[0]) not in DATA_READERS \
                 and any(os.path.basename(w) in KILL_NAMES for w in words[1:]):
             return True
+    if depth >= NESTED_DEPTH:
+        return False
+    for words in segments(text):
+        words = _bare_words(words)
+        if words and {os.path.basename(n) for n in command_names(words[0])} & PREFIXES:
+            words, _ = kill_after_prefixes(words)
+        names = {os.path.basename(n) for n in command_names(words[0])} if len(words) > 1 else set()
+        if names & (NESTED | {TRAP}):
+            # trap's words are never joined, as in _tool_commands: its signal names would read as the action's words.
+            joined = [] if names <= {TRAP} else [" ".join(words[1:])]
+            if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
+                return True
     return False
 
 
@@ -287,7 +308,15 @@ def simple_command_texts(text: str) -> list[str]:
 def _heredoc_chunks(text: str) -> list[str]:
     """The text cut at each here-document body: the shell lines and each body, in order, the delimiter lines out. A
     cut is made only after an opening line heredoc_operators reads surely, whose quotes all close on it; from the first
-    line it cannot read, or a missing delimiter, the rest is one chunk, as the scan read it before."""
+    line it cannot read, or a missing delimiter, the rest is one chunk, as the scan read it before.
+
+    A body is cut again, up to NESTED_DEPTH: a shell may read it (`bash <<'Z'`), and a here-document inside it is
+    then a body of its own, whose apostrophe paired with a quote of the kill line after it (review of #906 round 2,
+    §2). Cutting a body no shell reads only splits text the scan judges either way."""
+    return _heredoc_chunks_at(text, 0)
+
+
+def _heredoc_chunks_at(text: str, depth: int) -> list[str]:
     lines, chunks, cur, i = text.split("\n"), [], [], 0
     while i < len(lines):
         end = _logical_end(lines, i)
@@ -305,7 +334,8 @@ def _heredoc_chunks(text: str) -> list[str]:
                 cur += lines[i:]
                 i = len(lines)
                 break
-            chunks += ["\n".join(cur), "\n".join(lines[i:stop])]
+            body = "\n".join(lines[i:stop])
+            chunks += ["\n".join(cur), *(_heredoc_chunks_at(body, depth + 1) if depth < NESTED_DEPTH else [body])]
             cur, i = [], stop + 1
     return chunks + ["\n".join(cur)]
 

@@ -18,9 +18,11 @@ THE RULE. A consuming run's stdout goes to the session or to a file, never throu
     backticks or `<( … )`/`>( … )` is refused too: the page goes into another command, not the session. So is a
     command that stands under `coproc`, also in a `{ … }` group or a function body: bash gives the coprocess a pipe
     for its stdout (read back 2026-12-17 with a stub that logs `[ -p /dev/stdout ]`), and a `bash -c` that never
-    reads it drops the page whole (j1095). Unless that run's own redirection, or its coproc group's, sends stdout to
-    a file (`coproc gzcoord-inbox > f`, `coproc { gzcoord-inbox > f; }`): the file takes the page whole, as below.
-    A dup to an fd (`>&2`), /dev/stdout, `2> f` alone and a body this cannot bound keep the pipe.
+    reads it drops the page whole (j1095). Whatever its redirections: `coproc gzcoord-inbox > f` leaves bash's pipe
+    empty, but allowing it means bounding the coproc's body and finding every consuming run in it, and each attempt
+    let one through (review of #906 round 2: a run in a function or an `sh -c` string found no run and passed, F8; a
+    quoted `}` ended the group early, F9; `/dev//stdout` read as a file, F10). A coproc beside a consuming run is
+    refused by the closed reading below; the way out is the run without coproc, to a file.
   - Allowed: the run bare, `> file`, `>> file`, `&> file` (the page is whole and can be read whole), and every run of
     the three read-only modes, piped or not. Stdout to /dev/null is allowed: it is outside the loss this guard was
     asked to fence (the page is discarded whole, not cut), and refusing it is the coordinator's call.
@@ -120,9 +122,6 @@ COPROC = "coproc"
 # What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
 # body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
 COPROC_AFTER = SEPARATORS | PIPES | {"(", ")", "{"} | LEADING
-# A stdout redirection to one of these is the pipe still, not a file.
-NOT_A_FILE = {"/dev/stdout", "/dev/fd/1", "/proc/self/fd/1"}
-STDOUT_TO_FILE = {">", ">>", ">|", "&>", "&>>", ">&"}
 SUBSTITUTION = re.compile(r"\$\(|`|<\(|>\(")
 # A loose word, for the closed reading: what ends it is an operator, a quote or an expansion mark.
 LOOSE_WORD = re.compile(r"[^\s;&|()<>`\"'$\\{}]+")
@@ -256,77 +255,6 @@ def simple_commands(toks: list[str]) -> list[tuple[list[str], bool]]:
             cur.append(tok)
     out.append((cur, False))
     return out
-
-
-def _with_redirections(toks: list[str]) -> list[tuple[list[str], list[tuple[str | None, str, str | None]]]]:
-    """Each simple command's words and its redirections, as (fd, operator, target). The lexer splits `2>` into the
-    word `2` and `>`, so a digit word right before an operator is taken for its fd: `echo 2 > f` reads as fd 2, which
-    only refuses more."""
-    out: list[tuple[list[str], list[tuple[str | None, str, str | None]]]] = []
-    cur: list[str] = []
-    redirs: list[tuple[str | None, str, str | None]] = []
-    i = 0
-    while i < len(toks):
-        tok = toks[i]
-        if tok in SEPARATORS or tok in PIPES or tok in ("(", ")"):
-            out.append((cur, redirs))
-            cur, redirs = [], []
-        elif "<" in tok or ">" in tok:
-            fd = cur.pop() if cur and cur[-1].isdigit() else None
-            redirs.append((fd, tok, toks[i + 1] if i + 1 < len(toks) else None))
-            i += 2
-            continue
-        else:
-            cur.append(tok)
-        i += 1
-    out.append((cur, redirs))
-    return out
-
-
-def _stdout_to_file(redirs: list[tuple[str | None, str, str | None]]) -> bool:
-    """Whether the last redirection of stdout sends it to a file: not a dup to an fd (`>&2`, `>&-`), not /dev/stdout,
-    not a process substitution (`> >(head)`, whose target lexes as `(`). Read left to right, as bash applies them."""
-    filed = False
-    for fd, op, target in redirs:
-        if "<" in op:
-            filed = filed and fd != "1"    # `1<f` or `1<&0` takes stdout from wherever it went
-        elif fd in (None, "1") or op.startswith("&"):
-            filed = (op in STDOUT_TO_FILE and target is not None and target not in NOT_A_FILE
-                     and not target.startswith("/dev/fd/") and target != "(" and target != "-"
-                     and not (op == ">&" and target.isdigit()))
-    return filed
-
-
-def _coproc_filed(toks: list[str], k: int) -> bool:
-    """Whether every consuming run the coproc at toks[k] starts sends its stdout to a file, by its own redirection or
-    its group's (`coproc { gzcoord-inbox > f; }`, `coproc NAME { …; } > f`): bash's pipe then carries none of the
-    page, which reaches the file whole as the header allows (review of #906, F6). A body this cannot bound is refused."""
-    j = k + 1
-    if j + 1 < len(toks) and toks[j + 1] in ("{", "(") and toks[j] not in ("{", "("):
-        j += 1    # coproc NAME { … }
-    ends = SEPARATORS | PIPES | {"(", ")"}
-    if j < len(toks) and toks[j] in ("{", "("):
-        opener, closer = toks[j], "}" if toks[j] == "{" else ")"
-        depth, e = 0, j
-        while e < len(toks):
-            depth += (toks[e] == opener) - (toks[e] == closer)
-            if depth == 0:
-                break
-            e += 1
-        if e >= len(toks):
-            return False
-        body, tail_at = toks[j + 1:e], e + 1
-        tail_end = next((f for f in range(tail_at, len(toks)) if toks[f] in ends), len(toks))
-        group_filed = _stdout_to_file(_with_redirections(toks[tail_at:tail_end])[0][1])
-    else:
-        body = toks[j:next((f for f in range(j, len(toks)) if toks[f] in ends), len(toks))]
-        group_filed = False
-    for words, redirs in _with_redirections(body):
-        words = [w for w in words if w not in GROUP_WORDS]
-        words = words[command_word(words):]
-        if words and consuming(words, True) and not (group_filed or _stdout_to_file(redirs)):
-            return False
-    return True
 
 
 def command_word(words: list[str]) -> int:
@@ -483,8 +411,8 @@ def refused(command: str) -> bool:
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
     # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`).
     coprocs = [k for k, t in enumerate(toks) if t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER)]
-    if any(not _coproc_filed(toks, k) for k in coprocs):
-        piped_or_captured = True
+    if coprocs:
+        piped_or_captured = True    # whatever its redirections (header: review of #906 round 2, F8-F10)
     closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks)
               or any(os.path.basename(t) in shape.RUNNERS for t in toks)
               or coprocs or any(words[:1] == [DOT] for words, _ in commands))
