@@ -494,29 +494,34 @@ def main() -> int:
              "git push -q origin HEAD 2>&1 | grep -v -i \"vulnerab\\|dependabot\\|^remote: *$\""),
             ("perl, ruby and node programs on stdin",
              "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ"),
-            # Review of #906 round 3, F11: a shell's payload is judged alone, never joined behind its -c.
-            ("a data reader in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
-            ("a data reader in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'"),
-            # Options that take no value start no join: the payload is judged as its own text.
-            ("a data reader behind -login", "bash -login -c 'grep kill f{1,2}.log'"),
-            ("a data reader behind a lone - and a dash word", "bash - -x 'grep kill f{1,2}.log'"),
-            ("a data reader behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
-            ("a data reader behind sh -c --", "sh -c -- 'grep -n kill src/{a,b}.py'"),
-            ("a data reader behind a lone -", "bash - 'grep kill f{1,2}.log'"),
-            # Round 6, F18: an empty word among a shell's words is no option.
+            # Round 6, F18: an empty word among a shell's words crashes nothing.
             ("an empty payload", "bash -c '' x"),
-            ("an empty payload beside a data reader", "bash -c '' 'grep kill f{1,2}.log'")):
+            # A data reader's own words are data where no shell or runner stands (INERT, _kill_texts).
+            ("a data reader naming kill beside a brace", "grep -n kill src/{a,b}.py"),
+            ("the job tool naming kill beside a brace", "fabric-jobs add 'kill guard: a {a,b} title'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"no kill command bash runs, no decision: {label}", d is None, d)
-    # The accepted cost of joining from every word that is no option (review of #906 round 9): an option's value
-    # starts a join, so a payload naming kill beside a brace behind it is refused though nothing kills. Pinned so the
-    # cost stays a conscious one; reading which word is a value is what let split kills through in rounds 5-9.
-    for label, cmd in (("-o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
-                       ("-euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
-                       ("-O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
-                       ("--rcfile x", "bash --rcfile x -c 'grep kill f{1,2}.log'")):
+    # The accepted cost of judging by the word kill with a closed list of inert commands (review of #906 round 10):
+    # a shell's payload naming kill beside a brace is refused though it only greps, whatever bash's options. Pinned so
+    # the cost stays a conscious one; asking which ways bash runs a kill let split kills through in rounds 2-10.
+    for label, cmd in (("in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
+                       ("in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'"),
+                       ("behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
+                       ("behind -o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
+                       ("behind -euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
+                       ("behind -O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
+                       ("behind --rcfile x", "bash --rcfile x -c 'grep kill f{1,2}.log'"),
+                       ("piped into a shell", "grep kill f{1,2}.log | bash"),
+                       ("beside echo", "echo kill {a,b}")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
-        check(f"accepted false deny, a data reader behind {label}", d is not None and d[0] == "deny", d)
+        check(f"accepted false deny, a payload naming kill beside a brace {label}", d is not None and d[0] == "deny", d)
+    # Review of #906 round 10, F25: the gate does no recursion, so many shell words decide fast; past the hook's 5 s
+    # timeout a hook counts as no objection.
+    t0 = time.process_time()
+    d = g.decision("kill $PPID; bash -c " + " ".join(["sh"] * 40), CLAUDE, shell=False, tree={})
+    took = time.process_time() - t0
+    check(f"forty shell words beside a held pid are refused in under 1 s ({took:.2f} s)",
+          d is not None and d[0] == "deny" and took < 1.0, (took, d))
     # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.
     d = g.decision(f"python3 - <<EOF\n{adr}EOF", CLAUDE, shell=False, tree={})
     check("an interpreter's unquoted here-document is still read as shell", d is not None and d[0] == "deny", d)
@@ -587,9 +592,9 @@ def main() -> int:
                         "bash -login --rcfile -ooo -c 'eval \"$0 $1\"' 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across ${@} parameters",
                         "sh -c 'eval \"${@}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
-                       # Rounds 8-9, F21, F23: parameters reached with no literal $@, or by a script this hook
-                       # cannot read. No ` . ` in the parameters: each case needs the join from its payload or script
-                       # word, and none is caught by a word of its parameters alone.
+                       # Rounds 8-10, F21, F23, F26: parameters reached with no literal $@, or by a script this
+                       # hook cannot read. Each is refused because a simple command of its shell text names kill
+                       # beside a brace and is no data reader (_kill_texts); no ` . ` makes any of them pass.
                        ("a kill split across parameters a for loop joins",
                         "bash -c 'for a do c=\"$c $a\"; done; eval $c' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across parameters an indirect expansion reads",
@@ -605,7 +610,17 @@ def main() -> int:
                        ("a kill split across parameters a quoted source reads",
                         "bash -c 'so\"\"urce /tmp/w.sh' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across a script's parameters behind --rcfile '#'",
-                        "bash --rcfile '#' /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'")):
+                        "bash --rcfile '#' /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 10, F24 and F21's remainder: dash-led payloads, scripts and parameters.
+                       ("a kill split behind a dash-led payload",
+                        "bash -c -- '-x 2>/dev/null; eval -- \"$0 $1\"' '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a dash-named script's parameters",
+                        "bash -- -w.sh '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split behind a payload ending in a comment",
+                        "bash -c 'eval -- \"$0 $1\" #' '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # j1557 (round 3 section 2): a shell fed its program on stdin.
+                       ("a kill in a here-string a shell runs", "bash <<< 'kill 4321{7,8}'"),
+                       ("a kill echoed into a shell", "echo 'kill 4321{7,8}' | bash")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

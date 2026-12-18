@@ -70,10 +70,9 @@ variable or a substitution, killall -g, an expansion the hook does not evaluate.
 "neither a pass nor a deny" and asked; but sessions run unattended, an ask waits for a human who is not there
 (rust-ui-dev-01 sat 34 h), and a deny costs the agent one rephrase, which each reason spells out (the pid echoed
 first, then killed by its literal number). The argument the layers above make for a false deny holds for these too.
-Those refusals judge only what bash would run as a kill: kill, pkill or killall as a command word of shell text, or
-in a string a shell runs (trap's action, `su -c`, `sg`, a `bash -c` payload), or behind a program that runs its
-operands after bash expands them (`find -exec`, `busybox`, any program that is no data reader:
-_kills_as_command), its unevaluated expansion in that command's own words; an interpreter's here-document program (`python3 - <<'X'`, also
+Those refusals judge the simple commands of shell text that name kill, pkill or killall as a whole word, save one
+whose literal command word runs nothing it reads (a data reader, `fabric-jobs`) where no shell stands (_kill_texts),
+and look for the unevaluated expansion in those commands' own words; an interpreter's here-document program (`python3 - <<'X'`, also
 behind a prefix the guard reads surely: `timeout 60 python3 - <<'X'`) is its language, not bash's, to them
 (drop_interpreter_bodies), while the denies above still read it. Prose that said kill beside a brace or a `$` stopped
 sessions on the old ask (j1547 for 34 h; j1198, j1253, j1538, j1552); as a deny it would refuse a command that kills
@@ -180,10 +179,9 @@ def unevaluated(command: str) -> str | None:
     #242; what is left was asked instead of passed (round 4), and is refused since the owner's decision of
     2026-12-18 (j1547; decision()).
 
-    Judged on the text a shell runs (shell_view) and there only in the simple commands that may run a kill
-    (_kill_texts, _kills_as_command: a command word tool_commands resolves to kill, pkill or killall, so `ki$'l'l`,
-    `k"$p"ill` and `\\kill` count, or a kill a wrapper, a string runner or another program runs after bash expands
-    its words): a regex for the word over the whole text took prose for a kill and a `$'` or a brace anywhere for its
+    Judged on the text a shell runs (shell_view) and there only in the simple commands that name a kill tool and are
+    not inert (_kill_texts; tool_commands' resolved words too, so `ki$'l'l`, `k"$p"ill` and `\\kill` count): a regex
+    for the word over the whole text took prose for a kill and a `$'` or a brace anywhere for its
     operand, so a python here-document saying "kill the mutant" beside a dict, or a quoted job title naming kill and
     `$'`, asked, and an unattended session stopped on the ask (j1547 for 34 h; j1198, j1253, j1538, j1552). A kill
     behind xargs reads its operands from elsewhere in the command (xargs, parallel), so there the whole text is
@@ -193,8 +191,7 @@ def unevaluated(command: str) -> str | None:
     its numbers are not counted (review of #906, F4). The cost: a python program, or a kept body, holding the word
     kill and more than MAX_PIDS numbers is refused (a rephrase: fewer numbers per command)."""
     kept = drop_heredoc_bodies(command)
-    named = (KILLS.search(kept) or KILLS.search(unquoted(kept))
-             or any(os.path.basename(w[0]) in {"kill", "pkill", "killall"} for w in tool_commands(command)))
+    named = _names_kill(kept) or any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(command))
     too_many = f"more than {MAX_PIDS} numbers" if named and len(pid_candidates(command)) > MAX_PIDS else None
     shell = shell_view(command)
     texts = _kill_texts(shell)
@@ -212,12 +209,40 @@ def unevaluated(command: str) -> str | None:
 
 
 def _kill_texts(shell: str) -> list[str]:
-    """The simple commands of shell text that may run a kill (_kills_as_command), each searched with what its
-    substitutions hold (`kill $(echo 1{2,3})` runs the brace for the kill); the whole text when only it does. Asked
-    per simple command first: a word reader over the whole text pairs a quote across a kept here-document body
-    (_heredoc_chunks), and read `kill` after `python3 k.py <<'X'` NL `it's` as a quoted word."""
-    return [t for t in simple_command_texts(shell) if _kills_as_command(t)] or (
-        [shell] if _kills_as_command(shell) else [])
+    """The simple commands of shell text that name kill, pkill or killall as a whole word (_names_kill), each with
+    what its substitutions hold (`kill $(echo 1{2,3})` runs the brace for the kill), except a command whose literal
+    command word is known to run nothing it reads while no shell or runner stands anywhere in the
+    text (DATA_READERS and INERT_EXTRA). Asked per simple command: a word reader over the whole text pairs a quote across a kept here-document body
+    (_heredoc_chunks), and read `kill` after `python3 k.py <<'X'` NL `it's` as a quoted word.
+
+    WHY THE NAME, NOT THE WAYS. This gate asked which ways bash can run a kill (a command word, a wrapper, a string
+    runner, a program that runs its operands, a shell's joined parameters) for ten review rounds on #906, and each
+    round found another way (F2, F3, F13, F20, F21, F24), and the last way, joining a shell's words, outran the hook's
+    timeout (F25), where a hook counts as no objection. The set is open; the base's reading, the word kill anywhere,
+    is not. So the word decides, and the exemption is a closed list of what never runs its input. The cost, accepted:
+    any other command naming kill beside a brace, `$'` or `$"` is refused (`echo kill {a,b}`,
+    `bash -c 'grep kill f{1,2}.log'`), a rephrase."""
+    runs = _runs_a_shell(shell) or _may_alias(shell)
+    return [t for t in simple_command_texts(shell) if _names_kill(t) and (runs or not _inert(t))]
+
+
+# Commands that never run what they read, by their literal command word (bare or at a system bin path,
+# _system_reader's rule): DATA_READERS, and the fleet's own job tool, whose quoted titles named kill and `$'` (j1552).
+INERT_EXTRA = {"fabric-jobs"}
+
+
+def _names_kill(text: str) -> bool:
+    return bool(KILLS.search(text) or KILLS.search(unquoted(text))
+                or any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(text)))
+
+
+def _inert(text: str) -> bool:
+    """Whether the simple command's literal command word is a data reader or one of INERT_EXTRA."""
+    words = _bare_words(next(iter(segments(text)), []))
+    if not words:
+        return False
+    inert, w = DATA_READERS | INERT_EXTRA, words[0]
+    return w in inert or (os.path.dirname(w) + "/" in SYSTEM_BIN and os.path.basename(w) in inert)
 
 
 # A program that adds the words it reads from its input to the command it runs.
@@ -232,78 +257,6 @@ def _bare_words(words: list[str]) -> list[str]:
     while words and (words[0] in COMPOUND or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])):
         words = words[1:]
     return words
-
-
-def _kills_as_command(text: str) -> bool:
-    """Whether bash, or a program bash starts, may run a kill tool from the text, so that its unevaluated expansions
-    are bash's to expand first: a command word tool_commands resolves to one; a word behind a RUN_WRAPPERS program
-    (`ionice -c3 kill`, `doas kill`, `parallel kill`), which tool_commands does not walk; a whole-word kill in any
-    word of a simple command that holds a STRING_RUNNERS program, or a shell in argument position (`su -c 'kill …'`,
-    `sudo su -c …`, `find -exec sh -c '…'`); and kill, pkill or killall as an unquoted argument of any program that
-    is no data reader (`find -exec kill`, `busybox kill`, `unbuffer kill`, `ssh-agent kill`: each runs its operands
-    after bash has expanded them, review of #906, F3).
-
-    The unquoted test is on _blank_quoted's words and by the whole name: a quoted argument of a program that runs no
-    string is no kill (j1552's `fabric-jobs add "kill guard … $'…'"` title), and neither is a name holding kill
-    (`test_self_kill_guard.py`). A data reader's words are its data (`grep kill f{1,2}.log`). Past these, a
-    program not known to run its operands is judged as if it did, a rephrase when it does not (`echo kill {a,b}`).
-
-    A NESTED payload or trap's action is shell text of its own, judged by all of the above up to NESTED_DEPTH, as
-    _tool_commands reads it: the last loop blanks it as quoted, and the string runners' test reads only the outer
-    words, so `bash -c 'busybox kill 4321{7,8}'` and `bash -c "su -c 'kill …' me"` passed (review of #906 round 2,
-    F2 and F3)."""
-    return _kills_as_command_at(text, 0)
-
-
-def _kills_as_command_at(text: str, depth: int) -> bool:
-    if any(os.path.basename(w[0]) in KILL_NAMES for w in tool_commands(text)):
-        return True
-    text = drop_heredoc_bodies(text)
-    for words in segments(text):
-        words = _bare_words(words)
-        bases = [os.path.basename(w) for w in words]
-        if not words or bases[0] in DATA_READERS:
-            continue
-        if bases[0] in RUN_WRAPPERS and any(os.path.basename(n) in KILL_NAMES for w in words[1:]
-                                            for n in command_names(w)):
-            return True
-        # A shell as the command word, or behind a prefix, is tool_commands' to read: its payload's prose is no kill.
-        runs_string = any(b in STRING_RUNNERS for b in bases) or (
-            bases[0] not in PREFIXES | NESTED and any(b in NESTED for b in bases[1:]))
-        if runs_string and any(KILLS.search(w) for w in words[1:]):
-            return True
-    for words in segments(_blank_quoted(text)):
-        words = _bare_words(words)
-        if words and os.path.basename(words[0]) not in DATA_READERS \
-                and any(os.path.basename(w) in KILL_NAMES for w in words[1:]):
-            return True
-    if depth >= NESTED_DEPTH:
-        return False
-    for words in segments(text):
-        words = _bare_words(words)
-        if words and {os.path.basename(n) for n in command_names(words[0])} & PREFIXES:
-            words, _ = kill_after_prefixes(words)
-        names = {os.path.basename(n) for n in command_names(words[0])} if len(words) > 1 else set()
-        if names & (NESTED | {TRAP}):
-            # eval's words are joined, as bash joins them. A shell's words after its payload or script are its
-            # positional parameters, which the payload or script may join and run (`eval "$@"`, a `for a do` loop,
-            # `${!i}`, a script this hook cannot read; review of #906 rounds 4, 7-9: F13, F20, F21). Every word that
-            # is no option starts a join with the words after it: which word is the payload, and whether it reaches
-            # its parameters, was read from bash's options and the payload's spelling in five rounds, and each reading
-            # let a split kill through (F16, F18, F20, F21, F23). Joining from every such word only adds denials; each
-            # of words[1:] is still judged alone. The cost, accepted: an option's value starts a join too, so a
-            # payload naming kill beside a brace behind `-o pipefail` is refused, a rephrase. trap's words are never
-            # joined: its signal names would read as the action's words.
-            if names <= {TRAP}:
-                joined = []
-            elif "eval" in names:
-                joined = [" ".join(words[1:])]
-            else:
-                rest = words[1:]
-                joined = [" ".join(rest[i:]) for i, w in enumerate(rest[:-1]) if w[:1] not in ("-", "+")]
-            if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
-                return True
-    return False
 
 
 def simple_command_texts(text: str) -> list[str]:
@@ -1079,10 +1032,6 @@ RUNNERS = NESTED | {"perl", "ruby", "node", "source", "."}
 RUN_WRAPPERS = {"flock", "ionice", "chrt", "taskset", "numactl", "strace", "ltrace", "valgrind", "watch", "su",
                 "runuser", "doas", "setpriv", "unshare", "nsenter", "chroot", "firejail", "systemd-run", "xvfb-run",
                 "script", "entr", "parallel"}
-# Programs that run a string as shell text (su -c, runuser -c, sg's command, trap's action) or run the words after
-# them, for _kills_as_command: their quoted word holds the kill bash later runs, which no word reader here splits
-# (review of #906, F2). sg is not in RUN_WRAPPERS, whose members also decide what reaches a written file.
-STRING_RUNNERS = RUN_WRAPPERS | {"sg", TRAP}
 # Written names outside [\w.-] (`k@x`, `a b`) are searched as one alternation; a real command writes a handful, so past
 # this many _mentions fails closed rather than spend the hook's budget (codex round 5 of #637, F1).
 ODD_NAMES_CAP = 32
