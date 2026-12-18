@@ -436,10 +436,11 @@ def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str,
     return judge(target, root, dev, cwds, why_blind, busy=busy)[0]
 
 
-def newest_change(target: str, cutoff: float) -> float | None:
+def newest_change(target: str, cutoff: float, dev: int) -> float | None:
     """The mtime of the newest thing under `target` (itself included) that is newer than `cutoff`, else None; stops at the first.
     Directories count: a build that only deletes or renames changes a directory and no file. Unknown on anything that cannot be
-    statted or listed: a tree that could not be read through is not shown to be quiet."""
+    statted or listed, and on another filesystem mounted in it, which is never entered: a tree that could not be read through is not
+    shown to be quiet."""
     errors: list[OSError] = []
     newest = os.lstat(target).st_mtime
     if newest > cutoff:
@@ -447,14 +448,21 @@ def newest_change(target: str, cutoff: float) -> float | None:
     for dirpath, dirnames, filenames in os.walk(target, followlinks=False, onerror=errors.append):
         for name in dirnames + filenames:
             try:
-                m = os.lstat(os.path.join(dirpath, name)).st_mtime
+                st = os.lstat(os.path.join(dirpath, name))
             except OSError as e:
                 raise Unknown(f"{os.path.join(dirpath, name)} cannot be looked at ({e.strerror})") from None
-            if m > cutoff:
-                return m
+            if st.st_dev != dev:      # os.walk would descend into a mount: a hung network mount would stall the sweep before scan() refuses
+                raise Unknown("another filesystem is mounted in it")
+            if st.st_mtime > cutoff:
+                return st.st_mtime
     if errors:
         raise Unknown(f"{errors[0].filename} cannot be read ({errors[0].strerror})")
     return None
+
+
+def recently_changed(target: str, cutoff: float, dev: int) -> str | None:
+    changed = newest_change(target, cutoff, dev)
+    return None if changed is None else f"something in it changed {human_age(time.time() - changed)} ago, inside the quiet threshold"
 
 
 def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,
@@ -481,8 +489,8 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
             outside = outside_config(target, root)
             if outside:
                 return kept(f"a cargo configuration sends the target directory to {outside}")
-        if quiet_since is not None and (changed := newest_change(target, quiet_since)) is not None:
-            return kept(f"something in it changed {human_age(time.time() - changed)} ago, inside the quiet threshold")
+        if quiet_since is not None and (why := recently_changed(target, quiet_since, dev)):
+            return kept(why)
         # Before the scan: a target in use stops at its first new file, where the scan sizes all of 100 GB to keep it.
         size, locks = scan(target, dev)
         if cargo:
@@ -491,6 +499,10 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
                 return kept("its .cargo-lock is held, a build is running")
         # After the lock: a build holds the lock file open too, and the line that names the lock is the older, specific one.
         if busy is not None and (why := users(real, root, *busy)):
+            return kept(why)
+        # Again, with the locks held and nothing left to wait for: a build that started during the scan above (a new profile
+        # directory has no lock in `locks`, a node_modules has none at all) is in neither the process snapshot nor the first check.
+        if quiet_since is not None and (why := recently_changed(target, quiet_since, dev)):
             return kept(why)
         if dry_run:
             return f"would remove {target} ({human(size)})", size

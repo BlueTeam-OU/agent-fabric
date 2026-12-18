@@ -24,7 +24,15 @@ jobs", which under a state directory the sessions do not use would free the work
 there is a new account's and stays valid. One line per directory, then the total. Exit 0 unless the job list is absent (with trees) or cannot be read, or ~/projects cannot be read: then nothing is
 removed and the reason is said; a missing ~/projects is a fact, not an unreadable one (an account that has no checkouts).
 A tree kept because an open job holds it says how much build output it keeps (measured, never removed; unknown said as unknown; `no build output` where there is none). The run says `looking at N checkout(s) under <projects>`, and a tree with nothing to say gets `checked <tree>: no build output`. The last
-line is a warning when the filesystem under ~/projects is 85% full or more. --dry-run says what would go and removes nothing."""
+line is a warning when the filesystem under ~/projects is 85% full or more. --dry-run says what would go and removes nothing.
+
+`--idle` (j250, the owner 2026-12-18: /home filled five times with 78-167 GB targets that open jobs and standing sessions kept) is the
+sweep of build output nobody is using, run every 15 minutes by a user timer. It does not read the job list: an open job keeps nothing.
+A build directory goes when no process of this uid has its cwd inside it or a file open or running under it (a process standing elsewhere
+in the checkout, an idle shell or the session itself, keeps nothing), its .cargo-lock is free, git tracks nothing under it, and nothing
+under it, a directory included, changed within the quiet threshold: 3 h, or 15 min when the filesystem holding $HOME has less than 10 %
+free (control/space.py; a disk that cannot be read is not low, said). The change is checked before the scan and again just before the
+removal. `--quiet-minutes N` (N >= 1, else exit 2) replaces the threshold. Same lines, `freed:` and exit codes as above; no job-list refusal."""
 from __future__ import annotations
 
 import os
@@ -265,6 +273,10 @@ def idle(args) -> int:
     """`fabric-jobs tidy --idle`: tidy's judge with the job list left out. An open job is no reason to keep build output; a process
     that stands in the target or holds a file under it, a held cargo lock, and any change under it newer than the threshold are.
     A process that merely stands elsewhere in the checkout (an idle shell, the session itself) is not: that kept 110 GB for hours."""
+    if args.quiet_minutes is not None and args.quiet_minutes < 1:
+        # 0 or less puts the cutoff at or after now: every target would read as quiet, the gate silently off.
+        print("fabric-jobs: tidy --idle: --quiet-minutes must be at least 1; nothing was removed", file=sys.stderr)
+        return 2
     home = os.path.realpath(os.path.expanduser("~"))
     projects = os.path.join(home, "projects")
     quiet_s, why = idle_threshold(home, args.quiet_minutes)
