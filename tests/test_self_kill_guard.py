@@ -508,7 +508,7 @@ def main() -> int:
             ("a data reader behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
             ("a data reader behind sh -c --", "sh -c -- 'grep -n kill src/{a,b}.py'"),
             ("a data reader behind --rcfile", "bash --rcfile x -c 'grep kill f{1,2}.log'"),
-            # Round 6, F19: each arm of the walk pinned; and an o inside a cluster takes a value too.
+            # Rounds 6-8 (F19, F22): more option spellings, none of which makes a value the command word.
             ("a data reader behind -O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
             ("a data reader behind --init-file", "bash --init-file x -c 'grep kill f{1,2}.log'"),
             ("a data reader behind a lone -", "bash - 'grep kill f{1,2}.log'"),
@@ -587,7 +587,14 @@ def main() -> int:
                        ("a kill split across parameters behind -login --rcfile",
                         "bash -login --rcfile -ooo -c 'eval \"$0 $1\"' 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
                        ("a kill split across ${@} parameters",
-                        "sh -c 'eval \"${@}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'")):
+                        "sh -c 'eval \"${@}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 8, F21: parameters reached with no literal $@, or by a script this hook cannot read.
+                       ("a kill split across parameters a for loop joins",
+                        "bash -c 'for a do c=\"$c $a\"; done; eval $c' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters an indirect expansion reads",
+                        "bash -c 'i=1; j=2; eval \"${!i} ${!j}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters",
+                        "bash /tmp/w.sh 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.
