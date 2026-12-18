@@ -285,34 +285,21 @@ def _kills_as_command_at(text: str, depth: int) -> bool:
             words, _ = kill_after_prefixes(words)
         names = {os.path.basename(n) for n in command_names(words[0])} if len(words) > 1 else set()
         if names & (NESTED | {TRAP}):
-            # eval's words are joined, as bash joins them; a shell's too, from past its option words, since a payload
-            # that evals "$@" or runs "$*" joins the words after it the same way (review of #906 round 4, F13). Never
-            # with the options: `-c` as the command word judged a data reader's payload as a kill (round 3, F11).
-            # trap's words are never joined: its signal names would read as the action's words.
+            # eval's words are joined, as bash joins them. A shell's words after its payload are its positional
+            # parameters, which the payload joins only by expanding them (`eval "$@"`, `bash -c "$*"`, `$1 $2`): so
+            # each word that references a parameter is joined with the words that follow it and judged, the payload
+            # with its parameters, since `eval "find . -name $0"` puts $0 inside its own text (review of #906 round 4,
+            # F13; round 7, F20). No option is parsed. Three rounds of walking bash's options to find the payload each
+            # misread a spelling (`-euo pipefail`, `''`, `-noprofile`: rounds 5-7, F16, F18, F20), and the options
+            # never decide anything here: a payload that references no parameter runs only its own text, which
+            # words[1:] judges. trap's words are never joined: its signal names would read as the action's words.
             if names <= {TRAP}:
                 joined = []
             elif "eval" in names:
                 joined = [" ".join(words[1:])]
             else:
-                # The walk takes `-`/`--` as the end of options, an option cluster ending in o or O (`-euo pipefail`)
-                # and --rcfile/--init-file with their value; stopping early made a value or `--` the command word,
-                # the F11 false deny again (round 5, F16).
-                # An empty word ('' or "") is a payload or a script name, never an option: `'' in "-+"` is True, and
-                # the walk indexed it and crashed the hook into the fallback ask (round 6, F18). bash gives an o or O
-                # anywhere in a short cluster (`-oe pipefail`) the next word as its value, one word per letter.
-                rest, k = words[1:], 0
-                while k < len(rest) and rest[k][:1] in ("-", "+"):
-                    w = rest[k]
-                    if w in ("-", "--"):
-                        k += 1
-                        break
-                    if w in ("--rcfile", "--init-file"):
-                        k += 2
-                    elif w[:2] == "--":
-                        k += 1
-                    else:
-                        k += 1 + sum(c in "oO" for c in w[1:])
-                joined = [" ".join(rest[k:])] if rest[k:] else []
+                rest = words[1:]
+                joined = [" ".join(rest[i:]) for i, w in enumerate(rest[:-1]) if POSITIONAL.search(w)]
             if any(_kills_as_command_at(t, depth + 1) for t in dict.fromkeys([*joined, *words[1:]])):
                 return True
     return False
@@ -639,6 +626,9 @@ NESTED_DEPTH = 4
 # of NESTED and TOOL_NAMES, which also make a runner of it beside a written file and let a glued word ending in trap
 # lose the kill its spelling reads.
 TRAP = "trap"
+# A reference to a shell's positional parameters, $@ $* $0-$9 or their braced forms (${@}, ${1}, ${@:2}, ${#}):
+# the way a payload joins the words after it (_kills_as_command_at).
+POSITIONAL = re.compile(r"\$(?:[@*#0-9]|\{[@*#0-9])")
 TOOL_NAMES = KILL_TOOLS | PREFIXES | NESTED
 # An expansion whose end is unambiguous: ${…}, a lifted substitution, a special parameter.
 EXPANSION = re.compile(r"\$\{[^}]*\}|" + re.escape(SUBST) + r"\d+_|\$[0-9#?!$*@-]")

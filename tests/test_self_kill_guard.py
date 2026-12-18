@@ -497,8 +497,13 @@ def main() -> int:
             # Review of #906 round 3, F11: a shell's payload is judged alone, never joined behind its -c.
             ("a data reader in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
             ("a data reader in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'"),
-            # Round 5, F16 and F17: the option walk steps over every option spelling, values included.
+            # Rounds 5-7 (F16, F17, F19, F20): whatever bash's options, a payload that references no parameter is
+            # judged as its own text; no option spelling makes a value or an option its command word.
             ("a data reader behind -o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind -login -o pipefail", "bash -login -o pipefail -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind -posix -O extglob", "bash -posix -O extglob -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind -rcfile", "bash -rcfile x -c 'grep kill f{1,2}.log'"),
+            ("a data reader behind a lone - and a dash word", "bash - -x 'grep kill f{1,2}.log'"),
             ("a data reader behind -euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
             ("a data reader behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
             ("a data reader behind sh -c --", "sh -c -- 'grep -n kill src/{a,b}.py'"),
@@ -575,7 +580,14 @@ def main() -> int:
                        ("a brace kill beside a shell with an empty payload", "kill 12{3,4}; bash -c '' x"),
                        ("a held pid beside a shell with an empty payload", "kill $PID; bash -c '' true"),
                        ("a brace kill beside an empty word deeper in a payload",
-                        "kill 12{3,4}; bash -c \"sh -c '' x\"")):
+                        "kill 12{3,4}; bash -c \"sh -c '' x\""),
+                       # Round 7, F20: a single-dash long option before the payload hides nothing.
+                       ("a kill split across parameters behind -noprofile",
+                        "bash -noprofile -c 'eval \"find . -name $0\"' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters behind -login --rcfile",
+                        "bash -login --rcfile -ooo -c 'eval \"$0 $1\"' 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across ${@} parameters",
+                        "sh -c 'eval \"${@}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.
