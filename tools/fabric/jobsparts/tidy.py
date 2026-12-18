@@ -46,7 +46,6 @@ WARN_USED_PERCENT = 85
 # disk below space.LOW_FREE_PERCENT free cuts it, because at that point a rebuild is cheaper than a stopped host.
 IDLE_QUIET_S = 3 * 3600
 IDLE_QUIET_LOW_DISK_S = 15 * 60
-space = _load("fabric_space", os.path.join(HERE, "control", "space.py"))
 DISK_USAGE = shutil.disk_usage      # the test's seam: the disk reading, never a sleep or a fake clock
 
 
@@ -252,6 +251,8 @@ def idle_threshold(home: str, override_minutes: int | None) -> tuple[int, str]:
     """(quiet seconds, why). The disk reading that cannot be made is not "low": the normal threshold, said."""
     if override_minutes is not None:
         return override_minutes * 60, "set by --quiet-minutes"
+    # Loaded here, not at import: every verb of jobs.py imports this part, and a fixture fabric copy without control/ must still run them.
+    space = _load("fabric_space", os.path.join(HERE, "control", "space.py"))
     s = space.section(home, DISK_USAGE)
     if s["status"] == "ok" and s["low"]:
         return IDLE_QUIET_LOW_DISK_S, f"the disk is low ({s['free_percent']}% free)"
