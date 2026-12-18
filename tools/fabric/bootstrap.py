@@ -59,6 +59,10 @@ Writes, idempotently, and only machine-local files:
   <units>/agent-fabric-tidy.{service,timer}
                                      the login's daily removal of build output no open job
                                      holds (fabric-jobs tidy; j439), the timer enabled likewise
+  <units>/agent-fabric-idle-sweep.{service,timer}
+                                     the login's removal, every 15 minutes, of build output
+                                     nobody is using, open jobs or not (fabric-jobs tidy
+                                     --idle; j250), the timer enabled likewise
   <units>/agent-fabric-harness.service
                                      the account's FleetDeck server and its session pane
                                      (FleetDeck part 2), enabled and started likewise; inactive
@@ -279,6 +283,7 @@ RELAY_UNIT = "gzcoord-relay"
 BACKUP_UNIT = "agent-fabric-state-backup"
 RELAY_BACKUP_UNIT = "agent-fabric-relay-backup"
 TIDY_UNIT = "agent-fabric-tidy"
+IDLE_SWEEP_UNIT = "agent-fabric-idle-sweep"
 # The timers whose work is the coordinator's: each files a job or a message only a
 # coordinator acts on (the drain, a red nightly's fixes to contract, a deaf session, a full disk).
 COORDINATOR_UNITS = ("agent-fabric-drain", "agent-fabric-scheduled-red", "agent-fabric-deaf-alarm", "agent-fabric-disk-alarm")
@@ -567,6 +572,7 @@ class Bootstrap:
         self.control_agent()
         self.state_backup()
         self.tidy()
+        self.idle_sweep()
         self.harness()
         self.relay()
         self.relay_backup()
@@ -1181,20 +1187,27 @@ class Bootstrap:
     def tidy(self) -> None:
         # 6a'. The daily build-output tidy: on every account, mechanics exactly
         #      the state backup's (6a).
+        self.user_timer(TIDY_UNIT)
+
+    def idle_sweep(self) -> None:
+        # 6a'-b. The idle sweep (j250): the same mechanics, every 15 minutes.
+        self.user_timer(IDLE_SWEEP_UNIT)
+
+    def user_timer(self, unit: str) -> None:
         before = self.changed
         for suffix in ("service", "timer"):
-            self.put_file(os.path.join(self.units, f"{TIDY_UNIT}.{suffix}"), f"runtime/control/{TIDY_UNIT}.{suffix}")
+            self.put_file(os.path.join(self.units, f"{unit}.{suffix}"), f"runtime/control/{unit}.{suffix}")
         if self.dry_run:
             return
         if not self.user_manager():
-            say(f"  !  {TIDY_UNIT}.timer: installed, not enabled — no user manager at "
+            say(f"  !  {unit}.timer: installed, not enabled — no user manager at "
                 f"{os.environ['XDG_RUNTIME_DIR']}/bus (systemd absent, or no login session; the next bootstrap with one enables it)")
             return
-        run_quiet(["systemctl", "--user", "enable", "--now", f"{TIDY_UNIT}.timer"])
+        run_quiet(["systemctl", "--user", "enable", "--now", f"{unit}.timer"])
         if self.changed > before:
-            run_quiet(["systemctl", "--user", "restart", f"{TIDY_UNIT}.timer"])
-        say(f"  *  {TIDY_UNIT}.timer: {answer(['systemctl', '--user', 'is-active', f'{TIDY_UNIT}.timer'])} "
-            f"(systemctl --user list-timers {TIDY_UNIT}.timer)")
+            run_quiet(["systemctl", "--user", "restart", f"{unit}.timer"])
+        say(f"  *  {unit}.timer: {answer(['systemctl', '--user', 'is-active', f'{unit}.timer'])} "
+            f"(systemctl --user list-timers {unit}.timer)")
 
     def harness(self) -> None:
         # 6a''. The harness: the account's FleetDeck server and its session pane
