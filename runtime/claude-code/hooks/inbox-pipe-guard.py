@@ -393,6 +393,18 @@ def _runner(body: str) -> bool:
     return False
 
 
+def runs_coproc(command: str) -> bool:
+    """Whether a coproc stands in the command as refused() reads it: on the same live text (a backslash-newline
+    joined, comments and quoted text out), as a command word, or loosely where the lexer cannot read the text. The
+    deny reason names coproc only then: a raw-text match gave it to `gzcoord-inbox | grep coproc` and withheld it from
+    `co\\` NL `proc gzcoord-inbox > f` (review of #906 round 4, F15)."""
+    live = blank_substitutions(_sibling("post-review-shape-guard").live_text(command)[0].replace("\\\n", ""))
+    toks = tokens(live)
+    if toks is None:
+        return re.search(rf"\b{COPROC}\b", live) is not None
+    return any(t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER) for k, t in enumerate(toks))
+
+
 def refused(command: str) -> bool:
     if "inbox" not in command:
         return False
@@ -436,7 +448,7 @@ def main() -> int:
         return 0
     # A coproc already sent to a file is refused too (review of #906 round 2, F8-F10), so REASON's "redirect it to a
     # file" alone would send the agent back into the same refusal (round 3, F12).
-    reason = REASON + (COPROC_REASON if re.search(rf"\b{COPROC}\b", command) else "")
+    reason = REASON + (COPROC_REASON if runs_coproc(command) else "")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}, separators=(",", ":")))
     return 0

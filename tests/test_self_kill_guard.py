@@ -548,7 +548,15 @@ def main() -> int:
                        ("busybox in a bash -c payload", "bash -c 'busybox kill 4321{7,8}'"),
                        ("find -exec kill in an sh -c payload", "sh -c 'find . -exec kill 4321{7,8} \\;'"),
                        ("busybox in an eval payload", "eval 'busybox kill 4321{7,8}'"),
-                       ("busybox in a sudo bash -c payload", "sudo bash -c 'busybox kill 4321{7,8}'")):
+                       ("busybox in a sudo bash -c payload", "sudo bash -c 'busybox kill 4321{7,8}'"),
+                       # Round 4, F14: eval joins its words, so a kill split across them is one command.
+                       ("a kill split across eval's words",
+                        "eval 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 4, F13: a shell payload that evals "$@" or runs "$*" joins the words after it.
+                       ("a kill split across a shell payload's eval of its parameters",
+                        "bash -c 'eval \"$@\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a shell payload's $*",
+                        "bash -c 'bash -c \"$*\"' _ 'find . -name' 'grep -exec kill 4321{7,8} \\;'")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
     # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.

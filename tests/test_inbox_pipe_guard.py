@@ -290,6 +290,14 @@ def main() -> int:
         "permissionDecisionReason", "")
     check("deny: a coproc's reason says to drop coproc",
           decision(co.stdout) == "deny" and "drop coproc" in co_reason, co_reason)
+    # Round 4, F15: the sentence follows the coproc refused() reads, not the word in the raw text.
+    for label, cmd, want in (("a pipe into grep coproc", "gzcoord-inbox | grep coproc", False),
+                             ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True)):
+        r = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
+        why = (json.loads(r.stdout) if r.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+            "permissionDecisionReason", "")
+        check(f"deny: {label}, coproc named only when one runs",
+              decision(r.stdout) == "deny" and ("drop coproc" in why) == want, why)
     sub = run(json.dumps({"tool_name": "Bash", "agent_id": "a1", "agent_type": "code-low",
                           "tool_input": {"command": "gzcoord-inbox | tail -2"}}))
     check("a subagent's call is judged as the session's", decision(sub.stdout) == "deny", sub.stdout)
