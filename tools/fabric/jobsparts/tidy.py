@@ -31,13 +31,23 @@ import os
 import shutil
 import subprocess
 import sys
-from fabric_jobs.base import OPEN, STATES, identity
+import time
+from fabric_jobs.base import HERE, OPEN, STATES, _load, identity
 from fabric_jobs import leave_targets as lt, vcs
 
 HOLDING = tuple(s for s in OPEN if s != "delivered")
 # The filesystem under ~/projects warns from here: a disk that is full stops every agent of the host at once (it filled twice, 2026-10-20
 # and 2026-11-13, with targets that open jobs held, which tidy rightly keeps), and 85 % leaves a day to act on the line.
 WARN_USED_PERCENT = 85
+
+
+# The idle sweep (j250, the owner 2026-12-18: /home filled five times, each time with 78-167 GB targets in job copies that tidy keeps
+# because a job is open or a session stands in the copy). Build output is unused when nothing under it changed for this long; a
+# disk below space.LOW_FREE_PERCENT free cuts it, because at that point a rebuild is cheaper than a stopped host.
+IDLE_QUIET_S = 3 * 3600
+IDLE_QUIET_LOW_DISK_S = 15 * 60
+space = _load("fabric_space", os.path.join(HERE, "control", "space.py"))
+DISK_USAGE = shutil.disk_usage      # the test's seam: the disk reading, never a sleep or a fake clock
 
 
 class Unreadable(Exception):
@@ -201,7 +211,7 @@ def disk_line(path: str) -> str | None:
 
 
 def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict[str, str], cwds: list[str], why_blind: str, dry_run: bool,
-              busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> tuple[list[str], int]:
+              busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None) -> tuple[list[str], int]:
     if os.path.islink(tree):
         return [f"kept {tree}: a link, not followed"], 0
     real = os.path.realpath(tree)
@@ -228,7 +238,7 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
     freed = 0
     for t in found:
         try:
-            line, n = lt.judge(t, real, st.st_dev, cwds, why_blind, dry_run, busy)
+            line, n = lt.judge(t, real, st.st_dev, cwds, why_blind, dry_run, busy, quiet_since)
         except Exception as e:      # one directory's failure is its own line: the others are still judged
             line, n = f"warning: {t} not removed: {type(e).__name__}: {e}", 0
         lines.append(line)
@@ -238,7 +248,65 @@ def tidy_tree(tree: str, projects_dev: int, held: dict[str, str], released: dict
     return lines, freed
 
 
+def idle_threshold(home: str, override_minutes: int | None) -> tuple[int, str]:
+    """(quiet seconds, why). The disk reading that cannot be made is not "low": the normal threshold, said."""
+    if override_minutes is not None:
+        return override_minutes * 60, "set by --quiet-minutes"
+    s = space.section(home, DISK_USAGE)
+    if s["status"] == "ok" and s["low"]:
+        return IDLE_QUIET_LOW_DISK_S, f"the disk is low ({s['free_percent']}% free)"
+    if s["status"] != "ok":
+        return IDLE_QUIET_S, f"the disk could not be read ({s['reason']})"
+    return IDLE_QUIET_S, f"the disk has {s['free_percent']}% free"
+
+
+def idle(args) -> int:
+    """`fabric-jobs tidy --idle`: tidy's judge with the job list left out. An open job is no reason to keep build output; a process
+    that stands in the target or holds a file under it, a held cargo lock, and any change under it newer than the threshold are.
+    A process that merely stands elsewhere in the checkout (an idle shell, the session itself) is not: that kept 110 GB for hours."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    projects = os.path.join(home, "projects")
+    quiet_s, why = idle_threshold(home, args.quiet_minutes)
+    print(f"idle sweep: build output unused for {quiet_s // 60} min goes ({why}); open jobs do not keep it")
+    if not os.path.lexists(projects):
+        print(f"nothing to sweep: {projects} does not exist")
+        return 0
+    try:
+        found = trees(projects)
+        projects_dev = os.stat(projects).st_dev
+    except (Unreadable, OSError) as e:
+        print(f"fabric-jobs: tidy --idle: {e}; nothing was removed", file=sys.stderr)
+        return 1
+    try:
+        # Read after the threshold and before the walk: a build that starts later changes files under the target, which the quiet rule sees.
+        cwds, why_blind = lt.live_cwds(), ""
+        busy = ([], lt.live_files())      # no process list: only a file held under the target counts, not a cwd elsewhere in the checkout
+    except lt.Unknown as e:
+        cwds, why_blind, busy = [], str(e), None
+    cutoff = time.time() - quiet_s
+    total = 0
+    print(f"looking at {len(found)} checkout(s) under {projects}")
+    for tree in found:
+        try:
+            lines, freed = tidy_tree(tree, projects_dev, {}, {}, cwds, why_blind, args.dry_run, busy, cutoff)
+        except Exception as e:      # one tree's failure is its own line
+            lines, freed = [f"warning: {tree} not swept: {type(e).__name__}: {e}"], 0
+        for line in lines:
+            print(line)
+        total += freed
+    print(f"{'would free' if args.dry_run else 'freed'}: {lt.human(total)}")
+    warning = disk_line(projects)
+    if warning:
+        print(warning)
+    return 0
+
+
 def tidy(args) -> int:
+    if args.idle:
+        return idle(args)
+    if args.quiet_minutes is not None:
+        print("fabric-jobs: tidy: --quiet-minutes belongs to --idle", file=sys.stderr)
+        return 2
     projects = os.path.join(os.path.realpath(os.path.expanduser("~")), "projects")
     print(f"job list: {identity.jobs_path()}")
     try:

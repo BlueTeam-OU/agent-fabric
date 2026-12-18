@@ -19,6 +19,7 @@ from __future__ import annotations
 import fcntl
 import os
 import shutil
+import time
 from fabric_jobs import vcs
 from fabric_jobs.base import session_proc
 
@@ -42,6 +43,11 @@ def human(n: int) -> str:
             return f"{int(size)} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{n} B"
+
+
+def human_age(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 3600} h {seconds % 3600 // 60} min" if seconds >= 3600 else f"{seconds // 60} min"
 
 
 def inside(path: str, root: str) -> bool:
@@ -430,11 +436,33 @@ def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str,
     return judge(target, root, dev, cwds, why_blind, busy=busy)[0]
 
 
+def newest_change(target: str, cutoff: float) -> float | None:
+    """The mtime of the newest thing under `target` (itself included) that is newer than `cutoff`, else None; stops at the first.
+    Directories count: a build that only deletes or renames changes a directory and no file. Unknown on anything that cannot be
+    statted or listed: a tree that could not be read through is not shown to be quiet."""
+    errors: list[OSError] = []
+    newest = os.lstat(target).st_mtime
+    if newest > cutoff:
+        return newest
+    for dirpath, dirnames, filenames in os.walk(target, followlinks=False, onerror=errors.append):
+        for name in dirnames + filenames:
+            try:
+                m = os.lstat(os.path.join(dirpath, name)).st_mtime
+            except OSError as e:
+                raise Unknown(f"{os.path.join(dirpath, name)} cannot be looked at ({e.strerror})") from None
+            if m > cutoff:
+                return m
+    if errors:
+        raise Unknown(f"{errors[0].filename} cannot be read ({errors[0].strerror})")
+    return None
+
+
 def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,
-          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> tuple[str, int]:
+          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None) -> tuple[str, int]:
     """(the line for one build-output directory, the bytes freed). A dry run says "would remove" after every check a removal
     makes, the lock included. `busy` is (the processes' directories, the files they hold) as tidy reads them: with it a process
-    in the checkout around the target or holding a file under it keeps the target, named in the line (users)."""
+    in the checkout around the target or holding a file under it keeps the target, named in the line (users). `quiet_since` (the idle
+    sweep, j250) keeps a target that something under it changed after that time (epoch seconds), before the scan."""
     fds: list[int] = []
     cargo = os.path.basename(target) == "target"
 
@@ -453,6 +481,9 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
             outside = outside_config(target, root)
             if outside:
                 return kept(f"a cargo configuration sends the target directory to {outside}")
+        if quiet_since is not None and (changed := newest_change(target, quiet_since)) is not None:
+            return kept(f"something in it changed {human_age(time.time() - changed)} ago, inside the quiet threshold")
+        # Before the scan: a target in use stops at its first new file, where the scan sizes all of 100 GB to keep it.
         size, locks = scan(target, dev)
         if cargo:
             held, fds = lock_held(locks)

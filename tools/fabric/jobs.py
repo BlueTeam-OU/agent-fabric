@@ -18,7 +18,7 @@ behind bin/fabric-jobs.
     fabric-jobs retract <id> <artifact>                          remove one artifact, exactly as recorded, in any state; noted in the log
     fabric-jobs done <id> [<artifact>...] [--no-artifact "<what was done>"]   the artifacts named are recorded and are the evidence (a pull request merged before `deliver` ran: `deliver` refuses it as done, not delivered); the reason is the evidence of work that leaves no artifact
     fabric-jobs sweep [--dry-run]                                delivered jobs whose evidence has landed become done
-    fabric-jobs tidy [--dry-run]                                 build output (target, node_modules) of every checkout under ~/projects no open job holds
+    fabric-jobs tidy [--dry-run] [--idle [--quiet-minutes N]]                                 build output (target, node_modules) of every checkout under ~/projects no open job holds
     fabric-jobs drop <id> "<why>"
     fabric-jobs project <id> <project> [--working-copy W] [--forget-checkout]        re-point a job that has no branch or worktree yet (or sync it to its own worktree; or, when its recorded project is no registry id, one whose worktree is the repository of the checkout named); an id the registry does not hold is refused; logged on the job; --forget-checkout clears a branch and worktree recorded from another repository than W (j164), refused for any other
     fabric-jobs show <id> [--json]
@@ -364,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
     sw.add_argument("--dry-run", action="store_true", help="say what would close and why the rest stay; change nothing")
     ti = sub.add_parser("tidy", help="remove build output (target beside Cargo.toml, node_modules beside package.json) from the checkouts under ~/projects that no open job holds")
     ti.add_argument("--dry-run", action="store_true", help="say what would go and why the rest stays; remove nothing")
+    ti.add_argument("--idle", action="store_true", help="the idle sweep (j250): ignore open jobs; remove build output no process holds and nothing under it changed for 3 h (15 min when the disk is low)")
+    ti.add_argument("--quiet-minutes", type=int, metavar="N", help="with --idle: the quiet threshold in minutes, in place of the 3 h / 15 min rule")
     dr = sub.add_parser("drop")
     dr.add_argument("id")
     dr.add_argument("why")
