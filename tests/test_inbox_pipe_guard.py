@@ -79,6 +79,40 @@ def main() -> int:
         ("captured by backticks", "x=`gzcoord-inbox`"),
         ("read by a process substitution", "while read -r l; do :; done < <(gzcoord-inbox)"),
         ("written into a process substitution", "gzcoord-inbox > >(head)"),
+        ("a coprocess: bash pipes its stdout", "coproc gzcoord-inbox --wait 5"),
+        ("a named coprocess group", "coproc INBOX { gzcoord-inbox; }"),
+        ("a coprocess after a separator", "cd x && coproc gzcoord-inbox"),
+        # Review of #906, F5: `{` before coproc, in a group or a function body.
+        ("a coprocess in a brace group", "{ coproc gzcoord-inbox; }"),
+        ("a coprocess in a brace group, stderr away", "{ coproc gzcoord-inbox --wait 5; } 2>/dev/null"),
+        ("a coprocess in a function body", "f(){ coproc gzcoord-inbox; }; f"),
+        ("a coprocess in a function keyword's body", "function f { coproc gzcoord-inbox; }; f"),
+        # A coproc beside a consuming run is refused whatever its redirections (review of #906 round 2, F8-F10).
+        ("a coprocess to a file", "coproc gzcoord-inbox > out.txt"),
+        ("a coprocess group whose run writes a file", "coproc { gzcoord-inbox > out.txt; }"),
+        ("a named coprocess group sent to a file", "coproc INBOX { gzcoord-inbox; } > out.txt"),
+        ("a coprocess to a file, stderr folded after it", "coproc gzcoord-inbox > out.txt 2>&1"),
+        ("a coprocess &> a file", "coproc gzcoord-inbox &> out.txt"),
+        ("a coprocess running a function that drains", "f(){ gzcoord-inbox; }; coproc f"),
+        ("a coprocess running a function that drains, on a new line", "f(){ gzcoord-inbox; }\ncoproc f"),
+        ("a coprocess group calling a function that drains", "g(){ gzcoord-inbox --wait 5; }\ncoproc W { g; }"),
+        ("a coprocess running sh -c", 'coproc sh -c "gzcoord-inbox --wait 5"'),
+        ("a coprocess group with a double-quoted `}`", 'coproc { echo "}"; gzcoord-inbox; }'),
+        ("a coprocess group with an escaped `}`", "coproc { echo \\}; gzcoord-inbox; }"),
+        ("a coprocess group, one run filed, a quoted `}`, one not",
+         'coproc { gzcoord-inbox > f; echo "}"; gzcoord-inbox; }'),
+        ("a coprocess to /dev//stdout", "coproc gzcoord-inbox > /dev//stdout"),
+        ("a coprocess to /proc/thread-self/fd/1", "coproc gzcoord-inbox > /proc/thread-self/fd/1"),
+        # As at a36f648de: any coproc as a command word makes the closed reading's loose scan decide, so a drain
+        # beside one is refused though the coprocess runs only cat.
+        ("a coprocess of cat beside a bare drain", "coproc cat; gzcoord-inbox"),
+        ("a coprocess with stderr to a file", "coproc gzcoord-inbox 2> err.txt"),
+        ("a coprocess to a file, then piped", "coproc gzcoord-inbox > f | head"),
+        ("a coprocess dup to stderr", "coproc gzcoord-inbox >&2"),
+        ("a coprocess to /dev/stdout", "coproc gzcoord-inbox > /dev/stdout"),
+        ("a coprocess filed, then back to the pipe", "coproc gzcoord-inbox > f >&3"),
+        ("a coprocess group with one run unfiled", "coproc { gzcoord-inbox > f; gzcoord-inbox; }"),
+        ("a coprocess into a process substitution", "coproc gzcoord-inbox > >(head)"),
         ("a brace group piped", "{ gzcoord-inbox; } | head"),
         ("a subshell piped", "( gzcoord-inbox ) | head"),
         ("a loop piped", "while gzcoord-inbox --wait 5; do :; done | head"),
@@ -145,6 +179,8 @@ def main() -> int:
         ("--wait bare", "gzcoord-inbox --wait 60"),
         ("to a file", 'gzcoord-inbox > "$f"'),
         ("appended to a file, then read whole", "gzcoord-inbox >> inbox.txt; cat inbox.txt"),
+        ("coproc as an argument is a mention", "grep -n coproc notes.txt; gzcoord-inbox"),
+        ("clobbered into a file: >| is no pipe", "gzcoord-inbox >| inbox.txt"),
         ("&> a file", "gzcoord-inbox &> inbox.txt"),
         ("--replay piped: nothing is consumed", "gzcoord-inbox --replay 01a2b3 | head"),
         ("--history piped", "gzcoord-inbox --history | tail"),
@@ -247,6 +283,21 @@ def main() -> int:
           (deny.returncode, deny.stdout, deny.stderr))
     check("deny: the reason names the way out (bare, a file, --replay)",
           "bare" in reason and "file" in reason and "gzcoord-inbox --replay <MESSAGE-ID>" in reason, reason)
+    check("deny: a pipe's reason does not speak of coproc", "coproc" not in reason, reason)
+    # Review of #906 round 3, F12: a coproc already sent to a file is refused, so its reason must name coproc.
+    co = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "coproc gzcoord-inbox > out.txt"}}))
+    co_reason = (json.loads(co.stdout) if co.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+        "permissionDecisionReason", "")
+    check("deny: a coproc's reason says to drop coproc",
+          decision(co.stdout) == "deny" and "drop coproc" in co_reason, co_reason)
+    # Round 4, F15: the sentence follows the coproc refused() reads, not the word in the raw text.
+    for label, cmd, want in (("a pipe into grep coproc", "gzcoord-inbox | grep coproc", False),
+                             ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True)):
+        r = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
+        why = (json.loads(r.stdout) if r.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+            "permissionDecisionReason", "")
+        check(f"deny: {label}, coproc named only when one runs",
+              decision(r.stdout) == "deny" and ("drop coproc" in why) == want, why)
     sub = run(json.dumps({"tool_name": "Bash", "agent_id": "a1", "agent_type": "code-low",
                           "tool_input": {"command": "gzcoord-inbox | tail -2"}}))
     check("a subagent's call is judged as the session's", decision(sub.stdout) == "deny", sub.stdout)

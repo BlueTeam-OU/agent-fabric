@@ -335,6 +335,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — on a rustup account, tools_install's `~/.local/bin/cargo` is a wrapper that hands cargo to the cpu shim with `AGENT_FABRIC_CPU_TOOLS=~/.cargo/bin`, so the rustup cargo runs leased. This narrows the October rejection of a per-login shim: the wrapper forwards and takes no slot itself (§5 rule 9).
 - A 2026-12-12 — provisioning batches calls only inside the account's own shell; no new root helper and never one root batch to save calls; a probe's error stops the run, only ENOENT/ENOTDIR read as absent (§5 rules 6 and 17).
 - A 2026-12-15 — a linked worktree that only non-active jobs name is released like a main clone once its head is on the remote default branch as last fetched; a process standing in it keeps it; tidy fetches nothing (§5 rule 13).
+- A 2026-12-18 — held build output is no longer kept for good: the idle sweep (ADR-037 r10) removes what no process holds, unchanged 3 h (r13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
@@ -1055,7 +1056,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — switch --no-memory "<why>": a reflection that found nothing to write says why, logged; only a read, unchanged memory directory (r10).
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
 - A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
-- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline.
+- A 2026-12-18 — idle sweep: a 15-minute user timer runs tidy --idle, removing build output no process holds and unchanged 3 h (15 min under 10% free), open jobs ignored (r10).
+- Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline, idle sweep, tidy --idle.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
 

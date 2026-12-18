@@ -176,10 +176,14 @@ that killed the host without privilege and without anything going stale.
     checked (A 2026-12-01).
     `fabric-jobs switch` cleans the left job's cargo
     `target/` directories (ADR-037 §5 rule 10); its `node_modules/`
-    waits for the daily run. A held tree's output is measured and never
-    removed, and the run warns at 85% of the filesystem under
-    `~/projects`. Output from a job closed after the day's run waits for
-    the next run, up to a day. The coordinator reads the disk with
+    waits for the daily run. The daily run measures a held tree's output
+    and never removes it; the idle sweep, ADR-037 §5 rule 10's
+    `fabric-jobs tidy --idle` every 15 minutes, removes build output no
+    process holds and nothing changed under for 3 hours (15 minutes under
+    10% free), whatever job holds its tree (A 2026-12-18). The daily
+    run warns at 85% of the filesystem under
+    `~/projects`. Output from a job closed after the day's run, if the
+    idle sweep has not taken it, waits for the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
     The daily tidy never removes a build directory in use (A 2026-12-03):
@@ -324,3 +328,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-09 | A rustup account's cargo reaches the cpu shim through a per-login wrapper | §5 rule 9: the October rejection of a per-login shim is narrowed (#834, j1362, j1397) |
 | 2026-12-12 | Provisioning's privileged surface: batching only inside the account's own shell; a probe error stops the run | §5 rule 6: what a probe's error means; §5 rule 17 (#663, j168, j73) |
 | 2026-12-15 | A landed worktree is held only by an active job | §5 rule 13: a linked worktree whose head is on the remote default branch is released like a main clone (j1469) |
+| 2026-12-18 | Held build output is swept when idle | §5 rule 13: a held tree's output is no longer kept for good: the idle sweep (ADR-037 §5 rule 10, A 2026-12-18) removes what no process holds and nothing changed under for 3 h (15 min under 10% free); the daily tidy's rules are unchanged |

@@ -4,6 +4,7 @@ would kill the session's own claude process, judged against a planted
 command line; and the hook's protocol end to end."""
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import subprocess
@@ -188,19 +189,19 @@ def main() -> int:
     ]
     for label, cmd in allowed:
         check(f"allowed: {label}", g.verdict(cmd, CLAUDE) is None, g.kill_patterns(cmd))
-    check("killall -g asks: the group it kills is not in the command", (g.decision("killall -g zzqx", CLAUDE) or ("",))[0] == "ask")
+    check("killall -g is refused: the group it kills is not in the command", (g.decision("killall -g zzqx", CLAUDE) or ("",))[0] == "deny")
     for cmd in ('pkill -f "$P"', "pgrep -f ${PAT} | xargs kill", 'pkill -f "$(cat pattern.txt)"',
                 'pkill -f "claude-$(id -un)"', "pkill -f claude-`whoami`",
                 # An invalid regex in an unresolved pattern: its substring
                 # fallback once matched and denied (review of #242, C5).
                 'pkill -f "$PAT["', 'pkill -f "${P}("'):
-        check(f"a variable pattern asks: {cmd}", (g.decision(cmd, CLAUDE) or ("",))[0] == "ask", g.decision(cmd, CLAUDE))
-    # A pid operand the hook cannot read asks, like a pattern (review of
+        check(f"a variable pattern is refused: {cmd}", (g.decision(cmd, CLAUDE) or ("",))[0] == "deny", g.decision(cmd, CLAUDE))
+    # A pid operand the hook cannot read is refused, like a pattern (review of
     # #242, pre-existing B); one it can read, or the command's own job,
     # does not.
     for cmd in ("kill $PPID", "kill $$", "kill -9 \"$pid\"", "kill $(head -1 /run/x.lock)", "kill `cat pidfile`",
                 "kill $(pgrep -x zzqx | head -1)"):
-        check(f"an unreadable pid asks: {cmd}", (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "ask",
+        check(f"an unreadable pid is refused: {cmd}", (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "deny",
               g.decision(cmd, CLAUDE, shell=False))
     for cmd in ("sleep 9 & kill $!", "kill -l", "kill -l 9", "echo the word kill, no number", "kill $(pgrep -x zzqx-nothing-qx)", "kill 999999999"):
         check(f"a readable or harmless kill: no decision: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
@@ -231,7 +232,7 @@ def main() -> int:
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"a zero is refused wherever it stands: {cmd}", d is not None and d[0] == "deny" and "zero" in d[1], d)
     check("kill -0 <pid outside> passes", g.decision("kill -0 999999999", CLAUDE, shell=False) is None)
-    # A liveness probe asks nothing (the owner, 2026-10-17) when it is written kill -0 --: bash and util-linux both
+    # A liveness probe is passed (the owner, 2026-10-17) when it is written kill -0 --: bash and util-linux both
     # read every later word as a pid given signal 0. Nothing else is a probe: the words this guard reads have lost
     # their quotes, and judging a bare variable from the command's text passed a SIGKILL to -1 twice (review of #297,
     # F1 in rounds 1 and 2). Kills: exempting any form but -0 --.
@@ -243,7 +244,7 @@ def main() -> int:
                 "kill -0 $s", "kill -0 ${s}", 'kill -0 "$s"', "s=$!; kill -0 $s", "x='-s KILL -1'; kill -0 $x",
                 "IFS=,; x=-s,KILL,-1; kill -0 $x", "x=-sKILL; echo -1 | xargs kill -0 $x", 'echo -1 | xargs kill -0 "$x"',
                 """x='-s KILL -1'; kill -0 "$x"; kill -0 $x""", 'y=$(printf x); declare "$y=-sKILL -1"; true s=$!; kill -0 $s'):
-        check(f"not a probe written with --: it asks: {cmd}", (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "ask",
+        check(f"not a probe written with --: it is refused: {cmd}", (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "deny",
               g.decision(cmd, CLAUDE, shell=False))
     d = g.decision("kill -- -0 $s", CLAUDE, shell=False)
     check("-0 after -- is group 0 with SIGTERM, not a probe: refused", d is not None and d[0] == "deny", d)
@@ -273,15 +274,15 @@ def main() -> int:
                 'timeout 5 "$p""$q"k"$r""$t"ill 0'):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"a kill split by expansions is read as kill: {cmd[:44]}", d is not None and d[0] == "deny", d)
-    # Review of #300, F1: the split word's operands still meet the unevaluated-expansion and held-pid asks (a brace,
+    # Review of #300, F1: the split word's operands still meet the unevaluated-expansion and held-pid refusals (a brace,
     # a backslash-newline, $$, a quoted variable), bare and behind a prefix or a nested shell, one cut or several.
-    # Kills: gating those asks on the text alone, which no split name spells.
+    # Kills: gating those refusals on the text alone, which no split name spells.
     for cmd in (split.replace(" -1", " -9 -1{,}"), split.replace(" -1", " -{1,2}"), split.replace(" -1", " -\\\n1"),
                 split.replace(" -1", " $$"), split.replace(" -1", ' "$x"'), "timeout 5 " + split.replace(" -1", " -9 -1{,}"),
                 "bash -c '" + split.replace(" -1", " -9 -1{,}") + "'", 'k"$p"ill -9 -1{,}', 'k"$p"ill $$', 'k"$p"ill "$x"'):
         d = g.decision(cmd, CLAUDE, shell=False)
-        check(f"a split kill's unreadable operand asks: {cmd[:44]!r}", d is not None and d[0] == "ask", d)
-    # …and a path that only happens to hold those letters, with no pid among its operands, is no false ask.
+        check(f"a split kill's unreadable operand is refused: {cmd[:44]!r}", d is not None and d[0] == "deny", d)
+    # …and a path that only happens to hold those letters, with no pid among its operands, is no false refusal.
     for cmd in ('"$ROOT"/tools/skill_install.py --flag', 'k"$p"ill 999999999'):
         check(f"a kill-spelling word with nothing protected passes: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
@@ -290,7 +291,7 @@ def main() -> int:
     # `form's`, across three lines and the lifted backticks, as a command word whose letters spell k…i…l…l:
     # command_names took it for kill and the next span, holding a `$(…)`, for a held pid, an ask that held the session
     # five hours. A spelled kill now counts only when bash can reach the name from the word (_reaches_kill_tool).
-    # Mutation: drop `and _reaches_kill_tool(word)` from spelled() in command_names and the three openers ask.
+    # Mutation: drop `and _reaches_kill_tool(word)` from spelled() in command_names and the three openers are refused.
     prose = ("3. Why `bound` after an unknown add reads no list (LOCAL-IPC's check order: `unchanged` is decided"
              " before `bound`).\n5. The reason for keeping the key after an unknown add: the add may have landed.\n"
              "Risk taken up: the `key_missing` loop. A new outcome, \"The form's key is gone\", shows"
@@ -313,13 +314,17 @@ def main() -> int:
     # component, which a glob bracket may spell. The base denied the -1 and 0 forms and asked the pid ones.
     # Mutation: drop the whole-name check at an expansion (kill$IFS…), the restart at `/` ("/tmp/a b/…"), or read
     # `[…]` as a literal (/bin/[k" "]ill…), and the cases of that shape pass.
-    for cmd, want in (('kill$IFS" " -1', "deny"), ('kill$IFS" " 0', "deny"), ('kill$IFS" " $PPID', "ask"),
-                      ('x=" "; kill$x" " $PPID', "ask"), ("kill$IFS/x -1", "deny"),
+    # Both a group operand and a held pid are denies (the owner's decision, 2026-12-18, j1547): the reason tells
+    # them apart, so a misreading that turns one into the other still fails a case.
+    REASON = {"deny": "negative or zero", "held": "held in a variable", "unevaluated": "does not evaluate"}
+    for cmd, want in (('kill$IFS" " -1', "deny"), ('kill$IFS" " 0', "deny"), ('kill$IFS" " $PPID', "held"),
+                      ('x=" "; kill$x" " $PPID', "held"), ("kill$IFS/x -1", "deny"),
                       ('"/tmp/a b/../../bin/kill"$y -1', "deny"), ('"a b/../kill"$y 0', "deny"),
-                      ('"/tmp/a b/../../bin/kill"$y $PPID', "ask"), ('"/tmp/a b"$y/../../bin/kill$z -1', "deny"),
-                      ('/bin/[k" "]ill$y -1', "deny"), ('/bin/*[" "k]ill$y 0', "deny"), ('/bin/[k" "]ill$y $PPID', "ask")):
+                      ('"/tmp/a b/../../bin/kill"$y $PPID', "held"), ('"/tmp/a b"$y/../../bin/kill$z -1', "deny"),
+                      ('/bin/[k" "]ill$y -1', "deny"), ('/bin/*[" "k]ill$y 0', "deny"), ('/bin/[k" "]ill$y $PPID', "held")):
         d = g.decision(cmd, CLAUDE, shell=False)
-        check(f"j1103: …a spelled kill bash reaches still kills: {cmd!r}", d is not None and d[0] == want, d)
+        check(f"j1103: …a spelled kill bash reaches still kills: {cmd!r}", d is not None and d[0] == "deny"
+              and REASON[want] in d[1], d)
     # What shlex leaves of bash's own spellings: `$'l'` and `$"l"` read as a `$NAME` run that is none of a variable,
     # an operator ${…} nested past its first `}` that may be any text, a backslash-newline or quoted newline left as a
     # bare newline, a brace list, a substitution's placeholder glued to a `$"…"` (k$"i"$(true)ll is kill), and the
@@ -328,11 +333,12 @@ def main() -> int:
     # newline rule is pinned further down, by the #755 F6, F11, F12 and F14 cases, and the brace list by `{kill$x,y}.`:
     # `k{i,}ll` still denies with `{` read literally, its `}` then a lone closer that may be any text.
     for cmd, want in (("ki$'l'l -1", "deny"), ('ki$"l"l 0', "deny"), ('k"${x:-${y}}"ill -1', "deny"),
-                      ('"${x:-${y} }"kill $PPID', "ask"), ('"$x"ki\\\nll $PPID', "ask"), ('k"$x\nil"l $PPID', "ask"),
-                      ("k{i,}ll$x -1", "deny"), ('"$(echo p; (true))"kill $PPID', "ask"), ("kil$'l\\0x' -1", "deny"),
+                      ('"${x:-${y} }"kill $PPID', "held"), ('"$x"ki\\\nll $PPID', "unevaluated"), ('k"$x\nil"l $PPID', "held"),
+                      ("k{i,}ll$x -1", "deny"), ('"$(echo p; (true))"kill $PPID', "held"), ("kil$'l\\0x' -1", "deny"),
                       ('k$"i"$(true)ll -1', "deny")):
         d = g.decision(cmd, CLAUDE, shell=False)
-        check(f"j1103: …bash's own spellings of kill still kill: {cmd!r}", d is not None and d[0] == want, d)
+        check(f"j1103: …bash's own spellings of kill still kill: {cmd!r}", d is not None and d[0] == "deny"
+              and REASON[want] in d[1], d)
     # A field split may leave pkill or killall as the first field of a word _spells reads as kill, and bash runs it
     # with the rest as operands (the differential's finding, with x=" "). Mutation: match the name kill alone.
     for cmd in ("pkill$x/ll -1", 'pkill$x"/a b/../ik" 0', "killall$x/foo -1"):
@@ -349,7 +355,7 @@ def main() -> int:
     # killall from `${x:-"}"env }killall$IFS -1` with x=" " (#755 F8: the case had a `$IFS{` after it, decided
     # before the `}` was read). Mutation: read such a `}` as a literal and that case passes. A brace list's alternatives may each be
     # the one taken (`{kill$x,y}.` runs kill with x=" "). Mutation: read a `{` before the word's last `}` as a
-    # literal and it asks instead of denying.
+    # literal and it is refused as unreadable, not as a group.
     for cmd in ('/bin/["]"k]ill$y -1', '/bin/[]k]ill$y -1', '/bin/[[:lower:]k]ill$y -1', 'k{i,"}"x}ll$x -1',
                 '${x:-"}"/../kill}$y -1', '${x:-"}"env }killall$IFS -1', '{kill$x,y}. -1'):
         d = g.decision(cmd, CLAUDE, shell=False)
@@ -378,18 +384,18 @@ def main() -> int:
                 # the two as `$$` and both pass.
                 'k$""$1ill -1', 'k$""\\\n$1ill -1',
                 # A newline with no `$` before it is dropped by the main loop, not a `$NAME` run (#755 F12).
-                # Mutation: read that newline as a literal and it asks instead of denying.
+                # Mutation: read that newline as a literal and it is refused as unreadable, not as a group.
                 'k\\\nill$x -1',
                 # A newline inside a `$NAME` run steps no letter: `k"$x"i\<NL>ll` is k, $xi and ll, or k, $x and ill,
                 # which bash runs as kill (#755 F12, round 2). Mutation: step the run's newline as a letter and it
                 # passes.
                 'k"$x"i\\\nll -1',
                 # A newline may vanish too, so a word of empty variables split by one still vanishes and the next word
-                # is the command (#755 F14). Mutation: count a newline as text that never vanishes and it asks.
+                # is the command (#755 F14). Mutation: count a newline as text that never vanishes and it is refused as unreadable.
                 '${x}\\\n$xp_l$IFSkillalll command kill -1'):
         d = g.decision(cmd, CLAUDE, shell=False)
         check(f"j1103: …a misreading the spelling covered stays covered: {cmd!r}",
-              d is not None and d[0] == "deny", d)
+              d is not None and d[0] == "deny" and REASON["deny"] in d[1], d)
     # Globs stand for letters (bash expands them against the directory). The base already reads k*l$y and k?ll$y as
     # no kill (_spells wants k, i, l, l), so the matcher is pinned on its own. Mutation: read `*`, `?` or `[` literally.
     for word in ("k*l$y", "k?ll$y", "/bin/*[ k]ill$y", "/bin/[k ]ill$y"):
@@ -403,20 +409,21 @@ def main() -> int:
                        ("bash <<'EOF'", f"bash <<'EOF'\n{real}\nEOF"),
                        ("quoted, then a path word", f"cat > $S/b.md <<'EOF'\n{real}\nEOF\n{gh}")):
         d = g.decision(cmd, CLAUDE, shell=False)
-        check(f"j1103: …the same body with a real kill still asks: {label}", d is not None and d[0] == "ask", d)
+        check(f"j1103: …the same body with a real kill is still refused: {label}", d is not None and d[0] == "deny", d)
     for cmd in ('"$x"kill -9 999999999', '"$PYTHON" t.py', "echo $skill", 'sudo -u "$x"kill 0'):
         check(f"a glued name that kills nothing protected passes: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
-    # An expansion the hook does not evaluate asks, never passes (round 4).
+    # An expansion the hook does not evaluate is refused, never passes (round 4; refused, not asked, since the
+    # owner's decision of 2026-12-18, j1547).
     many = "kill " + " ".join(str(900000000 + i) for i in range(g.MAX_PIDS + 5))
     for label, cmd in (("ANSI-C quoting", "ki$'l'l 999999999"), ("locale quoting", 'kill $"999999999"'),
                        ("a brace list", "kill 4321{7,}"), ("a brace range", "kill 4321{7..7}"),
                        ("a backslash-newline", "kill 99999\\\n9999"),
                        (f"more than {g.MAX_PIDS} numbers", many)):
         d = g.decision(cmd, CLAUDE, shell=False)
-        check(f"an unevaluated expansion asks: {label}", d is not None and d[0] == "ask"
+        check(f"an unevaluated expansion is refused: {label}", d is not None and d[0] == "deny"
               and "does not evaluate" in d[1] and "\n" not in d[1], d)
-    check("a brace group with no expansion in it does not ask", g.decision("{ kill 999999999; }", CLAUDE, shell=False)
+    check("a brace group with no expansion in it is not refused", g.decision("{ kill 999999999; }", CLAUDE, shell=False)
           is None)
     # The text a shell runs, not the data it hands on (2026-10-15: two sessions stopped on an edit script): a
     # here-document no shell reads is data, and kill counts as a command word only, not os.kill or self_kill.
@@ -425,7 +432,7 @@ def main() -> int:
                        ("a function body beside a here-document that says kill",
                         "run(){ (timeout 300 make t); echo rc=$?; }\ncat > f <<'EOF'\n# a timeout's kill {a,b}\nEOF\nrun"),
                        ("a file named self_kill beside a brace list", "python3 tests/test_self_kill_guard.py {a,b}")):
-        check(f"no kill command, no ask: {label}", g.unevaluated(cmd) is None, g.unevaluated(cmd))
+        check(f"no kill command, nothing unevaluated: {label}", g.unevaluated(cmd) is None, g.unevaluated(cmd))
     for label, cmd in (("pkill with a brace list", "pkill -f x{a,b}"), ("killall with a brace range", "killall p{1..3}"),
                        ("kill in a here-document bash reads", "bash <<'EOF'\nkill 12{3,4}\nEOF"),
                        # Review of #268, F1: an empty expansion glued to the name, which bash runs as kill.
@@ -433,11 +440,12 @@ def main() -> int:
                        ("an empty braced expansion glued to kill", "${x}kill $'\\x31\\x32\\x33\\x34'"),
                        ("a glued kill with a brace list", '"$x"kill 12{3,}4'),
                        # Re-review round 4, F13, the accepted cost: a function body running python3 beside a write
-                       # from a here-document keeps that body judged, so its brace list asks (with `make t` it
-                       # does not, above).
+                       # from a here-document keeps that body judged, so its brace list is unevaluated (with `make t` it
+                       # does not, above). The kept body's kill is a command line: a comment naming kill is no
+                       # kill bash runs, and is no more unevaluated (j1547).
                        ("a function body running python3 beside a write",
-                        "run(){ (timeout 300 python3 t.py); echo rc=$?; }\ncat > f <<'EOF'\n# a timeout's kill {a,b}\nEOF\nrun")):
-        check(f"a kill tool with a brace expansion still asks: {label}", g.unevaluated(cmd) is not None, cmd)
+                        "run(){ (timeout 300 python3 t.py); echo rc=$?; }\ncat > f <<'EOF'\nkill 12{3,4}\nEOF\nrun")):
+        check(f"a kill tool with a brace expansion is still unevaluated: {label}", g.unevaluated(cmd) is not None, cmd)
     # A here-document a data reader takes is data for the pid and kill-word search too (j866 / OBSERVATION
     # 01a1d8ab: a gzcoord-send body reporting a watch's pid was denied as killing it). Any other reader keeps its body
     # judged as text: an interpreter may run the kill. Planted tree: the pid is an inbox watch, no live process.
@@ -446,6 +454,264 @@ def main() -> int:
 
     def by_pid(cmd):
         return g.decision(cmd, CLAUDE, tree=watch_tree, shell=False)
+    # Only what bash runs as a kill is refused as unreadable (j1547: an ask held an unattended session 34 h; j1198,
+    # j1253, j1538, j1552):
+    # kill, pkill or killall as a command word of shell text, its unevaluated expansion in that command's own words.
+    # An interpreter's quoted here-document program is its own language, and a quoted argument naming kill is no
+    # kill. Each of these asked on the base before #906, for the reason its comment gives.
+    review = ("python3 - <<'EOF'\nt='''<!-- agent-fabric-review v2 base=7931253b head=e2e90ba6 -->\n"
+              "# Re-review of 7931253b..e2e90ba6 (round 3)\n"
+              "- **F6: fixed.** Even if that list assertion lost the race with the ask thread, the following\n"
+              "  `assertTrue(...due)` would still kill the mutant every time, because `start` replaces the ask.\n"
+              "```agent-fabric-coverage v1\n"
+              '{"paths":{"README.md":{"status":"read"}},"lenses":{"concurrency":"applied","protocol":"applied"}}\n'
+              "```\n'''\nopen('/tmp/r5.txt','w').write(t)\nEOF\ngzcoord-send --to host/someone --file /tmp/r5.txt")
+    adr = ("p = '''The guard's reading: a `kill` word with `$(pgrep zzqx)` beside it.\n"
+           "kill `x`,1) is how the prose wrapped\n'''\nopen('docs/adr/x.md', 'a').write(p)\n")
+    for label, cmd in (
+            # A brace list in a python comment that says kill (the minimal j1547 repro).
+            ("a python dict beside a comment saying kill", "python3 - <<'EOF'\nx={1,2}  # kill the mutant\nEOF"),
+            # The j1547 input: review prose saying "kill the mutant" and a JSON object's braces.
+            ("a python here-document writing a review, then gzcoord-send", review),
+            # A quoted job title naming kill and $' (j1552): the `$'` was searched in the whole command.
+            ("a quoted argument naming kill and $'",
+             "fabric-jobs add \"kill guard asks on a command that is no kill: a heredoc edit with \\$'…' quoting got "
+             "'This kill uses an expansion the guard does not evaluate'\" 2>&1 | tail -1"),
+            # Rust source in a python here-document (j1253).
+            ("Rust braces and a comment saying kill in a python here-document",
+             "python3 - <<'PY'\nsrc = '''\nfn f() { let (a, b) = {a, b}; }\n// kill the old task\n'''\n"
+             "open('x.rs', 'w').write(src)\nPY"),
+            # ADR prose with backticks and a line starting "kill" (j1547's quoted `…,1)` pid).
+            ("ADR prose with a line starting kill in a python here-document", f"python3 - <<'EOF'\n{adr}EOF"),
+            # A markdown table cell starting with kill and holding backticks and $(…) (j1538).
+            ("a markdown table row in a python here-document",
+             "python3 - <<'PY'\nt = '''The guard's table:\n| tool | operand |\n|---|---|\n"
+             "| kill `cat x.pid` | $(pgrep -f zzqx) |\n'''\nopen('t.md', 'w').write(t)\nPY"),
+            # 2026-12-03: the `$"` of a grep pattern beside a commit message saying kill.
+            ("a python edit, a commit message saying kill, a push filtered by grep",
+             "python3 - <<'EOF'\np = 'f.py'\ns = open(p).read().replace('a', 'b')\nopen(p, 'w').write(s)\nEOF\n"
+             "git commit -F - <<'EOF'\nself-kill-guard: the kill guard reads shell text\nEOF\n"
+             "git push -q origin HEAD 2>&1 | grep -v -i \"vulnerab\\|dependabot\\|^remote: *$\""),
+            ("perl, ruby and node programs on stdin",
+             "perl - <<'X'\nkill $sig, {a,b};\nX\nruby <<'Y'\nkill `x`, $y\nY\nnode - <<'Z'\nkill ${a} {1,2}\nZ"),
+            # Round 6, F18: an empty word among a shell's words crashes nothing.
+            ("an empty payload", "bash -c '' x"),
+            # A data reader's own words are data where no shell or runner stands (DATA_READERS, INERT_EXTRA,
+            # _kill_texts).
+            ("a data reader naming kill beside a brace", "grep -n kill src/{a,b}.py"),
+            ("the job tool naming kill beside a brace", "fabric-jobs add 'kill guard: a {a,b} title'")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"no kill command bash runs, no decision: {label}", d is None, d)
+    # The accepted cost of judging by the word kill with a closed list of inert commands (review of #906 round 10):
+    # a shell's payload naming kill beside a brace is refused though it only greps, whatever bash's options. Pinned so
+    # the cost stays a conscious one; asking which ways bash runs a kill let split kills through in rounds 2-10.
+    for label, cmd in (("in a bash -c payload", "bash -c 'grep kill f{1,2}.log'"),
+                       ("in an sh -c payload", "sh -c 'grep -n kill src/{a,b}.py'"),
+                       ("behind -c --", "bash -c -- 'grep kill f{1,2}.log'"),
+                       ("behind -o pipefail", "bash -o pipefail -c 'grep kill f{1,2}.log'"),
+                       ("behind -euo pipefail", "bash -euo pipefail -c 'grep kill f{1,2}.log'"),
+                       ("behind -O extglob", "bash -O extglob -c 'grep kill f{1,2}.log'"),
+                       ("behind --rcfile x", "bash --rcfile x -c 'grep kill f{1,2}.log'"),
+                       ("piped into a shell", "grep kill f{1,2}.log | bash"),
+                       # Round 12, F31: a substitution mark is read quotes and all, failing closed.
+                       ("as a single-quoted substitution in a job title", "fabric-jobs add 'fix $(kill {a,b}) title'"),
+                       # Round 13, F32: an inert command's substitution or newline that runs no kill keeps it judged.
+                       ("in a job title beside a $(date) note",
+                        "fabric-jobs add 'guard: kill on {a,b} fails' --note \"$(date)\""),
+                       ("in a job title over two lines", "fabric-jobs add \"kill title\nsecond {a,b}\""),
+                       ("beside echo", "echo kill {a,b}")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"accepted false deny, a payload naming kill beside a brace {label}", d is not None and d[0] == "deny", d)
+    # Review of #906 round 10, F25: the gate does no recursion, so many shell words decide fast; past the hook's 5 s
+    # timeout a hook counts as no objection.
+    t0 = time.process_time()
+    d = g.decision("kill $PPID; bash -c " + " ".join(["sh"] * 40), CLAUDE, shell=False, tree={})
+    took = time.process_time() - t0
+    check(f"forty shell words beside a held pid are refused in under 1 s ({took:.2f} s)",
+          d is not None and d[0] == "deny" and took < 1.0, (took, d))
+    # An unquoted delimiter stays judged: bash runs the body's backticks and $(…) before python reads it.
+    d = g.decision(f"python3 - <<EOF\n{adr}EOF", CLAUDE, shell=False, tree={})
+    check("an interpreter's unquoted here-document is still read as shell", d is not None and d[0] == "deny", d)
+    for label, cmd in (("a kill after an interpreter's here-document", "python3 - <<'EOF'\nprint(1)\nEOF\nkill 1234{5,6}"),
+                       ("kill $pid", "kill $pid"), ("kill \"$(cat pidfile)\"", 'kill "$(cat pidfile)"'),
+                       ("a stored body bash runs", "cat > k.sh <<'X'\nkill $P\nX\nbash k.sh"),
+                       ("bash <<'X'", "bash <<'X'\nkill $P\nX"),
+                       ("ki$'l'l", "ki$'l'l 123"),
+                       ("a brace in a substitution a kill reads", "kill $(echo 1{2,3})"),
+                       ("a brace upstream of xargs kill", "echo 1{2,3} | xargs kill"),
+                       # Behind a run-wrapper tool_commands does not walk; the old whole-text regex asked for these.
+                       ("ionice -c3 kill $'…'", "ionice -c3 kill $'\\x31\\x32'"), ("doas kill 1{2,3}", "doas kill 1{2,3}"),
+                       ("a brace upstream of parallel kill", "echo 1{2,3} | parallel kill"),
+                       # The count backs the deny's MAX_PIDS reach, which reads an interpreter's program too.
+                       (f"more than {g.MAX_PIDS} numbers in an interpreter's kill",
+                        "python3 - <<'X'\nimport subprocess\nsubprocess.run(['kill', "
+                        + ", ".join(f"'{900000000 + i}'" for i in range(g.MAX_PIDS + 5)) + "])\nX"),
+                       # Not a program on stdin: the body is k.py's data, or -c's, and either may hand it to a shell.
+                       ("python3 k.py <<'X'", "python3 k.py <<'X'\nkill $P\nX"),
+                       ("python3 -c … <<'X'", "python3 -c 'import os,sys; os.system(sys.stdin.read())' <<'X'\nkill $P\nX"),
+                       ("./python3 - <<'X'", "./python3 - <<'X'\nkill $P\nX"),
+                       # A name the command may make a shell.
+                       ("an alias", "alias python3=sh\npython3 - <<'X'\nkill $P\nX"),
+                       ("a function", "python3(){ sh; }\npython3 - <<'X'\nkill $P\nX"),
+                       # Review of #906, F1: the & or | of a redirection split the command before the brace.
+                       ("2>&1 before the brace", "kill 2>&1 4321{7,8}"), ("&> before the brace", "kill &>/dev/null 4321{7,8}"),
+                       (">&2 before the brace", "kill -9 >&2 4321{7,8}"), (">| before the brace", "kill >|/tmp/o 4321{7,8}"),
+                       ("<&- before the brace", "kill 0<&- 4321{7,8}"), ("2>&1 before a range", "kill 2>&1 4321{8..8}"),
+                       ("2>&1 and -- before the brace", "kill -s TERM 2>&1 -- 4321{7,8} || true"),
+                       # F2: a string a shell runs: trap's action, su -c, runuser -c, sg's command.
+                       ("trap's action", "trap 'kill 4321{7,8}' EXIT"), ("command trap", "command trap 'kill 4321{7,8}' EXIT"),
+                       ("su -c", "su -c 'kill 4321{7,8}' me"), ("runuser -c", "runuser -c 'kill 4321{7,8}' me"),
+                       ("sg's command", "sg wheel 'kill 4321{7,8}'"), ("sudo su -c", "sudo su -c 'kill 4321{7,8}'"),
+                       ("a held pid in trap's action", "trap 'kill $PPID' EXIT"),
+                       # F3: a program that runs its operands after bash expanded them.
+                       ("find -exec kill", "find . -maxdepth 0 -exec kill 4321{7,8} \\;"),
+                       ("find -exec sh -c", "find . -exec sh -c 'kill 4321{7,8}' \\;"),
+                       ("busybox kill", "busybox kill 4321{7,8}"), ("unbuffer kill", "unbuffer kill 4321{7,8}"),
+                       ("ssh-agent kill", "ssh-agent kill 4321{7,8}"),
+                       # Review of #906, §3: an apostrophe in a kept body a non-shell reads paired with a later quote.
+                       ("a quote in a kept body", "python3 k.py <<'X'\nit's\nX\nkill 'x;' 4321{7,8}\necho it's"),
+                       # Review of #906 round 2, §2: the same body inside a here-document a shell reads.
+                       ("a quote in a kept body inside a shell's here-document",
+                        "bash <<'Z'\npython3 k.py <<'X'\nit's\nX\nkill 'x;' 4321{7,8}\necho it's\nZ"),
+                       # Round 2, F2 and F3: the same strings and programs inside a NESTED payload.
+                       ("su -c in a bash -c payload", "bash -c \"su -c 'kill 4321{7,8}' me\""),
+                       ("busybox in a bash -c payload", "bash -c 'busybox kill 4321{7,8}'"),
+                       ("find -exec kill in an sh -c payload", "sh -c 'find . -exec kill 4321{7,8} \\;'"),
+                       ("busybox in an eval payload", "eval 'busybox kill 4321{7,8}'"),
+                       ("busybox in a sudo bash -c payload", "sudo bash -c 'busybox kill 4321{7,8}'"),
+                       # Round 4, F14: eval joins its words, so a kill split across them is one command.
+                       ("a kill split across eval's words",
+                        "eval 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 4, F13: a shell payload that evals "$@" or runs "$*" joins the words after it.
+                       ("a kill split across a shell payload's eval of its parameters",
+                        "bash -c 'eval \"$@\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a shell payload's $*",
+                        "bash -c 'bash -c \"$*\"' _ 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 6, F18: an empty word in a shell's words crashed the hook before this deny.
+                       ("a brace kill beside a shell with an empty payload", "kill 12{3,4}; bash -c '' x"),
+                       ("a held pid beside a shell with an empty payload", "kill $PID; bash -c '' true"),
+                       ("a brace kill beside an empty word deeper in a payload",
+                        "kill 12{3,4}; bash -c \"sh -c '' x\""),
+                       # Round 7, F20: a single-dash long option before the payload hides nothing.
+                       ("a kill split across parameters behind -noprofile",
+                        "bash -noprofile -c 'eval \"find . -name $0\"' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters behind -login --rcfile",
+                        "bash -login --rcfile -ooo -c 'eval \"$0 $1\"' 'find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across ${@} parameters",
+                        "sh -c 'eval \"${@}\"' _ 'x; find . -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Rounds 8-10, F21, F23, F26: parameters reached with no literal $@, or by a script this
+                       # hook cannot read. Each is refused because a simple command of its shell text names kill
+                       # beside a brace and is no data reader (_kill_texts); no ` . ` makes any of them pass.
+                       ("a kill split across parameters a for loop joins",
+                        "bash -c 'for a do c=\"$c $a\"; done; eval $c' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters an indirect expansion reads",
+                        "bash -c 'i=1; j=2; eval \"${!i} ${!j}\"' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters",
+                        "bash /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters behind -norc",
+                        "bash -norc /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters after its own -c",
+                        "bash /tmp/w.sh -c 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters a sourced script reads in a subshell",
+                        "bash -c '(. /tmp/w.sh)' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across parameters a quoted source reads",
+                        "bash -c 'so\"\"urce /tmp/w.sh' _ 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a script's parameters behind --rcfile '#'",
+                        "bash --rcfile '#' /tmp/w.sh 'x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # Round 10, F24 and F21's remainder: dash-led payloads, scripts and parameters.
+                       ("a kill split behind a dash-led payload",
+                        "bash -c -- '-x 2>/dev/null; eval -- \"$0 $1\"' '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split across a dash-named script's parameters",
+                        "bash -- -w.sh '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       ("a kill split behind a payload ending in a comment",
+                        "bash -c 'eval -- \"$0 $1\" #' '-x; find -name' 'grep -exec kill 4321{7,8} \\;'"),
+                       # j1557 (round 3 section 2): a shell fed its program on stdin.
+                       ("a kill in a here-string a shell runs", "bash <<< 'kill 4321{7,8}'"),
+                       ("a kill echoed into a shell", "echo 'kill 4321{7,8}' | bash"),
+                       # Round 11, F27: a kill inside a substitution of an inert command; a range brace hides the
+                       # pid from the pid path, so only this gate sees it.
+                       ("a kill in a data reader's process substitution", "cat <(kill 4321{6..8})"),
+                       ("a kill in a job title's command substitution", "fabric-jobs add \"$(kill 4321{6..8})\""),
+                       ("a kill in a data reader's backticks", "wc -l `kill 4321{6..8}`"),
+                       # Round 11, F28: a text the scan cannot split is judged whole, not by its first word.
+                       ("a kill after a data reader's unreadable here-document",
+                        "cat ${f} <<'X'\nit's\nX\nkill 4321{6..8}"),
+                       # Round 11, F30: an alias or a variable shell runs an inert command's text.
+                       ("a here-string piped into an aliased shell",
+                        "alias g=bash\ncat <<< 'kill 4321{6..8}' | g"),
+                       ("a here-string piped into $SHELL", "cat <<< 'kill 4321{6..8}' | $SHELL"),
+                       ("a data reader's name at a path that is no system bin", "./grep kill f{1,2}.log"),
+                       # Round 12 section 2: a case arm's `)` ends lift()'s substitution early, and a subshell on a
+                       # later line of a text the scan could not split; a substitution mark or a newline keeps it.
+                       ("a kill in a case arm of a data reader's process substitution",
+                        "cat <(case x in x) kill 4321{6..8};; esac)"),
+                       ("a kill in a case arm of a here-string's substitution",
+                        "grep x <<< \"$(case x in x) kill 4321{6..8};; esac)\""),
+                       ("a subshell kill after a data reader's unreadable here-document",
+                        "cat ${f} <<'X'\nit's\nX\n(kill 4321{6..8})"),
+                       # Round 13, F33: bash 5.3's command substitution in the current shell.
+                       ("a kill in a data reader's ${ cmd; } substitution", "cat ${ kill 4321{6..8}; }"),
+                       ("a kill in a job title's ${ cmd; } substitution", "fabric-jobs add \"${ kill 4321{6..8}; }\"")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"a kill bash runs is still refused: {label}", d is not None and d[0] == "deny", d)
+    # Review of #906, F4: a data file a here-document writes names no kill anything runs, however many numbers.
+    data = "cat > f.txt <<'X'\nkill " + " ".join(str(900000000 + i) for i in range(600)) + "\nX\ngit add f.txt"
+    d = g.decision(data, CLAUDE, shell=False, tree={})
+    check("a data file naming kill beside more than MAX_PIDS numbers, no decision", d is None, d)
+    d = g.decision("python3 - <<'X'\nimport subprocess\nsubprocess.run(['kill', "
+                   + ", ".join(f"'{900000000 + i}'" for i in range(g.MAX_PIDS + 5)) + "])\nX", CLAUDE, shell=False, tree={})
+    check("an interpreter's many numbers are refused without naming a kill command",
+          d is not None and d[0] == "deny" and "This kill" not in d[1], d)
+    # A trap whose action kills nothing, and the job's own pid, pass; trap's signal names are no kill operands.
+    for cmd in ("trap 'rm -f \"$tmp\"' EXIT", "trap 'kill $!' EXIT", "trap 'kill' 0"):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"a trap that kills nothing protected, no decision: {cmd}", d is None, d)
+    # Behind a prefix the guard reads surely, an interpreter still reads the here-document as its program
+    # (_past_prefixes). The brief's body passed on the base too (its kill is a comment); `kill $P` is the body that
+    # tells: refused as a held pid on the base. Mutation: drop _past_prefixes from _feeds_interpreter and those fail.
+    for pre in ("timeout 60 ", "nice -n 5 ", "env X=1 ", "command ", "ionice -c3 ", "env -i X=1 nice ",
+                "sudo -u root ", "timeout -k 5 60 stdbuf -oL "):
+        for body in ("x={1,2}  # kill the mutant", "x = 1\nkill $P"):
+            d = g.decision(f"{pre}python3 - <<'EOF'\n{body}\nEOF", CLAUDE, shell=False, tree={})
+            check(f"an interpreter behind {pre.strip() or 'nothing'} reads its program, no decision: {body[:12]!r}",
+                  d is None, d)
+    # Fail closed: a prefix whose chain it cannot read surely, or that may run a shell, keeps the body as shell.
+    for label, cmd in (("timeout 60 bash <<'EOF'", "timeout 60 bash <<'EOF'\nkill $P\nEOF"),
+                       ("env -S 'sh' <<'EOF'", "env -S 'sh' <<'EOF'\nkill $P\nEOF"),
+                       ("a kill after timeout 60 python3 -", "timeout 60 python3 - <<'EOF'\nprint(1)\nEOF\nkill $P"),
+                       ("env -S glued", "env -S'sh -s' python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("env --split-string", "env --split-string=sh python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("sudo -s", "sudo -s python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("sudo -iu root", "sudo -iu root python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("xargs reads the body itself", "xargs python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("su: a user's shell", "su python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("script: a shell on stdin", "script python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("chroot: a root, then a shell", "chroot python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("timeout 60 ./python3", "timeout 60 ./python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("timeout 60 python3 k.py", "timeout 60 python3 k.py <<'EOF'\nkill $P\nEOF"),
+                       ("a duration held in a variable", "timeout $T python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("a duration behind nice", "nice 60 python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("a prefix not at a system path", "./timeout 60 python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("builtin", "builtin python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("an option's value held in a variable", "sudo -u $U python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("a signal held in a variable", "timeout -s $S 60 python3 - <<'EOF'\nkill $P\nEOF"),
+                       # A function comes before a builtin and a program alike. Mutation: name only the interpreters
+                       # in DEFINES_INTERPRETER and these pass.
+                       ("a function named like a prefix", "timeout(){ sh; }\ntimeout 60 python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("function nice", "function nice { sh; }\nnice python3 - <<'EOF'\nkill $P\nEOF"),
+                       ("a function named command", "command(){ sh; }\ncommand python3 - <<'EOF'\nkill $P\nEOF")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"behind a prefix it cannot read surely, the body is still shell: {label}", d is not None and d[0] == "deny",
+              d)
+    # The owner's decision, 2026-12-18 (j1547): what the guard cannot evaluate is refused, never asked; an unattended
+    # session has no one to answer an ask. A sample of every former ask, and the source holds no ask at all.
+    for cmd in ("killall -g zzqx", 'pkill -f "$P"', "kill $PPID", "kill 4321{7,}", "ki$'l'l 999999999",
+                'kill $"999999999"', "kill 99999\\\n9999", "kill -0 $s", 'k"$p"ill $$', many):
+        d = g.decision(cmd, CLAUDE, shell=False)
+        check(f"never an ask: {cmd[:30]!r}", d is not None and d[0] == "deny" and "allow it" not in d[1], d)
+    check("never an ask: decision() returns no ask anywhere", '"ask"' not in inspect.getsource(g.decision))
+    d = by_pid(f"python3 - <<'X'\nimport subprocess\nsubprocess.run(['kill', '{W}'])\nX")
+    check("an interpreter's here-document still denies a protected pid", d is not None and d[0] == "deny", d)
     for label, cmd in (("cat > /dev/null", f"cat > /dev/null <<'X'\nkill -TERM {W}\nX"),
                        ("gzcoord-send -", f"gzcoord-send - <<'X'\nOBSERVATION: kill {W} refused\nX"),
                        ("tee /dev/null", f"tee /dev/null <<'X' >/dev/null\nkill -9 {W}\nX"),
@@ -945,7 +1211,7 @@ def main() -> int:
     odd_tee = "tee k " + " ".join(f"{i}@x" for i in range(g.ODD_NAMES_CAP + 1)) + " <<'X' >/dev/null\n{kill}\nX\nls"
     d = g.decision(odd_tee.format(kill="pkill -f claude-fable"), CLAUDE, shell=False)
     check("…and a write to more of them than the cap, beside any command word, denies", d is not None and d[0] == "deny", d)
-    check("a stored body's {a,b} asks only when the file is run",
+    check("a stored body's {a,b} is unevaluated only when the file is run",
           g.unevaluated("cat > f <<'EOF'\nkill 1{a,b}\nEOF") is None
           and g.unevaluated("cat > f <<'EOF'\nkill 1{a,b}\nEOF\nbash f") is not None)
     check("…a quoted body's pkill stays data for the broad drop",
@@ -1064,8 +1330,8 @@ def main() -> int:
             d = g.decision('pkill -f "$P"', other, pid)
         finally:
             g.listed = widened
-        check("a pattern it cannot read: pgrep is never run for it, and the hook asks",
-              ran == [] and (d or ("",))[0] == "ask", (ran, d))
+        check("a pattern it cannot read: pgrep is never run for it, and the hook refuses it",
+              ran == [] and (d or ("",))[0] == "deny", (ran, d))
         check("-c and -d leave the selection intact: a glued value and a pattern after -- are untouched",
               g._without_output_options(["-uarchitect-cto-01", "-cf", "x"]) == ["-uarchitect-cto-01", "-f", "x"]
               and g._without_output_options(["-f", "--", "-cx"]) == ["-f", "--", "-cx"]

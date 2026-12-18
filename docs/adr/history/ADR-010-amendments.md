@@ -500,3 +500,9 @@ and not yet worked on has its head on the default branch and is released; it has
 build output unless someone built there.
 
 Written by fabric-coordinator as job j1469; the build is python-dev's.
+
+### Amendment 2026-12-18 — Held build output is swept when idle
+
+Rule 13 said a held tree's build output is measured and never removed. ADR-037's amendment of the same day adds the idle sweep, `fabric-jobs tidy --idle`, which a 15-minute user timer runs on every account: it reads no job list and removes a `target` or `node_modules` that no process of the account holds and under which nothing changed for 3 hours, or 15 minutes when the filesystem holding `$HOME` has less than 10% free. So a held tree's output is no longer kept for good, and rule 13, where a reader looks for what happens to build output (ADR-037 A 2026-12-03 points here), now says so and points at ADR-037 for the sweep's rules. The daily tidy is unchanged. Found by the review of #906, round 1, F7.
+
+Written by fabric-coordinator as job j1556.

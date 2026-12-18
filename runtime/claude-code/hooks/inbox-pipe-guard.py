@@ -15,7 +15,14 @@ THE RULE. A consuming run's stdout goes to the session or to a file, never throu
     matched as whole words, as inbox.py tests `"--replay" in argv`: `--replay=ID` drains.
   - Refused: `|` or `|&` after the run in its pipeline (`2>&1 |` included), and `tee` with it: a pipe of any kind
     keeps the rule one sentence, and a tee that is killed or filtered loses the same page. A run inside `$( … )`,
-    backticks or `<( … )`/`>( … )` is refused too: the page goes into another command, not the session.
+    backticks or `<( … )`/`>( … )` is refused too: the page goes into another command, not the session. So is a
+    command that stands under `coproc`, also in a `{ … }` group or a function body: bash gives the coprocess a pipe
+    for its stdout (read back 2026-12-17 with a stub that logs `[ -p /dev/stdout ]`), and a `bash -c` that never
+    reads it drops the page whole (j1095). Whatever its redirections: `coproc gzcoord-inbox > f` leaves bash's pipe
+    empty, but allowing it means bounding the coproc's body and finding every consuming run in it, and each attempt
+    let one through (review of #906 round 2: a run in a function or an `sh -c` string found no run and passed, F8; a
+    quoted `}` ended the group early, F9; `/dev//stdout` read as a file, F10). A coproc beside a consuming run is
+    refused by the closed reading below; the way out is the run without coproc, to a file.
   - Allowed: the run bare, `> file`, `>> file`, `&> file` (the page is whole and can be read whole), and every run of
     the three read-only modes, piped or not. Stdout to /dev/null is allowed: it is outside the loss this guard was
     asked to fence (the page is discarded whole, not cut), and refusing it is the coordinator's call.
@@ -110,6 +117,11 @@ PIPES = {"|", "|&"}
 # The operators the lexer may glue into one punctuation token, longest first (self-kill-guard.py's OPERATOR).
 OPERATOR = re.compile(r"&>>|<<<|<<-?|>>|\|&|&&|\|\||;;|&>|>&|<&|<>|>\||[|;&\n()<>]")
 GROUP_WORDS = {"{", "}", "fi", "done", "esac"}
+# A reserved word that pipes the stdout of all it runs, as `|` does; read as a group word is, by the closed reading.
+COPROC = "coproc"
+# What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
+# body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
+COPROC_AFTER = SEPARATORS | PIPES | {"(", ")", "{"} | LEADING
 SUBSTITUTION = re.compile(r"\$\(|`|<\(|>\(")
 # A loose word, for the closed reading: what ends it is an operator, a quote or an expansion mark.
 LOOSE_WORD = re.compile(r"[^\s;&|()<>`\"'$\\{}]+")
@@ -119,6 +131,8 @@ REASON = ("A consuming gzcoord-inbox run acknowledges its whole page before a pi
           "your scratchpad and read the whole file. A message already consumed is read again with "
           "`gzcoord-inbox --replay <MESSAGE-ID>`, never through a filter; a command that only mentions the name puts it "
           "in single quotes.")
+COPROC_REASON = (" Under coproc the run's stdout is a pipe whatever its redirections: drop coproc and run it bare, or "
+                 "with its output redirected to a file.")
 # A $( … ) or backtick span is blanked to PLACEHOLDER when the loose scan finds no consuming run in it and no runner
 # or process substitution stands in it (_kept):
 # `f=$(mktemp -t inbox.XXXXXX); gzcoord-inbox > "$f"` is the way out the reason names, and
@@ -379,6 +393,18 @@ def _runner(body: str) -> bool:
     return False
 
 
+def runs_coproc(command: str) -> bool:
+    """Whether a coproc stands in the command as refused() reads it: on the same live text (a backslash-newline
+    joined, comments and quoted text out), as a command word, or loosely where the lexer cannot read the text. The
+    deny reason names coproc only then: a raw-text match gave it to `gzcoord-inbox | grep coproc` and withheld it from
+    `co\\` NL `proc gzcoord-inbox > f` (review of #906 round 4, F15)."""
+    live = blank_substitutions(_sibling("post-review-shape-guard").live_text(command)[0].replace("\\\n", ""))
+    toks = tokens(live)
+    if toks is None:
+        return re.search(rf"\b{COPROC}\b", live) is not None
+    return any(t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER) for k, t in enumerate(toks))
+
+
 def refused(command: str) -> bool:
     if "inbox" not in command:
         return False
@@ -393,14 +419,17 @@ def refused(command: str) -> bool:
         return True
     toks = tokens(live)
     if toks is None:
-        return piped_or_captured and loosely_consuming(live)
+        return (piped_or_captured or re.search(rf"\b{COPROC}\b", live) is not None) and loosely_consuming(live)
     # live_text gives a runner's quoted payload back at the end of the text, not where it stood, and a double-quoted
     # payload is one word here: beside a runner, as beside a group or a substitution, positions are not read.
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
-    # `.` only as a command word: as an argument it is a path (`grep -rn gzcoord-inbox . | head`).
+    # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`).
+    coprocs = [k for k, t in enumerate(toks) if t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER)]
+    if coprocs:
+        piped_or_captured = True    # whatever its redirections (header: review of #906 round 2, F8-F10)
     closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks)
               or any(os.path.basename(t) in shape.RUNNERS for t in toks)
-              or any(words[:1] == [DOT] for words, _ in commands))
+              or coprocs or any(words[:1] == [DOT] for words, _ in commands))
     if closed and piped_or_captured and loosely_consuming(live):
         return True
     for words, piped in commands:
@@ -417,8 +446,13 @@ def main() -> int:
         return 0
     if not isinstance(command, str) or not refused(command):
         return 0
+    # A coproc already sent to a file is refused too (review of #906 round 2, F8-F10), so REASON's "redirect it to a
+    # file" alone would send the agent back into the same refusal (round 3, F12).
+    # runs_coproc lexes the text again, so it runs only where the word stands at all: a second full reading doubled
+    # the time of a long refusal past the timing test's budget (CI on #906, 80,000 nested substitutions).
+    reason = REASON + (COPROC_REASON if COPROC in command.replace("\\\n", "") and runs_coproc(command) else "")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": REASON}}, separators=(",", ":")))
+                                             "permissionDecisionReason": reason}}, separators=(",", ":")))
     return 0
 
 
