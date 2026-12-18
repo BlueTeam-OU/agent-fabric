@@ -172,6 +172,37 @@ class AgentdDual(Base):
         self.assertEqual(got[0][0], self.relay_replies("r1")[0], "the same reply, byte for byte: one record, two carriers")
         self.assertTrue(until(lambda: any("answered ping for h/op (r1) (via interweave)" in l for l in self.logs)), self.logs)
 
+    def memory_request(self, rid: str, chunks: int = 4, fail_hand_over: int | None = None) -> tuple[list, list[dict]]:
+        """A memory ask by the second carrier with `chunks` parts; `fail_hand_over` is the Nth line agentd's child is handed
+        (from 1) that fails once as a restarting channel's would."""
+        handed: list[int] = []
+        real_send = link.Child.send
+
+        def send(child, conversation, text, wait_s=link.SEND_WAIT_S):
+            if child.argv[0] == sys.executable and "FAKE_PEER" in child.env and child.env["FAKE_PEER"] == PEERS["alice"]:
+                handed.append(len(handed) + 1)
+                if handed[-1] == fail_hand_over:
+                    return link.failed("the InterWeave channel is restarting")
+            return real_send(child, conversation, text, wait_s)
+        bundle = {"slug": "w", "_parts": [f"c{i}" for i in range(chunks)]}
+        got = self.watch(rid)
+        with mock.patch.object(ops, "memory", lambda home, **kw: {"status": "ok", "bundles": [dict(bundle)]}), \
+                mock.patch.object(link.Child, "send", send):
+            self.send_iw(body(rid, op="memory"))
+            self.assertTrue(until(lambda: len(got) >= chunks + 1 and len(self.relay_replies(rid)) >= chunks + 1), (len(got), self.logs))
+        return got, self.relay_replies(rid)
+
+    def test_a_memory_reply_goes_by_both_carriers_in_order_part_by_part(self):
+        got, relayed = self.memory_request("mem1")
+        self.assertEqual([r["id"] for r, _ in got], [r["id"] for r in relayed], "the carrier's copies are the relay's, in the same order")
+        self.assertEqual([r["data"]["part"]["part"] for r, _ in got[1:]], [1, 2, 3, 4])
+
+    def test_a_memory_part_the_channel_refused_is_sent_again_and_arrives_once_in_order(self):
+        got, relayed = self.memory_request("mem2", fail_hand_over=3)
+        ids = [r["id"] for r in relayed]
+        self.assertEqual([r["id"] for r, _ in got], ids, "every part, in order, once, under the id the relay copy has")
+        self.assertEqual(len(set(ids)), 5)
+
     def test_a_request_that_arrives_on_both_is_answered_once(self):
         got = self.watch("dup")
         self.relay.add("h/op", json.dumps(body("dup")))
