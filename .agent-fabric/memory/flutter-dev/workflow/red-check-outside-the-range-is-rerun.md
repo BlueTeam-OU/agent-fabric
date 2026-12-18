@@ -5,13 +5,14 @@ topic: "red-check-outside-the-range-is-rerun"
 description: "A PR's gate is red on a test the range does not touch, byte-identical to main and green there — re-run the failed job, never push a fix onto the PR; a head-scoped arm word survives a re-run, not a push"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-10-31"
+distilled_at: "2026-12-14"
 origin:
   - agent: "flutter-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 2b39b30307f77fcf
   - 5e6209896f52359d
 ---
 
@@ -45,7 +46,11 @@ the red every time. Then fold instead: `git merge --no-ff origin/main`,
 push, and arm again — the push moves the head, so a head-scoped word is
 void and a new one is needed. Seen twice in one night on gzapp (ban-checks
 via 9c1db28b5; status_web zone test via 17be7e300), both broadcast as
-"not your diff, fold main".
+"not your diff, fold main". A third shape, on InterWeave: a new security
+advisory against a dependency the lockfile pins turns the dependency check
+red on every PR at once; the owner bumps the lockfile in one PR of its own
+(no one opens a second bump or touches the lockfile in theirs), and each PR
+then folds main — a re-run reuses the old merge commit and stays red.
 
 *References: a-green-check-is-evidence-only-once-seen-red*
 

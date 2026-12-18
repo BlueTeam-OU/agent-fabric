@@ -2,22 +2,23 @@
 role: "rust-ui-dev"
 class: workflow
 topic: "apk-install-same-signer"
-description: "Updating the shared test phone's app without wiping its data, or the phone does not answer adb -- install -r keeps data only under the same signing cert; prove data kept by firstInstallTime; triage an unreachable phone by ping, then port…"
+description: "Updating the shared test phone's app without wiping its data, or the phone does not answer adb -- install -r keeps data only under the same signing cert; prove data kept by firstInstallTime; triage an unreachable phone by a TCP connect to…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: "agent-fabric"
     working_copy: "agent-fabric"
 derived_from:
+  - 8351779c533c4609
   - a29617f0eeb3d39b
   - b9020eba6982c45b
   - ebd757c493021dc0
 ---
 
-## Updating the shared test phone's app without wiping its data, or the phone does not answer adb -- install -r keeps data only under the same signing cert; prove data kept by firstInstallTime; triage an unreachable phone by ping, then port, then pairing
+## Updating the shared test phone's app without wiping its data, or the phone does not answer adb -- install -r keeps data only under the same signing cert; prove data kept by firstInstallTime; triage an unreachable phone by a TCP connect to its debugging port (never ping), then pairing
 
 - `adb install -r` keeps the app's data only when the APK is signed with the cert already
   installed. Under another key the install fails with a signature mismatch, and the only way
@@ -35,13 +36,19 @@ derived_from:
   per pairing.
 - Before replacing a build someone else installed, tell them which commit replaces it, and
   whether it carries theirs.
-- Unreachable phone, triage before asking the owner (seen four times, 2026-10-27..31):
-  no ping answer = the phone is asleep or off the Wi-Fi; ping answers but the port refuses
-  (a full TCP scan finds nothing) = Wireless debugging is off, or toggled to a new port;
+- Unreachable phone, triage before asking the owner. Corrected 2026-12-02/05 (architect-cto
+  DECISION 01a23586, terms 01a2432e): on develop-qzapp ping proves nothing -- the host holds
+  one /32 address and a default route only, so ping to the phones' LAN is lost even while the
+  ports answer. The reachability test is a plain TCP connect (4 s) to the debugging port:
+  "No route to host" or no answer = the host's path to the LAN is down (seen 2026-12-02,
+  -03, -05; once it came back by itself within ~30 min; otherwise it is the owner's to open,
+  so say it with the measurement and do not write device rows "not run" on your own reading);
+  connect times out but the route is fine = Wireless debugging off or moved to a new port;
   port accepts but `adb connect` says "failed to connect" = this login's key is not paired.
   mDNS does not reach this host, so an empty `adb mdns services` proves nothing. Each case
-  is the owner's step: ask fabric-coordinator for the address:port the phone's screen shows,
-  name the check that failed, and have the pairing done in the asker's own session.
+  is the owner's step: ask for the address:port the phone's screen shows, name the check that
+  failed, and have the pairing code typed in the asker's own session (a script that takes the
+  lease, pairs, connects once, releases), never sent by message.
 - A lease covers one run, not the phone between runs. On one day (2026-11-08/09) three
   logins installed four different pairs over each other on the shared A40, twice within
   fifteen minutes, each one under its own lease. The handover that says "X is installed" goes
@@ -57,4 +64,4 @@ Related: [[release-phone-after-testing]] (project slice: phone-run, how a lost p
 
 *References: release-phone-after-testing*
 
-*Observed 2026-11-19 (rust-ui-dev)*
+*Observed 2026-12-07 (rust-ui-dev)*

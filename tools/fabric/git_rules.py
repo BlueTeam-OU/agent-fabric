@@ -2,12 +2,19 @@
 """tools/fabric/git_rules.py — how a session works with git in a repository, rendered (agent-fabric ADR-019 §5 rule 9).
 
 CONTRACT (bin/fabric-git-rules is the command; session-start.py and freshness.py call render()):
-  fabric-git-rules [--repo <owner>/<name> | <path>]     default: the working directory
+  fabric-git-rules [--refresh] [--repo <owner>/<name> | <path>]     default: the working directory
   stdout   the header line, then one line per note (the repository's git.md unreadable, no usable copy of its
            policy), a blank line, the rendered text; nothing else, exit 0.
   stderr   one `fabric-git-rules: <reason>` line on failure, nothing on stdout, exit 1; a usage error exits 2.
   No API call and no write: the account's copy of the policy and of the repository's git.md is read as
-  arm_policy.load left it (write_threshold_cache).
+  arm_policy.load or --refresh left it (arm_policy.write_copy).
+
+  --refresh  the one way to replace that copy without a pull request: it reads the repository's policy and git.md from the
+           settings repository as load does (GitHub API calls) and writes the copy through arm_policy.write_copy, the
+           copy's one writer. stdout one line: what was read (the policy file, the git.md state) and the copy's read_at;
+           exit 0. Exit 1 with one stderr line, and the copy as it was, when the read or the write fails (a git.md that
+           cannot be read included) or when no copy is kept for the repository (no registered project's, or the project's
+           client has no settings repository). Nothing is rendered.
 
 THE TEXT is the first of three layers found, whole, never merged: the repository's repos/<repo>.git.md as the account's
 copy holds it, prompt/git.md in the operator repository (blueteam-fabric), identities/prompt/git.md. A `{dotted.name}` in it is filled: no prefix from the
@@ -131,7 +138,9 @@ def target_of(working_copy: str | None, repo: str | None, registry: dict, timeou
             found = arm_policy.project_of(registry, repo)
         except arm_policy.PolicyUnavailable as e:
             raise GitRulesError(str(e)) from None
-        return Target(repo, found[0], found[1]) if found else Target(repo, None, None)
+        # The copy is keyed on the spelling as written, and the registry's is the one spelling every route can agree on:
+        # a typed one differing in case would be matched but read and written under another name.
+        return Target(_registered_spelling(found[1], repo), found[0], found[1]) if found else Target(repo, None, None)
     top = workingcopy.toplevel(working_copy, **_bound(timeout)) if working_copy else None
     if not top:
         return Target(None, None, None)
@@ -259,7 +268,10 @@ def _render(working_copy: str | None, repo: str | None, operator: str | None, en
     if target.repo and target.project:
         copy, why = _copy_of(target.repo)
         if copy is None:
-            notes.append(f"agent-fabric: {why}; no repository layer is available, so the operator's text (else the engine's) is given, "
+            # --refresh refuses a repository that is no remote of its project (a fork under the project's marker): the
+            # hint is given only where the command can succeed.
+            hint = "`fabric-git-rules --refresh` reads it again; " if _is_remote_of_project(target) else ""
+            notes.append(f"agent-fabric: {why}; {hint}no repository layer is available, so the operator's text (else the engine's) is given, "
                          f"on the fleet's policy values.")
     if copy is not None:
         policy = copy["policy"]
@@ -343,10 +355,71 @@ def changed(session: str, working_copy: str | None, state: str | None = None) ->
     return last is None or last != (os.path.realpath(working_copy) if working_copy else "")
 
 
+def _is_remote_of_project(target: Target) -> bool:
+    """Whether the repository is one of its own project's remotes (not another project's: a remote two projects share
+    is both's). The working-copy route takes the project from a marker and the repository from the origin, so a fork
+    can have a project and still no copy: load writes none for it."""
+    want = workingcopy.canonical_remote(f"https://github.com/{target.repo}")
+    return any(workingcopy.canonical_remote(r) == want for r in (target.spec or {}).get("remotes") or [] if isinstance(r, str))
+
+
+def _registered_spelling(spec: dict, typed: str) -> str:
+    """`typed` in the spelling of the registry remote that names the same repository (project_of matches without case).
+    Used by target_of's --repo route for render and refresh alike, so the copy one writes is the copy the other reads;
+    the hooks key on each clone's own origin, which agrees where the clone and the registry do."""
+    want = workingcopy.canonical_remote(f"https://github.com/{typed}")
+    for remote in spec.get("remotes") or []:
+        if workingcopy.canonical_remote(remote) == want:
+            parsed = workingcopy.parse_remote(remote)
+            if parsed and parsed["host"] == "github.com" and REPO_NAME.fullmatch(parsed["path"]):
+                return parsed["path"]
+    return typed
+
+
+def refresh(working_copy: str | None, repo: str | None = None, *, operator: str | None = None, timeout: float | None = None,
+            api: Any = None) -> str:
+    """Replace the account's copy of the repository's policy and git.md (arm_policy.refresh_copy) and return the one
+    line that says what was read. GitRulesError, with the copy as it was, for anything else; the readers of the working
+    copy and the registry fail as render's do (one line, never a traceback)."""
+    try:
+        return _refresh(working_copy, repo, operator, timeout, api)
+    except GitRulesError:
+        raise
+    except workingcopy.GitTimeout as e:
+        raise GitRulesError(f"a git call did not answer within {timeout:g} s ({e})") from None
+    except (arm_policy.PolicyError, arm_policy.PolicyUnavailable, OSError, ValueError) as e:
+        raise GitRulesError(f"{type(e).__name__}: {e}") from None
+
+
+def _refresh(working_copy: str | None, repo: str | None, operator: str | None, timeout: float | None, api: Any) -> str:
+    registry_path = roots.projects_registry(root=operator)
+    registry = _read_json(registry_path) if os.path.lexists(registry_path) else {"projects": {}}
+    target = target_of(working_copy, repo, registry, timeout)
+    if not target.repo:
+        raise GitRulesError("no repository to refresh: the directory has no GitHub origin (pass --repo <owner>/<name>)")
+    if not target.project:
+        raise GitRulesError(f"no copy is kept for {target.repo}: it is no registered project's")
+    if not _is_remote_of_project(target):
+        raise GitRulesError(f"no copy is kept for {target.repo}: it is no remote of project {target.project}, whose working copy this is")
+    try:
+        got = arm_policy.refresh_copy(target.repo, root=operator, registry=registry, **({} if api is None else {"api": api}))
+    except (arm_policy.PolicyError, arm_policy.PolicyUnavailable) as e:
+        raise GitRulesError(f"{target.repo}'s copy was not refreshed and is as it was: {e}") from None
+    copy, why = _copy_of(target.repo)
+    if copy is None:
+        raise GitRulesError(f"{target.repo}'s copy was written and cannot be read back: {why}")
+    md = got.git_md["state"]
+    size = f" ({len(got.git_md['text'].encode('utf-8'))} bytes)" if md == "present" else ""
+    return (f"agent-fabric: refreshed the copy of {target.repo}'s policy, read {copy['read_at']}: policy from {got.settings} "
+            f"({got.policy_file}), git.md {md}{size}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fabric-git-rules", description="Print the git rules for a working copy: the repository's "
                                  "git.md copy, else prompt/git.md in the operator repository, else identities/prompt/git.md, its {placeholders} "
-                                 "filled from the repository's policy (agent-fabric ADR-019 section 5 rule 9). No API call.")
+                                 "filled from the repository's policy (agent-fabric ADR-019 section 5 rule 9). Rendering makes no API call; --refresh does.")
+    ap.add_argument("--refresh", action="store_true", help="replace the account's copy of the repository's policy and git.md "
+                    "from its settings repository (GitHub API calls) instead of rendering; the one way to do it without a pull request")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--repo", metavar="OWNER/NAME", help="a repository by name, not a working copy")
     group.add_argument("path", nargs="?", help="a working copy (default: the current directory)")
@@ -356,11 +429,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.path is not None and not os.path.isdir(args.path):
             raise GitRulesError(f"{args.path!r} is not a directory")
-        done = render(args.path if args.path is not None else os.getcwd(), repo=args.repo)
+        where = args.path if args.path is not None else os.getcwd()
+        out = refresh(where, args.repo) if args.refresh else render(where, repo=args.repo).text()
     except GitRulesError as e:
         print(f"fabric-git-rules: {e}", file=sys.stderr)
         return 1
-    print(done.text())
+    print(out)
     return 0
 
 

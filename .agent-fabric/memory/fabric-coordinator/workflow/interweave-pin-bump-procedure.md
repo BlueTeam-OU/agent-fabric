@@ -5,7 +5,7 @@ topic: "interweave-pin-bump-procedure"
 description: moving runtime/interweave/release.json to a new InterWeave release — what to verify, what to amend, and the rollout order while the dual run is live
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 0980305b6aeaf49c
   - 73ad715d041cd2a7
+  - 7b836044d0cc31ea
   - c08167ee76ab8a96
 ---
 
@@ -34,6 +35,8 @@ Rollout 0.3.0 done 2026-11-14 ~03:15Z: #595 merged, upgrade fabric to 30, instal
 v0.4.0, 2026-11-26 (j972, pin 08afbc8e on main): 0.4.0 refuses any `address_backoff_max` but 30s. Check it in the renderer on main (`git grep -i backoff origin/main -- tools runtime`: none) and in your own `~/.config/interweave/profiles/gzcoord/config.yaml`. Auto mode refuses listing other accounts' homes, so the fleet-wide proof is `fabric-ctl all interweave`: the daemon would not start on a bad value, and here all 30 showed 0.4.0, pinned, channel ok. Rule 13 run 1795718229910 (a host scratch path) passed both ways. Control read-back is now control-arrivals.jsonl tallied by (op, carrier, verdict): every op ok over interweave from 30, and the relay leg `unauthenticated` (not traced: likely the InterWeave-only cutover, not checked against before 0.4.0). The job's "fan-in/restart figures not re-run on the tag" was left open.
 
 Related: [[adr-064-waits-on-interweave-tag]].
+
+v0.5.0, 2026-12-14 (j1301, W7 at d42b86dce, branch develop-qzapp/user/feat/j1301-interweave-pin-past-v0-4-0): 0.5.0 is a breaking cutover (endpoint ids, IPC major 3), so the bump is NOT this procedure's "move current": it is the merged plan docs/proposals/interweave-0.5.0-cutover.md, where W7 adds the release entry plus top-level `next` with `current` unchanged, and only W9 flips it, in the owner's window. pin_problem judges every entry under `releases` but ignores unknown top-level keys, so `next` is inert on main's readers. Same checks as before passed; key commit still 00eb473f; unit templates unchanged.
 
 *References: adr-064-waits-on-interweave-tag*
 

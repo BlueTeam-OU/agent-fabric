@@ -5,7 +5,7 @@ topic: "j1154-h2-sshd-owner-run"
 description: "j1154 2026-12-01: ADR-048 A 2026-12-01 written (off-Qubes rule 6); fabric-h2's root run waits on the owner; --from is a private-network address, not the 11-11 note's a private-network address"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - 281e1748bc7ed095
+  - 6c2db002d0eafc71
 ---
 
 ## j1154 2026-12-01: ADR-048 A 2026-12-01 written (off-Qubes rule 6); fabric-h2's root run waits on the owner; --from is a private-network address, not the 11-11 note's a private-network address
@@ -21,7 +22,7 @@ j1154, 2026-12-01. ssh_host.py had already landed (#737, python-dev-02 j196) bef
 
 fabric-h2 sees the coordinator at **a private-network address**. That is $SSH_CLIENT, and 145/145 of op's accepted logins over 14 days came from it. The 2026-11-11 amendment note says a private-network address. A from= taken from that note would lock the coordinator out. Read the address live.
 
-The dry run on h2 (as op, no root) was clean except for one refusal: moveto's `enter` is not installed there. The owner's script is /run/user/1000/j1154/h2-sshd.sh. It pulls op's checkout, runs moveto install.sh under sudo, runs provision as root, and does a `fabric-host fabric-h2 check` at +30 s as the proof. It ends with fabric-ssh-hosts check.
+The dry run on h2 (as op, no root) was clean except for one refusal: moveto's `enter` is not installed there. The owner's script is an owner script (h2-sshd, since gone). It pulls op's checkout, runs moveto install.sh under sudo, runs provision as root, and does a `fabric-host fabric-h2 check` at +30 s as the proof. It ends with fabric-ssh-hosts check.
 
 The auto-mode classifier refused a sudo read of other accounts' authorized_keys on h2 as [Unauthorized Access]. So who else reaches h2 by ssh today is unread. After apply, only op (coordinator key, from=) and the placed logins (deck key, forced) get in.
 

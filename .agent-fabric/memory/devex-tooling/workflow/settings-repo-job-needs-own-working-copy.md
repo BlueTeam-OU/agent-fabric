@@ -5,7 +5,7 @@ topic: "settings-repo-job-needs-own-working-copy"
 description: "a REQUEST whose commits land in a settings repo is queued under agent-fabric; job-copy-guard refuses the commit — add a job per settings clone"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-29"
+distilled_at: "2026-12-14"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 736154ab6bc3f977
   - b86813ad1ee596b0
+  - e7080251d9a4faae
 ---
 
 ## a REQUEST whose commits land in a settings repo is queued under agent-fabric; job-copy-guard refuses the commit — add a job per settings clone
@@ -33,5 +34,8 @@ Again 2026-11-21: j358 (owner's arming-authority keys in both settings repos) ->
 j360 (BlueTeam-OU, rides open #13); j358 blocked on both with `--on job:devex-tooling/j359 --on ...`, keeps the
 read-backs and the REPLY. Split at intake, before any read-only prep, and give the sub-jobs priority high so
 switch takes them before older normal jobs.
+`--project` takes the registry id, not the repo name: `settings-gzapi` / `settings-blueteam` ("agent-fabric-settings"
+is refused). Again 2026-12-09: j396 (gzapi.legal import) -> j401 (settings-gzapi) + j402 (gzapi.legal CI, cloned
+fresh to ~/projects/gzapi.legal, blocked on its j170 PR #1).
 
-*Observed 2026-11-21 (devex-tooling)*
+*Observed 2026-12-09 (devex-tooling)*

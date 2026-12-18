@@ -5,7 +5,7 @@ topic: "request-job-may-be-done-before-launch"
 description: "a fresh session launched for an AUTHORIZES/arm REQUEST may find it already authorized, merged and distributed — read the job's blocker, the PR state and the fleet head first"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: "agent-fabric"
 derived_from:
   - d6bbe3eb5544e63a
+  - e00f89d7e04981df
 ---
 
 ## a fresh session launched for an AUTHORIZES/arm REQUEST may find it already authorized, merged and distributed — read the job's blocker, the PR state and the fleet head first
@@ -102,6 +103,34 @@ j1268 (2026-12-07): fourth job off REQUEST 01a24b33, launched fresh with `blocke
 own job that had just ended). python-dev-03's j227 had landed it two hours earlier in #808 (03a451f8b); the PR
 title on `git log --oneline -8 origin/main` named the fix outright. Read main's last merges against the job title
 first: one call, before any memory_find or code read.
+
+j1299 (2026-12-07): launched fresh with `blocked on: routed to python-dev-01 (REQUEST 01a24a72); … pin move
+waits a release`. #802 (3efb654ad, python-dev-01 j295) had merged the code; the remaining "pin move" leg was
+already its own job j1301 (clock-blocked on InterWeave v0.5.0). A blocker line that lists a downstream leg:
+`fabric-jobs list | grep <the leg's key term>` before carrying it — if a job holds it, close this one on the PR.
+
+j1309 (2026-12-07): launched fresh on a self-job whose `blocked on` read "remit fix a1f06d227 rides #807"; #807
+had merged at 03:47Z, nine hours earlier, and `git merge-base --is-ancestor a1f06d227 origin/main` said yes. A
+blocker line that names a commit or PR is answered by that check plus `gh pr view N --json state` — two
+calls, then `done <id> <repo>#N`. The OBSERVATION's sender already had my ack (gzcoord-sent.jsonl, 16 s after
+arrival), so no second message. When a fix rides another PR, block the job `--on pr:<repo>#N` instead of
+prose, so `fabric-jobs sweep` closes it on merge and no session is spent on it.
+
+j1204 (2026-12-07): launched on a `job:python-dev-04/j194` blocker that had cleared because j194 went
+*delivered* — its PR #809 was still OPEN (being armed under their j197). A `job:<peer>/jN` blocker clears at
+the peer's deliver, not at merge: once the peer names its PR, re-block `--on pr:<repo>#N`. The job's other
+half (blueteam-fabric default branch a for/ branch) had resolved itself: `gh repo view <repo> --json
+defaultBranchRef` said main — check each half of a two-part title separately before carrying either.
+
+j893 (2026-12-07): a self-job titled with a review round ("#612 fix round, 1d6d87fa") relaunched fresh three
+weeks after 6c7e34646 (11-17, merged in #637) had fixed it; the commit named the round, not "j893". The
+fixing docstring quotes the round tag verbatim, so `grep -rn '<round tag from the title>' <named file>` plus
+`git log -S'<that tag>'` found it in one call. Grep a job title's review-round/finding tag, not only its jNNN.
+
+2026-12-09 (owner's "delegate jobs to python devs"):
+- Batch-delegating six queued jobs, I skipped this check.
+- j1330 had been fixed two days earlier by #815 (python-dev-03 j234), and the REQUEST cost that holder a turn to say so.
+- Before a batch of REQUESTs, run `git log origin/main --oneline -S<symbol>` or `gh pr list --search <topic> --state merged` for each job.
 
 *References: queue-sweep-merged-pr-not-stale*
 
