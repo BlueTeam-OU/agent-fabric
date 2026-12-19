@@ -232,7 +232,7 @@ check that failed and changing nothing:
   another job, is refused and said. No link is followed, no filesystem crossed. One target is kept, and
   the line says why, when a process of this uid stands in it, its `.cargo-lock` is held, or a cargo configuration (the directory
   and every parent up to the root, `$CARGO_HOME`) sends the target directory outside the worktree, or (j210, as `tidy`, ADR-010 rule 13)
-  a process of this uid stands anywhere in the checkout around the target or holds a file under it open (not the session running `switch`, its parents, nor, for a process only standing there, the rest of that session's tree: its MCP servers, an inbox watch), the line naming the process;
+  a process of this uid stands anywhere in the checkout around the target or holds a file under it open or mapped (a loaded library; not the session running `switch`, its parents, nor, for a process only standing there, the rest of that session's tree: its MCP servers, an inbox watch), the line naming the process;
   what cannot be told, the process table included, is kept. One
   line per directory; a failure is a warning, never a refusal. `--keep-targets` skips it, for a job to be resumed within the hour (a
   paused or blocked job pays a rebuild). A target is also kept when git tracks a file under it (or cannot be asked) or when a file
@@ -244,7 +244,7 @@ said. In the others each `target` beside a Cargo.toml and `node_modules` beside 
 goes; one line per directory, a directory that cannot be listed or is another filesystem said as well (never read as holding no build output), then `freed: <size>` (`would free:` under --dry-run, which removes nothing). Exit 1, nothing removed,
 and the reason on stderr when the job list (an entry that is no job or has an unknown state included) or ~/projects cannot be
 read; a missing ~/projects is exit 0, "nothing to tidy". A process standing anywhere in the checkout that holds a build directory (the nearest directory above it with a `.git`: a
-build at its crate, a dev server at the package root, a subagent in its worktree), or with a file under it open or running from it, keeps it, the
+build at its crate, a dev server at the package root, a subagent in its worktree), or with a file under it open, mapped (a loaded library) or running from it, keeps it, the
 line naming `process <pid> (<comm>)` (j206; open files that cannot be listed keep everything; a main clone or landed worktree no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
 the account, which must resolve the same state directory the sessions use. A tree kept because an open job holds it says how much build output
 it keeps (measured, never removed; a directory that cannot be listed makes the size "could not be measured", never a smaller number), and

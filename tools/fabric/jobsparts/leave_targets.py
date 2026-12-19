@@ -6,7 +6,7 @@ Contract. Only the old job's `worktree` field is read: never its `working copy` 
 a field at, above or below one is refused), only a linked worktree, nothing outside the login's home, nothing when the field is unset or the directory is
 gone. In it, each directory named `target` beside a Cargo.toml, at most 4 levels below the worktree, is removed — links are
 never followed (a `target` that is one is kept), and a filesystem boundary is never crossed (a `target` holding another mount
-is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open (j210, as tidy; not the
+is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open or mapped (a loaded library; j210, as tidy; not the
 session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open does not keep it
 either, j212), when its `.cargo-lock` is held (a build
 is running), when a cargo configuration at or above it points the target directory outside the worktree, when git tracks a file
@@ -179,9 +179,10 @@ def live_cwds() -> list[str]:
 
 
 def live_files() -> list[tuple[int, str, str]]:
-    """(pid, comm, path) of every file a process of this uid has open or is running, below `/proc/<pid>/fd` and `exe`. A build holds
+    """(pid, comm, path) of every file a process of this uid has open, has mapped (each path in `/proc/<pid>/maps`: a library it loaded) or is running, below
+    `/proc/<pid>/fd`, `maps` and `exe`; plain `tidy`, `switch` and `tidy --idle` alike keep what these name. A build holds
     its outputs open and stands at its crate, not inside `target`, so the directory alone (live_cwds) says nothing of it (j206).
-    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be; a /proc that cannot be
+    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be, and a `maps` that cannot be read adds nothing; a /proc that cannot be
     listed is Unknown."""
     uid = os.getuid()
     try:
