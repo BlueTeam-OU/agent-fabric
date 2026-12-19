@@ -6,8 +6,8 @@ Contract. Only the old job's `worktree` field is read: never its `working copy` 
 a field at, above or below one is refused), only a linked worktree, nothing outside the login's home, nothing when the field is unset or the directory is
 gone. In it, each directory named `target` beside a Cargo.toml, at most 4 levels below the worktree, is removed — links are
 never followed (a `target` that is one is kept), and a filesystem boundary is never crossed (a `target` holding another mount
-is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open (j210, as tidy; not the
-session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open does not keep it
+is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open or mapped (a loaded library; j210, as tidy; not the
+session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open or mapped does not keep it
 either, j212), when its `.cargo-lock` is held (a build
 is running), when a cargo configuration at or above it points the target directory outside the worktree, when git tracks a file
 under it or cannot be asked, or when a file in it belongs to another uid. Whatever cannot
@@ -179,9 +179,10 @@ def live_cwds() -> list[str]:
 
 
 def live_files() -> list[tuple[int, str, str]]:
-    """(pid, comm, path) of every file a process of this uid has open or is running, below `/proc/<pid>/fd` and `exe`. A build holds
+    """(pid, comm, path) of every file a process of this uid has open, has mapped (each path in `/proc/<pid>/maps`: a library it loaded) or is running, below
+    `/proc/<pid>/fd`, `maps` and `exe`; plain `tidy`, `switch` and `tidy --idle` alike keep what these name. A build holds
     its outputs open and stands at its crate, not inside `target`, so the directory alone (live_cwds) says nothing of it (j206).
-    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be; a /proc that cannot be
+    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be, and a `maps` that cannot be read adds nothing; a /proc that cannot be
     listed is Unknown."""
     uid = os.getuid()
     try:
@@ -228,7 +229,7 @@ def live_files() -> list[tuple[int, str, str]]:
 def users(target: str, root: str, procs: list[tuple[int, str, str]], files: list[tuple[int, str, str]]) -> str | None:
     """Why `target` is in use, naming the process, else None: a process standing anywhere in the checkout that holds it (the
     nearest directory above it with a `.git`, `root` at the highest; a build stands at its crate and a subagent in its worktree,
-    neither inside `target`), or one with a file under `target` open or running from it."""
+    neither inside `target`), or one with a file under `target` open, mapped or running from it."""
     checkout = os.path.dirname(target)
     while checkout != root and not os.path.lexists(os.path.join(checkout, ".git")) and os.path.dirname(checkout) != checkout:
         checkout = os.path.dirname(checkout)
@@ -420,12 +421,12 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
             cwds, why_blind = live_cwds(), ""
             # The session that runs `switch` is leaving the job and stands in its worktree (ADR-022 rule 12): it and its parents
             # (shell, harness) do not use the build output, or no switch would ever clear anything. Its other children keep
-            # the target only by standing inside it, by a file under it open or running from it (a subagent's build) or by
+            # the target only by standing inside it, by a file under it open, mapped or running from it (a subagent's build) or by
             # its lock; one that only stands elsewhere in the checkout does not (session_tree, below). An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
             gone = ancestors()
             procs, files = live_procs(), live_files()
             # A process of the session's own tree that merely stands in the checkout (an MCP server, the inbox watch, an idle
-            # shell) does not keep the target; one of them with a file under it open, or running from it, still does: that is
+            # shell) does not keep the target; one of them with a file under it open, mapped or running from it, still does: that is
             # a build the session started (j211/j212). The lock and the scan of target/ stay as they were.
             mine = session_tree([p[0] for p in procs])
             busy = ([p for p in procs if p[0] not in gone and p[0] not in mine], [f for f in files if f[0] not in gone])
