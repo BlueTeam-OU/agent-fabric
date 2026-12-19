@@ -71,3 +71,45 @@ The choice rests on a read-back on Claude Code 2.1.332
 to its original transcript, and records the new folder as `cwd`; an
 unknown id from the same folder is refused, the control. Built by
 python-dev (j1420's contract); recorded by fabric-coordinator, job j1420.
+
+### Amendment 2026-12-19 — A launch into a project's copy trusts it first
+
+On 2026-12-18 at about 12:40Z operator-fabric-h2 on fabric-h2 relaunched
+for its job j307 into a fresh job copy,
+`~/projects/agent-fabric-settings-j307-drain-2026-12-14-settings-blueteam`,
+a linked worktree of the settings-blueteam checkout. The session stopped at
+Claude Code's workspace-trust prompt, with 18 queued REQUESTs behind it,
+until a person answered it. Bootstrap trusts `~/projects`, the fabric's
+checkout and each registered working copy it finds, and the launcher had
+trusted only a drain copy (j1368).
+
+A read-back on Claude Code 2.1.332 (j1559, scratch `CLAUDE_CONFIG_DIR`,
+interactive in tmux, a clone with a linked worktree beside it, the session
+started in the worktree) shows which entry counts:
+
+- with nothing trusted, the prompt shows: the control;
+- with only the parent folder trusted, as `~/projects` is, the prompt still shows;
+- with only the main checkout trusted, there is no prompt;
+- with only the worktree trusted, there is no prompt.
+
+The binary agrees. A folder counts when the entry of the project's
+config key (the main checkout, for a worktree) is trusted, or when an
+entry is trusted on the walk from the start folder up to its own git top.
+The walk never goes past the top, so a trusted `~/projects` covers no
+repository inside it. A job copy is a worktree. Its main checkout's
+trust is what decides, and bootstrap writes that trust only when it
+runs. Why the settings checkout on fabric-h2 had no trust entry is not
+read back: answering the prompt writes one, and that account's bootstrap
+dry run now reports nothing to change.
+
+Every launch now does what bootstrap does, for the one folder it starts
+in. When the start folder's git top is a registered project's working
+copy or a linked worktree of one, the launcher records trust for that top
+and its main checkout before Claude Code starts. It says so on its
+`launch:` line, and a failure is said and does not stop the start. The
+drain copies stay trusted as before. A folder no registry entry names
+keeps the trust it has, so the launch widens nothing bootstrap would
+not write. The read-back is
+`docs/live-checks/2026-12-19-worktree-trust-reads-main-checkout.md`.
+Built by python-dev (j1559's contract); recorded by fabric-coordinator,
+job j1559.
