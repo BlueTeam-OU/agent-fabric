@@ -11,10 +11,7 @@ exits 0 whatever happens.
 
 The predicates are watch-on-stop.py's, loaded by path and never copied: which
 process is the session (session_proc), whether a watch descends from it or
-holds the login's one-watch lock (has_watch), the relay-down marker, and the
-integration check. There is no relay or carrier probe: a per-tool hook cannot
-afford a network wait, so a fresh relay-down marker simply keeps it silent
-(the Stop hook probes before it asks).
+holds the login's one-watch lock (has_watch), and the integration check.
 
 Cost is bounded by a record per session, $STATE/watch-nudge.json:
   checked  when the process table was last read, or the session last re-armed.
@@ -29,7 +26,7 @@ Cost is bounded by a record per session, $STATE/watch-nudge.json:
            re-arm (a Bash run of watch-on-stop.py's COMMAND): the watch it starts
            can end on a delivery while the session is idle, before any read sees
            it up. A spell reminded AGAIN_S ago is reminded again. A spell the
-           hook stayed silent in (a fresh relay-down marker, no role bound) is not
+           hook stayed silent in (no role bound) is not
            nudged, so it is reminded when the reason ends.
   A record that cannot be written leaves the call silent: with nothing to
   remember a reminder, speaking would remind on every call. The bound on reads
@@ -39,8 +36,7 @@ Silent, printing nothing: a subagent's call (agent_id or agent_type: the watch
 is the session's, and a subagent's `Bash` is not the place to start it); a
 payload that is not a JSON object or has no session_id; no harness ancestor; no
 fabric binding holding a role (config.watch_can_run, asked through
-watch-on-stop.integrated: only a fabric-launched login is reminded); a fresh
-relay-down marker (written by the relay-era watch, no longer written); any internal error.
+watch-on-stop.integrated: only a fabric-launched login is reminded); any internal error.
 """
 from __future__ import annotations
 
@@ -173,7 +169,7 @@ def decide(payload: dict, now: float, path: str, procs=None, is_integrated=None,
     nudged_at = mine.get("nudged_at", mine["checked"]) if mine else now
     nudged = bool(mine and mine.get("down") and mine.get("nudged")) and 0 <= now - nudged_at < AGAIN_S
     say = False
-    if not nudged and not ws.relay_down(now, run_dir) \
+    if not nudged \
             and (is_integrated or ws.integrated)(payload.get("cwd"), session_id):
         say = True
     seen[session_id] = {"checked": now, "down": True, "nudged": nudged or say,
