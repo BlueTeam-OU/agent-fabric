@@ -14,7 +14,7 @@ that exists; ADR-010 amendment 2026-12-15, j1469): its work has landed, so its b
 A head not on that ref, a ref that cannot be read, and git that cannot be asked keep the worktree held; an active job still holds
 any tree, and a tree both a held and a released job name is held. A process of this uid standing in it, an idle shell included, still keeps it, and the kept line names that process
 (`process <pid> (<comm>)`) or says `process table unreadable`, never the job. In every other tree, leave_targets' rules apply to a `target` beside a Cargo.toml and to a `node_modules` beside a
-package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, stands anywhere in the checkout (the nearest directory above it with a `.git`: a build at its crate, a subagent in its worktree) or has a file under it open or running (`process <pid> (<comm>) ...`, j206; open files that cannot be listed keep everything), when its `.cargo-lock` is
+package.json, at any depth, where switch stops at 4 levels: kept, with the reason, when a process of this uid stands in it, stands anywhere in the checkout (the nearest directory above it with a `.git`: a build at its crate, a subagent in its worktree) or has a file under it open, mapped (a loaded library) or running (`process <pid> (<comm>) ...`, j206; open files that cannot be listed keep everything), when its `.cargo-lock` is
 held, when a cargo configuration points the target elsewhere, a link, another filesystem, git tracks a file under it or cannot be asked, or
 anything in it belongs to another uid;
 whatever cannot be told is kept. A delivered job is not open here: its work is on a branch, and a build is cheaper than a full
@@ -28,7 +28,7 @@ line is a warning when the filesystem under ~/projects is 85% full or more. --dr
 
 `--idle` (j250, the owner 2026-12-18: /home filled five times with 78-167 GB targets that open jobs and standing sessions kept) is the
 sweep of build output nobody is using, run every 15 minutes by a user timer. It does not read the job list: an open job keeps nothing.
-A build directory goes when no process of this uid has its cwd inside it or a file open or running under it (a process standing elsewhere
+A build directory goes when no process of this uid has its cwd inside it or a file open, mapped or running under it (a process standing elsewhere
 in the checkout, an idle shell or the session itself, keeps nothing), its .cargo-lock is free, git tracks nothing under it, and nothing
 under it, a directory included, changed within the quiet threshold: 3 h, or 15 min when the filesystem holding $HOME has less than 10 %
 free (control/space.py; a disk that cannot be read is not low, said). The change is checked before the scan and again just before the

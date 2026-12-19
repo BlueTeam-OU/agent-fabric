@@ -583,6 +583,26 @@ def main() -> int:
               and re.search(rf"kept {re.escape(t)}/app/target: process {proc.pid} \(\S+\) has {re.escape(t)}/app/target/debug/a.o open", out), out + err)
         rc, out, err = tidy()
         check("…positive control: with both processes gone the same targets go", rc == 0 and not os.path.exists(os.path.join(t, "app", "target")), out + err)
+        t = tree("app/Cargo.toml", "app/target/debug/a.o")
+        mapped = os.path.join(t, "app", "target", "debug", "libx.so")
+        with open("/proc/self/maps") as maps:      # a library this very process has loaded: one a loader accepts, whatever the distribution
+            lib = next((r.split(None, 5)[5].strip() for r in maps if re.search(r"/libm\.so[.\d]*$", r.strip())), None)
+        # A libc with no separate libm (musl, a static build) has nothing to copy: said, not a traceback and not a silent pass.
+        check("a loadable library to copy is mapped by this interpreter (the mapped-file case below needs one)", lib is not None)
+        shutil.copy(os.path.realpath(lib or sys.executable), mapped)
+        # dlopen closes its descriptor and keeps the mapping, so only the maps rule can see it (F6, #908).
+        code = f"import ctypes\nctypes.CDLL({mapped!r})\nprint('up', flush=True)\nimport time; time.sleep(60)"
+        proc = subprocess.Popen([sys.executable, "-c", code], cwd=tmp, stdout=subprocess.PIPE)
+        proc.stdout.readline()
+        try:
+            rc, out, err = tidy()
+        finally:
+            stop(proc)
+        check("a library a process has mapped, its descriptor closed, keeps the target in plain tidy too, naming the process",
+              rc == 0 and os.path.isfile(mapped)
+              and re.search(rf"kept {re.escape(t)}/app/target: process {proc.pid} \(\S+\) has {re.escape(mapped)} open", out), out + err)
+        rc, out, err = tidy()
+        check("…positive control: the mapping gone, the target goes", rc == 0 and not os.path.exists(os.path.join(t, "app", "target")), out + err)
         t = tree("target/debug/a.o")
         sub = os.path.join(t, ".claude", "worktrees", "agent-x")
         git(t, "worktree", "add", "-q", "-b", "agent-x", sub)
