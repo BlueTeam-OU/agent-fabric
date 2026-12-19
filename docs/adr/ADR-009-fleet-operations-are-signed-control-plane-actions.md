@@ -116,7 +116,13 @@ revertable one-line change.
    transcript names, else the binding's working copy, else `~/projects`
    (A 2026-12-15). A session that moved into its scratchpad otherwise
    resumed there, at the trust prompt. `fabric-resume` reads the
-   transcript the same way.
+   transcript the same way. Before Claude Code starts, every launch
+   records trust for its start folder's git top and that top's main
+   checkout when the top is a registered project's working copy or a
+   linked worktree of one, as bootstrap does for the copies it finds,
+   so a job copy made after bootstrap ran never waits at the prompt;
+   a folder no registry entry names keeps the trust it has
+   (A 2026-12-19).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -181,3 +187,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-09-30 | Doppler is retired: the stores replace it | §6 (the signing key's home) |
 | 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where its transcript ran; from `$HOME` or a gone folder, the working copy, else `~/projects`; a foreign `~/projects` refuses |
 | 2026-12-15 | A resume never starts in a scratchpad | §5 rule 4: a transcript folder counts only under `~/projects` or in a git working copy, under no scratch root; else the working copy, else `~/projects` |
+| 2026-12-19 | A launch into a project's copy trusts it first | §5 rule 4: a registered project's working copy or job worktree, and its main checkout, are trusted before Claude Code starts |
