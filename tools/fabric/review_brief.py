@@ -327,7 +327,7 @@ def earlier_reviews(pr: int, repo: str):
     when they cannot be listed or that account cannot be read. A seam: tests replace it, since the real one asks
     GitHub."""
     import gh  # noqa: PLC0415 — only a PR's full review asks GitHub
-    from github import arm_findings, review_posters  # noqa: PLC0415
+    from github import arm_findings, review_coverage, review_posters  # noqa: PLC0415
     from github.review_status.base import Die  # noqa: PLC0415
     from github.review_status.config import read_config  # noqa: PLC0415
     try:
@@ -336,7 +336,9 @@ def earlier_reviews(pr: int, repo: str):
         author = author_of.get("login")
         trusted = (set(review_posters.for_pr(author_of, read_config(os.environ).review_posters))
                    | ({author} if isinstance(author, str) and author else set()))
-        return arm_findings.read(gh.api_list(f"repos/{slug}/pulls/{pr}/reviews"), trusted)
+        # the range reader gate 4c passes: without it a clearing review whose range leaves the path out reads as "range unknown"
+        return arm_findings.read(gh.api_list(f"repos/{slug}/pulls/{pr}/reviews"), trusted,
+                                 review_coverage.range_reader(review_coverage.clone_for(slug)))
     except (gh.GhError, Die, ValueError, TypeError, AttributeError, OSError):
         return None
 
