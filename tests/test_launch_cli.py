@@ -1658,8 +1658,9 @@ print("a" * 40, "b" * 40)
             shutil.rmtree(ran)
             got, out = where("--resume", "sess-123")
             check("the folder gone: the binding's working copy", got == real(wc_dir), out)
-            check("…said, with the folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone or not this account's; "
-                  "the binding's working copy)." in out, out)
+            # The transcript's older folder never existed: it is gone too, and named behind the newest (j1521).
+            check("…said, with every folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone or not this account's, "
+                  f"{sandbox}/older, is gone or not this account's; the binding's working copy)." in out, out)
             os.rmdir(wc_dir)
             got, out = where("--resume", "sess-123")
             check("both gone: ~/projects", got == real(f"{home}/projects"), out)
