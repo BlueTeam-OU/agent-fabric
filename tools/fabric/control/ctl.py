@@ -2443,7 +2443,7 @@ def _agentd():
 def main(argv: list[str] | None = None, *, registry: str | None = None, call: Callable[..., Any] | None = None,
          out: Callable[[str], None] = _out, err: Callable[[str], None] = _err, sleep: Callable[[float], None] = time.sleep,
          now: Callable[[], float] = time.time, who: dict | None = None, token: str | None = None,
-         units_run: units.Run | None = None) -> int:
+         units_run: units.Run | None = None, _second_ask: bool = False) -> int:
     argv = sys.argv[1:] if argv is None else argv
     asked = help_request(argv)
     if asked is not None:
@@ -2865,6 +2865,39 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             replies.append(r)
             want.discard(r["from"])
             by_hostexec.add(r["from"])
+    second: dict[str, dict] = {}   # login -> the row of the account's second ask, for the accounts that it healed
+    second_rc = 0
+    if args["op"] == "memory" and not _second_ask:
+        # An answer that reached the coordinator while its InterWeave child was being restarted is lost with no trace on either
+        # side (j336): a memory read is idempotent, so each account that gave no answer or only some of its parts is asked once
+        # more, a fresh request (it carries its own id and signature), over the channel the run is configured for. Not by
+        # hostexec: that path is for the read about the channel itself (ADR-064 rule 14, the coordinator's ruling on j336).
+        unfinished = {r["from"] for r in replies if len(parts.get(r["from"], {})) < _int(dig(r, "data", "parts"))}
+        late = [e for e in expected if e["address"] in want or e["address"] in unfinished]
+        if late:
+            err(f"fabric-ctl: {', '.join(e['login'] for e in late)} gave no whole answer to the memory read: asked once more")
+            lines: list[str] = []
+            second_rc = main(["--json", "--timeout", str(args["timeout"]), "--out", args["out"], *[e["login"] for e in late], "memory"],
+                             registry=registry, call=call, out=lines.append, err=err, sleep=sleep, now=now, who=who, token=token,
+                             units_run=units_run, _second_ask=True)
+            for line in lines:
+                try:
+                    row = js.json_parse(line)
+                except ValueError:
+                    second_rc = max(second_rc, 3)   # a line that is no row: said by the exit status, never read as an answer
+                    continue
+                bundles = dig(row, "memory", "bundles")
+                whole = isinstance(row, dict) and row.get("status") == "ok" and not (
+                    isinstance(bundles, list) and any(dig(b, "status") == "incomplete" for b in bundles))
+                if whole and isinstance(row.get("account"), str):
+                    second[row["account"]] = row
+            # Only an account the second ask healed leaves the first ask's state: one it did not keeps its partial answer and
+            # its place in `want`, so the run still fails for it and its row says what the first ask got.
+            for e in late:
+                if e["login"] in second:
+                    replies = [r for r in replies if r["from"] != e["address"]]
+                    parts.pop(e["address"], None)
+                    want.discard(e["address"])
     refused = 0
     if args["op"] == "memory":
         write_bundles(args["out"], expected, replies, parts)
@@ -2897,11 +2930,16 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         for e, row in zip(expected, rs):
             if row["status"] == "ok" and e["address"] in inactive:
                 row["carrier"] = "hostexec"
+    for i, e in enumerate(expected):
+        if e["login"] in second:
+            rs[i] = {**second[e["login"]], "second_ask": True}
     if args["json"]:
         for r in rs:
             out(js.stringify(r))
     else:
         out(table(args["op"], rs))
+        if second:
+            out(f"answered on the second ask: {', '.join(e['login'] for e in expected if e['login'] in second)}")
         if by_hostexec:
             out(f"answered through hostexec, not {unused}: {', '.join(e['login'] for e in expected if e['address'] in by_hostexec)}")
         if merge is not None:
@@ -2912,7 +2950,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     # An action that failed on an account is a failed run, whatever else
     # answered: the first fleet upgrade printed nine failed rows and exited 0.
     action_failed = args["op"] in ACTION_OPS and any(dig(r, "data", args["op"], "status") not in ACTION_OK.get(args["op"], []) for r in replies)
-    rc = fallback_rc or (1 if want or short() or refused or action_failed else 0)
+    rc = fallback_rc or (1 if want or short() or refused or action_failed or second_rc else 0)
     if restart_agentd:
         rc = _restart_own_agentd(err) or rc
     return rc
