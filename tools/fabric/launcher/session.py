@@ -399,6 +399,60 @@ def trust_drain_copy(wc: str, home: str, env: dict) -> None:
         say(f"launch: trusted the drain copy {wc} in Claude Code before it starts")
 
 
+def _main_checkout(top: str) -> str | None:
+    """The main checkout of the repository `top` belongs to: `top` itself when it is the main one, the common git
+    directory's parent for a linked worktree. None when git cannot say or the common directory is not a `.git`
+    (a bare repository or a separate git dir has no checkout to name): unknown stays unknown, never `top`'s parent."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=top,
+                             capture_output=True, text=True, check=True, timeout=10).stdout.strip()   # a local read; the launch waits on it
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # An old git echoes the unknown --path-format flag as a first line: anything but one absolute path is unknown.
+    common = os.path.realpath(out) if out and "\n" not in out and os.path.isabs(out) else ""
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def trust_project_copy(wc: str, home: str, env: dict) -> None:
+    """Trust a registered project's start folder and its main checkout in Claude Code before it starts (ADR-009 A 2026-12-19).
+
+    Claude Code 2.1.332 stops at its trust prompt in a linked worktree unless the worktree or its MAIN CHECKOUT is trusted;
+    a trusted ~/projects covers neither, because its walk ends at the git top. A job copy is such a worktree and bootstrap
+    trusts registered copies only when it runs, so a fresh job copy stopped a session nobody was there to answer (j307).
+    Only a git top whose origin remote the registry lists under the project resolve() names qualifies; a folder no registry entry names keeps
+    the trust it has. Best effort, as the drain copy's: a failure is said and the session still starts."""
+    if not wc or not os.path.isabs(home):
+        return
+    try:
+        wcm = _load("fabric_workingcopy", os.path.join(HERE, "workingcopy.py"))
+        wt = _load("fabric_workspace_trust", os.path.join(HERE, "workspace_trust.py"))
+        # SystemExit: resolve() refuses a project marker the registry does not know, in a message for a person.
+        registry = wcm.load_registry()   # one read for both questions below
+        got = wcm.resolve(wc, registry)
+        project = got.get("project")
+        # The registry must list this repository's own remote under the resolved project, whatever else says the project.
+        # A marker file is the repository's word about itself, so a clone from an unregistered remote that commits one would
+        # trust itself (review 1, F1). resolve() prefers the marker to the remote, so the remote is checked again here, not
+        # read from project_source: a registered copy that also carries its marker is still trusted (review 2, F2); and
+        # against that project's own list, not project_for_remote's first match, because a remote two projects share is
+        # both's and the marker is what tells them apart (review 3, F2), as git_rules._is_remote_of_project holds.
+        want = wcm.canonical_remote(got.get("remote") or "")
+        own = ((registry.get("projects") or {}).get(project) or {}).get("remotes") or []
+        if not project or not want or not any(isinstance(r, str) and wcm.canonical_remote(r) == want for r in own):
+            return
+        dirs = [wc]
+        main = _main_checkout(wc)
+        if main and os.path.realpath(main) != os.path.realpath(wc):
+            dirs.append(main)
+        rows = wt.trust(dirs, wt.config_path(env))
+    except (OSError, ValueError, SystemExit) as exc:
+        say(f"launch: {wc}: its trust was not recorded ({exc}); Claude Code may ask")
+        return
+    done = [d for d, mark in rows if mark == "+"]
+    if done:
+        say(f"launch: trusted {' and '.join(done)} ({project}) in Claude Code before it starts")
+
+
 # The carrier's session channel: the control and data plane delivered into the
 # session itself (the owner, 2026-12-08). The plugin is installed per account
 # (j1355 A) or by the host's managed settings (j1359); an account with neither starts without the channel and the launch
