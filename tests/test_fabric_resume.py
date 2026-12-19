@@ -516,6 +516,10 @@ def main() -> int:
         suffix, start, said = plan_for([os.path.join(tmp, "gone-folder")])
         check("positive control: a folder that is gone starts fresh in the working copy, as before",
               suffix == [] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
+        gone_a, gone_b = os.path.join(projects, "gone-a"), os.path.join(projects, "gone-b")
+        suffix, start, said = plan_for([gitcopy, gone_b, gone_a])
+        check("two gone folders before the one picked are both named, not only the newest",
+              start == gitcopy and f"{gone_a}, is gone or not this account's" in said and f"{gone_b}, is gone or not this account's" in said, (suffix, start, said))
         shutil.rmtree(wc_dir)
         shutil.rmtree(projects)
         try:
