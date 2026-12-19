@@ -272,13 +272,17 @@ def simple_commands(toks: list[str]) -> list[tuple[list[str], bool]]:
 
 def reserved_at(toks: list[str], k: int) -> bool:
     """Whether toks[k] stands where bash reads a reserved word: first, after a COPROC_AFTER token, or after time's
-    options that follow a `time` standing there itself (`ls -p coproc` names a file)."""
-    j = k
-    while j > 1 and toks[j - 1] in TIME_OPTIONS:
-        j -= 1
-    if j < k:
-        return toks[j - 1] == TIME and reserved_at(toks, j - 1)
-    return k == 0 or toks[k - 1] in COPROC_AFTER
+    options that follow a `time` standing there itself (`ls -p coproc` names a file). A loop, not a recursion per
+    `time -p` pair: a thousand pairs ran past Python's recursion limit, an exit 1 the fallback turns into an ask."""
+    while True:
+        j = k
+        while j > 1 and toks[j - 1] in TIME_OPTIONS:
+            j -= 1
+        if j == k:
+            return k == 0 or toks[k - 1] in COPROC_AFTER
+        if toks[j - 1] != TIME:
+            return False
+        k = j - 1
 
 
 def command_word(words: list[str]) -> int:

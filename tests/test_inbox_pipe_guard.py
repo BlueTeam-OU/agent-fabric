@@ -252,6 +252,18 @@ def main() -> int:
     for label, cmd in allowed:
         check(f"allowed: {label}", not g.refused(cmd), cmd)
 
+    # #909 round 1: reserved_at recursed once per `time -p` pair, so a thousand pairs raised RecursionError, an exit 1
+    # the fallback turns into an ask. Mutation: restore the recursive call.
+    timed = "time -p " * 5000
+    for label, cmd, want in (("a coprocess timed 5000 times", timed + "coproc gzcoord-inbox > f", g.Verdict.COPROC),
+                             ("coproc after ls and 5000 time -p pairs", "ls " + timed + "coproc; gzcoord-inbox",
+                              g.Verdict.PASS)):
+        try:
+            got = g.refused(cmd)
+        except RecursionError as exc:
+            got = exc
+        check(f"{label}: decided without recursion", got == want, got)
+
     # A hook past its 5 s timeout is read as no objection: a long command holding the word, a runner, a pipe and
     # nested substitutions is decided well inside it, end to end.
     long = " ".join(["bash -c 'x' gzcoord-inbox --history $(echo $(date)) | grep inbox;"] * 1600) + " gzcoord-inbox | head"
