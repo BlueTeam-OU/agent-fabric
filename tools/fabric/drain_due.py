@@ -4,7 +4,8 @@ bin/fabric-drain-due is its shim, runtime/control/agent-fabric-drain.{service,ti
 
 CONTRACT.
   argv      [--ctl PATH] [--timeout SECONDS] [-h]. --ctl names the fabric-ctl to run (default: bin/fabric-ctl of this
-            checkout); --timeout is the budget handed to `fabric-ctl all memory` (default 600).
+            checkout); --timeout is the budget handed to `fabric-ctl all memory` (default 600),
+            which then waits up to 30 s more for its second ask (ctl.SECOND_ASK_S); the run is killed at --timeout + 60 s.
   env       AGENT_FABRIC_STATE_DIR / XDG_STATE_HOME (through runtime/identity.py): the binding that is read and the
             state directory the runs are kept in. Nothing else is read; the child gets this environment as it is.
   role      Runs only under a `fabric-coordinator` binding. Under another role, or none, it says so in one line on

@@ -394,9 +394,16 @@ with Doppler (ADR-038 §5 rule 8).
       both ids. Every other reply is tried once. `fabric-ctl`'s fan-out
       hands a failed request's send over again the same way, inside the
       lesser of the ask's wait and the request's `ttl_s`. An answer that
-      reaches the asker while the asker's own child restarts is not
-      covered by this: whether it is kept, or `fabric-ctl` asks again for
-      what is missing, is open;
+      reaches the asker while the asker's own child restarts is lost on
+      the asker's side, and `fabric-ctl` asks again for what is missing
+      (A 2026-12-20): after a memory read's wait, each account that gave
+      no answer or fewer parts than it announced is asked once more, a
+      fresh request with its own id, over the channel the run is
+      configured for, never by hostexec, waiting at most `SECOND_ASK_S`
+      (30 s); only an account the second ask makes whole replaces the
+      first ask's answer, its row says `second_ask`, and the bundles are
+      written once, from one ask. Only a memory read is asked again: it
+      is idempotent;
     - rule 9's parts and `interweave-evidence`'s pages are bounded by
       the carriers that send them: an account on both splits once, at
       the InterWeave bound, a figure measured on this path before the
@@ -701,3 +708,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-15 | The deaf alarm does not restart a session held before its first turn | §5 rule 20: a claude started after its transcript's last write is held at a prompt: reported, not restarted (ADR-009 A 2026-12-15, j1420) |
 | 2026-12-16 | The worktree read says how old its refs are, and runs beside the loop | §2 table: the `worktree` row's `fetched` and its running beside the read loop (#896, j325; j1543) |
 | 2026-12-19 | A memory reply's parts and the fan-out's sends are retried, in order, within a bound | §5 rule 18: a memory reply's records sent in order, each settled; a transient failure handed over again under the same id after `BACKOFF_S`, bounded by 100 s and the request's `ttl_s`, never under one 10 s send; unsent records journalled; the fan-out within its own budget; a request's send, not a reply's, bounded by `ttl_s`; the asker's inbound leg during its own child restart left open (#907, python-dev j329 and j334; j1519) |
+| 2026-12-20 | A memory read short of an answer is asked once more | §5 rule 18: the asker's inbound leg during its own child restart closed as `fabric-ctl`'s second ask: each account with no whole answer asked once more, a fresh request over the configured channel, never hostexec, within `SECOND_ASK_S` (30 s); only a whole second answer replaces the first; bundles written once (#911, python-dev j336; j1564) |

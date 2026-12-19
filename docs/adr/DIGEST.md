@@ -851,11 +851,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   settled; a transient failure is retried under the same id within
   100 s and the request's `ttl_s`; the fan-out within its own budget;
   the asker's inbound leg in its own child restart stays open (r18).
+- A 2026-12-20 — a memory read's account with no whole answer is
+  asked once more, a fresh request over the configured channel, within
+  `SECOND_ASK_S` (30 s); only a whole second answer counts (r18).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
-  control parity, BACKOFF_S, PARTS_BOUND_S.
+  control parity, BACKOFF_S, PARTS_BOUND_S, SECOND_ASK_S, second ask.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process
