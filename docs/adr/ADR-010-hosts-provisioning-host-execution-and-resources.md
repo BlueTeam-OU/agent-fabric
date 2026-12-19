@@ -189,7 +189,7 @@ that killed the host without privilege and without anything going stale.
     The daily tidy never removes a build directory in use (A 2026-12-03):
     a process of the account standing anywhere in the checkout that holds
     it (a build at its crate, a subagent in its worktree), or holding a
-    file under it open or running from it, keeps it, and the kept line
+    file under it open, mapped or running from it, keeps it, and the kept line
     names that process when it was found in the checkout or by an open
     file; a process table whose open files cannot be listed keeps
     everything. `switch` applies the same check to the left job's
@@ -199,7 +199,7 @@ that killed the host without privilege and without anything going stale.
     keep a target by standing in the checkout or by an open file; the
     harness's other descendants (its MCP servers, the inbox watch, a
     shell) do not keep one by standing in the checkout, and still keep it
-    by a file under it open or running from it, a build the session
+    by a file under it open, mapped or running from it, a build the session
     started. A process standing inside the target, a held `.cargo-lock`
     and any process outside the session's tree keep it as before. When
     no session is found above `switch`, or its chain cannot be read, only
