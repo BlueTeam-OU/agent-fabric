@@ -2443,7 +2443,7 @@ def _agentd():
 def main(argv: list[str] | None = None, *, registry: str | None = None, call: Callable[..., Any] | None = None,
          out: Callable[[str], None] = _out, err: Callable[[str], None] = _err, sleep: Callable[[float], None] = time.sleep,
          now: Callable[[], float] = time.time, who: dict | None = None, token: str | None = None,
-         units_run: units.Run | None = None) -> int:
+         units_run: units.Run | None = None, _sink: dict | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     asked = help_request(argv)
     if asked is not None:
@@ -2865,8 +2865,35 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             replies.append(r)
             want.discard(r["from"])
             by_hostexec.add(r["from"])
+    healed: set[str] = set()   # addresses (host/login, as `want` holds them) whose second ask gave a whole answer
+    if args["op"] == "memory" and _sink is None:
+        # An answer that reached the coordinator while the second carrier's child was being restarted is lost with no trace on the
+        # asker's side (j336): a memory read is idempotent, so each account that gave no answer or only some of its parts is asked
+        # once more, a fresh request with its own id, over the channel the run is configured for. Not by hostexec: that path is for
+        # the read about the channel itself (ADR-064 rule 14, the coordinator's ruling on j336). The second ask is bounded by
+        # SECOND_ASK_S, not by --timeout again: the scheduled drain kills this command at --timeout + 60 s and then removes the
+        # bundles of every account that did answer.
+        unfinished = {r["from"] for r in replies if len(parts.get(r["from"], {})) < _int(dig(r, "data", "parts"))}
+        late = [e for e in expected if e["address"] in want or e["address"] in unfinished]
+        if late:
+            err(f"fabric-ctl: {', '.join(e['login'] for e in late)} gave no whole answer to the memory read: asked once more")
+            sink: dict = {"replies": [], "parts": {}}
+            main(["--json", "--timeout", str(min(args["timeout"], SECOND_ASK_S)), "--out", args["out"], *[e["login"] for e in late], "memory"],
+                 registry=registry, call=call, out=lambda _line: None, err=err, sleep=sleep, now=now, who=who, token=token,
+                 units_run=units_run, _sink=sink)
+            # The second ask collects and writes nothing: only an account it healed leaves the first ask's state, and its
+            # bundles are then written once, below, from that ask alone. One it did not heal keeps what the first ask got.
+            for e in late:
+                got = next((r for r in sink["replies"] if r["from"] == e["address"]), None)
+                if got is not None and len(sink["parts"].get(e["address"], {})) >= _int(dig(got, "data", "parts")):
+                    healed.add(e["address"])
+                    replies = [r for r in replies if r["from"] != e["address"]] + [got]
+                    parts[e["address"]] = sink["parts"].get(e["address"], {})
+                    want.discard(e["address"])
     refused = 0
-    if args["op"] == "memory":
+    if args["op"] == "memory" and _sink is not None:
+        _sink["replies"], _sink["parts"] = replies, parts   # the first ask's run writes them, once, from whichever ask is whole
+    elif args["op"] == "memory":
         write_bundles(args["out"], expected, replies, parts)
         for r in replies:
             mem = dig(r, "data", "memory")
@@ -2883,7 +2910,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     unused = CARRIER_LABEL if alone else "the relay and " + CARRIER_LABEL if dual else "the relay"
     if merge is not None:
         for e, row in zip(expected, rs):
-            if row["status"] == "ok":
+            if row["status"] == "ok" and e["address"] not in healed:   # the second ask's copies are not in this merge: no verdict to give
                 row.update(merge.verdict(e["address"]))
     for e, row in zip(expected, rs):
         if e["address"] in agent_notes:
@@ -2897,11 +2924,16 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         for e, row in zip(expected, rs):
             if row["status"] == "ok" and e["address"] in inactive:
                 row["carrier"] = "hostexec"
+    for e, row in zip(expected, rs):
+        if e["address"] in healed:
+            row["second_ask"] = True
     if args["json"]:
         for r in rs:
             out(js.stringify(r))
     else:
         out(table(args["op"], rs))
+        if healed:
+            out(f"answered on the second ask: {', '.join(e['login'] for e in expected if e['address'] in healed)}")
         if by_hostexec:
             out(f"answered through hostexec, not {unused}: {', '.join(e['login'] for e in expected if e['address'] in by_hostexec)}")
         if merge is not None:
@@ -2926,6 +2958,10 @@ DUAL_GRACE_S = 3.0
 # The carrier's own read under the carrier alone: how long an account the send reached is given to answer by it before it is
 # asked through hostexec. A stopped carrier accepts the send and never answers, so the read's whole budget would be a silence.
 CARRIER_FIRST_ANSWER_S = 30.0
+
+# How long a memory read's second ask waits: a responsive account answers within seconds, and the scheduled drain's child
+# bound is --timeout + 60 s (drain_due.run_ctl), so the two waits together stay inside it.
+SECOND_ASK_S = 30.0
 
 
 # The bound of each host call that reads an account's control agent before an upgrade is sent: two calls per account, the accounts in parallel.
