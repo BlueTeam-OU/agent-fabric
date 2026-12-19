@@ -590,15 +590,22 @@ def label_collision_refusal(repo: str, pr: str, body: str) -> str:
     if unread:
         return (f"{len(unread)} review(s) of PR #{pr} came back without a readable body (id {', '.join(unread[:3])}), "
                 "so the finding labels they took are unknown")
+    unparsed: list[str] = []
     for review in sorted(reviews, key=review_order):
         text = review["body"]
         if not (text.startswith(REVIEW_MARKER) or text.startswith(review_coverage.V2_PREFIX)):
             continue
         posted = errors.parse_machine_lines(text)
-        if posted is None or posted.unparsed:
+        if posted is None:  # an older report with no machine lines raises no label
+            continue
+        if posted.unparsed:  # its labels are unknown, as for the brief's carried_findings
+            unparsed.append(str(review.get("id")))
             continue
         for label, _ in posted.findings:
             first.setdefault(label, review)
+    if unparsed:
+        return (f"{len(unparsed)} review(s) of PR #{pr} whose findings cannot be read (id {', '.join(unparsed[:3])}), "
+                "so the finding labels they took are unknown")
     taken = [label for label in raised if label in first]
     if not taken:
         return ""

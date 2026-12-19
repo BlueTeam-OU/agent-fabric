@@ -1313,6 +1313,11 @@ def main() -> int:
             check(f"a listed review {what}: refused, nothing sent (its labels are unknown, not none)",
                   rc == 2 and not posted() and "without a readable body" in out and "4242" in out, f"rc={rc}\n{out}")
         v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "body": taken["body"] + "\nFinding: F2 | P9 | nonsense\n"}]))
+        rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("a marked review whose Finding line does not parse: refused, nothing sent (the labels it took are unknown)",
+              rc == 2 and not posted() and "whose findings cannot be read" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
         drop("reviews.json")
         rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("sub/c.py"), header=rerun)
         check("the PR's reviews unreadable: refused, nothing sent (taken labels unknown, never none)",
