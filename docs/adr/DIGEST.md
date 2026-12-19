@@ -1790,6 +1790,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-16 — the labels of one PR never collide: a re-review numbers
   past every used label, post-review refuses a Finding label already
   posted, and parallel reviews of one head post one at a time (§5 rule 5).
+- A 2026-12-19 — post-review refuses on a marked review whose machine
+  lines do not parse, its labels being unknown, unless a later trusted
+  review supersedes it (`Supersedes:`), as gate 4c lifts it (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
