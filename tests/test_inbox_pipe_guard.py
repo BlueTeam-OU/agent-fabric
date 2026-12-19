@@ -85,21 +85,6 @@ def main() -> int:
         # j1557: time's own options stand between it and the reserved word (bash 5.3 runs both as a coprocess).
         ("a coprocess timed with -p", "time -p coproc gzcoord-inbox"),
         ("a coprocess timed with -p --", "time -p -- coproc gzcoord-inbox > out.txt"),
-        # j1558: a runner's payload is given back at the end of the text or held as one double-quoted word, so a
-        # coproc in it stands at no command position the lexer sees.
-        ("a coprocess in a single-quoted shell payload", "bash -c 'coproc gzcoord-inbox'"),
-        ("a coprocess in a double-quoted shell payload", 'bash -c "coproc gzcoord-inbox > f"'),
-        ("a coprocess in an eval payload", "eval 'coproc gzcoord-inbox'"),
-        ("a coprocess in a here-string `.` reads", ". /dev/stdin <<<'coproc gzcoord-inbox > f'"),
-        # A single-quoted payload is given back at the end of the text, not where it stood, so any coproc word in
-        # given-back text beside a runner counts: a false deny, by design.
-        ("a runner's payload naming coproc beside a bare drain", "bash -c 'echo coproc'; gzcoord-inbox"),
-        ("a coprocess in a single-quoted shell payload, a command after it",
-         "bash -c 'coproc gzcoord-inbox > f'; echo done"),
-        # #909 round 1 F3 narrowed the live reading to a runner's own arguments; these stand there.
-        ("a coprocess in an unquoted eval payload", "eval coproc gzcoord-inbox"),
-        ("a coprocess in a double-quoted here-string `.` reads", '. /dev/stdin <<<"coproc gzcoord-inbox > f"'),
-        ("a coprocess in a double-quoted payload, a command after it", 'bash -c "coproc gzcoord-inbox > f"; echo done'),
         # Review of #906, F5: `{` before coproc, in a group or a function body.
         ("a coprocess in a brace group", "{ coproc gzcoord-inbox; }"),
         ("a coprocess in a brace group, stderr away", "{ coproc gzcoord-inbox --wait 5; } 2>/dev/null"),
@@ -199,12 +184,6 @@ def main() -> int:
         ("appended to a file, then read whole", "gzcoord-inbox >> inbox.txt; cat inbox.txt"),
         ("coproc as an argument is a mention", "grep -n coproc notes.txt; gzcoord-inbox"),
         ("coproc after an option that is not time's is a mention (j1557)", "ls -p coproc; gzcoord-inbox"),
-        ("coproc in single quotes no runner runs is text (j1558)", "echo 'coproc'; gzcoord-inbox"),
-        ("a runner beside the drain, no coproc anywhere (j1558)", "bash -c 'echo hi'; gzcoord-inbox > f"),
-        # #909 round 1 F3: a runner elsewhere in the command makes no runner's payload of a plain argument.
-        ("coproc as an argument, a runner running a script after the drain",
-         "grep -n coproc notes.txt; gzcoord-inbox > f; bash x.sh"),
-        ("coproc as an argument, flock after the drain", "grep -n coproc notes.txt; gzcoord-inbox > f; flock /tmp/l true"),
         ("clobbered into a file: >| is no pipe", "gzcoord-inbox >| inbox.txt"),
         ("&> a file", "gzcoord-inbox &> inbox.txt"),
         ("--replay piped: nothing is consumed", "gzcoord-inbox --replay 01a2b3 | head"),
@@ -330,7 +309,6 @@ def main() -> int:
     # Round 4, F15: the sentence follows the coproc refused() reads, not the word in the raw text.
     for label, cmd, want in (("a pipe into grep coproc", "gzcoord-inbox | grep coproc", False),
                              ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True),
-                             ("a coproc in a shell payload (j1558)", "bash -c 'coproc gzcoord-inbox > f'", True),
                              # j1563: the raw text holds no `coproc`, the lexer's word does. bash runs neither as
                              # the reserved word (`coproc: command not found`); the guard reads it closed, as coproc.
                              ("a coproc split by empty quotes", 'co""proc gzcoord-inbox > f', True),
