@@ -408,7 +408,8 @@ def _main_checkout(top: str) -> str | None:
                              capture_output=True, text=True, check=True, timeout=10).stdout.strip()   # a local read; the launch waits on it
     except (OSError, subprocess.SubprocessError):
         return None
-    common = os.path.realpath(out) if out else ""
+    # An old git echoes the unknown --path-format flag as a first line: anything but one absolute path is unknown.
+    common = os.path.realpath(out) if out and "\n" not in out and os.path.isabs(out) else ""
     return os.path.dirname(common) if os.path.basename(common) == ".git" else None
 
 
@@ -426,8 +427,12 @@ def trust_project_copy(wc: str, home: str, env: dict) -> None:
         wcm = _load("fabric_workingcopy", os.path.join(HERE, "workingcopy.py"))
         wt = _load("fabric_workspace_trust", os.path.join(HERE, "workspace_trust.py"))
         # SystemExit: resolve() refuses a project marker the registry does not know, in a message for a person.
-        project = wcm.resolve(wc).get("project")
-        if not project:
+        got = wcm.resolve(wc)
+        project = got.get("project")
+        # The registry must name this repository's own remote. A marker file is the repository's word about itself, so a
+        # clone from an unregistered remote that commits one would trust itself (review 1, F1); bootstrap's rule is looser, and
+        # a launch runs anywhere, so it is not widened to match.
+        if not project or got.get("project_source") != "remote":
             return
         dirs = [wc]
         main = _main_checkout(wc)

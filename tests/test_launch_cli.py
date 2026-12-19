@@ -1247,6 +1247,14 @@ print("a" * 40, "b" * 40)
                 out = out_of("--provider", "anthropic", "do-it", cwd=where)
                 check(f"an unregistered repository's {'worktree' if where == stray_wt else 'checkout'} is trusted by no one",
                       trusted_dirs() == [] and "launch: trusted " not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            # A repository's own marker names a registered id; the registry names no remote of its own (review 1, F1).
+            put(f"{stray}/.agent-fabric-project", "fixture-proj\n")
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            for where in (stray, stray_wt):
+                out = out_of("--provider", "anthropic", "do-it", cwd=where)
+                check(f"a marker in an unregistered repository's {'worktree' if where == stray_wt else 'checkout'} earns no trust",
+                      trusted_dirs() == [] and "launch: trusted " not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            rm(f"{stray}/.agent-fabric-project")
             put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true, "projects": []}\n')
             out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
             check("a registered copy whose trust cannot be recorded is said, and the session still starts",
