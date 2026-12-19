@@ -2345,7 +2345,9 @@ def protected_pids(command: str, pid: int | None = None, tree: Tree | None = Non
     return out
 
 
-UNEXPANDED = re.compile(r"\$(\{|[A-Za-z_])")
+# Positional and special parameters as well as names: `pkill -f "$1"` in a function kills whatever it is called with,
+# and reading `$1` as a regex end and a 1 passed it (j1541).
+UNEXPANDED = re.compile(r"\$(\{|[A-Za-z_0-9@*#?!$-])")
 
 
 def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tree | None = None,

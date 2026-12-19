@@ -196,6 +196,13 @@ def main() -> int:
                 # fallback once matched and denied (review of #242, C5).
                 'pkill -f "$PAT["', 'pkill -f "${P}("'):
         check(f"a variable pattern is refused: {cmd}", (g.decision(cmd, CLAUDE) or ("",))[0] == "deny", g.decision(cmd, CLAUDE))
+    # j1541: a positional or special parameter is as unknown as `$P`; `pkill -f "$1"` in a function passed. `$$`
+    # unquoted: quoted, its second `$` opens what unevaluated() reads as locale quoting, refused by that message.
+    for cmd in ('pkill -f "$1"', "pkill -f $9", 'pkill -f "$@"', 'pkill -f "$*"', 'pkill -f "$#"', 'pkill -f "$?"',
+                'pkill -f "$!"', "pkill -f x$$y", 'pkill -f "$-"', 'pgrep -f "$1" | xargs kill'):
+        d = g.decision(cmd, CLAUDE)
+        check(f"a parameter pattern is refused as unknown: {cmd}",
+              d is not None and d[0] == "deny" and "held in a variable" in d[1], d)
     # A pid operand the hook cannot read is refused, like a pattern (review of
     # #242, pre-existing B); one it can read, or the command's own job,
     # does not.
