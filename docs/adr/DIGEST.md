@@ -301,9 +301,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-15 — a resume's transcript folder counts only under
   `~/projects` or in a git working copy, never a scratchpad; else the
   working copy, else `~/projects` (rule 4).
+- A 2026-12-19 — every launch trusts its start folder's git top and its
+  main checkout when a registered project's copy or job worktree; a
+  trusted `~/projects` does not cover a repository in it (rule 4).
 - Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
-  resume folder, trust prompt, scratchpad.
+  resume folder, trust prompt, scratchpad, job copy, workspace trust.
 
 ### ADR-010 — Hosts, provisioning, host execution and resources (Accepted)
 
