@@ -2867,7 +2867,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             by_hostexec.add(r["from"])
     healed: set[str] = set()   # addresses (host/login, as `want` holds them) whose second ask gave a whole answer
     if args["op"] == "memory" and _sink is None:
-        # An answer that reached the coordinator while its InterWeave child was being restarted is lost with no trace on the
+        # An answer that reached the coordinator while the second carrier's child was being restarted is lost with no trace on the
         # asker's side (j336): a memory read is idempotent, so each account that gave no answer or only some of its parts is asked
         # once more, a fresh request with its own id, over the channel the run is configured for. Not by hostexec: that path is for
         # the read about the channel itself (ADR-064 rule 14, the coordinator's ruling on j336). The second ask is bounded by
