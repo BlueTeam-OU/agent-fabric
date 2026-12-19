@@ -419,7 +419,7 @@ def trust_project_copy(wc: str, home: str, env: dict) -> None:
     Claude Code 2.1.332 stops at its trust prompt in a linked worktree unless the worktree or its MAIN CHECKOUT is trusted;
     a trusted ~/projects covers neither, because its walk ends at the git top. A job copy is such a worktree and bootstrap
     trusts registered copies only when it runs, so a fresh job copy stopped a session nobody was there to answer (j307).
-    Only a git top that workingcopy.resolve() puts in a registered project qualifies; a folder no registry entry names keeps
+    Only a git top whose origin remote the registry names, for a project resolve() agrees on, qualifies; a folder no registry entry names keeps
     the trust it has. Best effort, as the drain copy's: a failure is said and the session still starts."""
     if not wc or not os.path.isabs(home):
         return
@@ -429,10 +429,11 @@ def trust_project_copy(wc: str, home: str, env: dict) -> None:
         # SystemExit: resolve() refuses a project marker the registry does not know, in a message for a person.
         got = wcm.resolve(wc)
         project = got.get("project")
-        # The registry must name this repository's own remote. A marker file is the repository's word about itself, so a
-        # clone from an unregistered remote that commits one would trust itself (review 1, F1); bootstrap's rule is looser, and
-        # a launch runs anywhere, so it is not widened to match.
-        if not project or got.get("project_source") != "remote":
+        # The registry must name this repository's own remote, whatever else says the project. A marker file is the
+        # repository's word about itself, so a clone from an unregistered remote that commits one would trust itself
+        # (review 1, F1); and resolve() prefers the marker to the remote, so the remote is asked again here, not read from
+        # project_source: a registered copy that also carries its marker is still trusted (review 2, F2).
+        if not project or wcm.project_for_remote(got.get("remote"), wcm.load_registry()) != project:
             return
         dirs = [wc]
         main = _main_checkout(wc)
