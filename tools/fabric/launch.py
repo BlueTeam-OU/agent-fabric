@@ -74,8 +74,11 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             --help too),
             ${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json (onboarding, plain
             claude and the gateway path, which also approves the local key
-            there; none for --help), `projects.<copy>` trust there when the
-            start folder's git top is a drain copy (workspace_trust.drain_copies),
+            there; none for --help), `projects.<dir>` trust there (the three keys
+            of workspace_trust) when the start folder's git top is a drain copy
+            (workspace_trust.drain_copies), or resolves to a registered project
+            (workingcopy.resolve): then for that top and, for a linked worktree,
+            its main checkout, only when a key changes (ADR-009 A 2026-12-19);
             on every provider, never on a help or version read, the agent files (install-agent-files.sh; none
             for --help), $STATE_DIR/launch-provider.json after they are
             installed (the provider, for a later install with none, and the
@@ -329,7 +332,7 @@ from fabric_launcher.session import require_files, make_tmpdir, settle_tmpdir, p
 from fabric_launcher.session import record_launch_provider, install_agent_files  # noqa: E402, F401
 from fabric_launcher.session import (mark_onboarding_done, session_command, opening_prompt,  # noqa: E402, F401
                                      channel_installed, channel_source, channel_requested, CHANNEL, CHANNEL_PLUGIN, CARRIER_LABEL)
-from fabric_launcher.session import trust_drain_copy  # noqa: E402, F401
+from fabric_launcher.session import trust_drain_copy, trust_project_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
 from fabric_launcher.session import transcript_cwds  # noqa: E402, F401
@@ -916,6 +919,7 @@ def launch(argv: list[str]) -> int:
         mark_onboarding_done(f"{env.get('CLAUDE_CONFIG_DIR') or home}/.claude.json")
     if not no_session_follows(args):
         trust_drain_copy(wc, home, env)
+        trust_project_copy(wc, home, env)
 
     # Plain claude: no broker, no shim; the exports above are the column's
     # and the profile's native pins, the review pin is served by its agent

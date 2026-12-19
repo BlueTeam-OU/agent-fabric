@@ -1207,6 +1207,52 @@ print("a" * 40, "b" * 40)
             out = out_of("--provider", "anthropic", "do-it", cwd=drain)
             check("a trust that cannot be recorded (projects not an object) is said, and the session still starts",
                   "trust was not recorded" in out and "CLAUDE-EXECCED" in out, out[-400:])
+            # ADR-009 A 2026-12-19 (j1559): a registered project's job copy is a linked worktree; its main checkout's trust decides.
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {"fixture-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]}}}))
+            main_co = f"{home}/projects/fixture-proj"
+            os.makedirs(main_co)
+            git("init", "-q", cwd=main_co)
+            git("remote", "add", "origin", "https://example.org/acme/fixture-proj.git", cwd=main_co)
+            git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", "x", cwd=main_co)
+            job_copy = f"{home}/projects/fixture-proj-j1-copy"
+            git("worktree", "add", "-q", "-b", "j1", job_copy, cwd=main_co)
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a launch in a registered project's fresh job copy trusts it and its main checkout, and says so",
+                  trusted_dirs() == sorted([os.path.realpath(job_copy), os.path.realpath(main_co)])
+                  and "launch: trusted " in out and "(fixture-proj)" in out and os.path.realpath(main_co) in out
+                  and "CLAUDE-EXECCED" in out, out[-500:] + read(f"{home}/.claude.json"))
+            before = read(f"{home}/.claude.json")
+            os.utime(f"{home}/.claude.json", (1, 1))
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("…once: copies already trusted are not rewritten, and nothing is said",
+                  "launch: trusted " not in out and read(f"{home}/.claude.json") == before
+                  and os.stat(f"{home}/.claude.json").st_mtime == 1, out[-300:])
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=main_co)
+            check("a launch in the registered main checkout trusts it alone",
+                  trusted_dirs() == [os.path.realpath(main_co)] and "launch: trusted " in out, out[-300:])
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", "--help", cwd=job_copy)
+            check("a help read in a registered copy trusts nothing", trusted_dirs() == [], read(f"{home}/.claude.json"))
+            stray = f"{home}/projects/stranger"
+            os.makedirs(stray)
+            git("init", "-q", cwd=stray)
+            git("remote", "add", "origin", "https://example.org/acme/stranger.git", cwd=stray)
+            git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", "x", cwd=stray)
+            stray_wt = f"{home}/projects/stranger-j2"
+            git("worktree", "add", "-q", "-b", "j2", stray_wt, cwd=stray)
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            for where in (stray, stray_wt):
+                out = out_of("--provider", "anthropic", "do-it", cwd=where)
+                check(f"an unregistered repository's {'worktree' if where == stray_wt else 'checkout'} is trusted by no one",
+                      trusted_dirs() == [] and "launch: trusted " not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true, "projects": []}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a registered copy whose trust cannot be recorded is said, and the session still starts",
+                  "its trust was not recorded" in out and "CLAUDE-EXECCED" in out, out[-400:])
+            rm(f"{home}/projects/fixture-proj", f"{home}/projects/fixture-proj-j1-copy", f"{home}/projects/stranger", f"{home}/projects/stranger-j2")
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {}}))
             rm(f"{home}/drain-wc", f"{home}/elsewhere")
             rm(f"{home}/.claude.json")
             put(sec, "")
