@@ -22,7 +22,8 @@ THE RULE. A consuming run's stdout goes to the session or to a file, never throu
     empty, but allowing it means bounding the coproc's body and finding every consuming run in it, and each attempt
     let one through (review of #906 round 2: a run in a function or an `sh -c` string found no run and passed, F8; a
     quoted `}` ended the group early, F9; `/dev//stdout` read as a file, F10). A coproc beside a consuming run is
-    refused by the closed reading below; the way out is the run without coproc, to a file.
+    refused by the closed reading below; the way out is the run without coproc, to a file. Beside a runner, a coproc
+    word anywhere counts (`bash -c 'coproc gzcoord-inbox'`, j1558): its payload's place in the text is lost.
   - Allowed: the run bare, `> file`, `>> file`, `&> file` (the page is whole and can be read whole), and every run of
     the three read-only modes, piped or not. Stdout to /dev/null is allowed: it is outside the loss this guard was
     asked to fence (the page is discarded whole, not cut), and refusing it is the coordinator's call.
@@ -413,10 +414,28 @@ def runs_coproc(command: str) -> bool:
     joined, comments and quoted text out), as a command word, or loosely where the lexer cannot read the text. The
     deny reason names coproc only then: a raw-text match gave it to `gzcoord-inbox | grep coproc` and withheld it from
     `co\\` NL `proc gzcoord-inbox > f` (review of #906 round 4, F15)."""
-    live = blank_substitutions(_sibling("post-review-shape-guard").live_text(command)[0].replace("\\\n", ""))
+    shape = _sibling("post-review-shape-guard")
+    live = blank_substitutions(shape.live_text(command)[0].replace("\\\n", ""))
     toks = tokens(live)
     if toks is None:
         return re.search(rf"\b{COPROC}\b", live) is not None
+    commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
+    return coproc_stands(toks, runner_stands(toks, commands, shape.RUNNERS))
+
+
+def runner_stands(toks: list[str], commands: list[tuple[list[str], bool]], runners: set[str]) -> bool:
+    """A word of post-review-shape-guard's RUNNERS anywhere, or `.` as a command word."""
+    return any(os.path.basename(t) in runners for t in toks) or any(words[:1] == [DOT] for words, _ in commands)
+
+
+def coproc_stands(toks: list[str], runner: bool) -> bool:
+    """A coproc as a reserved word, or, beside a runner, as any word of a token: live_text gave a single-quoted
+    payload back at the end of the text, where its first word follows whatever stood last, and a double-quoted one is
+    a single token, so where the payload's words begin is not known (j1558, `bash -c 'coproc gzcoord-inbox'`). A
+    payload that only names coproc (`bash -c 'echo coproc'`) is refused beside a drain too: a false deny costs a
+    rephrase, as the closed reading's do."""
+    if runner and any(COPROC in LOOSE_WORD.findall(t) for t in toks):
+        return True
     return any(t == COPROC and reserved_at(toks, k) for k, t in enumerate(toks))
 
 
@@ -438,13 +457,13 @@ def refused(command: str) -> bool:
     # live_text gives a runner's quoted payload back at the end of the text, not where it stood, and a double-quoted
     # payload is one word here: beside a runner, as beside a group or a substitution, positions are not read.
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
-    # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`).
-    coprocs = [k for k, t in enumerate(toks) if t == COPROC and reserved_at(toks, k)]
-    if coprocs:
+    # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`);
+    # beside a runner, coproc as any word (coproc_stands).
+    runner = runner_stands(toks, commands, shape.RUNNERS)
+    coproc = coproc_stands(toks, runner)
+    if coproc:
         piped_or_captured = True    # whatever its redirections (header: review of #906 round 2, F8-F10)
-    closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks)
-              or any(os.path.basename(t) in shape.RUNNERS for t in toks)
-              or coprocs or any(words[:1] == [DOT] for words, _ in commands))
+    closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks) or runner or coproc)
     if closed and piped_or_captured and loosely_consuming(live):
         return True
     for words, piped in commands:
