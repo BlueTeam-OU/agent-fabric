@@ -24,27 +24,8 @@ refuses a second, so asking this session for one would only loop. A lock
 naming a pid that is gone, or that is no watch, counts for nothing. The
 lock directory is passed in as `run_dir`, so a test supplies its own.
 
-A watch that gave up on an unreachable relay (the relay-era exit 5, after 15 minutes;
-a carrier primary retries to its deadline and never gives up, j266)
-left the time beside its lock (gzcoord-inbox-*.relay-down, watchlock.py). That
-marker was written by the relay-era watch and is no longer written; one an older
-watch left is still read, as follows.
-While that is younger than RELAY_DOWN_S the hook probes the relay once
-(relay_answers, j638): a relay that answers at all, an error status included,
-no longer justifies the silence and the hook goes on to ask; one that does not
-answer within RELAY_PROBE_S wall-clock seconds, DNS and every address
-included, leaves the hook passing (j626, the 2026-11-05 relay-down drill). A
-session that runs the watch again on the turn the exit wakes it (ADR-022 rule 2)
-has a watch by its Stop and passes before the marker is read; so the marker
-only keeps the hook from reminding a session that did not, for up to
-RELAY_DOWN_S while the relay is silent; watch-nudge.py reads the same marker with
-no probe. Dropping both checks is j1122. The
-hook never removes the marker: the next fetch the relay answers does; one that
-outlives RELAY_DOWN_S is asked again without a probe. Where the account's transport mode makes the carrier the primary (carrier-record, carrier-only:
-the relay is then a mirror whose silence ends no watch) the marker means the carrier, and the one probe is the
-carrier's own socket, asked its `status` (carrier_answers): an answer lifts the silence, none leaves it, a socket
-that is not there is none. A mode that cannot be read is the relay's probe, as before the modes existed. A session that was asked
-less than WINDOW_S ago passes before any probe is made.
+A watch that ended on an unreachable primary (exit 5) is no reason to stay quiet: ADR-022 rule 2 has the session run it
+again, and one that did not is asked here like any other session without a watch. No file a watch leaves is read for it.
 
 It passes, printing nothing, when: stop_hook_active; no harness ancestor; the
 session has no fabric binding holding a role (config.watch_can_run: only a
@@ -59,21 +40,14 @@ import glob
 import importlib.util
 import json
 import os
-import socket
 import sys
-import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 
 FABRIC_ROOT = os.environ.get("AGENT_FABRIC_ROOT") or os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 WINDOW_S = 300
 STATE_FILE = "watch-on-stop.json"
 KEEP_S = 86400
-RELAY_DOWN_S = 3600
-RELAY_PROBE_S = 2
 COMMAND = "gzcoord-inbox --until-delivery"
 REASON = ("No GZCoord inbox watch is running for this session, so no message can wake it. Before you finish, start it "
           "in the background: Bash(command: '" + COMMAND + "', run_in_background: true, timeout: 7200000, "
@@ -180,87 +154,6 @@ def lock_holder_is_watch(procs: dict, run_dir: str | None = None) -> bool:
     return False
 
 
-def relay_down(now: float, run_dir: str | None = None) -> bool:
-    """A watch of this login gave up on the relay less than RELAY_DOWN_S ago. A marker that cannot be read, or
-    whose time is in the future, is no marker: the hook then asks as it always did, the safe side."""
-    run_dir = run_dir or os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    for path in glob.glob(os.path.join(run_dir, "agent-fabric", "gzcoord-inbox-*.relay-down")):
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                if 0 <= now - float(fh.read(64).strip()) < RELAY_DOWN_S:
-                    return True
-        except (OSError, ValueError):
-            continue
-    return False
-
-
-def relay_answers(url: str | None) -> bool:
-    """One request to the relay; True for any HTTP response, an error status included. The relay's own
-    address is called directly: a proxy answering for it would say nothing about the relay. urlopen's timeout
-    is per socket operation, so DNS, each address tried and a status line dripped byte by byte add up; the
-    wall clock is bounded here instead, by a daemon thread joined for RELAY_PROBE_S. No answer in time is
-    "did not answer", and the thread is left to die with the hook."""
-    if not url or urllib.parse.urlsplit(url).scheme not in ("http", "https"):
-        return False
-    answered: list[bool] = []
-
-    def probe() -> None:
-        try:
-            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=RELAY_PROBE_S).close()
-            answered.append(True)
-        except urllib.error.HTTPError:
-            answered.append(True)
-        except Exception:  # noqa: BLE001 - refused, timed out, DNS, TLS, a bad URL: the relay did not answer
-            pass
-
-    t = threading.Thread(target=probe, daemon=True)
-    t.start()
-    t.join(RELAY_PROBE_S)
-    return bool(answered)
-
-
-def carrier_answers(run_dir: str | None = None) -> bool:
-    """One `status` request to the carrier's adapter socket ($XDG_RUNTIME_DIR/agent-fabric/gzcoord-carrier.sock,
-    CARRIER-CONTRACT.md §6), bounded by RELAY_PROBE_S wall-clock seconds like the relay's probe; True for an
-    `ok` answer. No socket, a refusal, a reply that is not JSON and no answer in time are all "did not answer"."""
-    run_dir = run_dir or os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    path = os.path.join(run_dir, "agent-fabric", "gzcoord-carrier.sock")
-    answered: list[bool] = []
-
-    def probe() -> None:
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(RELAY_PROBE_S)
-                s.connect(path)
-                s.sendall(b'{"op":"status"}\n')
-                buf = b""
-                while b"\n" not in buf:
-                    chunk = s.recv(65536)
-                    if not chunk:
-                        break
-                    buf += chunk
-            if json.loads(buf.split(b"\n", 1)[0]).get("ok") is True:
-                answered.append(True)
-        except Exception:  # noqa: BLE001 - no socket, refused, torn, not JSON, timed out: the carrier did not answer
-            pass
-
-    t = threading.Thread(target=probe, daemon=True)
-    t.start()
-    t.join(RELAY_PROBE_S)
-    return bool(answered)
-
-
-def carrier_leads() -> bool:
-    """The account's transport mode has the carrier as the primary (gzcoord/transport/mode.py). Anything that keeps the mode
-    from being read is False: the relay's probe is the answer that existed before the modes."""
-    sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
-    try:
-        from gzcoord.transport import mode
-        return mode.read(None)["mode"] != mode.RELAY_RECORD
-    except (Exception, SystemExit):  # noqa: BLE001 - an unreadable mode is no reason to block or to pass
-        return False
-
-
 _identity = None
 
 
@@ -326,25 +219,8 @@ def integrated(cwd: str | None, session: str | None) -> bool:
     return launched_project(cwd, session) is not None
 
 
-def configured_relay_url(cwd: str | None, session: str | None) -> str | None:
-    """The project's relay, for the probe outside the carrier-primary modes; None where it names none (the probe then
-    says "did not answer", which passes the stop: a relay nobody names is not one to block on)."""
-    project = launched_project(cwd, session)
-    if project is None:
-        return None
-    sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
-    try:
-        from gzcoord.inbox_parts.config import integration_config
-        cfg = integration_config(project)
-    except (Exception, SystemExit):  # noqa: BLE001
-        return None
-    url = cfg.get("relay_url") if cfg["configured"] else None
-    return url if isinstance(url, str) else None
-
-
 def decide(payload: dict, procs: dict, now: float, path: str, is_integrated=integrated,
-           own_pid: int | None = None, run_dir: str | None = None, meminfo: str = "/proc/meminfo",
-           relay_url: str | None = None, carrier_primary: bool | None = None) -> dict | None:
+           own_pid: int | None = None, run_dir: str | None = None, meminfo: str = "/proc/meminfo") -> dict | None:
     if payload.get("stop_hook_active"):
         return None
     session_id = payload.get("session_id")
@@ -353,17 +229,9 @@ def decide(payload: dict, procs: dict, now: float, path: str, is_integrated=inte
     session = harness_pid(procs, own_pid or os.getpid())
     if session is None or has_watch(procs, session, run_dir):
         return None
-    # Cheapest guard first: a Stop inside WINDOW_S passes without paying for the relay probe.
+    # Cheapest guard first: a Stop inside WINDOW_S passes before the identity lookup.
     if recently_blocked(path, session_id, now):
         return None
-    # relay_url and carrier_primary are passed in by tests; otherwise the project's own relay and the account's mode,
-    # looked up only when a marker stands.
-    if relay_down(now, run_dir):
-        if (carrier_leads() if carrier_primary is None else carrier_primary):
-            if not carrier_answers(run_dir):
-                return None
-        elif not relay_answers(relay_url or configured_relay_url(payload.get("cwd"), session_id)):
-            return None
     if not is_integrated(payload.get("cwd"), session_id):
         return None
     remember(path, session_id, now)

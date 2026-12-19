@@ -85,13 +85,7 @@ class Watch(unittest.TestCase):
             json.dump({"hosts": {P.ME["host"]: {"operator": operator or "someone-else"}}, "placement": {}}, fh)
         return path
 
-    def login(self):
-        return subprocess.run(["id", "-un"], capture_output=True, text=True, timeout=10).stdout.strip()
-
-    def marker(self, w):
-        return os.path.join(w.env["XDG_RUNTIME_DIR"], "agent-fabric", f"gzcoord-inbox-{self.login()}.relay-down")
-
-    def test_a_carrier_that_is_not_running_is_waited_out_to_the_deadline_with_its_line_and_no_marker(self):
+    def test_a_carrier_that_is_not_running_is_waited_out_to_the_deadline_with_its_line(self):
         for operator in (False, True):
             w = self.world([C.urec(5)])
             w.carrier.close()                                     # the socket is gone: no carrier
@@ -106,7 +100,6 @@ class Watch(unittest.TestCase):
                 self.assertIn("OBSERVATION to fabric-coordinator", r.stdout, "anyone else is told what they can do")
                 self.assertNotIn("fabric-ctl", r.stdout)
         self.assertIn("carrier", r.stdout)
-        self.assertFalse(os.path.exists(self.marker(w)), "no give-up, so no Stop-hook marker")
         self.assertNotIn("subject-5", r.stdout, "a carrier that is down shows nothing")
 
 
