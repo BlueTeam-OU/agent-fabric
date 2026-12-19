@@ -313,6 +313,108 @@ def test_hook_survives_a_nul_in_an_import_token(tmp: str) -> None:
     assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
 
 
+def track(wc: str, *paths: str) -> None:
+    subprocess.run(["git", "-C", wc, "add", "--", *paths], check=True, env=git_env(), timeout=60)
+
+
+def _with_timeout(fn, seconds: float = 20):
+    """fn() on a thread joined with a bound: a regression that opens a FIFO blocks that thread, not the suite."""
+    box: list = []
+    t = threading.Thread(target=lambda: box.append(fn()), daemon=True)
+    t.start()
+    t.join(timeout=seconds)
+    assert not t.is_alive(), "the call blocked (a FIFO was opened?)"
+    return box[0]
+
+
+def test_tree_file_problem_refuses_an_in_tree_fifo(tmp: str) -> None:
+    hook = load_hook()
+    wc = os.path.join(tmp, "wc"); os.makedirs(wc)
+    fifo = os.path.join(wc, "pipe"); os.mkfifo(fifo)
+    assert _with_timeout(lambda: hook.tree_file_problem(os.path.realpath(fifo), wc)) == "is not a regular file"
+    with open(os.path.join(wc, "plain"), "w", encoding="utf-8") as fh:   # positive control: a regular file passes
+        fh.write("x")
+    assert hook.tree_file_problem(os.path.realpath(os.path.join(wc, "plain")), wc) is None
+
+
+def test_hook_refuses_an_in_tree_fifo_behind_a_link(tmp: str) -> None:
+    hook = load_hook()
+    def fifo(wc: str) -> None:
+        os.remove(os.path.join(wc, "AGENTS.md"))
+        os.mkfifo(os.path.join(wc, "pipe"))
+        os.symlink("pipe", os.path.join(wc, "AGENTS.md"))
+    ctx = agents_md_ctx(_sub(tmp, "a"), None, setup=fifo)
+    _notice_only(ctx)
+    assert "is not a regular file" in ctx, ctx
+    wc = os.path.join(tmp, "wc")
+    roles = os.path.join(wc, ".agent-fabric", "roles"); os.makedirs(roles)
+    os.mkfifo(os.path.join(wc, "pipe"))
+    os.symlink(os.path.join("..", "..", "pipe"), os.path.join(roles, "db-admin.md"))
+    out = "\n".join(_with_timeout(lambda: hook.project_layer("db-admin", "p", wc)))
+    assert "no remit for db-admin" in out and "was not read: is not a regular file" in out, out
+
+
+def test_hook_refuses_an_in_tree_untracked_link_target(tmp: str) -> None:
+    hook = load_hook()
+    for n, name in enumerate((".env", os.path.join(".git", "config"))):
+        def link(wc: str, name=name) -> None:
+            if name == ".env":
+                with open(os.path.join(wc, ".env"), "w", encoding="utf-8") as fh:
+                    fh.write("IN-TREE-SECRET-TEXT\n")
+            os.remove(os.path.join(wc, "AGENTS.md"))
+            os.symlink(name, os.path.join(wc, "AGENTS.md"))
+        ctx = agents_md_ctx(_sub(tmp, f"a{n}"), None, setup=link)
+        _notice_only(ctx, "IN-TREE-SECRET-TEXT")
+        assert "git does not track" in ctx and "[remote" not in ctx, ctx
+        wc = os.path.join(tmp, f"wc{n}")
+        git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
+        roles = os.path.join(wc, ".agent-fabric", "roles"); os.makedirs(roles)
+        with open(os.path.join(wc, ".env"), "w", encoding="utf-8") as fh:
+            fh.write("IN-TREE-SECRET-TEXT\n")
+        os.symlink(os.path.join("..", "..", name), os.path.join(roles, "db-admin.md"))
+        out = "\n".join(hook.project_layer("db-admin", "p", wc))
+        assert "no remit for db-admin" in out and "git does not track" in out, out
+        assert "IN-TREE-SECRET-TEXT" not in out and "[remote" not in out, out
+
+
+def test_hook_refuses_a_link_when_git_cannot_say(tmp: str) -> None:
+    """No repository: the link's target is unknown, so refused (the positive control is the tracked case above)."""
+    hook = load_hook()
+    wc = os.path.join(tmp, "wc"); os.makedirs(wc)
+    with open(os.path.join(wc, "real.md"), "w", encoding="utf-8") as fh:
+        fh.write("X\n")
+    os.symlink("real.md", os.path.join(wc, "AGENTS.md"))
+    ceiling = {"GIT_CEILING_DIRECTORIES": tmp}
+    old = {k: os.environ.get(k) for k in ceiling}
+    os.environ.update(ceiling)   # not stripped from the call's own env: only GIT_* repository selectors matter, none set
+    try:
+        try:
+            hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100)
+        except OSError as exc:
+            assert "git does not track" in str(exc), exc
+        else:
+            raise AssertionError("a link into a directory with no repository was read")
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def test_hook_still_loads_an_untracked_agents_md_named_directly(tmp: str) -> None:
+    ctx = agents_md_ctx(tmp, None)   # git init'd, nothing added
+    assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
+
+
+def test_hook_survives_a_fifo_as_claude_md(tmp: str) -> None:
+    def fifo(wc: str) -> None:
+        os.mkfifo(os.path.join(wc, "CLAUDE.md"))
+    result: list = []
+    def run() -> None:
+        result.append(agents_md_ctx(tmp, None, setup=fifo))
+    t = threading.Thread(target=run, daemon=True); t.start(); t.join(timeout=30)
+    assert not t.is_alive(), "the hook blocked on a FIFO CLAUDE.md"
+    assert result[0].count("AGENTS-MD-MARKER rule") == 1, result[0]
+
+
 def test_hook_never_follows_a_remit_directory_link_out_of_the_tree(tmp: str) -> None:
     hook = load_hook()
     outside = os.path.join(tmp, "outside"); os.makedirs(outside)
@@ -353,13 +455,16 @@ def test_hook_follows_links_that_stay_inside_the_tree(tmp: str) -> None:
         os.makedirs(os.path.join(wc, "docs"))
         os.rename(os.path.join(wc, "AGENTS.md"), os.path.join(wc, "docs", "agents.md"))
         os.symlink(os.path.join("docs", "agents.md"), os.path.join(wc, "AGENTS.md"))
+        track(wc, "docs/agents.md")
     ctx = agents_md_ctx(_sub(tmp, "a"), None, setup=link)
     assert ctx.count("AGENTS-MD-MARKER rule") == 1 and "could not be read" not in ctx, ctx
     wc = os.path.join(tmp, "wc")
+    git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
     roles = os.path.join(wc, ".agent-fabric", "roles"); os.makedirs(roles)
     with open(os.path.join(roles, "base.md"), "w", encoding="utf-8") as fh:
         fh.write("IN-TREE-REMIT\n")
     os.symlink("base.md", os.path.join(roles, "db-admin.md"))
+    track(wc, ".agent-fabric/roles/base.md")
     out = "\n".join(hook.project_layer("db-admin", "p", wc))
     assert "IN-TREE-REMIT" in out and "was not read" not in out, out
 
@@ -1230,6 +1335,12 @@ def main() -> int:
              test_hook_does_not_load_agents_md_when_claude_md_is_the_same_file,
              test_hook_never_follows_a_remit_link_out_of_the_tree,
              test_hook_follows_links_that_stay_inside_the_tree,
+             test_tree_file_problem_refuses_an_in_tree_fifo,
+             test_hook_refuses_an_in_tree_fifo_behind_a_link,
+             test_hook_refuses_an_in_tree_untracked_link_target,
+             test_hook_refuses_a_link_when_git_cannot_say,
+             test_hook_still_loads_an_untracked_agents_md_named_directly,
+             test_hook_survives_a_fifo_as_claude_md,
              test_hook_survives_a_nul_in_an_import_token,
              test_hook_never_follows_a_remit_directory_link_out_of_the_tree,
              test_hook_strips_front_matter_from_a_crlf_remit,
