@@ -1702,7 +1702,7 @@ class MemorySecondAsk(unittest.TestCase):
         if what == "whole":
             self.part(rid, 2)
 
-    def drain(self, plan: list[str]) -> subprocess.CompletedProcess:
+    def drain(self, plan: list[str], flags: tuple[str, ...] = ("--json",)) -> subprocess.CompletedProcess:
         stop = threading.Event()
 
         def run() -> None:
@@ -1715,7 +1715,7 @@ class MemorySecondAsk(unittest.TestCase):
         t = threading.Thread(target=run, daemon=True)
         t.start()
         try:
-            return run_ctl(self, self.relay.url(), registry_file(self), ["db-admin", "memory", "--json", "--out", self.out, "--timeout", "3"])
+            return run_ctl(self, self.relay.url(), registry_file(self), ["db-admin", "memory", *flags, "--out", self.out, "--timeout", "3"])
         finally:
             stop.set()
             t.join(5)
@@ -1737,6 +1737,11 @@ class MemorySecondAsk(unittest.TestCase):
         self.assertNotEqual(*[r["id"] for r in self.requests()])
         self.assertTrue(self.tar_written())
 
+    def test_the_table_names_the_account_the_second_ask_healed(self):
+        res = self.drain(["none", "whole"], flags=())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("answered on the second ask: db-admin", res.stdout)
+
     def test_a_reply_short_of_its_parts_is_healed_by_the_second_ask(self):
         res = self.drain(["partial", "whole"])
         self.assertEqual((res.returncode, len(self.requests())), (0, 2), res.stderr)
@@ -1756,6 +1761,61 @@ class MemorySecondAsk(unittest.TestCase):
         self.assertEqual((res.returncode, len(self.requests())), (1, 2), res.stderr)
         self.assertNotIn("second_ask", json.loads(res.stdout))
         self.assertFalse(self.tar_written())
+
+    def test_two_bundles_split_over_two_short_asks_are_written_from_neither_mixed(self):
+        tar_a = tar_with({"format": "agent-fabric-drain/1", "agent": "db-admin", "host": H})
+        tar_b = tar_with({"format": "agent-fabric-drain/1", "agent": "db-admin", "host": H})
+
+        def bundle(slug, wc, tar):
+            return {"slug": slug, "working_copy": wc, "files": 1, "status": "ok", "sha256": hashlib.sha256(tar).hexdigest(), "parts": 1}
+
+        def ask(nth, slug, tar):
+            rid = self.requests()[nth]["id"]
+            reply_record(self.relay, f"{H}/db-admin", rid, "memory", {"memory": {"status": "ok", "bundles": [
+                bundle("a", "/h/db-admin/projects/ga", tar_a), bundle("b", "/h/db-admin/projects/gb", tar_b)]}, "parts": 2})
+            reply_record(self.relay, f"{H}/db-admin", rid, "memory", {"part": {"slug": slug, "part": 1, "parts": 1, "chunk": base64.b64encode(gzip.compress(tar)).decode()}})
+        stop = threading.Event()
+
+        def run() -> None:
+            done = 0
+            while not stop.is_set():
+                if len(self.requests()) > done:
+                    ask(done, *(("a", tar_a) if done == 0 else ("b", tar_b)))
+                    done += 1
+                time.sleep(0.05)
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        try:
+            res = run_ctl(self, self.relay.url(), registry_file(self), ["db-admin", "memory", "--json", "--out", self.out, "--timeout", "3"])
+        finally:
+            stop.set()
+            t.join(5)
+        self.assertEqual((res.returncode, len(self.requests())), (1, 2), res.stderr)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "db-admin"))), ["ga.tar"], "the first ask's bundle alone; the second ask wrote nothing")
+        with open(os.path.join(self.out, "db-admin", "ga.tar"), "rb") as fh:
+            self.assertEqual(fh.read(), tar_a)
+        self.assertNotIn("second_ask", json.loads(res.stdout))
+
+    def test_the_second_ask_waits_a_bounded_time_not_the_whole_timeout_again(self):
+        """A silent account costs --timeout plus SECOND_ASK_S: the scheduled drain kills fabric-ctl at --timeout + 60 s."""
+        clock = [1000.0]
+        posts: list[dict] = []
+
+        def call(path, method="GET", body=None, **_kw):
+            if method == "POST":
+                posts.append(json.loads(json.loads(body)["content"]))
+                return {"seq": len(posts), "id": f"id-{len(posts)}"}
+            return {"messages": []}
+
+        def sleep(n):
+            clock[0] += n
+        who = {"host": H, "agent": ME["agent"], "project": "agent-fabric"}
+        lines: list[str] = []
+        rc = ctl.main(["all", "memory", "--json", "--out", self.out, "--timeout", "600"], registry=registry_file(self), call=call,
+                      out=lines.append, err=lambda _m: None, sleep=sleep, now=lambda: clock[0], who=who, token="t")
+        self.assertEqual((rc, len(posts)), (1, 2), lines)
+        self.assertLessEqual(clock[0] - 1000.0, 600 + ctl.SECOND_ASK_S + 5)
+        self.assertGreaterEqual(clock[0] - 1000.0, 600)
 
     def test_a_partial_first_answer_stays_the_row_when_the_second_gives_nothing(self):
         res = self.drain(["partial", "none"])
