@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-10-13, in the session ("accept it")
 **Decision Makers:** the owner; drafted by fabric-coordinator
-**Scope:** the repository's instruction file (`AGENTS.md`, `CLAUDE.md`) and the workspace template (`runtime/claude-code/workspace/CLAUDE.md`); a harness adapter beside `runtime/claude-code/` (`runtime/codex/`, to be built); the launcher's harness choice and the binding that records it (`identities/schemas/binding.schema.json`); the guards' Codex wiring; the `openai` provider's coding classes (`routing/capabilities.json`, `routing/effort.json`); the ChatGPT credential path through the gateway
+**Scope:** the repository's instruction file (`AGENTS.md`, `CLAUDE.md`) and the workspace template (`runtime/claude-code/workspace/CLAUDE.md`); a harness adapter beside `runtime/claude-code/` (`runtime/codex/`, to be built); the launcher's harness choice and the binding that records it (`identities/schemas/binding.schema.json`); the guards' Codex wiring; the `openai` provider's coding classes (`routing/capabilities.json`, `routing/effort.json`); the ChatGPT credential path through the gateway; the session-start hook's `AGENTS.md` and remit reads (`runtime/claude-code/hooks/session-start.py`)
 **Pillar:** P1
 **Class:** engine
 
@@ -177,6 +177,19 @@ ADR-038's line: no login holds a secret it does not need.
     cannot read a binding; it checks the trailer's form only, a tripwire
     with the usual limits (text anyone can type, `--no-verify` skips the
     hook), which makes a hand-written trailer visible, not impossible.
+11. Where Claude Code would not load a working copy's `AGENTS.md` (no
+    `CLAUDE.md` imports it), the session-start hook gives it as
+    context, beside the role's remit (`.agent-fabric/roles/<role>.md`).
+    It reads either only as a file of the tree: a regular file whose
+    real path lies inside the working copy's real root, and, when a
+    link was followed to reach it, a file git tracks there. An
+    untracked target (`.env`, `.git/config`, a key kept beside the
+    tree), a FIFO or a device is refused, and the refusal is one line
+    of context, as an unreadable or oversized file is: a committed link
+    is the repository's say-so, never the owner's, and the repository
+    vouches for nothing it does not track. A file named directly is
+    read tracked or not, since a fresh project's `AGENTS.md` is the
+    owner's own (A 2026-12-20).
 
 ## 6. Consequences
 
@@ -233,3 +246,4 @@ The body above reads current; each change's full note is in [history/ADR-054-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-10-13 | the review engine starts Codex behind the gateway as a session will | §5 rule 7 |
+| 2026-12-20 | the session-start hook reads a link only to a tracked regular file of the tree | §5 rule 11 |

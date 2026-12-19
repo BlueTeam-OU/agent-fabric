@@ -1534,6 +1534,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   PR gets the review class, not Codex, as its review (§5 rules 8-10).
 - A 2026-10-13 — reviews start Codex by the session's gateway path, each
   component with its own gateway-local key (§5 rule 7).
+- A 2026-12-20 — the session-start hook gives `AGENTS.md` and the remit
+  only as a regular file inside the tree; a followed link must reach a
+  file git tracks, so `.env`, `.git/config` or a FIFO is refused in one
+  line (§5 rule 11).
 
 ### ADR-055 — Model availability is rediscovered by each run; the control plane reports it to people; a review diverts only when its engine is the only one required (Proposed)
 
