@@ -2865,7 +2865,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             replies.append(r)
             want.discard(r["from"])
             by_hostexec.add(r["from"])
-    healed: set[str] = set()   # logins whose second ask gave a whole answer
+    healed: set[str] = set()   # addresses (host/login, as `want` holds them) whose second ask gave a whole answer
     if args["op"] == "memory" and _sink is None:
         # An answer that reached the coordinator while its InterWeave child was being restarted is lost with no trace on the
         # asker's side (j336): a memory read is idempotent, so each account that gave no answer or only some of its parts is asked
