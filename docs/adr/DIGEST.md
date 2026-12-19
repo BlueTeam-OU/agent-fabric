@@ -838,11 +838,15 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-16 — `worktree` says `fetched`, when the ref `ahead` counts
   from last moved, from its log or else the clone's; it runs beside the
   read loop (§2).
+- A 2026-12-19 — a memory reply's records leave in order, each
+  settled; a transient failure is retried under the same id within
+  100 s and the request's `ttl_s`; the fan-out within its own budget;
+  the asker's inbound leg in its own child restart stays open (r18).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
-  control parity.
+  control parity, BACKOFF_S, PARTS_BOUND_S.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process

@@ -876,3 +876,45 @@ It also runs beside the control agent's read loop, as an action does
 behind them. Its 105 s budget is unchanged. Built by python-dev in #896
 (j325's contract, `tools/fabric/control/worktree.py`, agentd's
 `BESIDE_LOOP_OPS`); recorded by fabric-coordinator, job j1543.
+
+
+### Amendment 2026-12-19 — A memory reply's parts and the fan-out's sends are retried, in order, within a bound
+
+A fleet-wide `fabric-ctl all memory` (j1501, 2026-12-14) left 6 of 31
+accounts short, and two runs from the coordinator (j931, 2026-12-16)
+lost 17, then 10, of 33 requests before they left. Both losses were on
+the sending side: each part had one send of 10 s, a child idle for 5 s
+was killed as wedged with every send it held, and a failed send was
+only a journal line, with no relay copy under `carrier-only`.
+
+Rule 18 now says how a memory reply's records and the fan-out's sends
+are made. A memory reply's records leave in order from one thread, each
+settled before the next. One whose send failed for a transient reason
+is handed over again, the same record under the same id, after
+`BACKOFF_S` and once the child is ok, until the lesser of 100 s and
+what is left of the request's `ttl_s`, and never under one 10 s send, so
+a request that expired while it was answered still has its parts tried
+once. A failure no wait changes (the channel off, a refused line, a
+roster miss, a refused loopback) fails at once. A record unsent at the
+bound, and each after it, is journalled with its part n of m and both
+ids. Every other reply is tried once. The fan-out hands a failed
+request's send over again inside its own budget, the lesser of the
+ask's wait and the request's `ttl_s`, and a later never-sent reason
+never replaces an earlier uncertain one. No re-ask by `fabric-ctl` was
+needed for the sending side.
+
+The bullet before it said a send never outlives its request's `ttl_s`.
+That holds for a request's send; a reply's send has its own 10 s, as it
+had before #907, and the bullet now says so.
+
+Read back on 2026-12-19 from the coordinator, with 25 of 33 checkouts
+holding the merge: run 3 had 30 of 33 accounts answer, one of them
+incomplete, and nothing unsent; run 4 had 33 of 33. Each of run 3's
+four short accounts journalled its answer as sent in the seconds the
+coordinator's own child was killed as wedged. That inbound leg is not
+covered here: python-dev holds it open (j336), to end either as the
+restarted child keeping its queue or as `fabric-ctl` asking again for
+what is missing. The read-back is blueteam-fabric's live check
+`2026-12-15-coordinator-fan-in-bucket.md` (j1531). Built by python-dev
+in #907 (j329, j334; `tools/fabric/gzcoord/carrier/control_link.py`,
+agentd's `PARTS_BOUND_S`); recorded by fabric-coordinator, job j1519.
