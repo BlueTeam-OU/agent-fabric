@@ -647,6 +647,12 @@ def main() -> int:
                        ("a here-string piped into an aliased shell",
                         "alias g=bash\ncat <<< 'kill 4321{6..8}' | g"),
                        ("a here-string piped into $SHELL", "cat <<< 'kill 4321{6..8}' | $SHELL"),
+                       # j1561: bash removes the quotes from a command word before it runs it.
+                       ("a here-string piped into a double-quoted shell", "cat <<< 'kill 4321{6..8}' | \"bash\""),
+                       ("a here-string piped into a single-quoted shell", "cat <<< 'kill 4321{6..8}' | 'sh'"),
+                       ("a here-string piped into a shell split by empty quotes",
+                        "cat <<< 'kill 4321{6..8}' | b\"\"ash"),
+                       ("a here-string piped into a backslashed shell", "cat <<< 'kill 4321{6..8}' | \\bash"),
                        ("a data reader's name at a path that is no system bin", "./grep kill f{1,2}.log"),
                        # Round 12 section 2: a case arm's `)` ends lift()'s substitution early, and a subshell on a
                        # later line of a text the scan could not split; a substitution mark or a newline keeps it.

@@ -975,9 +975,17 @@ def _runs_a_shell(rest: str) -> bool:
     in an argument run nothing, and searching the raw text for the names denied data-only commands main passes
     (review of #694, round 1 F2). The cost, accepted: a shell's name as another program's argument (`ls ~/sh`, pinned
     in the tests, or `which bash`) beside a dropped body keeps it judged, since that program may be the wrapper. `.` and `source` only as the command word: no wrapper execs a builtin, and `git
-    add .` is common. A quoted shell (`fi | "bash"`) is not seen here, and a variable one (`fi | $SHELL`) is
+    add .` is common. The command word is read once more with its quotes removed, so a quoted shell (`fi | "bash"`,
+    `| b""ash`; j1561) is seen; a quoted shell's name as an argument is not. A variable shell (`fi | $SHELL`) is
     _may_alias's; a `{` or `(` left open on its line is caught by heredoc_operators instead. Linear in the text: a
     regex here once crossed every blank line from every line start (review of #694, round 1 F3)."""
+    # The command word with its quotes removed, as _may_alias reads it: bash runs `"bash"`, `'sh'`, `b""ash` and `\bash`
+    # as the shell, which the blanked text below shows as underscores (j1561).
+    for words in segments(rest):
+        plain = [re.sub(r"[\\'\"]", "", w) for w in words]
+        i = _command_word(plain)
+        if i < len(plain) and os.path.basename(plain[i]) in BLOCK_SHELLS:
+            return True
     for words in segments(_blank_quoted(rest)):
         i = _command_word(words)
         if i < len(words) and os.path.basename(words[i]) in BLOCK_SHELLS:
