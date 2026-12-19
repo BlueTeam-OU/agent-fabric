@@ -175,8 +175,8 @@ the same command asks on one account and not on another.
     landed, attached or
     detached, never the one it runs in nor one a live session stands in
     (by the session registry below, or `AGENT_FABRIC_BRANCHES_KEEP`),
-    nor one a queued, active, paused or blocked job of the login names
-    as its worktree; a job list that cannot be read, or a record in it
+    nor one a queued, active, paused, blocked or handing-over job of the
+    login names as its worktree; a job list that cannot be read, or a record in it
     the sweep does not understand, keeps every worktree (A 2026-10-24);
     a branch with commits off it is kept and brought to the person.
     A branch a queued, active, paused, blocked or handing-over job of
