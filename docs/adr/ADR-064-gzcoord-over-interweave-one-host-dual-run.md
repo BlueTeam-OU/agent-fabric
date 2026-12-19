@@ -307,10 +307,11 @@ address, where the relay's `sender` is a claim (ADR-033 §6).
     and read, never to choose a transport: by the presence ask, which also posts
     to the relay outside `carrier-only` while control rides the relay, and
     under `control_carrier` InterWeave alone reads no mode (ADR-029 rule 18);
-    by the carrier's position report, given in `carrier-only`; by the
-    Stop hook, which probes the relay in `relay-record` and the carrier
-    otherwise; and by an addressed send, only to decide whether to say
-    that the presence child's relay token cannot be used (A 2026-11-28). A REQUEST's job intake runs `fabric-ctl` and is
+    by the carrier's position report, given in `carrier-only`; and by
+    an addressed send, only to decide whether to say
+    that the presence child's relay token cannot be used (A 2026-11-28).
+    The Stop hook reads no mode and probes neither the relay nor the
+    carrier (A 2026-12-19). A REQUEST's job intake runs `fabric-ctl` and is
     control's (ADR-029 rule 18). Every account is in
     `carrier-only` (A 2026-11-28), its word given on the fleet's
     `carrier-record` soak, the carrier-outage drill, and two accounts in
@@ -615,3 +616,4 @@ The body above reads current; each change's full note is in [history/ADR-064-ame
 | 2026-12-08 | The sending carrier rings a session's claude endpoint after its receipt | §5 rule 15: a doorbell per direct `TO` delivery, best effort, after the receipt; `TO-ROLE`, broadcast, self and presence ring nothing; a `claude` process that is no session passes `--strict-mcp-config`; the inbox stays the delivery of record. §6: a channel session's second turn and a third direct message per delivery |
 | 2026-12-12 | A roster change reaches a running pair at the next upgrade fabric | §5 rule 2: a running pair re-rendered and restarted by `upgrade fabric` when the roster's render differs, under the install/start/stop lock; a pair not both running renders at its next start (ADR-029 rule 18, #727). Rule 14: the re-render's restart is checked; the old file put back only on a failed restart, a failed check reported and the new file kept |
 | 2026-12-15 | A coordinator's profile takes the fleet's fan-in: its daemon-wide direct bucket is the sum of its peers' | §5 rule 2: a fabric-coordinator holder's profile renders `global_per_minute` 120 and `global_burst` 32 per other valid row, held to 60000 and 2048; every other profile and the per-peer pair keep InterWeave's defaults (F4 of InterWeave's 2026-11-17 fleet run) |
+| 2026-12-19 | the Stop hook reads no mode file and probes no transport | §5 rule 11: the mode file's readers no longer include the Stop hook, which probed the relay or the carrier by the mode; it probes neither (#909 round 1 F4) |

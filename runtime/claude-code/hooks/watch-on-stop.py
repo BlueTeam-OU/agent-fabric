@@ -24,8 +24,9 @@ refuses a second, so asking this session for one would only loop. A lock
 naming a pid that is gone, or that is no watch, counts for nothing. The
 lock directory is passed in as `run_dir`, so a test supplies its own.
 
-A watch that ended on an unreachable primary (exit 5) is no reason to stay quiet: ADR-022 rule 2 has the session run it
-again, and one that did not is asked here like any other session without a watch. No file a watch leaves is read for it.
+The watch has no give-up exit (ADR-022 rule 2), so a session without a running
+watch is asked here like any other, whatever ended its watch. No file a watch
+leaves is read, and no mode file, relay or carrier is probed.
 
 It passes, printing nothing, when: stop_hook_active; no harness ancestor; the
 session has no fabric binding holding a role (config.watch_can_run: only a

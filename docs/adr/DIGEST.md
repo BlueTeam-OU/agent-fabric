@@ -957,6 +957,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
 - A 2026-11-28 — W15: one transport, the mode picks none: InterWeave alone carries GZCoord in every mode since #723; no session start brings the relay up, the unit alone keeps it; rule 7's trigger is the account's own carrier (§2, §5 rules 5 and 7, §6, §8).
 - A 2026-12-02 — gate 3: control leaves the relay too (ADR-029 A 2026-12-02); the relay carries neither GZCoord nor control and stays up until its retirement record (§2, §6, §7, §8).
+- A 2026-12-19 — the Stop hook reads no mode file and probes neither
+  the relay nor the carrier; `fabric-status`'s inbox line is the one
+  reader of the relay's cursor outside `carrier-only` (§2).
 - Keywords: transport, relay, Claude-Bridge, claude-bridge,
   gzcoord-relay, human relay, fallback, Telegram, adapter contract,
   channel, gzapp:gzcoord, bridge token, central, single point of failure.
@@ -1749,6 +1752,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-15 — a fabric-coordinator holder's profile takes the fan-in:
   its daemon-wide direct bucket is 120 a minute and 32 burst per peer,
   held to 60000 and 2048; others keep the defaults (§5 rule 2).
+- A 2026-12-19 — the Stop hook is no reader of the mode file: it probes
+  neither the relay nor the carrier; the readers are the presence ask,
+  the position report and the send's token line (§5 rule 11).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel, re-render, fan-in, inbound rate limit, Overloaded.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
