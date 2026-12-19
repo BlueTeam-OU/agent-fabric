@@ -76,8 +76,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             claude and the gateway path, which also approves the local key
             there; none for --help), `projects.<dir>` trust there (the three keys
             of workspace_trust) when the start folder's git top is a drain copy
-            (workspace_trust.drain_copies), or its origin remote is one a
-            registered project lists (workingcopy.resolve, project_for_remote): then for that top and, for a linked worktree,
+            (workspace_trust.drain_copies), or its origin remote is one the
+            project workingcopy.resolve names lists itself: then for that top and, for a linked worktree,
             its main checkout, only when a key changes (ADR-009 A 2026-12-19);
             on every provider, never on a help or version read, the agent files (install-agent-files.sh; none
             for --help), $STATE_DIR/launch-provider.json after they are

@@ -1263,6 +1263,23 @@ print("a" * 40, "b" * 40)
             out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
             check("a registered job copy that also carries its marker is still trusted, with its main checkout",
                   trusted_dirs() == sorted([os.path.realpath(job_copy), os.path.realpath(main_co)]), out[-300:])
+            # A remote two projects share is both's; the marker names the second, which project_for_remote would not return (review 3, F2).
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {
+                "other-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]},
+                "fixture-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]}}}))
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a copy of a remote two projects share, its marker naming the second, is trusted with its main checkout",
+                  trusted_dirs() == sorted([os.path.realpath(job_copy), os.path.realpath(main_co)]), out[-300:])
+            put(f"{job_copy}/.agent-fabric-project", "unlisted-proj\n")
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {
+                "other-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]},
+                "unlisted-proj": {"remotes": ["https://example.org/acme/elsewhere.git"]}}}))
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("…and a marker naming a project that does not list the copy's remote earns none",
+                  trusted_dirs() == [], out[-300:])
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {"fixture-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]}}}))
             rm(f"{main_co}/.agent-fabric-project", f"{job_copy}/.agent-fabric-project")
             put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true, "projects": []}\n')
             out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)

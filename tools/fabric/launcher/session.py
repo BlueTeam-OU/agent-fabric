@@ -419,7 +419,7 @@ def trust_project_copy(wc: str, home: str, env: dict) -> None:
     Claude Code 2.1.332 stops at its trust prompt in a linked worktree unless the worktree or its MAIN CHECKOUT is trusted;
     a trusted ~/projects covers neither, because its walk ends at the git top. A job copy is such a worktree and bootstrap
     trusts registered copies only when it runs, so a fresh job copy stopped a session nobody was there to answer (j307).
-    Only a git top whose origin remote the registry names, for a project resolve() agrees on, qualifies; a folder no registry entry names keeps
+    Only a git top whose origin remote the registry lists under the project resolve() names qualifies; a folder no registry entry names keeps
     the trust it has. Best effort, as the drain copy's: a failure is said and the session still starts."""
     if not wc or not os.path.isabs(home):
         return
@@ -427,13 +427,18 @@ def trust_project_copy(wc: str, home: str, env: dict) -> None:
         wcm = _load("fabric_workingcopy", os.path.join(HERE, "workingcopy.py"))
         wt = _load("fabric_workspace_trust", os.path.join(HERE, "workspace_trust.py"))
         # SystemExit: resolve() refuses a project marker the registry does not know, in a message for a person.
-        got = wcm.resolve(wc)
+        registry = wcm.load_registry()   # one read for both questions below
+        got = wcm.resolve(wc, registry)
         project = got.get("project")
-        # The registry must name this repository's own remote, whatever else says the project. A marker file is the
-        # repository's word about itself, so a clone from an unregistered remote that commits one would trust itself
-        # (review 1, F1); and resolve() prefers the marker to the remote, so the remote is asked again here, not read from
-        # project_source: a registered copy that also carries its marker is still trusted (review 2, F2).
-        if not project or wcm.project_for_remote(got.get("remote"), wcm.load_registry()) != project:
+        # The registry must list this repository's own remote under the resolved project, whatever else says the project.
+        # A marker file is the repository's word about itself, so a clone from an unregistered remote that commits one would
+        # trust itself (review 1, F1). resolve() prefers the marker to the remote, so the remote is checked again here, not
+        # read from project_source: a registered copy that also carries its marker is still trusted (review 2, F2); and
+        # against that project's own list, not project_for_remote's first match, because a remote two projects share is
+        # both's and the marker is what tells them apart (review 3, F2), as git_rules._is_remote_of_project holds.
+        want = wcm.canonical_remote(got.get("remote") or "")
+        own = ((registry.get("projects") or {}).get(project) or {}).get("remotes") or []
+        if not project or not want or not any(isinstance(r, str) and wcm.canonical_remote(r) == want for r in own):
             return
         dirs = [wc]
         main = _main_checkout(wc)
