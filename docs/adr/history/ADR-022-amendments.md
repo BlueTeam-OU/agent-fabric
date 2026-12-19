@@ -407,3 +407,7 @@ copy is resynced by the role that holds its checkout wiring.
 ### Amendment 2026-12-10 — The watch has no exit 5 since W15-A
 
 Rule 2 no longer names exit 5. The 2026-11-27 amendment had a watch that gave up on an unreachable relay run again at once. W15-A (#723) deleted the inbox's relay half: under the carrier, `gzcoord-inbox --until-delivery` retries an unreachable carrier to its `--deadline` and ends quiet (exit 0), and no path returns 5 (`tools/fabric/gzcoord/inbox.py`, the gave-up text marked unreachable since j266). The session-start line, the Stop hook and the gzcoord-receive skill drop exit 5 with it (j1421, found in the review of #850).
+
+### Amendment 2026-12-19 — the worktree keep names a handing-over job
+
+The sentence keeping a worktree a job names listed queued, active, paused or blocked jobs; the sweep keeps a handing-over job's worktree too (`WANTED_STATES`), and the branch sentence two lines below, from A 2026-12-09, already said so. The list now names handing-over in both. An earlier commit made the edit under `ADR-Editorial:`; it widens which worktrees the sweep keeps, so it is recorded here (#909 round 1 F5, j1405).

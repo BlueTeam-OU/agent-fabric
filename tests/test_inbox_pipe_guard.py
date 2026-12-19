@@ -82,6 +82,9 @@ def main() -> int:
         ("a coprocess: bash pipes its stdout", "coproc gzcoord-inbox --wait 5"),
         ("a named coprocess group", "coproc INBOX { gzcoord-inbox; }"),
         ("a coprocess after a separator", "cd x && coproc gzcoord-inbox"),
+        # j1557: time's own options stand between it and the reserved word (bash 5.3 runs both as a coprocess).
+        ("a coprocess timed with -p", "time -p coproc gzcoord-inbox"),
+        ("a coprocess timed with -p --", "time -p -- coproc gzcoord-inbox > out.txt"),
         # Review of #906, F5: `{` before coproc, in a group or a function body.
         ("a coprocess in a brace group", "{ coproc gzcoord-inbox; }"),
         ("a coprocess in a brace group, stderr away", "{ coproc gzcoord-inbox --wait 5; } 2>/dev/null"),
@@ -180,6 +183,7 @@ def main() -> int:
         ("to a file", 'gzcoord-inbox > "$f"'),
         ("appended to a file, then read whole", "gzcoord-inbox >> inbox.txt; cat inbox.txt"),
         ("coproc as an argument is a mention", "grep -n coproc notes.txt; gzcoord-inbox"),
+        ("coproc after an option that is not time's is a mention (j1557)", "ls -p coproc; gzcoord-inbox"),
         ("clobbered into a file: >| is no pipe", "gzcoord-inbox >| inbox.txt"),
         ("&> a file", "gzcoord-inbox &> inbox.txt"),
         ("--replay piped: nothing is consumed", "gzcoord-inbox --replay 01a2b3 | head"),
@@ -226,6 +230,18 @@ def main() -> int:
     ]
     for label, cmd in allowed:
         check(f"allowed: {label}", not g.refused(cmd), cmd)
+
+    # #909 round 1: reserved_at recursed once per `time -p` pair, so a thousand pairs raised RecursionError, an exit 1
+    # the fallback turns into an ask. Mutation: restore the recursive call.
+    timed = "time -p " * 5000
+    for label, cmd, want in (("a coprocess timed 5000 times", timed + "coproc gzcoord-inbox > f", g.Verdict.COPROC),
+                             ("coproc after ls and 5000 time -p pairs", "ls " + timed + "coproc; gzcoord-inbox",
+                              g.Verdict.PASS)):
+        try:
+            got = g.refused(cmd)
+        except RecursionError as exc:
+            got = exc
+        check(f"{label}: decided without recursion", got == want, got)
 
     # A hook past its 5 s timeout is read as no objection: a long command holding the word, a runner, a pipe and
     # nested substitutions is decided well inside it, end to end.
@@ -292,7 +308,11 @@ def main() -> int:
           decision(co.stdout) == "deny" and "drop coproc" in co_reason, co_reason)
     # Round 4, F15: the sentence follows the coproc refused() reads, not the word in the raw text.
     for label, cmd, want in (("a pipe into grep coproc", "gzcoord-inbox | grep coproc", False),
-                             ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True)):
+                             ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True),
+                             # j1563: the raw text holds no `coproc`, the lexer's word does. bash runs neither as
+                             # the reserved word (`coproc: command not found`); the guard reads it closed, as coproc.
+                             ("a coproc split by empty quotes", 'co""proc gzcoord-inbox > f', True),
+                             ("a coproc split by a backslash", "co\\proc gzcoord-inbox > f", True)):
         r = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
         why = (json.loads(r.stdout) if r.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
             "permissionDecisionReason", "")

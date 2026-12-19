@@ -203,3 +203,7 @@ what still asks the relay, since it runs `fabric-ctl`, which no longer
 does; §6's first bullet says what was a single point of failure; §7's
 second bullet and §8 follow. Evidence:
 `operator/docs/live-checks/2026-12-02-gate-3-state-readers-off-the-relay.md`.
+
+### Amendment 2026-12-19 — the Stop hook reads no mode file and probes no transport
+
+§2 third bullet named `watch-on-stop.py` among the readers of the mode file, probing the relay in `relay-record` or when the mode could not be read; ADR-064 rule 11 named it too, probing the relay or the carrier by the account's mode. #909 removed the relay-down marker and the relay and carrier probes from the hook (ad7562f24), and at its head the hook reads no mode file and opens no socket: a session without a running watch is asked for one like any other. The bodies said what the hook no longer does; the readers are now `fabric-status`'s inbox line alone (§2) and, in ADR-064, the presence ask, the position report and the send's token line. The 2026-11-28 notes stay as written, true of their day (#909 round 1 F4).

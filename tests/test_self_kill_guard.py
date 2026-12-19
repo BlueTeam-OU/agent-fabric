@@ -196,6 +196,13 @@ def main() -> int:
                 # fallback once matched and denied (review of #242, C5).
                 'pkill -f "$PAT["', 'pkill -f "${P}("'):
         check(f"a variable pattern is refused: {cmd}", (g.decision(cmd, CLAUDE) or ("",))[0] == "deny", g.decision(cmd, CLAUDE))
+    # j1541: a positional or special parameter is as unknown as `$P`; `pkill -f "$1"` in a function passed. `$$`
+    # unquoted: quoted, its second `$` opens what unevaluated() reads as locale quoting, refused by that message.
+    for cmd in ('pkill -f "$1"', "pkill -f $9", 'pkill -f "$@"', 'pkill -f "$*"', 'pkill -f "$#"', 'pkill -f "$?"',
+                'pkill -f "$!"', "pkill -f x$$y", 'pkill -f "$-"', 'pgrep -f "$1" | xargs kill'):
+        d = g.decision(cmd, CLAUDE)
+        check(f"a parameter pattern is refused as unknown: {cmd}",
+              d is not None and d[0] == "deny" and "held in a variable" in d[1], d)
     # A pid operand the hook cannot read is refused, like a pattern (review of
     # #242, pre-existing B); one it can read, or the command's own job,
     # does not.
@@ -640,6 +647,12 @@ def main() -> int:
                        ("a here-string piped into an aliased shell",
                         "alias g=bash\ncat <<< 'kill 4321{6..8}' | g"),
                        ("a here-string piped into $SHELL", "cat <<< 'kill 4321{6..8}' | $SHELL"),
+                       # j1561: bash removes the quotes from a command word before it runs it.
+                       ("a here-string piped into a double-quoted shell", "cat <<< 'kill 4321{6..8}' | \"bash\""),
+                       ("a here-string piped into a single-quoted shell", "cat <<< 'kill 4321{6..8}' | 'sh'"),
+                       ("a here-string piped into a shell split by empty quotes",
+                        "cat <<< 'kill 4321{6..8}' | b\"\"ash"),
+                       ("a here-string piped into a backslashed shell", "cat <<< 'kill 4321{6..8}' | \\bash"),
                        ("a data reader's name at a path that is no system bin", "./grep kill f{1,2}.log"),
                        # Round 12 section 2: a case arm's `)` ends lift()'s substitution early, and a subshell on a
                        # later line of a text the scan could not split; a substitution mark or a newline keeps it.

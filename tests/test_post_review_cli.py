@@ -1313,6 +1313,31 @@ def main() -> int:
             check(f"a listed review {what}: refused, nothing sent (its labels are unknown, not none)",
                   rc == 2 and not posted() and "without a readable body" in out and "4242" in out, f"rc={rc}\n{out}")
         v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "body": taken["body"] + "\nFinding: F2 | P9 | nonsense\n"}]))
+        rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("a marked review whose Finding line does not parse: refused, nothing sent (the labels it took are unknown)",
+              rc == 2 and not posted() and "whose findings cannot be read" in out, f"rc={rc}\n{out}")
+        # Gate 4c's own way out of an unreadable review is a later trusted review with `Supersedes: <id>`; post-review
+        # must let that re-review raise a finding, and must not hold every later post to the lifted review forever.
+        bad = {**taken, "body": taken["body"] + "\nFinding: F2 | P9 | nonsense\n"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([bad]))
+        rc, out = v2_post("Supersedes: 4242\nFinding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("an unreadable review the report itself supersedes: a Finding posts",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        later = with_lines(checkpoint_review(), "Supersedes: 4242\nFinding: F3 | P3 | likely | a.py:1 | raised on the re-review")
+        later = {**later, "id": 4300, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4300"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([bad, later]))
+        rc, out = v2_post("Finding: F4 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("an unreadable review a later review superseded: a later Finding posts",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([bad]))
+        rc, out = v2_post("Supersedes: 9999\nFinding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("an unreadable review nothing supersedes (the line names another id): still refused",
+              rc == 2 and not posted() and "whose findings cannot be read" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
         drop("reviews.json")
         rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("sub/c.py"), header=rerun)
         check("the PR's reviews unreadable: refused, nothing sent (taken labels unknown, never none)",

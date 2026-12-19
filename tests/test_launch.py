@@ -929,6 +929,10 @@ def main() -> int:
         folder, why = folder_for([scratch["TMPDIR"], plain])
         check("…and a scratch folder behind it is named too, in order",
               folder == wcdir and f"ran in, {plain}, is neither under ~/projects nor in a git working copy, the scratch folder {scratch['TMPDIR']} skipped" in why, f"{folder} {why}")
+        gone_a, gone_b = f"{home}/projects/gone-a", f"{home}/projects/gone-b"
+        folder, why = folder_for([ran, gone_b, gone_a])
+        check("two gone folders before the one picked are both named, not only the newest",
+              folder == ran and f"{gone_a}, is gone or not this account's" in why and f"{gone_b}, is gone or not this account's" in why, f"{folder} {why}")
         os.makedirs(f"{ran}/sub/deeper")
         check("a folder below a git copy's root counts", folder_for([f"{ran}/sub/deeper"])[0] == f"{ran}/sub/deeper")
         check("TMPDIR=$HOME does not reject ~/projects", folder_for([inproj], TMPDIR=home, CLAUDE_CODE_TMPDIR=home)[0] == inproj)

@@ -376,9 +376,27 @@ with Doppler (ADR-038 §5 rule 8).
       row is the InterWeave copy, whose sender is authenticated; a relay
       copy that differs from it is flagged in the row, never shown as
       the account's answer; a row only the relay carried says so;
-    - a send never outlives its request's `ttl_s`, and nothing is left
+    - a request's send never outlives its request's `ttl_s`, and a
+      reply's send has its own 10 s (A 2026-12-19); nothing is left
       pending for a later run; what the human store holds of a record is
       deleted after its line is printed, never before;
+    - a memory reply's records leave in order from one thread, each
+      settled before the next is handed to the child (A 2026-12-19). One
+      whose send failed for a transient reason (the child ended or did
+      not drain, the channel restarting, no answer, the daemon's
+      `Overloaded`) is handed over again, the same record under the same
+      id, after `BACKOFF_S` and once the child is ok, until the lesser of
+      100 s and what is left of the request's `ttl_s`, never under one
+      10 s send, so a request that expired while it was answered still
+      has its parts tried once; an off channel, a refused line, a roster
+      miss or a refused loopback fails at once. A record unsent at that
+      bound, and each after it, is journalled with its part n of m and
+      both ids. Every other reply is tried once. `fabric-ctl`'s fan-out
+      hands a failed request's send over again the same way, inside the
+      lesser of the ask's wait and the request's `ttl_s`. An answer that
+      reaches the asker while the asker's own child restarts is not
+      covered by this: whether it is kept, or `fabric-ctl` asks again for
+      what is missing, is open;
     - rule 9's parts and `interweave-evidence`'s pages are bounded by
       the carriers that send them: an account on both splits once, at
       the InterWeave bound, a figure measured on this path before the
@@ -682,3 +700,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-13 | The jobs read names each job's branch and worktree; the worktree read | §2 table: the `jobs` row's optional `branch`, `worktree` and `working_copy`; a `worktree` row, operator only; §5 rule 3: its one `job` argument; rule 12: its budget (ADR-046 A 2026-12-13, j143) |
 | 2026-12-15 | The deaf alarm does not restart a session held before its first turn | §5 rule 20: a claude started after its transcript's last write is held at a prompt: reported, not restarted (ADR-009 A 2026-12-15, j1420) |
 | 2026-12-16 | The worktree read says how old its refs are, and runs beside the loop | §2 table: the `worktree` row's `fetched` and its running beside the read loop (#896, j325; j1543) |
+| 2026-12-19 | A memory reply's parts and the fan-out's sends are retried, in order, within a bound | §5 rule 18: a memory reply's records sent in order, each settled; a transient failure handed over again under the same id after `BACKOFF_S`, bounded by 100 s and the request's `ttl_s`, never under one 10 s send; unsent records journalled; the fan-out within its own budget; a request's send, not a reply's, bounded by `ttl_s`; the asker's inbound leg during its own child restart left open (#907, python-dev j329 and j334; j1519) |

@@ -61,7 +61,11 @@ costs messages.
 
 SCOPE. A fence against the habit of filtering the drain, not a sandbox. Not seen: a command word the shell builds
 (`$c | head`, `'gzcoord-inbox' | head`, whose quotes live_text drops as inert text), a script or alias that drains, a
-link to the command under another name. Each costs messages only when written on purpose.
+link to the command under another name. Each costs messages only when written on purpose. Nor a coproc inside a
+runner's payload (`bash -c 'coproc gzcoord-inbox > f'`): live_text gives a single-quoted payload back at the end of
+the text and a double-quoted one is a single word, so where the payload's words begin is lost, and a whole-word
+reading beside a runner either refused commands with coproc only as an argument or let a payload built from a
+variable through (review of #909 round 2). Reading it needs live_text to return the given-back text apart.
 
 COST. Nothing is loaded unless `inbox` occurs in the command (the hook runs on every Bash call); canonical() is asked
 only where `inbox` stands in the words it reads, and with those NAMING_WORDS words only, never the rest of the command;
@@ -81,6 +85,7 @@ Output: one deny decision on stdout, or nothing.
 """
 from __future__ import annotations
 
+import enum
 import importlib.util
 import json
 import os
@@ -119,9 +124,17 @@ OPERATOR = re.compile(r"&>>|<<<|<<-?|>>|\|&|&&|\|\||;;|&>|>&|<&|<>|>\||[|;&\n()<
 GROUP_WORDS = {"{", "}", "fi", "done", "esac"}
 # A reserved word that pipes the stdout of all it runs, as `|` does; read as a group word is, by the closed reading.
 COPROC = "coproc"
+COPROC_WORD = re.compile(rf"\b{COPROC}\b")
+# What the lexer takes off a word, so `co""proc` and `co\proc` are coproc to the cheap test that gates it. bash runs
+# neither as the reserved word (`coproc: command not found`): the lexer's reading refuses them closed.
+UNQUOTED = str.maketrans("", "", "\"'\\")
 # What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
 # body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
 COPROC_AFTER = SEPARATORS | PIPES | {"(", ")", "{"} | LEADING
+# time's own options: bash 5.3 reads `time -p coproc …` and `time -p -- coproc …` as a timed coprocess, so the reserved
+# word stands after them as after `time` itself (j1557).
+TIME = "time"
+TIME_OPTIONS = {"-p", "--"}
 SUBSTITUTION = re.compile(r"\$\(|`|<\(|>\(")
 # A loose word, for the closed reading: what ends it is an operator, a quote or an expansion mark.
 LOOSE_WORD = re.compile(r"[^\s;&|()<>`\"'$\\{}]+")
@@ -259,6 +272,21 @@ def simple_commands(toks: list[str]) -> list[tuple[list[str], bool]]:
     return out
 
 
+def reserved_at(toks: list[str], k: int) -> bool:
+    """Whether toks[k] stands where bash reads a reserved word: first, after a COPROC_AFTER token, or after time's
+    options that follow a `time` standing there itself (`ls -p coproc` names a file). A loop, not a recursion per
+    `time -p` pair: a thousand pairs ran past Python's recursion limit, an exit 1 the fallback turns into an ask."""
+    while True:
+        j = k
+        while j > 1 and toks[j - 1] in TIME_OPTIONS:
+            j -= 1
+        if j == k:
+            return k == 0 or toks[k - 1] in COPROC_AFTER
+        if toks[j - 1] != TIME:
+            return False
+        k = j - 1
+
+
 def command_word(words: list[str]) -> int:
     k = 0
     while k < len(words) and (words[k] in LEADING or ASSIGN.match(words[k])):
@@ -393,49 +421,68 @@ def _runner(body: str) -> bool:
     return False
 
 
-def runs_coproc(command: str) -> bool:
-    """Whether a coproc stands in the command as refused() reads it: on the same live text (a backslash-newline
-    joined, comments and quoted text out), as a command word, or loosely where the lexer cannot read the text. The
-    deny reason names coproc only then: a raw-text match gave it to `gzcoord-inbox | grep coproc` and withheld it from
-    `co\\` NL `proc gzcoord-inbox > f` (review of #906 round 4, F15)."""
-    live = blank_substitutions(_sibling("post-review-shape-guard").live_text(command)[0].replace("\\\n", ""))
-    toks = tokens(live)
+class Verdict(enum.IntEnum):
+    """refused()'s answer, false when the command passes. COPROC is a refusal in which refused() read a coproc, so the
+    reason names coproc from the very reading that refused, on the live text: a raw-text match gave it to
+    `gzcoord-inbox | grep coproc` and withheld it from `co\\` NL `proc gzcoord-inbox > f` (review of #906 round 4,
+    F15), and a raw-text gate before a second lex withheld it from `co""proc` and `co\\proc` (j1563)."""
+    PASS = 0
+    REFUSED = 1
+    COPROC = 2
+
+
+def _verdict(coproc: bool) -> Verdict:
+    return Verdict.COPROC if coproc else Verdict.REFUSED
+
+
+def coproc_stands(toks: list[str]) -> bool:
+    """A coproc as a reserved word. One inside a runner's payload is not read (header, SCOPE)."""
+    return any(t == COPROC and reserved_at(toks, k) for k, t in enumerate(toks))
+
+
+def _coproc_read(live: str, toks: list[str] | None) -> bool:
+    """coproc_stands on the lexed live text, or the word anywhere in it where the lexer cannot read the text."""
     if toks is None:
-        return re.search(rf"\b{COPROC}\b", live) is not None
-    return any(t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER) for k, t in enumerate(toks))
+        return COPROC_WORD.search(live) is not None
+    return coproc_stands(toks)
 
 
-def refused(command: str) -> bool:
+def refused(command: str) -> Verdict:
     if "inbox" not in command:
-        return False
+        return Verdict.PASS
     shape = _sibling("post-review-shape-guard")
     live = blank_substitutions(shape.live_text(command)[0].replace("\\\n", ""))
     if "inbox" not in live:
-        return False
+        return Verdict.PASS
     piped_or_captured = "|" in live or bool(SUBSTITUTION.search(live))
     # A substitution left standing makes the reading closed and the command captured: the loose scan alone decides,
-    # before the lexer reads a text that may be long (#721 F8).
+    # before the lexer reads a text that may be long (#721 F8). The lexer then runs for the reason only, and only where
+    # the word may stand once the quotes and backslashes the lexer takes off are off: lexing every long refusal doubled
+    # its time past the timing test's budget (CI on #906, 80,000 nested substitutions).
     if SUBSTITUTION.search(live) and loosely_consuming(live):
-        return True
+        if COPROC not in live.translate(UNQUOTED):
+            return Verdict.REFUSED
+        return _verdict(_coproc_read(live, tokens(live)))
     toks = tokens(live)
     if toks is None:
-        return (piped_or_captured or re.search(rf"\b{COPROC}\b", live) is not None) and loosely_consuming(live)
+        coproc = _coproc_read(live, None)
+        return _verdict(coproc) if (piped_or_captured or coproc) and loosely_consuming(live) else Verdict.PASS
     # live_text gives a runner's quoted payload back at the end of the text, not where it stood, and a double-quoted
     # payload is one word here: beside a runner, as beside a group or a substitution, positions are not read.
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
     # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`).
-    coprocs = [k for k, t in enumerate(toks) if t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER)]
-    if coprocs:
+    coproc = coproc_stands(toks)
+    if coproc:
         piped_or_captured = True    # whatever its redirections (header: review of #906 round 2, F8-F10)
     closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks)
               or any(os.path.basename(t) in shape.RUNNERS for t in toks)
-              or coprocs or any(words[:1] == [DOT] for words, _ in commands))
+              or coproc or any(words[:1] == [DOT] for words, _ in commands))
     if closed and piped_or_captured and loosely_consuming(live):
-        return True
+        return _verdict(coproc)
     for words, piped in commands:
         if piped and words and consuming(words, os.path.basename(words[0]) not in READERS):
-            return True
-    return False
+            return _verdict(coproc)
+    return Verdict.PASS
 
 
 def main() -> int:
@@ -444,13 +491,12 @@ def main() -> int:
         command = (payload.get("tool_input") or {}).get("command")
     except (ValueError, AttributeError):
         return 0
-    if not isinstance(command, str) or not refused(command):
+    verdict = refused(command) if isinstance(command, str) else Verdict.PASS
+    if not verdict:
         return 0
     # A coproc already sent to a file is refused too (review of #906 round 2, F8-F10), so REASON's "redirect it to a
     # file" alone would send the agent back into the same refusal (round 3, F12).
-    # runs_coproc lexes the text again, so it runs only where the word stands at all: a second full reading doubled
-    # the time of a long refusal past the timing test's budget (CI on #906, 80,000 nested substitutions).
-    reason = REASON + (COPROC_REASON if COPROC in command.replace("\\\n", "") and runs_coproc(command) else "")
+    reason = REASON + (COPROC_REASON if verdict is Verdict.COPROC else "")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}, separators=(",", ":")))
     return 0

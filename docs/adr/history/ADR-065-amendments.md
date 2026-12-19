@@ -107,3 +107,7 @@ past the highest posted before it posts again. Disjoint label starts
 handed to each parallel brief were considered and left out: they need
 a request field every session would have to set right, where the
 refusal is already the one place every report passes.
+
+### Amendment 2026-12-19 — a marked review whose machine lines do not parse is refused on
+
+The 2026-12-16 note above said such a review "holds no label" for `post-review`: skipped, narrower than the full review's brief, which refuses on one. The tool now refuses the post as well, since the labels the review took are unknown and a new report could reuse one of them (#902 round 1 F4, j1540). A later trusted review that supersedes it with a `Supersedes:` line lifts the refusal, as `fabric-pr arm`'s gate 4c lifts it (#909 round 1 F1). The 2026-12-16 note is left as it was written; this one says what changed.

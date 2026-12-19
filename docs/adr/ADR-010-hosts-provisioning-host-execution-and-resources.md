@@ -189,7 +189,7 @@ that killed the host without privilege and without anything going stale.
     The daily tidy never removes a build directory in use (A 2026-12-03):
     a process of the account standing anywhere in the checkout that holds
     it (a build at its crate, a subagent in its worktree), or holding a
-    file under it open or running from it, keeps it, and the kept line
+    file under it open, mapped or running from it (A 2026-12-19), keeps it, and the kept line
     names that process when it was found in the checkout or by an open
     file; a process table whose open files cannot be listed keeps
     everything. `switch` applies the same check to the left job's
@@ -199,7 +199,7 @@ that killed the host without privilege and without anything going stale.
     keep a target by standing in the checkout or by an open file; the
     harness's other descendants (its MCP servers, the inbox watch, a
     shell) do not keep one by standing in the checkout, and still keep it
-    by a file under it open or running from it, a build the session
+    by a file under it open, mapped or running from it (A 2026-12-19), a build the session
     started. A process standing inside the target, a held `.cargo-lock`
     and any process outside the session's tree keep it as before. When
     no session is found above `switch`, or its chain cannot be read, only
@@ -329,3 +329,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-12 | Provisioning's privileged surface: batching only inside the account's own shell; a probe error stops the run | §5 rule 6: what a probe's error means; §5 rule 17 (#663, j168, j73) |
 | 2026-12-15 | A landed worktree is held only by an active job | §5 rule 13: a linked worktree whose head is on the remote default branch is released like a main clone (j1469) |
 | 2026-12-18 | Held build output is swept when idle | §5 rule 13: a held tree's output is no longer kept for good: the idle sweep (ADR-037 §5 rule 10, A 2026-12-18) removes what no process holds and nothing changed under for 3 h (15 min under 10% free); the daily tidy's rules are unchanged |
+| 2026-12-19 | the keep for a mapped file is stated for every run | §5 rule 13: a build directory is kept for a file under it open, mapped or running from it, in plain tidy and `switch` as well as `--idle` (#908, #909 round 1 F5) |

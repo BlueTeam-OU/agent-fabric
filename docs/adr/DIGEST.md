@@ -339,6 +339,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-12 — provisioning batches calls only inside the account's own shell; no new root helper and never one root batch to save calls; a probe's error stops the run, only ENOENT/ENOTDIR read as absent (§5 rules 6 and 17).
 - A 2026-12-15 — a linked worktree that only non-active jobs name is released like a main clone once its head is on the remote default branch as last fetched; a process standing in it keeps it; tidy fetches nothing (§5 rule 13).
 - A 2026-12-18 — held build output is no longer kept for good: the idle sweep (ADR-037 r10) removes what no process holds, unchanged 3 h (r13).
+- A 2026-12-19 — a build directory is kept for a file under it open,
+  mapped or running from it, in plain tidy and `switch` as well as
+  `--idle` (§5 rule 13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
@@ -646,6 +649,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
   path a worktree elsewhere lacked (r9).
 - A 2026-12-10 — no exit 5 since W15-A: the carrier is retried to the deadline (r2).
+- A 2026-12-19 — the worktree keep names a handing-over job beside
+  queued, active, paused and blocked, as `WANTED_STATES` and the branch
+  keep do (§5 rule 11).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
@@ -841,11 +847,15 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-16 — `worktree` says `fetched`, when the ref `ahead` counts
   from last moved, from its log or else the clone's; it runs beside the
   read loop (§2).
+- A 2026-12-19 — a memory reply's records leave in order, each
+  settled; a transient failure is retried under the same id within
+  100 s and the request's `ttl_s`; the fan-out within its own budget;
+  the asker's inbound leg in its own child restart stays open (r18).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
-  control parity.
+  control parity, BACKOFF_S, PARTS_BOUND_S.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process
@@ -953,6 +963,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-28 — gate 2: every account in `carrier-only`, the relay carries control only; the unit keeps the relay up; the human relay when the sender's own transport of record refuses (§2, §5 rules 5 and 7, §6, §7, §8).
 - A 2026-11-28 — W15: one transport, the mode picks none: InterWeave alone carries GZCoord in every mode since #723; no session start brings the relay up, the unit alone keeps it; rule 7's trigger is the account's own carrier (§2, §5 rules 5 and 7, §6, §8).
 - A 2026-12-02 — gate 3: control leaves the relay too (ADR-029 A 2026-12-02); the relay carries neither GZCoord nor control and stays up until its retirement record (§2, §6, §7, §8).
+- A 2026-12-19 — the Stop hook reads no mode file and probes neither
+  the relay nor the carrier; `fabric-status`'s inbox line is the one
+  reader of the relay's cursor outside `carrier-only` (§2).
 - Keywords: transport, relay, Claude-Bridge, claude-bridge,
   gzcoord-relay, human relay, fallback, Telegram, adapter contract,
   channel, gzapp:gzcoord, bridge token, central, single point of failure.
@@ -1745,6 +1758,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-15 — a fabric-coordinator holder's profile takes the fan-in:
   its daemon-wide direct bucket is 120 a minute and 32 burst per peer,
   held to 60000 and 2048; others keep the defaults (§5 rule 2).
+- A 2026-12-19 — the Stop hook is no reader of the mode file: it probes
+  neither the relay nor the carrier; the readers are the presence ask,
+  the position report and the send's token line (§5 rule 11).
 - Keywords: InterWeave, carrier, relay, P5, second host, fabric-h2, doorbell, claude endpoint, session channel, re-render, fan-in, inbound rate limit, Overloaded.
 
 ### ADR-065 — The reviewer reads through pinned tools, says what it covered, and the next round starts where the last one stopped (Accepted)
@@ -1786,6 +1802,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-16 — the labels of one PR never collide: a re-review numbers
   past every used label, post-review refuses a Finding label already
   posted, and parallel reviews of one head post one at a time (§5 rule 5).
+- A 2026-12-19 — post-review refuses on a marked review whose machine
+  lines do not parse, its labels being unknown, unless a later trusted
+  review supersedes it (`Supersedes:`), as gate 4c lifts it (§5 rule 5).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open

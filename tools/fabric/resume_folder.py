@@ -88,7 +88,8 @@ def pick(names: list[str], home: str, own_dir: Callable[[str], bool]) -> tuple[s
     """(folder, passed, by_rule): the newest of `names` (newest first) that counts and `own_dir` accepts, else None; `passed`
     says each folder passed over, newest first, for the line that tells a person where the session went; `by_rule` is whether
     any was passed over for the rule (scratch, or outside ~/projects and no git copy) rather than for being gone. A gone or
-    not-ours folder is said of the newest only, as it was before the rule."""
+    not-ours folder is said wherever it stands: the line is how a person learns where the session went, and a gone folder
+    behind the newest, skipped unsaid, left a resume in an older folder unexplained."""
     passed: list[str] = []
     by_rule = False
     for name in names:
@@ -101,6 +102,6 @@ def pick(names: list[str], home: str, own_dir: Callable[[str], bool]) -> tuple[s
         elif not counts and os.path.isdir(name):
             passed.append(f"{name}, {OUTSIDE}")
             by_rule = True
-        elif name == names[0]:
+        else:
             passed.append(f"{name}, {GONE}")
     return None, passed, by_rule

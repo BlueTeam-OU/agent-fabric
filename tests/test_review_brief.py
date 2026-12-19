@@ -939,6 +939,43 @@ def test_earlier_reviews_reads_the_accounts_gate_4c_reads() -> None:
             os.environ["AGENT_FABRIC_REVIEW_POSTERS"] = env0
 
 
+def test_earlier_reviews_reads_a_judging_range_as_gate_4c_does() -> None:
+    """j1347 (#819 F3): gate 4c passes arm_findings.read the judging review's range, so a clearing review whose range
+    leaves the finding's path out closes it and one whose range holds the path, marked not read, does not. The brief
+    read without the range and held both open as "range unknown", carrying a finding the gate has closed."""
+    import gh  # noqa: PLC0415
+    from github import review_posters  # noqa: PLC0415
+    h0, h1, h2 = "a" * 40, "b" * 40, "c" * 40
+    cover = '\n```agent-fabric-coverage v1\n{"lenses": {}, "paths": {}, "default": {"status": "not read", "reason": "big"}}\n```\n'
+    reviews = [{"id": 1, "user": {"login": "me"}, "submitted_at": "2026-11-03T00:00:00Z",
+                "body": review_coverage.format_marker(h0, h1, "d" * 40, "e" * 64) + "\nFinding: F1 | P2 | certain | a.py:1 | leaks\n"},
+               {"id": 2, "user": {"login": "me"}, "submitted_at": "2026-11-03T01:00:00Z",
+                "body": review_coverage.format_marker(h1, h2, "d" * 40, "e" * 64)
+                + "\nJudgement: F1 | fixed | because\nFinding: none\n" + cover}]
+    saved = {k: getattr(gh, k) for k in ("this_repo", "pr_view", "api_list")}
+    saved_rc = (review_coverage.clone_for, review_coverage.range_reader)
+    env0 = os.environ.pop("AGENT_FABRIC_REVIEW_POSTERS", None)
+    try:
+        gh.this_repo = lambda repo: "o/r"
+        gh.pr_view = lambda pr, fields, repo=None: {"author": {"login": "me"}}
+        gh.api_list = lambda path, *a, **k: reviews
+        review_coverage.clone_for = lambda slug, cwd=None: "/clone"
+        review_posters.push_account.cache_clear()
+        review_coverage.range_reader = lambda clone: (lambda b, h: [("M", None, "other.py")])
+        got = rb.earlier_reviews(9, "/x")
+        assert got is not None and got.open == [], f"the range leaves a.py out: gate 4c closes it, {got}"
+        review_coverage.range_reader = lambda clone: (lambda b, h: [("M", None, "a.py")])
+        got = rb.earlier_reviews(9, "/x")
+        assert got is not None and [f.label for f in got.open] == ["F1"] and not got.open[0].range_unknown, got
+    finally:
+        for k, v in saved.items():
+            setattr(gh, k, v)
+        review_coverage.clone_for, review_coverage.range_reader = saved_rc
+        review_posters.push_account.cache_clear()
+        if env0 is not None:
+            os.environ["AGENT_FABRIC_REVIEW_POSTERS"] = env0
+
+
 def test_a_prs_full_review_carries_the_findings_earlier_reviews_left_open(tmp: str) -> None:
     """#425 merged with F5 open: a fresh full review starts its own chain, so the brief hands it every finding an
     earlier chain left open, to judge by label, and has it number its own past every label the PR used. A finding
@@ -1149,7 +1186,7 @@ def main() -> int:
              test_the_yaml_subset_and_the_cli, test_the_parser_refuses_what_it_cannot_keep,
              test_the_readme_example_renders_as_documented, test_the_config_fingerprint_follows_the_card_and_the_agent_file,
              test_a_prs_re_review_starts_at_its_last_checkpoint, test_a_prs_full_review_carries_the_findings_earlier_reviews_left_open,
-             test_earlier_reviews_reads_the_accounts_gate_4c_reads,
+             test_earlier_reviews_reads_the_accounts_gate_4c_reads, test_earlier_reviews_reads_a_judging_range_as_gate_4c_does,
              test_a_prs_re_review_numbers_its_findings_past_the_labels_the_pr_used,
              test_the_report_lines_ask_for_the_coverage_block, test_a_prs_adjudication_of_an_earlier_round]
     failures = 0

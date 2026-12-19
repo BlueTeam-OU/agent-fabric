@@ -590,15 +590,39 @@ def label_collision_refusal(repo: str, pr: str, body: str) -> str:
     if unread:
         return (f"{len(unread)} review(s) of PR #{pr} came back without a readable body (id {', '.join(unread[:3])}), "
                 "so the finding labels they took are unknown")
+    unparsed: list[str] = []
     for review in sorted(reviews, key=review_order):
         text = review["body"]
         if not (text.startswith(REVIEW_MARKER) or text.startswith(review_coverage.V2_PREFIX)):
             continue
         posted = errors.parse_machine_lines(text)
-        if posted is None or posted.unparsed:
+        if posted is None:  # an older report with no machine lines raises no label
+            continue
+        if posted.unparsed:  # its labels are unknown, as for the brief's carried_findings
+            unparsed.append(review)
             continue
         for label, _ in posted.findings:
             first.setdefault(label, review)
+    if unparsed:
+        # Gate 4c lifts an unreadable review that a LATER trusted review names in `Supersedes:` (arm_findings._superseded),
+        # and its own refusal tells the author to post exactly that. The report being posted is that later review, so its
+        # own `Supersedes:` lines count, or the re-review arm demands could never raise a finding.
+        from github import arm_findings, review_posters
+        from github.review_status.config import read_config
+        try:
+            author = (gh.pr_view(int(pr), ["author"], repo=repo) or {}).get("author")
+            login = (author or {}).get("login") if isinstance(author, dict) else None
+            if not isinstance(login, str) or not login:
+                return f"the author of PR #{pr} could not be read, so whose supersessions lift an unreadable review are unknown"
+            trusted = set(review_posters.for_pr(author, read_config(os.environ).review_posters)) | {login}
+        except (gh.GhError, ValueError, TypeError) as e:
+            return f"the author of PR #{pr} could not be read ({getattr(e, 'reason', e)}), so its unreadable reviews cannot be told superseded"
+        lifted = arm_findings._superseded(reviews, trusted) | set(map(int, arm_findings.SUPERSEDES.findall(body)))
+        still = [str(r.get("id")) for r in unparsed if not (isinstance(r.get("id"), int) and r["id"] in lifted)]
+        if still:
+            return (f"{len(still)} review(s) of PR #{pr} whose findings cannot be read (id {', '.join(still[:3])}), "
+                    "so the finding labels they took are unknown; a later review that names one in a `Supersedes: <review-id>` "
+                    "line lifts it")
     taken = [label for label in raised if label in first]
     if not taken:
         return ""
