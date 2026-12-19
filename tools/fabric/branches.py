@@ -73,8 +73,8 @@ checkouts piled up, 39 and 530 MB on one login in a day):
     reason "session registry unreadable". A worktree a live session stands in is in use otherwise, and so is one that any
     process of this uid has as its cwd (/proc), or whose `fabric-in-use` file in its own git directory (first line: a pid)
     names a live process of this uid; a dead pid or no file keeps nothing. /proc that cannot be listed keeps every
-    worktree, said. Never another login's path, never a symlink. A worktree that a queued, active, paused or blocked
-    job of this login names (its record's `worktree`) is kept, "named by job jN (state)": the record points at the
+    worktree, said. Never another login's path, never a symlink. A worktree that a queued, active, paused, blocked or
+    handing-over job of this login names (its record's `worktree`) is kept, "named by job jN (state)": the record points at the
     directory. A delivered, done or dropped job names nothing. A job list that cannot be read, or a record whose
     worktree is not a path, keeps every worktree, "job list unreadable" (unknown is not none).
 A branch a queued, active, paused, blocked or handing-over job of this login names (its record's `branch`) is never deleted, by
@@ -150,7 +150,8 @@ is main — after a plain `git fetch origin`: a refspec fetch does not
 move it, and a stale one makes merged work look unmerged. 0 means
 everything on the branch is already on the default branch, so deleting
 it loses nothing. --sweep deletes exactly those, re-counted at
-deletion, and removes a worktree only when it has no changes, no
+deletion. It keeps the branch and the worktree that a queued, active, paused, blocked or handing-over job of this login
+names, whatever the count, and says so. It removes a worktree only when it has no changes, no
 ignored files (Python bytecode and tagged cache directories excepted) and no lock, its commit is on a
 remote (the default branch, or a pushed branch), it is not the one
 this runs in and no live job of this login names it; it also removes the scratch of this login's ended Claude
