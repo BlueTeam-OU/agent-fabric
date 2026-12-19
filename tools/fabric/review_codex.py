@@ -646,8 +646,16 @@ def extract(repo: str, commit: str, dest: str) -> None:
     # through the link, outside the extract, before any check of the link could run: refused before anything is written.
     names = [path for _mode, _oid, path in entries]
     taken = set(names)
-    if len(taken) != len(names) or any(b"/".join(path.split(b"/")[:i]) in taken for path in names for i in range(1, path.count(b"/") + 1)):
-        raise Refused("the head names a path twice, or as both an entry and a directory")
+    seen: set[bytes] = set()
+    for path in names:
+        if path in seen:
+            raise Refused(f"the head names the path {os.fsdecode(path)!r} twice")
+        seen.add(path)
+    for path in names:
+        for i in range(1, path.count(b"/") + 1):
+            if b"/".join(path.split(b"/")[:i]) in taken:
+                raise Refused(f"the head names {os.fsdecode(b'/'.join(path.split(b'/')[:i]))!r} as both an entry and a directory "
+                              f"(under it: {os.fsdecode(path)!r})")
     by_oid: dict[str, list[tuple[str, bytes]]] = {}
     for mode, oid, path in entries:
         if mode != "160000":

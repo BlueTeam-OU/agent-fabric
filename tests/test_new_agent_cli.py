@@ -857,10 +857,11 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                          "chmod", "tee", "wc", "awk", "xargs", "curl", "ssh", "git", "jq", "gpg", "node", "npm", "sha256sum",
                          "stat", "pgrep", "timeout", "flock", "useradd", "usermod", "shred", "install", "gh", "paperkey", "openssl", "bwrap",
                          "cmp"):
-                src = shutil.which(tool, path=base.get("PATH"))
+                # gh is the fake, never the host's: the role dry run runs it (github_signing_key), and a real one would ask GitHub.
+                src = f"{ghbin}/gh" if tool == "gh" else shutil.which(tool, path=base.get("PATH"))
                 if src:
                     os.symlink(src, f"{full}/{tool}")
-                elif tool in ("gh", "paperkey", "openssl", "bwrap"):
+                elif tool in ("paperkey", "openssl", "bwrap"):
                     # Contract tools only the audit looks for: a host without one (AlmaLinux has no paperkey package) would
                     # otherwise fail the "host tools present" control below for a reason that is not bwrap.
                     with open(f"{full}/{tool}", "w") as fh:
