@@ -82,6 +82,9 @@ def main() -> int:
         ("a coprocess: bash pipes its stdout", "coproc gzcoord-inbox --wait 5"),
         ("a named coprocess group", "coproc INBOX { gzcoord-inbox; }"),
         ("a coprocess after a separator", "cd x && coproc gzcoord-inbox"),
+        # j1557: time's own options stand between it and the reserved word (bash 5.3 runs both as a coprocess).
+        ("a coprocess timed with -p", "time -p coproc gzcoord-inbox"),
+        ("a coprocess timed with -p --", "time -p -- coproc gzcoord-inbox > out.txt"),
         # Review of #906, F5: `{` before coproc, in a group or a function body.
         ("a coprocess in a brace group", "{ coproc gzcoord-inbox; }"),
         ("a coprocess in a brace group, stderr away", "{ coproc gzcoord-inbox --wait 5; } 2>/dev/null"),
@@ -180,6 +183,7 @@ def main() -> int:
         ("to a file", 'gzcoord-inbox > "$f"'),
         ("appended to a file, then read whole", "gzcoord-inbox >> inbox.txt; cat inbox.txt"),
         ("coproc as an argument is a mention", "grep -n coproc notes.txt; gzcoord-inbox"),
+        ("coproc after an option that is not time's is a mention (j1557)", "ls -p coproc; gzcoord-inbox"),
         ("clobbered into a file: >| is no pipe", "gzcoord-inbox >| inbox.txt"),
         ("&> a file", "gzcoord-inbox &> inbox.txt"),
         ("--replay piped: nothing is consumed", "gzcoord-inbox --replay 01a2b3 | head"),

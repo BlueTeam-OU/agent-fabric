@@ -122,6 +122,10 @@ COPROC = "coproc"
 # What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
 # body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
 COPROC_AFTER = SEPARATORS | PIPES | {"(", ")", "{"} | LEADING
+# time's own options: bash 5.3 reads `time -p coproc …` and `time -p -- coproc …` as a timed coprocess, so the reserved
+# word stands after them as after `time` itself (j1557).
+TIME = "time"
+TIME_OPTIONS = {"-p", "--"}
 SUBSTITUTION = re.compile(r"\$\(|`|<\(|>\(")
 # A loose word, for the closed reading: what ends it is an operator, a quote or an expansion mark.
 LOOSE_WORD = re.compile(r"[^\s;&|()<>`\"'$\\{}]+")
@@ -257,6 +261,17 @@ def simple_commands(toks: list[str]) -> list[tuple[list[str], bool]]:
             cur.append(tok)
     out.append((cur, False))
     return out
+
+
+def reserved_at(toks: list[str], k: int) -> bool:
+    """Whether toks[k] stands where bash reads a reserved word: first, after a COPROC_AFTER token, or after time's
+    options that follow a `time` standing there itself (`ls -p coproc` names a file)."""
+    j = k
+    while j > 1 and toks[j - 1] in TIME_OPTIONS:
+        j -= 1
+    if j < k:
+        return toks[j - 1] == TIME and reserved_at(toks, j - 1)
+    return k == 0 or toks[k - 1] in COPROC_AFTER
 
 
 def command_word(words: list[str]) -> int:
@@ -402,7 +417,7 @@ def runs_coproc(command: str) -> bool:
     toks = tokens(live)
     if toks is None:
         return re.search(rf"\b{COPROC}\b", live) is not None
-    return any(t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER) for k, t in enumerate(toks))
+    return any(t == COPROC and reserved_at(toks, k) for k, t in enumerate(toks))
 
 
 def refused(command: str) -> bool:
@@ -424,7 +439,7 @@ def refused(command: str) -> bool:
     # payload is one word here: beside a runner, as beside a group or a substitution, positions are not read.
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
     # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`).
-    coprocs = [k for k, t in enumerate(toks) if t == COPROC and (k == 0 or toks[k - 1] in COPROC_AFTER)]
+    coprocs = [k for k, t in enumerate(toks) if t == COPROC and reserved_at(toks, k)]
     if coprocs:
         piped_or_captured = True    # whatever its redirections (header: review of #906 round 2, F8-F10)
     closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks)
