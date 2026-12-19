@@ -357,7 +357,7 @@ def main() -> int:
             check("AGENT_FABRIC_TEST_JOBS below the budget is kept",
                   ran.get("AGENT_FABRIC_TEST_JOBS") == "1", f"{ran} {errs}")
         else:
-            skipped("AGENT_FABRIC_TEST_JOBS below the budget is kept, silently", f"J={J}: 1 is the budget, not below it")
+            skipped("AGENT_FABRIC_TEST_JOBS below the budget is kept", f"J={J}: 1 is the budget, not below it")
         # "1" is below J on any host with two or more slots' worth of cores; 0, empty and junk are no bound.
         p = shim("cargo", "test", CARGO_BUILD_JOBS="1", DOTNET_PROCESSOR_COUNT="1")
         rc, _o, errs = finish(p)
@@ -368,7 +368,7 @@ def main() -> int:
                   ran.get("CARGO_BUILD_JOBS") == "1" and ran.get("DOTNET_PROCESSOR_COUNT") == "1" and errs == "",
                   f"J={J} {ran} {errs}")
         else:
-            skipped("CARGO_BUILD_JOBS and DOTNET_PROCESSOR_COUNT below the budget are kept",
+            skipped("CARGO_BUILD_JOBS and DOTNET_PROCESSOR_COUNT below the budget are kept, silently",
                     f"J={J}: nproc {NPROC} leaves no value below the budget")
         # Leading zeros are not length: a padded 1 is the number 1, a padded huge number is above the budget (review of #433, F5).
         p = shim("cargo", "test", CARGO_BUILD_JOBS="0000000001", DOTNET_PROCESSOR_COUNT="0" * 5000 + "9" * 12)

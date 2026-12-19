@@ -65,7 +65,8 @@ def parse_args() -> argparse.Namespace:
     given, args.working_copy, args.checkouts = args.working_copy, None, {}
     for wc in given:
         project, sep, path = wc.partition("=")
-        if not sep:
+        if not sep or "/" in project:
+            # A project id is a slug: a "/" before the first "=" means the whole flag is a directory whose name contains "=".
             project, path = args.project, wc
         elif not project or not os.path.isdir(path):
             ap.error(f"--working-copy {wc!r}: {'no project named' if not project else path + ' is no directory'}")

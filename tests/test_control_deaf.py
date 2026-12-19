@@ -394,9 +394,13 @@ class Alarm(unittest.TestCase):
                 with open(argv[argv.index("-o") + 1], "w") as fh:
                     fh.write("[GZCOORD/1] INFO\nTO: h/user\nSUBJECT: s\n\nCONTEXT:\n\nNOTES:\n\nREFERENCES:\n")
                 return subprocess.CompletedProcess(argv, 0, "", "")
-            with open(argv[1], "a") as fh:
-                fh.write(f"MESSAGE-ID: id-{len(composed)}\n") if "MESSAGE-ID" not in open(argv[1]).read() else None
-            ids.append(open(argv[1]).read().count("MESSAGE-ID"))
+            with open(argv[1]) as fh:
+                text = fh.read()
+            if "MESSAGE-ID" not in text:
+                with open(argv[1], "a") as fh:
+                    fh.write(f"MESSAGE-ID: id-{len(composed)}\n")
+            with open(argv[1]) as fh:
+                ids.append(fh.read().count("MESSAGE-ID"))
             return subprocess.CompletedProcess(argv, next(codes), "", "")
         d = row("a", "end@1")["deaf"]
         with tempfile.TemporaryDirectory(prefix="deaf-test-") as pend:

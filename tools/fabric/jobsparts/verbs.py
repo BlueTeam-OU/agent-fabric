@@ -615,6 +615,13 @@ def change(args) -> int:
     return 0
 
 
+def _references(job_id: str, name: str) -> int:
+    """How many artifacts one argv string names (pull requests, commits, replies, branches)."""
+    job = {**find(identity.read_jobs(), job_id), "artifacts": [name]}
+    found = needs.st.artifacts_of(job, needs.st.own_repo(job))
+    return sum(len(found[k]) for k in ("prs", "shas", "replies")) + len(needs.st.branches_of(job))
+
+
 def _unlanded(job_id: str, names: list[str]) -> list[str]:
     """Why `names`, taken as the job's artifacts, are not evidence that it is done; empty when they are."""
     problems: list[str] = []
@@ -676,6 +683,10 @@ def move(args, said: dict) -> Job:
         if args.no_artifact is not None and not why:
             raise Refused("--no-artifact needs a reason: fabric-jobs done <id> --no-artifact \"<what was done>\"")
         for name in args.artifacts:
+            # One argument, one artifact: "branch #7" read whole would let a pull request excuse the branch beside it in the same
+            # string, which the retry below allows only across arguments (#542 F1).
+            if _references(args.id, name) > 1:
+                raise Refused(f"{name!r} names more than one artifact: give each as its own argument")
             # Each name must land on its own: the done test passes a job when any one artifact landed, and would otherwise record
             # a closed pull request or a word that is no commit beside a merged one.
             problems = _unlanded(args.id, [name])

@@ -129,7 +129,7 @@ class WhoamiDoesNotAccumulate(unittest.TestCase):
 
 
 class StatusDoesNotAccumulate(unittest.TestCase):
-    """j254: after #852 the status op still executed runtime/identity.py once per request (routing.local_override_path),
+    """j254: after #852 the status op still executed runtime/identity.py once per running session pid per request (routing.local_override_path; none with no session),
     ~200 KB each. Pinned on the op itself, in a child that owns AGENT_FABRIC_ROOT, so the code under test is this tree's."""
 
     def _counts(self, body: str) -> list[str]:
