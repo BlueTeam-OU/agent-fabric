@@ -245,6 +245,26 @@ def main() -> int:
               and w.job(j1)["log"][-1]["note"].startswith(f"switch to {j2}: paused: branch side/work pushed")
               and w.job(j2)["log"][-1]["note"].startswith(f"switch from {j1} (paused: branch side/work pushed"), out + err)
 
+        # #402 F1: the local branch is read before origin's tracking ref. Once the pushed tip is folded into main, the tracking ref
+        # is on the default branch; a commit made after it and never pushed is on neither, and reading the ref first would
+        # settle the job and lose that commit.
+        w = World()
+        git_ = lambda *a: subprocess.run(["git", "-C", w.repo, *a], check=True, env=git_env())
+        git_("checkout", "-q", "-b", "side/work")
+        git_("commit", "-q", "--allow-empty", "-m", "work")
+        git_("push", "-q", "origin", "side/work")
+        j1 = w.working("work set aside, folded, then one more local commit")
+        w.sw("pause", j1, "urgent one first")
+        git_("checkout", "-q", "main")
+        git_("merge", "-q", "--no-ff", "-m", "folded", "side/work")
+        git_("push", "-q", "origin", "main")
+        git_("checkout", "-q", "side/work")
+        git_("commit", "-q", "--allow-empty", "-m", "after the fold, never pushed")
+        w.add("the next job", "--priority", "high")
+        rc, out, err = w.switch()
+        check("a folded branch with an unpushed local commit is not settled by origin's tracking ref",
+              rc == 1 and "has commits origin does not" in err, out + err)
+
         print("paused: offered before queued jobs of the same priority, never ahead of a higher one")
         w = World()
         subprocess.run(["git", "-C", w.repo, "checkout", "-q", "-b", "side/work"], check=True, env=git_env())
