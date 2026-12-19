@@ -506,3 +506,7 @@ Written by fabric-coordinator as job j1469; the build is python-dev's.
 Rule 13 said a held tree's build output is measured and never removed. ADR-037's amendment of the same day adds the idle sweep, `fabric-jobs tidy --idle`, which a 15-minute user timer runs on every account: it reads no job list and removes a `target` or `node_modules` that no process of the account holds and under which nothing changed for 3 hours, or 15 minutes when the filesystem holding `$HOME` has less than 10% free. So a held tree's output is no longer kept for good, and rule 13, where a reader looks for what happens to build output (ADR-037 A 2026-12-03 points here), now says so and points at ADR-037 for the sweep's rules. The daily tidy is unchanged. Found by the review of #906, round 1, F7.
 
 Written by fabric-coordinator as job j1556.
+
+### Amendment 2026-12-19 — the keep for a mapped file is stated for every run
+
+Rule 13 said a target is kept for a file under it open or running from it. Since #908 `live_files` reads `/proc/<pid>/maps`, so a library a process has mapped keeps the target too, in plain tidy and in `switch` as well as `--idle`; ADR-037's amendment of 2026-12-18 records it for `--idle` only. Rule 13 now says "open, mapped or running from it" at both places it lists the files. An earlier commit made the edit under `ADR-Editorial:`; it widens what the rule keeps, so it is recorded here (#909 round 1 F5).

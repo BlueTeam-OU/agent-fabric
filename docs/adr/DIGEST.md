@@ -339,6 +339,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-12 — provisioning batches calls only inside the account's own shell; no new root helper and never one root batch to save calls; a probe's error stops the run, only ENOENT/ENOTDIR read as absent (§5 rules 6 and 17).
 - A 2026-12-15 — a linked worktree that only non-active jobs name is released like a main clone once its head is on the remote default branch as last fetched; a process standing in it keeps it; tidy fetches nothing (§5 rule 13).
 - A 2026-12-18 — held build output is no longer kept for good: the idle sweep (ADR-037 r10) removes what no process holds, unchanged 3 h (r13).
+- A 2026-12-19 — a build directory is kept for a file under it open,
+  mapped or running from it, in plain tidy and `switch` as well as
+  `--idle` (§5 rule 13).
 - Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
@@ -646,6 +649,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, not the sibling
   path a worktree elsewhere lacked (r9).
 - A 2026-12-10 — no exit 5 since W15-A: the carrier is retried to the deadline (r2).
+- A 2026-12-19 — the worktree keep names a handing-over job beside
+  queued, active, paused and blocked, as `WANTED_STATES` and the branch
+  keep do (§5 rule 11).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, branch sweep, stale fabric root,
