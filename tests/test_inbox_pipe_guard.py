@@ -307,7 +307,10 @@ def main() -> int:
     # Round 4, F15: the sentence follows the coproc refused() reads, not the word in the raw text.
     for label, cmd, want in (("a pipe into grep coproc", "gzcoord-inbox | grep coproc", False),
                              ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True),
-                             ("a coproc in a shell payload (j1558)", "bash -c 'coproc gzcoord-inbox > f'", True)):
+                             ("a coproc in a shell payload (j1558)", "bash -c 'coproc gzcoord-inbox > f'", True),
+                             # j1563: the raw text holds no `coproc`, the word the shell runs does.
+                             ("a coproc split by empty quotes", 'co""proc gzcoord-inbox > f', True),
+                             ("a coproc split by a backslash", "co\\proc gzcoord-inbox > f", True)):
         r = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
         why = (json.loads(r.stdout) if r.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
             "permissionDecisionReason", "")
