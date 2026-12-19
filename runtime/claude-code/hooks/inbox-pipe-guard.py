@@ -22,8 +22,9 @@ THE RULE. A consuming run's stdout goes to the session or to a file, never throu
     empty, but allowing it means bounding the coproc's body and finding every consuming run in it, and each attempt
     let one through (review of #906 round 2: a run in a function or an `sh -c` string found no run and passed, F8; a
     quoted `}` ended the group early, F9; `/dev//stdout` read as a file, F10). A coproc beside a consuming run is
-    refused by the closed reading below; the way out is the run without coproc, to a file. Beside a runner, a coproc
-    word anywhere counts (`bash -c 'coproc gzcoord-inbox'`, j1558): its payload's place in the text is lost.
+    refused by the closed reading below; the way out is the run without coproc, to a file. In a runner's payload a
+    coproc word anywhere counts (`bash -c 'coproc gzcoord-inbox'`, j1558): a runner's arguments, and, where a quoted
+    payload was given back to the end of the text, every word, since its place is lost (coproc_stands, #909 F3).
   - Allowed: the run bare, `> file`, `>> file`, `&> file` (the page is whole and can be read whole), and every run of
     the three read-only modes, piped or not. Stdout to /dev/null is allowed: it is outside the loss this guard was
     asked to fence (the page is discarded whole, not cut), and refusing it is the coordinator's call.
@@ -122,7 +123,8 @@ GROUP_WORDS = {"{", "}", "fi", "done", "esac"}
 # A reserved word that pipes the stdout of all it runs, as `|` does; read as a group word is, by the closed reading.
 COPROC = "coproc"
 COPROC_WORD = re.compile(rf"\b{COPROC}\b")
-# What the lexer takes off a word, so `co""proc` and `co\proc` are coproc to the cheap test that gates it.
+# What the lexer takes off a word, so `co""proc` and `co\proc` are coproc to the cheap test that gates it. bash runs
+# neither as the reserved word (`coproc: command not found`): the lexer's reading refuses them closed.
 UNQUOTED = str.maketrans("", "", "\"'\\")
 # What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
 # body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
@@ -432,23 +434,53 @@ def runner_stands(toks: list[str], commands: list[tuple[list[str], bool]], runne
     return any(os.path.basename(t) in runners for t in toks) or any(words[:1] == [DOT] for words, _ in commands)
 
 
-def coproc_stands(toks: list[str], runner: bool) -> bool:
-    """A coproc as a reserved word, or, beside a runner, as any word of a token: live_text gave a single-quoted
-    payload back at the end of the text, where its first word follows whatever stood last, and a double-quoted one is
-    a single token, so where the payload's words begin is not known (j1558, `bash -c 'coproc gzcoord-inbox'`). A
-    payload that only names coproc (`bash -c 'echo coproc'`) is refused beside a drain too: a false deny costs a
-    rephrase, as the closed reading's do."""
-    if runner and any(COPROC in LOOSE_WORD.findall(t) for t in toks):
-        return True
+def gives_back(command: str) -> bool:
+    """Whether live_text may have given text back at the end of the live text: it gives back only single-quoted
+    strings (`'…'`, `$'…'`) and quoted-delimiter heredoc bodies, so the raw command holds a `'` or a `<<`."""
+    return "'" in command or "<<" in command
+
+
+def coproc_stands(toks: list[str], runner: bool, runners: set[str], given_back: bool) -> bool:
+    """A coproc as a reserved word, or as any word of a token that is a runner's payload (j1558, `bash -c 'coproc
+    gzcoord-inbox'`). A payload stands in one of two places. In the live text, it is a runner's own argument (in
+    runner_payload_coproc), a double-quoted one a single token. Given back, a single-quoted payload or a quoted
+    heredoc body stands at the end of the text, after whatever stood last, and live_text does not say where that tail
+    begins nor which runner it belongs to: so where a runner stands and the command may have given text back, a coproc
+    in any token counts, closed for that shape only. A plain argument elsewhere is no payload (`grep -n coproc notes.txt;
+    gzcoord-inbox > f; bash x.sh`, #909 F3). A payload that only names coproc (`bash -c 'echo coproc'`) is refused
+    beside a drain too: a false deny costs a rephrase, as the closed reading's do."""
+    if runner:
+        if given_back and any(COPROC in LOOSE_WORD.findall(t) for t in toks):
+            return True
+        if runner_payload_coproc(toks, runners):
+            return True
     return any(t == COPROC and reserved_at(toks, k) for k, t in enumerate(toks))
 
 
-def _coproc_read(live: str, toks: list[str] | None, runners: set[str]) -> bool:
+def runner_payload_coproc(toks: list[str], runners: set[str]) -> bool:
+    """A coproc in any token after a runner word, or after `.` as a command word, up to the end of that simple
+    command; redirections and their targets included (`. /dev/stdin <<<"coproc …"`), which simple_commands drops."""
+    payload, command_at = False, True
+    for t in toks:
+        if t in SEPARATORS or t in PIPES or t in ("(", ")"):
+            payload, command_at = False, True
+            continue
+        if payload:
+            if COPROC in LOOSE_WORD.findall(t):
+                return True
+        elif os.path.basename(t) in runners or (command_at and t == DOT):
+            payload = True
+        # Before the command word: what command_word() skips, and a group's `{`.
+        command_at = command_at and (t in LEADING or t == "{" or bool(ASSIGN.match(t)))
+    return False
+
+
+def _coproc_read(live: str, toks: list[str] | None, runners: set[str], given_back: bool) -> bool:
     """coproc_stands on the lexed live text, or the word anywhere in it where the lexer cannot read the text."""
     if toks is None:
         return COPROC_WORD.search(live) is not None
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
-    return coproc_stands(toks, runner_stands(toks, commands, runners))
+    return coproc_stands(toks, runner_stands(toks, commands, runners), runners, given_back)
 
 
 def refused(command: str) -> Verdict:
@@ -466,18 +498,18 @@ def refused(command: str) -> Verdict:
     if SUBSTITUTION.search(live) and loosely_consuming(live):
         if COPROC not in live.translate(UNQUOTED):
             return Verdict.REFUSED
-        return _verdict(_coproc_read(live, tokens(live), shape.RUNNERS))
+        return _verdict(_coproc_read(live, tokens(live), shape.RUNNERS, gives_back(command)))
     toks = tokens(live)
     if toks is None:
-        coproc = _coproc_read(live, None, shape.RUNNERS)
+        coproc = _coproc_read(live, None, shape.RUNNERS, gives_back(command))
         return _verdict(coproc) if (piped_or_captured or coproc) and loosely_consuming(live) else Verdict.PASS
     # live_text gives a runner's quoted payload back at the end of the text, not where it stood, and a double-quoted
     # payload is one word here: beside a runner, as beside a group or a substitution, positions are not read.
     commands = [(words[command_word(words):], piped) for words, piped in simple_commands(toks)]
     # `.` and coproc only as a command word: as an argument each is a mention (`grep -rn gzcoord-inbox . | head`);
-    # beside a runner, coproc as any word (coproc_stands).
+    # beside a runner, coproc also as any word of its payload (coproc_stands).
     runner = runner_stands(toks, commands, shape.RUNNERS)
-    coproc = coproc_stands(toks, runner)
+    coproc = coproc_stands(toks, runner, shape.RUNNERS, gives_back(command))
     if coproc:
         piped_or_captured = True    # whatever its redirections (header: review of #906 round 2, F8-F10)
     closed = (SUBSTITUTION.search(live) or "(" in toks or any(t in GROUP_WORDS for t in toks) or runner or coproc)
