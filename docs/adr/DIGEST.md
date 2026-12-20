@@ -1922,7 +1922,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - The public tree carries a pointer file at `.agent-fabric/memory`
   naming the location; a slice keeps its logical name
   `.agent-fabric/memory/<role>/…` in every drain key (§5 rules 3, 4).
-- Guard: hooks refuse a corpus file or a removed pointer, lint reports a
+- Guard: hooks refuse a corpus file or a removed pointer (but on a registry back at the default), lint reports a
   stale in-tree corpus or a disagreeing pointer, offline suite cases; no
   live visibility read (§5 rule 5).
 - Remits, taxonomy and hygiene files stay in the tree (§5 rule 6).
