@@ -212,17 +212,31 @@ def store_key(agent: str | None, host: str, store: str | None = None) -> str:
     return f"{own}#{store}" if store else own
 
 
+def drain_report_of(working_copy: str, project: str | None = None) -> str | None:
+    """The project's committed drain report: in its corpus, wherever the registry keeps it (layout.project_memory_root,
+    agent-fabric ADR-075); the working copy's .agent-fabric/memory/ for a checkout of no known project. None when the
+    corpus has no place this run can say: no report, which every reader here takes as none written."""
+    if not project:
+        return os.path.join(working_copy, ".agent-fabric", "memory", "last-drain-report.json")
+    try:
+        return os.path.join(layout.project_memory_root(project, working_copy), "last-drain-report.json")
+    except LookupError:
+        return None
+
+
 def previous_watermark(working_copy: str, host: str, agent: str | None = None,
-                       key: str | None = None) -> tuple[int, str | None]:
+                       key: str | None = None, project: str | None = None) -> tuple[int, str | None]:
     """The ms-epoch watermark the project's last drain recorded for this
     agent on this host, and the report it came from — (0, None) when
-    there is none. Read from the working copy's own report (the assembler
-    writes it under .agent-fabric/memory/). Keyed `agent@host`: every
+    there is none. Read from the project's own report (drain_report_of: the
+    assembler writes it into the project's corpus). Keyed `agent@host`: every
     account on a host has its own memory store, and one mark per host let
     one account's newer drain skip another's older memories (the review
     of #41, 2026-09-26). A report keyed by host alone reads as 0 — a full
     re-read, which merge mode makes harmless."""
-    report = os.path.join(working_copy, ".agent-fabric", "memory", "last-drain-report.json")
+    report = drain_report_of(working_copy, project)
+    if report is None:
+        return 0, None
     try:
         with open(report, encoding="utf-8") as fh:
             marks = json.load(fh).get("watermarks") or {}
@@ -231,10 +245,12 @@ def previous_watermark(working_copy: str, host: str, agent: str | None = None,
         return 0, None
 
 
-def applied_corrections_of(working_copy: str) -> list[dict[str, str]]:
+def applied_corrections_of(working_copy: str, project: str | None = None) -> list[dict[str, str]]:
     """The corrections the project's drains applied (ADR-050 rule 10), from its committed report: each {slice, heading,
     replaced, memory, replaced_key, applied_key}. An entry that is not that shape is not one; no report, no entries."""
-    report = os.path.join(working_copy, ".agent-fabric", "memory", "last-drain-report.json")
+    report = drain_report_of(working_copy, project)
+    if report is None:
+        return []
     try:
         with open(report, encoding="utf-8") as fh:
             listed = json.load(fh).get("applied_corrections")
@@ -524,11 +540,11 @@ def main() -> int:
     # The moment the scan of the memories begins: the memory server's rows after it wait for the next drain (memory_use.read).
     scan_start_ms = int(time.time() * 1000)
     store = store_key(ctx["agent"], host, args.store)
-    since_ms, since_report = (0, None) if args.all else previous_watermark(working_copy, host, ctx["agent"], store)
+    since_ms, since_report = (0, None) if args.all else previous_watermark(working_copy, host, ctx["agent"], store, project)
     # The age bound and the drainable count are measured against what the project's committed report says was drained,
     # also under --all: --all re-reads the whole store for the assembler, but a memory at or below the watermark is
     # already in the corpus and does not wait (j217). A held memory waits whatever its age.
-    age_since_ms = previous_watermark(working_copy, host, ctx["agent"], store)[0] if args.all else since_ms
+    age_since_ms = previous_watermark(working_copy, host, ctx["agent"], store, project)[0] if args.all else since_ms
     next_ms = since_ms
     total = 0
     before_watermark: list[str] = []
@@ -543,7 +559,7 @@ def main() -> int:
     drainable_ms: list[int] = []   # every in-scope memory with a roles_class that still waits: held or harvested
     refusals: list[str] = []
     anchor_warnings: list[str] = []
-    applied = applied_corrections_of(working_copy)
+    applied = applied_corrections_of(working_copy, project)
     applied_by_key = {(e["applied_key"], e["replaced"]): e for e in applied}
     replaced_by_key = {e["replaced_key"]: e for e in applied}
     # The assembler renders a body with its [[links]] to moved memories pointed at the slice they were written into, and
