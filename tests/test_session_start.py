@@ -377,26 +377,85 @@ def test_hook_refuses_an_in_tree_untracked_link_target(tmp: str) -> None:
         assert "IN-TREE-SECRET-TEXT" not in out and "[remote" not in out, out
 
 
-def test_hook_refuses_a_link_when_git_cannot_say(tmp: str) -> None:
-    """No repository: the link's target is unknown, so refused (the positive control is the tracked case above)."""
-    hook = load_hook()
+def _linked_wc(tmp: str, name: str = "real.md") -> str:
+    """A directory with AGENTS.md a link to `name`, which holds a secret marker; no repository."""
     wc = os.path.join(tmp, "wc"); os.makedirs(wc)
-    with open(os.path.join(wc, "real.md"), "w", encoding="utf-8") as fh:
-        fh.write("X\n")
-    os.symlink("real.md", os.path.join(wc, "AGENTS.md"))
-    ceiling = {"GIT_CEILING_DIRECTORIES": tmp}
-    old = {k: os.environ.get(k) for k in ceiling}
-    os.environ.update(ceiling)   # not stripped from the call's own env: only GIT_* repository selectors matter, none set
+    with open(os.path.join(wc, name), "w", encoding="utf-8") as fh:
+        fh.write("LINKED-SECRET\n")
+    os.symlink(name, os.path.join(wc, "AGENTS.md"))
+    return wc
+
+
+def _refusal(hook, wc: str) -> str:
     try:
+        data = hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100)
+    except OSError as exc:
+        return str(exc)
+    raise AssertionError(f"a link git did not vouch for was read: {data!r}")
+
+
+def _with_git(stubs: str, body: str | None):
+    """PATH with a `git` of `body` (None: no git at all) in front; returns the PATH to restore."""
+    os.makedirs(stubs, exist_ok=True)
+    if body is not None:
+        with open(os.path.join(stubs, "git"), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(stubs, "git"), 0o755)
+    old = os.environ["PATH"]
+    os.environ["PATH"] = stubs if body is None else stubs + os.pathsep + old
+    return old
+
+
+def test_hook_refuses_a_link_when_git_cannot_say(tmp: str) -> None:
+    """git failing (exit 128: no repository, dubious ownership) refuses, named as git failing, not as "not
+    tracked"; a slow git refuses within the call's bound; no git refuses. The positive control is the tracked
+    case of test_hook_follows_links_that_stay_inside_the_tree. Stubs, not a real repository-less directory:
+    the hook strips GIT_CEILING_DIRECTORIES with every GIT_ variable, so a repository above tmp would answer."""
+    hook = load_hook()
+    cases = (("echo 'fatal: detected dubious ownership' >&2; exit 128",
+              ("could not say whether it tracks it (exit 128: fatal: detected dubious ownership)",)),
+             ("exec sleep 30", ("did not say within",)),
+             (None, ("git could not be run",)))
+    for n, (body, wanted) in enumerate(cases):
+        wc = _linked_wc(_sub(tmp, f"c{n}"))
+        old = _with_git(os.path.join(tmp, f"stubs{n}"), body)
         try:
-            hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100)
-        except OSError as exc:
-            assert "git does not track" in str(exc), exc
-        else:
-            raise AssertionError("a link into a directory with no repository was read")
+            hook.LINK_TRACKED_CALL_S = 0.5
+            started = time.monotonic()
+            said = _refusal(hook, wc)
+            assert time.monotonic() - started < 10, "the git call was not bounded"
+        finally:
+            os.environ["PATH"] = old
+        assert all(w in said for w in wanted) and "does not track" not in said and "LINKED-SECRET" not in said, said
+
+
+def test_hook_refuses_an_untracked_link_target_whose_name_is_a_glob(tmp: str) -> None:
+    """An untracked `a[b]` behind the link, a tracked `ab` that the name matches as a glob: refused (#915 F1)."""
+    hook = load_hook()
+    wc = _linked_wc(tmp, "a[b]")
+    git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
+    with open(os.path.join(wc, "ab"), "w", encoding="utf-8") as fh:
+        fh.write("decoy\n")
+    subprocess.run(["git", "add", "ab"], cwd=wc, check=True, env=git_env())
+    said = _refusal(hook, wc)
+    assert "does not track" in said and "LINKED-SECRET" not in said, said
+    subprocess.run(["git", "add", "a[b]"], cwd=wc, check=True, env=git_env())   # positive control: tracked, read
+    assert hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100) == b"LINKED-SECRET\n"
+
+
+def test_a_working_copy_behind_a_link_is_no_followed_link(tmp: str) -> None:
+    """The working copy reached through a linked parent: its plain, untracked AGENTS.md is read, no git asked."""
+    hook = load_hook()
+    real_parent = os.path.join(tmp, "real"); os.makedirs(os.path.join(real_parent, "wc"))
+    with open(os.path.join(real_parent, "wc", "AGENTS.md"), "w", encoding="utf-8") as fh:
+        fh.write("PLAIN\n")
+    os.symlink(real_parent, os.path.join(tmp, "lnk"))
+    wc = os.path.join(tmp, "lnk", "wc")
+    old = _with_git(os.path.join(tmp, "stubs"), "exit 1")   # a git asked would say "not tracked"
+    try:
+        assert hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100) == b"PLAIN\n"
     finally:
-        for k, v in old.items():
-            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        os.environ["PATH"] = old
 
 
 def test_hook_still_loads_an_untracked_agents_md_named_directly(tmp: str) -> None:
@@ -1339,6 +1398,8 @@ def main() -> int:
              test_hook_refuses_an_in_tree_fifo_behind_a_link,
              test_hook_refuses_an_in_tree_untracked_link_target,
              test_hook_refuses_a_link_when_git_cannot_say,
+             test_hook_refuses_an_untracked_link_target_whose_name_is_a_glob,
+             test_a_working_copy_behind_a_link_is_no_followed_link,
              test_hook_still_loads_an_untracked_agents_md_named_directly,
              test_hook_survives_a_fifo_as_claude_md,
              test_hook_survives_a_nul_in_an_import_token,

@@ -622,15 +622,25 @@ def untracked_problem(real: str, real_root: str) -> str | None:
     """Why git does not vouch for `real` in the repository at `real_root`, or None."""
     # GIT_DIR and the like from the session would point git at another repository than the one asked about.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # --literal-pathspecs: a pathspec is a glob by default, so an untracked `a[b]` would pass as long as a tracked
+    # `ab` matched it, and the repository commits both the link and the decoy (#915 F1). The strip above would drop
+    # GIT_LITERAL_PATHSPECS, so the flag is on the command line.
     try:
-        proc = subprocess.run(["git", "-C", real_root, "ls-files", "--error-unmatch", "--", os.path.relpath(real, real_root)],
+        proc = subprocess.run(["git", "--literal-pathspecs", "-C", real_root, "ls-files", "--error-unmatch", "--",
+                               os.path.relpath(real, real_root)],
                               capture_output=True, stdin=subprocess.DEVNULL, timeout=LINK_TRACKED_CALL_S, env=env, check=False)
     except subprocess.TimeoutExpired:
         return f"is reached through a link and git did not say within {LINK_TRACKED_CALL_S:g} s that it tracks it"
     except OSError as exc:
         return f"is reached through a link and git could not be run ({exc.strerror or exc})"
-    if proc.returncode != 0:
+    # 1 is ls-files' answer "not tracked"; anything else is git failing to answer (no repository, dubious ownership),
+    # which refuses too but is named as such, so nobody goes looking for a missing `git add`.
+    if proc.returncode == 1:
         return "is reached through a link to a file git does not track in the working copy"
+    if proc.returncode != 0:
+        said = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+        return f"is reached through a link and git could not say whether it tracks it (exit {proc.returncode}" \
+               + (f": {said[0][:200]})" if said else ")")
     return None
 
 
