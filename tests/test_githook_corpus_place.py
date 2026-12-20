@@ -14,6 +14,8 @@ Every repository, operator and registry is built here; the hooks read the operat
   operator_orphan          <- the operator-repository rule dropped, or reading the old registry instead of the new one
   commit_hook_end_to_end   <- _check_corpus_location not wired into pre_commit's reader of the staged tree
   push_range               <- the pushed commits not walked, or only the tip judged
+  pointer_removal_commit   <- pre-commit's `after` read as always true (a removal never seen), or the registry word not consulted
+  pointer_removal_push     <- pre-push's `after` read as always true, or its `before` as false (the pointer side never held)
   merge_own_change         <- a merge judged against its first parent, or main's landed commits judged again on a fold
   operator_fence           <- projects/<id>/memory/ outside the operator repository's guarded set
 """
@@ -204,6 +206,56 @@ def main() -> int:
             with In(m):
                 why = refuses(lambda: githooks_prepush._corpus_location([f"refs/heads/side {tip} refs/heads/side {old_side}"]))
             check("a pushed fold is judged by its own change, main's landed commits not again", why is None, why)
+
+            print("pointer_removal_commit")
+            def pointer_repo(name: str) -> str:
+                r = os.path.join(tmp, name)
+                git(tmp, "init", "-q", "-b", "main", r)
+                write(os.path.join(r, ".agent-fabric-project"), PID)
+                write(os.path.join(r, POINTER), corpus_place.pointer_line(PID) + "\n")
+                commit(r, "the pointer")
+                return r
+
+            for label, forms in (("registry in the operator form", {PID: OPER, OP_ID: WC}),
+                                 ("project absent from the registry", {OP_ID: WC})):
+                registry(op, forms)
+                r = pointer_repo("rm-" + str(len(label)))
+                git(r, "rm", "-q", POINTER)
+                with In(r):
+                    why = refuses(lambda: commit_hooks._check_corpus_location(engine))
+                check(f"removing the pointer with the {label} is refused, naming the pointer",
+                      bool(why) and "removes the pointer" in why, why)
+            registry(op, {PID: WC, OP_ID: WC})
+            r = pointer_repo("rm-default")
+            git(r, "rm", "-q", POINTER)
+            with In(r):
+                why = refuses(lambda: commit_hooks._check_corpus_location(engine))
+            check("removing the pointer with the registry at the default is admitted (control)", why is None, why)
+
+            print("pointer_removal_push")
+            for form_name, forms, want in (("operator form", {PID: OPER, OP_ID: WC}, True),
+                                           ("default", {PID: WC, OP_ID: WC}, False)):
+                registry(op, forms)
+                r = pointer_repo(f"push-rm-{form_name[:3]}")
+                base = git(r, "rev-parse", "HEAD").strip()
+                git(r, "rm", "-q", POINTER)
+                commit(r, "the pointer removed")
+                tip = git(r, "rev-parse", "HEAD").strip()
+                with In(r):
+                    why = refuses(lambda: githooks_prepush._corpus_location([f"refs/heads/main {tip} refs/heads/main {base}"]))
+                check(f"a pushed removal of the pointer, registry at the {form_name}: " + ("refused" if want else "admitted (control)"),
+                      (bool(why) and "removes the pointer" in why) if want else why is None, why)
+            registry(op, {PID: WC, OP_ID: WC})
+            r = pointer_repo("push-slice")
+            base = git(r, "rev-parse", "HEAD").strip()
+            os.remove(os.path.join(r, POINTER))  # the file and a directory cannot share the path
+            write(os.path.join(r, POINTER, "role-a", "x.md"), "x\n")
+            commit(r, "a slice on a parent holding the pointer")
+            tip = git(r, "rev-parse", "HEAD").strip()
+            with In(r):
+                why = refuses(lambda: githooks_prepush._corpus_location([f"refs/heads/main {tip} refs/heads/main {base}"]))
+            check("a pushed slice on a parent holding the pointer, registry at the default, is refused by the pointer",
+                  bool(why) and "pointer to the operator's corpus" in why, why)
 
             print("operator_fence")
             engine_link = os.path.join(tmp, "engine")
