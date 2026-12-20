@@ -20,7 +20,10 @@ policies/signing.json lists as imported for the repository reaches (ADR-057
 proofs of the commits it adds go with it (ADR-057 §5 rule 4): the ones still
 waiting in the account's spool become notes under refs/notes/fabric-ots, and
 that ref, merged with the remote's, is pushed. A push of that ref alone is
-the hook's own doing and is admitted untouched.
+the hook's own doing and is admitted untouched. A push that adds a commit
+writing a memory corpus where its project keeps it in the operator, or
+removing that pointer, is refused by the predicate pre-commit asks
+(tools/fabric/guards/corpus_guard.py, agent-fabric ADR-075 §5 rule 5).
 
 Before them all: with no operator named (AGENT_FABRIC_OPERATOR) and no clone
 of the login's operator repository (roots.operator_root, ADR-045 step D), the
@@ -53,7 +56,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import roots  # noqa: E402
-from guards import ban_unsigned_commits, secret_values  # noqa: E402
+from guards import ban_unsigned_commits, corpus_guard, secret_values  # noqa: E402
 from signing import notes as proofs, proof as proof_store  # noqa: E402
 import workingcopy  # noqa: E402
 
@@ -370,12 +373,62 @@ def _operator_present(env: dict[str, str]) -> None:
                       f"the operator repository there, or name one with {roots.ENV_OPERATOR}")
 
 
+def _corpus_location(lines: list[str]) -> None:
+    """Each commit the refs add, against its first parent, by the predicate pre-commit asks (guards/corpus_guard.py,
+    agent-fabric ADR-075 §5 rule 5): on a public repository the push is the publication, so a commit made with --no-verify,
+    in a worktree without hooks or on another machine is judged here. The registry is the operator's this push already
+    requires (_operator_present); in the operator repository each commit's own registry decides its corpora."""
+    commits: list[str] = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) == 4 and not ZERO.match(fields[1]):
+            # Not what any remote-tracking ref holds: a fold of main brings main's commits into remote..local, and those
+            # were judged, or are history, where they landed.
+            commits += _git("rev-list", fields[1], *([] if ZERO.match(fields[3]) else [f"^{fields[3]}"]),
+                            "--not", "--remotes").split()
+    if not commits:
+        return
+    top = _git("rev-parse", "--show-toplevel").strip()
+    form, project = corpus_guard.form_of(roots.projects_registry(), top)
+    operator = roots.operator_root()
+    here = os.path.realpath(_git("rev-parse", "--git-common-dir").strip())
+    # Relative to the operator's own directory, as git answers it there (no --path-format: an older git echoes it).
+    there = subprocess.run(["git", "-C", operator, "rev-parse", "--git-common-dir"], capture_output=True, text=True,
+                           timeout=GIT_TIMEOUT_S) if os.path.isdir(operator) else None
+    in_operator = bool(there and there.returncode == 0
+                       and os.path.realpath(os.path.join(operator, there.stdout.strip())) == here) \
+        or corpus_guard.is_operator_checkout(top, operator)
+    pointer = corpus_guard.POINTER
+    for commit in dict.fromkeys(commits):
+        parents = _git("rev-list", "--parents", "-n", "1", commit).split()[1:]
+        old = parents[0] if parents else None
+        try:
+            if len(parents) > 1:
+                changes, old = corpus_guard.own_changes(parents, commit)
+            elif parents:
+                changes = corpus_guard.name_status("diff-tree", "-r", parents[0], commit)
+            else:
+                changes = corpus_guard.name_status("diff-tree", "-r", "--root", "--no-commit-id", commit)
+        except corpus_guard.CannotJudge as e:
+            raise Refused(f"cannot tell whether {commit[:12]} writes a memory corpus ({e})") from None
+        if not any(p == pointer or p.startswith(corpus_guard.CORPUS_PREFIX) or corpus_guard.OPERATOR_CORPUS.match(p)
+                   for _s, p in changes):
+            continue
+        before = old is not None and corpus_guard.is_pointer(f"{old}:{pointer}")
+        after = corpus_guard.is_pointer(f"{commit}:{pointer}")
+        forms = corpus_guard.commit_registry_forms(commit) if in_operator else None
+        why = corpus_guard.refusals(changes, before, after, form, project, forms)
+        if why:
+            raise Refused(f"commit {commit[:12]}: " + "\n  ".join(why))
+
+
 def check(remote_name: str, lines: list[str]) -> None:
     lines = _branch_lines(lines)
     if not lines:
         return
     _operator_present(dict(os.environ))
     _secret_values(lines)
+    _corpus_location(lines)
     dry = _dry_run()
     if not dry:
         _attach_proofs(lines)
