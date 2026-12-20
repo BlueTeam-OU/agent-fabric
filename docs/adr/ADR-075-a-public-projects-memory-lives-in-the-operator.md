@@ -84,9 +84,10 @@ describes, which ADR-045 already accepts for the domain corpus.
 5. The guard is three parts: the commit hooks refuse, in a repository
    whose registry entry or pointer names the operator form, a commit
    that adds a file under `.agent-fabric/memory/`, or removes the pointer
-   unless the operator's registry, read at that commit, already returns
-   the project to the default (§7: the way back is the registry first,
-   the pointer after); lint reports an operator-form project whose named working copy still
+   unless the operator's registry, as the judging hook reads it from the
+   operator clone (pre-commit when the commit is made, pre-push when it
+   is pushed), already returns the project to the default (§7: the way
+   back is the registry first, the pointer after); lint reports an operator-form project whose named working copy still
    holds slice files, and a pointer that disagrees with the registry; the
    suite has a case for each, run offline against fixtures. Live
    repository visibility is no input to the guard.
@@ -111,7 +112,9 @@ repository.
 ## 7. Future Evolution
 
 A project that turns private may return to the default by changing its
-`memory` field and moving the corpus in one pair of commits. If a
+`memory` field first, then removing the pointer in one commit of its
+tree and adding the corpus in the next (the hooks refuse a corpus file
+beside the pointer). If a
 public project ever needs a public corpus of method only, that is a
 second, reviewed corpus, never the drain's output.
 
