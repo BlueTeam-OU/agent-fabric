@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The oracle for policies/githooks/pre-push: a project whose arm.json has a
 `direct` block lets the holder of its role push straight to the default
-branch, and only a change outside direct.pr_paths. Every push here is a real
+branch, and only a change outside direct.pr_paths and direct.record_paths. Every push here is a real
 `git push` to a bare repository with the hook installed, so what git feeds
 the hook (arguments, stdin lines) is what the cases assert on.
 
@@ -276,6 +276,64 @@ def run() -> None:
     write_json(f"{OPERATOR}/projects/direct/integration/gh/arm.json",
                {"boundary": {"paths": "x", "cases": ["x"]}, "direct": {**DIRECT, "pr_paths": "("}})
     check("a pr_paths that does not compile: refused", push() == 1 and "direct is not usable" in err, err)
+
+    print("direct.record_paths: a decision record goes by pull request")
+    REC = r"^brand/decisions/[^/]+\.md$"
+    write_json(f"{OPERATOR}/projects/direct/integration/gh/arm.json",
+               {"boundary": {"paths": "x", "cases": ["x"]}, "direct": {**DIRECT, "record_paths": REC}})
+    bind("brand-comms"); fixture("direct")
+    commit("brand/decisions/0002-new.md")
+    check("a record added is refused, naming record_paths and the PR",
+          push() == 1 and "brand/decisions/0002-new.md" in err and "record_paths" in err and "pull request" in err, err)
+    bind("brand-comms"); fixture("direct")
+    commit("brand/decisions/0001-x.md")
+    git("push", "-q", "--no-verify", "origin", "main")
+    commit("brand/decisions/0001-x.md")
+    check("a record changed is refused", push() == 1 and "0001-x.md" in err, err)
+    bind("brand-comms"); fixture("direct")
+    commit("brand/decisions/0001-x.md")
+    git("push", "-q", "--no-verify", "origin", "main")
+    git("mv", "brand/decisions/0001-x.md", "brand/decisions/0002-y.md")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "mv")
+    check("a record renamed within the record path is refused by both names",
+          push() == 1 and "0001-x.md" in err and "0002-y.md" in err, err)
+    bind("brand-comms"); fixture("direct")
+    commit("content/z.md")
+    os.makedirs(f"{REPO}/brand/decisions")
+    git("mv", "content/z.md", "brand/decisions/z.md")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "mv")
+    check("a file renamed into a record path is refused", push() == 1 and "brand/decisions/z.md" in err, err)
+    bind("brand-comms"); fixture("direct")
+    commit("brand/decisions/0001-x.md")
+    git("push", "-q", "--no-verify", "origin", "main")
+    git("mv", "brand/decisions/0001-x.md", "content/x.md")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "mv")
+    check("a record renamed out of its path is refused, by its old name",
+          push() == 1 and "brand/decisions/0001-x.md" in err, err)
+    bind("brand-comms"); fixture("direct")
+    commit("content/b.md", "brand/decisions/sub/0003.md", "brand/decisions/0003.txt")
+    check("a non-record push with record_paths present passes", push() == 0, err)
+    bind("brand-comms"); fixture("direct")
+    commit("brand/DECISIONS/0004.MD")
+    check("matching is case-insensitive", push() == 1 and "0004.MD" in err, err)
+    for bad, label in (("(", "does not compile"), (None, "is null"), (7, "is not a string")):
+        write_json(f"{OPERATOR}/projects/direct/integration/gh/arm.json",
+                   {"boundary": {"paths": "x", "cases": ["x"]}, "direct": {**DIRECT, "record_paths": bad}})
+        bind("brand-comms"); fixture("direct")
+        commit("content/b.md")
+        check(f"a record_paths that {label}: refused as an unusable direct block",
+              push() == 1 and "direct is not usable" in err, err)
+    write_json(f"{OPERATOR}/projects/direct/integration/gh/arm.json",
+               {"boundary": {"paths": "x", "cases": ["x"]}, "direct": DIRECT})
+    bind("brand-comms"); fixture("direct")
+    commit("scripts/x.txt")
+    git("push", "-q", "--no-verify", "origin", "main")
+    git("rm", "-q", "scripts/x.txt")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "rm")
+    check("deleting a tracked pr_paths file is not refused (pr_paths ignores deletions)", push() == 0, err)
+    bind("brand-comms"); fixture("direct")
+    commit("brand/decisions/0005.md")
+    check("no record_paths key: a record goes direct as before", push() == 0, err)
 
     print("a push to a URL checks only commits no remote-tracking ref has")
     bind("backend-dev"); fixture("plain")
