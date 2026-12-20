@@ -675,10 +675,10 @@ class Surfaces(unittest.TestCase):
         finally:
             sw._policy_file = orig
 
-    def test_agentd_runs_it_only_on_an_operators_account(self):
+    def test_agentd_runs_it_only_on_the_coordinators_account(self):
         with open(os.path.join(HERE, "tools", "fabric", "control", "agentd.py"), encoding="utf-8") as fh:
             src = fh.read()
-        self.assertRegex(src, r'if me\["address"\] in operator_addresses\(\):\s*\n\s*from control import account_switch\s*\n\s*account_switch\.start\(Ticker, _stderr\)')
+        self.assertRegex(src, r'if me\["address"\] in coordinator_account_addresses\(\):\s*\n\s*from control import account_switch\s*\n\s*account_switch\.start\(Ticker, _stderr\)')
 
 
 if __name__ == "__main__":

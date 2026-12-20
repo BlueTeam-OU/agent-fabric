@@ -4,7 +4,8 @@ every claim: ported from runtime/control/pool.mjs (ADR-040 Wave 8;
 deleted in step s8).
 
 THE HOLDER is config.json's `pool_holder` when set; otherwise, with one
-host in runtime/hosts/registry.json, that host's operator. With several
+host in runtime/hosts/registry.json, that host's operator; but the registry's `coordinator` entry (ADR-009 rule 10), when
+it has one, whatever the host count. Without that entry, with several
 hosts and none configured no account holds it, and every pool op says
 so: which agentd orders the claims is never guessed.
 
@@ -123,6 +124,11 @@ def pool_holder(cfg: dict | None = None, registry: str | None = None) -> str | N
     try:
         with open(_default_registry() if registry is None else registry, encoding="utf-8", errors="replace") as fh:
             doc = js.json_parse(fh.read())
+        # The registry's coordinator (ADR-009 rule 10) holds the pool: the host operator's work moves with it, and a
+        # fleet of several hosts names its holder without a config pool_holder.
+        coordinator = doc.get("coordinator") if isinstance(doc, dict) else None
+        if isinstance(coordinator, dict) and isinstance(coordinator.get("address"), str) and coordinator["address"]:
+            return coordinator["address"]
         hosts = doc.get("hosts") if isinstance(doc, dict) else None
         # A registry Node never writes (hosts not an object, a host that is
         # not one) names no holder here: never guessed.

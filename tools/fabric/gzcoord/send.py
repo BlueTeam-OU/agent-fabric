@@ -757,7 +757,7 @@ def carrier_not_accepted(error: BaseException, never: bool, address: str, file: 
 
 
 def queue_request(msg: dict, who: dict) -> None:
-    """A REQUEST to a login, sent by its host's operator, goes on that
+    """A REQUEST to a login, sent by its host's operator or the coordinator, goes on that
     login's job list too (intake.py): it reaches a session whose watch has
     lapsed at its next start. The post has succeeded: nothing here fails it,
     whatever it raises is a line."""
@@ -770,7 +770,7 @@ def queue_request(msg: dict, who: dict) -> None:
                 hosts = json.load(fh)
         except (OSError, ValueError) as e:
             raise RuntimeError(f"the hosts registry could not be read ({e.__class__.__name__})") from None
-        job = intake.queue_for_addressee(msg, sender=who["agent"], hosts=hosts)
+        job = intake.queue_for_addressee(msg, sender=who["agent"], hosts=hosts, sender_host=who.get("host"))
         if job:
             print(f"queued as {job} on {meta['TO']}'s job list", file=sys.stderr)
     except Exception as e:  # noqa: BLE001
