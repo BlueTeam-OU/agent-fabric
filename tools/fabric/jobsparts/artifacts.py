@@ -30,9 +30,7 @@ PR_BARE = re.compile(rf"(?:{_PR_WORD}\s*#?|(?<![\w/.-])#)([1-9][0-9]{{0,8}})\b",
 REPLY = re.compile(rf"\breply:({MESSAGE_ID.pattern})", re.ASCII)
 # Any 7-40 hex word: an abbreviated sha can be all digits (one in 27 at seven characters) or all letters. A word that is no commit here
 # is "not evidence" when probed, never a failure, so the loose reading costs a probe.
-# A hex run inside a longer word is no commit: the "20261220" of "feat/release-20261220" and the "9241ea2d" of "fix/revert-9241ea2d" are
-# parts of a branch name, and read as commits they would excuse an unpushed branch whose name points at a commit on main (#914, F4).
-SHA = re.compile(r"(?<![0-9a-zA-Z/_.-])[0-9a-f]{7,40}(?![0-9a-zA-Z/_-])", re.ASCII)
+SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])", re.ASCII)
 LEFTOVER = re.compile(r"[#＃!]\s*\d+|(?:(?<![\w/.-])(?:PR|MR)|\b(?:pull[\s_-]*(?:request)?|merge[\s_-]*request))s?(?![a-z])[\W_]{0,3}(?:(?:no\.?|number)\s*)?\d+", re.IGNORECASE)
 # "branch:<name>" is the explicit form; the same word without the prefix is read as a branch artifact is.
 BRANCH_PREFIX = re.compile(r"\bbranch:\s*(?=[A-Za-z0-9])", re.ASCII | re.IGNORECASE)

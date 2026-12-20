@@ -616,7 +616,9 @@ def change(args) -> int:
 
 
 def _references(job_id: str, name: str) -> list[str]:
-    """What one argv string reads as: its branch candidates, then the pull requests, commits and replies in it."""
+    """What one argv string reads as: its branch candidates, then the pull requests, commits and replies in it. Asked only of a string
+    of several words: one word is one artifact however its parts read (the hex run of "fix/revert-9241ea2d", a "base..tip" range, a
+    commit URL), and is judged as it always was. The shared reader is not narrowed for this: done, deliver and sweep read through it."""
     job = {**find(identity.read_jobs(), job_id), "artifacts": [name]}
     found = needs.st.artifacts_of(job, needs.st.own_repo(job))
     return needs.st.branches_of(job) + ["#".join(n) if isinstance(n, tuple) else n for k in ("prs", "shas", "replies") for n in found[k]]
@@ -685,7 +687,7 @@ def move(args, said: dict) -> Job:
         for name in args.artifacts:
             # One argument, one artifact: "branch #7" read whole would let a pull request excuse the branch beside it in the same
             # string, which the retry below allows only across arguments (#542 F1).
-            read = _references(args.id, name)
+            read = _references(args.id, name) if len(name.split()) > 1 else []
             if len(read) > 1:
                 raise Refused(f"{name!r} reads as {len(read)} artifacts ({', '.join(read)}): give each as its own argument")
             # Each name must land on its own: the done test passes a job when any one artifact landed, and would otherwise record
