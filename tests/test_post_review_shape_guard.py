@@ -666,6 +666,17 @@ def main() -> int:
         except (ValueError, KeyError) as e:
             why = str(e)
         check(f"hook: the reason names the cause: {label}", "Refused for: " in why and clause in why, why[-160:])
+    # A call naming neither word is not told to post a review: the j1153 shapes, a scratch path in a variable and a
+    # for-loop over hosts, each beside a `<` (j1214). A call that does name them keeps the bare-form lead.
+    for label, cmd, lead in (("a scratch path in a variable", 'S=/tmp/x; "$S/run.sh" < in.txt', "This call names neither"),
+                             ("a for-loop over hosts", "for h in a b; do $h-tool < list; done", "This call names neither"),
+                             ("a wrapper beside a <", "xargs -r rm -f < list.txt", "This call names neither"),
+                             ("an unnameable word beside the words", held + "$c < r.md", "Post the review as")):
+        try:
+            why = json.loads(run(json.dumps({"tool_input": {"command": cmd}})))["hookSpecificOutput"]["permissionDecisionReason"]
+        except (ValueError, KeyError) as e:
+            why = str(e)
+        check(f"hook: the lead fits the call: {label}", why.startswith(lead), why[:120])
     check("hook: nothing on the bare form", run(json.dumps({"tool_input": {"command": allowed[0][1]}})) == "")
     for label, payload in (("not JSON", "{"), ("no tool_input", "{}"), ("tool_input a string", '{"tool_input": "x"}'),
                            ("command a number", '{"tool_input": {"command": 3}}')):

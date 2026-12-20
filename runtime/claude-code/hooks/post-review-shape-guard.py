@@ -302,7 +302,15 @@ REASON = ("Post the review as the bare command `fabric-pr post-review [--repo <o
           "which refuses a review on your own pull request as [Self-Approval] for the rest of the session. "
           "Read its output in the next call. If this command only mentions the two words (a grep, a commit message, "
           "a doc), put them in single quotes, a quoted heredoc (<<'EOF') or a file.")
-# One short clause per cause class, appended to REASON, so a refusal says which rule it fell to.
+# The lead for a call that names neither word, refused only for what its unnamed command word could run on a `<`: led by
+# REASON it told a session with a scratch path in a variable or a for-loop over hosts to post a review, naming a command
+# the call does not contain (j1214, seen in j1153). So it says what was seen and the ways through instead.
+UNNAMED = ("This call names neither fabric-pr nor post-review, but one of its command words is one this guard cannot "
+           "name (from a variable, a loop variable, a substitution or a glob, or run by a wrapper such as xargs) and "
+           "it holds a `<`, a here-string or a heredoc, so it could run `fabric-pr post-review` on that input. "
+           "Write the command word out (the path itself, or `cd \"$S\" && ./run.sh`), make one call per loop value, "
+           "or give the input as a file argument instead of on stdin.")
+# One short clause per cause class, appended to the lead, so a refusal says which rule it fell to.
 CAUSES = {
     "word": " Refused for: a command word the walk cannot name (an expansion, substitution, glob, brace list or extglob; "
             "`\"$R\"/bin/fabric-pr` is one).",
@@ -1039,8 +1047,9 @@ def main() -> int:
     except Exception:                       # a guard that cannot decide refuses: over-reporting costs a rephrase
         cause = "undecided"
     if cause:
+        lead = UNNAMED if cause in ("word", "wrapper") and not (VERB in cmd or COMMAND_WORD.search(cmd)) else REASON
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": REASON + CAUSES[cause]}},
+                                                 "permissionDecisionReason": lead + CAUSES[cause]}},
                          separators=(",", ":")))
     return 0
 
