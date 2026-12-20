@@ -539,7 +539,7 @@ def project_layer(role: str | None, project: str | None, working_copy: str | Non
         return ["agent-fabric: not in a registered working copy — no project remit for "
                 f"{role} here; cd into one and the next start or resume gives it."]
     remit = os.path.join(working_copy, ".agent-fabric", "roles", f"{role}.md")
-    index = os.path.join(working_copy, ".agent-fabric", "memory", role, "INDEX.md")
+    corpus, elsewhere = project_corpus(project, working_copy)
     out: list[str] = []
     try:
         # Text-mode newline translation, kept from the open() this replaced: front matter is matched on \n.
@@ -550,14 +550,52 @@ def project_layer(role: str | None, project: str | None, working_copy: str | Non
         why = "is missing" if not os.path.lexists(remit) else f"was not read: {exc.strerror or exc}"
         out.append(f"agent-fabric: {project} has no remit for {role} "
                    f"({os.path.relpath(remit, working_copy)} {why}); the charter is the whole definition here.")
-    if os.path.isfile(index):
+    if elsewhere:
+        out.append(f"agent-fabric: {project}'s distilled knowledge is not served here: {elsewhere}")
+    elif os.path.isfile(os.path.join(corpus, role, "INDEX.md")):
         out.append(f"Your knowledge of {project}: ask `memory_find` before changing code, config or a decision here "
                    "(it answers the slices whose cue matches, with their age), `memory_read` for the sections you "
                    "need, `memory_index` for what exists; nothing else now.")
     else:
-        out.append(f"agent-fabric: {project} has no distilled knowledge for {role} yet "
-                   f"({os.path.relpath(os.path.dirname(index), working_copy)}/).")
+        where = os.path.join(corpus, role)
+        shown = os.path.relpath(where, working_copy) if os.path.commonpath([where, working_copy]) == working_copy else where
+        out.append(f"agent-fabric: {project} has no distilled knowledge for {role} yet ({shown}/).")
     return out
+
+
+def project_corpus(project: str, working_copy: str) -> tuple[str, str | None]:
+    """(the project's corpus directory, or "" with why it cannot be read): where its registry entry keeps it, the
+    working copy's .agent-fabric/memory or the operator's projects/<id>/memory (agent-fabric ADR-075)."""
+    tools = os.path.join(FABRIC_ROOT, "tools", "fabric")
+    sys.path.insert(0, tools)
+    try:
+        try:
+            import layout
+            return layout.project_memory_root(project, working_copy), None
+        except LookupError as exc:
+            return "", str(exc) or type(exc).__name__
+        except Exception as exc:  # noqa: BLE001 — a hook must never block a session start
+            return corpus_without_layout(working_copy, exc)
+    finally:
+        sys.path[:] = [p for p in sys.path if p != tools]
+
+
+def corpus_without_layout(working_copy: str, exc: Exception) -> tuple[str, str | None]:
+    """project_corpus when the layout did not load or failed: the registry cannot be asked, so the working copy's own
+    word is taken through corpus_place, which reads it without the layout (the caller holds tools/fabric on sys.path).
+    A pointer is said, never read as no corpus (ADR-075 §5 rule 1); a directory or nothing is served as before, and the
+    failure is named on stderr, the hook's channel for a failure that does not change what the session is given."""
+    failed = f"the fabric's layout failed ({type(exc).__name__}: {exc})"
+    try:
+        import corpus_place
+        corpus = corpus_place.working_copy_corpus(working_copy)
+    except LookupError as elsewhere:
+        return "", f"{elsewhere}; and {failed}"
+    except Exception as again:  # noqa: BLE001 — a hook must never block a session start
+        return "", f"{failed}, and the working copy's pointer was not read ({type(again).__name__}: {again})"
+    print(f"agent-fabric session-start: {failed}; the project's corpus is read in the working copy, "
+          "where it is a directory or nothing", file=sys.stderr)
+    return corpus, None
 
 
 # The SessionStart hook's timeout is 15 s (runtime/claude-code/workspace/settings.json). The renderer makes at most four

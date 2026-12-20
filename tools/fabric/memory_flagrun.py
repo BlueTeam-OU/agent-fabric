@@ -8,7 +8,7 @@ CONTRACT
             (`fabric-memory-check --flags [--project ID] [--send]`). One runner at a time: the ledger is appended
             without a lock.
   input     memory_check's rows for the fabric's memory/ (label `agent-fabric`) and the project's
-            .agent-fabric/memory/ (label: the project), the report's `memory_marks`, `review_horizons` and
+            corpus, wherever it is kept (layout.project_memory_root; label: the project), the report's `memory_marks`, `review_horizons` and
             `section_writers` (layout.project_report_path). No report is a refusal: who wrote a section is how it
             is routed.
   trees     with the operator's repository apart from the engine (AGENT_FABRIC_OPERATOR, step D of docs/split/move-plan.md) the
@@ -89,7 +89,7 @@ class Fleet:
     silent: set[str]                        # accounts whose presence did not answer: their role is unknown
 
 
-def corpora_of(project: str, fabric_root: str, working_copy: str | None) -> list[Corpus]:
+def corpora_of(project: str, fabric_root: str, working_copy: str | None, where: Any = layout) -> list[Corpus]:
     fabric_memory = roots.memory_dir()
     # The tree its paths are relative to: the operator's repository when its memory/ lies outside the engine, whose engine
     # paths memory_check.check then judges in the engine (engine_of); the engine itself otherwise.
@@ -103,7 +103,14 @@ def corpora_of(project: str, fabric_root: str, working_copy: str | None) -> list
         label = project if project != layout.FABRIC_PROJECT_ID else f"{project}/{layout.PROJECT_DIRNAME}"
         # engine None: when the working copy is an engine checkout, memory_check.check judges its move-list paths in the
         # operator's tree itself (engine_operator), the engine keeping none of them since step D.
-        out.append(Corpus("p", label, os.path.join(working_copy, layout.PROJECT_MEMORY_SUBDIR), working_copy, None))
+        # The corpus wherever the project keeps it (ADR-075), its paths still judged in the working copy. A place that
+        # cannot be said flags nothing of the project: its sections are unknown, never stale.
+        try:
+            root = where.project_memory_root(project, working_copy)
+        except LookupError:
+            root = None
+        if root:
+            out.append(Corpus("p", label, root, working_copy, None))
     return [c for c in out if os.path.isdir(c.root)]
 
 
@@ -345,7 +352,7 @@ def phase(project: str, *, send: bool, record_in_report: bool = False, where: An
     the clock, the model call and the history, for a test."""
     try:
         report = read_report(project, where)
-        corpora = corpora_of(project, where.FABRIC_ROOT, where.working_copy_for(project))
+        corpora = corpora_of(project, where.FABRIC_ROOT, where.working_copy_for(project), where)
         notes: list[str] = []
         flags, sources = gather(corpora, report, inject.get("history"), notes)
         for note in notes:

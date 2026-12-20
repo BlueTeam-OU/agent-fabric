@@ -7,8 +7,8 @@ CONTRACT
   argv      import --id ID --like SIBLING --client CLIENT --remote R
             [--remote R ...] --default-branch B --license SPDX --role ROLE
             [--role ROLE ...] [--title T] [--working-copy DIR]
-            [--like-working-copy DIR] [--with-compliance] [--with-trial]
-            [--with-pr-tools] [--write]
+            [--like-working-copy DIR] [--corpus working-copy|operator]
+            [--with-compliance] [--with-trial] [--with-pr-tools] [--write]
             Without --write nothing is written: the plan is printed.
   env       AGENT_FABRIC_OPERATOR (through roots, to find the sibling's checkout
             beside this one), PATH (git). GIT_* is dropped at the start: a hook's
@@ -31,7 +31,9 @@ Writes (never commits, never pushes, never overwrites a file but the hashes):
   projects/registry.json                one entry, inserted as text after the
                                         last one so every other byte stays
   projects/<id>/integration/...         the sibling's files, its id replaced
-  <working copy>/.agent-fabric/taxonomy.json, roles/<role>.md, fabric-ref
+  <working copy>/.agent-fabric/taxonomy.json, roles/<role>.md, fabric-ref,
+                                        and with --corpus operator the pointer
+                                        file .agent-fabric/memory (ADR-075)
   tools/fabric/hygiene-hashes.json      in the engine, regenerated whole from the
                                         registry just written (fabric-hygiene
                                         export-hashes; ADR-050 §5 rule 12), last
@@ -40,6 +42,8 @@ Choices a reader would otherwise have to guess:
   - the entry takes the sibling's keys in the sibling's order; client, remotes,
     default branch and licence come from the flags, the title from --title
     (else the sibling's, which the plan flags), `moved_from` is never copied,
+    `memory` is never the sibling's but the default, or `projects/<id>/memory`
+    with --corpus operator (a public repository keeps no corpus: ADR-075),
     and tools (and agent_env / plain_env, where the sibling has them) are
     empty: what a project needs is its own to declare;
   - the sibling's id is replaced where it stands alone as a word, or as the
@@ -74,6 +78,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import corpus_place  # noqa: E402
 import roots  # noqa: E402
 import workingcopy  # noqa: E402
 
@@ -129,7 +134,9 @@ def build_entry(like: dict, args: argparse.Namespace, today: str) -> dict:
         "remotes": list(args.remote),
         "default_branch": args.default_branch,
         "taxonomy": like.get("taxonomy", ".agent-fabric/taxonomy.json"),
-        "memory": like.get("memory", ".agent-fabric/memory"),
+        # Never the sibling's: its operator form names its own id, and where a corpus lives is the new project's
+        # repository's to decide (public or not: agent-fabric ADR-075), said by --corpus.
+        "memory": corpus_place.operator_value(args.id) if args.corpus == "operator" else corpus_place.DEFAULT,
         "integration": f"projects/{args.id}/integration",
         "license": args.license,
         "agent_env": {},
@@ -349,6 +356,10 @@ def plan(args: argparse.Namespace, root: str, today: str) -> tuple[list[dict], s
                        f"{args.like}'s working copy was not found beside this one: pass --like-working-copy DIR")
             files.append({"path": os.path.join(af, "roles", f"{role}.md"), "data": text.encode(), "mode": 0o644, "stub": why})
         files.append({"path": os.path.join(af, "fabric-ref"), "data": (_git_origin_main() + "\n").encode(), "mode": 0o644})
+        if args.corpus == "operator":
+            # The pointer the hooks and lint hold the tree to (ADR-075 §5 rule 3); its corpus is written by the first drain.
+            files.append({"path": corpus_place.pointer_file(wc), "data": (corpus_place.pointer_line(args.id) + "\n").encode(),
+                          "mode": 0o644})
     elif args.like_working_copy:
         raise Refused("--like-working-copy without --working-copy has nothing to write into")
 
@@ -406,6 +417,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--title")
     ap.add_argument("--working-copy")
     ap.add_argument("--like-working-copy")
+    ap.add_argument("--corpus", choices=("working-copy", "operator"), default="working-copy")
     for flag in OPT_IN.values():
         ap.add_argument(flag, action="store_true")
     ap.add_argument("--write", action="store_true")

@@ -206,7 +206,8 @@ def languages(paragraphs: list[str], home: str | None = None, root: str | None =
 # This walks the account's session records in the window — every
 # session and its subagents, not the newest five — and counts the tool
 # calls that touch the corpus: an index (`INDEX.md` under a project's
-# .agent-fabric/memory/<role>/ or the fabric's memory/domains/<x>/), a
+# .agent-fabric/memory/<role>/, the operator's projects/<id>/memory/<role>/
+# where a project's corpus is kept there (ADR-075), or the fabric's memory/domains/<x>/), a
 # slice (any other .md there, or under memory/shared/), the authored
 # identity (identities/roles/<role>/charter|brief|recall.md), and a
 # search (Grep/Glob whose path is one of those directories, or a Bash
@@ -216,11 +217,17 @@ def languages(paragraphs: list[str], home: str | None = None, root: str | None =
 # Anchored at a path boundary, not at a slash: a session that reads
 # `.agent-fabric/memory/<role>/INDEX.md` relative to its working copy —
 # the shape every instruction file shows — is reading the corpus.
-CORPUS_RE = re.compile(r"(?:^|/)(?:\.agent-fabric/memory/|memory/(?:domains|shared)/)")
+# A project corpus the operator holds (ADR-075) is matched under the operator clone's own name, or repository-relative from
+# its root: a bare `projects/<x>/memory/` is also the harness's own memory directory (~/.claude/projects/<slug>/memory/),
+# which a session reads constantly and which is no corpus.
+_OPERATOR_DIR = re.escape(os.path.basename(roots.operator_clone("")))
+CORPUS_RE = re.compile(r"(?:^|/)(?:\.agent-fabric/memory/|memory/(?:domains|shared)/)"
+                       rf"|(?:^|(?:^|/){_OPERATOR_DIR}/)projects/[^/]+/memory/")
 
 IDENTITY_RE = re.compile(r"(?:^|/)identities/roles/[a-z0-9-]+/(?:charter|brief|recall)\.md\Z")
 
-_BASH_CORPUS = re.compile(f"(?:^|[{js.JS_SPACE}'\"=])((?:[^{js.JS_SPACE}]*/)?(?:\\.agent-fabric/memory/|memory/(?:domains|shared)/)[^{js.JS_SPACE}]*)")
+_BASH_CORPUS = re.compile(f"(?:^|[{js.JS_SPACE}'\"=])((?:[^{js.JS_SPACE}]*/)?(?:\\.agent-fabric/memory/|memory/(?:domains|shared)/"
+                          f"|{_OPERATOR_DIR}/projects/[^/{js.JS_SPACE}]+/memory/)[^{js.JS_SPACE}]*)")
 
 
 def recall_kind(tool: Any, inp: Any) -> dict | None:

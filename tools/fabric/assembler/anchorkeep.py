@@ -92,15 +92,23 @@ def corpus_path(run: Run, path: str) -> str:
     return os.path.abspath(roots.memory_dir())
 
 
-def corpus_of(run: Run, path: str) -> tuple[str, str | None]:
+def corpus_of(run: Run, path: str) -> tuple[str | None, str | None]:
     """(the tree a slice's paths are relative to, the project that tree is or None) for a slice file. With the operator's
-    memory/ outside the engine that tree is the operator's repository, and what it does not hold is the engine's (verdict)."""
+    memory/ outside the engine that tree is the operator's repository, and what it does not hold is the engine's (verdict).
+    No tree for a corpus the operator holds whose project's checkout is not here: the engine's tree would judge the
+    project's anchors in the wrong repository."""
     corpus = corpus_path(run, path)
-    return memory_check.tree_of(corpus) or layout.FABRIC_ROOT, memory_check.own_project_of(corpus, None)
+    own = memory_check.own_project_of(corpus, None)
+    # The assembler's own layout knows the run's working copies (--working-copy); memory_check's does not.
+    if layout.project_of_corpus(corpus):
+        return layout.corpus_tree(corpus), own
+    return memory_check.tree_of(corpus) or layout.FABRIC_ROOT, own
 
 
 def verdict(run: Run, anchor: str, path: str, meta: dict[str, Any], history: Any) -> str:
     tree, own = corpus_of(run, path)
+    if tree is None:
+        return UNKNOWN[0]
     # The run's own engine (--fabric names it and exports no AGENT_FABRIC_ROOT), not the checkout the code runs from.
     engine = memory_check.engine_of(corpus_path(run, path), tree, {**os.environ, "AGENT_FABRIC_ROOT": layout.FABRIC_ROOT})
     project, anchor_path, _ = anchors.split(anchor)

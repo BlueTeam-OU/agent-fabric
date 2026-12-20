@@ -28,7 +28,8 @@ accepted as the variable's value; while operator/ is in the engine neither holds
 Where a slice lands is decided by tools/fabric/layout.py from its class:
 domain knowledge under memory/domains/<role>/, everything learned about
 the project under <working copy>/.agent-fabric/memory/<role>/ (the
-project's own repository; fabric-coordinator's to write), multi-owner
+project's own repository, or the operator's projects/<id>/memory/ where its
+registry entry keeps it there, ADR-075; fabric-coordinator's to write), multi-owner
 slices under the matching shared/. The generated INDEX.md for each
 (project, role) lists all of it with paths relative to the working copy
 (fabric-side slices through ../agent-fabric/), plus the role's authored
@@ -65,7 +66,7 @@ What it does:
 
 A project-scoped claim (solution, intersection, rationale, workflow, threads) whose role the project's taxonomy does not bind is
 not admitted to that project's corpus (the owner, 2026-11-11; drain of 2026-11-08). fabric-coordinator's goes to agent-fabric's
-own .agent-fabric/memory/fabric-coordinator/ instead, that role's remit covering the control plane wherever it learned the
+own corpus (its .agent-fabric/memory/fabric-coordinator/, wherever layout.project_memory_root keeps it) instead, that role's remit covering the control plane wherever it learned the
 lesson, and the report's `rehomed` names each (its stderr section and the commit body count them). That pass records
 its decisions in agent-fabric's own last-drain-report.json, in the keys section_writers, applied_corrections,
 replaced_sections, collision_decisions, retitles and dropped_collisions only; any other key of that report stays as it is, and a report that

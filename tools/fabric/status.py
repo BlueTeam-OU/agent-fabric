@@ -255,7 +255,7 @@ def undrained_memories(ctx, root):
             mem_dir = harvest.default_memory_dir(ctx["working_copy"])
             # The harvester's own reading of the mark, so the count and the
             # next drain agree on where this agent's store was read up to.
-            watermark_ms, _ = harvest.previous_watermark(ctx["working_copy"], ctx["host"], ctx["agent"])
+            watermark_ms, _ = harvest.previous_watermark(ctx["working_copy"], ctx["host"], ctx["agent"], project=ctx["project"])
             drainable, private, oldest_ms = 0, 0, None
             if os.path.isdir(mem_dir):
                 for name in os.listdir(mem_dir):
@@ -290,15 +290,16 @@ def obsolete_memories(ctx, root):
     try:
         harvest = load("fabric_harvest", os.path.join(root, "tools", "fabric", "harvest_memory.py"))
         mem_dir = harvest.default_memory_dir(ctx["working_copy"])
-        reports = {os.path.realpath(os.path.join(base, ".agent-fabric", "memory", "last-drain-report.json"))
-                   for base in (ctx["working_copy"], root)}
+        # Each project's report in its corpus, wherever the registry keeps it (ADR-075); a corpus with no place said has none.
+        reports = {os.path.realpath(p) for p in (harvest.drain_report_of(ctx["working_copy"], ctx["project"]),
+                                                 harvest.drain_report_of(root, harvest.layout.FABRIC_PROJECT_ID)) if p}
         rows = {}
         for path in sorted(reports):
             try:
                 with open(path, encoding="utf-8") as fh:
                     listed = json.load(fh).get("obsolete_memories")
-            except FileNotFoundError:
-                continue    # no drain has written this report: nothing named there
+            except (FileNotFoundError, NotADirectoryError):
+                continue    # no drain has written this report (or a pointer file stands where a corpus was): nothing named there
             if listed is not None and not isinstance(listed, list):
                 return None   # a report that cannot be read is unknown, never "nothing obsolete"
             for row in listed or []:

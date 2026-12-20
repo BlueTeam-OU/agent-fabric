@@ -1111,9 +1111,12 @@ def case_operator_absent_leaves_out_only_what_needs_the_operator(tmp: str) -> No
     shutil.copytree(os.path.join(ROOT, "docs", "adr"), os.path.join(root, "docs", "adr"))
     give_class(root)
     edit(root, ONE, "**Pillar:** P2", "**Pillar:** P2\n**Evidence:** docs/live-checks/2099-01-01-nowhere.md")
+    # The control's possessive citation is written here, not borrowed from a real record: a real one names a number
+    # the engine may come to hold, and then it is judged present and controls nothing.
+    edit(root, ONE, "## 6. Consequences", "## 6. Consequences\n\nAs gzapp's ADR-996 has it.\n")
     found = adr.check(root)
     assert any("docs/live-checks/2099-01-01-nowhere.md does not exist" in f for f in found), found
-    assert any("cites ADR-075, which does not exist" in f for f in found), "the control: gzapp's ADR-075 needs a registry"
+    assert any("cites ADR-996, which does not exist" in f for f in found), "the control: gzapp's ADR-996 needs a registry"
     assert adr.check(root, operator_absent=True) == [], adr.check(root, operator_absent=True)
     edit(root, ONE, "## 6. Consequences", "## 6. Consequences\n\nSee ADR-998 and gzapp ADR-997.\n")
     edit(root, ONE, "docs/live-checks/2099-01-01-nowhere.md", "docs/live-checks/2099-01-01-nowhere.md, docs/elsewhere.md")
