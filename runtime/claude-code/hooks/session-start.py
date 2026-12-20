@@ -102,18 +102,55 @@ def seal_session_shell() -> None:
         print(f"session-start: shell seal skipped: {exc}", file=sys.stderr)
 
 
+def read_payload() -> object:
+    try:
+        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+        return json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return {}
+
+
+def toplevel_of(cwd: str) -> str:
+    """The git toplevel of `cwd`, else `cwd` itself. Asked of git directly, never of identity.py: this is the path taken
+    when identity.py refused or must not be loaded, and a session that started below the toplevel still has its
+    AGENTS.md at the top."""
+    try:
+        p = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                           timeout=GIT_RULES_CALL_S, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return cwd
+    top = p.stdout.strip() if p.returncode == 0 else ""
+    return top or cwd
+
+
+def subagent_start(payload: object) -> int:
+    """SessionStart never runs for a dispatched subagent, a SubagentStart hook's additionalContext does (measured on
+    Claude Code 2.1.332, every dispatch shape), and the harness loads no AGENTS.md for it. So the mode gives that layer and
+    nothing of the session's work: no shell export or seal, no identity, no binding read or write (a subagent
+    reading the binding is how a scratch checkout once became the login's working copy), no other layer. A failure
+    prints nothing on stdout: a subagent is never blocked."""
+    try:
+        cwd = payload.get("cwd") if isinstance(payload, dict) else None
+        lines = agents_md_layer(toplevel_of(cwd if isinstance(cwd, str) and cwd else os.getcwd()))
+        if lines:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart",
+                                                     "additionalContext": "\n".join(lines)}}))
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 — a hook must never block a subagent
+        print(f"agent-fabric session-start (SubagentStart): AGENTS.md not loaded: "
+              f"{exc.code if isinstance(exc, SystemExit) else exc}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
+    payload = read_payload()
+    if isinstance(payload, dict) and payload.get("hook_event_name") == "SubagentStart":
+        return subagent_start(payload)
     export_fabric_root(os.environ.get("CLAUDE_ENV_FILE"), FABRIC_ROOT)
     # The workspace copy of the shell seal (ADR-038 rule 9) runs from here, not from an entry of its own in the
     # workspace settings: rendered settings change only on bootstrap and a launcher pull carries code alone, so a
     # separate workspace entry would be missing on every account that pulled without bootstrapping (review of
     # #464, F1). The managed SessionStart hook is the copy a login cannot drop.
     seal_session_shell()
-    try:
-        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
-        payload = json.loads(raw) if raw.strip() else {}
-    except ValueError:
-        payload = {}
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
     session = payload.get("session_id") if isinstance(payload, dict) else None
     try:
@@ -211,8 +248,14 @@ def main() -> int:
         # agent); the session still starts, and is told what was refused.
         msg = str(exc.code if isinstance(exc, SystemExit) else exc)
         print(f"agent-fabric session-start: {msg}", file=sys.stderr)
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                 "additionalContext": f"agent-fabric: session-start could not resolve this session's binding — {msg}"}}))
+        lines = [f"agent-fabric: session-start could not resolve this session's binding — {msg}"]
+        # A refused binding must not cost the session its project's instructions: the harness never loads AGENTS.md
+        # itself, and the working copy is found from the cwd alone. Its own try, since this handler must not fail.
+        try:
+            lines += agents_md_layer(toplevel_of(cwd if isinstance(cwd, str) and cwd else os.getcwd()))
+        except (Exception, SystemExit):  # noqa: BLE001
+            lines.append("agent-fabric: AGENTS.md of this working copy was not loaded; read it yourself.")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}))
     return 0
 
 
