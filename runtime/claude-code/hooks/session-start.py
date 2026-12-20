@@ -562,9 +562,11 @@ def project_layer(role: str | None, project: str | None, working_copy: str | Non
 
 # The SessionStart hook's timeout is 15 s (runtime/claude-code/workspace/settings.json). The renderer makes at most four
 # local git calls (toplevel in target_of and again in resolve, origin's URL in resolve and in _repo_of), so 1.5 s each
-# is 6 s at the worst, leaving 9 s of the 15 for the rest of the start; each is a local read of milliseconds, and a
-# hook past its timeout says nothing at all.
+# is 6 s at the worst. The reads of a followed link (tree_file_problem) add at most two more, AGENTS.md's and the
+# remit's, 1 s each: 8 s in all, leaving 7 s of the 15 for the rest of the start; each is a local read of
+# milliseconds, and a hook past its timeout says nothing at all.
 GIT_RULES_CALL_S = 1.5
+LINK_TRACKED_CALL_S = 1.0
 
 
 def git_rules_layer(working_copy: str | None, session: str | None) -> list[str]:
@@ -590,15 +592,19 @@ AGENTS_MD_LIMIT = 256 * 1024
 AT_IMPORT = re.compile(r"(?m)(?:^|\s)@(\S+)")
 
 
-def tree_file_problem(real: str, root: str) -> str | None:
+def tree_file_problem(real: str, root: str, linked: bool = False) -> str | None:
     """Why the resolved path `real` must not be read as a file of the tree at
-    `root`, or None.
+    `root`, or None (ADR-054 §5 rule 11).
 
-    A committed symlink is the repository's say-so, not the owner's: following
-    one out of the tree would put any file the reader can open
-    (`/proc/self/environ`, a key) into session context. A link that stays
-    inside it is the repository's own layout, so it is followed: only a regular file whose real path is
-    inside the real root passes."""
+    A committed symlink is the repository's say-so, not the owner's, and the
+    repository vouches for nothing it does not track. So a file is read only
+    if its real path lies inside the real root and is a regular file (a FIFO
+    would block the hook, a device would feed it), and, when `linked` says a
+    link was followed to reach it, only if git tracks it there: `.env`,
+    `.git/config` or a key kept beside the tree is refused though it lies
+    inside. A path reached with no link is the owner's own (a fresh project's
+    untracked AGENTS.md) and is read tracked or not. A git call that fails,
+    times out or finds no repository refuses: unknown is not tracked."""
     real_root = os.path.realpath(root)
     if os.path.commonpath([real_root, real]) != real_root:
         return "lies outside the working copy"
@@ -607,34 +613,68 @@ def tree_file_problem(real: str, root: str) -> str | None:
             return "is not a regular file"
     except OSError as exc:
         return exc.strerror or str(exc)
+    if linked:
+        return untracked_problem(real, real_root)
     return None
+
+
+def untracked_problem(real: str, real_root: str) -> str | None:
+    """Why git does not vouch for `real` in the repository at `real_root`, or None."""
+    # GIT_DIR and the like from the session would point git at another repository than the one asked about.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        proc = subprocess.run(["git", "-C", real_root, "ls-files", "--error-unmatch", "--", os.path.relpath(real, real_root)],
+                              capture_output=True, stdin=subprocess.DEVNULL, timeout=LINK_TRACKED_CALL_S, env=env, check=False)
+    except subprocess.TimeoutExpired:
+        return f"is reached through a link and git did not say within {LINK_TRACKED_CALL_S:g} s that it tracks it"
+    except OSError as exc:
+        return f"is reached through a link and git could not be run ({exc.strerror or exc})"
+    if proc.returncode != 0:
+        return "is reached through a link to a file git does not track in the working copy"
+    return None
+
+
+def _followed_a_link(path: str, real: str, root: str) -> bool:
+    """Whether `real` is not where `path` lexically names inside `root`, compared under each one's own
+    root so a working copy that itself lies behind a link is not a followed link."""
+    lexical = os.path.abspath(path)
+    if os.path.commonpath([os.path.abspath(root), lexical]) != os.path.abspath(root):
+        return True
+    return os.path.relpath(lexical, os.path.abspath(root)) != os.path.relpath(real, os.path.realpath(root))
+
+
+def _read_regular(real: str, limit: int) -> bytes:
+    """At most `limit` bytes of `real`, which must be a regular file. O_NONBLOCK so opening a FIFO that appears
+    between a check and this open returns at once, the fstat then refuses it; O_NOFOLLOW closes the window in which
+    the last component could become a link."""
+    fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise OSError(0, "is not a regular file")
+        return fh.read(limit)
 
 
 def read_tree_file(path: str, root: str, limit: int) -> bytes:
     """At most `limit` bytes of `path`, read at its real path once
-    `tree_file_problem` passed that; OSError when it is refused or unreadable.
-    Opening the resolved name with O_NOFOLLOW closes the window between the
-    check and the open in which its last component could become a link."""
+    `tree_file_problem` passed that; OSError when it is refused or unreadable."""
     real = os.path.realpath(path)
-    problem = tree_file_problem(real, root)
+    problem = tree_file_problem(real, root, linked=_followed_a_link(path, real, root))
     if problem:
         raise OSError(0, problem)
-    fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(fd, "rb") as fh:
-        return fh.read(limit)
+    return _read_regular(real, limit)
 
 
 def imports_agents_md(working_copy: str, agents: str) -> bool:
     """Whether CLAUDE.md or .claude/CLAUDE.md already carries `agents` through
     an @import. Claude Code resolves an import against the importing file's own
     directory, so `@AGENTS.md` in .claude/CLAUDE.md names .claude/AGENTS.md and
-    the root file there is `@../AGENTS.md`."""
+    the root file there is `@../AGENTS.md`. Only a regular file is read: a FIFO
+    committed as CLAUDE.md would block the hook on a plain open."""
     target = os.path.realpath(agents)
     for name in ("CLAUDE.md", os.path.join(".claude", "CLAUDE.md")):
         full = os.path.join(working_copy, name)
         try:
-            with open(full, encoding="utf-8", errors="replace") as fh:
-                text = fh.read(AGENTS_MD_LIMIT)
+            text = _read_regular(os.path.realpath(full), AGENTS_MD_LIMIT).decode("utf-8", errors="replace")
         except OSError:
             continue
         base = os.path.dirname(full)
