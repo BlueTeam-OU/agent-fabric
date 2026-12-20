@@ -267,9 +267,30 @@ def _entries(o: Any) -> list[tuple[str, Any]]:
     return []
 
 
+def coordinator_entry(registry: str | None = None) -> tuple[str, Any] | None:
+    """(address, key spec) of the registry's top-level `coordinator` (ADR-009 rule 10), or None when it names none.
+    An entry that is no object, or whose address is no non-empty string, names none: the daemon never guesses an
+    address, and a registry without the entry behaves as it did before it existed."""
+    d = _registry(registry)
+    c = d.get("coordinator") if isinstance(d, dict) else None
+    if not isinstance(c, dict):
+        return None
+    address = c.get("address")
+    if not isinstance(address, str) or not address:
+        return None
+    return address, c.get("key")
+
+
+def coordinator_address(registry: str | None = None) -> str | None:
+    c = coordinator_entry(registry)
+    return c[0] if c else None
+
+
 def operator_list(registry: str | None = None) -> list[str]:
-    """The operators in the registry's order (the Node's Set kept it, and
-    the start-up line prints it)."""
+    """Every address that may sign an action, in the registry's order (the Node's Set kept it, and the start-up line
+    prints it): each host's operator, then the coordinator (ADR-009 rule 10), whose address may also be one of them.
+    Whoever reads "may order an action here" reads this one set (accept, the start check, the carrier's admission,
+    break-glass, fabric-ctl); what is the coordinator's alone asks coordinator_address()."""
     d = _registry(registry)
     out: dict[str, None] = {}
     for h, v in _entries(d.get("hosts") if isinstance(d, dict) else None):
@@ -277,11 +298,21 @@ def operator_list(registry: str | None = None) -> list[str]:
             return []   # `v.operator` throws on null, inside the Node's try: nobody
         op = v.get("operator") if isinstance(v, dict) else None
         out[f"{h}/{js.string(op) if op is not None else 'user'}"] = None
+    coordinator = coordinator_address(registry)
+    if coordinator is not None:
+        out[coordinator] = None
     return list(out)
 
 
 def operator_addresses(registry: str | None = None) -> set[str]:
     return set(operator_list(registry))
+
+
+def coordinator_account_addresses(registry: str | None = None) -> set[str]:
+    """Who runs the coordinator's account's work (the account switch, the Codex sign-in refresh, the pool): the registry's
+    `coordinator`, and where it names none the host operators, as before ADR-009 rule 10."""
+    coordinator = coordinator_address(registry)
+    return {coordinator} if coordinator is not None else operator_addresses(registry)
 
 
 def account_addresses(registry: str | None = None) -> set[str]:
@@ -485,6 +516,16 @@ def operator_keys(registry: str | None = None) -> dict[str, bytes]:
         if key:
             op = v.get("operator") if isinstance(v, dict) else None
             out[f"{h}/{js.string(op) if op is not None else 'user'}"] = key
+    # After the hosts, and not over one: an address that is both a host's operator and the coordinator verifies against the
+    # host entry's key. lint refuses the registry that gives such an address two keys, as one sender cannot have two.
+    c = coordinator_entry(registry)
+    if c is not None and c[0] not in out:
+        try:
+            key = public_key_from(c[1]) if c[1] is not None else None
+        except Exception:  # noqa: BLE001 — as above: no usable key, no action
+            key = None
+        if key:
+            out[c[0]] = key
     return out
 
 
@@ -1251,8 +1292,10 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         pressure_sampler.tick()
         Ticker("memory pressure", pressure_sampler.tick, pressure.SAMPLE_INTERVAL_MS / 1000, first_s=pressure.SAMPLE_INTERVAL_MS / 1000).start()
         # The account switch controller (ADR-052) runs where the templates are, the coordinator's account: the
-        # host operator's. Its own lock keeps one run at a time beside a person's `fabric-accounts switch --tick`.
-        if me["address"] in operator_addresses():
+        # host operator's until the registry names a coordinator (ADR-009 rule 10), then that address alone: a host
+        # operator of its own does not hold the templates. Its own lock keeps one run at a time beside a person's
+        # `fabric-accounts switch --tick`.
+        if me["address"] in coordinator_account_addresses():
             from control import account_switch
             account_switch.start(Ticker, _stderr)
             # The Codex review's ChatGPT sign-in (ADR-053 rule 8) lives in this account's home: refreshed here when it
