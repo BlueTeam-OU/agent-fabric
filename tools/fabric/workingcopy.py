@@ -292,7 +292,7 @@ if __name__ == "__main__":
 def sibling_working_copies(root: str, fabric_project_id: str = "agent-fabric") -> dict[str, str]:
     """Registered projects whose working copy sits beside this checkout
     (the workspace layout: projects/<clone>/ for each), with a
-    .agent-fabric/memory/ to lint. Keyed by project id. Shared by lint
+    .agent-fabric/ to lint. Keyed by project id. Shared by lint
     and the assembler (2026-09-18): what sits beside the fabric is what
     every fabric run must see, the hygiene lists included."""
     out: dict[str, str] = {}
@@ -306,7 +306,9 @@ def sibling_working_copies(root: str, fabric_project_id: str = "agent-fabric") -
         path = os.path.join(parent, name)
         # The project's own tree, never the operator's corpus: roots does not
         # resolve it, and an operator's move must not move it.
-        if path == os.path.abspath(root) or not os.path.isdir(os.path.join(path, ".agent-fabric", "memory")):
+        # .agent-fabric/ itself, not its memory/: a project whose corpus the operator keeps (agent-fabric ADR-075) has a
+        # pointer file there and still its hygiene list, taxonomy and remits, which every run must see.
+        if path == os.path.abspath(root) or not os.path.isdir(os.path.join(path, ".agent-fabric")):
             continue
         pid = resolve(path, registry).get("project")
         if pid and pid != fabric_project_id and pid not in out:
