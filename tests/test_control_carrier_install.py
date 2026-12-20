@@ -2960,11 +2960,15 @@ class SelfStart(StartStopHarness):
         self.systemd.after_start.clear()
         self.systemd.states = {}
         self.systemd.calls.clear()
+        # An install over a current marker downloads nothing anyway; without the marker an install that went on would fetch and rewrite it.
+        os.unlink(os.path.join(self.state, iw.MARKER))
+        self.events.clear()
         with self.unlink_refused():
             r = self.install()
             self.assertEqual(r["status"], "failed", r)
             self.assertIn("could not be removed", r["reason"])
             self.assertNotIn("fetch", self.events, "nothing was installed")
+            self.assertIsNone(iw.read_marker(self.state), "nor was a marker written")
             r = self.start()
             self.assertEqual(r["status"], "failed", r)
             self.assertIn("could not be removed", r["reason"])

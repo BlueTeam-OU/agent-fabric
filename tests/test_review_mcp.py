@@ -451,6 +451,8 @@ def main() -> int:
           ran.returncode == 0 and not ran.timed_out and not alive(child), str(child))
     real_select = runner.select.select
 
+    # The previous case's pid is still in the file: without this, interrupted() would read it at once and raise before
+    # the new shell has written its own, so the group kill would be checked against a child that was never started.
     os.unlink(pidfile)
 
     def interrupted(*a, **kw):

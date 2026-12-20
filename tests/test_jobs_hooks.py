@@ -223,6 +223,21 @@ def main() -> int:
                   rc == 1 and "could not be chosen" in err and err.count(f"  +  {clone} ({PID}): core.hooksPath = {hooks}") == 1
                   and git(clone, "config", "--get", "core.hooksPath").stdout.strip() == hooks, out + err)
 
+            print("a switch refused by the job list's proof, after the clone was chosen, still says the value it wrote")
+            clone = fresh("proofrefused")
+            needs = sys.modules["fabric_jobs.needs"]
+            refusal = sys.modules["fabric_jobs.base"].Refused("the world says no")
+            rc, out, err = run(clone, "add", "proof refuses", "--working-copy", clone)
+            jid = out.split()[1]
+            # Only the switch: `add` and `drop` prove their own rows, and a dropped job is what the next case needs.
+            with mock.patch.object(needs, "prove", side_effect=refusal):
+                rc, out, err = run(clone, "switch")
+            run(clone, "drop", jid, "the case is over")
+            check("the refusal is the proof's, the written value is said on stderr once, no worktree is left",
+                  rc == 1 and "the world says no" in err and err.count(f"  +  {clone} ({PID}): core.hooksPath = {hooks}") == 1
+                  and git(clone, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
+                  and git(clone, "config", "--get", "core.hooksPath").stdout.strip() == hooks, out + err)
+
             print("a clone whose hooks cannot be found refuses the switch, before any worktree is made")
             lost = jobs_world.seeded(os.path.join(tmp, "drain-wc", "lost"), origins)
             register(lost)

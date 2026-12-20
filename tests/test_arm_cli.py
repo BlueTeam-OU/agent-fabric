@@ -1131,6 +1131,10 @@ def main() -> int:
         plain(); reviews(first, judged5, review(5710450122, b2, HEAD, None), review(5710450130, HEAD, HEAD, "Supersedes: 5710450122\nFinding: none"))
         rc, out = run("7", "--basis", "b")
         check("supersede: a body the API did not return stays unknown", rc == 1 and "cannot be read" in out, out)
+        # With nothing supersedable to name, advice to add a Supersedes line would send the author to a dead end.
+        check("…and its refusal says to ask again, and names no Supersedes line (nothing it could name)",
+              "a body or id the API did not return is its answer to ask again" in out and "Supersedes: <review-id>" not in out
+              and "ids that can be named" not in out, out)
         plain(); reviews(first, review(5709892043, h2, HEAD, "Judgement: F5 | fixed | done\nFinding: none"), fresh)
         rc, out = run("7", "--basis", "b")
         check("control: the same chains, every body read: armed", rc == 0 and "ARMED #7" in out, out)
