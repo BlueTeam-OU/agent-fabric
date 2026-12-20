@@ -189,7 +189,12 @@ ADR-038's line: no login holds a secret it does not need.
     is the repository's say-so, never the owner's, and the repository
     vouches for nothing it does not track. A file named directly is
     read tracked or not, since a fresh project's `AGENTS.md` is the
-    owner's own (A 2026-12-20).
+    owner's own (A 2026-12-20). A subagent's start runs no
+    SessionStart, so the same hook runs on SubagentStart and gives a
+    dispatched worker that `AGENTS.md`, under the same conditions, and
+    nothing else: no binding, no remit, no other layer. A session start
+    whose binding cannot be resolved still gives `AGENTS.md`, or one
+    line saying it was not loaded (A 2026-12-20).
 
 ## 6. Consequences
 
@@ -247,3 +252,4 @@ The body above reads current; each change's full note is in [history/ADR-054-ame
 |---|---|---|
 | 2026-10-13 | the review engine starts Codex behind the gateway as a session will | §5 rule 7 |
 | 2026-12-20 | the session-start hook reads a link only to a tracked regular file of the tree | §5 rule 11 |
+| 2026-12-20 | a dispatched subagent gets `AGENTS.md` from a SubagentStart hook; an unresolved binding still gives it | §5 rule 11 |

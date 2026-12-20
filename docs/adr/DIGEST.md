@@ -1538,6 +1538,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   only as a regular file inside the tree; a followed link must reach a
   file git tracks, so `.env`, `.git/config` or a FIFO is refused in one
   line (§5 rule 11).
+- A 2026-12-20 — a SubagentStart hook gives a dispatched worker the
+  working copy's `AGENTS.md`, since no SessionStart runs for a subagent;
+  an unresolved binding still gives it or says it was not loaded (§5
+  rule 11).
 
 ### ADR-055 — Model availability is rediscovered by each run; the control plane reports it to people; a review diverts only when its engine is the only one required (Proposed)
 
