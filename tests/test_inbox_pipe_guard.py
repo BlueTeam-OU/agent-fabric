@@ -171,6 +171,11 @@ def main() -> int:
         ("the way out piped, an escaped quote after it", 'f=$(mktemp -t inbox.XXXXXX); gzcoord-inbox | head; echo \\"$f\\"'),
         ("a capture after an unquoted heredoc", "cat <<EOF\n)(\nEOF\nx=$(gzcoord-inbox)"),
         ("a backtick capture open across an escaped quote", "x=`gzcoord-inbox; echo \\\"x`"),
+        # A partly quoted delimiter is the whole word, quotes removed: `<<"E"OF` ends at EOF, not at a line `E`, so
+        # the drain after it is live (#721 round 3, j1131). Mutation: cut the delimiter at its first closing quote.
+        ("a drain piped after a partly quoted heredoc", 'cat <<"E"OF\nx\nEOF\ngzcoord-inbox | head'),
+        ("a drain piped after a partly single-quoted heredoc", "cat <<E'O'F\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain piped after a heredoc whose quoted part holds a space", "cat <<'E O'F\nx\nE OF\ngzcoord-inbox | head"),
     ]
     for label, cmd in refused:
         check(f"refused: {label}", g.refused(cmd), cmd)
@@ -198,6 +203,7 @@ def main() -> int:
         ("the self-kill guard's incident, single-quoted", "pgrep -f 'gzcoord-inbox --follow' | xargs kill"),
         ("a comment", "ls # gzcoord-inbox | head"),
         ("a quoted heredoc body", "cat <<'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        ("a partly quoted heredoc body, a line holding only the quoted part", 'cat <<"E"OF | gzcoord-send -\nE\ngzcoord-inbox | head\nEOF'),
         ("a pipe in another command after ;", "gzcoord-inbox; git log | head"),
         ("a pipe in another command after &&", "gzcoord-inbox && git log | head"),
         ("a subshell, no pipe", "(gzcoord-inbox)"),

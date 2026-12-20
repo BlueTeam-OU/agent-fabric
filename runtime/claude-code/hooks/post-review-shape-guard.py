@@ -49,8 +49,8 @@ after it) —
   - a single-quoted string, or an ANSI-C `$'…'` one (a `\\'` in it does not
     close it); a quote left open is live, so a misread cannot hide what
     follows (review of #451, F10);
-  - the body of a heredoc whose delimiter is quoted (`<<'EOF'`, `<<"EOF"`,
-    `<<\\EOF`), wherever it stands, inside a `"$(…)"` included, ended as
+  - the body of a heredoc whose delimiter is quoted in any part (`<<'EOF'`,
+    `<<"EOF"`, `<<\\EOF`, `<<"E"OF`, whose delimiter is EOF), wherever it stands, inside a `"$(…)"` included, ended as
     bash ends it: the delimiter alone on its line, leading tabs only after
     `<<-`;
 and those two last are live after all when the command names a word that
@@ -812,17 +812,40 @@ def live_text(cmd: str) -> tuple[str, str]:
             j = i + 2 + dash
             while j < n and cmd[j] in " \t":
                 j += 1
-            k = j
+            # The delimiter is one word with its quotes removed, and quoted if any part of it is: `<<"E"OF` is EOF,
+            # quoted, and `<<'a b'` holds a space. Cutting the word at the first closing quote read `<<"E"OF` as `E`,
+            # took the body for live text up to the end, and let a later piped drain through (#721 round 3, j1131).
+            k, parts, quoted = j, [], False
             while k < n and cmd[k] not in WORD_END:
-                k += 1
-            raw = cmd[j:k]
-            if raw[:1] in "'\"" and raw[-1:] != raw[:1]:
-                close = cmd.find(raw[0], j + 1)          # a quoted delimiter holding a space
-                k = n if close == -1 else close + 1
-                raw = cmd[j:k]
-            delim = raw.replace("'", "").replace('"', "").replace("\\", "")
+                c = cmd[k]
+                if c == "\\":
+                    quoted = True
+                    parts.append(cmd[k + 1:k + 2])
+                    k += 2
+                elif c == "'":
+                    quoted = True
+                    close = cmd.find("'", k + 1)
+                    close = n if close == -1 else close
+                    parts.append(cmd[k + 1:close])
+                    k = close + 1
+                elif c == '"':
+                    quoted = True
+                    m = k + 1
+                    while m < n and cmd[m] != '"':
+                        if cmd[m] == "\\" and m + 1 < n and cmd[m + 1] in '$`"\\':
+                            parts.append(cmd[m + 1])
+                            m += 2
+                            continue
+                        parts.append(cmd[m])
+                        m += 1
+                    k = m + 1
+                else:
+                    parts.append(c)
+                    k += 1
+            k = min(k, n)
+            delim = "".join(parts)
             if delim:
-                pending.setdefault(len(stack), deque()).append((delim, raw != delim, dash))
+                pending.setdefault(len(stack), deque()).append((delim, quoted, dash))
             live.append(cmd[i:k])
             i = k
             continue
