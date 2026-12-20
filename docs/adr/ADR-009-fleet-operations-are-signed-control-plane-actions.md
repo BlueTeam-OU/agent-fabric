@@ -143,6 +143,17 @@ revertable one-line change.
 9. A wrapper that runs another command (`fabric-lease`, `fabric-host`) is
    linked but listed in `not_allowed` with its reason, and still asks. An
    account's own `ask` rule wins over any allow rule.
+10. **The coordinator signs beside the operators** (A 2026-12-20). The
+    hosts registry names one `coordinator`, an address and its public
+    key. Every daemon accepts its signed action for all of `ACTION_OPS`
+    as it does a host operator's, and `fabric-ctl` sends from it. The
+    coordinator's account, not a host operator's, runs the account
+    switch controller (ADR-052) and the Codex sign-in refresh
+    (ADR-053 rule 8), holds the pool, and is the sender whose REQUEST
+    is queued on delivery. A host operator keeps the host: sudo,
+    provisioning, managed settings and the registry's `fabric`
+    checkout. Until the engine reads the entry, a host whose operator
+    is the coordinator stays so (ADR-010 rule 14).
 
 ## 6. Consequences
 
@@ -188,3 +199,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where its transcript ran; from `$HOME` or a gone folder, the working copy, else `~/projects`; a foreign `~/projects` refuses |
 | 2026-12-15 | A resume never starts in a scratchpad | §5 rule 4: a transcript folder counts only under `~/projects` or in a git working copy, under no scratch root; else the working copy, else `~/projects` |
 | 2026-12-19 | A launch into a project's copy trusts it first | §5 rule 4: a registered project's working copy or job worktree, and its main checkout, are trusted before Claude Code starts |
+| 2026-12-20 | The coordinator signs beside the operators | §5 rule 10: a registry `coordinator` entry; its key accepted for all `ACTION_OPS`; account switch, Codex sign-in, pool and queued REQUESTs follow it, the host follows its operator |

@@ -304,7 +304,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — every launch trusts its start folder's git top and its
   main checkout when a registered project's copy or job worktree; a
   trusted `~/projects` does not cover a repository in it (rule 4).
-- Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
+- A 2026-12-20 — the registry's `coordinator` entry: its key is accepted
+  for all `ACTION_OPS` beside every host operator's; account switch,
+  Codex sign-in, pool and queued REQUESTs follow the coordinator, the
+  host follows its operator (rule 10).
+- Keywords: coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
 
@@ -342,7 +346,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — a build directory is kept for a file under it open,
   mapped or running from it, in plain tidy and `switch` as well as
   `--idle` (§5 rule 13).
-- Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
+- A 2026-12-20 — a host's own operator holds the narrow `operator`
+  role, not a coordinator holding; develop-qzapp's `user` gives way to
+  operator-develop-qzapp in ADR-009 A 2026-12-20's order (§5 rule 14).
+- Keywords: operator role, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
   harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
