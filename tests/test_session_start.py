@@ -602,6 +602,81 @@ def test_hook_says_when_the_branch_sweep_is_due(tmp: str) -> None:
     assert "branch sweep due in this working copy (last 2026-01-01)" in ctx, ctx
 
 
+def _subagent_env(tmp: str, claude: str | None, root: str = ROOT) -> tuple[dict, str, str]:
+    state = os.path.join(tmp, "state")
+    wc = os.path.join(tmp, "fixture-proj")
+    git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
+    for name, body in (("CLAUDE.md", claude), ("AGENTS.md", "AGENTS-MD-MARKER rule\n")):
+        if body is not None:
+            with open(os.path.join(wc, name), "w", encoding="utf-8") as fh:
+                fh.write(body)
+    binding = os.path.join(state, "agents", id_un(), "binding.json")
+    os.makedirs(os.path.dirname(binding))
+    with open(binding, "w", encoding="utf-8") as fh:
+        json.dump({"agent": id_un(), "host": HOST, "role": "db-admin", "updated_at": "x"}, fh)
+    return {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": state,
+            "AGENT_FABRIC_OPERATOR": operator(tmp)}, wc, binding
+
+
+def test_a_subagent_start_gives_agents_md_and_nothing_else(tmp: str) -> None:
+    """SessionStart never runs for a dispatched subagent; SubagentStart does, and carries only the AGENTS.md layer."""
+    env, wc, binding = _subagent_env(tmp, "# own rules, no import\n")
+    env_file = os.path.join(tmp, "claude-env")
+    before = open(binding, "rb").read()
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc, "session_id": "parent", "agent_id": "a1"},
+                    {**env, "CLAUDE_ENV_FILE": env_file})
+    assert proc.returncode == 0 and proc.stderr == "", proc.stderr
+    doc = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert doc["hookEventName"] == "SubagentStart" and doc["additionalContext"].count("AGENTS-MD-MARKER rule") == 1, proc.stdout
+    assert "agent-fabric: agent=" not in doc["additionalContext"] and "remit" not in doc["additionalContext"], doc
+    assert open(binding, "rb").read() == before, "the subagent mode touched the binding"
+    assert not os.path.exists(env_file), "the subagent mode wrote the session's env file"
+    # One level below the toplevel still finds it.
+    below = os.path.join(wc, "sub", "dir")
+    os.makedirs(below)
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": below}, env)
+    assert "AGENTS-MD-MARKER rule" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"], proc.stdout
+
+
+def test_a_subagent_start_is_silent_when_claude_md_imports_agents_md(tmp: str) -> None:
+    env, wc, _ = _subagent_env(tmp, "@AGENTS.md\n")
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == "", (proc.stdout, proc.stderr)
+
+
+def test_a_session_start_that_cannot_resolve_still_gives_agents_md(tmp: str) -> None:
+    """identity.py refusing (here: absent from the root) costs the binding, not the project's instructions."""
+    env, wc, _ = _subagent_env(tmp, None, root=os.path.join(tmp, "no-such-root"))
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, env))
+    lines = ctx.splitlines()
+    assert lines[0].startswith("agent-fabric: session-start could not resolve this session's binding"), ctx
+    assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
+    # A cwd that is no directory: the layer is empty, the could-not-resolve line stands alone.
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": os.path.join(tmp, "gone")}, env))
+    assert "could not resolve" in ctx and "AGENTS-MD-MARKER" not in ctx, ctx
+
+
+def test_a_failing_agents_md_layer_on_the_error_path_is_said(tmp: str) -> None:
+    """An unknown is never silence: when the layer itself raises beside a refused binding, the context says so."""
+    import io
+    hook = load_hook()
+    hook.FABRIC_ROOT = os.path.join(tmp, "no-such-root")
+    hook.agents_md_layer = lambda wc: (_ for _ in ()).throw(RuntimeError("boom"))
+    old_in, old_out, old_err = sys.stdin, sys.stdout, sys.stderr
+    old_env = os.environ.get("CLAUDE_ENV_FILE")
+    os.environ.pop("CLAUDE_ENV_FILE", None)
+    sys.stdin, sys.stdout, sys.stderr = io.StringIO(json.dumps({"hook_event_name": "SessionStart", "cwd": tmp})), io.StringIO(), io.StringIO()
+    try:
+        rc = hook.main()
+        out = sys.stdout.getvalue()
+    finally:
+        sys.stdin, sys.stdout, sys.stderr = old_in, old_out, old_err
+        if old_env is not None:
+            os.environ["CLAUDE_ENV_FILE"] = old_env
+    ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    assert rc == 0 and "could not resolve" in ctx and "AGENTS.md of this working copy was not loaded" in ctx, ctx
+
+
 def test_a_subagent_start_never_rebinds_the_login(tmp: str) -> None:
     """A worktree-isolated subagent starts in <checkout>/.claude/worktrees/
     <name>/ with the parent's session id; the hook ran there and repointed
@@ -1405,7 +1480,12 @@ def main() -> int:
              test_hook_survives_a_nul_in_an_import_token,
              test_hook_never_follows_a_remit_directory_link_out_of_the_tree,
              test_hook_strips_front_matter_from_a_crlf_remit,
-             test_hook_names_the_client_of_the_project, test_hook_records_context_not_identity, test_a_subagent_start_never_rebinds_the_login,
+             test_hook_names_the_client_of_the_project, test_hook_records_context_not_identity,
+             test_a_subagent_start_gives_agents_md_and_nothing_else,
+             test_a_subagent_start_is_silent_when_claude_md_imports_agents_md,
+             test_a_session_start_that_cannot_resolve_still_gives_agents_md,
+             test_a_failing_agents_md_layer_on_the_error_path_is_said,
+             test_a_subagent_start_never_rebinds_the_login,
              test_hook_gives_the_project_layer_from_the_working_copy,
              test_hook_says_when_the_binding_drifted_from_the_launch,
              test_hook_from_the_parent_directory_has_no_project,
