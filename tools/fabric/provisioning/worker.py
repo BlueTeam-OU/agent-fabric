@@ -28,8 +28,10 @@ CONTRACT, frozen from the shell
           operator's own environment: hostexec's ssh forwards none, so whoever
           sets it already is that operator), AGENT_FABRIC_CLONE_URL (the
           fabric's https clone URL), AGENT_FABRIC_ETC (the subordinate id
-          files' directory), AGENT_FABRIC_PLATFORM, and PATH: every external
-          command is found there (a test fakes them)
+          files' directory), AGENT_FABRIC_PLATFORM, AGENT_FABRIC_PYTHON_LINK and
+          AGENT_FABRIC_PYTHON_PREFIX (python_pin reads them from os.environ, not the
+          worker's env, to find the pinned build that gates prepare), and PATH:
+          every external command is found there (a test fakes them)
   stderr  every line, `new-agent: <what>` (the steps numbered as the
           orchestrator's closing numbers them)
   exit    0 done; 1 a must failed or a refusal; 2 usage (worker_args); 3 every step ran but something is left open
@@ -273,7 +275,7 @@ def pin_problem(root: str) -> str | None:
         return python_pin.check(python_pin.pin(os.path.join(root, "runtime", "python.json")))
     except python_pin.PinError as exc:
         return str(exc)
-    except (TypeError, AttributeError) as exc:    # valid JSON of the wrong shape: python_pin.pin() indexes it unchecked
+    except (TypeError, AttributeError, KeyError) as exc:    # valid JSON of the wrong shape: pin() indexes it unchecked, and check() reads each wheel's name and version unchecked
         return f"runtime/python.json unreadable: not the pin's shape ({type(exc).__name__})"
 
 

@@ -2159,9 +2159,9 @@ def main() -> int:
             twice_verdict = str(e)
         except OSError as e:
             twice_verdict = f"OSError {e}"
-        check("a path listed twice is refused by name, not by whichever write meets it second", "twice" in twice_verdict, twice_verdict)
+        check("a path listed twice is refused by name, not by whichever write meets it second", "twice" in twice_verdict and "'f'" in twice_verdict, twice_verdict)
         check("a name that is both a link and a directory is refused, and nothing is written outside the head",
-              "both an entry and a directory" in dup_verdict and os.listdir(target_dir) == [], (dup_verdict, os.listdir(target_dir)))
+              "both an entry and a directory" in dup_verdict and "'d'" in dup_verdict and "'d/evil'" in dup_verdict and os.listdir(target_dir) == [], (dup_verdict, os.listdir(target_dir)))
         chain_verdict = extracted_links({"..data/f": "x", "x": "..data/f", "y": "x"}, "dots")
         check("positive control: a target that merely begins with two dots, and a link to a link inside the head, are extracted", chain_verdict == "extracted", chain_verdict)
 

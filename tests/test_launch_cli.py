@@ -63,7 +63,7 @@ done
 for v in OPENROUTER_API_KEY GH_TOKEN CLAUDE_BRIDGE_AUTH_TOKEN OPENAI_API_KEY CLAUDE_CODE_OAUTH_TOKEN DEMO_PORT_OFFSET; do
     echo "CLAUDE-HAS:$v=${!v+yes}"
 done
-for v in ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_BASE_URL AGENT_FABRIC_LAUNCH_SESSION_MODEL AGENT_FABRIC_LAUNCH_EFFORT AGENT_FABRIC_LAUNCH_PROVIDER AGENT_FABRIC_LAUNCH_PROFILE AGENT_FABRIC_LAUNCH_ROLE AGENT_FABRIC_LAUNCH_PROMPT_DIGEST AGENT_FABRIC_LAUNCH_CLAUDE_VERSION TZ AGENT_FABRIC_LAUNCH_TZ AGENT_FABRIC_OPERATOR_TZ AGENT_FABRIC_SEARCH_COUNTRY CLAUDE_CODE_DISABLE_TERMINAL_TITLE CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP TMPDIR AGENT_FABRIC_RESTARTING AGENT_FABRIC_PULLED; do
+for v in ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_BASE_URL AGENT_FABRIC_LAUNCH_SESSION_MODEL AGENT_FABRIC_LAUNCH_EFFORT AGENT_FABRIC_LAUNCH_CHANNEL AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE AGENT_FABRIC_LAUNCH_PROVIDER AGENT_FABRIC_LAUNCH_PROFILE AGENT_FABRIC_LAUNCH_ROLE AGENT_FABRIC_LAUNCH_PROMPT_DIGEST AGENT_FABRIC_LAUNCH_CLAUDE_VERSION TZ AGENT_FABRIC_LAUNCH_TZ AGENT_FABRIC_OPERATOR_TZ AGENT_FABRIC_SEARCH_COUNTRY CLAUDE_CODE_DISABLE_TERMINAL_TITLE CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP TMPDIR AGENT_FABRIC_RESTARTING AGENT_FABRIC_PULLED; do
     echo "CLAUDE-ENV:$v=${!v:-}"
 done
 '''
@@ -654,6 +654,11 @@ def main() -> int:
             # The stamp says what the CHILD applies, never what the fabric wanted.
             out = out_of("--provider", "anthropic", "--effort", "low", "--version")
             check("a caller's --effort is what gets stamped", "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_EFFORT=low" in out, out)
+            # "caller" is a fourth source, beside managed/user/none, because a caller's own --channels makes the plugin's source irrelevant;
+            # fabric-status prints the value as stamped, so a launch that stamped another would be read as the plugin's.
+            out = out_of("--provider", "anthropic", "--channels", "server:x", "--version")
+            check("a caller's own --channels is stamped as the channel and its source, never as the plugin's",
+                  "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL=caller" in out and "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE=caller" in out, out)
             # The marker is the loop guard of the one relaunch after a pull; a session that carries it refuses
             # every later launch that finds the checkout behind, instead of pulling.
             out = out_of("--provider", "anthropic", "--version", AGENT_FABRIC_PULLED="1")
