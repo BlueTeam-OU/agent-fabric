@@ -190,7 +190,7 @@ def open_layout(args: argparse.Namespace) -> str:
     # project corpora that way. The fabric's own project has one unless --working-copy agent-fabric=DIR names another checkout, which then is the one read.
     args.without_hygiene = [pid for pid in listed if not layout.working_copy_for(pid)]
     if args.without_hygiene and not args.allow_missing_hygiene:
-        looked = (f"beside {os.path.dirname(layout.FABRIC_ROOT)} (a checkout of the project with .agent-fabric/), "
+        looked = (f"beside {os.path.dirname(layout.FABRIC_ROOT)} (a checkout of the project with .agent-fabric/memory, a corpus directory or the pointer file), "
                   "in $AGENT_FABRIC_WORKING_COPY and in this agent's binding")
         sys.exit("assemble: no hygiene list can be found for " + ", ".join(args.without_hygiene)
                  + f"; looked {looked}, and no working copy is known. Put the project's checkout beside the fabric, or pass "

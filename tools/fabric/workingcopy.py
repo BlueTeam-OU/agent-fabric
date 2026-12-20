@@ -292,7 +292,8 @@ if __name__ == "__main__":
 def sibling_working_copies(root: str, fabric_project_id: str = "agent-fabric") -> dict[str, str]:
     """Registered projects whose working copy sits beside this checkout
     (the workspace layout: projects/<clone>/ for each), with a
-    .agent-fabric/ to lint. Keyed by project id. Shared by lint
+    .agent-fabric/memory to lint: a corpus directory, or the pointer file
+    of a project whose corpus the operator keeps. Keyed by project id. Shared by lint
     and the assembler (2026-09-18): what sits beside the fabric is what
     every fabric run must see, the hygiene lists included."""
     out: dict[str, str] = {}
