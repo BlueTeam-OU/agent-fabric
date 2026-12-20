@@ -366,6 +366,13 @@ def main() -> int:
         ("fabric-review of an expanded path beside an input", "fabric-review brief $S/req.yaml < /dev/null"),
         ("fabric-ctl with an expanded login beside an input", "fabric-ctl $l jobs < /dev/null"),
         ("a path naming the guard as an argument", "fabric-python $S/x.py runtime/claude-code/hooks/post-review-shape-guard.py"),
+        # j1133: the two shapes refused in session d51419ab (2026-11-28), both passed since j36, kept as written there.
+        ("a review request written by an unquoted heredoc, then fabric-review brief",
+         "S=/x && cat > $S/rr.yaml <<EOF\nmode: re-review\nrepository: $PWD\nEOF\n"
+         "fabric-review brief $S/rr.yaml > $S/b.md 2>$S/b.err; echo rc=$?; cat $S/b.err"),
+        ("gzcoord-compose, a quoted heredoc editing its file, gzcoord-send",
+         "S=/x && gzcoord-compose REPLY --to h/l --subject \"s\" -o $S/r.txt >/dev/null && "
+         "python3 - \"$S/r.txt\" <<'EOF'\nimport sys\nEOF\ngzcoord-send $S/r.txt"),
     ]
     # j36: the table's commands that run another command stay unnamed after them: `not_allowed` is what says so.
     # Mutation: fabric_plain() ignoring `not_allowed` passes all three.
