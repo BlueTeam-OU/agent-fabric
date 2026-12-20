@@ -1,0 +1,132 @@
+# ADR-075 — A public project's memory lives in the operator repository
+
+**Date:** 2026-12-20
+**Status:** Proposed
+**Decision Makers:** the owner; drafted by fabric-coordinator
+**Scope:** where a project's drained memory corpus lives when the project's repository is public: the registry's `memory` field, `tools/fabric/layout.py` `project_memory_root` and every reader of the corpus path, the in-tree pointer, the drain, lint and the commit hooks that refuse a corpus in a public tree
+**Pillar:** P1
+**Class:** engine
+
+## 1. Context and Problem
+
+ADR-013 keeps a project's knowledge in the project's own repository,
+under `<working copy>/.agent-fabric/memory/`, so a `solution` slice is
+versioned with the tree it describes. That holds while the repository is
+private. Three managed repositories are public, the engine itself among
+them, and an agent writes its memory from the working copy it stands in:
+a company matter learned while working in the engine's checkout drains
+into the engine's public corpus.
+
+A blind review of a drain can hold such a slice back, but only once a
+reviewer recognises it, and a branch pushed for that review is already
+public. A name pattern cannot tell a company matter from method: the operator's own names appear in about one slice in seven of
+that corpus, almost all of them method. A rule that depends on an author
+or a reviewer recognising every such fact fails once.
+
+## 2. Decision
+
+A project whose repository is public keeps its project memory corpus in
+the operator repository, at `projects/<id>/memory/`, never in its own
+tree. The operator's registry declares it in the project's `memory`
+field, which the engine now honours; the public tree carries a one-line
+pointer file at `.agent-fabric/memory` naming that location, so git
+cannot hold a slice there without removing the pointer in the same
+commit. A slice keeps its logical name, `.agent-fabric/memory/<role>/…`,
+in every drain report key, id and ledger, wherever its file is. Git
+history of a public repository is not rewritten; only its tip moves.
+
+## 3. Alternatives Considered
+
+- **A hygiene class for private facts.** Rejected: no pattern separates
+  a company's matter from the method that names the company; at best it
+  is a review cue.
+- **A drain refusal gate on a blind review of every public half.**
+  Rejected as the fix, kept as practice: it is as strong as the
+  reviewer's recognition, and a pushed branch is public before the
+  review ends.
+- **Rewriting a public repository's history.** Not taken: every clone
+  on every account breaks; the move changes the tip only.
+- **The registry alone, without a pointer in the tree.** Rejected: the
+  registry is private and unreadable in a public repository's CI or on
+  another operator's host, where the reader would fall back to the
+  in-tree default and write a corpus there.
+
+## 4. Rationale
+
+Moving the corpus does not depend on recognising its content, which is
+the one property the alternatives lack. ADR-013's two reasons for the
+in-tree location point the other way for a public repository: a
+`solution` slice still verifies against the tree it describes, since its
+anchors name paths and the engine resolves them in the working copy; and
+the project's confidential knowledge now sits under the access it
+needs. The cost is a corpus one repository away from the code it
+describes, which ADR-045 already accepts for the domain corpus.
+
+## 5. Binding Rules
+
+1. A project's `memory` field in the operator's registry is either
+   `.agent-fabric/memory` (the default, in the working copy) or
+   `projects/<id>/memory` (in the operator repository). Every engine
+   reader of a project corpus resolves it through
+   `layout.project_memory_root`; no reader joins the working copy with
+   the subdirectory itself.
+2. A project whose repository is public declares the operator form. A
+   project of a client other than the operator's own never declares it
+   (ADR-045 §5 rule 6): such a project's corpus stays in that client's
+   private repositories, and lint refuses the operator form for it.
+3. A tree whose corpus is in the operator carries at `.agent-fabric/memory`
+   a file whose one line is `operator:projects/<id>/memory`. The reader
+   prefers the registry, and refuses to write a corpus in the working
+   copy when either the registry or the pointer names the operator form.
+4. A slice's logical name stays `.agent-fabric/memory/<role>/…` in every
+   key the drain writes (report, ids, section writers, horizons); two
+   functions in the engine map a logical name to its file and back.
+5. The guard is three parts: the commit hooks refuse, in a repository
+   whose registry entry or pointer names the operator form, a commit
+   that adds a file under `.agent-fabric/memory/` or removes the pointer;
+   lint reports an operator-form project whose named working copy still
+   holds slice files, and a pointer that disagrees with the registry; the
+   suite has a case for each, run offline against fixtures. Live
+   repository visibility is no input to the guard.
+6. A project's remit, taxonomy and hygiene files stay in its tree: they
+   are authored control-plane text, reviewed in a pull request, not
+   drained memory.
+
+## 6. Consequences
+
+A drain of a public project commits into the operator repository and
+nothing into the public one; the re-home pass that files
+fabric-coordinator's claims into the engine's corpus now writes into the
+operator too. The operator repository's commit fence widens to
+`projects/<id>/memory/`. A session in a public working copy reads its
+corpus from the operator clone beside it; an account whose operator
+clone is behind answers `memory_find` from the old tip until it pulls,
+so the deletion in the public trees waits on every account's read-back.
+Another operator running the engine gets the same pointer in the
+engine's tree and keeps the engine's project corpus in its own operator
+repository.
+
+## 7. Future Evolution
+
+A project that turns private may return to the default by changing its
+`memory` field and moving the corpus in one pair of commits. If a
+public project ever needs a public corpus of method only, that is a
+second, reviewed corpus, never the drain's output.
+
+## 8. Decision Status
+
+Proposed. The owner chose the move for the three public
+repositories (agent-fabric, InterWeave, agent-fabric-fleetdeck); the
+record waits on the owner's acceptance of these rules. Until the move
+lands, a drain runs no project half for those three repositories.
+
+## References
+
+- ADR-013 (the corpus model; §3's rejected control-plane location, §5
+  rules 1 and 8), ADR-045 (§5 rules 2, 6 and 9: operator data, a
+  client's knowledge, the operator's CI), ADR-050 (corrections and
+  retires)
+- `tools/fabric/layout.py` (`project_memory_root`, `link_rel`),
+  `tools/fabric/assembler/`, `tools/fabric/workingcopy.py`,
+  `tools/fabric/memory_index.py`, `tools/fabric/memory_mcp/server.py`
+- `guards/commit_hooks.py` (the fence and the new refusal)
