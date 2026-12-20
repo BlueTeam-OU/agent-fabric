@@ -945,7 +945,7 @@ def _main() -> int:
     findings += corpus_pointer_findings({f"{pid}:{layout.PROJECT_MEMORY_SUBDIR}": tree for pid, tree in
                                          {layout.FABRIC_PROJECT_ID: root, **named}.items()})
     findings += op.run("where each project's memory corpus is", "projects/registry.json",
-                       lambda: corpus_registry_findings(named))
+                       lambda: corpus_registry_findings(named, (layout.FABRIC_PROJECT_ID, root)))
     findings += op.run("the clients' settings repositories", "projects/registry.json and projects/clients.json",
                        lambda: settings_repo_findings())
     findings += op.run("the projects' tools", "projects/registry.json and the role catalogue",

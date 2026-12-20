@@ -46,13 +46,18 @@ def operator_client(registry: dict) -> tuple[str | None, str]:
     return None, "no project of the operator's own tree names a client"
 
 
-def registry_findings(named: dict[str, str]) -> list[str]:
+def registry_findings(named: dict[str, str], own_checkout: tuple[str, str] | None = None) -> list[str]:
     """With the operator's registry readable: every `memory` value is one of the two forms (rule 1); the operator form only
     for a project of the operator's own client (rule 2; ADR-045 §5 rule 6); no corpus in the operator for a project that
     declares the default (a corpus nothing reads); and, for each working copy NAMED to this run (`named`, project ->
     checkout), the tree agrees with the registry (rules 3 and 5). A sibling the run only found beside the engine is not
     judged on its tree: an account's clone is as old as its last pull, and the state "registry says operator, slices still
-    in the tree" is every clone's between the copy into the operator and the deletion in the project."""
+    in the tree" is every clone's between the copy into the operator and the deletion in the project.
+
+    `own_checkout` (project, tree) is the checkout lint itself judges, which is never stale. It is held to the registry
+    on the pointer alone: a pointer beside a registry default, or naming another project. Slices still in it, or no
+    pointer yet, are its state on `main` between the operator's copy and the deletion, which every pull request would
+    otherwise be red for; the operator's CI judges it named once the deletion has landed (ADR-075, the migration's order)."""
     path = roots.projects_registry()
     try:
         with open(path, encoding="utf-8") as fh:
@@ -85,7 +90,10 @@ def registry_findings(named: dict[str, str]) -> list[str]:
             findings.append(f"projects/{pid}/memory: a corpus in the operator, and projects/registry.json {said}: nothing "
                             f"reads it (declare \"memory\": \"{corpus_place.operator_value(pid)}\" in the commit that adds "
                             "it, or move it with the rename; agent-fabric ADR-075)")
-    for pid, tree in sorted(named.items()):
+    judged = [(pid, tree, True) for pid, tree in sorted(named.items())]
+    if own_checkout and own_checkout[0] not in named:
+        judged.append((*own_checkout, False))
+    for pid, tree, whole in judged:
         pid = layout.current_project(pid) or pid
         form = forms.get(pid)
         if form is None:
@@ -95,7 +103,10 @@ def registry_findings(named: dict[str, str]) -> list[str]:
             pointer = corpus_place.read_pointer(tree)
         except corpus_place.Misdeclared:
             continue   # pointer_findings says it
-        if form == corpus_place.OPERATOR:
+        if form == corpus_place.OPERATOR and not whole:
+            if pointer is not None and pointer != pid:
+                findings.append(f"{label}: the pointer names project {pointer!r}'s corpus, not {pid!r}'s")
+        elif form == corpus_place.OPERATOR:
             stale = _slice_files(tree)
             if stale:
                 findings.append(f"{label}: the registry keeps {pid!r}'s corpus in the operator, and this working copy still "

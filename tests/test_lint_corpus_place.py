@@ -12,6 +12,8 @@ named in AGENT_FABRIC_OPERATOR, and runs lint on it. **Each names the mutation i
   stale_slices_found_only     <- a sibling the run did not name judged as if named (decision: named only)
   no_pointer                  <- an operator-form project's named tree without a pointer passing
   pointer_against_default     <- a pointer beside a registry default passing
+  own_root_pointer            <- lint's own checkout never held to the registry (only --working-copy trees judged)
+  own_root_in_transition      <- lint's own checkout judged whole: slices or no pointer red every PR between copy and deletion
 """
 from __future__ import annotations
 
@@ -31,6 +33,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
 import corpus_place  # noqa: E402
 from lint_rules.docs import OPERATOR_PROJECT_ID  # noqa: E402
+
+FABRIC_PROJECT_ID = "agent-fabric"   # layout.FABRIC_PROJECT_ID: lint's own checkout's project
 
 OTHER_CLIENT = "fixture-other-client"
 
@@ -161,10 +165,41 @@ def case_pointer_against_default() -> None:
         assert code == 1 and any("keeps 'demo''s corpus in the working copy" in ln for ln in lines), lines
 
 
+def own_root_registry(fabric: str, memory: str | None) -> None:
+    """The demo project as setup() leaves it, and the fabric's own project (lint's root) with `memory` as given."""
+    entry = {"client": FIXTURE_CLIENT, "license": "Apache-2.0", **({"memory": memory} if memory is not None else {})}
+    _write_license_layout(fabric, {"version": 1, "projects": {
+        PROJECT: {"client": FIXTURE_CLIENT, "license": "Apache-2.0"},
+        OPERATOR_PROJECT_ID: {"client": FIXTURE_CLIENT, "license": "Apache-2.0"}, FABRIC_PROJECT_ID: entry}},
+        REUSE_OK, clients=False)
+
+
+def case_own_root_pointer() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None)
+        own_root_registry(fabric, None)
+        write(corpus_place.pointer_file(fabric), corpus_place.pointer_line(FABRIC_PROJECT_ID) + "\n")
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any(f"keeps '{FABRIC_PROJECT_ID}''s corpus in the working copy" in ln for ln in lines), lines
+
+
+def case_own_root_in_transition() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None)
+        own_root_registry(fabric, corpus_place.operator_value(FABRIC_PROJECT_ID))
+        os.makedirs(OP(fabric, "projects", FABRIC_PROJECT_ID, "memory"), exist_ok=True)
+        write(os.path.join(fabric, ".agent-fabric", "memory", "web-dev", "INDEX.md"), "# Index\n")
+        code, lines = lint_lines(fabric)
+        assert not any(FABRIC_PROJECT_ID in ln and ("still holds" in ln or "has no pointer" in ln) for ln in lines), lines
+        # The control: named, the same tree is judged whole.
+        code, lines = lint_lines(fabric, "--working-copy", f"{FABRIC_PROJECT_ID}={fabric}")
+        assert any("still holds 1 file(s)" in ln for ln in lines), lines
+
+
 def main() -> int:
     cases = [case_clean_operator_form, case_malformed_pointer, case_value_neither_form, case_foreign_client,
              case_orphan_corpus, case_stale_slices_named, case_stale_slices_found_only, case_no_pointer,
-             case_pointer_against_default]
+             case_pointer_against_default, case_own_root_pointer, case_own_root_in_transition]
     failures = 0
     for case in cases:
         try:
