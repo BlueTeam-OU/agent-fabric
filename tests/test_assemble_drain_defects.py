@@ -515,6 +515,7 @@ def test_the_own_project_form_and_the_malformed_working_copy_arguments(tmp: str)
     # Review of #914, F2: a relative directory whose first component holds "=" is a directory too (the part before "=" is no project).
     proc = subprocess.run(base + ["--working-copy", "a=b"], capture_output=True, text=True, cwd=tmp)
     assert proc.returncode == 0, ("relative directory containing =", proc.returncode, proc.stderr)
+    assert os.path.exists(os.path.join(tmp, "a=b", ".agent-fabric", "memory")), "the relative directory received the corpus"
     assert os.path.exists(os.path.join(eq, ".agent-fabric", "memory")), "the bare directory containing = received the corpus"
 
 

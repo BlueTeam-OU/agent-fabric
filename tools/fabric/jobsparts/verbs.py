@@ -616,15 +616,10 @@ def change(args) -> int:
 
 
 def _references(job_id: str, name: str) -> list[str]:
-    """What one argv string reads as: its branch candidates, then the pull requests, commits and replies in the rest. A branch
-    word is taken out before the rest is read, so a hex-looking segment of its name ("fix/revert-9241ea2d") is not a commit too."""
+    """What one argv string reads as: its branch candidates, then the pull requests, commits and replies in it."""
     job = {**find(identity.read_jobs(), job_id), "artifacts": [name]}
-    branches = needs.st.branches_of(job)
-    rest = name
-    for branch in sorted(branches, key=len, reverse=True):
-        rest = rest.replace(branch, " ")
-    found = needs.st.artifacts_of({**job, "artifacts": [rest]}, needs.st.own_repo(job))
-    return branches + [f"{n}" if isinstance(n, str) else "#".join(n) for k in ("prs", "shas", "replies") for n in found[k]]
+    found = needs.st.artifacts_of(job, needs.st.own_repo(job))
+    return needs.st.branches_of(job) + ["#".join(n) if isinstance(n, tuple) else n for k in ("prs", "shas", "replies") for n in found[k]]
 
 
 def _unlanded(job_id: str, names: list[str]) -> list[str]:

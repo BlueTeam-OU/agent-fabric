@@ -655,8 +655,15 @@ def main() -> int:
         w = World()
         j1 = w.working("a branch with a hex-looking segment")
         rc, out, err = w.strict("done", j1, "feat/release-20261220")
-        check("done judges a branch whose name holds an eight-digit segment as one artifact",
-              rc == 1 and "reads as" not in err and w.job(j1)["state"] == "active", out + err)
+        check("done judges a branch whose name holds an eight-digit segment as one artifact, and it did not land",
+              rc == 1 and "reads as" not in err and "did not land" in err and w.job(j1)["state"] == "active", out + err)
+        # Review of #914, F4: the hex segment of an unpushed branch name that is a commit on the default branch is no landed commit.
+        w = World()
+        j1 = w.working("an unpushed revert branch named for a commit on main")
+        main_sha = subprocess.run(["git", "-C", w.repo, "rev-parse", "--short=8", "origin/main"], capture_output=True, text=True, check=True).stdout.strip()
+        rc, out, err = w.strict("done", j1, f"fix/revert-{main_sha}")
+        check("done does not take the commit a branch is named for as the branch landing",
+              rc == 1 and "did not land" in err and w.job(j1)["state"] == "active", out + err + repr(w.job(j1)))
         w = World()
         j1 = w.working("squash-merged branch and its merged pull request, beside an open one")
         pushed_branch(w)
