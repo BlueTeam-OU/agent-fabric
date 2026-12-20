@@ -394,9 +394,13 @@ class Alarm(unittest.TestCase):
                 with open(argv[argv.index("-o") + 1], "w") as fh:
                     fh.write("[GZCOORD/1] INFO\nTO: h/user\nSUBJECT: s\n\nCONTEXT:\n\nNOTES:\n\nREFERENCES:\n")
                 return subprocess.CompletedProcess(argv, 0, "", "")
-            with open(argv[1], "a") as fh:
-                fh.write(f"MESSAGE-ID: id-{len(composed)}\n") if "MESSAGE-ID" not in open(argv[1]).read() else None
-            ids.append(open(argv[1]).read().count("MESSAGE-ID"))
+            with open(argv[1]) as fh:
+                text = fh.read()
+            if "MESSAGE-ID" not in text:
+                with open(argv[1], "a") as fh:
+                    fh.write(f"MESSAGE-ID: id-{len(composed)}\n")
+            with open(argv[1]) as fh:
+                ids.append(fh.read().count("MESSAGE-ID"))
             return subprocess.CompletedProcess(argv, next(codes), "", "")
         d = row("a", "end@1")["deaf"]
         with tempfile.TemporaryDirectory(prefix="deaf-test-") as pend:
@@ -1209,7 +1213,8 @@ class LockAndSave(unittest.TestCase):
             self.assertEqual(first.execute("a", "end@1"), "restarted")
             self.assertTrue(second.execute("a", "end@1").startswith(deaf_alarm.ALREADY + "restarted"))
             self.assertEqual(calls, ["a"])
-            self.assertEqual(len(json.load(open(path))["a"]["times"]), 1)
+            with open(path) as fh:
+                self.assertEqual(len(json.load(fh)["a"]["times"]), 1)
 
     def test_f4_the_alarm_ledger_is_saved_after_each_send(self) -> None:
         rows = [row("a", "end@1"), row("b", "end@2")]

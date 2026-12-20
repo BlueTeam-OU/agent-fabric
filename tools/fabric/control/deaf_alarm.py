@@ -348,8 +348,8 @@ def deaf_message(account: str, d: dict) -> tuple[str, str, str]:
 
 def send(account: str, d: dict, to: str, run: Callable[..., Any] = subprocess.run, pending_dir: str | None = None,
          message: Callable[[str, dict], tuple[str, str, str]] = deaf_message) -> None:
-    """Compose and post the INFO. With `pending_dir` the composed file is kept there while gzcoord-send's last exit was 3, and the
-    next attempt for the same episode posts THAT file again instead of composing another.
+    """Compose and post the INFO. With `pending_dir` the composed file is kept there until gzcoord-send exits 0 (`_post` says which
+    failures drop it), and the next attempt for the same episode posts THAT file again instead of composing another.
 
     WHY: gzcoord-send's exit 3 does not say "not sent": it also means "the relay refused but the carrier delivered it"
     (to one login: send.py `carrier-took-it`) and "outcome unknown", and its only signal for them is a localized stderr line.

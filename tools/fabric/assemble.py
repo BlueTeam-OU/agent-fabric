@@ -77,7 +77,8 @@ co-owns (shared_with) stays; a project with no taxonomy, the fabric's own projec
 When the project has a taxonomy that does not bind fabric-coordinator (and is not the control plane), the role's earlier
 directory under the project's memory (the copies of drains before the re-home) is removed after every refusal, named in the
 report's `retired_copies`, on stderr and in the commit body. A shared slice the role co-owns with a bound role stays under
-shared/; the role gets an index again only where a claim of its own (a domain claim) still brings it into the run.
+shared/; the role gets an index again only where a claim of its own (a domain claim) still brings it into the run, or where --hold names
+the shared slice of a claim it co-owns (the hold is applied before the unbound owners are noted, so the held claim still counts as the role's own).
 
 Merge mode is the default: existing slices are read, and a claim whose
 `merge_target` names an existing section updates it instead of appending
