@@ -758,7 +758,10 @@ def pinned_python(root):
         pin = pp.pin(os.path.join(root, "runtime", "python.json"))
     except Exception as e:  # noqa: BLE001 — a status line, never a traceback
         return {"status": "unknown", "detail": str(e)}
-    problem = pp.check(pin)
+    try:
+        problem = pp.check(pin)
+    except Exception as e:  # noqa: BLE001 — a status line, never a traceback
+        return {"status": "unknown", "detail": f"the pin could not be checked: {e}"}
     if problem:
         return {"status": "missing", "detail": f"{problem}; as root: /usr/bin/python3 {root}/tools/fabric/python_pin.py install"}
     return {"status": "ok", "detail": f"fabric-python {pin['python']} ({pin['release']}), as pinned"}
