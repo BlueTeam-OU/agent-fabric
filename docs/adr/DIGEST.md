@@ -861,11 +861,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-20 — a memory read's account with no whole answer is
   asked once more, a fresh request over the configured channel, within
   `SECOND_ASK_S` (30 s); only a whole second answer counts (r18).
+- A 2026-12-20 — `status` names a `fleet_hold` section: the account's
+  hold record, or `unknown` when it cannot be read (§2).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
-  control parity, BACKOFF_S, PARTS_BOUND_S, SECOND_ASK_S, second ask.
+  control parity, BACKOFF_S, PARTS_BOUND_S, SECOND_ASK_S, second ask,
+  fleet_hold.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process

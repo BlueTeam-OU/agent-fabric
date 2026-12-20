@@ -951,3 +951,19 @@ about 37 s more, which with a 600 s first wait could pass the drain's
 and the next scheduled one is the read-back. Built by python-dev in
 #911 (j336; `tools/fabric/control/ctl.py`, `SECOND_ASK_S`); recorded
 by fabric-coordinator, job j1564.
+
+
+### Amendment 2026-12-20 — The status read says the fleet hold
+
+`fabric-ctl all unhold` once missed an account (2026-12-01: 32 of 33
+released, one silent, held until 2026-12-04), and nothing in the control
+plane showed the hold afterwards; only the account's own `fabric-status`
+did. #792 added a `fleet_hold` section to `status`: `{status: ok, held:
+false}`; `held: true` with the hold record's `reason`, `decision`,
+`set_by` and `set_at` as written; or `{status: unknown, reason}` when
+`hold.json` cannot be read or parsed, which is never read as held nor as
+not held. `fabric-ctl` marks a held account in its status line. The §2
+table's `status` row now names the section. Built by python-dev in #792
+(j293, fabric-h2's request; `tools/fabric/control/fleet_hold.py`),
+merged 2026-12-06; the row was review finding F2 there, deferred to this
+record; recorded by fabric-coordinator, job j1278.
