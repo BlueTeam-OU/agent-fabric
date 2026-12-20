@@ -167,7 +167,8 @@ this clone's remote as trial.json is (or AGENT_FABRIC_ARM_CONFIG):
                     `cases` are paths that must need a PR; lint refuses
                     one pr_paths misses. Optional `not_cases` are the
                     opposite floor, paths that must go direct (a design
-                    token, a key visual, a decision record); lint refuses
+                    token, a key visual; not a decision record, which the
+                    pre-push hook refuses direct under `record_paths`); lint refuses
                     one pr_paths matches. The push rule is policies/githooks/
                     pre-push's (a direct push has no PR to arm; agent-fabric
                     ADR-019 §5 rule 1), which also refuses a direct push that

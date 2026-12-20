@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The oracle for policies/githooks/pre-push: a project whose arm.json has a
 `direct` block lets the holder of its role push straight to the default
-branch, and only a change outside direct.pr_paths. Every push here is a real
+branch, and only a change outside direct.pr_paths and direct.record_paths. Every push here is a real
 `git push` to a bare repository with the hook installed, so what git feeds
 the hook (arguments, stdin lines) is what the cases assert on.
 
@@ -325,6 +325,12 @@ def run() -> None:
               push() == 1 and "direct is not usable" in err, err)
     write_json(f"{OPERATOR}/projects/direct/integration/gh/arm.json",
                {"boundary": {"paths": "x", "cases": ["x"]}, "direct": DIRECT})
+    bind("brand-comms"); fixture("direct")
+    commit("scripts/x.txt")
+    git("push", "-q", "--no-verify", "origin", "main")
+    git("rm", "-q", "scripts/x.txt")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "rm")
+    check("deleting a tracked pr_paths file is not refused (pr_paths ignores deletions)", push() == 0, err)
     bind("brand-comms"); fixture("direct")
     commit("brand/decisions/0005.md")
     check("no record_paths key: a record goes direct as before", push() == 0, err)
