@@ -431,7 +431,7 @@ def build(memory_dir: str, working_copy: str | None, project: str | None = None)
             _load_root(corpus, files, "memory", layout.FABRIC_PROJECT_ID)
     if working_copy:
         project = project or _project_of(working_copy)
-        wc_memory, what = os.path.join(working_copy, ".agent-fabric", "memory"), "the working copy's .agent-fabric/memory/"
+        what = "the working copy's .agent-fabric/memory/"
         if project:
             try:
                 wc_memory, place = layout.project_memory_place(project, working_copy)
@@ -442,6 +442,13 @@ def build(memory_dir: str, working_copy: str | None, project: str | None = None)
             else:
                 if place == layout.corpus_place.OPERATOR:
                     what = f"{project}'s corpus in the operator ({wc_memory})"
+        else:
+            try:
+                wc_memory = layout.corpus_place.working_copy_corpus(working_copy)
+            except LookupError as e:
+                wc_memory = ""
+                corpus.unread.append(f"{working_copy}'s corpus: {e}")
+                print(f"fabric-memory: {working_copy}'s corpus is not served: {e}", file=sys.stderr)
         if wc_memory and os.path.isdir(wc_memory):
             files = _committed(corpus, wc_memory, what)
             if files is not None:

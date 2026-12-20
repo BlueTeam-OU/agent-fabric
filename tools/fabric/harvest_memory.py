@@ -214,14 +214,14 @@ def store_key(agent: str | None, host: str, store: str | None = None) -> str:
 
 def drain_report_of(working_copy: str, project: str | None = None) -> str | None:
     """The project's committed drain report: in its corpus, wherever the registry keeps it (layout.project_memory_root,
-    agent-fabric ADR-075); the working copy's .agent-fabric/memory/ for a checkout of no known project. None when the
-    corpus has no place this run can say: no report, which every reader here takes as none written."""
-    if not project:
-        return os.path.join(working_copy, ".agent-fabric", "memory", "last-drain-report.json")
+    agent-fabric ADR-075); the working copy's .agent-fabric/memory/ for a checkout of no known project, unless that is the
+    pointer. None when the corpus has no place this run can say: no report, which every reader here takes as none written."""
     try:
-        return os.path.join(layout.project_memory_root(project, working_copy), "last-drain-report.json")
+        corpus = (layout.project_memory_root(project, working_copy) if project
+                  else layout.corpus_place.working_copy_corpus(working_copy))
     except LookupError:
         return None
+    return os.path.join(corpus, "last-drain-report.json")
 
 
 def previous_watermark(working_copy: str, host: str, agent: str | None = None,

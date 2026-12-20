@@ -245,17 +245,16 @@ def project_roots(root: str, memory: str) -> list[str]:
 
 def corpus_of_working_copy(wc: str) -> str | None:
     """The corpus of the project `wc` is a checkout of; for a checkout no registry names, its own .agent-fabric/memory as
-    before. None when its project's corpus has no place this run can say (a pointer the registry does not back)."""
+    before. None when its project's corpus has no place this run can say (a pointer the registry does not back, or any
+    pointer in a checkout no registry names)."""
     import layout
     import workingcopy
     try:
         pid = workingcopy.resolve(wc).get("project")
     except (Exception, SystemExit):  # noqa: BLE001 — a bad marker is the session's to fix; the query still answers
         pid = None
-    if not pid:
-        return f"{wc}/.agent-fabric/memory"
     try:
-        return layout.project_memory_root(pid, wc)
+        return layout.project_memory_root(pid, wc) if pid else layout.corpus_place.working_copy_corpus(wc)
     except LookupError:
         return None
 

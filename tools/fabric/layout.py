@@ -325,10 +325,8 @@ def _project_of_env_working_copy(path: str) -> str | None:
         return None
 
 
-class CorpusElsewhere(LookupError):
-    """The working copy says the corpus is in the operator (its pointer, or a pointer that is not one) and the
-    registry this run reads does not: no corpus is read there, and nothing is written there. A LookupError, so every
-    reader that already takes "no working copy known" as "no corpus here" takes this the same way; a writer refuses."""
+# corpus_place's, so the hooks and a reader whose layout did not load raise the one class every caller catches.
+CorpusElsewhere = corpus_place.CorpusElsewhere
 
 
 def registry_memory_form(project: str) -> str | None:

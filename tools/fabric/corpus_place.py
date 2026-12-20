@@ -27,6 +27,13 @@ OPERATOR = "operator"
 _POINTER_RE = re.compile(r"operator:projects/([^/\s]+)/memory")
 
 
+class CorpusElsewhere(LookupError):
+    """The working copy says the corpus is in the operator (its pointer, or a pointer that is not one) and the
+    registry this run reads does not, or cannot be asked: no corpus is read there, and nothing is written there. A
+    LookupError, so every reader that already takes "no working copy known" as "no corpus here" takes this the same
+    way; a writer refuses. Defined here, not in layout, so a reader whose layout did not load can still raise it."""
+
+
 class Misdeclared(ValueError):
     """A `memory` value or a pointer that is neither form: the corpus's place is unknown, and nothing may be written
     on a guess."""
@@ -78,3 +85,21 @@ def read_pointer(working_copy: str) -> str | None:
     except (OSError, UnicodeDecodeError) as exc:
         raise Misdeclared(f"{path}: the pointer cannot be read ({exc})") from None
     return parse_pointer(text, path)
+
+
+def working_copy_corpus(working_copy: str) -> str:
+    """The corpus of a checkout whose project this run does not know: its own .agent-fabric/memory when that is a
+    directory or nothing, CorpusElsewhere when it is the pointer (agent-fabric ADR-075 §5 rules 1 and 3). With no
+    registry entry to ask, the pointer is the only word on where the corpus is, and the working copy is never assumed
+    over it. A file there that is no pointer is CorpusElsewhere too, as layout.project_memory_place has it: a reader
+    takes a LookupError as no corpus, where a Misdeclared would end it."""
+    try:
+        named = read_pointer(working_copy)
+    except Misdeclared as exc:
+        raise CorpusElsewhere(str(exc)) from None
+    if named is not None:
+        raise CorpusElsewhere(
+            f"{pointer_file(working_copy)} points to the operator's {operator_value(named)}, and the project of "
+            f"{working_copy} is not known to this run; no corpus is read or written in the working copy. Work from a "
+            f"checkout the registry names, with the operator clone beside it (agent-fabric ADR-075 §5 rule 3)")
+    return pointer_file(working_copy)

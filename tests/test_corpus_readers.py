@@ -59,6 +59,14 @@ def commit_all(directory: str) -> None:
     git(directory, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture", "--allow-empty")
 
 
+def raises_elsewhere(call) -> bool:
+    try:
+        call()
+    except layout.CorpusElsewhere:
+        return True
+    return False
+
+
 def load(name: str, path: str):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
@@ -104,6 +112,18 @@ def main() -> int:
         write(corpus_place.pointer_file(priv), corpus_place.pointer_line(PRIV) + "\n")
         write(os.path.join(priv, workingcopy.MARKER), PRIV)
         commit_all(priv)
+        # Checkouts no registry names (no marker, no remote): the pointer, a file that is no pointer, and a corpus
+        # directory as every checkout had before ADR-075, with its own report.
+        anon_ptr, anon_bad, anon_dir = (os.path.join(tmp, "ws", n) for n in ("anon-ptr", "anon-bad", "anon-dir"))
+        write(corpus_place.pointer_file(anon_ptr), corpus_place.pointer_line(PID) + "\n")
+        commit_all(anon_ptr)
+        write(corpus_place.pointer_file(anon_bad), "not a pointer\n")
+        commit_all(anon_bad)
+        anon_corpus = os.path.join(anon_dir, ".agent-fabric", "memory")
+        write(os.path.join(anon_corpus, "role-a", "workflow", "build.md"), SLICE)
+        write(os.path.join(anon_corpus, "role-a", "INDEX.md"), "# index\n")
+        write(os.path.join(anon_corpus, "last-drain-report.json"), json.dumps({"watermarks": {"agent@host": 77}}))
+        commit_all(anon_dir)
         try:
             print("memory_index.build: the operator's committed corpus")
             with redirect_stderr(io.StringIO()):
@@ -162,6 +182,86 @@ def main() -> int:
                   query.label_of(roots.project_memory(PID, "role-a", "crossref.json")))
             check("a working copy's is labelled by its checkout (control)",
                   query.label_of(os.path.join(wc, ".agent-fabric", "memory", "role-a", "crossref.json")) == "pub/role-a")
+
+            print("a checkout no registry names (ADR-075 §5 rule 1: the pointer, never a hand join)")
+            check("its directory corpus is the working copy's (control)",
+                  corpus_place.working_copy_corpus(anon_dir) == anon_corpus, corpus_place.working_copy_corpus(anon_dir))
+            check("…and so is an absent one (control)",
+                  corpus_place.working_copy_corpus(os.path.join(tmp, "ws", "none")) ==
+                  os.path.join(tmp, "ws", "none", ".agent-fabric", "memory"))
+            why = ""
+            try:
+                corpus_place.working_copy_corpus(anon_ptr)
+            except layout.CorpusElsewhere as exc:
+                why = str(exc)
+            check("the pointer is CorpusElsewhere, naming the operator's corpus", corpus_place.operator_value(PID) in why, why)
+            check("a file that is no pointer is CorpusElsewhere, never a Misdeclared that ends a reader",
+                  raises_elsewhere(lambda: corpus_place.working_copy_corpus(anon_bad)))
+
+            err = io.StringIO()
+            with redirect_stderr(err):
+                served = memory_index.build(os.path.join(op, "memory"), anon_ptr)
+            check("memory_index: the pointer is said as unread, not taken for no corpus",
+                  not served.sections and any("points to the operator" in u for u in served.unread)
+                  and "is not served" in err.getvalue(), (served.unread, err.getvalue()))
+            with redirect_stderr(io.StringIO()):
+                served = memory_index.build(os.path.join(op, "memory"), anon_bad)
+            check("memory_index: a file that is no pointer is unread too", bool(served.unread), served.unread)
+            err = io.StringIO()
+            with redirect_stderr(err):
+                served = memory_index.build(os.path.join(op, "memory"), anon_dir)
+            check("memory_index: a directory corpus is served as before (control)",
+                  [s.slice_id for s in served.sections] == [".agent-fabric/memory/role-a/workflow/build.md"]
+                  and "role-a" in served.indexes and not served.unread, (served.sections, served.unread, err.getvalue()))
+
+            check("harvest: the pointer has no report path", harvest.drain_report_of(anon_ptr) is None,
+                  harvest.drain_report_of(anon_ptr))
+            check("harvest: nor a file that is no pointer", harvest.drain_report_of(anon_bad) is None)
+            report = os.path.join(anon_corpus, "last-drain-report.json")
+            check("harvest: a directory corpus's report is read as before (control)",
+                  harvest.drain_report_of(anon_dir) == report
+                  and harvest.previous_watermark(anon_dir, "host", "agent") == (77, report),
+                  harvest.previous_watermark(anon_dir, "host", "agent"))
+
+            check("fabric-query: the pointer is no corpus path", query.corpus_of_working_copy(anon_ptr) is None,
+                  query.corpus_of_working_copy(anon_ptr))
+            check("fabric-query: nor a file that is no pointer", query.corpus_of_working_copy(anon_bad) is None)
+            check("fabric-query: a directory corpus is the checkout's as before (control)",
+                  query.corpus_of_working_copy(anon_dir) == anon_corpus, query.corpus_of_working_copy(anon_dir))
+
+            # A layout that does not load, or fails: the hook cannot ask the registry; the pointer is read without it.
+            def hook_without_layout(break_it, *calls):
+                err, outs = io.StringIO(), []
+                held = sys.modules.get("layout")
+                undo = break_it()
+                try:
+                    with redirect_stderr(err):
+                        outs = ["\n".join(hook.project_layer(role, PID, where)) for role, where in calls]
+                finally:
+                    undo()
+                    sys.modules["layout"] = held
+                return outs, err.getvalue()
+
+            def unload():
+                sys.modules["layout"] = None  # type: ignore[assignment]  # `import layout` raises ImportError
+                return lambda: None
+
+            def fail_resolving():
+                real = layout.project_memory_root
+                layout.project_memory_root = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("fixture"))
+                return lambda: setattr(layout, "project_memory_root", real)
+
+            for how, break_it in (("not loaded", unload), ("failing", fail_resolving)):
+                (ptr_out, dir_out), err = hook_without_layout(break_it, ("role-a", anon_ptr), ("role-a", anon_dir))
+                check(f"session start, layout {how}: the pointer is said, with the failure",
+                      "not served here" in ptr_out and "points to the operator" in ptr_out
+                      and "layout failed" in ptr_out, ptr_out)
+                check(f"session start, layout {how}: a directory corpus gives the knowledge line as before (control)",
+                      "Your knowledge of" in dir_out, dir_out)
+                check(f"session start, layout {how}: the failure is named on stderr",
+                      "agent-fabric session-start: the fabric's layout failed" in err, err)
+            check("session start, layout loaded: the registry's default with a directory corpus reads it (control)",
+                  "no distilled knowledge" in "\n".join(hook.project_layer("role-c", PRIV, anon_dir)))
 
             print("the recall counter")
             got = ops.recall_kind("Read", {"file_path": roots.project_memory(PID, "role-a", "INDEX.md")})
