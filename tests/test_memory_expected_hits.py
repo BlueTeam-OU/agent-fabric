@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The offline set of expected hits (agent-fabric ADR-049 rule 7): tests/fixtures/memory-expected-hits.json lists queries a person
 would type and the sections each must return, how far down, and the weakest band each may carry; this runs it against the
-corpus committed at HEAD (the fabric's memory/ and .agent-fabric/memory/, through memory_index: git's committed tree, as the
+corpus committed at HEAD (the fabric's memory/ and this repository's project corpus wherever its registry entry keeps it,
+through memory_index: git's committed tree, as the
 server reads it). It fails when a listed section stops being found, falls down the list or loses its band, and when a topic
 the corpus has nothing on starts to claim a strong match. The checker is shown to fail too: against the same corpus with a
 listed section taken out, and against a band the first hit cannot reach. Plain script: prints ok/FAIL, exit 1 on any failure."""
@@ -14,6 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+import layout  # noqa: E402
 import memory_index  # noqa: E402
 import roots  # noqa: E402
 from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line  # noqa: E402 — tests/, the script's own directory
@@ -93,6 +95,17 @@ def main() -> int:
     except AssertionError as exc:
         check("the fabric's corpus is in this tree", False, str(exc))
         whole = True
+    # This repository's own project corpus, where the registry keeps it (agent-fabric ADR-075): in the tree, or in the
+    # operator, whose absence then leaves the tree only its pointer and the run nothing of either corpus to judge.
+    try:
+        layout.project_memory_root(layout.FABRIC_PROJECT_ID, HERE)
+    except LookupError as exc:
+        if whole:
+            check("this repository's own corpus has a place", False, str(exc))
+        else:
+            print(f"  SKIP the working copy's corpus and the checker's own cases: it is not in this tree ({exc})")
+            print("test_memory_expected_hits:", "OK" if not fails else f"{fails} FAILED")
+            return 1 if fails else 0
     if not whole:
         check("the working copy's corpus at HEAD is readable", index.unread == [] and len(index.sections) > 0,
               f"{index.unread} {len(index.sections)} sections")
