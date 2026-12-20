@@ -649,7 +649,14 @@ def main() -> int:
         # Kills: dropping the one-reference-per-argument check in move (the string is judged whole and the branch is excused).
         # Its positive control is the loop above: the same two names as separate arguments are accepted.
         check("done refuses one argument that names a branch and a pull request together: each is its own argument (#542 F1)",
-              rc == 1 and "names more than one artifact" in err and w.job(j1)["state"] == "active", out + err + repr(w.job(j1)))
+              rc == 1 and "reads as 2 artifacts" in err and w.job(j1)["state"] == "active", out + err + repr(w.job(j1)))
+        # A branch whose name holds a date or a hex segment is one artifact, not a branch and a commit (review of #914, F1); it is judged
+        # as before and refused for not having landed, never for naming two. Its positive control is the refusal just above.
+        w = World()
+        j1 = w.working("a branch with a hex-looking segment")
+        rc, out, err = w.strict("done", j1, "feat/release-20261220")
+        check("done judges a branch whose name holds an eight-digit segment as one artifact",
+              rc == 1 and "reads as" not in err and w.job(j1)["state"] == "active", out + err)
         w = World()
         j1 = w.working("squash-merged branch and its merged pull request, beside an open one")
         pushed_branch(w)
@@ -2479,7 +2486,8 @@ def main() -> int:
                   out.startswith("removed ") and not os.path.exists(os.path.join(left, "target")), out)
 
         if probe.returncode == 0 and not shutil.which("nsenter"):
-            print("SKIP j212: no nsenter on this host: the entered-from-outside case is not run")
+            print("SKIP j212: ...entered from outside (ppid 0), the pid-1 harness is not known to be above `switch`: its sibling keeps the target: "
+                  "no nsenter on this host")
         if probe.returncode == 0 and shutil.which("nsenter"):
             # ...and a `switch` that entered that namespace from outside (docker exec, nsenter) has no parent there: the harness is
             # not above it, so nothing is known of a session and the sibling keeps the target.

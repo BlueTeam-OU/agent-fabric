@@ -1213,7 +1213,8 @@ class LockAndSave(unittest.TestCase):
             self.assertEqual(first.execute("a", "end@1"), "restarted")
             self.assertTrue(second.execute("a", "end@1").startswith(deaf_alarm.ALREADY + "restarted"))
             self.assertEqual(calls, ["a"])
-            self.assertEqual(len(json.load(open(path))["a"]["times"]), 1)
+            with open(path) as fh:
+                self.assertEqual(len(json.load(fh)["a"]["times"]), 1)
 
     def test_f4_the_alarm_ledger_is_saved_after_each_send(self) -> None:
         rows = [row("a", "end@1"), row("b", "end@2")]

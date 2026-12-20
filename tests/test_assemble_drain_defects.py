@@ -512,6 +512,9 @@ def test_the_own_project_form_and_the_malformed_working_copy_arguments(tmp: str)
             assert "--working-copy" in proc.stderr, (name, proc.stderr)
     assert os.path.exists(ta.proj(out, "alpha", "solution.md")), "positive control: the own form wrote the corpus in the checkout"
     assert not os.path.exists(os.path.join(other, ".agent-fabric")), "nothing was written to the checkout that was refused"
+    # Review of #914, F2: a relative directory whose first component holds "=" is a directory too (the part before "=" is no project).
+    proc = subprocess.run(base + ["--working-copy", "a=b"], capture_output=True, text=True, cwd=tmp)
+    assert proc.returncode == 0, ("relative directory containing =", proc.returncode, proc.stderr)
     assert os.path.exists(os.path.join(eq, ".agent-fabric", "memory")), "the bare directory containing = received the corpus"
 
 

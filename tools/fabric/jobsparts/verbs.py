@@ -615,11 +615,16 @@ def change(args) -> int:
     return 0
 
 
-def _references(job_id: str, name: str) -> int:
-    """How many artifacts one argv string names (pull requests, commits, replies, branches)."""
+def _references(job_id: str, name: str) -> list[str]:
+    """What one argv string reads as: its branch candidates, then the pull requests, commits and replies in the rest. A branch
+    word is taken out before the rest is read, so a hex-looking segment of its name ("fix/revert-9241ea2d") is not a commit too."""
     job = {**find(identity.read_jobs(), job_id), "artifacts": [name]}
-    found = needs.st.artifacts_of(job, needs.st.own_repo(job))
-    return sum(len(found[k]) for k in ("prs", "shas", "replies")) + len(needs.st.branches_of(job))
+    branches = needs.st.branches_of(job)
+    rest = name
+    for branch in sorted(branches, key=len, reverse=True):
+        rest = rest.replace(branch, " ")
+    found = needs.st.artifacts_of({**job, "artifacts": [rest]}, needs.st.own_repo(job))
+    return branches + [f"{n}" if isinstance(n, str) else "#".join(n) for k in ("prs", "shas", "replies") for n in found[k]]
 
 
 def _unlanded(job_id: str, names: list[str]) -> list[str]:
@@ -685,8 +690,9 @@ def move(args, said: dict) -> Job:
         for name in args.artifacts:
             # One argument, one artifact: "branch #7" read whole would let a pull request excuse the branch beside it in the same
             # string, which the retry below allows only across arguments (#542 F1).
-            if _references(args.id, name) > 1:
-                raise Refused(f"{name!r} names more than one artifact: give each as its own argument")
+            read = _references(args.id, name)
+            if len(read) > 1:
+                raise Refused(f"{name!r} reads as {len(read)} artifacts ({', '.join(read)}): give each as its own argument")
             # Each name must land on its own: the done test passes a job when any one artifact landed, and would otherwise record
             # a closed pull request or a word that is no commit beside a merged one.
             problems = _unlanded(args.id, [name])
