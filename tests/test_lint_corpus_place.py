@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""tools/fabric/lint_rules/corpus.py: where each project's memory corpus is declared to be, held to the trees (agent-fabric
+ADR-075 §5 rules 1-3 and 5). Each case builds a throwaway agent-fabric root with tests/test_lint.py's make_base, its operator
+named in AGENT_FABRIC_OPERATOR, and runs lint on it. **Each names the mutation it kills**:
+
+  clean_operator_form         <- any rule firing on a well-declared operator-held project (a false finding)
+  malformed_pointer           <- pointer_findings not wired, or Misdeclared swallowed
+  value_neither_form          <- registry_form accepting any value
+  foreign_client              <- the client rule dropped, or passing when the operator's own client is unknown
+  orphan_corpus               <- the scan limited to registry ids, or skipped for the default form
+  stale_slices_named          <- the named working copy's tree not walked
+  stale_slices_found_only     <- a sibling the run did not name judged as if named (decision: named only)
+  no_pointer                  <- an operator-form project's named tree without a pointer passing
+  pointer_against_default     <- a pointer beside a registry default passing
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from instance_fixtures import FIXTURE_CLIENT, own_instance_tree  # noqa: E402 — tests/, the script's own directory
+own_instance_tree()
+from git_env import git_env  # noqa: E402
+from test_lint import LINT, OP, PROJECT, REUSE_OK, _write_license_layout, make_base, run_lint, wc_demo, write  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import corpus_place  # noqa: E402
+from lint_rules.docs import OPERATOR_PROJECT_ID  # noqa: E402
+
+OTHER_CLIENT = "fixture-other-client"
+
+
+def setup(root: str, memory: str | None, client: str = FIXTURE_CLIENT, own_client: str | None = FIXTURE_CLIENT) -> str:
+    """A fabric whose registry holds the demo project (its `memory` as given, absent for None) and, when `own_client`
+    is set, the operator's own project of that client."""
+    fabric = make_base(root)
+    entry = {"client": client, "license": "Apache-2.0", **({"memory": memory} if memory is not None else {})}
+    projects = {PROJECT: entry}
+    if own_client:
+        projects[OPERATOR_PROJECT_ID] = {"client": own_client, "license": "Apache-2.0"}
+    _write_license_layout(fabric, {"version": 1, "projects": projects}, REUSE_OK, clients=False)
+    write(OP(fabric, "projects", "clients.json"), json.dumps({"version": 1, "clients": {
+        FIXTURE_CLIENT: {"settings_repo": "fixture-org/settings"}, OTHER_CLIENT: {"settings_repo": "fixture-org/settings"}}}))
+    os.makedirs(os.path.join(wc_demo(fabric), ".agent-fabric"), exist_ok=True)
+    return fabric
+
+
+def pointer(fabric: str, text: str | None = None) -> None:
+    write(corpus_place.pointer_file(wc_demo(fabric)), (text or corpus_place.pointer_line(PROJECT)) + "\n")
+
+
+def held_corpus(fabric: str) -> None:
+    os.makedirs(OP(fabric, "projects", PROJECT, "memory"), exist_ok=True)
+
+
+def lint_lines(fabric: str, *extra: str) -> tuple[int, list[str]]:
+    code, out = run_lint(fabric, *extra)
+    return code, [ln for ln in out.splitlines() if "ADR-075" in ln or "pointer" in ln]
+
+
+def case_clean_operator_form() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        pointer(fabric)
+        code, lines = lint_lines(fabric)
+        assert not lines, lines
+        assert code == 0, run_lint(fabric)[1]
+
+
+def case_malformed_pointer() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        pointer(fabric, "somewhere else")
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("is the pointer to the operator's corpus" in ln for ln in lines), lines
+
+
+def case_value_neither_form() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, "memory/elsewhere")
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("registry `memory` is 'memory/elsewhere'" in ln for ln in lines), lines
+
+
+def case_foreign_client() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT), client=OTHER_CLIENT)
+        held_corpus(fabric)
+        pointer(fabric)
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("is not the operator's own" in ln for ln in lines), lines
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT), own_client=None)
+        held_corpus(fabric)
+        pointer(fabric)
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("is not the operator's own (None" in ln for ln in lines), lines
+
+
+def case_orphan_corpus() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None)
+        held_corpus(fabric)
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any(f"projects/{PROJECT}/memory: a corpus in the operator" in ln for ln in lines), lines
+        os.makedirs(OP(fabric, "projects", "renamed-away", "memory"))
+        shutil.rmtree(OP(fabric, "projects", PROJECT, "memory"))
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("projects/renamed-away/memory" in ln for ln in lines), lines
+
+
+def case_stale_slices_named() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        write(os.path.join(wc_demo(fabric), ".agent-fabric", "memory", "web-dev", "INDEX.md"), "# Index\n")
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("still holds 1 file(s)" in ln for ln in lines), lines
+
+
+def case_stale_slices_found_only() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        # A sibling the run finds beside the fabric (a git checkout its marker names), never named to it.
+        wc = wc_demo(fabric)
+        pointer(fabric)
+        os.remove(corpus_place.pointer_file(wc))
+        write(os.path.join(wc, ".agent-fabric", "memory", "web-dev", "INDEX.md"), "# Index\n")
+        write(os.path.join(wc, ".agent-fabric-project"), PROJECT)
+        subprocess.run(["git", "-C", wc, "init", "-q"], check=True, env=git_env())
+        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric], capture_output=True, text=True,
+                              env={**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)})
+        out = proc.stdout + proc.stderr
+        assert "still holds" not in out and "has no pointer" not in out, out
+        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric, "--working-copy", f"{PROJECT}={wc}"],
+                              capture_output=True, text=True, env={**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)})
+        assert "still holds" in proc.stdout + proc.stderr, "the control: named, the same tree is a finding"
+
+
+def case_no_pointer() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("has no pointer" in ln for ln in lines), lines
+
+
+def case_pointer_against_default() -> None:
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None)
+        pointer(fabric)
+        code, lines = lint_lines(fabric)
+        assert code == 1 and any("keeps 'demo''s corpus in the working copy" in ln for ln in lines), lines
+
+
+def main() -> int:
+    cases = [case_clean_operator_form, case_malformed_pointer, case_value_neither_form, case_foreign_client,
+             case_orphan_corpus, case_stale_slices_named, case_stale_slices_found_only, case_no_pointer,
+             case_pointer_against_default]
+    failures = 0
+    for case in cases:
+        try:
+            case()
+            print(f"  ok   {case.__name__}")
+        except AssertionError as exc:
+            failures += 1
+            print(f"  FAIL {case.__name__}: {exc}")
+    print(f"\n{len(cases) - failures}/{len(cases)} passed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

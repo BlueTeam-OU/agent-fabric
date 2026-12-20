@@ -81,6 +81,8 @@ import roots  # noqa: E402
 from fabric_lint_rules.base import layout, workingcopy  # noqa: E402, F401
 from fabric_lint_rules.base import FRONTMATTER_RE, PAYLOAD_DIRS, _git, _tracked, begin_run, end_run  # noqa: E402, F401
 from fabric_lint_rules.base import sibling_working_copies  # noqa: E402, F401
+from fabric_lint_rules.corpus import pointer_findings as corpus_pointer_findings  # noqa: E402
+from fabric_lint_rules.corpus import registry_findings as corpus_registry_findings  # noqa: E402
 from fabric_lint_rules.docs import BANNED_PATTERNS, CARRIER_FENCE, CLASS_DOCS, DOC_PATH_EXEMPT, DOC_PATH_RE  # noqa: E402, F401
 from fabric_lint_rules.docs import FABRIC_ADR_RE, FABRIC_REF_NAME, FABRIC_REF_RE, FABRIC_SELF  # noqa: E402, F401
 from fabric_lint_rules.docs import GENERIC_DIRS, GENERIC_FILES, GENERIC_SKIP, HARNESS_PLACEHOLDER  # noqa: E402, F401
@@ -609,6 +611,9 @@ CONTRIBUTOR_NEVER = (
     # emptied one passes every address, or every name, with no operator to catch it (ADR-050 §5 rule 12).
     "tools/fabric/hygiene-generic.json", "tools/fabric/hygiene-hashes.json",
     "tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py", "tests/run.sh", "tests/static.sh",
+    # Where a project's corpus is declared to be (ADR-075), which layout, lint and the commit hooks all read: a contributor
+    # who changed what it answers would open the public trees to a corpus.
+    "tools/fabric/corpus_place.py",
     "tests/run.py", "tests/static.py", "tests/run_python_suites.py",
     "tools/fabric/secretstore/lineage.py", "tests/test_lineage_fence.py",
     "tests/test_contributors.py", "tests/test_agent_fabric_dir_authority.py", "tests/test_charter_authority.py",
@@ -786,7 +791,7 @@ def _main() -> int:
     ap.add_argument("--tokens", metavar="FILE", help="print FILE's protected tokens (what a translation keeps byte-identical) and exit")
     ap.add_argument("--digest", metavar="FILE", help="print FILE's body digest (what a translation records as translates_digest) and exit")
     ap.add_argument("--working-copy", action="append", default=[], metavar="[PROJECT=]DIR",
-                    help="a managed project's checkout whose .agent-fabric/memory/ is linted too "
+                    help="a managed project's checkout whose corpus is linted too, and held to the place its registry entry declares "
                          "(repeatable; the project is resolved from the checkout's remote unless "
                          "named as PROJECT=DIR)")
     ap.add_argument("--no-siblings", action="store_true",
@@ -808,6 +813,9 @@ def _main() -> int:
     if not os.path.isdir(os.path.join(root, "identities")):
         print(f"lint: no agent-fabric checkout at {root}", file=sys.stderr)
         return 2
+    # The working copies named to this run, apart from the siblings it finds: only these are held to the corpus place their
+    # registry entry declares (lint_rules/corpus.py), since a found clone is as old as its account's last pull.
+    named: dict[str, str] = {}
     for wc in args.working_copy:
         pid, sep, path = wc.partition("=")
         if not sep:
@@ -817,6 +825,7 @@ def _main() -> int:
                   "(name it as PROJECT=DIR)", file=sys.stderr)
             return 2
         layout.set_working_copy(pid, path)
+        named[pid] = os.path.abspath(path)
     # The working copies beside this checkout are linted too, unasked: a
     # project's CI lints its .agent-fabric/ against a fresh clone of this
     # repository, so a charter edited here with the project's index left
@@ -932,6 +941,11 @@ def _main() -> int:
     findings += op.run("the projects' clients", "projects/registry.json and projects/clients.json",
                        lambda: client_findings())
     findings += op.run("the projects' renames", "projects/registry.json", lambda: project_rename_findings())
+    # Where each project's corpus is (ADR-075): a pointer's shape needs no operator; the rest is the registry's.
+    findings += corpus_pointer_findings({f"{pid}:{layout.PROJECT_MEMORY_SUBDIR}": tree for pid, tree in
+                                         {layout.FABRIC_PROJECT_ID: root, **named}.items()})
+    findings += op.run("where each project's memory corpus is", "projects/registry.json",
+                       lambda: corpus_registry_findings(named))
     findings += op.run("the clients' settings repositories", "projects/registry.json and projects/clients.json",
                        lambda: settings_repo_findings())
     findings += op.run("the projects' tools", "projects/registry.json and the role catalogue",
@@ -1097,7 +1111,9 @@ def _main() -> int:
 
     # --- project memory, and the indexes ------------------------------------
     # A project's memory lives in ITS repository (<working copy>/.agent-fabric/
-    # memory/); this run sees the projects whose working copy it knows.
+    # memory/), or in the operator's projects/<id>/memory/ where its registry
+    # entry says so (ADR-075); this run sees the projects whose working copy it
+    # knows and every one the operator holds (layout.list_projects).
     # Index links are relative to the working copy; the operator's slices
     # are reached through ../blueteam-fabric/ and the engine's files through
     # ../agent-fabric/ (an index rendered before move-plan step D still
