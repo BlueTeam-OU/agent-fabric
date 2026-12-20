@@ -27,7 +27,7 @@ from the newest record on the channel and waits after it, 55 s a poll.
 A `since_id_not_found` (the relay's history was cleared) re-primes.
 
 THE FENCE, v1. A request is answered only when its `from` is a host
-operator's address as runtime/hosts/registry.json places it — except a
+operator's address, or the registry's `coordinator` address, as runtime/hosts/registry.json places it — except a
 PUBLIC op (control/ops PUBLIC_OPS: `presence`, `pool-list`, `pool-claim`, `job-state` and `state`), answered for any placed
 <host>/<login>, since every sender needs it and a relay-token holder
 could already get it by forging an operator's `from` on an unsigned
@@ -40,7 +40,7 @@ not a proof — the relay verifies no sender; it stops any other session
 from asking), its op is one of the closed set, its `ts` plus `ttl_s` is
 not in the past, and its id was not seen before (an LRU of 256). An
 ACTION op (sign.ACTION_OPS) additionally needs `sig`, an Ed25519
-signature by the operator's committed key, lives at most 10 minutes,
+signature by the operator's committed key (or, for the registry's `coordinator` entry, by its key: ADR-009 rule 10), lives at most 10 minutes,
 and must be newer than the last action accepted from that operator (a
 ledger in the account's fabric state), and no more than a minute in
 its future. A read op takes no argument but `tokens`'s `days` (a number
@@ -271,7 +271,11 @@ def coordinator_entry(registry: str | None = None) -> tuple[str, Any] | None:
     """(address, key spec) of the registry's top-level `coordinator` (ADR-009 rule 10), or None when it names none.
     An entry that is no object, or whose address is no non-empty string, names none: the daemon never guesses an
     address, and a registry without the entry behaves as it did before it existed."""
-    d = _registry(registry)
+    return _coordinator_of(_registry(registry))
+
+
+def _coordinator_of(d: Any) -> tuple[str, Any] | None:
+    """coordinator_entry on a registry already read: one read serves the hosts and the entry of one call."""
     c = d.get("coordinator") if isinstance(d, dict) else None
     if not isinstance(c, dict):
         return None
@@ -298,9 +302,9 @@ def operator_list(registry: str | None = None) -> list[str]:
             return []   # `v.operator` throws on null, inside the Node's try: nobody
         op = v.get("operator") if isinstance(v, dict) else None
         out[f"{h}/{js.string(op) if op is not None else 'user'}"] = None
-    coordinator = coordinator_address(registry)
-    if coordinator is not None:
-        out[coordinator] = None
+    c = _coordinator_of(d)
+    if c is not None:
+        out[c[0]] = None
     return list(out)
 
 
@@ -517,8 +521,9 @@ def operator_keys(registry: str | None = None) -> dict[str, bytes]:
             op = v.get("operator") if isinstance(v, dict) else None
             out[f"{h}/{js.string(op) if op is not None else 'user'}"] = key
     # After the hosts, and not over one: an address that is both a host's operator and the coordinator verifies against the
-    # host entry's key. lint refuses the registry that gives such an address two keys, as one sender cannot have two.
-    c = coordinator_entry(registry)
+    # host entry's key, as the registry's owner decided (j258). One sender has one key; lint (the schema and lint patch on
+    # the record's PR) refuses the registry that gives such an address two different ones.
+    c = _coordinator_of(d)
     if c is not None and c[0] not in out:
         try:
             key = public_key_from(c[1]) if c[1] is not None else None

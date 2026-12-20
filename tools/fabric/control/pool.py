@@ -4,7 +4,8 @@ every claim: ported from runtime/control/pool.mjs (ADR-040 Wave 8;
 deleted in step s8).
 
 THE HOLDER is config.json's `pool_holder` when set; otherwise, with one
-host in runtime/hosts/registry.json, that host's operator. With several
+host in runtime/hosts/registry.json, that host's operator; but the registry's `coordinator` entry (ADR-009 rule 10), when
+it has one, whatever the host count. Without that entry, with several
 hosts and none configured no account holds it, and every pool op says
 so: which agentd orders the claims is never guessed.
 

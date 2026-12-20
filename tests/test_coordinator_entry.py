@@ -127,12 +127,15 @@ class Present(Registry):
             path = self.reg(registry_doc(bad))
             self.assertEqual(agentd.operator_list(path), [OPERATOR], bad)
             self.assertEqual(agentd.coordinator_account_addresses(path), {OPERATOR}, bad)
+            self.assertEqual(pool.pool_holder({}, path), OPERATOR, bad)
+            self.assertIsNone(intake.coordinator_of(registry_doc(bad)), bad)
 
     def test_an_address_that_is_also_a_host_operator_keeps_the_hosts_key(self):
-        doc = registry_doc(self.entry, operator="user")
-        path = self.reg(doc)
+        path = self.reg(registry_doc(self.entry, operator="user"))
         self.assertEqual(agentd.operator_list(path), [COORD])
         self.assertEqual(agentd.operator_keys(path)[COORD], sign.public_key_from(OPERATOR_KEY["publicKeySpec"]))
+        self.assertTrue(self.accept(path, self.action(OPERATOR_KEY, COORD))["ok"])
+        self.assertFalse(self.accept(path, self.action(COORD_KEY, COORD))["ok"], "one sender, one key: lint refuses the registry")
 
     def test_the_ledger_floor_stays_per_sender(self):
         path = self.reg(registry_doc(self.entry))
@@ -159,6 +162,17 @@ class Present(Registry):
         self.assertEqual(t(self, hosts, sender="user", sender_host="elsewhere"), [], "the login on another host is no coordinator")
         self.assertEqual(t(self, hosts, sender="user", sender_host=None), [], "no host, no match")
         self.assertEqual(t(self, hosts, sender="mallory", sender_host="develop-qzapp"), [])
+
+    def test_send_forwards_the_senders_host_to_intake(self):
+        from unittest import mock
+        from gzcoord import send
+        msg = {"type": "REQUEST", "metadata": {"TO": "develop-qzapp/db-admin", "MESSAGE-ID": "m"}}
+        path = self.reg(registry_doc(self.entry))
+        seen: dict = {}
+        with mock.patch.object(send.paths.roots, "hosts_registry", lambda *a, **k: path), \
+                mock.patch.object(intake, "queue_for_addressee", lambda m, **kw: seen.update(kw)):
+            send.queue_request(msg, {"agent": "user", "host": "develop-qzapp"})
+        self.assertEqual((seen["sender"], seen["sender_host"]), ("user", "develop-qzapp"))
 
 
 if __name__ == "__main__":
