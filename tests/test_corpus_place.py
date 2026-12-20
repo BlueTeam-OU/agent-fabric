@@ -148,13 +148,19 @@ def main() -> int:
             print("sibling_working_copies")
             engine = os.path.join(tmp, "ws", "engine")
             os.makedirs(engine)
-            registry(op, {PUB: {"memory": corpus_place.operator_value(PUB)}, PRIV: {}})
-            for wc, pid in ((pub_wc, PUB), (priv_wc, PRIV)):
+            # Imported, never drained: .agent-fabric/ with its taxonomy and no memory/ at all.
+            bare_wc = os.path.join(tmp, "ws", "bare")
+            os.makedirs(os.path.join(bare_wc, ".agent-fabric"))
+            write(os.path.join(bare_wc, ".agent-fabric", "taxonomy.json"), "{}")
+            registry(op, {PUB: {"memory": corpus_place.operator_value(PUB)}, PRIV: {}, "bare": {}})
+            for wc, pid in ((pub_wc, PUB), (priv_wc, PRIV), (bare_wc, "bare")):
                 subprocess.run(["git", "init", "-q", wc], check=True, timeout=60)
                 write(os.path.join(wc, workingcopy.MARKER), pid)
             found = workingcopy.sibling_working_copies(engine)
             check("a sibling whose .agent-fabric/ holds only the pointer is found", found.get(PUB) == pub_wc, found)
             check("a sibling with a corpus directory is found (control)", found.get(PRIV) == priv_wc, found)
+            check("a sibling with .agent-fabric/ and no memory/ is not found, as before the corpus could move",
+                  "bare" not in found, found)
         finally:
             for k, v in saved.items():
                 if v is None:

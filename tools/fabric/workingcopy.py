@@ -306,9 +306,11 @@ def sibling_working_copies(root: str, fabric_project_id: str = "agent-fabric") -
         path = os.path.join(parent, name)
         # The project's own tree, never the operator's corpus: roots does not
         # resolve it, and an operator's move must not move it.
-        # .agent-fabric/ itself, not its memory/: a project whose corpus the operator keeps (agent-fabric ADR-075) has a
-        # pointer file there and still its hygiene list, taxonomy and remits, which every run must see.
-        if path == os.path.abspath(root) or not os.path.isdir(os.path.join(path, ".agent-fabric")):
+        # .agent-fabric/memory as a directory or as a file: a project whose corpus the operator keeps (agent-fabric
+        # ADR-075) has the pointer file there and still its hygiene list, taxonomy and remits, which every run must see.
+        # Not .agent-fabric/ alone: a project imported but never drained has no memory/ and was never found, and a
+        # default-form project must be found exactly as before.
+        if path == os.path.abspath(root) or not os.path.lexists(os.path.join(path, ".agent-fabric", "memory")):
             continue
         pid = resolve(path, registry).get("project")
         if pid and pid != fabric_project_id and pid not in out:
