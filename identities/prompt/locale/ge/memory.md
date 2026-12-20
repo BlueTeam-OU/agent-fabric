@@ -1,7 +1,7 @@
 ---
 class: prompt-translation
 translates: identities/prompt/memory.md
-translates_digest: sha256:13aeca33d142ba7040bbfa8cb82010f30435585841d9eedb339e4700c48b4647
+translates_digest: sha256:dbe01c534a692671a5fdf4f49f0721a9f986d0cd2550638103195a709603e9e5
 ---
 # შენი გრძელვადიანი მეხსიერება
 
@@ -17,7 +17,9 @@ translates_digest: sha256:13aeca33d142ba7040bbfa8cb82010f30435585841d9eedb339e47
 **რა არის ჭეშმარიტი.** გამოხდილი ნაჭრები, თითოეული — მტკიცება,
 რომელსაც წარმომავლობა ახლავს: `blueteam-fabric/memory/domains/{role}/` დარგისთვის და
 `<working copy>/.agent-fabric/memory/{role}/` იმ სისტემისთვის, რომელზეც
-მუშაობ. წინასწარ ნუ წაიკითხავ მათ: სანამ კოდს, კონფიგურაციას ან
+მუშაობ (ან `blueteam-fabric/projects/<id>/memory/{role}/`, თუ რეესტრი
+საჯარო პროექტის მეხსიერებას იქ ინახავს; `memory_find` ამას
+ითვალისწინებს). წინასწარ ნუ წაიკითხავ მათ: სანამ კოდს, კონფიგურაციას ან
 გადაწყვეტილებას შეცვლი, მოძებნე `memory_find`-ით; `memory_read`-ით
 წაიკითხე ის სექციები, რომლებსაც ძიება დაგისახელებს,
 `memory_index`-ით კი ნახე, რა არსებობს.
