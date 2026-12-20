@@ -126,7 +126,12 @@ lands, a drain runs no project half for those three repositories.
   rules 1 and 8), ADR-045 (§5 rules 2, 6 and 9: operator data, a
   client's knowledge, the operator's CI), ADR-050 (corrections and
   retires)
-- `tools/fabric/layout.py` (`project_memory_root`, `link_rel`),
+- `tools/fabric/corpus_place.py` (the two declarations, read alike by
+  the layout, lint and the hooks), `tools/fabric/layout.py`
+  (`project_memory_root`, `corpus_key`, `corpus_file`, `link_rel`),
   `tools/fabric/assembler/`, `tools/fabric/workingcopy.py`,
   `tools/fabric/memory_index.py`, `tools/fabric/memory_mcp/server.py`
-- `guards/commit_hooks.py` (the fence and the new refusal)
+- `tools/fabric/guards/corpus_guard.py` (the refusal, for
+  `tools/fabric/guards/commit_hooks.py` and
+  `tools/fabric/githooks_prepush.py`), `tools/fabric/guards/commit_hooks.py`
+  (the fence), `tools/fabric/lint_rules/corpus.py` (lint's part)
