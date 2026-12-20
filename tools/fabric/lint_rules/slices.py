@@ -115,7 +115,9 @@ def staleness_warnings(corpus: str, label: str, project: str | None = None, engi
     environment). `notes` gets what the check set aside under the marker (memory_check.SKIPPED_NOTE), once: the caller
     says it skipped, as it says every other operator rule it skips."""
     import memory_check
-    tree = memory_check.tree_of(corpus)
+    # A corpus the operator holds belongs to its project's checkout, which lint's own layout knows (--working-copy) and
+    # memory_check's does not: with none known it is not judged, rather than every section judged gone.
+    tree = layout.corpus_tree(corpus) if layout.project_of_corpus(corpus) else memory_check.tree_of(corpus)
     if tree is None or not os.path.isdir(corpus):
         return
     notes = [] if notes is None else notes
@@ -148,7 +150,8 @@ def link_warnings(corpus: str, label: str, fabric_root: str, project_corpus: str
     files = [os.path.relpath(os.path.join(d, f), corpus) for d, _dirs, fs in os.walk(corpus) for f in fs
              if f.endswith(".md") and f not in ("README.md", "RUBRIC.md")]
     dead: dict[str, list[str]] = defaultdict(list)
-    for row in unresolved_links(files, [corpus], fabric_root, project_corpus, other_corpora, set()):
+    tree = layout.corpus_tree(project_corpus) if project_corpus else None
+    for row in unresolved_links(files, [corpus], fabric_root, project_corpus, other_corpora, set(), project_tree=tree):
         # A References entry is a citation, not a written link: shown as one, a cited record read as a missing [[link]] (j680).
         shown = f"[[{row['target']}]]" if row["in"] == "link" else f"References {row['target']}"
         dead[row["slice"]].append(f"{shown} ({row['why']})")

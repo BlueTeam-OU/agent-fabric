@@ -441,6 +441,11 @@ def report_candidates(project: str, rel: str) -> list[tuple[str, str, str]]:
     operator's tree does."""
     wc = layout.working_copy_for(project)
     own = [(os.path.join(wc, rel), wc, "")] if wc else []
+    # A slice's logical name is the corpus's wherever its files are (ADR-075 §5 rule 4); the root of a corpus the operator
+    # holds is the corpus itself, with the logical prefix, so report_canonical keys a file found there as it was named.
+    corpus = layout.corpus_file(project, rel)
+    if corpus is not None:
+        return [(corpus, layout.corpus_file(project, layout.CORPUS_KEY), layout.CORPUS_KEY + "/")]
     if rel.startswith(".agent-fabric/"):
         return own
     places = report_places(rel)
@@ -462,6 +467,10 @@ def report_rel(path: str, project: str | None) -> str:
     absolute path pinned the directory one coordinator happened to drain
     in (a scratch checkout) into a file every clone reads."""
     path = os.path.abspath(path)
+    # Before the operator's prefix: a corpus the operator holds lies in its tree, and its slices keep their logical name.
+    key = layout.corpus_key(path, project)
+    if key is not None:
+        return key
     wc = layout.working_copy_for(project) if project else None
     wc = os.path.abspath(wc) if wc else None
     operator = operator_outside_engine()
