@@ -219,7 +219,9 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    lacks, and for every role when no clone is found; each stub is
    marked `[stub remit]` in the plan and named with its reason on
    stderr; charters are never copied), `memory/` (a
-   drain fills it), `fabric-ref` (one line, a full commit id of this
+   drain fills it; with `--corpus operator` it is the pointer file the
+   import writes, committed as is, and the drain fills the operator's
+   `projects/<id>/memory/`), `fabric-ref` (one line, a full commit id of this
    repository, ADR-011; the import writes origin/main as last fetched).
    The import writes the taxonomy with an empty rule per role, to be
    filled.
