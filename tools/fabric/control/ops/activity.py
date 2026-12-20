@@ -15,7 +15,6 @@ from typing import Any, Callable, Mapping
 from . import util
 from gzcoord import gzmsg, jsvalues as js  # noqa: E402 — util puts tools/fabric on sys.path
 import roots  # noqa: E402
-import roots  # noqa: E402
 import launch_locale  # noqa: E402
 
 # Which SCRIPT the account writes in — the signature of the language it

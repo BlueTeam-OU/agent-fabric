@@ -44,8 +44,24 @@ def tree_of(top: str) -> list[str]:
     return sorted(os.path.relpath(os.path.join(d, f), top) for d, _s, fs in os.walk(top) for f in fs)
 
 
+def corpus_bytes(corpus: str, rel: str) -> bytes:
+    """A corpus file as the re-run comparison sees it. The report's review_horizons.reads_state says whether the
+    drain found its horizon state ("new" the first time, "ok" after), which the first run itself creates: that is
+    the drain's view of local state, not the corpus, so it is left out of the byte-for-byte comparison."""
+    raw = open(os.path.join(corpus, rel), "rb").read()
+    if rel != "last-drain-report.json":
+        return raw
+    report_doc = json.loads(raw)
+    report_doc.get("review_horizons", {}).pop("reads_state", None)
+    return json.dumps(report_doc, sort_keys=True).encode()
+
+
 def assemble(fabric: str, op: str, wc: str, claims: str, drain: str | None = None) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", roots.ENV_OPERATOR)}
+    # Each drain reads and writes the review-horizon state; one beside the fixture keeps the run from depending
+    # on what an earlier suite left in the shared state directory.
+    state = os.path.join(os.path.dirname(fabric), "state")
+    env["XDG_STATE_HOME"], env["AGENT_FABRIC_STATE_DIR"] = state, os.path.join(state, "agent-fabric")
     return subprocess.run([sys.executable, ASSEMBLE, "--claims", claims, "--drain", drain or claims, "--fabric", fabric, "--operator", op,
                            "--project", PID, "--working-copy", wc, "--stamp", "2026-12-20", "--allow-missing-hygiene"],
                           capture_output=True, text=True, env=env, timeout=600)
@@ -102,9 +118,9 @@ def main() -> int:
                 index = fh.read()
             check("the index links them through the operator's clone",
                   f"]({core.layout.OPERATOR_LINK_PREFIX}/projects/{PID}/memory/role-a/workflow" in index, index[-600:])
-            first = {p: open(os.path.join(corpus, p), "rb").read() for p in written}
+            first = {p: corpus_bytes(corpus, p) for p in written}
             proc = assemble(fabric, op, wc, claims, drain)
-            again = {p: open(os.path.join(corpus, p), "rb").read() for p in tree_of(corpus)}
+            again = {p: corpus_bytes(corpus, p) for p in tree_of(corpus)}
             check("the same claims again leave the corpus byte-identical (merge mode)",
                   proc.returncode == 0 and again == first, sorted(p for p in set(first) | set(again) if first.get(p) != again.get(p)))
         finally:
