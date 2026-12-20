@@ -4,8 +4,9 @@
 A managed project's arm.json may carry a `direct` block (tools/fabric/github/
 arm.py documents it): a holder of one of its roles pushes straight to the
 project's default branch, except for a change to a file matching
-`direct.pr_paths`, which still arrives as a pull request with the blind
-review (agent-fabric ADR-019 §5 rule 1). fabric-pr arm never sees a direct
+`direct.pr_paths`, or to a decision record matching `direct.record_paths`
+(a rename by both names, a deletion too), which still arrives as a pull
+request with the blind review (agent-fabric ADR-019 §5 rule 1). fabric-pr arm never sees a direct
 push, so this hook, at the keyboard, is the only place the rule is enforced.
 
 Before any of that, in every project: a push that adds a commit, tag or file
@@ -109,11 +110,13 @@ def _direct_rules(project: str) -> dict | None:
     try:
         roles = direct["roles"]
         pr_paths = re.compile(direct["pr_paths"], re.I)
+        # Absent is "no record rule"; present but unusable (null included) refuses like the rest of the block.
+        record_paths = re.compile(direct["record_paths"], re.I) if "record_paths" in direct else None
     except (KeyError, TypeError, re.error) as e:
         raise Refused(f"{path}: direct is not usable ({type(e).__name__}: {e})") from None
     if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
         raise Refused(f"{path}: direct.roles must list role names")
-    return {"roles": roles, "pr_paths": pr_paths}
+    return {"roles": roles, "pr_paths": pr_paths, "record_paths": record_paths}
 
 
 def _fast_forward(branch: str, local: str, remote: str) -> None:
@@ -134,8 +137,11 @@ def _fast_forward(branch: str, local: str, remote: str) -> None:
                       "of what is pushed): a direct push never rewrites the default branch")
 
 
-def _changed(remote_name: str, branch: str, local: str, remote: str) -> list[tuple[str, str]]:
-    """(path, new mode) of every file the pushed range adds or changes."""
+def _changed(remote_name: str, branch: str, local: str, remote: str) -> list[tuple[str, str, bool]]:
+    """(path, new mode, deleted) of every file the pushed range touches. Renames are not detected
+    (--no-renames), so a rename is a deletion of the old name and an addition of the new one: both
+    names are judged, which direct.record_paths needs (a record renamed out of its path is a change
+    to a record). A deleted file's mode is the zero mode."""
     if ZERO.match(remote):
         # A branch the remote does not have yet: what it adds is measured
         # from where it leaves the remote's default branch. Without that
@@ -153,8 +159,8 @@ def _changed(remote_name: str, branch: str, local: str, remote: str) -> list[tup
     # -z --raw: ":<old mode> <new mode> <old sha> <new sha> <status>" NUL path NUL
     for meta, path in zip(out[0::2], out[1::2]):
         fields = meta.lstrip(":").split()
-        if len(fields) == 5 and fields[4][:1] != "D":
-            changed.append((path, fields[1]))
+        if len(fields) == 5:
+            changed.append((path, fields[1], fields[4][:1] == "D"))
     return changed
 
 
@@ -426,16 +432,25 @@ def _check_direct(lines: list[str], remote_name: str) -> None:
         if not ZERO.match(remote):
             _fast_forward(branch, local, remote)
         changed = _changed(remote_name, branch, local, remote)
-        executable = [p for p, mode in changed if mode == EXECUTABLE]
+        executable = [p for p, mode, _ in changed if mode == EXECUTABLE]
         if executable:
             raise Refused(f"these files are executable (mode {EXECUTABLE}) and go by pull request "
                           f"(agent-fabric ADR-019 §5 rule 1, {project}), not by a direct push to {branch}:\n  "
                           + "\n  ".join(executable[:20]))
-        pr = [p for p, _ in changed if rules["pr_paths"].search(p)]
+        pr = [p for p, _, deleted in changed if not deleted and rules["pr_paths"].search(p)]
         if pr:
             raise Refused(f"these files go by pull request (agent-fabric ADR-019 §5 rule 1, {project}'s "
                           f"arm.json direct.pr_paths), not by a direct push to {branch}:\n  "
                           + "\n  ".join(pr[:20]) + (f"\n  … ({len(pr)} files)" if len(pr) > 20 else ""))
+        # Deletions count here, unlike pr_paths: a record removed or renamed away is as much the
+        # owner's ruling as one added, and arm_rules keeps records out of pr_paths.
+        if rules["record_paths"] is not None:
+            records = [p for p, _, _ in changed if rules["record_paths"].search(p)]
+            if records:
+                raise Refused(f"these decision records go by pull request for the owner's ruling "
+                              f"(agent-fabric ADR-019 §5 rule 1, {project}'s arm.json direct.record_paths), "
+                              f"not by a direct push to {branch}:\n  "
+                              + "\n  ".join(records[:20]) + (f"\n  … ({len(records)} files)" if len(records) > 20 else ""))
 
 
 def main(argv: list[str]) -> int:
