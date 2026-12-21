@@ -362,8 +362,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   operator at `.agent-fabric/operator-ref`, with a read-only token the
   owner holds as an organisation secret (§5 rules 6–9); a public
   project's CI checks the operator's data elsewhere instead (rule 9).
+- A 2026-12-21 — a public project's own tool rules (`projects/<id>/integration/gh/`,
+  InterWeave's `collisions.json` and `guards.json`) are read in its CI through
+  a per-project read-only deploy key, sparse, copied out and the checkout
+  removed before branch code; the project then holds `operator-ref` too, and
+  a run without the key fails those guards (§5 rules 7–9).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
-  CI, project checkout, operator-ref, operator checkout, read token.
+  CI, project checkout, operator-ref, operator checkout, read token,
+  deploy key, public project, tool rules, collisions.json, guards.json.
 
 ### ADR-012 — Credentials (Accepted)
 

@@ -26,3 +26,26 @@ repositories, and removed gzapp's repository copy; read back by name at 13:16Z.
 The same day, the blind review of the amendment found that rules 6 and 7 could not both hold for a
 public project (InterWeave, agent-fabric-fleetdeck): rule 7 keeps the token from it. Rule 9 gives it the
 engine's own arrangement instead (`AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE`, ADR-045).
+
+### Amendment 2026-12-21 — A public project's own tool rules come from the operator through a deploy key
+
+InterWeave's `scan_semantic_collisions` and `check_guards_are_wired` read their
+configuration, `collisions.json` and `guards.json`, from
+`projects/interweave/integration/gh/` (InterWeave#918). After ADR-045 step D
+only the operator holds that directory, and rule 9 gives a public project's CI
+no operator: run against the engine's `main` with no operator present, both
+guards exit 2 naming the missing file (read back 2026-12-21 by
+operator-fabric-h2), so InterWeave's `fabric-ref` cannot move past the last
+engine commit that kept the tree. Rule 9's marker would not help: those guards
+are not operator-data checks that can say "unchecked", they are the project's
+own guards, and skipping them would leave them gating nothing in CI.
+
+The owner chose, 2026-12-21, among three: an in-repository copy of the two
+files under the project's `.agent-fabric/`, fenced at the keyboard only, since
+InterWeave's CI runs no `.agent-fabric/` tripwire; rule 9's marker, the
+guards skipped in CI; and a read of the operator through a credential, removed
+before the branch's code runs, as agent-fabric's own CI does under ADR-045
+rule 7. The owner took the third. Rule 7's organisation token stays private
+repositories' only: a public project gets a deploy key of its own, so that
+withdrawing one project's reach withdraws no other's, and its checkout is
+sparse to the project's own rule files, which hold nothing private.
