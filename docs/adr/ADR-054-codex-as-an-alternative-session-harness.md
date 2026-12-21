@@ -197,7 +197,9 @@ ADR-038's line: no login holds a secret it does not need.
     files (ADR-020 §5 rule 9), and a directory no repository holds is no
     working copy, so its `AGENTS.md` is never given. A session start
     whose binding cannot be resolved still gives `AGENTS.md`, or one
-    line saying it was not loaded (A 2026-12-20).
+    line saying it was not loaded and why (A 2026-12-20). Only git's own
+    "not a git repository" answer is no working copy; any other git
+    failure is said with its reason, never read as silence.
 
 ## 6. Consequences
 

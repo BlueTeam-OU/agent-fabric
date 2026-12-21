@@ -109,7 +109,8 @@ sudo are in the loop.
 | `status` | identity, usage, keys, fabric, session, harness, managed, inbox, `deaf`, `space` and `fleet_hold` together; `space` is the filesystem holding the account's `$HOME`, low under 10% free to an unprivileged writer, `unknown` when it cannot be asked (`tools/fabric/control/space.py`, #761) (A 2026-12-03); `fleet_hold` is the account's fleet hold, `{status: ok, held: false}`, or `held: true` with the record's `reason`, `decision`, `set_by` and `set_at`, or `{status: unknown, reason}` when `hold.json` cannot be read, never held or not held then (`tools/fabric/control/fleet_hold.py`, #792) (A 2026-12-20) |
 
 - **The switch controller** (ADR-052) runs in the coordinator's control
-  agent, on the host operator's account only: a timer every `interval_s`
+  agent, on the coordinator's account (ADR-009 rule 10; a host
+  operator's where the registry names no coordinator): a timer every `interval_s`
   of `routing/policies/account-switch.json`, one run at a time under an
   exclusive flock (`<state>/account-switch.lock`) shared with a person's
   `fabric-accounts switch --tick`. A run asks the fleet with the

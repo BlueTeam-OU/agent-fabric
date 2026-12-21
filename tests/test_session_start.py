@@ -699,9 +699,11 @@ def test_a_session_start_that_cannot_resolve_still_gives_agents_md(tmp: str) -> 
     lines = ctx.splitlines()
     assert lines[0].startswith("agent-fabric: session-start could not resolve this session's binding"), ctx
     assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
-    # A cwd that is no directory: the layer is empty, the could-not-resolve line stands alone.
+    # A cwd that is no directory: git cannot answer, which is an unknown, so the not-loaded line follows with git's
+    # reason (review of #915, round 6, F14).
     ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": os.path.join(tmp, "gone")}, env))
     assert "could not resolve" in ctx and "AGENTS-MD-MARKER" not in ctx, ctx
+    assert "was not loaded" in ctx and "cannot change to" in ctx, ctx
 
 
 def test_a_failing_agents_md_layer_on_the_error_path_is_said(tmp: str) -> None:

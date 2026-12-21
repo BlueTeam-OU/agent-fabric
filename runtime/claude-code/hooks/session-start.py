@@ -26,6 +26,11 @@ The agent name is whatever the OS says. The payload's cwd only tells us
 which working copy and project the session is in; a session started in
 the parent projects/ directory has neither and says so.
 
+On SubagentStart (a payload whose hook_event_name says so) it is another
+mode: it gives a dispatched worker the working copy's AGENTS.md and
+nothing else, the review class nothing, and it resolves no agent, reads
+and writes no binding and exports nothing (agent-fabric ADR-054 rule 11).
+
 Never blocks a session start: any failure is one line on stderr and exit 0.
 """
 from __future__ import annotations
