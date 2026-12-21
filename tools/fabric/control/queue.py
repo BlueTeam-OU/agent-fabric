@@ -450,6 +450,7 @@ def job_state_cli(argv: list[str], out, err, *, agentd, who, call, registry, wai
         out(js.stringify({"error": relay_error(e, cfg), "sent": False}))
         return 3
     me = gzcoord.identity(r["who"])
+    # operator_addresses includes the registry's coordinator (ADR-009 rule 10): whoever may sign `jobs` reads the board.
     if me["address"] in agentd.operator_addresses(registry):
         out(js.stringify({"operator": True}))
         return 0

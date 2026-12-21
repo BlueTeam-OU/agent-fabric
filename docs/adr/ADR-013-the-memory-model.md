@@ -116,7 +116,11 @@ script name is not a place name, and a path is not matched.
   honest if it is versioned with the tree it describes, so one change can
   move both; and a project's confidential knowledge belongs under the
   project's own licence and access. The runtime branch that still read
-  the old path is removed; lint refuses the directory.
+  the old path is removed; lint refuses the directory. For a project whose
+  repository is public the second reason points the other way, and its
+  corpus lives in the operator repository, `projects/<id>/memory/`, never
+  this engine's tree nor the public one (agent-fabric ADR-075); its
+  `solution` slices are still judged against the project's working copy.
 - **Filing by topic.** Rejected: topics mix claims that decay at
   different rates and verify against different things; mixing them is how
   a knowledge base starts lying.
@@ -152,7 +156,11 @@ arrive, and each can be traced to who learnt it, where and when.
    the harvester, assembler, linter and query tool import it. Project
    classes (`solution`, `intersection`, `rationale`, `workflow`,
    `threads`) live in the project's working copy under
-   `.agent-fabric/memory/<role>/`, never in this repository; the domain
+   `.agent-fabric/memory/<role>/`, never in this repository, or, where
+   the project's registry entry declares `projects/<id>/memory` (a public
+   repository: agent-fabric ADR-075), in the operator repository there,
+   the slice's logical name `.agent-fabric/memory/<role>/…` the same in
+   either place (`layout.project_memory_root`); the domain
    class under `memory/domains/<domain>/`; a claim with two or more
    owners under the matching `shared/`.
 2. `charter`, `brief` and `recall` are authored identity: the harvester
@@ -311,3 +319,4 @@ The body above reads current; each change's full note is in [history/ADR-013-ame
 | 2026-10-10 | Truth is judged where it lives: anchors, flags, horizons | §5 rules 11, 12, 14 and 15: the drain report lists flags, marks, applied corrections, retitles and horizons; a shared correction names `shared_with` and its author retires what it replaces; the write-time check asks for anchors and warns on events; rule 15 added, truth judged by the role's holder; each unbuilt behaviour is marked decided, not yet built (agent-fabric ADR-050) |
 | 2026-11-21 | A hygiene entry may hold in its own project only | §2 Hygiene and §5 rule 10: `"scope": "own"` beside `"others"`; a domain slice is held to every entry (owner, 2026-11-19) |
 | 2026-11-21 | fabric-coordinator's domain slices in agent-fabric's index only | §2 Two tiers and §5 rule 8: a project's generated index no longer lists fabric-coordinator's domain slices, and lint does not ask for them; built in #621 |
+| 2026-12-20 | A public project's corpus lives in the operator | §3 and §5 rule 1: a project whose registry entry declares `projects/<id>/memory` keeps its corpus in the operator repository, its slices' logical names unchanged (agent-fabric ADR-075) |

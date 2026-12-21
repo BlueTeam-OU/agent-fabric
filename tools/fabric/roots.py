@@ -246,6 +246,12 @@ def project_integration(project: str, *parts: str, root: str | None = None,
     return _under(root, environ, "projects", project, "integration", *parts)
 
 
+def project_memory(project: str, *parts: str, root: str | None = None,
+                   environ: Mapping[str, str] | None = None) -> str:
+    """A project's memory corpus when its registry entry keeps it in the operator (agent-fabric ADR-075)."""
+    return _under(root, environ, "projects", project, "memory", *parts)
+
+
 def hosts_registry(root: str | None = None, environ: Mapping[str, str] | None = None,
                    *, empty_is_set: bool = False) -> str:
     """AGENT_FABRIC_HOSTS_REGISTRY (a test, a one-off fleet) outranks the

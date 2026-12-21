@@ -29,6 +29,14 @@ at any commit carries the knowledge that was true then. It also keeps a
 project's confidential knowledge under the project's own license and
 access, and leaves this repository plainly Apache-2.0.
 
+Except where that repository is public (agent-fabric ADR-075): its registry
+entry's `memory` is then `projects/<id>/memory`, the corpus lives in the
+operator repository there, and the project's tree holds at
+.agent-fabric/memory a one-line pointer FILE instead (corpus_place.py). A
+slice keeps its logical name `.agent-fabric/memory/<role>/…` either way
+(corpus_key, corpus_file); project_memory_root is the one place that says
+where its file is.
+
 `.agent-fabric/` in a managed repository is fabric-coordinator's to write
 (policies/AUTHORITY.md): the drain writes it, every other role reads it.
 
@@ -60,6 +68,7 @@ import sys
 
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import corpus_place  # noqa: E402
 import roots  # noqa: E402
 import workingcopy  # noqa: E402
 
@@ -316,15 +325,126 @@ def _project_of_env_working_copy(path: str) -> str | None:
         return None
 
 
-def project_memory_root(project: str) -> str:
-    """The directory holding <role>/ subtrees for a project."""
-    wc = working_copy_for(project)
+# corpus_place's, so the hooks and a reader whose layout did not load raise the one class every caller catches.
+CorpusElsewhere = corpus_place.CorpusElsewhere
+
+
+def registry_memory_form(project: str) -> str | None:
+    """corpus_place.OPERATOR or WORKING_COPY as the registry declares `project`'s corpus, None when the registry cannot be
+    read or does not hold the project. corpus_place.Misdeclared (a ValueError) for a value that is neither form."""
+    project = current_project(project) or project
+    registry = _registry()
+    if registry is None or project not in (registry.get("projects") or {}):
+        return None
+    return corpus_place.registry_form(registry["projects"][project], project)
+
+
+def project_memory_place(project: str, working_copy: str | None = None) -> tuple[str, str]:
+    """(the directory holding a project's <role>/ subtrees, corpus_place.OPERATOR or WORKING_COPY): agent-fabric ADR-075
+    §5 rules 1 and 3. The registry is asked first, and the operator form needs no working copy. `working_copy` is the
+    checkout a caller stands in (a session's, a job copy's); without one, working_copy_for's. A pointer in that checkout
+    with the registry saying anything else is CorpusElsewhere, and a malformed declaration on either side is a
+    LookupError naming it: unknown is never the working copy, which is where a public tree's leak would land."""
+    project = current_project(project) or project
+    try:
+        form = registry_memory_form(project)
+    except corpus_place.Misdeclared as exc:
+        raise LookupError(str(exc)) from None
+    if form == corpus_place.OPERATOR:
+        return roots.project_memory(project), corpus_place.OPERATOR
+    wc = working_copy or working_copy_for(project)
     if not wc:
         raise LookupError(
             f"project {project!r}: no working copy known (its memory lives in the project's "
             f"repository under {PROJECT_MEMORY_SUBDIR}/); pass --working-copy, set "
             "AGENT_FABRIC_WORKING_COPY, or activate from inside the working copy")
-    return os.path.join(wc, PROJECT_MEMORY_SUBDIR)
+    try:
+        named = corpus_place.read_pointer(wc)
+    except corpus_place.Misdeclared as exc:
+        raise CorpusElsewhere(str(exc)) from None
+    if named is not None:
+        said = ("cannot be read" if form is None and _registry() is None else
+                "does not hold the project" if form is None else f"says {corpus_place.DEFAULT!r}")
+        raise CorpusElsewhere(
+            f"project {project!r}: {corpus_place.pointer_file(wc)} points to the operator's "
+            f"{corpus_place.operator_value(named)}, and the registry {roots.projects_registry()} {said}; no corpus is "
+            f"read or written in the working copy. Pull the operator clone, or declare `\"memory\": "
+            f"\"{corpus_place.operator_value(project)}\"` for {project!r} there (agent-fabric ADR-075 §5 rule 3)")
+    return os.path.join(wc, PROJECT_MEMORY_SUBDIR), corpus_place.WORKING_COPY
+
+
+def operator_held_projects() -> list[str]:
+    """The registered projects whose corpus the registry keeps in the operator; one misdeclared is not among them."""
+    held = []
+    for pid in project_ids():
+        try:
+            if registry_memory_form(pid) == corpus_place.OPERATOR:
+                held.append(pid)
+        except corpus_place.Misdeclared:
+            continue
+    return held
+
+
+def project_memory_root(project: str, working_copy: str | None = None) -> str:
+    """The directory holding <role>/ subtrees for a project (project_memory_place)."""
+    return project_memory_place(project, working_copy)[0]
+
+
+def project_of_corpus(corpus: str) -> str | None:
+    """The project whose operator-held corpus `corpus` is (roots.project_memory(<id>)), else None. Read from the path's
+    place in the operator's tree, so a reader handed only a corpus root still finds the project's own checkout."""
+    corpus = os.path.realpath(corpus)
+    parent = os.path.dirname(corpus)
+    if os.path.basename(corpus) != "memory" or os.path.dirname(parent) != os.path.realpath(roots.projects_dir()):
+        return None
+    return os.path.basename(parent)
+
+
+def corpus_tree(corpus: str) -> str | None:
+    """The checkout a project corpus's repository paths are relative to: the working copy holding a
+    .agent-fabric/memory, or, for a corpus held in the operator, its project's working copy when this run knows one.
+    None for any other directory, and for an operator-held corpus whose project has no checkout here."""
+    pid = project_of_corpus(corpus)
+    if pid:
+        return working_copy_for(pid)
+    corpus = os.path.abspath(corpus)
+    parent = os.path.dirname(corpus)
+    if os.path.basename(corpus) == "memory" and os.path.basename(parent) == PROJECT_DIRNAME:
+        return os.path.dirname(parent)
+    return None
+
+
+# A slice's logical name, the same wherever its file is (ADR-075 §5 rule 4): drain-report keys, `p:` ids, section
+# writers, horizons and marks all spell it, so moving a corpus re-keys none of them.
+CORPUS_KEY = corpus_place.DEFAULT
+
+
+def corpus_key(path: str, project: str | None) -> str | None:
+    """`path`'s logical name `.agent-fabric/memory/<rest>` when it lies in `project`'s corpus, else None."""
+    if not project:
+        return None
+    try:
+        root = os.path.abspath(project_memory_root(project))
+    except LookupError:
+        return None
+    path = os.path.abspath(path)
+    if os.path.commonpath([path, root]) != root:
+        return None
+    rest = os.path.relpath(path, root)
+    return CORPUS_KEY if rest == os.curdir else f"{CORPUS_KEY}/{rest.replace(os.sep, '/')}"
+
+
+def corpus_file(project: str | None, key: str) -> str | None:
+    """The file a logical name `.agent-fabric/memory/<rest>` denotes in `project`'s corpus (corpus_key's inverse); None
+    for any other name, or when the corpus has no place this run can say."""
+    if not project or not (key == CORPUS_KEY or key.startswith(CORPUS_KEY + "/")):
+        return None
+    try:
+        root = project_memory_root(project)
+    except LookupError:
+        return None
+    rest = key[len(CORPUS_KEY) + 1:]
+    return os.path.join(root, *rest.split("/")) if rest else root
 
 
 def project_remit_path(project: str, role: str) -> str | None:
@@ -623,10 +743,11 @@ def root_rel(path: str) -> str:
 
 
 def list_projects() -> list[str]:
-    """Projects whose memory this run can see: every project with a known
-    working copy that has a .agent-fabric/memory/."""
+    """Projects whose memory this run can see: every project whose corpus (project_memory_root) is a directory here,
+    one in a known working copy and every registered one the operator keeps, working copy or not (the operator's own
+    CI lints those with no project checkout). A project whose corpus's place cannot be said is not listed."""
     found: set[str] = set()
-    candidates = set(_WORKING_COPIES) | {FABRIC_PROJECT_ID}
+    candidates = set(_WORKING_COPIES) | {FABRIC_PROJECT_ID} | set(operator_held_projects())
     env = os.environ.get("AGENT_FABRIC_WORKING_COPY")
     if env:
         pid = _project_of_env_working_copy(env)
@@ -635,9 +756,11 @@ def list_projects() -> list[str]:
     for pid in candidates:
         if pid in found:
             continue
-        wc = working_copy_for(pid)
-        if wc and os.path.isdir(os.path.join(wc, PROJECT_MEMORY_SUBDIR)):
-            found.add(pid)
+        try:
+            if os.path.isdir(project_memory_root(pid)):
+                found.add(pid)
+        except LookupError:
+            continue
     return sorted(found)
 
 

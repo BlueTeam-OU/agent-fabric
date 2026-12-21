@@ -11,9 +11,11 @@ misleading the next session (ADR-050 rule 2). It judges nothing: it sorts.
 
 CONTRACT
   CORPUS   a corpus root: the fabric's memory/ (default: the operator's, roots.memory_dir())
-           or a working copy's .agent-fabric/memory/. The tree its paths are
-           checked in is the checkout the corpus belongs to: the parent of
-           memory/, or of .agent-fabric/; --tree names it for any other root.
+           or a working copy's .agent-fabric/memory/, or a project's corpus the
+           operator holds (projects/<id>/memory, agent-fabric ADR-075). The tree
+           its paths are checked in is the checkout the corpus belongs to: the
+           parent of memory/, or of .agent-fabric/, or the project's known working
+           copy (layout.corpus_tree); --tree names it for any other root.
   SLICES   every .md file under the corpus, other than README.md, RUBRIC.md and
            INDEX.md, whose front matter has a non-empty `class` other than
            `index`. A SECTION is a `## ` heading and its text, as
@@ -143,7 +145,11 @@ class _Parser(argparse.ArgumentParser):
 
 
 def tree_of(corpus: str) -> str | None:
-    """The checkout a corpus root belongs to, or None when the layout does not say."""
+    """The checkout a corpus root belongs to, or None when the layout does not say. A project's corpus the operator holds
+    (agent-fabric ADR-075) belongs to the project's checkout, never to the operator's projects/<id>/: None when this run
+    knows no such checkout, so its paths are not judged at all rather than all judged gone."""
+    if layout.project_of_corpus(corpus):
+        return layout.corpus_tree(corpus)
     corpus = os.path.abspath(corpus)
     if os.path.basename(corpus) != "memory":
         return None
@@ -298,10 +304,13 @@ def judged_trees(path: str, where: list[str], missing: list[str], tree: str, eng
 def own_project_of(corpus: str, given: str | None) -> str | None:
     """The project the corpus's own tree is. The fabric's memory/ is agent-fabric's; a
     working copy's .agent-fabric/memory is that working copy's whatever it is called, and
-    None says so: every origin of its slices is the tree."""
+    None says so: every origin of its slices is the tree. A project's corpus the operator
+    holds is that project's working copy's alike."""
     if given:
         return _current(given)
     corpus = os.path.abspath(corpus)
+    if layout.project_of_corpus(corpus):
+        return None
     return None if os.path.basename(os.path.dirname(corpus)) == ".agent-fabric" else layout.FABRIC_PROJECT_ID
 
 
@@ -875,6 +884,9 @@ def main(argv: list[str]) -> int:
     try:
         corpus = os.path.abspath(a.corpus or roots.memory_dir())
         tree = os.path.abspath(a.tree) if a.tree else tree_of(corpus)
+        if tree is None and layout.project_of_corpus(corpus):
+            raise Refused(f"{corpus} is project {layout.project_of_corpus(corpus)!r}'s corpus, kept in the operator, and no "
+                          "checkout of that project is known: name it with --tree")
         if tree is None:
             raise Refused(f"{corpus} is not a memory/ directory: name the tree its paths belong to with --tree")
         # --tree says where the paths are: one tree, however the environment names the operator (but a tree that is an
