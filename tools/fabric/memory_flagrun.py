@@ -9,7 +9,7 @@ CONTRACT
             without a lock.
   input     memory_check's rows for the fabric's memory/ (label `agent-fabric`) and the project's
             corpus, wherever it is kept (layout.project_memory_root; label: the project), the report's `memory_marks`, `review_horizons` and
-            `section_writers` (layout.project_report_path). No report is a refusal: who wrote a section is how it
+            `section_writers` (layout.project_report_path; since j360 the writers files, drain_writers). No report is a refusal: who wrote a section is how it
             is routed.
   trees     with the operator's repository apart from the engine (AGENT_FABRIC_OPERATOR, step D of docs/split/move-plan.md) the
             fabric corpus is judged as memory_check judges it: a path on roots' move list in the operator, every other in the engine.
@@ -51,6 +51,7 @@ from typing import Any, Callable
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "runtime"))
+import drain_writers  # noqa: E402
 import identity  # noqa: E402
 import layout  # noqa: E402
 import memory_check  # noqa: E402
@@ -361,8 +362,11 @@ def phase(project: str, *, send: bool, record_in_report: bool = False, where: An
         me = gzmsg.whoami()
         if send and not me.get("role"):
             raise FlagRunError("this session is bound to no role: the REQUESTs would carry none")
+        writers, why = drain_writers.read(project, report, where)
+        if why:
+            raise FlagRunError(why)
         path = gzmsg.find_taxonomy()
-        o = execute(flags, sources, report.get("section_writers") or {}, fleet, ledger=ledger_path(),
+        o = execute(flags, sources, writers, fleet, ledger=ledger_path(),
                     sender=f"{me['host']}/{me['agent']}", sender_role=me.get("role") or "", project=project,
                     send=program("AGENT_FABRIC_GZCOORD_SEND", "gzcoord-send", where) if send else None,
                     taxonomy=gzmsg.load_taxonomy(path) if path else None,

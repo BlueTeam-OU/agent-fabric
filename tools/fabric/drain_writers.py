@@ -1,0 +1,87 @@
+"""tools/fabric/drain_writers.py — who last wrote each slice section, kept in a file of its own beside the drain report.
+
+The report once carried this as `section_writers`; it was 72% of the lines a drain added (j360), too many for a reviewer to read, and its
+grammar is closed (keys "<slice path>#<heading>", values exactly {agent, host, observed}), so a machine can check it where a person cannot.
+Two files hold it, one per repository, because a writers file holds only keys of the repository it is committed in:
+  the project's, layout.project_writers_path(project), every key but `operator/...`;
+  the operator repository's, layout.fabric_writers_path(), the keys the report spells `operator/<path>`, written here as `<path>`
+  (a path at that repository's head, which is what the gate resolves them against).
+`where` is the layout module that knows the paths: the assembler holds its own configured copy, never the importable one.
+`read` joins them back into the report's spelling, so every reader sees the one map it always saw.
+
+A report written before the split carries the map as its `section_writers` key: that is read as the previous writers, and the files override it
+key by key. The first drain after the split thereby loses nothing, and drops the key from the report."""
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
+
+NAME = "drain-writers.json"
+OPERATOR_PREFIX = "operator/"   # assembler.core.OPERATOR_KEY_PREFIX: the report's spelling of a path in the operator repository
+
+
+def split(writers: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(the project's keys, the operator repository's keys without their prefix)."""
+    own = {k: v for k, v in writers.items() if not k.startswith(OPERATOR_PREFIX)}
+    operator = {k[len(OPERATOR_PREFIX):]: v for k, v in writers.items() if k.startswith(OPERATOR_PREFIX)}
+    return own, operator
+
+
+def _load(path: str) -> tuple[dict[str, Any] | None, str | None]:
+    """(the file's object, None); (None, None) when there is no file; (None, why) when there is one that cannot be read, which a
+    writer must neither take for absent nor overwrite."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError) as exc:
+        return None, f"{path} cannot be read ({type(exc).__name__}: {exc})"
+    if not isinstance(doc, dict):
+        return None, f"{path} is not a JSON object"
+    return doc, None
+
+
+def read(project: str, report: dict[str, Any] | None, where: Any) -> tuple[dict[str, Any], str | None]:
+    """(the writers as the report once spelled them, None), or ({}, why) when a file of them cannot be read. `report` is the project's
+    report as read, whose `section_writers`, when it still has one, are the earlier map the files override."""
+    own, why = _load(where.project_writers_path(project))
+    if why:
+        return {}, why
+    operator, why = _load(where.fabric_writers_path())
+    if why:
+        return {}, why
+    legacy = (report or {}).get("section_writers")
+    writers: dict[str, Any] = dict(legacy) if isinstance(legacy, dict) else {}
+    writers.update(own or {})
+    writers.update({OPERATOR_PREFIX + k: v for k, v in (operator or {}).items()})
+    return writers, None
+
+
+def _dump(path: str, doc: dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def write(project: str, writers: dict[str, Any], where: Any) -> None:
+    """The writers into their files, each replaced whole by rename. The operator's file is written only when there are operator keys or
+    it already exists: a project with no operator tree must not create one. Called before the report is written, so a failure between
+    the two leaves the report's earlier `section_writers` key, which `read` still honours, never a report with no writers anywhere."""
+    own, operator = split(writers)
+    _dump(where.project_writers_path(project), own)
+    operator_path = where.fabric_writers_path()
+    if operator or os.path.exists(operator_path):
+        _dump(operator_path, operator)

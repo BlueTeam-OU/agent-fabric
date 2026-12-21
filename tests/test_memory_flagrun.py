@@ -469,7 +469,8 @@ class Drain(FlagRun):
         doc = json.loads(read(report))
         self.assertEqual(doc["memory_flags"]["routed"], 0)
         self.assertTrue(doc["memory_flags"]["dry_run"])
-        self.assertIn("section_writers", doc, "the drain's own report is kept whole")
+        self.assertNotIn("section_writers", doc, "the writers are the drain's own file, not a key of the report")
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(report), "drain-writers.json")))
         self.assertEqual(os.listdir(os.path.join(self.work, "sent")), [])
 
     def test_a_drain_that_failed_routes_nothing(self):
