@@ -60,6 +60,13 @@ class Base(unittest.TestCase):
         return ops.tokens(self.home, days=7, now=NOW, state=self.state)["codex"]
 
 
+class Fingerprint(unittest.TestCase):
+    def test_case_and_whitespace_do_not_make_a_second_account(self) -> None:
+        self.assertEqual(ledger.account_fingerprint(" " + ACCT_A.upper() + "\n"), FA)
+        self.assertNotEqual(FA, FB)
+        self.assertRegex(FA, r"[0-9a-f]{12}")
+
+
 class LedgerRows(Base):
     def test_two_accounts_and_an_old_row_sum_per_account_and_day(self) -> None:
         d1, d2 = NOW - DAY, NOW - 2 * DAY
@@ -83,6 +90,7 @@ class LedgerRows(Base):
         a = c["accounts"][FA]
         self.assertEqual((a["total"]["requests"], a["unknown"], a["total"]["input"], a["total"]["output"]), (2, 2, 0, 0),
                          "a run that reported no input or output is a request of unknown cost, added to no sum")
+        self.assertEqual(a["days"][iso(NOW - DAY)[:10]]["gpt-5.2-codex"]["unknown"], 2, "the day's cell says it too, not only the account")
         self.assertEqual(c["accounts"]["unknown"]["total"]["requests"], 1, "a malformed account reads unknown, never a made-up one")
 
     def test_no_codex_rows_is_no_records_and_unreadable_ledger_costs_nothing(self) -> None:
