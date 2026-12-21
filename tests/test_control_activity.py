@@ -17,7 +17,7 @@ from control.ops import daily_counts as dc  # noqa: E402
 from control.ops import util  # noqa: E402
 
 NOW = util.date_parse_ms("2026-12-21T12:00:00.000Z")
-SECRET = "SECRET-BODY-planted-in-every-source"
+CANARY = "CANARY-planted-in-every-source"
 
 
 def line(**fields) -> str:
@@ -27,7 +27,7 @@ def line(**fields) -> str:
 def assistant(ts: str, rid: str, model: str = "claude-opus-5-5", session: str = "s1") -> str:
     return line(type="assistant", timestamp=ts, requestId=rid, uuid="u-" + rid, sessionId=session,
                 message={"id": "m-" + rid, "model": model, "usage": {"input_tokens": 1, "output_tokens": 1},
-                         "content": [{"type": "text", "text": SECRET}]})
+                         "content": [{"type": "text", "text": CANARY}]})
 
 
 class World:
@@ -223,7 +223,7 @@ class Messages(unittest.TestCase):
     def test_sent_and_received_count_each_message_id_once_on_its_first_day_and_a_spent_line_is_a_sent_message(self):
         w = self.w
         w.state_file("gzcoord-sent.jsonl", "\n".join([
-            json.dumps({"id": "m1", "sha256": SECRET, "seq": 1, "at": "2026-12-21T01:00:00.000Z"}),
+            json.dumps({"id": "m1", "sha256": CANARY, "seq": 1, "at": "2026-12-21T01:00:00.000Z"}),
             json.dumps({"id": "m2", "sha256": "x", "seq": 2, "at": "2026-12-20T01:00:00.000Z"}),
             json.dumps({"spent": "m3", "sha256": "x", "seq": None, "at": "2026-12-21T01:00:00.000Z"}),   # the carrier-era shape: the id sits in `spent`
             json.dumps({"id": "m2", "sha256": "x", "seq": 2, "at": "2026-12-21T05:00:00.000Z"}),   # the same message sent again: not a second one
@@ -272,10 +272,10 @@ class Shape(unittest.TestCase):
     def test_nothing_but_numbers_the_day_keys_and_fixed_words_leave(self):
         w = self.w
         w.transcript("s1", assistant("2026-12-21T01:00:00Z", "req-planted"))
-        w.state_file("gzcoord-sent.jsonl", json.dumps({"id": "mid-planted", "sha256": SECRET, "at": "2026-12-21T01:00:00Z"}) + "\n")
-        w.state_file("jobs.json", json.dumps({"jobs": [{"id": "j-planted", "title": SECRET, "log": [{"at": "2026-12-21T01:00:00Z", "state": "done", "note": SECRET}]}]}))
+        w.state_file("gzcoord-sent.jsonl", json.dumps({"id": "mid-planted", "sha256": CANARY, "at": "2026-12-21T01:00:00Z"}) + "\n")
+        w.state_file("jobs.json", json.dumps({"jobs": [{"id": "j-planted", "title": CANARY, "log": [{"at": "2026-12-21T01:00:00Z", "state": "done", "note": CANARY}]}]}))
         text = json.dumps(w.read(1))
-        for planted in (SECRET, "req-planted", "mid-planted", "j-planted", w.home, w.state):
+        for planted in (CANARY, "req-planted", "mid-planted", "j-planted", w.home, w.state):
             self.assertNotIn(planted, text)
 
     def test_the_op_is_registered_in_both_places_a_request_names_it_and_a_collect_answers_it(self):
