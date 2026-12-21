@@ -16,15 +16,16 @@ Known limit, not hidden: the harness deletes old transcripts, and every log begi
 a source began reads 0, not unknown — the window the caller asks for should lie inside what the login has kept."""
 from __future__ import annotations
 
+import errno
 import math
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 import ledger  # noqa: E402 — util puts tools/fabric on sys.path
 from . import util
-from .usage import transcripts
 
 ACTIVITY_DAYS = 7
 UNKNOWN = "unknown"
@@ -75,10 +76,43 @@ def _in_window(ts: float | None, lo: float, hi: float) -> bool:
     return ts is not None and lo <= ts <= hi
 
 
+def _listdir(path: str) -> list[str] | None:
+    """The sorted names in `path`; [] when it is gone or is no directory (the harness's cleanup, or a stray file); None
+    when it exists and cannot be listed. usage.transcripts skips every OSError, which would read as a smaller count here."""
+    try:
+        return sorted(os.listdir(path))
+    except OSError as exc:
+        return [] if exc.errno in (errno.ENOENT, errno.ENOTDIR) else None
+
+
+def _transcript_files(root: str) -> list[tuple[str, str]] | None:
+    """(path, "session"|"subagent") of every transcript under `root`; None when a directory that exists cannot be listed.
+    A root that cannot be listed, a missing one included, is unknown, as for `tokens`."""
+    files: list[tuple[str, str]] = []
+    try:
+        projects = sorted(os.listdir(root))
+    except OSError:
+        return None
+    for d in projects:
+        directory = os.path.join(root, d)
+        names = _listdir(directory)
+        if names is None:
+            return None
+        for n in names:
+            if n.endswith(".jsonl"):
+                files.append((os.path.join(directory, n), "session"))
+                continue
+            subs = _listdir(os.path.join(directory, n, "subagents"))
+            if subs is None:
+                return None
+            files.extend((os.path.join(directory, n, "subagents", a), "subagent") for a in subs if re.fullmatch(r"agent-.*\.jsonl", a))
+    return files
+
+
 def transcript_counts(home: str, days: list[str], lo: float, hi: float) -> dict[str, dict[str, int]] | None:
     """sessions, active_hours, compactions, usage_limit, overloaded per day, from every session and subagent transcript;
     None when the transcripts cannot be read (the directory is unlistable, or a file that exists could not be read)."""
-    files = transcripts(os.path.join(home, ".claude", "projects"))
+    files = _transcript_files(os.path.join(home, ".claude", "projects"))
     if files is None:
         return None
     c = Counts(days)
@@ -99,7 +133,7 @@ def transcript_counts(home: str, days: list[str], lo: float, hi: float) -> dict[
         own_start: float | None = None
         any_start: float | None = None
         for line in body.split("\n"):
-            wants_start = own_start is None
+            wants_start = kind == "session" and own_start is None
             is_compact = '"compact_boundary"' in line
             is_error = '"isApiErrorMessage"' in line
             is_request = '"assistant"' in line and '"usage"' in line
@@ -209,17 +243,23 @@ def _jsonl(path: str) -> list[dict] | None:
 
 
 def message_counts(state: str, days: list[str], lo: float, hi: float) -> dict[str, dict[str, int]] | None:
-    """Messages sent (a line of the sender log that names a message id; its `spent` lines name none) and received (the
-    distinct message ids of the arrival log whose copy was verified, on the day the first such copy came) per day."""
+    """Messages sent and received per day, each by distinct message id: sent from the sender log (a line names its id in
+    `id`, or in `spent` where the relay had not taken it: the carrier-era shape of 2026-11-18..27), on the day of the id's
+    first line; received from the arrival log, where a copy was verified, on the day the first such copy came."""
     sent = _jsonl(os.path.join(state, SENT_FILE))
     arrived = _jsonl(os.path.join(state, ARRIVALS_FILE))
     if sent is None or arrived is None:
         return None
     out = {d: {"sent": 0, "received": 0} for d in days}
+    sent_first: dict[str, float] = {}
     for row in sent:
         ts = util.date_parse_ms(row.get("at"))
-        if isinstance(row.get("id"), str) and _in_window(ts, lo, hi):
-            out[day_of(ts)]["sent"] += 1   # type: ignore[arg-type]
+        mid = row.get("id") if isinstance(row.get("id"), str) else row.get("spent")
+        if isinstance(mid, str) and ts is not None and (mid not in sent_first or ts < sent_first[mid]):
+            sent_first[mid] = ts
+    for ts in sent_first.values():
+        if _in_window(ts, lo, hi):
+            out[day_of(ts)]["sent"] += 1
     first: dict[str, float] = {}
     for row in arrived:
         ts = util.date_parse_ms(row.get("t"))

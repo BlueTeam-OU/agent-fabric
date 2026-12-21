@@ -142,6 +142,22 @@ class Transcripts(unittest.TestCase):
             self.skipTest("running as a user a mode does not bind")
         self.assertEqual(day(w.read(1), "2026-12-21")["active_hours"], "unknown")
 
+    def test_a_project_or_subagents_directory_that_exists_and_cannot_be_listed_makes_the_fields_unknown(self):
+        w = self.w
+        w.transcript("s1", assistant("2026-12-21T01:00:00Z", "r1"))
+        w.transcript("s1", assistant("2026-12-21T02:00:00Z", "r2"), sub="a1")
+        # positive control: a session with no subagents directory at all is ordinary
+        w.transcript("s2", assistant("2026-12-21T03:00:00Z", "r3"))
+        self.assertEqual(day(w.read(1), "2026-12-21")["active_hours"], 3)
+        sub = os.path.join(w.projects, "s1", "subagents")
+        for directory in (sub, w.projects):
+            os.chmod(directory, 0)
+            self.addCleanup(os.chmod, directory, 0o700)
+            if os.access(directory, os.R_OK):
+                self.skipTest("running as a user a mode does not bind")
+            self.assertEqual(day(w.read(1), "2026-12-21")["active_hours"], "unknown", directory)
+            os.chmod(directory, 0o700)
+
 
 class Ledger(unittest.TestCase):
     def setUp(self) -> None:
@@ -203,12 +219,14 @@ class Messages(unittest.TestCase):
     def setUp(self) -> None:
         self.w = World(self)
 
-    def test_sent_counts_lines_naming_a_message_and_received_counts_each_verified_message_once_on_its_first_day(self):
+    def test_sent_and_received_count_each_message_id_once_on_its_first_day_and_a_spent_line_is_a_sent_message(self):
         w = self.w
         w.state_file("gzcoord-sent.jsonl", "\n".join([
             json.dumps({"id": "m1", "sha256": SECRET, "seq": 1, "at": "2026-12-21T01:00:00.000Z"}),
             json.dumps({"id": "m2", "sha256": "x", "seq": 2, "at": "2026-12-20T01:00:00.000Z"}),
-            json.dumps({"spent": 5, "at": "2026-12-21T01:00:00.000Z"}),   # a ledger line that names no message
+            json.dumps({"spent": "m3", "sha256": "x", "seq": None, "at": "2026-12-21T01:00:00.000Z"}),   # the carrier-era shape: the id sits in `spent`
+            json.dumps({"id": "m2", "sha256": "x", "seq": 2, "at": "2026-12-21T05:00:00.000Z"}),   # the same message sent again: not a second one
+            json.dumps({"spent": 5, "at": "2026-12-21T01:00:00.000Z"}),   # names no message
             "garbage"]) + "\n")
         arrival = lambda mid, t, verdict="ok": json.dumps({"mid": mid, "t": t, "verdict": verdict, "addressee": "h/x", "carrier": "interweave"})  # noqa: E731
         w.state_file("gzcoord-arrivals.jsonl", "\n".join([
@@ -216,7 +234,7 @@ class Messages(unittest.TestCase):
             arrival("b", "2026-12-21T02:00:00Z"), arrival("c", "2026-12-21T03:00:00Z", "unauthenticated")]) + "\n")
         a = w.read(2)
         self.assertEqual(day(a, "2026-12-20")["messages"], {"sent": 1, "received": 1})
-        self.assertEqual(day(a, "2026-12-21")["messages"], {"sent": 1, "received": 1})
+        self.assertEqual(day(a, "2026-12-21")["messages"], {"sent": 2, "received": 1})
 
     def test_no_log_yet_is_zero_and_a_log_that_cannot_be_read_is_unknown(self):
         w = self.w
