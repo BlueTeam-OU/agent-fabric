@@ -148,7 +148,8 @@ second, reviewed corpus, never the drain's output.
 Proposed. The owner chose the move for the three public
 repositories (agent-fabric, InterWeave, agent-fabric-fleetdeck) and every
 other project of the
-operator's own client, a customer's projects excepted; the record waits
+operator's own client, the operator repository itself and a customer's
+projects excepted; the record waits
 on the owner's acceptance of these rules. The public repositories move
 first and the private ones after them, each project's copy and registry
 change in the operator before the pointer in its tree. Until a public
