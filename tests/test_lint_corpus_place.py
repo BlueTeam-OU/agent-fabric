@@ -14,6 +14,8 @@ named in AGENT_FABRIC_OPERATOR, and runs lint on it. **Each names the mutation i
   pointer_against_default     <- a pointer beside a registry default passing
   own_root_pointer            <- lint's own checkout never held to the registry (only --working-copy trees judged)
   own_root_in_transition      <- lint's own checkout judged whole: slices or no pointer red every PR between copy and deletion
+  own_client_on_default       <- rule 2's move unwarned, warned as a finding, or warned for the operator's own tree or a
+                                 customer's project
 """
 from __future__ import annotations
 
@@ -196,10 +198,31 @@ def case_own_root_in_transition() -> None:
         assert any("still holds 1 file(s)" in ln for ln in lines), lines
 
 
+def case_own_client_on_default() -> None:
+    moves = "keeps its corpus in its working copy; it moves to the operator"
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None)
+        code, lines = lint_lines(fabric)
+        assert code == 0, run_lint(fabric)[1]
+        warned = [ln for ln in lines if moves in ln]
+        assert len(warned) == 1 and "warning:" in warned[0] and repr(PROJECT) in warned[0], lines
+    # The controls: the operator form, and a customer's project on the default, warn nothing; nor does the operator's own.
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        pointer(fabric)
+        assert not any(moves in ln for ln in lint_lines(fabric)[1]), lint_lines(fabric)[1]
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None, client=OTHER_CLIENT)
+        code, lines = lint_lines(fabric)
+        assert not any(moves in ln for ln in lines), lines
+
+
 def main() -> int:
     cases = [case_clean_operator_form, case_malformed_pointer, case_value_neither_form, case_foreign_client,
              case_orphan_corpus, case_stale_slices_named, case_stale_slices_found_only, case_no_pointer,
-             case_pointer_against_default, case_own_root_pointer, case_own_root_in_transition]
+             case_pointer_against_default, case_own_root_pointer, case_own_root_in_transition,
+             case_own_client_on_default]
     failures = 0
     for case in cases:
         try:
