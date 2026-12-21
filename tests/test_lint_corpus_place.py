@@ -215,7 +215,22 @@ def case_own_client_on_default() -> None:
     with tempfile.TemporaryDirectory() as root:
         fabric = setup(root, None, client=OTHER_CLIENT)
         code, lines = lint_lines(fabric)
-        assert not any(moves in ln for ln in lines), lines
+        assert code == 0 and not any(moves in ln for ln in lines), lines
+    # The operator's own tree goes by the id its checkout resolves to, not only OPERATOR_PROJECT_ID: another operator's
+    # repository has another id, and its default is still where its own corpus belongs.
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, None)
+        own_id = "fixture-operator"
+        _write_license_layout(fabric, {"version": 1, "projects": {
+            PROJECT: {"client": FIXTURE_CLIENT, "license": "Apache-2.0"},
+            OPERATOR_PROJECT_ID: {"client": FIXTURE_CLIENT, "license": "Apache-2.0"},
+            own_id: {"client": FIXTURE_CLIENT, "license": "Apache-2.0"}}}, REUSE_OK, clients=False)
+        subprocess.run(["git", "-C", OP(fabric), "init", "-q"], check=True, env=git_env())
+        write(OP(fabric, ".agent-fabric-project"), own_id + "\n")
+        code, lines = lint_lines(fabric)
+        warned = [ln for ln in lines if moves in ln]
+        assert code == 0 and not any(repr(own_id) in ln for ln in warned), lines
+        assert any(repr(PROJECT) in ln for ln in warned), lines   # the control: the rule ran
 
 
 def main() -> int:
