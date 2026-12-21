@@ -76,6 +76,12 @@ class Transcripts(unittest.TestCase):
         a = w.read(3)
         self.assertEqual([day(a, d)["sessions"] for d in ("2026-12-19", "2026-12-20", "2026-12-21")], [0, 1, 2])
 
+    def test_a_session_file_that_opens_with_history_of_another_session_starts_when_its_own_first_line_does(self):
+        self.w.transcript("s1", line(type="user", sessionId="old", timestamp="2026-12-19T09:00:00Z"),
+                          line(type="user", sessionId="s1", timestamp="2026-12-21T09:00:00Z"))
+        a = self.w.read(3)
+        self.assertEqual([day(a, d)["sessions"] for d in ("2026-12-19", "2026-12-20", "2026-12-21")], [0, 0, 1])
+
     def test_a_session_started_before_the_window_still_counts_its_requests_inside_it(self):
         w = self.w
         w.transcript("s1", line(type="user", sessionId="s1", timestamp="2026-12-01T09:00:00Z"), assistant("2026-12-21T01:10:00Z", "r1"))
@@ -86,7 +92,7 @@ class Transcripts(unittest.TestCase):
         w = self.w
         w.transcript("s1",
                      assistant("2026-12-21T01:00:00Z", "r1"), assistant("2026-12-21T01:59:59Z", "r2"),   # one hour
-                     assistant("2026-12-21T01:30:00Z", "r1"),                                            # r1 again: not a second request
+                     assistant("2026-12-21T09:30:00Z", "r1"),                                            # r1 again, in another hour: not a second request
                      assistant("2026-12-21T05:00:00Z", "r3"),
                      assistant("2026-12-21T07:00:00Z", "r4", model="<synthetic>"),
                      assistant("2026-12-20T05:00:00Z", "r5"),
@@ -99,7 +105,8 @@ class Transcripts(unittest.TestCase):
         w = self.w
         boundary = lambda u, ts: line(type="system", subtype="compact_boundary", uuid=u, timestamp=ts, content="Conversation compacted")  # noqa: E731
         w.transcript("s1", boundary("c1", "2026-12-21T01:00:00Z"), boundary("c1", "2026-12-21T01:00:00Z"), boundary("c2", "2026-12-20T01:00:00Z"),
-                     line(type="user", uuid="u1", timestamp="2026-12-21T02:00:00Z", message={"content": 'the word "compact_boundary" in a prompt'}))
+                     line(type="user", uuid="u1", timestamp="2026-12-21T02:00:00Z", message={"content": 'the word "compact_boundary" in a prompt'}),
+                     line(type="user", subtype="compact_boundary", uuid="u2", timestamp="2026-12-21T02:00:00Z"))   # the subtype alone is no boundary
         a = w.read(2)
         self.assertEqual([day(a, "2026-12-20")["compactions"], day(a, "2026-12-21")["compactions"]], [1, 1])
 
@@ -110,12 +117,13 @@ class Transcripts(unittest.TestCase):
                      err("e1", apiError="usage_limit_reached", apiErrorStatus=429),
                      err("e1", apiError="usage_limit_reached", apiErrorStatus=429),   # the same line twice: one refusal
                      err("e2", apiError="usage_limit_reached", apiErrorStatus=429),
-                     err("e3", apiErrorStatus=529, apiErrorType="overloaded_error"),
+                     err("e3", apiErrorStatus=529),
+                     err("e3b", apiErrorType="overloaded_error"),
                      err("e4", apiErrorStatus=429, apiErrorType="rate_limit_error"),   # a per-minute limit is no usage limit
                      err("e5", apiErrorStatus=403, error="oauth_org_not_allowed"),
                      line(type="assistant", uuid="e6", timestamp="2026-12-21T03:00:00Z", apiError="usage_limit_reached"))   # not flagged an error
         d = day(w.read(1), "2026-12-21")
-        self.assertEqual((d["usage_limit"], d["overloaded"]), (2, 1))
+        self.assertEqual((d["usage_limit"], d["overloaded"]), (2, 2))
 
     def test_an_unlistable_transcript_directory_makes_every_transcript_field_unknown_and_the_other_sources_still_answer(self):
         w = self.w
@@ -204,7 +212,7 @@ class Messages(unittest.TestCase):
             "garbage"]) + "\n")
         arrival = lambda mid, t, verdict="ok": json.dumps({"mid": mid, "t": t, "verdict": verdict, "addressee": "h/x", "carrier": "interweave"})  # noqa: E731
         w.state_file("gzcoord-arrivals.jsonl", "\n".join([
-            arrival("a", "2026-12-20T23:00:00Z"), arrival("a", "2026-12-21T01:00:00Z"),   # a repeat copy of a message already received
+            arrival("a", "2026-12-21T01:00:00Z"), arrival("a", "2026-12-20T23:00:00Z"),   # a repeat copy of a message already received
             arrival("b", "2026-12-21T02:00:00Z"), arrival("c", "2026-12-21T03:00:00Z", "unauthenticated")]) + "\n")
         a = w.read(2)
         self.assertEqual(day(a, "2026-12-20")["messages"], {"sent": 1, "received": 1})
