@@ -639,6 +639,26 @@ def main() -> int:
         ig(r9, "commit", "-q", "-m", "a link where the file goes")
         h9 = ig(r9, "rev-parse", "HEAD")
         check("a symlink at the writers path is no file at the head: not covered", not rc.review_counts(writers_review(b9, h9), r9, [], [WF]))
+        r9b = repo_at("drain-symlink-json")
+        b9b = icommit(r9b, "base", {SLICE: "## First\n\nx\n", "own.py": "own\n"})
+        os.makedirs(os.path.join(r9b, ".agent-fabric", "memory"), exist_ok=True)
+        os.symlink("{}", os.path.join(r9b, WF))   # the link's blob is its target's text: valid JSON, so only the mode refuses it
+        ig(r9b, "add", "-A")
+        ig(r9b, "commit", "-q", "-m", "a link whose target text is an empty object")
+        check("a symlink whose own text reads as an empty writers object is still no file: not covered",
+              not rc.review_counts(writers_review(b9b, ig(r9b, "rev-parse", "HEAD")), r9b, [], [WF]))
+        LNK = SLICE.replace("one", "lnk")
+        r10b = repo_at("drain-slice-link-text")
+        b10b = icommit(r10b, "base", {SLICE: "## First\n\nx\n"})
+        os.makedirs(os.path.join(r10b, ".agent-fabric", "memory"), exist_ok=True)
+        os.symlink("## First", os.path.join(r10b, LNK))   # its blob reads as a slice with the heading
+        with open(os.path.join(r10b, WF), "w", encoding="utf-8") as fh:
+            json.dump({f"{LNK}#First": good_writer}, fh)
+        ig(r10b, "add", "-A")
+        ig(r10b, "commit", "-q", "-m", "the link and the writers file")
+        h10b = ig(r10b, "rev-parse", "HEAD")
+        check("a key naming a symlink whose own text reads as a slice with the heading: not covered",
+              not rc.review_counts(writers_review(b10b, h10b), r10b, [], [WF]))
         r10, b10, h10 = drain_repo("drain-slice-link", {f"{SLICE.replace('one', 'lnk')}#First": good_writer})
         os.symlink("one.md", os.path.join(r10, os.path.dirname(SLICE), "lnk.md"))
         ig(r10, "add", "-A")
