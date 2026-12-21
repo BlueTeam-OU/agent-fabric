@@ -39,7 +39,7 @@ a record, `threads` an open subject, `intersection` a claim two roles
 share. Without `roles_class` the file is yours alone — skipped and named
 by the drain. Only your own home is read, never another account's.
 fabric-coordinator drains at least weekly; after a
-change to your role's work lands, ask it for one. It commits what it
+change to how your role works lands, ask it for one. It commits what it
 distils, your name in its `origin`. **In a memory, name
 people by role and agents by login, never by name** — the CEO, the owner: a
 slice travels into every repository, and the drain substitutes what it
