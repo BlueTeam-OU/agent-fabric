@@ -28,6 +28,8 @@ domain and shared memory and the other instance data.
 
 ## domain
 
+- [`../blueteam-fabric/memory/domains/edge-hosting/domain/access-service-token-assertion-claims.md`](../blueteam-fabric/memory/domains/edge-hosting/domain/access-service-token-assertion-claims.md) — What claims a Cloudflare Access assertion issued to a service token carries — no email, but an opaque h_INTERNAL_DO_NOT_USE claim
+- [`../blueteam-fabric/memory/domains/edge-hosting/domain/check-script-missing-tool-exit-codes.md`](../blueteam-fabric/memory/domains/edge-hosting/domain/check-script-missing-tool-exit-codes.md) — A check script with meaningful exit codes must check every external tool first; a missing one used as a condition gives a false verdict
 - [`../blueteam-fabric/memory/domains/edge-hosting/domain/cloudflare-52x-wildcard-fallthrough.md`](../blueteam-fabric/memory/domains/edge-hosting/domain/cloudflare-52x-wildcard-fallthrough.md) — A steady Cloudflare 521/522 on a hostname with no record of its own is the zone wildcard falling through to another origin, not an outage or propagation; read the exact name's DNS before blaming the Worker
 - [`../blueteam-fabric/memory/domains/edge-hosting/domain/cloudflare-origin-errors.md`](../blueteam-fabric/memory/domains/edge-hosting/domain/cloudflare-origin-errors.md) — Cloudflare 521 vs 522/523 — what each error class actually means
 - [`../blueteam-fabric/memory/domains/edge-hosting/domain/cloudflare-pages-custom-domain.md`](../blueteam-fabric/memory/domains/edge-hosting/domain/cloudflare-pages-custom-domain.md) — Cloudflare Pages custom-domain cutover: attach via API, then swap the DNS record
