@@ -638,6 +638,31 @@ def test_a_subagent_start_gives_agents_md_and_nothing_else(tmp: str) -> None:
     assert "AGENTS-MD-MARKER rule" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"], proc.stdout
 
 
+def test_a_subagent_start_gives_the_review_class_nothing(tmp: str) -> None:
+    """The reviewer runs without the project's instruction files (ADR-020 §5 rule 9); review of #915, F5."""
+    env, wc, _ = _subagent_env(tmp, "# own rules, no import\n")
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc, "agent_type": "code-review"}, env)
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == "", (proc.stdout, proc.stderr)
+    # The control: the same copy gives a writing class the file.
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc, "agent_type": "code-medium"}, env)
+    assert "AGENTS-MD-MARKER rule" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"], proc.stdout
+
+
+def test_no_agents_md_outside_a_repository(tmp: str) -> None:
+    """A directory no repository holds is no working copy: its AGENTS.md is loaded on neither the SubagentStart nor the
+    refused-binding path (review of #915, F6)."""
+    env, _, _ = _subagent_env(tmp, None, root=os.path.join(tmp, "no-such-root"))
+    loose = os.path.join(tmp, "loose")
+    os.makedirs(loose)
+    with open(os.path.join(loose, "AGENTS.md"), "w", encoding="utf-8") as fh:
+        fh.write("LOOSE-MARKER rule\n")
+    env = {**env, "GIT_CEILING_DIRECTORIES": tmp}
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": loose}, env)
+    assert proc.returncode == 0 and proc.stdout == "", proc.stdout
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": loose}, env))
+    assert "could not resolve" in ctx and "LOOSE-MARKER" not in ctx, ctx
+
+
 def test_a_subagent_start_is_silent_when_claude_md_imports_agents_md(tmp: str) -> None:
     env, wc, _ = _subagent_env(tmp, "@AGENTS.md\n")
     proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
@@ -1482,6 +1507,8 @@ def main() -> int:
              test_hook_strips_front_matter_from_a_crlf_remit,
              test_hook_names_the_client_of_the_project, test_hook_records_context_not_identity,
              test_a_subagent_start_gives_agents_md_and_nothing_else,
+             test_a_subagent_start_gives_the_review_class_nothing,
+             test_no_agents_md_outside_a_repository,
              test_a_subagent_start_is_silent_when_claude_md_imports_agents_md,
              test_a_session_start_that_cannot_resolve_still_gives_agents_md,
              test_a_failing_agents_md_layer_on_the_error_path_is_said,

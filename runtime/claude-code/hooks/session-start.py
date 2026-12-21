@@ -110,26 +110,34 @@ def read_payload() -> object:
         return {}
 
 
-def toplevel_of(cwd: str) -> str:
-    """The git toplevel of `cwd`, else `cwd` itself. Asked of git directly, never of identity.py: this is the path taken
-    when identity.py refused or must not be loaded, and a session that started below the toplevel still has its
-    AGENTS.md at the top."""
+def toplevel_of(cwd: str) -> str | None:
+    """The git toplevel of `cwd`, or None where git names none. Asked of git directly, never of identity.py: this is
+    the path taken when identity.py refused or must not be loaded, and a session that started below the toplevel still
+    has its AGENTS.md at the top. None, never `cwd`, outside a repository: a scratch directory, $HOME or an unpacked
+    archive is no working copy, and its AGENTS.md is nobody's project rules (review of #915, F6)."""
     try:
         p = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                            timeout=GIT_RULES_CALL_S, stdin=subprocess.DEVNULL, check=False)
     except (OSError, ValueError, subprocess.SubprocessError):
-        return cwd
-    top = p.stdout.strip() if p.returncode == 0 else ""
-    return top or cwd
+        return None
+    return (p.stdout.strip() if p.returncode == 0 else "") or None
+
+
+# The review class's agent file omits the project's instruction files unconditionally (agent-fabric ADR-020 §5 rule 9):
+# what a reviewer needs of a project is the card, the brief, the lenses and the tree. Giving it AGENTS.md here would
+# undo that blindness for exactly the projects that keep their rules in AGENTS.md alone (review of #915, F5).
+REVIEW_CLASS = "code-review"
 
 
 def subagent_start(payload: object) -> int:
     """SessionStart never runs for a dispatched subagent, a SubagentStart hook's additionalContext does (measured on
     Claude Code 2.1.332, every dispatch shape), and the harness loads no AGENTS.md for it. So the mode gives that layer and
     nothing of the session's work: no shell export or seal, no identity, no binding read or write (a subagent
-    reading the binding is how a scratch checkout once became the login's working copy), no other layer. A failure
-    prints nothing on stdout: a subagent is never blocked."""
+    writing the binding is how a scratch checkout once became the login's working copy), no other layer; and to the
+    review class, nothing at all. A failure prints nothing on stdout: a subagent is never blocked."""
     try:
+        if isinstance(payload, dict) and payload.get("agent_type") == REVIEW_CLASS:
+            return 0
         cwd = payload.get("cwd") if isinstance(payload, dict) else None
         lines = agents_md_layer(toplevel_of(cwd if isinstance(cwd, str) and cwd else os.getcwd()))
         if lines:

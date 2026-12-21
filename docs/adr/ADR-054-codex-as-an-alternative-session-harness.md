@@ -192,7 +192,10 @@ ADR-038's line: no login holds a secret it does not need.
     owner's own (A 2026-12-20). A subagent's start runs no
     SessionStart, so the same hook runs on SubagentStart and gives a
     dispatched worker that `AGENTS.md`, under the same conditions, and
-    nothing else: no binding, no remit, no other layer. A session start
+    nothing else: no binding, no remit, no other layer; the review class
+    gets nothing, its agent file omitting the project's instruction
+    files (ADR-020 §5 rule 9), and a directory no repository holds is no
+    working copy, so its `AGENTS.md` is never given. A session start
     whose binding cannot be resolved still gives `AGENTS.md`, or one
     line saying it was not loaded (A 2026-12-20).
 

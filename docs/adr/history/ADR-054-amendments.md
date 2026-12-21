@@ -47,9 +47,12 @@ review class. That was read from each subagent's transcript. No
 subagent transcript held the SessionStart text or an `agent-fabric:`
 line, and the parent's held both. Claude Code loads only `CLAUDE.md`
 for a subagent, so a project that keeps its rules in `AGENTS.md` alone
-gave its workers and reviewers none of them. The workspace settings
+gave its workers none of them. The workspace settings
 register `session-start.sh` on SubagentStart. In that mode the hook
-gives the worker only `AGENTS.md`, found from the payload's cwd
+gives the worker only `AGENTS.md`, never to the review class, which
+stays without the project's instruction files (ADR-020 §5 rule 9;
+review of #915, F5), and never from a directory outside a repository
+(F6). It is found from the payload's cwd
 without the identity resolver, so a binding refusal cannot cost the
 worker the file, and it writes nothing. The code and its cases come
 from python-dev on a `for/` branch. A project removes its import only
