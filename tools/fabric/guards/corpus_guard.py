@@ -5,7 +5,7 @@ tree against HEAD) and pre-push (each pushed commit against its first parent), s
 A tree is in the operator form when its old side holds the pointer FILE at .agent-fabric/memory, or when the registry the
 hook reads keeps the project's corpus in the operator: the pointer needs no operator, the registry needs no pointer, and
 either one refuses (rule 3). Removing the pointer is admitted only where a readable registry says the default: a
-project that turns private returns to it that way (ADR-075 §7), and an unreadable registry is no such word. In the
+project that passes to another client returns to it that way (ADR-075 §7), and an unreadable registry is no such word. In the
 operator repository itself a corpus under projects/<id>/memory/ is admitted only for a project its own new registry
 declares in the operator form: a corpus nothing reads is a copy waiting to drift.
 
