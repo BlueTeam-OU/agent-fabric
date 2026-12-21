@@ -423,6 +423,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-20 — a public project's corpus lives in the operator,
   `projects/<id>/memory/`, its logical names unchanged (§3, rule 1;
   ADR-075).
+- A 2026-12-21 — every project of the operator's own client keeps its
+  corpus in the operator, the operator repository itself excepted, a
+  customer's in its own tree (§3, rule 1;
+  ADR-075).
 - Keywords: memory, knowledge, slice, drain, harvest, assemble, roles_class,
   domain, solution, rationale, workflow, threads, INDEX, provenance,
   watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own.
@@ -1932,19 +1936,26 @@ its record disagree, the record wins. Look it up, never read it whole:
   changed key refused (rule 2).
 - Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
 
-### ADR-075 — A public project's memory lives in the operator repository (Proposed)
+### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)
 
-- A project whose repository is public keeps its drained corpus in the
-  operator repository at `projects/<id>/memory/`, declared in the
-  registry's `memory` field, which `layout.project_memory_root` honours
-  (§5 rules 1, 2).
+- Every project of the operator's own client, public or private, keeps
+  its drained corpus in the operator repository at
+  `projects/<id>/memory/`, declared in the registry's `memory` field,
+  which `layout.project_memory_root` honours; the operator repository
+  itself keeps the default (§5 rules 1, 2).
+- Lint warns on an operator's project still on the default form (§5
+  rule 2).
 - Never for another client's project: its corpus stays in that client's
   private repositories (§5 rule 2; ADR-045 rule 6).
-- The public tree carries a pointer file at `.agent-fabric/memory`
+- A drain's project halves are commits on the operator's one drain pull
+  request (§6).
+- The project's tree carries a pointer file at `.agent-fabric/memory`
   naming the location; a slice keeps its logical name
   `.agent-fabric/memory/<role>/…` in every drain key (§5 rules 3, 4).
 - Guard: hooks refuse a corpus file or a removed pointer (but on a registry back at the default), lint reports a
   stale in-tree corpus or a disagreeing pointer, offline suite cases; no
   live visibility read (§5 rule 5).
 - Remits, taxonomy and hygiene files stay in the tree (§5 rule 6).
-- Keywords: public repository, private facts, corpus location, operator memory, pointer.
+- A 2026-12-21 — every project of the operator's own client, not only a
+  public one (§5 rule 2).
+- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer.
