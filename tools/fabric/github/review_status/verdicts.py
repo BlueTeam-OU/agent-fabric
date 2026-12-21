@@ -70,13 +70,14 @@ def uncounted_v2(review: dict, repo: str | None = None) -> str:
     """Why a review whose first line opens a v2 marker is not coverage of the commit it is on, or "" when it is (or
     when it is no v2 review). The marker's head must be the commit the review was posted on: post-review writes both
     from one header, so a disagreement is a review that did not come from it. `repo` (owner/name) lets a path an
-    imported history brought in count as read when the cwd is a clone of it (review_coverage.counts); without it a
-    "not read" path is not covered."""
+    imported history brought in, or a drain's writers file whose shape passes the machine check, count as read when the cwd is a
+    clone of it (review_coverage.not_counted_because, whose reason names the first failing key); without it a "not read" path is not covered."""
     v2 = review_coverage.read_review(review.get("body") or "")
     if v2 is None:
         return ""
-    if not review_coverage.counts(v2, repo):
-        return v2.why_not[:200]
+    why = review_coverage.not_counted_because(v2, repo)
+    if why:
+        return why[:200]
     # Its reviewer was told to raise no finding and post-review refuses one that does, so it read nothing of base..head
     # for defects: counted here it would stand as the engine's review of a head whose new commits nobody may have
     # reviewed (gates 4 and 4b). Gate 4c reads its judgements through arm_findings, not through this.

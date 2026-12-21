@@ -559,6 +559,95 @@ def main() -> int:
               not rc.review_counts(review(first, second, {}, NOT_READ_ALL), d, [t1]))
         check("(control) the first import counts on its own tip", rc.review_counts(review(d_base, first, {}, NOT_READ_ALL), d, [t1]))
 
+        print("a drain's writers file counts as read when its shape passes the check (j360); the reason names the first failing key")
+        WF = ".agent-fabric/memory/drain-writers.json"
+        SLICE = ".agent-fabric/memory/alpha/solution/one.md"
+        good_writer = {"agent": "python-dev-03", "host": "develop-qzapp", "observed": "2026-12-14"}
+
+        def drain_repo(name: str, writers, slice_text: str = "---\nname: one\n---\n## First\n\nText.\n\n## Second\n\nMore.\n",
+                       extra: dict | None = None, path: str = WF) -> tuple[str, str, str]:
+            """(repo, base, head): the base has the slice, the head adds the writers file `path` (text or a dict) beside the report."""
+            r = repo_at(name)
+            b = icommit(r, "base", {SLICE: slice_text, "own.py": "own\n"})
+            text = writers if isinstance(writers, str) else json.dumps(writers)
+            return r, b, icommit(r, "the drain", {path: text, **(extra or {})})
+
+        def writers_review(b: str, h: str, path: str = WF) -> rc.Review:
+            """A drain-shaped review: the writers file is the one path the block marks not read (named), the rest read."""
+            return review(b, h, {path: {"status": "not read", "reason": "machine-checked writers file"}}, {"status": "read", "reason": ""})
+
+        ok_doc = {f"{SLICE}#First": good_writer, f"{SLICE}#Second": {**good_writer, "agent": "web-dev-01", "observed": "2026-02-28"}}
+        dr, db, dh = drain_repo("drain-ok", ok_doc)
+        check("(control) with no writers file named for the repository, the review is not counted, as before",
+              not rc.review_counts(writers_review(db, dh), dr, []))
+        check("a drain-shaped range whose writers file passes the check counts as coverage of the head",
+              rc.review_counts(writers_review(db, dh), dr, [], [WF]))
+        er, eb, eh = drain_repo("drain-empty3", {})
+        check("an empty writers object passes", rc.review_counts(writers_review(eb, eh), er, [], [WF]))
+        check("the unnamed variant: a not-read default covers it the same way", rc.review_counts(
+            review(db, dh, {}, NOT_READ_ALL), dr, [], [WF]))
+        check("a not-read path that is no writers file is not covered by it", not rc.review_counts(
+            review(db, dh, {"own.py": {"status": "not read", "reason": "x"}, WF: {"status": "not read", "reason": "x"}}, {"status": "read", "reason": ""}),
+            dr, [], [WF]))
+
+        def why_not(repo: str, b: str, h: str, files=(WF,)) -> str:
+            return rc.judge_review(writers_review(b, h), repo, [], files)
+
+        r1, b1, h1 = drain_repo("drain-heading", {f"{SLICE}#No such heading": good_writer, f"{SLICE}#First": good_writer})
+        why = why_not(r1, b1, h1)
+        check("a key whose heading the head lacks: not covered, the reason names the key", "No such heading" in why and why != "", why)
+        r2, b2, h2 = drain_repo("drain-outside", {f"{SLICE}#First": good_writer, "operator/memory/domains/x.md#First": good_writer})
+        why = why_not(r2, b2, h2)
+        check("a key outside the repository's tree: not covered, named", "operator/memory/domains/x.md" in why, why)
+        r3, b3, h3 = drain_repo("drain-extra", {f"{SLICE}#First": {**good_writer, "note": "x"}})
+        why = why_not(r3, b3, h3)
+        check("a value with an extra field: not covered, named", f"{SLICE}#First" in why and "exactly" in why, why)
+        r3b, b3b, h3b = drain_repo("drain-missing", {f"{SLICE}#First": {"agent": "python-dev-03"}})
+        check("a value with a field missing is not covered either (the closed shape)", "exactly" in why_not(r3b, b3b, h3b), why_not(r3b, b3b, h3b))
+        r4, b4, h4 = drain_repo("drain-date", {f"{SLICE}#First": {**good_writer, "observed": "2026-13-40"}})
+        why = why_not(r4, b4, h4)
+        check("a malformed observed date: not covered, named", "observed" in why and f"{SLICE}#First" in why, why)
+        r4b, b4b, h4b = drain_repo("drain-date2", {f"{SLICE}#First": {**good_writer, "observed": "2026-1-4"}})
+        check("a date not written YYYY-MM-DD: not covered", "observed" in why_not(r4b, b4b, h4b), why_not(r4b, b4b, h4b))
+        r4c, b4c, h4c = drain_repo("drain-agent", {f"{SLICE}#First": {**good_writer, "agent": "Not A Login"}})
+        check("an agent that is no login: not covered", "agent" in why_not(r4c, b4c, h4c), why_not(r4c, b4c, h4c))
+        r4d, b4d, h4d = drain_repo("drain-host", {f"{SLICE}#First": {**good_writer, "host": "bad host"}})
+        check("a host that is no host: not covered", "host" in why_not(r4d, b4d, h4d), why_not(r4d, b4d, h4d))
+        r5, b5, h5 = drain_repo("drain-nofile", {f"{SLICE}#First": good_writer, f"{SLICE.replace('one', 'gone')}#First": good_writer})
+        check("a key whose file is not at the head: not covered, named", "gone.md" in why_not(r5, b5, h5), why_not(r5, b5, h5))
+        r6, b6, h6 = drain_repo("drain-badjson", "{ not json")
+        check("a writers file that is no JSON: not covered", why_not(r6, b6, h6) != "" and not rc.review_counts(writers_review(b6, h6), r6, [], [WF]))
+        r6b, b6b, h6b = drain_repo("drain-dupkey", '{"a.md#H": {}, "a.md#H": {}}')
+        check("a key given twice: not covered", why_not(r6b, b6b, h6b) != "")
+        r6c, b6c, h6c = drain_repo("drain-list", "[]")
+        check("a writers file that is no object: not covered", "object" in why_not(r6c, b6c, h6c), why_not(r6c, b6c, h6c))
+        r7, b7, h7 = drain_repo("drain-elsewhere", ok_doc, path="docs/drain-writers.json")
+        check("the same basename outside a corpus root: not covered", not rc.review_counts(
+            writers_review(b7, h7, "docs/drain-writers.json"), r7, [], [WF]))
+        check("(control) the same file at the corpus root the layout names: counted", rc.review_counts(writers_review(db, dh), dr, [], [WF]))
+        check("no clone: not covered", not rc.review_counts(writers_review(db, dh), None, [], [WF]))
+        check("a clone that lacks the review's commits: not covered", not rc.review_counts(writers_review(db, dh), repo_at("drain-empty-clone"), [], [WF]))
+        r8 = repo_at("drain-deleted")
+        b8 = icommit(r8, "base", {SLICE: "## First\n\nx\n", WF: json.dumps({f"{SLICE}#First": good_writer})})
+        h8 = icommit(r8, "the drain deletes the writers file", {WF: None})
+        check("a writers file deleted at the head is never covered", not rc.review_counts(writers_review(b8, h8), r8, [], [WF]))
+        r9 = repo_at("drain-symlink")
+        b9 = icommit(r9, "base", {SLICE: "## First\n\nx\n", "real.json": json.dumps({f"{SLICE}#First": good_writer})})
+        os.makedirs(os.path.join(r9, ".agent-fabric", "memory"), exist_ok=True)
+        os.symlink("../../real.json", os.path.join(r9, WF))
+        ig(r9, "add", "-A")
+        ig(r9, "commit", "-q", "-m", "a link where the file goes")
+        h9 = ig(r9, "rev-parse", "HEAD")
+        check("a symlink at the writers path is no file at the head: not covered", not rc.review_counts(writers_review(b9, h9), r9, [], [WF]))
+        r10, b10, h10 = drain_repo("drain-slice-link", {f"{SLICE.replace('one', 'lnk')}#First": good_writer})
+        os.symlink("one.md", os.path.join(r10, os.path.dirname(SLICE), "lnk.md"))
+        ig(r10, "add", "-A")
+        ig(r10, "commit", "-q", "-m", "a link as the slice")
+        check("a key naming a symlink is no file at the head: not covered", not rc.review_counts(writers_review(b10, ig(r10, "rev-parse", "HEAD")), r10, [], [WF]))
+        r11, b11, h11 = drain_repo("drain-two", ok_doc, extra={"lib/a.py": "a\n"})
+        two = review(b11, h11, {WF: {"status": "not read", "reason": "x"}, "lib/a.py": {"status": "not read", "reason": "y"}}, {"status": "read", "reason": ""})
+        check("the writers file covers only itself: another not-read path keeps the review partial", not rc.review_counts(two, r11, [], [WF]))
+
         print("the reader entry: the policy is the control plane's, the clone is the PR's repository's")
         op = os.path.join(imp_tmp, "operator")
         os.makedirs(os.path.join(op, "policies"))
@@ -588,6 +677,56 @@ def main() -> int:
         check("counts(): clone and policy found, counted", rc.counts(r_def, "acme/widget", w, penv))
         check("counts(): the same review for a repository the policy does not list: not counted", not rc.counts(r_def, "acme/other", w, penv))
         check("counts(): no review, not counted", not rc.counts(None, "acme/widget", w, penv))
+
+        print("the writers files are the control plane's: the registry and the layout name them, never the tree under review")
+        opw = os.path.join(imp_tmp, "operator-w")
+        os.makedirs(os.path.join(opw, "projects"))
+        os.makedirs(os.path.join(opw, "policies"))
+        with open(os.path.join(opw, "policies", "signing.json"), "w", encoding="utf-8") as f:
+            json.dump({"default": {"format": "ssh", "since": None}, "repositories": {}}, f)
+        with open(os.path.join(opw, "projects", "registry.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "projects": {
+                "widget": {"remotes": ["https://github.com/acme/drained"], "memory": ".agent-fabric/memory"},
+                "blueteam-fabric": {"remotes": ["https://github.com/acme/operator"], "memory": ".agent-fabric/memory"},
+                "held": {"remotes": ["https://github.com/acme/held"], "memory": "operator"}}}, f)
+        wenv = {"AGENT_FABRIC_OPERATOR": opw}
+        check("a project's repository: the writers file at its corpus root", rc.writers_files_for("acme/drained", wenv) == [WF], rc.writers_files_for("acme/drained", wenv))
+        check("(any case)", rc.writers_files_for("Acme/Drained", wenv) == [WF])
+        check("the operator's repository: its field corpus too", rc.writers_files_for("acme/operator", wenv) == [WF, "memory/drain-writers.json"], rc.writers_files_for("acme/operator", wenv))
+        check("a project whose corpus the operator holds: no writers file here", rc.writers_files_for("acme/held", wenv) == [], rc.writers_files_for("acme/held", wenv))
+        check("a repository the registry does not hold: none", rc.writers_files_for("acme/else", wenv) == [])
+        check("no registry: none, never a guess", rc.writers_files_for("acme/drained", {"AGENT_FABRIC_OPERATOR": os.path.join(imp_tmp, "nowhere")}) == [])
+        ig(dr, "remote", "add", "origin", "https://github.com/acme/drained.git")
+        check("counts(): the registry's writers file, the clone the PR's: counted", rc.counts(writers_review(db, dh), "acme/drained", dr, wenv))
+        check("counts(): the same review for a repository the registry does not hold: not counted", not rc.counts(writers_review(db, dh), "acme/else", dr, wenv))
+        check("counts(): the clone of another repository is no clone of this one", not rc.counts(writers_review(db, dh), "acme/operator", dr, wenv))
+        check("not_counted_because names the first failing key through the reader's entry",
+              "No such heading" in rc.not_counted_because(writers_review(b1, h1), "acme/drained", (ig(r1, "remote", "add", "origin", "https://github.com/acme/drained.git"), r1)[1], wenv))
+        check("(control) it says nothing for a review that counts", rc.not_counted_because(writers_review(db, dh), "acme/drained", dr, wenv) == "")
+
+        from github.review_status import verdicts as w_verdicts
+        w_was_cwd, w_was_op = os.getcwd(), os.environ.get("AGENT_FABRIC_OPERATOR")
+
+        def gate_row(rev: rc.Review) -> dict:
+            body = "\n".join([rc.format_marker(rev.marker.base, rev.marker.head, CARD, CONFIG), rc.partial_line(rev.coverage), "", rc.render_block(rev.coverage)])
+            return {"body": body, "commit_id": rev.marker.head}
+        try:
+            os.environ["AGENT_FABRIC_OPERATOR"] = opw
+            os.chdir(dr)
+            check("the gate (uncounted_v2) counts the drain-shaped review whose writers file passes", w_verdicts.uncounted_v2(gate_row(writers_review(db, dh)), "acme/drained") == "")
+            os.chdir(r1)
+            check("(control) the same review from a clone whose writers file fails: the gate's reason names the key",
+                  "No such heading" in w_verdicts.uncounted_v2(gate_row(writers_review(b1, h1)), "acme/drained"),
+                  w_verdicts.uncounted_v2(gate_row(writers_review(b1, h1)), "acme/drained"))
+            os.chdir(imp_tmp)
+            check("outside a clone of the repository the reason is the plain partial line",
+                  w_verdicts.uncounted_v2(gate_row(writers_review(db, dh)), "acme/drained").startswith("partial coverage"))
+        finally:
+            os.chdir(w_was_cwd)
+            if w_was_op is None:
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+            else:
+                os.environ["AGENT_FABRIC_OPERATOR"] = w_was_op
 
         print("the readers: the same review counts in the clone and not outside it")
         import results
