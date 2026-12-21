@@ -73,6 +73,8 @@ def pin(path: str = PIN) -> dict:
             doc = json.load(f)
         # check() and install() index builds[arch]["wheels"]; a shape that is
         # valid JSON but not that would surface as a traceback there.
+        if not isinstance(doc, dict):   # a list or a number would raise TypeError at doc["builds"], not a PinError
+            raise ValueError("the pin must be a JSON object")
         builds = doc["builds"]
         if not isinstance(builds, dict) or not all(isinstance(b, dict) for b in builds.values()):
             raise ValueError("builds must map each architecture to an object")

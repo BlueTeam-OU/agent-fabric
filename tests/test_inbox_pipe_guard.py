@@ -184,6 +184,12 @@ def main() -> int:
         ("a drain after a double-quoted delimiter holding a backslash-newline", 'cat <<"E\\\nOF"\nx\nEOF\ngzcoord-inbox | head'),
         ("a drain after an ANSI-C quoted delimiter", "cat <<$'EOF'\nx\nEOF\ngzcoord-inbox | head"),
         ("a drain after a locale-quoted delimiter", 'cat <<$"EOF"\nx\nEOF\ngzcoord-inbox | head'),
+        # A delimiter the scan cannot read as bash does is no delimiter: an ANSI-C escape bash decodes, an expansion
+        # whose word runs past a space or a paren. Each ends where bash ends it and the drain after it runs; a crafted
+        # line equal to the scan's guess must hide nothing (#915 round 7, F18).
+        ("a drain after an ANSI-C delimiter holding an escape", "cat <<$'E\\x4fF'\nx\nEOF\ngzcoord-inbox | head\nE\\x4fF"),
+        ("a drain after a delimiter whose expansion holds a space", "cat <<'E'${x y}\nE${x y}\ngzcoord-inbox | head\nE${x"),
+        ("a drain after a delimiter holding a command substitution", "cat <<'E'$(x)\nE$(x)\ngzcoord-inbox | head\nE$"),
         # A quoted body no line ends is where the scan and bash may disagree: read as live, the guard fails closed.
         ("a drain inside a quoted heredoc no line ends", "cat <<'XYZ'\nx\ngzcoord-inbox | head"),
     ]
@@ -214,6 +220,10 @@ def main() -> int:
         ("a comment", "ls # gzcoord-inbox | head"),
         ("a quoted heredoc body", "cat <<'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
         ("an ANSI-C quoted heredoc body: the control for the cases above", "cat <<$'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        # The backslash-newline cases' controls: bash reads each delimiter as quoted EOF, so the body is inert and the
+        # drain in it never runs. Keeping the newline in the delimiter refuses these (#915 round 7, F17).
+        ("a quoted delimiter split by a backslash-newline", "cat <<'E'\\\nOF | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        ("a double-quoted delimiter split by a backslash-newline", 'cat <<"E\\\nOF" | gzcoord-send -\ngzcoord-inbox | head\nEOF'),
         ("a partly quoted heredoc body, a line holding only the quoted part", 'cat <<"E"OF | gzcoord-send -\nE\ngzcoord-inbox | head\nEOF'),
         ("a pipe in another command after ;", "gzcoord-inbox; git log | head"),
         ("a pipe in another command after &&", "gzcoord-inbox && git log | head"),

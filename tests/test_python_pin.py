@@ -324,6 +324,16 @@ def main() -> int:
         with open(doc, "w", encoding="utf-8") as fh:
             json.dump({"python": "3.14.9", "release": "1", "builds": {}}, fh)
         check("…while an empty builds object still reads", pp.pin(doc)["builds"] == {})
+        for label, top in (("a list", []), ("a number", 3)):
+            with open(doc, "w", encoding="utf-8") as fh:
+                json.dump(top, fh)
+            try:
+                pp.pin(doc)
+                check(f"a pin that is {label} is refused when read", False)
+            except pp.PinError as e:
+                check(f"a pin that is {label} is refused when read", "unreadable" in str(e), e)
+            except TypeError as e:
+                check(f"a pin that is {label} is refused when read", False, e)
 
         evil_prefix = os.path.join(tmp, "evil", "lib")
         try:

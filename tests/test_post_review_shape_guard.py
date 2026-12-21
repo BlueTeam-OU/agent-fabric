@@ -91,6 +91,13 @@ def main() -> int:
         ("a post-review after a delimiter that opens with a backslash-newline",
          "cat <<\\\nEOF\nx\nEOF\nfabric-pr post-review 1 < r.md | tee log"),
         ("a post-review after an ANSI-C quoted delimiter", "cat <<$'EOF'\nx\nEOF\nfabric-pr post-review 1 < r.md | tee log"),
+        # Delimiters the scan cannot read as bash does (#915 round 7, F18): read as none, the post-review after is live.
+        ("a post-review after an ANSI-C delimiter holding an escape",
+         "cat <<$'E\\x4fF'\nx\nEOF\nfabric-pr post-review 1 < r.md | cat\nE\\x4fF"),
+        ("a post-review after a delimiter whose expansion holds a space",
+         "cat <<'E'${x y}\nE${x y}\nfabric-pr post-review 1 < r.md | cat\nE${x"),
+        ("a post-review after a delimiter holding a command substitution",
+         "cat <<'E'$(x)\nE$(x)\nfabric-pr post-review 1 < r.md | cat\nE$"),
         # Mutation S10 (j830): `<<<` stepped one character at a time, so `<< 'x'` at i+1 opened a heredoc that hid the
         # next line; bash reads a here-string, and the line after it runs.
         ("a quoted here-string, then the command", "cat <<< 'x'\nfabric-pr post-review 1 < r.md"),

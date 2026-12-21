@@ -829,7 +829,11 @@ def live_text(cmd: str) -> tuple[str, str]:
             # inside double quotes alike: `<<\<newline>EOF` and `<<E\<newline>OF` are EOF, unquoted. Kept, the newline
             # made a delimiter no line equals and the rest of the command inert (#915 round 6, F12). `$'…'` and `$"…"`
             # are quoting with the `$` dropped: `<<$'EOF'` ends at EOF, not at a line `$EOF` (round 3, section 2).
-            k, parts, quoted = j, [], False
+            # A delimiter whose end the scan cannot predict is read as no delimiter at all: an expansion (`$`, a
+            # backtick) bash keeps literal but whose word bash may read past WORD_END (`'E'${x y}`, `'E'$(x)`), or a
+            # `$'…'` holding an escape bash decodes (`$'E\x4fF'` is EOF). Its body is then live text, so a crafted
+            # later line equal to the scan's guess hides nothing (#915 round 7, F18).
+            k, parts, quoted, unsure = j, [], False, False
             while k < n and cmd[k] not in WORD_END:
                 c = cmd[k]
                 if c == "\\" and cmd[k + 1:k + 2] == "\n":
@@ -839,6 +843,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                     parts.append(cmd[k + 1:k + 2])
                     k += 2
                 elif c == "$" and cmd[k + 1:k + 2] in ("'", '"'):
+                    if cmd[k + 1] == "'":
+                        close = cmd.find("'", k + 2)
+                        unsure = unsure or "\\" in cmd[k + 2:n if close == -1 else close]
                     k += 1
                 elif c == "'":
                     quoted = True
@@ -861,12 +868,13 @@ def live_text(cmd: str) -> tuple[str, str]:
                         m += 1
                     k = m + 1
                 else:
+                    unsure = unsure or c in "$`"
                     parts.append(c)
                     k += 1
             k = min(k, n)
             delim = "".join(parts)
             if delim:
-                pending.setdefault(len(stack), deque()).append((delim, quoted, dash))
+                pending.setdefault(len(stack), deque()).append((delim, quoted and not unsure, dash))
             live.append(cmd[i:k])
             i = k
             continue
