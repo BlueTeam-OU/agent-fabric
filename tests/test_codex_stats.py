@@ -109,12 +109,13 @@ class SessionLogs(Base):
             f.write("".join(json.dumps(e) + "\n" for e in events))
         return path
 
-    def signin(self, account: str) -> None:
+    def signin(self, account: str, written: float = NOW - 2 * DAY) -> None:
         os.makedirs(os.path.join(self.home, ".codex"), exist_ok=True)
         p = os.path.join(self.home, ".codex", "auth.json")
         with open(os.open(p, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
             json.dump({"auth_mode": "chatgpt", "tokens": {"access_token": jwt(int(NOW / 1000) + 3600), "account_id": account,
                                                            "refresh_token": "r"}}, f)
+        os.utime(p, (written / 1000, written / 1000))
 
     @staticmethod
     def tc(at: float, total: int, last: dict | None, limits: dict | None = None) -> dict:
@@ -136,6 +137,33 @@ class SessionLogs(Base):
         self.assertEqual(cell, {"requests": 2, "input": 500, "cache_write": 0, "cache_read": 600, "output": 100, "unknown": 0},
                          "input is what is left of Codex's input after its cached tokens")
         self.assertEqual(c["accounts"][FA]["sources"], {"ledger": 0, "sessions": 2})
+        self.assertEqual(list(c["accounts"]), [FA], "the event 20 days back is outside the window: no unknown account appears for it")
+
+    def test_events_before_the_sign_in_file_was_written_read_unknown(self) -> None:
+        self.signin(ACCT_B, written=NOW - DAY + 5000)   # the account changed after the first event, before the second
+        use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
+        self.log("rollout-1.jsonl", self.tc(NOW - DAY, 5, use), self.tc(NOW - DAY + 9000, 9, use))
+        c = self.tokens()
+        self.assertEqual((c["accounts"][FB]["total"]["requests"], c["accounts"]["unknown"]["total"]["requests"]), (1, 1),
+                         "only what the sign-in can have seen is its account's")
+
+    def test_malformed_events_are_skipped_and_counted_and_the_total_says_unknown(self) -> None:
+        t = NOW - DAY
+        use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
+        bad = {"timestamp": iso(t), "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"total_tokens": "x"}, "last_token_usage": use}}}
+        self.log("rollout-1.jsonl", self.tc(t, 5, use), bad, {"timestamp": iso(t), "type": "event_msg", "payload": "token_count"},
+                 self.tc(t + 1000, 6, {"input_tokens": "x", "cached_input_tokens": 0, "output_tokens": 1}))
+        c = self.tokens()
+        self.assertEqual((c["skipped"], c["total"]["requests"], c["total"]["unknown"]), (2, 2, 1))
+
+    def test_windows_are_told_by_length_whichever_name_carries_them(self) -> None:
+        self.signin(ACCT_A)
+        t = NOW - 3600000
+        limits = {"primary": {"used_percent": 70, "window_minutes": 10080, "resets_at": int(NOW / 1000) + 600},
+                  "secondary": {"used_percent": 5, "window_minutes": 300, "resets_at": int(NOW / 1000) + 600}}
+        self.log("rollout-1.jsonl", self.tc(t, 5, {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}, limits))
+        u = ops.tokens(self.home, days=7, now=NOW, state=self.state)["codex"]["usage"][FA]
+        self.assertEqual((u["five_hour"]["utilization"], u["seven_day"]["utilization"]), (5, 70))
 
     def test_no_sign_in_reads_unknown_and_a_bad_event_is_unknown_not_zero(self) -> None:
         t = NOW - DAY

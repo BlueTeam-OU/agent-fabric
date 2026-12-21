@@ -88,7 +88,7 @@ class Tally:
     def result(self, days: float) -> dict:
         if not self.accounts:
             return {"status": "no-records", "days": days}
-        total = _blank()
+        total = {**_blank(), "unknown": sum(a["unknown"] for a in self.accounts.values())}
         for a in self.accounts.values():
             for k in COUNTS:
                 total[k] += a["total"][k]
@@ -102,14 +102,22 @@ def _count(v: Any) -> int | None:
     return ledger.count(v)
 
 
-def session_account(home: str) -> str | None:
-    """The fingerprint of the ChatGPT account the login's own Codex is signed in to, None when it has no sign-in
-    (or one this module cannot read: the answer is then `unknown`, not a guess)."""
+def session_account(home: str) -> tuple[str, float] | None:
+    """(the fingerprint of the ChatGPT account the login's own Codex is signed in to, when that sign-in's file was
+    last written in ms), None when it has no sign-in or one this module cannot read.
+
+    A rollout names no account, so the sign-in vouches only for what it can have seen: events at or after the
+    file's mtime. Earlier ones may be another account's (a `codex logout` and `login` between) and read `unknown`;
+    a token refresh rewrites the file too, which errs the same way, toward unknown and never toward a wrong account.
+    Only the account id is kept of the file (it holds a refresh token): ADR-053 rule 3 keeps `~/.codex` from the
+    review engine, and this read is the tokens op's, which is raised in the PR as the rule's owner's to scope."""
+    path = os.path.join(home, ".codex")
     try:
-        _access, account, _exp = chatgpt_signin.read_signin(os.path.join(home, ".codex"))
+        _access, account, _exp = chatgpt_signin.read_signin(path)
+        mtime = os.stat(os.path.join(path, "auth.json")).st_mtime * 1000
     except (chatgpt_signin.Refused, OSError):
         return None
-    return ledger.account_fingerprint(account)
+    return ledger.account_fingerprint(account), mtime
 
 
 def session_logs(root: str) -> list[str] | None:
@@ -153,7 +161,10 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
     files = session_logs(os.path.join(home, ".codex", "sessions"))
     if not files:
         return None
-    account = session_account(home)
+    signin = session_account(home)
+
+    def vouched(ts: float) -> str | None:
+        return signin[0] if signin and ts >= signin[1] else None
     newest: tuple[float, dict] | None = None
     for f in files:
         try:
@@ -179,6 +190,7 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
                 continue
             payload = js.get(ev, "payload")
             if not isinstance(payload, dict):
+                tally.skipped += 1
                 continue
             if js.get(ev, "type") == "turn_context":
                 m = payload.get("model")
@@ -197,22 +209,25 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
             total = (info.get("total_token_usage") or {}).get("total_tokens") if isinstance(info, dict) \
                 and isinstance(info.get("total_token_usage"), dict) else None
             last = info.get("last_token_usage") if isinstance(info, dict) else None
-            if _count(total) is None or not isinstance(last, dict) or total == last_total:
-                continue   # no usage, or the same total repeated
+            if info is None or total == last_total:
+                continue   # no usage reported yet, or the same total repeated (a rate-limit refresh)
+            if _count(total) is None or not isinstance(last, dict):
+                tally.skipped += 1
+                continue
             last_total = total
             if not since <= ts <= now:
                 continue
             fields = {k: last.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens")}
             if any(_count(v) is None for v in fields.values()) or fields["cached_input_tokens"] > fields["input_tokens"]:
-                tally.add("sessions", account, ts, model, None)
+                tally.add("sessions", vouched(ts), ts, model, None)
                 continue
-            tally.add("sessions", account, ts, model,
+            tally.add("sessions", vouched(ts), ts, model,
                       {"input": fields["input_tokens"] - fields["cached_input_tokens"], "cache_read": fields["cached_input_tokens"],
                        "cache_write": 0, "output": fields["output_tokens"]})
     if newest is None:
         return {"status": "no-limits"}
     ts, limits = newest
     by_minutes = {w["minutes"]: w for w in (_window(limits.get(k), now / 1000) for k in ("primary", "secondary")) if w}
-    out: dict[str, Any] = {"status": "ok", "as_of": util.iso_ms(ts), "account": account,
+    out: dict[str, Any] = {"status": "ok", "as_of": util.iso_ms(ts), "account": vouched(ts),
                            "five_hour": by_minutes.get(FIVE_HOUR_MIN), "seven_day": by_minutes.get(SEVEN_DAY_MIN)}
     return out
