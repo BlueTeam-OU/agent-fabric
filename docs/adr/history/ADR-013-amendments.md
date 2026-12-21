@@ -99,3 +99,13 @@ matter from method, so a public tree must hold no corpus at all. The engine chan
 honours the registry and the pointer; the hooks and lint guard the two (ADR-075 §5 rule 5). The cost the record
 accepts: such a project's `solution` slices are no longer versioned with the tree they describe, though they are
 still judged against its working copy.
+
+### Amendment 2026-12-21 — Every project of the operator's own client keeps its corpus in the operator
+
+§3 and §5 rule 1 said the operator form was for a project whose repository is public. It is now for
+every project of the operator's own client, public or private, the operator repository itself excepted;
+a customer's project keeps its corpus in its own tree, as ADR-045 §5 rule 6 already required. The
+owner widened the move on 2026-12-21, before ADR-075 was accepted: only the operator is an operator,
+a customer is not, and visibility is a setting a repository can change, so where the operator's
+knowledge lives should not follow it. The engine needs nothing new to hold the corpus there; lint
+gains a warning for an operator's project still on the default form (ADR-075 §5 rule 2).
