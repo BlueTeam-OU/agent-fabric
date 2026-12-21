@@ -658,9 +658,14 @@ def test_no_agents_md_outside_a_repository(tmp: str) -> None:
         fh.write("LOOSE-MARKER rule\n")
     env = {**env, "GIT_CEILING_DIRECTORIES": tmp}
     proc = run_hook({"hook_event_name": "SubagentStart", "cwd": loose}, env)
-    assert proc.returncode == 0 and proc.stdout == "", proc.stdout
+    # Silence, not a "not loaded" report: no repository is an answer, not a failure (round 5, F12).
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == "", (proc.stdout, proc.stderr)
     ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": loose}, env))
-    assert "could not resolve" in ctx and "LOOSE-MARKER" not in ctx, ctx
+    assert "could not resolve" in ctx and "LOOSE-MARKER" not in ctx and "was not loaded" not in ctx, ctx
+    # A GIT_DIR exported into the session does not turn a working copy's file into silence.
+    env2, wc, _ = _subagent_env(os.path.join(tmp, "wc2"), "# own rules, no import\n", root=os.path.join(tmp, "no-such-root"))
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, {**env2, "GIT_DIR": os.path.join(tmp, "nope")}))
+    assert "AGENTS-MD-MARKER rule" in ctx, ctx
 
 
 def test_a_git_failure_is_said_not_taken_for_no_repository(tmp: str) -> None:
@@ -676,6 +681,7 @@ def test_a_git_failure_is_said_not_taken_for_no_repository(tmp: str) -> None:
     env = {**env, "PATH": stub + os.pathsep + env.get("PATH", "")}
     ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, env))
     assert "could not resolve" in ctx and "AGENTS.md of this working copy was not loaded" in ctx, ctx
+    assert "dubious ownership" in ctx, ctx   # the reason, not only the fact (round 5, F13)
     proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
     assert proc.returncode == 0 and proc.stdout == "" and "AGENTS.md not loaded" in proc.stderr, (proc.stdout, proc.stderr)
 

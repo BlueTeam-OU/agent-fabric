@@ -119,10 +119,13 @@ def toplevel_of(cwd: str) -> str | None:
     Only git's own "not a git repository" is that answer. Any other failure (no git, a timeout, a dubious-ownership
     refusal) raises, so the caller says the file was not loaded instead of passing silence off as "no instructions"
     (review of #915, F9). LC_ALL=C keeps git's message the one matched here."""
+    # GIT_DIR or GIT_WORK_TREE from the session would steer the answer away from the cwd, and a GIT_DIR naming a
+    # missing path reads as "not a git repository": silence for a real working copy (review of #915, round 5).
+    git_env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")} | {"LC_ALL": "C"}
     try:
         p = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                            timeout=GIT_RULES_CALL_S, stdin=subprocess.DEVNULL, check=False,
-                           env={**os.environ, "LC_ALL": "C"})
+                           env=git_env)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise RuntimeError(f"git could not name the working copy: {exc}") from exc
     if p.returncode == 0 and p.stdout.strip():
@@ -271,8 +274,9 @@ def main() -> int:
         # itself, and the working copy is found from the cwd alone. Its own try, since this handler must not fail.
         try:
             lines += agents_md_layer(toplevel_of(cwd if isinstance(cwd, str) and cwd else os.getcwd()))
-        except (Exception, SystemExit):  # noqa: BLE001
-            lines.append("agent-fabric: AGENTS.md of this working copy was not loaded; read it yourself.")
+        except (Exception, SystemExit) as layer_exc:  # noqa: BLE001
+            why = layer_exc.code if isinstance(layer_exc, SystemExit) else layer_exc
+            lines.append(f"agent-fabric: AGENTS.md of this working copy was not loaded ({why}); read it yourself.")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}))
     return 0
 
