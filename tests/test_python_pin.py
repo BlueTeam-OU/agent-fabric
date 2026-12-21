@@ -309,6 +309,22 @@ def main() -> int:
             check("a machine with no pinned build is refused, naming what is pinned", "no pinned build for x86_64" in str(e)
                   and "aarch64" in str(e), e)
 
+        # Valid JSON of the wrong shape reached check() as an AttributeError
+        # (fabric-status printed a traceback). {} is the control: a
+        # well-formed pin with no builds still reads.
+        for label, builds in (("a list", []), ("null", None), ("a build that is a list", {"x86_64": []})):
+            doc = os.path.join(tmp, "shape.json")
+            with open(doc, "w", encoding="utf-8") as fh:
+                json.dump({"python": "3.14.9", "release": "1", "builds": builds}, fh)
+            try:
+                pp.pin(doc)
+                check(f"builds as {label} is refused when the pin is read", False)
+            except pp.PinError as e:
+                check(f"builds as {label} is refused when the pin is read", "unreadable" in str(e), e)
+        with open(doc, "w", encoding="utf-8") as fh:
+            json.dump({"python": "3.14.9", "release": "1", "builds": {}}, fh)
+        check("…while an empty builds object still reads", pp.pin(doc)["builds"] == {})
+
         evil_prefix = os.path.join(tmp, "evil", "lib")
         try:
             pp.install(pin("3.13.15", "evil"), evil_prefix, os.path.join(tmp, "evil-link"), machine="x86_64", fetch=fetch)

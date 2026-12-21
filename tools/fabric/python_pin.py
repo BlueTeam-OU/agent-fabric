@@ -71,6 +71,11 @@ def pin(path: str = PIN) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
+        # check() and install() index builds[arch]["wheels"]; a shape that is
+        # valid JSON but not that would surface as a traceback there.
+        builds = doc["builds"]
+        if not isinstance(builds, dict) or not all(isinstance(b, dict) for b in builds.values()):
+            raise ValueError("builds must map each architecture to an object")
         return {"python": doc["python"], "release": doc["release"], "builds": doc["builds"],
                 "imports": doc.get("imports", [])}
     except (OSError, ValueError, KeyError) as e:
