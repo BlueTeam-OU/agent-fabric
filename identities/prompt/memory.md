@@ -11,8 +11,8 @@ and what to read there first.
 **What is true.** Distilled slices, each a claim with provenance:
 `blueteam-fabric/memory/domains/{role}/` for the field, and
 `<working copy>/.agent-fabric/memory/{role}/` for the system you are
-working on (`blueteam-fabric/projects/<id>/memory/{role}/` for a public
-project). Do not read them up front: ask `memory_find` before changing
+working on (or `blueteam-fabric/projects/<id>/memory/{role}/` where the
+registry puts it). Do not read them up front: ask `memory_find` before changing
 code, config or a decision, `memory_read` for the sections it names, and
 `memory_index` for what exists. `solution` slices decay: where one
 disagrees with the tree, the tree is the fact.

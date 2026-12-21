@@ -663,6 +663,23 @@ def test_no_agents_md_outside_a_repository(tmp: str) -> None:
     assert "could not resolve" in ctx and "LOOSE-MARKER" not in ctx, ctx
 
 
+def test_a_git_failure_is_said_not_taken_for_no_repository(tmp: str) -> None:
+    """git refusing to answer (here: dubious ownership) is an unknown, never "outside a repository": the refused-binding
+    start says the file was not loaded, and SubagentStart says so on stderr (review of #915, F9)."""
+    env, wc, _ = _subagent_env(tmp, None, root=os.path.join(tmp, "no-such-root"))
+    stub = os.path.join(tmp, "stub-bin")
+    os.makedirs(stub)
+    with open(os.path.join(stub, "git"), "w", encoding="utf-8") as fh:
+        fh.write('#!/bin/sh\ncase "$*" in *--show-toplevel*) echo "fatal: detected dubious ownership in repository" >&2;'
+                 ' exit 128;; esac\nexec /usr/bin/git "$@"\n')
+    os.chmod(os.path.join(stub, "git"), 0o755)
+    env = {**env, "PATH": stub + os.pathsep + env.get("PATH", "")}
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, env))
+    assert "could not resolve" in ctx and "AGENTS.md of this working copy was not loaded" in ctx, ctx
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
+    assert proc.returncode == 0 and proc.stdout == "" and "AGENTS.md not loaded" in proc.stderr, (proc.stdout, proc.stderr)
+
+
 def test_a_subagent_start_is_silent_when_claude_md_imports_agents_md(tmp: str) -> None:
     env, wc, _ = _subagent_env(tmp, "@AGENTS.md\n")
     proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
@@ -1509,6 +1526,7 @@ def main() -> int:
              test_a_subagent_start_gives_agents_md_and_nothing_else,
              test_a_subagent_start_gives_the_review_class_nothing,
              test_no_agents_md_outside_a_repository,
+             test_a_git_failure_is_said_not_taken_for_no_repository,
              test_a_subagent_start_is_silent_when_claude_md_imports_agents_md,
              test_a_session_start_that_cannot_resolve_still_gives_agents_md,
              test_a_failing_agents_md_layer_on_the_error_path_is_said,

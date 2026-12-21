@@ -111,16 +111,26 @@ def read_payload() -> object:
 
 
 def toplevel_of(cwd: str) -> str | None:
-    """The git toplevel of `cwd`, or None where git names none. Asked of git directly, never of identity.py: this is
-    the path taken when identity.py refused or must not be loaded, and a session that started below the toplevel still
-    has its AGENTS.md at the top. None, never `cwd`, outside a repository: a scratch directory, $HOME or an unpacked
-    archive is no working copy, and its AGENTS.md is nobody's project rules (review of #915, F6)."""
+    """The git toplevel of `cwd`, or None where git says there is none. Asked of git directly, never of identity.py:
+    this is the path taken when identity.py refused or must not be loaded, and a session that started below the
+    toplevel still has its AGENTS.md at the top. None, never `cwd`, outside a repository: a scratch directory, $HOME or
+    an unpacked archive is no working copy, and its AGENTS.md is nobody's project rules (review of #915, F6).
+
+    Only git's own "not a git repository" is that answer. Any other failure (no git, a timeout, a dubious-ownership
+    refusal) raises, so the caller says the file was not loaded instead of passing silence off as "no instructions"
+    (review of #915, F9). LC_ALL=C keeps git's message the one matched here."""
     try:
         p = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                           timeout=GIT_RULES_CALL_S, stdin=subprocess.DEVNULL, check=False)
-    except (OSError, ValueError, subprocess.SubprocessError):
+                           timeout=GIT_RULES_CALL_S, stdin=subprocess.DEVNULL, check=False,
+                           env={**os.environ, "LC_ALL": "C"})
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"git could not name the working copy: {exc}") from exc
+    if p.returncode == 0 and p.stdout.strip():
+        return p.stdout.strip()
+    if "not a git repository" in p.stderr:
         return None
-    return (p.stdout.strip() if p.returncode == 0 else "") or None
+    first = (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[0]
+    raise RuntimeError(f"git could not name the working copy: {first}")
 
 
 # The review class's agent file omits the project's instruction files unconditionally (agent-fabric ADR-020 §5 rule 9):
