@@ -43,7 +43,7 @@ Choices a reader would otherwise have to guess:
     default branch and licence come from the flags, the title from --title
     (else the sibling's, which the plan flags), `moved_from` is never copied,
     `memory` is never the sibling's but the default, or `projects/<id>/memory`
-    with --corpus operator (a public repository keeps no corpus: ADR-075),
+    with --corpus operator (a project of the operator's own client keeps no corpus in its tree: ADR-075 §5 rule 2),
     and tools (and agent_env / plain_env, where the sibling has them) are
     empty: what a project needs is its own to declare;
   - the sibling's id is replaced where it stands alone as a word, or as the
@@ -135,7 +135,8 @@ def build_entry(like: dict, args: argparse.Namespace, today: str) -> dict:
         "default_branch": args.default_branch,
         "taxonomy": like.get("taxonomy", ".agent-fabric/taxonomy.json"),
         # Never the sibling's: its operator form names its own id, and where a corpus lives is the new project's
-        # repository's to decide (public or not: agent-fabric ADR-075), said by --corpus.
+        # client's to decide (the operator's own client's, but the operator repository: agent-fabric ADR-075 §5 rule 2),
+        # said by --corpus. The flag's default stays the working copy: a customer's project, and lint warns on the other.
         "memory": corpus_place.operator_value(args.id) if args.corpus == "operator" else corpus_place.DEFAULT,
         "integration": f"projects/{args.id}/integration",
         "license": args.license,

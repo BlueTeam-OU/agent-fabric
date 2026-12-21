@@ -184,8 +184,9 @@ and `tests/test_contributors.py` plants each violation.
 A project's knowledge lives in the project's own repository, under
 `.agent-fabric/memory/<role>/` — versioned with the tree it describes,
 under the project's license — unless the project's registry entry keeps
-it in the operator repository at `projects/<id>/memory/<role>/`, as a
-public repository's must (ADR-075); its tree then holds a one-line
+it in the operator repository at `projects/<id>/memory/<role>/`, as
+every project of the operator's own client's must, the operator
+repository itself excepted (ADR-075); its tree then holds a one-line
 pointer at `.agent-fabric/memory`, and the same rule of who may write
 holds there. Who may write it is the **role**, not the
 account: a session launched with `fabric-coordinator` bound
