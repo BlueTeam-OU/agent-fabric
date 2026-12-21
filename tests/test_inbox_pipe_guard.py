@@ -190,6 +190,11 @@ def main() -> int:
         ("a drain after an ANSI-C delimiter holding an escape", "cat <<$'E\\x4fF'\nx\nEOF\ngzcoord-inbox | head\nE\\x4fF"),
         ("a drain after a delimiter whose expansion holds a space", "cat <<'E'${x y}\nE${x y}\ngzcoord-inbox | head\nE${x"),
         ("a drain after a delimiter holding a command substitution", "cat <<'E'$(x)\nE$(x)\ngzcoord-inbox | head\nE$"),
+        # The same inside double quotes: an inner quote belongs to the substitution (#915 round 8, F19).
+        ("a drain after a double-quoted delimiter whose substitution holds a quote",
+         'cat <<"$(echo ")")"\nbody1\n$(echo ))\ngzcoord-inbox | head\n$(echo '),
+        ("a drain after a double-quoted delimiter whose expansion holds a quoted space",
+         'cat <<"E${x:-"a b"}"\nbody1\nE${x:-a b}\ngzcoord-inbox | head\nE${x:-a'),
         # A quoted body no line ends is where the scan and bash may disagree: read as live, the guard fails closed.
         ("a drain inside a quoted heredoc no line ends", "cat <<'XYZ'\nx\ngzcoord-inbox | head"),
     ]

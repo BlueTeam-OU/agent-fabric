@@ -318,6 +318,8 @@ CAUSES = {
                "beside a `<` or the words.",
     "bare": " Refused for: the bare-form rule, the call names fabric-pr with post-review and is not the bare command.",
     "undecided": " Refused for: the guard could not decide (its command table is unreadable).",
+    "heredoc": " Refused for: a heredoc delimiter the walk cannot read as bash does (an expansion, a backtick or an "
+               "escape in the word); spell the delimiter as plain letters, e.g. <<'EOF'.",
 }
 
 
@@ -829,10 +831,11 @@ def live_text(cmd: str) -> tuple[str, str]:
             # inside double quotes alike: `<<\<newline>EOF` and `<<E\<newline>OF` are EOF, unquoted. Kept, the newline
             # made a delimiter no line equals and the rest of the command inert (#915 round 6, F12). `$'…'` and `$"…"`
             # are quoting with the `$` dropped: `<<$'EOF'` ends at EOF, not at a line `$EOF` (round 3, section 2).
-            # A delimiter whose end the scan cannot predict is read as no delimiter at all: an expansion (`$`, a
-            # backtick) bash keeps literal but whose word bash may read past WORD_END (`'E'${x y}`, `'E'$(x)`), or a
-            # `$'…'` holding an escape bash decodes (`$'E\x4fF'` is EOF). Its body is then live text, so a crafted
-            # later line equal to the scan's guess hides nothing (#915 round 7, F18).
+            # A delimiter whose end the scan cannot predict is `unsure`: an expansion (`$`, a backtick, in or out of
+            # double quotes) whose word bash may read past WORD_END (`'E'${x y}`, `"$(echo ")")"`), or a `$'…'` holding
+            # an escape bash decodes (`$'E\x4fF'` is EOF). Its body is still queued, as live text (the inbox guard reads
+            # that), and the post-review guard refuses the call outright, since its walk never visits those lines
+            # (#915 rounds 7-8, F18-F20).
             k, parts, quoted, unsure = j, [], False, False
             while k < n and cmd[k] not in WORD_END:
                 c = cmd[k]
@@ -864,6 +867,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                             parts.append(cmd[m + 1])
                             m += 2
                             continue
+                        # `"$(echo ")")"`: an inner quote belongs to the substitution in bash, not to this one, so a `$` or
+                        # backtick here makes the word as unreadable as outside quotes (#915 round 8, F19).
+                        unsure = unsure or cmd[m] in "$`"
                         parts.append(cmd[m])
                         m += 1
                     k = m + 1
@@ -875,6 +881,11 @@ def live_text(cmd: str) -> tuple[str, str]:
             delim = "".join(parts)
             if delim:
                 pending.setdefault(len(stack), deque()).append((delim, quoted and not unsure, dash))
+            if unsure:
+                # Live text is not enough: the lines up to the scan's guess are taken as one block and never walked, so a
+                # runner (`bash -c '…'`) or an expanded command word after bash's real end would pass. The delimiter is
+                # undecidable, and the call is refused for it (#915 round 8, F20).
+                dynamic = dynamic or "heredoc"
             live.append(cmd[i:k])
             i = k
             continue
@@ -1068,7 +1079,7 @@ def main() -> int:
     except Exception:                       # a guard that cannot decide refuses: over-reporting costs a rephrase
         cause = "undecided"
     if cause:
-        lead = UNNAMED if cause in ("word", "wrapper") and not (VERB in cmd or COMMAND_WORD.search(cmd)) else REASON
+        lead = UNNAMED if cause in ("word", "wrapper", "heredoc") and not (VERB in cmd or COMMAND_WORD.search(cmd)) else REASON
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": lead + CAUSES[cause]}},
                          separators=(",", ":")))

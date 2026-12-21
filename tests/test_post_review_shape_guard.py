@@ -98,6 +98,12 @@ def main() -> int:
          "cat <<'E'${x y}\nE${x y}\nfabric-pr post-review 1 < r.md | cat\nE${x"),
         ("a post-review after a delimiter holding a command substitution",
          "cat <<'E'$(x)\nE$(x)\nfabric-pr post-review 1 < r.md | cat\nE$"),
+        # A double-quoted part holding an expansion (#915 round 8, F19), and the lines an unsure delimiter would
+        # swallow unwalked: a runner and an expanded command word (F20). Each refused for the heredoc itself.
+        ("a post-review after a double-quoted delimiter whose substitution holds a quote",
+         'cat <<"$(echo ")")"\nbody1\n$(echo ))\nfabric-pr post-review 1 < r.md | cat\n$(echo '),
+        ("a runner after an unsure delimiter", "cat <<$'E\\x4fF'\nx\nEOF\nbash -c 'fabric-pr post-review 1 < r.md'\nE\\x4fF"),
+        ("an expanded command word after an unsure delimiter", "cat <<$'E\\x4fF'\nx\nEOF\n$c post-review 1 < r.md\nE\\x4fF"),
         # Mutation S10 (j830): `<<<` stepped one character at a time, so `<< 'x'` at i+1 opened a heredoc that hid the
         # next line; bash reads a here-string, and the line after it runs.
         ("a quoted here-string, then the command", "cat <<< 'x'\nfabric-pr post-review 1 < r.md"),
