@@ -648,7 +648,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                     break
                 i = line_end + 1
             else:
-                (inert if quoted else live).append(" " + cmd[body_start:n] + " ")
+                # No line ended it: the scan and bash disagree about the delimiter, so what follows is read as live,
+                # never inert. A guard that cannot tell where a body ends fails closed (#915 round 3, section 2).
+                live.append(" " + cmd[body_start:n] + " ")
 
     def close_sub(kind: str) -> None:
         unread = pending.pop(len(stack), None)
@@ -823,13 +825,21 @@ def live_text(cmd: str) -> tuple[str, str]:
             # The delimiter is one word with its quotes removed, and quoted if any part of it is: `<<"E"OF` is EOF,
             # quoted, and `<<'a b'` holds a space. Cutting the word at the first closing quote read `<<"E"OF` as `E`,
             # took the body for live text up to the end, and let a later piped drain through (#721 round 3, j1131).
+            # A backslash-newline is a line continuation bash removes before it reads the word, outside quotes and
+            # inside double quotes alike: `<<\<newline>EOF` and `<<E\<newline>OF` are EOF, unquoted. Kept, the newline
+            # made a delimiter no line equals and the rest of the command inert (#915 round 6, F12). `$'…'` and `$"…"`
+            # are quoting with the `$` dropped: `<<$'EOF'` ends at EOF, not at a line `$EOF` (round 3, section 2).
             k, parts, quoted = j, [], False
             while k < n and cmd[k] not in WORD_END:
                 c = cmd[k]
-                if c == "\\":
+                if c == "\\" and cmd[k + 1:k + 2] == "\n":
+                    k += 2
+                elif c == "\\":
                     quoted = True
                     parts.append(cmd[k + 1:k + 2])
                     k += 2
+                elif c == "$" and cmd[k + 1:k + 2] in ("'", '"'):
+                    k += 1
                 elif c == "'":
                     quoted = True
                     close = cmd.find("'", k + 1)
@@ -840,6 +850,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                     quoted = True
                     m = k + 1
                     while m < n and cmd[m] != '"':
+                        if cmd[m] == "\\" and cmd[m + 1:m + 2] == "\n":
+                            m += 2
+                            continue
                         if cmd[m] == "\\" and m + 1 < n and cmd[m + 1] in '$`"\\':
                             parts.append(cmd[m + 1])
                             m += 2

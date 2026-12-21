@@ -86,6 +86,11 @@ def main() -> int:
         ("the same through the dispatcher", "fabric pr --repo o/n post-review 3 < r.md"),
         ("a heredoc fed to bash", "bash <<EOF\nfabric-pr post-review 12 < r.md\nEOF"),
         ("a quoted heredoc fed to bash", "bash <<'EOF'\nfabric-pr post-review 12 < r.md\nEOF"),
+        # bash removes a backslash-newline before it reads the delimiter: the heredoc ends at EOF and the post-review
+        # after it runs (#915 round 6, F12). Mutation: keep the newline in the delimiter.
+        ("a post-review after a delimiter that opens with a backslash-newline",
+         "cat <<\\\nEOF\nx\nEOF\nfabric-pr post-review 1 < r.md | tee log"),
+        ("a post-review after an ANSI-C quoted delimiter", "cat <<$'EOF'\nx\nEOF\nfabric-pr post-review 1 < r.md | tee log"),
         # Mutation S10 (j830): `<<<` stepped one character at a time, so `<< 'x'` at i+1 opened a heredoc that hid the
         # next line; bash reads a here-string, and the line after it runs.
         ("a quoted here-string, then the command", "cat <<< 'x'\nfabric-pr post-review 1 < r.md"),
