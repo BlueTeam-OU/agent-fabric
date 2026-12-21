@@ -723,7 +723,8 @@ def parse_args(argv: list[str]) -> dict:
         raise CtlError("--expect takes a 12-hex setup-token fingerprint (fabric-accounts templates)")
     days = out["days"]
     if days is not None and (op not in ("tokens", "activity") or not math.isfinite(days) or days <= 0):
-        raise CtlError("--days takes a positive number of days, with tokens and activity only")
+        # The first sentence is the Node CLI's, frozen with the wire (tests/fixtures/node-oracle-*); activity's refusal says the whole truth.
+        raise CtlError("--days takes a positive number of days, with tokens only" if op != "activity" else "--days takes a positive number of days")
     if (out["topic"] is not None or out["project"] is not None or out["priority"] is not None) and op not in ("jobs-add", "pool-add"):
         raise CtlError("--topic, --project and --priority go with jobs-add and pool-add only")
     # Not in the defaults: the parser's answer for every other verb is the frozen shape (tests/test_control_frozen.py).
