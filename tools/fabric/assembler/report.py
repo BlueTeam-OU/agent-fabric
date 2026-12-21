@@ -294,8 +294,12 @@ REHOME_RECORD_KEYS = ("section_writers", "applied_corrections", "replaced_sectio
 def read_rehome_report(project: str = layout.FABRIC_PROJECT_ID) -> tuple[dict[str, Any] | None, str | None]:
     """A project's last report (agent-fabric's by default, the re-home pass's): (report, None); (None, None) when there is
     none; (None, why) when there is a file that is no JSON object or cannot be read, which a writer must neither take for
-    absent nor overwrite."""
-    path = layout.project_report_path(project)
+    absent nor overwrite. A corpus whose place this run cannot say (a pointer the registry does not back: ADR-075 §5 rule 3)
+    is such a why too: the re-home pass refuses before it writes a slice where the project's corpus is not."""
+    try:
+        path = layout.project_report_path(project)
+    except LookupError as exc:
+        return None, f"{project}'s corpus has no place this run can write to ({exc})"
     try:
         with open(path, encoding="utf-8") as fh:
             previous = json.load(fh)
@@ -583,16 +587,20 @@ def report(run: Run) -> int:
         layout.project_memory_root(run.project),
         [layout.project_memory_root(p) for p in layout.list_projects() if p != run.project], undrained)
     # The re-homed files are the control plane's corpus: their links are read as that project's, not the drained project's.
-    report["unresolved_links"] += unresolved_links(
-        report.get("rehomed_files") or [], [layout.FABRIC_ROOT], layout.FABRIC_ROOT,
-        layout.project_memory_root(layout.FABRIC_PROJECT_ID),
-        [layout.project_memory_root(p) for p in layout.list_projects() if p != layout.FABRIC_PROJECT_ID], undrained)
+    # Asked only when the run re-homed something: the control plane's corpus may have no place this run can say (its tree's
+    # pointer with an operator that does not back it, ADR-075), and a drain that wrote nothing there must not fail on it.
+    rehomed_files = report.get("rehomed_files") or []
+    if rehomed_files:
+        fabric_corpus = layout.project_memory_root(layout.FABRIC_PROJECT_ID)
+        report["unresolved_links"] += unresolved_links(
+            rehomed_files, [layout.FABRIC_ROOT], layout.FABRIC_ROOT, fabric_corpus,
+            [layout.project_memory_root(p) for p in layout.list_projects() if p != layout.FABRIC_PROJECT_ID], undrained)
     # A section named in prose that its slice lacks (j209): reported beside the links, with the same readers and never a failure.
     report["unresolved_sections"] = unresolved_sections(
         report["files"], [b for b in (layout.working_copy_for(run.project), layout.FABRIC_ROOT) if b],
         layout.project_memory_root(run.project))
-    report["unresolved_sections"] += unresolved_sections(
-        report.get("rehomed_files") or [], [layout.FABRIC_ROOT], layout.project_memory_root(layout.FABRIC_PROJECT_ID))
+    if rehomed_files:
+        report["unresolved_sections"] += unresolved_sections(rehomed_files, [layout.FABRIC_ROOT], fabric_corpus)
     os.makedirs(os.path.dirname(report_path), exist_ok=True)
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)

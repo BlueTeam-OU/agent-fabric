@@ -53,7 +53,7 @@ there; the checks and guards named beside them are here.
 | a commit message or PR description (no machine attribution) | every agent, by writing it right | `policies/ban_generated_by_attribution.sh` on the commits a branch adds |
 | a commit carries a signature (no unsigned commit is pushed or merged, but a history `policies/signing.json` names as imported, ADR-057 §5 rule 10) | every agent, by signing | `policies/githooks/pre-push` on the refs pushed; `tools/fabric/guards/ban_unsigned_commits.py` in CI on the commits a branch adds |
 | a distilled slice under `memory/domains/`, `memory/shared/` | any agent, through a drain (`memory/README.md`) | `tools/fabric/lint.py` demands provenance |
-| `.agent-fabric/` in a managed repository — the project's distilled knowledge (`memory/<role>/`) | the `fabric-coordinator` ROLE, whoever holds it: the drain writes it, every other role reads it | a fence at the keyboard — `policies/githooks/pre-commit` refuses the commit unless the binding holds the role, `commit-msg` records it as `Fabric-Role:` — and a tripwire in CI, `policies/check_agent_fabric_dir_authority.sh`, which reads that trailer; `lint.py` demands provenance |
+| `.agent-fabric/` in a managed repository — the project's distilled knowledge (`memory/<role>/`); in the operator repository also `projects/<id>/memory/`, the corpus of a project that keeps it there (ADR-075) | the `fabric-coordinator` ROLE, whoever holds it: the drain writes it, every other role reads it | a fence at the keyboard — `policies/githooks/pre-commit` refuses the commit unless the binding holds the role, `commit-msg` records it as `Fabric-Role:` — and a tripwire in CI, `policies/check_agent_fabric_dir_authority.sh`, which reads that trailer (for `.agent-fabric/` only: the operator's `projects/<id>/memory/` has the keyboard fence and the hooks' ADR-075 refusal, no CI tripwire yet); `lint.py` demands provenance |
 | `recall.md` for a role | the role itself | authored, exempt from provenance; must stay under `identities/roles/` |
 
 ## Three carve-outs
@@ -183,7 +183,11 @@ and `tests/test_contributors.py` plants each violation.
 
 A project's knowledge lives in the project's own repository, under
 `.agent-fabric/memory/<role>/` — versioned with the tree it describes,
-under the project's license. Who may write it is the **role**, not the
+under the project's license — unless the project's registry entry keeps
+it in the operator repository at `projects/<id>/memory/<role>/`, as a
+public repository's must (ADR-075); its tree then holds a one-line
+pointer at `.agent-fabric/memory`, and the same rule of who may write
+holds there. Who may write it is the **role**, not the
 account: a session launched with `fabric-coordinator` bound
 (`bin/fabric-role bind fabric-coordinator`, from a login shell, then a
 relaunch) may commit under `.agent-fabric/`; any other

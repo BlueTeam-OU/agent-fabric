@@ -5,15 +5,17 @@ query the same index without the MCP layer: build() reads the corpus, Index.find
 far a hit can be trusted.
 
 CONTRACT
-  build(memory_dir, working_copy)  reads exactly two roots: the fabric's memory/ and the working copy's
-                                   .agent-fabric/memory/, from git's COMMITTED tree (committed_tree.py): an uncommitted
+  build(memory_dir, working_copy, project)
+                                   reads exactly two roots: the fabric's memory/ and the project's corpus (the working
+                                   copy's .agent-fabric/memory/, or the operator's projects/<id>/memory when the registry
+                                   keeps it there: ADR-075), from git's COMMITTED tree (committed_tree.py): an uncommitted
                                    slice, which no lint has seen, is not served, and a link has no path to follow. A root
                                    git cannot give is not served, said on stderr and in Index.unread. Nothing is written,
                                    no network, no model.
   Index.find(query, role, project) the matching sections, best first: the asker's role and project before the
                                    rest, BM25 within; one best section per slice; a cue shown once. Each is a Hit
                                    with its score, its coverage of the query and its band.
-  slice ids                        "memory/…" for the fabric's, ".agent-fabric/memory/…" for the working copy's;
+  slice ids                        "memory/…" for the fabric's, ".agent-fabric/memory/…" for the project's, wherever kept;
                                    a caller's id is looked up among those loaded and never joined to a path. An
                                    index entry's label maps onto them by index_slice_id.
   What a merge_target correction replaced is gone from the files at drain time (assembler.slices), so serving
@@ -416,20 +418,41 @@ def _project_of(working_copy: str) -> str:
         return ""
 
 
-def build(memory_dir: str, working_copy: str | None) -> Index:
-    """memory_dir is the fabric's memory/ (roots.memory_dir()); working_copy the session's checkout, or None. Both are read
-    from git's committed tree (ADR-049 rule 6), never from the working tree."""
+def build(memory_dir: str, working_copy: str | None, project: str | None = None) -> Index:
+    """memory_dir is the fabric's memory/ (roots.memory_dir()); working_copy the session's checkout, or None; project the
+    session's, else the one the checkout resolves to. The project's corpus is where its registry entry keeps it (the
+    checkout's .agent-fabric/memory/, or the operator's projects/<id>/memory: agent-fabric ADR-075), its ids the logical
+    ".agent-fabric/memory/…" either way. Both roots are read from git's committed tree (ADR-049 rule 6), never from the
+    working tree: an operator-held corpus from the operator clone's HEAD."""
     corpus = Index()
     if os.path.isdir(memory_dir):
         files = _committed(corpus, memory_dir, "the fabric's memory/")
         if files is not None:
             _load_root(corpus, files, "memory", layout.FABRIC_PROJECT_ID)
     if working_copy:
-        wc_memory = os.path.join(working_copy, ".agent-fabric", "memory")
-        if os.path.isdir(wc_memory):
-            files = _committed(corpus, wc_memory, "the working copy's .agent-fabric/memory/")
+        project = project or _project_of(working_copy)
+        what = "the working copy's .agent-fabric/memory/"
+        if project:
+            try:
+                wc_memory, place = layout.project_memory_place(project, working_copy)
+            except LookupError as e:
+                wc_memory = ""
+                corpus.unread.append(f"{project}'s corpus: {e}")
+                print(f"fabric-memory: {project}'s corpus is not served: {e}", file=sys.stderr)
+            else:
+                if place == layout.corpus_place.OPERATOR:
+                    what = f"{project}'s corpus in the operator ({wc_memory})"
+        else:
+            try:
+                wc_memory = layout.corpus_place.working_copy_corpus(working_copy)
+            except LookupError as e:
+                wc_memory = ""
+                corpus.unread.append(f"{working_copy}'s corpus: {e}")
+                print(f"fabric-memory: {working_copy}'s corpus is not served: {e}", file=sys.stderr)
+        if wc_memory and os.path.isdir(wc_memory):
+            files = _committed(corpus, wc_memory, what)
             if files is not None:
-                _load_root(corpus, files, ".agent-fabric/memory", _project_of(working_copy))
+                _load_root(corpus, files, layout.CORPUS_KEY, project or "")
                 for rel in sorted(files):
                     role, _, name = rel.partition("/")
                     if name == "INDEX.md":
@@ -446,8 +469,16 @@ INDEX_LINE = re.compile(r"- \[`([^`]+)`\]\([^)]*\) — (.*)")      # used with f
 def index_slice_id(label: str) -> str:
     """The slice id an INDEX.md entry's label names: a fabric slice is linked through the sibling checkout that holds
     the corpus, `../blueteam-fabric/memory/…` since move-plan step D or `../agent-fabric/memory/…` in an index rendered
-    before it (layout.legacy_link_rels), and is loaded as "memory/…" either way. Any other label is its own id."""
+    before it (layout.legacy_link_rels), and is loaded as "memory/…" either way. A project's own slice whose corpus the
+    operator holds (agent-fabric ADR-075) is linked `../blueteam-fabric/projects/<id>/memory/…` and loaded under its
+    logical name ".agent-fabric/memory/…". Any other label is its own id."""
     for lead in (layout.OPERATOR_LINK_PREFIX + "/", layout.FABRIC_LINK_PREFIX + "/"):
         if label.startswith(lead + "memory/"):
             return label[len(lead):]
+    held = OPERATOR_HELD.fullmatch(label)
+    if held:
+        return f"{layout.CORPUS_KEY}/{held.group(1)}"
     return label
+
+
+OPERATOR_HELD = re.compile(re.escape(layout.OPERATOR_LINK_PREFIX) + r"/projects/[^/]+/memory/(.+)")

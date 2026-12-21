@@ -87,3 +87,15 @@ What changed: §2 (Two tiers) and §5 rule 8 said a project's generated index li
 
 Why: those slices are reviews of external tools and lessons learned anywhere, and in another project's index their cues name projects that repository has nothing to do with (the owner, 2026-11-14, on agent-fabric-gateway's review F4). The filter sits where an index is rendered, since three producers add domain entries (written claims, the on-disk sweep, shared rows) and one filter cannot disagree with itself. The record lagged the build; #621's round-3 review (F5) asked for this amendment. j894.
 
+
+### Amendment 2026-12-20 — A public project's corpus lives in the operator
+
+§3's rejected alternative, project knowledge outside the project's tree, now holds for one kind of project: one whose
+repository is public. Its registry entry's `memory` is `projects/<id>/memory`, the corpus lives in the operator
+repository there, and its tree carries a one-line pointer file at `.agent-fabric/memory`. §5 rule 1 says so, and that
+a slice keeps its logical name `.agent-fabric/memory/<role>/…` wherever its file is. The reason is agent-fabric
+ADR-075 §1: an agent's memory drains into the corpus of the tree it was written from, and no pattern tells a company
+matter from method, so a public tree must hold no corpus at all. The engine change: `layout.project_memory_root`
+honours the registry and the pointer; the hooks and lint guard the two (ADR-075 §5 rule 5). The cost the record
+accepts: such a project's `solution` slices are no longer versioned with the tree they describe, though they are
+still judged against its working copy.

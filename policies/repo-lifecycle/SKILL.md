@@ -160,7 +160,10 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    Steps 2 to 4 start from one command, `git fetch` first:
    `<checkout>/bin/fabric-project import --id ID --like SIBLING --client
    CLIENT --remote SSH --remote HTTPS --default-branch B --license SPDX
-   --role ROLE … --title T --working-copy <the project's clone>`. It
+   --role ROLE … --title T --working-copy <the project's clone>`, and
+   `--corpus operator` when the repository is public: its memory corpus
+   then lives in blueteam-fabric's `projects/<id>/memory/` and the clone
+   gets the pointer file instead (agent-fabric ADR-075 §5 rule 2). It
    writes the registry and `projects/<id>/` into the operator tree
    (`AGENT_FABRIC_OPERATOR`, else the login's blueteam-fabric clone) and
    the hashes into the agent-fabric checkout its own `bin/` sits in,
@@ -179,7 +182,8 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    <date>`; `moved_from` never copied):
    `client`, `title`, `remotes` (ssh then https),
    `default_branch`, `taxonomy` (`.agent-fabric/taxonomy.json`), `memory`
-   (`.agent-fabric/memory`), `integration` (`projects/<id>/integration`),
+   (`.agent-fabric/memory`, or `projects/<id>/memory` for a public
+   repository, never a sibling's value), `integration` (`projects/<id>/integration`),
    `license`, `tools` (each with `proof`, `where`, `why`; `roles` to limit
    it; an `install` block with a pinned `sha256` for what an account
    fetches), `agent_env`/`plain_env` for variables, a `note`. Check the
@@ -215,7 +219,9 @@ fabric by `fabric-ref`, so the project's files exist before its CI runs.
    lacks, and for every role when no clone is found; each stub is
    marked `[stub remit]` in the plan and named with its reason on
    stderr; charters are never copied), `memory/` (a
-   drain fills it), `fabric-ref` (one line, a full commit id of this
+   drain fills it; with `--corpus operator` it is the pointer file the
+   import writes, committed as is, and the drain fills the operator's
+   `projects/<id>/memory/`), `fabric-ref` (one line, a full commit id of this
    repository, ADR-011; the import writes origin/main as last fetched).
    The import writes the taxonomy with an empty rule per role, to be
    filled.

@@ -31,7 +31,7 @@ def parse_args() -> argparse.Namespace:
                          "--fabric names (a bare --fabric is engine and operator at once), else the engine's operator/, else "
                          "this login's operator clone when the engine keeps no operator/")
     ap.add_argument("--working-copy", action="append", default=[], metavar="[PROJECT=]DIR",
-                    help="the project's checkout; its .agent-fabric/memory/ receives the "
+                    help="the project's checkout; its .agent-fabric/memory/ (or the operator's projects/<id>/memory/ its registry entry names) receives the "
                          "project-scoped classes (default: the agent's binding, or this checkout "
                          "for agent-fabric itself; <the --project's id>=DIR is the same). PROJECT=DIR, repeatable as lint takes it, names another project's checkout: "
                          "its .agent-fabric/hygiene.json is read (none is no list, not a missing one) and the anchor guard "
@@ -190,7 +190,7 @@ def open_layout(args: argparse.Namespace) -> str:
     # project corpora that way. The fabric's own project has one unless --working-copy agent-fabric=DIR names another checkout, which then is the one read.
     args.without_hygiene = [pid for pid in listed if not layout.working_copy_for(pid)]
     if args.without_hygiene and not args.allow_missing_hygiene:
-        looked = (f"beside {os.path.dirname(layout.FABRIC_ROOT)} (a checkout of the project with .agent-fabric/memory/), "
+        looked = (f"beside {os.path.dirname(layout.FABRIC_ROOT)} (a checkout of the project with .agent-fabric/memory, a corpus directory or the pointer file), "
                   "in $AGENT_FABRIC_WORKING_COPY and in this agent's binding")
         sys.exit("assemble: no hygiene list can be found for " + ", ".join(args.without_hygiene)
                  + f"; looked {looked}, and no working copy is known. Put the project's checkout beside the fabric, or pass "
