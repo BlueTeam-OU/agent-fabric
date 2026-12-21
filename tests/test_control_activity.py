@@ -148,6 +148,7 @@ class Transcripts(unittest.TestCase):
         w.transcript("s1", assistant("2026-12-21T02:00:00Z", "r2"), sub="a1")
         # positive control: a session with no subagents directory at all is ordinary
         w.transcript("s2", assistant("2026-12-21T03:00:00Z", "r3"))
+        open(os.path.join(w.projects, "notes.txt"), "w").close()   # a stray file where a session directory would be: ENOTDIR, ordinary
         self.assertEqual(day(w.read(1), "2026-12-21")["active_hours"], 3)
         sub = os.path.join(w.projects, "s1", "subagents")
         for directory in (sub, w.projects):
