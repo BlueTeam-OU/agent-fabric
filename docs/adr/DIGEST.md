@@ -417,7 +417,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   `projects/<id>/memory/`, its logical names unchanged (§3, rule 1;
   ADR-075).
 - A 2026-12-21 — every project of the operator's own client keeps its
-  corpus in the operator, a customer's in its own tree (§3, rule 1;
+  corpus in the operator, the operator repository itself excepted, a
+  customer's in its own tree (§3, rule 1;
   ADR-075).
 - Keywords: memory, knowledge, slice, drain, harvest, assemble, roles_class,
   domain, solution, rationale, workflow, threads, INDEX, provenance,

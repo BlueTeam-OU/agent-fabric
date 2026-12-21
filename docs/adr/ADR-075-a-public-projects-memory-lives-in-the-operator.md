@@ -3,7 +3,7 @@
 **Date:** 2026-12-20
 **Status:** Proposed
 **Decision Makers:** the owner; drafted by fabric-coordinator
-**Scope:** where the drained memory corpus of a project of the operator's own client lives, its repository public or private: the registry's `memory` field, `tools/fabric/layout.py` `project_memory_root` and every reader of the corpus path, the in-tree pointer, the drain, lint and the commit hooks that refuse a corpus in a public tree
+**Scope:** where the drained memory corpus of a project of the operator's own client lives, its repository public or private: the registry's `memory` field, `tools/fabric/layout.py` `project_memory_root` and every reader of the corpus path, the in-tree pointer, the drain, lint and the commit hooks that refuse a corpus in a tree whose corpus is in the operator
 **Pillar:** P1
 **Class:** engine
 
@@ -34,7 +34,8 @@ operator's knowledge lives should not follow it.
 
 A project of the operator's own client, public or private, keeps its
 project memory corpus in the operator repository, at
-`projects/<id>/memory/`, never in its own tree. A project of any other
+`projects/<id>/memory/`, never in its own tree; the operator repository
+itself, whose tree is the operator, keeps the default. A project of any other
 client keeps its corpus in that client's own repositories (ADR-045 §5
 rule 6): a customer is no operator. The operator's registry declares the
 operator form in the project's `memory` field, which the engine now
@@ -56,9 +57,8 @@ history of a project's repository is not rewritten; only its tip moves.
   review ends.
 - **Rewriting a public repository's history.** Not taken: every clone
   on every account breaks; the move changes the tip only.
-- **Public repositories only.** The first draft of this record, widened
-  before acceptance: visibility can change and the guard
-  already ignores it, and the operator's private projects would keep a
+- **Public repositories only.** Rejected: visibility can change and the
+  guard already ignores it, and the operator's private projects would keep a
   corpus each, a drain pull request each, and a corpus that leaves with
   its repository.
 - **Every client's corpus in a private repository of the client.** Not
@@ -146,8 +146,8 @@ second, reviewed corpus, never the drain's output.
 ## 8. Decision Status
 
 Proposed. The owner chose the move for the three public
-repositories (agent-fabric, InterWeave, agent-fabric-fleetdeck), and
-then widened it to every project of the
+repositories (agent-fabric, InterWeave, agent-fabric-fleetdeck) and every
+other project of the
 operator's own client, a customer's projects excepted; the record waits
 on the owner's acceptance of these rules. The public repositories move
 first and the private ones after them, each project's copy and registry
@@ -176,4 +176,4 @@ The body above reads current; each change's full note is in [history/ADR-075-ame
 
 | Date | Amendment | Effect |
 |---|---|---|
-| 2026-12-21 | Every project of the operator's own client, not only a public one | §1, §2, §3, §6, §7, §8 and §5 rule 2: the operator form for every project of the operator's own client, the operator repository excepted; lint warns on one still on the default; a customer's projects never; a drain's project halves are commits on the operator's one drain pull request |
+| 2026-12-21 | Every project of the operator's own client, not only a public one | title, Scope, §1, §2, §3, §4, §6, §7, §8 and §5 rule 2: the operator form for every project of the operator's own client, the operator repository excepted; lint warns on one still on the default; a customer's projects never; a drain's project halves are commits on the operator's one drain pull request |

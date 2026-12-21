@@ -7,7 +7,8 @@ The full notes; the ADR's body reads current and its Amendments table lists them
 §5 rule 2 required the operator form of a project whose repository is public. It now requires it of
 every project of the operator's own client, public or private, the operator repository itself excepted,
 and lint warns on one still on the default form; a customer's project never declares it, as before.
-§1, §2, §3, §6, §7 and §8 read accordingly: a drain's project halves become commits on the operator's
+The title, the Scope line, §1, §2, §3, §4, §6, §7 and §8 read accordingly (§3 keeps "public repositories
+only" as a rejected alternative, §8 no longer narrates the widening): a drain's project halves become commits on the operator's
 one drain pull request, the public repositories move first and the private ones after, and the way
 back to the default is a project passing to another client. The owner's word, 2026-12-21, before
 acceptance: only the operator is an operator, a customer is not, and a customer's memory keeps the
