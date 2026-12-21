@@ -8,6 +8,7 @@ ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -35,6 +36,7 @@ scrub_process_env()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW = os.path.join(ROOT, "bin", "fabric-review")
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import ledger  # noqa: E402
 import review_codex  # noqa: E402
 from github.review_status.config import REVIEW_MARKER  # noqa: E402
 from github.review_status.verdicts import unavailable_of  # noqa: E402 — the one parser, the arm's
@@ -1681,7 +1683,7 @@ def main() -> int:
               "job_id", "project", "repository", "pr", "review_id", "review_round", "evidence", "base_sha", "head_sha",
               "started_at", "session_id", "agent_id", "agent_type", "tool_use_id", "status", "status_source",
               "completed_at", "wall_time", "turns", "input", "cache_write", "cache_read", "output", "reasoning",
-              "first_turn_context", "model", "provider", "effort"}
+              "first_turn_context", "model", "provider", "effort", "account"}
         fresh_ledger(); set_pr(); mode("ok")
         with open(usage_json, "w") as f:
             json.dump({"input_tokens": 1000, "cached_input_tokens": 600, "cache_write_input_tokens": 100,
@@ -1700,6 +1702,7 @@ def main() -> int:
         check("…the tokens: input is what is left after the cached and the cache-write tokens; reasoning inside output",
               (row.get("input"), row.get("cache_read"), row.get("cache_write"), row.get("output"), row.get("reasoning"))
               == (300, 600, 100, 50, 30), row)
+        check("…no account id in the environment: the row's account is null (read as unknown), not a default", row.get("account") is None, row)
         check("…what the events do not give is unknown, not 0 or a guess: turns, first_turn_context, agent ids",
               all(row.get(k) is None for k in ("turns", "first_turn_context", "agent_id", "agent_type", "tool_use_id",
                                                "repository", "description")), row)
@@ -1714,6 +1717,19 @@ def main() -> int:
               and isinstance(row.get("wall_time"), float) and row["wall_time"] >= 0, row)
         check("…no brief or answer text in it", "app.py" not in json.dumps(row) and "scenario" not in json.dumps(row), row)
         check("…the ledger file is private", os.stat(ledger_file).st_mode & 0o777 == 0o600, oct(os.stat(ledger_file).st_mode))
+
+        fresh_ledger(); set_pr(); mode("ok")
+        r = run("7", req, env={**env0, "AGENT_FABRIC_CODEX_ACCOUNT_ID": acct.upper()})
+        rows = ledger_rows()
+        row = rows[0] if len(rows) == 1 else {}
+        fpr = hashlib.sha256(acct.encode()).hexdigest()[:12]
+        check("an account id in the environment: the row names the account by a 12-hex fingerprint of the lowercased id, "
+              "and holds neither the id nor any part of it",
+              row.get("account") == fpr and acct not in json.dumps(row) and acct.upper() not in json.dumps(row)
+              and acct[:8] not in json.dumps(row), (r.stderr, row))
+        check("the fingerprint is ledger.account_fingerprint's, a different account gets a different one",
+              ledger.account_fingerprint(acct) == fpr
+              and ledger.account_fingerprint("1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d") != fpr)
 
         # The row builder on its own: two runs (a capacity retry) sum; a brief with the dispatch header gives the header's.
         streams: list[str] = []

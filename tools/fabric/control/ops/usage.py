@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping
 
 import ledger  # noqa: E402 — util puts tools/fabric on sys.path
 from . import util
+from . import codex_stats
 from gzcoord import gzmsg, jsvalues as js  # noqa: E402 — util puts tools/fabric on sys.path
 from gzcoord.inbox_parts.tokens import synced_var  # noqa: E402
 
@@ -514,7 +515,7 @@ def _num0(v: Any) -> float | int:
 ENGINE_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
-def ledger_tokens(file: str, since: float, now: float) -> dict:
+def ledger_tokens(file: str, since: float, now: float, codex: codex_stats.Tally | None = None) -> dict:
     """The dispatch ledger's rows (tools/fabric/ledger.py, row v1) in input-token
     equivalents, as the models above:
 
@@ -531,6 +532,9 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
                 unknown is not 0; lines that were not a v1 row, or held a count that is not a number,
                 or a purpose or engine that is not a name; rows with no usable completed_at/started_at
                 (left out of by_purpose only)
+
+    With `codex` (a codex_stats.Tally) every Codex row in the window is also added to it, by the row's `account`
+    (absent on a row written before the field: unknown), its day and its model.
 
     A null cache count is 0 (a Codex row has no cache write); a count that is something else is skipped.
     A row is in the window by its completed_at, else its started_at."""
@@ -567,6 +571,8 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
             continue
         if not since <= ts <= now:
             continue
+        if codex is not None and engine == "codex":
+            codex.add("ledger", row.get("account"), ts, row.get("model"), c if known else None)
         t = by_purpose.setdefault(purpose, {}).setdefault(engine, {"rows": 0, "unknown": 0, **{k: 0 for k in c}, "equiv": 0})
         t["rows"] += 1
         counted += 1
@@ -584,15 +590,28 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
 def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None = None, state: str | None = None) -> dict:
     """The models' tokens from the session transcripts and, with `state` (the login's state directory), the
     dispatch ledger's beside them (ledger_tokens). Without `state` the ledger is not read: a caller that names
-    no state directory is not handed whatever the account running it has."""
+    no state directory is not handed whatever the account running it has. `codex` is the Codex provider's own
+    path (codex_stats.py): the ledger's Codex rows (with `state`) and the login's Codex session logs, per ChatGPT
+    account, UTC day and model; always present, `no-records` when there is nothing."""
     result = _transcript_tokens(home, days, now)
+    home = os.path.expanduser("~") if home is None else home
+    now = time.time() * 1000 if now is None else now
+    since = now - days * 86400000
+    tally = codex_stats.Tally()
     if state is not None:
-        now = time.time() * 1000 if now is None else now
         try:
-            result.update(ledger_tokens(os.path.join(state, ledger.FILE), now - days * 86400000, now))
+            result.update(ledger_tokens(os.path.join(state, ledger.FILE), since, now, tally))
         except (ValueError, OverflowError, RecursionError) as e:
             # Whatever a ledger line holds never costs the transcript answer above.
             result["ledger"] = {"status": "unreadable", "error": type(e).__name__}
+    try:
+        windows = codex_stats.read_session_logs(tally, home, since, now)
+    except (ValueError, OverflowError, RecursionError) as e:
+        windows = {"status": "unreadable", "error": type(e).__name__}
+    result["codex"] = tally.result(days)
+    if windows is not None:
+        # Per account, as the session's sign-in names it (unknown when it names none): the windows are that account's.
+        result["codex"]["usage"] = {windows.get("account") or codex_stats.UNKNOWN: {k: v for k, v in windows.items() if k != "account"}}
     return result
 
 

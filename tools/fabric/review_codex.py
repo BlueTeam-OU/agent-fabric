@@ -971,6 +971,7 @@ class Observed:
         self.seconds = 0.0
         self.status: tuple[str, str] | None = None   # (status, status_source) of the run's end
         self.facts: dict = {}                          # ledger_row's keyword arguments that the review knows
+        self.account: str | None = None                # the ChatGPT account's fingerprint (ledger.account_fingerprint), None while unknown
         self.ledgered = False                          # write_ledger has run: review()'s way out does not write a second row
 
 
@@ -1417,6 +1418,8 @@ def ledger_row(observed: Observed, *, brief: str, pr: str, head: str,
         "input": fresh if fresh is not None and fresh >= 0 else None, "cache_write": written, "cache_read": cached,
         "output": usage["output_tokens"], "reasoning": usage["reasoning_output_tokens"], "first_turn_context": None,
         "model": model, "provider": PROVIDER, "effort": level,
+        # Additive to v1, Codex rows only: a reader of an older row reads `unknown`, never a default account.
+        "account": observed.account,
     }
 
 
@@ -1490,6 +1493,9 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
             # post's child (fabric-pr) and anything else this process starts never inherit the local key.
             env_run = {**environ, **provided}
             base_url, key = gateway_settings(env_run)
+            # Read from env_run: with the gateway the account is the sign-in's, which only `provided` carries.
+            used = account_id(env_run)
+            observed.account = ledger.account_fingerprint(used) if used else None
             probe(base_url, key, account_id(env_run), model)
             scratch = None
             try:
