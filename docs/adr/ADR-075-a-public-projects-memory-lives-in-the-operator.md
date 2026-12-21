@@ -1,9 +1,9 @@
-# ADR-075 — A public project's memory lives in the operator repository
+# ADR-075 — The operator's projects keep their memory in the operator repository
 
 **Date:** 2026-12-20
 **Status:** Proposed
 **Decision Makers:** the owner; drafted by fabric-coordinator
-**Scope:** where a project's drained memory corpus lives when the project's repository is public: the registry's `memory` field, `tools/fabric/layout.py` `project_memory_root` and every reader of the corpus path, the in-tree pointer, the drain, lint and the commit hooks that refuse a corpus in a public tree
+**Scope:** where the drained memory corpus of a project of the operator's own client lives, its repository public or private: the registry's `memory` field, `tools/fabric/layout.py` `project_memory_root` and every reader of the corpus path, the in-tree pointer, the drain, lint and the commit hooks that refuse a corpus in a public tree
 **Pillar:** P1
 **Class:** engine
 
@@ -23,17 +23,27 @@ public. A name pattern cannot tell a company matter from method: the operator's 
 that corpus, almost all of them method. A rule that depends on an author
 or a reviewer recognising every such fact fails once.
 
+The operator's private repositories hold the same matter in a weaker
+form. Each keeps the corpus of whatever was learned while working in it,
+readable by whoever reads that one repository and by none of the
+operator's others, and a repository that turns public carries its corpus
+out with it. Visibility is a setting a repository can change; where the
+operator's knowledge lives should not follow it.
+
 ## 2. Decision
 
-A project whose repository is public keeps its project memory corpus in
-the operator repository, at `projects/<id>/memory/`, never in its own
-tree. The operator's registry declares it in the project's `memory`
-field, which the engine now honours; the public tree carries a one-line
+A project of the operator's own client, public or private, keeps its
+project memory corpus in the operator repository, at
+`projects/<id>/memory/`, never in its own tree. A project of any other
+client keeps its corpus in that client's own repositories (ADR-045 §5
+rule 6): a customer is no operator. The operator's registry declares the
+operator form in the project's `memory` field, which the engine now
+honours; the project's tree carries a one-line
 pointer file at `.agent-fabric/memory` naming that location, so git
 cannot hold a slice there without removing the pointer in the same
 commit. A slice keeps its logical name, `.agent-fabric/memory/<role>/…`,
 in every drain report key, id and ledger, wherever its file is. Git
-history of a public repository is not rewritten; only its tip moves.
+history of a project's repository is not rewritten; only its tip moves.
 
 ## 3. Alternatives Considered
 
@@ -46,6 +56,15 @@ history of a public repository is not rewritten; only its tip moves.
   review ends.
 - **Rewriting a public repository's history.** Not taken: every clone
   on every account breaks; the move changes the tip only.
+- **Public repositories only.** The first draft of this record, widened
+  before acceptance: visibility can change and the guard
+  already ignores it, and the operator's private projects would keep a
+  corpus each, a drain pull request each, and a corpus that leaves with
+  its repository.
+- **Every client's corpus in a private repository of the client.** Not
+  taken: a customer has no operator repository and runs no engine; its
+  knowledge stays in its own repositories, as ADR-045 §5 rule 6 already
+  says.
 - **The registry alone, without a pointer in the tree.** Rejected: the
   registry is private and unreadable in a public repository's CI or on
   another operator's host, where the reader would fall back to the
@@ -55,7 +74,7 @@ history of a public repository is not rewritten; only its tip moves.
 
 Moving the corpus does not depend on recognising its content, which is
 the one property the alternatives lack. ADR-013's two reasons for the
-in-tree location point the other way for a public repository: a
+in-tree location do not need it: a
 `solution` slice still verifies against the tree it describes, since its
 anchors name paths and the engine resolves them in the working copy; and
 the project's confidential knowledge now sits under the access it
@@ -70,10 +89,14 @@ describes, which ADR-045 already accepts for the domain corpus.
    reader of a project corpus resolves it through
    `layout.project_memory_root`; no reader joins the working copy with
    the subdirectory itself.
-2. A project whose repository is public declares the operator form. A
-   project of a client other than the operator's own never declares it
-   (ADR-045 §5 rule 6): such a project's corpus stays in that client's
-   private repositories, and lint refuses the operator form for it.
+2. Every project of the operator's own client declares the operator
+   form, public or private, except the operator repository itself, whose
+   tree is the operator and keeps the default. Lint reports, as a
+   warning, a project of the operator's own client still on the default
+   form, so a move not yet made stays visible. A project of a client
+   other than the operator's own never declares it (ADR-045 §5 rule 6):
+   such a project's corpus stays in that client's private repositories,
+   and lint refuses the operator form for it.
 3. A tree whose corpus is in the operator carries at `.agent-fabric/memory`
    a file whose one line is `operator:projects/<id>/memory`. The reader
    prefers the registry, and refuses to write a corpus in the working
@@ -97,22 +120,24 @@ describes, which ADR-045 already accepts for the domain corpus.
 
 ## 6. Consequences
 
-A drain of a public project commits into the operator repository and
-nothing into the public one; the re-home pass that files
+A drain of an operator's project commits into the operator repository
+and nothing into the project's own: its project halves become commits
+on the operator's one drain pull request, not a pull request each, and a
+customer's projects keep theirs in their own repositories. The re-home pass that files
 fabric-coordinator's claims into the engine's corpus now writes into the
 operator too. The operator repository's commit fence widens to
-`projects/<id>/memory/`. A session in a public working copy reads its
+`projects/<id>/memory/`. A session in an operator project's working copy reads its
 corpus from the operator clone beside it; an account whose operator
 clone is behind answers `memory_find` from the old tip until it pulls,
-so the deletion in the public trees waits on every account's read-back.
+so the deletion in the project trees waits on every account's read-back.
 Another operator running the engine gets the same pointer in the
 engine's tree and keeps the engine's project corpus in its own operator
 repository.
 
 ## 7. Future Evolution
 
-A project that turns private may return to the default by changing its
-`memory` field first, then removing the pointer in one commit of its
+A project that passes to another client returns to the default by
+changing its `memory` field first, then removing the pointer in one commit of its
 tree and adding the corpus in the next (the hooks refuse a corpus file
 beside the pointer). If a
 public project ever needs a public corpus of method only, that is a
@@ -121,9 +146,13 @@ second, reviewed corpus, never the drain's output.
 ## 8. Decision Status
 
 Proposed. The owner chose the move for the three public
-repositories (agent-fabric, InterWeave, agent-fabric-fleetdeck); the
-record waits on the owner's acceptance of these rules. Until the move
-lands, a drain runs no project half for those three repositories.
+repositories (agent-fabric, InterWeave, agent-fabric-fleetdeck), and
+then widened it to every project of the
+operator's own client, a customer's projects excepted; the record waits
+on the owner's acceptance of these rules. The public repositories move
+first and the private ones after them, each project's copy and registry
+change in the operator before the pointer in its tree. Until a public
+repository's move lands, a drain runs no project half for it.
 
 ## References
 
@@ -140,3 +169,11 @@ lands, a drain runs no project half for those three repositories.
   `tools/fabric/guards/commit_hooks.py` and
   `tools/fabric/githooks_prepush.py`), `tools/fabric/guards/commit_hooks.py`
   (the fence), `tools/fabric/lint_rules/corpus.py` (lint's part)
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-075-amendments.md](history/ADR-075-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-21 | Every project of the operator's own client, not only a public one | §1, §2, §3, §6, §7, §8 and §5 rule 2: the operator form for every project of the operator's own client, the operator repository excepted; lint warns on one still on the default; a customer's projects never; a drain's project halves are commits on the operator's one drain pull request |

@@ -116,11 +116,12 @@ script name is not a place name, and a path is not matched.
   honest if it is versioned with the tree it describes, so one change can
   move both; and a project's confidential knowledge belongs under the
   project's own licence and access. The runtime branch that still read
-  the old path is removed; lint refuses the directory. For a project whose
-  repository is public the second reason points the other way, and its
-  corpus lives in the operator repository, `projects/<id>/memory/`, never
-  this engine's tree nor the public one (agent-fabric ADR-075); its
-  `solution` slices are still judged against the project's working copy.
+  the old path is removed; lint refuses the directory. For a project of
+  the operator's own client the second reason points the other way, and
+  its corpus lives in the operator repository, `projects/<id>/memory/`,
+  never this engine's tree nor the project's own (agent-fabric ADR-075);
+  its `solution` slices are still judged against the project's working
+  copy. A customer's project keeps its corpus in its own tree.
 - **Filing by topic.** Rejected: topics mix claims that decay at
   different rates and verify against different things; mixing them is how
   a knowledge base starts lying.
@@ -157,8 +158,9 @@ arrive, and each can be traced to who learnt it, where and when.
    classes (`solution`, `intersection`, `rationale`, `workflow`,
    `threads`) live in the project's working copy under
    `.agent-fabric/memory/<role>/`, never in this repository, or, where
-   the project's registry entry declares `projects/<id>/memory` (a public
-   repository: agent-fabric ADR-075), in the operator repository there,
+   the project's registry entry declares `projects/<id>/memory` (every
+   project of the operator's own client: agent-fabric ADR-075), in the
+   operator repository there,
    the slice's logical name `.agent-fabric/memory/<role>/…` the same in
    either place (`layout.project_memory_root`); the domain
    class under `memory/domains/<domain>/`; a claim with two or more
@@ -320,3 +322,4 @@ The body above reads current; each change's full note is in [history/ADR-013-ame
 | 2026-11-21 | A hygiene entry may hold in its own project only | §2 Hygiene and §5 rule 10: `"scope": "own"` beside `"others"`; a domain slice is held to every entry (owner, 2026-11-19) |
 | 2026-11-21 | fabric-coordinator's domain slices in agent-fabric's index only | §2 Two tiers and §5 rule 8: a project's generated index no longer lists fabric-coordinator's domain slices, and lint does not ask for them; built in #621 |
 | 2026-12-20 | A public project's corpus lives in the operator | §3 and §5 rule 1: a project whose registry entry declares `projects/<id>/memory` keeps its corpus in the operator repository, its slices' logical names unchanged (agent-fabric ADR-075) |
+| 2026-12-21 | Every project of the operator's own client keeps its corpus in the operator | §3 and §5 rule 1: the operator form is no longer for public repositories alone but for every project of the operator's own client; a customer's project keeps its corpus in its own tree (agent-fabric ADR-075 §5 rule 2) |

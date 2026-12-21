@@ -139,7 +139,7 @@
       "date": "2026-09-13",
       "pillar": "P2",
       "class": "engine",
-      "amendments": 7
+      "amendments": 8
     },
     {
       "number": "014",
@@ -754,12 +754,12 @@
     {
       "number": "075",
       "file": "ADR-075-a-public-projects-memory-lives-in-the-operator.md",
-      "title": "A public project's memory lives in the operator repository",
+      "title": "The operator's projects keep their memory in the operator repository",
       "status": "Proposed",
       "date": "2026-12-20",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 0
+      "amendments": 1
     }
   ]
 }
