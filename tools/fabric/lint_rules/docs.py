@@ -314,7 +314,10 @@ def parse_frontmatter(text: str) -> dict[str, Any] | None:
             item = raw.strip().lstrip("- ").strip()
             if ":" in item and not item.startswith('"'):
                 sub, _, value = item.partition(":")
-                if isinstance(meta.get(key), list) and meta[key] and isinstance(meta[key][-1], dict):
+                # `  - k: v` opens a list item; only its indented continuation lines add to it (an origin of
+                # two agents is two entries, not the first overwritten by the second).
+                if (not raw.startswith("  - ") and isinstance(meta.get(key), list) and meta[key]
+                        and isinstance(meta[key][-1], dict)):
                     meta[key][-1][sub.strip()] = value.strip()
                 else:
                     meta.setdefault(key, []).append({sub.strip(): value.strip()})
