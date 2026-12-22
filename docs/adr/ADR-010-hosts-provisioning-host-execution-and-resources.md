@@ -219,12 +219,15 @@ that killed the host without privilege and without anything going stale.
     is named in lint's transition list with that login, until the
     commit that makes its own agent the operator removes the entry;
     lint (`tools/fabric/lint.py`) refuses any other multi-agent host
-    whose operator is not `operator-<host id>`. A new operator holds the
-    narrow `operator` role, which runs the host and changes no role's
-    definition, not a fabric-coordinator holding; the coordinator signs
-    beside it (ADR-009 rule 10, whose amendment sets the order in which
-    develop-qzapp's `user` gives way to operator-develop-qzapp)
-    (A 2026-12-20).
+    whose operator is not `operator-<host id>`. Every host's operator
+    holds the narrow `host-operator` role, which runs the host and
+    changes no role's definition, not a fabric-coordinator holding; the
+    coordinator signs beside it (ADR-009 rule 10, whose amendment sets
+    the order in which develop-qzapp's `user` gives way to
+    operator-develop-qzapp) (A 2026-12-20). On a host the coordinator
+    is placed on, hostexec runs locally as the caller, so the
+    coordinator keeps its own sudo there; the host's work goes to the
+    operator by REQUEST (A 2026-12-22).
 15. **Each account's memory is bounded by its slice** (A 2026-12-08):
     every `user-<uid>.slice` on a host carries `MemoryMax` from that
     host's `account_memory_max` in `policies/host-load.json`; a host
@@ -336,3 +339,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-18 | Held build output is swept when idle | §5 rule 13: a held tree's output is no longer kept for good: the idle sweep (ADR-037 §5 rule 10, A 2026-12-18) removes what no process holds and nothing changed under for 3 h (15 min under 10% free); the daily tidy's rules are unchanged |
 | 2026-12-19 | the keep for a mapped file is stated for every run | §5 rule 13: a build directory is kept for a file under it open, mapped or running from it, in plain tidy and `switch` as well as `--idle` (#908, #909 round 1 F5) |
 | 2026-12-20 | A host's own operator holds a narrow role | §5 rule 14: the `operator` role, not a coordinator holding; develop-qzapp's sequence is ADR-009 A 2026-12-20 (j1218) |
+| 2026-12-22 | The narrow role is host-operator; the coordinator keeps its own sudo on a host it reaches locally | §5 rule 14: the role's slug is `host-operator`, held by every host's operator, operator-fabric-h2 included in a later job; on the coordinator's own host it keeps its sudo and sends host work by REQUEST (j1218) |

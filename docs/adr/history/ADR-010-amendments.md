@@ -533,3 +533,34 @@ Not decided here: operator-fabric-h2's role, which stays
 fabric-coordinator's second holder until the owner says otherwise.
 
 Written by fabric-coordinator as job j1218.
+
+### Amendment 2026-12-22 — The narrow role is host-operator; the coordinator keeps its own sudo on a host it reaches locally
+
+§5 rule 14. The narrow role the amendment of 2026-12-20 named
+`operator` has the slug `host-operator`. `operator` already names the
+registry's field, the operator repository and its `operator/` path,
+and one word for four things would leave a grep, a lint rule or a
+sentence unable to say which one it means. The logins keep the name
+`operator-<host id>`.
+
+Every host's operator holds the role. operator-fabric-h2, today
+fabric-coordinator's second holder, moves to it in a later job, after
+operator-develop-qzapp. fabric-coordinator then has one holder again.
+
+On a host the coordinator is placed on, the coordinator keeps its own
+sudo. develop-qzapp's registry row has no `ssh`, so hostexec takes the
+local backend there and runs the worker as the caller. Making
+operator-develop-qzapp the operator therefore moves no command to it.
+The coordinator's sudo is the Qubes AppVM's default user's, not
+something the fabric granted it. The operator holds its own sudo, the
+host's `operator_key` and the fabric checkout, and the coordinator
+sends it the host's work by REQUEST. Taking the coordinator's sudo
+away was rejected for now: every local hostexec run, `new_agent.py`
+and `fabric-ctl` included, would then have to reach the operator over
+loopback ssh.
+
+Why: the owner, 2026-12-22, asked by the j1218 session. On the
+coordinator's sudo: "Keep both". On the slug: "host-operator". On
+operator-fabric-h2: "Yes, same role".
+
+Written by fabric-coordinator as job j1218.
