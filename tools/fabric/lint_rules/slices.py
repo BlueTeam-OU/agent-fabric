@@ -138,8 +138,7 @@ def _origin_addresses(meta: dict[str, Any]) -> list[str]:
     for o in meta.get("origin") or []:
         if not isinstance(o, dict):
             continue
-        # parse_frontmatter keeps a nested value's quotes
-        agent, host = (o[k].strip('"') if isinstance(o.get(k), str) else "" for k in ("agent", "host"))
+        agent, host = (o[k] if isinstance(o.get(k), str) else "" for k in ("agent", "host"))
         if agent and host and agent != _NO_AGENT and host != _NO_HOST:
             address = f"{host}/{agent}"
             if address not in out:
