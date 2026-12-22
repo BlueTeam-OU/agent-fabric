@@ -87,7 +87,8 @@ from fabric_lint_rules.docs import BANNED_PATTERNS, CARRIER_FENCE, CLASS_DOCS, D
 from fabric_lint_rules.docs import FABRIC_ADR_RE, FABRIC_REF_NAME, FABRIC_REF_RE, FABRIC_SELF  # noqa: E402, F401
 from fabric_lint_rules.docs import GENERIC_DIRS, GENERIC_FILES, GENERIC_SKIP, HARNESS_PLACEHOLDER  # noqa: E402, F401
 from fabric_lint_rules.docs import HARNESS_SOURCE, ITALIAN_MARKERS, LENS_BODY_CAP  # noqa: E402, F401
-from fabric_lint_rules.docs import LENS_DESCRIPTION_CAP, LENS_NAME_RE, PROJECT_PATTERNS  # noqa: E402, F401
+from fabric_lint_rules.docs import (  # noqa: E402, F401
+    CARRIED_PATTERNS, HYGIENE_PROJECTS, LENS_DESCRIPTION_CAP, LENS_NAME_RE, PROJECT_PATTERNS)
 from fabric_lint_rules.docs import SESSION_TEMP_REFERENCE, SKILL_CUE_RE, SKILL_DATE_RE  # noqa: E402, F401
 from fabric_lint_rules.docs import SKILL_PR_RE, adr_findings, agent_source_findings  # noqa: E402, F401
 from fabric_lint_rules.docs import check_durable_references, class_doc_findings, doc_path_findings  # noqa: E402, F401
@@ -853,6 +854,8 @@ def _main() -> int:
         # A project's own slices are held to its set: its "scope": "others"
         # names are its own to say there, and withheld everywhere else;
         # another project's "scope": "own" names are not in it.
+        HYGIENE_PROJECTS[:] = hygiene_projects
+        CARRIED_PATTERNS.clear()
         PROJECT_PATTERNS.clear()
         PROJECT_PATTERNS.update({pid: layout.load_hygiene_patterns(hygiene_projects, for_project=pid)
                                  for pid in hygiene_projects})

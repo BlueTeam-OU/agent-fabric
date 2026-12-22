@@ -197,7 +197,9 @@ VERBS: tuple[Verb, ...] = (
                                        "with each total saying how many logins answered it")) + COMMON),
     Verb("memory", "The drain: each account's memory bundles, written to <dir>/<login>/<working copy>.tar.", "fabric-ctl all memory --out ./drain",
          usage=(("<login|all> memory --out <dir>", None),), args="--out <dir>",
-         options=(("--out DIR", "where the bundles are written (required)"),) + COMMON),
+         options=(("--out DIR", "where the bundles are written (required)"), JSON_OPT,
+                  ("--timeout S", "seconds to wait for the answers (a positive number, default 120), then up to 30 s more "
+                                  "(SECOND_ASK_S) asking again each account that gave no whole answer"))),
     Verb("upgrade", "Move each account's harness (claude) or fabric checkout (fabric) to the pin, then resume a running session on it.",
          "fabric-ctl all upgrade fabric", usage=(("<login|all> upgrade claude [--version V]", None),
                                                  ("<login|all> upgrade fabric", "every account to this checkout's origin/main, then bootstrap")),
