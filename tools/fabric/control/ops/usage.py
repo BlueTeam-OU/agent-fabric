@@ -17,6 +17,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from . import account_log
 import ledger  # noqa: E402 — util puts tools/fabric on sys.path
 from . import util
 from gzcoord import gzmsg, jsvalues as js  # noqa: E402 — util puts tools/fabric on sys.path
@@ -672,7 +673,12 @@ def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None
     """The models' tokens from the session transcripts and, with `state` (the login's state directory), the
     dispatch ledger's beside them (ledger_tokens). Without `state` the ledger is not read: a caller that names
     no state directory is not handed whatever the account running it has."""
-    result = _transcript_tokens(home, days, now)
+    entries = account_log.read(state) if state is not None else None
+    result = _transcript_tokens(home, days, now, account_log.account_at(entries))
+    if result.get("status") == "ok":
+        # What the per-day split rests on; `entries` None is a log that could not be read (every day `unknown`), [] none yet.
+        result["account_log"] = {"status": "unreadable" if state is not None and entries is None else "ok" if state is not None else "not-read",
+                                 "entries": len(entries or []), "since": util.iso_ms(entries[0][0]) if entries else None}
     if state is not None:
         now = time.time() * 1000 if now is None else now
         try:

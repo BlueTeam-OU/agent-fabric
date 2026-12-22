@@ -1192,7 +1192,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     disk_keeper = accounts_keeper(lambda: ops.disk(), cache_ms=DISK_CACHE_MS)
     drift_keeper = accounts_keeper(lambda: ops.drift_report(), cache_ms=DRIFT_CACHE_MS)
     # no `who`: identity() resolves it per request
-    ctx: dict[str, Any] = {"me": me, "started": started, "usage_cached": usage_cached,
+    ctx: dict[str, Any] = {"me": me, "started": started, "usage_cached": usage_cached, "state": state_dir(),
                            "accounts_cached": keeper.cached, "disk_cached": disk_keeper.cached,
                            "drift_cached": drift_keeper.cached}
     if self_only:

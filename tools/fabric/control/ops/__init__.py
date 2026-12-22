@@ -48,6 +48,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Mapping
 
 from . import util  # noqa: F401 — first: it puts tools/fabric on sys.path
+from . import account_log  # noqa: F401
 from .identity import identity, fabric, session, presence, replaced_harness_servers  # noqa: F401
 from .usage import (USAGE_URL, MESSAGES_URL, PROBE_MODEL, usage, windows_from_headers, ACCOUNTS_TIMEOUT_MS,  # noqa: F401
                     ACCOUNT_SLUG, accounts_dir, take_read_lock, account_slugs, claude_bin, parse_usage_report,
@@ -230,10 +231,18 @@ def _run_kw(ctx: Mapping[str, Any]) -> dict:
     return {"run": ctx["run"]} if ctx.get("run") else {}
 
 
+def _identity(c: Mapping[str, Any]) -> dict:
+    # The daemon's context names its state directory; a caller's without one leaves no log behind (a test's home is not the login's).
+    out = identity(c.get("home"), c.get("who"))
+    if c.get("state"):
+        account_log.observe(c["state"], c.get("home"))
+    return out
+
+
 # Each section and how a request's context reaches it. `who` unset is
 # whoami() per request, so a rebind shows.
 SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
-    "identity": lambda c: identity(c.get("home"), c.get("who")),
+    "identity": _identity,
     "usage": lambda c: c["usage_cached"]() if c.get("usage_cached") else usage(c.get("home"), **({"fetch": c["fetch"]} if c.get("fetch") else {})),
     "keys": _keys,
     "fabric": lambda c: fabric(c.get("root"), **_run_kw(c)),

@@ -1,0 +1,107 @@
+"""tools/fabric/control/ops/account_log.py — which provider account a login was signed in to, and since when (j224).
+
+One file in the login's own state directory, <state>/claude-account-log.jsonl: append-only, one object a line
+{"at": <UTC ISO ms>, "account": <label>}, mode 0600. A line is added when an identity read finds the account
+differs from the log's last line, so `at` is when this daemon FIRST SAW the account, never when the login moved:
+a request made between the move and the first look is attributed to the account before it. That is the log's
+limit, said where the numbers are read (the tokens op's `account_log`); a clock the log does not reach back to is
+`unknown`, never the account in use now.
+
+A label is a fingerprint, never a token or an address: `setup-token:<sha256 of the token, 12 hex>` for a login on a
+template's setup-token (what `fabric-accounts templates` maps to an account), `sign-in:<sha256 of the e-mail, 12 hex>`
+for a login on its own /login. An identity that cannot be read adds nothing: unknown is not a change of account.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Any, Callable
+
+from . import util
+from gzcoord.inbox_parts.tokens import synced_var  # noqa: E402 — util puts tools/fabric on sys.path
+
+FILE = "claude-account-log.jsonl"
+UNKNOWN = "unknown"
+# A log that outgrew this is read from its end: lines are ~90 bytes and one is added per move of account.
+READ_BYTES = 1 << 20
+
+
+def label(home: str | None = None) -> str | None:
+    """The account label of the login whose home this is, as identity() resolves it: a synced setup-token
+    outranks the login's own sign-in, whose file keeps naming its old account."""
+    home = os.path.expanduser("~") if home is None else home
+    template = synced_var("CLAUDE_CODE_OAUTH_TOKEN", home)
+    if template:
+        return f"setup-token:{util.sha12(template)}"
+    cfg = util.read_json(os.path.join(home, ".claude.json"))
+    own = cfg.get("oauthAccount") if isinstance(cfg, dict) else None
+    email = own.get("emailAddress") if isinstance(own, dict) else None
+    return f"sign-in:{util.sha12(email)}" if isinstance(email, str) and email else None
+
+
+def read(state: str) -> list[tuple[float, str]] | None:
+    """The log as (epoch ms, label), oldest first; [] when there is none, None when it cannot be read. A line that
+    is not an object with both keys, or whose time does not parse, is skipped."""
+    try:
+        with open(os.path.join(state, FILE), "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - READ_BYTES))
+            raw = fh.read()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+    lines = raw.decode("utf-8", "replace").split("\n")
+    if size > READ_BYTES:
+        lines = lines[1:]   # the first may be cut
+    out: list[tuple[float, str]] = []
+    for text in lines:
+        try:
+            d = json.loads(text)
+        except ValueError:
+            continue
+        at = util.date_parse_ms(d.get("at")) if isinstance(d, dict) else None
+        acct = d.get("account") if isinstance(d, dict) else None
+        if at is not None and isinstance(acct, str) and acct:
+            out.append((at, acct))
+    return sorted(out, key=lambda e: e[0])
+
+
+def observe(state: str, home: str | None = None, now_ms: float | None = None) -> bool:
+    """Append the current account when it is not the log's last. True when a line was added. Never raises for a
+    file it cannot write: the read that asked is not made to fail by its own bookkeeping."""
+    current = label(home)
+    if current is None:
+        return False
+    entries = read(state)
+    if entries is None or (entries and entries[-1][1] == current):
+        return False
+    at = util.iso_ms(time.time() * 1000 if now_ms is None else now_ms)
+    data = (json.dumps({"at": at, "account": current}, separators=(",", ":")) + "\n").encode("utf-8")
+    try:
+        os.makedirs(state, mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(state, FILE), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return True
+
+
+def account_at(entries: list[tuple[float, str]] | None) -> Callable[[float], str]:
+    """ts (epoch ms) -> the account signed in then: the last line at or before ts, `unknown` before the first line
+    or when the log could not be read."""
+    seq = entries or []
+
+    def at(ts: float) -> str:
+        found = UNKNOWN
+        for t, acct in seq:
+            if t > ts:
+                break
+            found = acct
+        return found
+    return at

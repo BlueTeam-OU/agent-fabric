@@ -854,6 +854,38 @@ class Tokens(Base):
                          "the days add up to the models' totals")
         self.assertEqual(t["concurrency"], {"hours": ["2026-09-18T09", "2026-09-19T01"], "peak_per_minute": 2})
 
+    def test_a_login_moved_between_accounts_splits_its_days_and_a_day_the_log_does_not_cover_is_unknown(self):
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        sign_in = lambda email: write(os.path.join(h, ".claude.json"), json.dumps({"oauthAccount": {"emailAddress": email}}))
+        t = lambda day, hour: datetime(2026, 9, day, hour, tzinfo=timezone.utc).timestamp() * 1000
+        now = t(19, 12)
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        write(os.path.join(proj, "s.jsonl"), "".join(
+            json.dumps({"type": "assistant", "timestamp": iso(ts), "requestId": f"r{i}", "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": use}}) + "\n"
+            for i, ts in enumerate([t(16, 9), t(17, 9), t(18, 9), t(18, 20), t(19, 9)])))
+        self.assertFalse(ops.account_log.observe(state, h + "/nowhere", t(16, 0)), "an identity that cannot be read adds nothing")
+        sign_in("a@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t(17, 0)))
+        self.assertFalse(ops.account_log.observe(state, h, t(17, 1)), "the same account again adds nothing")
+        sign_in("b@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t(18, 12)))
+        a, b = (f"sign-in:{hashlib.sha256(e.encode()).hexdigest()[:12]}" for e in ("a@example.org", "b@example.org"))
+        self.assertEqual([x for _, x in ops.account_log.read(state)], [a, b])
+        self.assertEqual(os.stat(os.path.join(state, ops.account_log.FILE)).st_mode & 0o777, 0o600)
+        r = ops.tokens(h, now=now, state=state)
+        self.assertEqual({(e["day"], e["account"]): e["claude"]["requests"] for e in r["days_series"] if e["account"]},
+                         {("2026-09-16", "unknown"): 1, ("2026-09-17", a): 1, ("2026-09-18", a): 1, ("2026-09-18", b): 1, ("2026-09-19", b): 1},
+                         "before the log's first line a day is unknown, never the account in use now; a day of the move is split at the line")
+        self.assertEqual(r["account_log"], {"status": "ok", "entries": 2, "since": iso(t(17, 0))})
+        self.assertEqual(sum(e["claude"]["requests"] for e in r["days_series"]), r["claude"]["requests"])
+        self.assertNotIn("example.org", json.dumps(r), "an account is a fingerprint, never an address")
+        self.assertEqual(ops.tokens(h, now=now)["account_log"]["status"], "not-read")
+        write(os.path.join(state, ops.account_log.FILE), "not json\n{\"at\":1}\n")
+        self.assertEqual(ops.tokens(h, now=now, state=state)["account_log"]["entries"], 0, "a damaged log covers nothing")
+
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000
         state = self.scratch("ctl-state-")
