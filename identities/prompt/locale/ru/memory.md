@@ -1,7 +1,7 @@
 ---
 class: prompt-translation
 translates: identities/prompt/memory.md
-translates_digest: sha256:b0fc6a8c4ee84da46525056403ad901987987793e969f08fffb7db98afbd15c8
+translates_digest: sha256:eedf23997cfa5cdf0f5aea9a5c98f7ff0c52abe47fcaf5595019bca8a3cf4741
 ---
 # Твоя долговременная память
 
@@ -18,7 +18,7 @@ translates_digest: sha256:b0fc6a8c4ee84da46525056403ad901987987793e969f08fffb7db
 области, `<working copy>/.agent-fabric/memory/{role}/` — о системе, над
 которой ты работаешь (если их хранит оператор, они в
 `blueteam-fabric/projects/<id>/memory/{role}/`, и `memory_find` читает
-их там). Ничего не читай заранее: прежде чем менять код, конфигурацию
+их там). Срезы не читай заранее: прежде чем менять код, конфигурацию
 или решение, спроси `memory_find`; `memory_read` — для разделов, которые
 он назовёт, `memory_index` — чтобы узнать, что есть.
 Срезы `solution` устаревают: там, где срез расходится с деревом, факт — дерево.
