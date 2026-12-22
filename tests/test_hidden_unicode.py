@@ -131,7 +131,11 @@ def case_the_fabrics_own_texts_scan_clean() -> None:
     read = [p for p in tracked if p.endswith(".md") and (
         p.endswith(("CLAUDE.md", "AGENTS.md")) or p.startswith(("identities/", "memory/", ".agent-fabric/"))
         or "/skills/" in p or p.startswith("skills/"))]
-    assert len(read) > 50, len(read)   # the control: the filter found the corpus
+    # The control: the filter found each kind of text it is for. Named, not counted: the project corpus that once made up
+    # most of the count is the operator's since ADR-075, and a count would pass on any one large kind alone.
+    kinds = ("AGENTS.md", "CLAUDE.md", "identities/prompt/", ".agent-fabric/roles/", "/skills/")
+    missing = [k for k in kinds if not any(p == k or p.startswith(k) or (k.startswith("/") and k in p) for p in read)]
+    assert not missing, missing
     bad = []
     for p in read:
         with open(os.path.join(ROOT, p), encoding="utf-8") as fh:
