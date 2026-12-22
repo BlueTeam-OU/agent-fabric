@@ -46,7 +46,7 @@ def carried_patterns(project: str, carried_from: str) -> list:
 
 # The engine's hashes of the fleet list's names (lint_rules/hygiene_hashes.py), loaded in main() only where that list is
 # absent: there they stand in for its literal patterns in every text hygiene_findings judges (a slice, a payload, a
-# prompt section), which agent-fabric's own corpus still is after move-plan step D. Where the list is present, its
+# prompt section), which agent-fabric's own corpus is wherever the operator is absent (its tree holds only the pointer, ADR-075). Where the list is present, its
 # patterns judge those texts and this stays empty.
 HASHED_NAMES: dict = {}
 
