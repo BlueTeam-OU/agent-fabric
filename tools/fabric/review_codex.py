@@ -973,9 +973,15 @@ class Observed:
         self.seconds = 0.0
         self.status: tuple[str, str] | None = None   # (status, status_source) of the run's end
         self.facts: dict = {}                          # ledger_row's keyword arguments that the review knows
-        self.account: str | None = None                # the ChatGPT account's fingerprint (ledger.account_fingerprint), None while unknown
+        self.accounts: set[str | None] = set()         # the account (ledger.account_fingerprint, None unnamed) of each run that started Codex
         self.ledgered = False                          # write_ledger has run: review()'s way out does not write a second row
 
+
+    @property
+    def account(self) -> str | None:
+        """The row's account: the one every run that started Codex ran under; unknown (None) when none started, when a
+        run was unnamed, or when a capacity retry ran under another account (the row sums both runs, so neither's)."""
+        return next(iter(self.accounts)) if len(self.accounts) == 1 else None
 
     def add(self, run: CodexRun, started_at: str, seconds: float) -> None:
         self.runs.append(run)
@@ -1496,11 +1502,6 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
             env_run = {**environ, **provided}
             base_url, key = gateway_settings(env_run)
             probe(base_url, key, account_id(env_run), model)
-            # Read from env_run: with the gateway the account is the sign-in's, which only `provided` carries. Named only
-            # once the probe has passed: a retry whose sign-in changed and whose probe failed never ran Codex, and must not
-            # rename the account of the run that did.
-            used = account_id(env_run)
-            observed.account = ledger.account_fingerprint(used) if used else None
             scratch = None
             try:
                 scratch = tempfile.mkdtemp(prefix="fabric-review-codex.", dir=root)
@@ -1510,6 +1511,11 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
                 env = child_env(environ, scratch, home, key)
                 prompt = brief.rstrip("\n") + "\n" + answer_shape()
                 prove_sandbox(binary, workdir, env)
+                # Named only here, where Codex starts: a refused probe, a failed extract or a failed sandbox proof ran
+                # nothing under this account. Read from env_run: with the gateway the account is the sign-in's, which only
+                # `provided` carries.
+                used = account_id(env_run)
+                observed.accounts.add(ledger.account_fingerprint(used) if used else None)
                 return parse_answer_full(run_codex(binary, model, workdir, scratch, env, prompt, timeout_min * 60, level, observed))
             except (Refused, OSError, subprocess.SubprocessError) as err:
                 # The key was accepted and the head is known: what fails from here (a link out of the head, a full

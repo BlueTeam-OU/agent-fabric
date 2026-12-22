@@ -209,7 +209,8 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
                 tally.skipped += 1
                 continue
             limits = payload.get("rate_limits")
-            if isinstance(limits, dict) and (newest is None or ts >= newest[0]):
+            # An event dated after now (clock skew, a hostile line) cannot be the newest reading: it would pin the windows.
+            if isinstance(limits, dict) and ts <= now and (newest is None or ts >= newest[0]):
                 newest = (ts, limits)
             info = payload.get("info")
             total = (info.get("total_token_usage") or {}).get("total_tokens") if isinstance(info, dict) \

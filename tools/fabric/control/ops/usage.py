@@ -553,6 +553,8 @@ def ledger_tokens(file: str, since: float, now: float, codex: codex_stats.Tally 
                 and ENGINE_NAME.fullmatch(engine)) \
                 or any(v is not None and ledger.count(v) is None for v in counts.values()):
             skipped += 1
+            if codex is not None and engine == "codex":
+                codex.skipped += 1   # a Codex run in the ledger that this block cannot count says so, never "no records"
             continue
         known = counts["input"] is not None and counts["output"] is not None
         c = {k: v or 0 for k, v in counts.items()}
