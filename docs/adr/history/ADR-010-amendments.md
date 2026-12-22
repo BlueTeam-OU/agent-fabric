@@ -510,3 +510,26 @@ Written by fabric-coordinator as job j1556.
 ### Amendment 2026-12-19 — the keep for a mapped file is stated for every run
 
 Rule 13 said a target is kept for a file under it open or running from it. Since #908 `live_files` reads `/proc/<pid>/maps`, so a library a process has mapped keeps the target too, in plain tidy and in `switch` as well as `--idle`; ADR-037's amendment of 2026-12-18 records it for `--idle` only. Rule 13 now says "open, mapped or running from it" at both places it lists the files. An earlier commit made the edit under `ADR-Editorial:`; it widens what the rule keeps, so it is recorded here (#909 round 1 F5).
+
+### Amendment 2026-12-20 — A host's own operator holds a narrow role
+
+§5 rule 14. A host's own operator, `operator-<host id>`, holds a narrow
+`operator` role: it runs the host (sudo, provisioning, managed
+settings, the fabric checkout) and changes no role's definition. It
+is not a fabric-coordinator holding. The coordinator signs fleet
+actions beside it, from the registry's `coordinator` entry (ADR-009
+§5 rule 10, A 2026-12-20). develop-qzapp's `user`, the coordinator,
+gives way to operator-develop-qzapp in the four steps that amendment
+sets. Lint's transition entry for develop-qzapp goes in the last step,
+with the registry change that names the new operator.
+
+Why: the owner, 2026-12-20, asked which role operator-develop-qzapp
+holds: "A new narrow role", not fabric-coordinator's third holder as
+operator-fabric-h2 is its second. A coordinator holding that also runs
+the host would be the "another agent's second job" rule 14 rules out,
+seen from the other side.
+
+Not decided here: operator-fabric-h2's role, which stays
+fabric-coordinator's second holder until the owner says otherwise.
+
+Written by fabric-coordinator as job j1218.

@@ -6,7 +6,8 @@
 # Oneshot: a refusal is the journal's and next week's run tries again. Landing the bundles is not scheduled
 # (memory/README.md): a collision needs the owner's ruling.
 # 15 min bound: fabric-ctl waits up to 600 s for every account's bundles (the command passes --timeout 600; 30
-# accounts, each harvesting every working copy it holds), then the job work runs for under a minute.
+# accounts, each harvesting every working copy it holds) and up to 30 s more asking again any account that gave no
+# whole answer (SECOND_ASK_S, ADR-029 rule 18), then the job work runs for under a minute.
 # Nice and idle I/O: the harvests run on the accounts' own daemons, but the bundles are written here and the unit
 # must not slow the sessions beside it.
 [Unit]

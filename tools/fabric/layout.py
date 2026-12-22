@@ -29,7 +29,8 @@ at any commit carries the knowledge that was true then. It also keeps a
 project's confidential knowledge under the project's own license and
 access, and leaves this repository plainly Apache-2.0.
 
-Except where that repository is public (agent-fabric ADR-075): its registry
+Except for a project of the operator's own client, the operator repository itself excepted (agent-fabric
+ADR-075 §5 rule 2): its registry
 entry's `memory` is then `projects/<id>/memory`, the corpus lives in the
 operator repository there, and the project's tree holds at
 .agent-fabric/memory a one-line pointer FILE instead (corpus_place.py). A

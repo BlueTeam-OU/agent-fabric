@@ -1,6 +1,6 @@
 """tools/fabric/lint_rules/corpus.py — where each project's memory corpus is declared to be, held to the trees
-(agent-fabric ADR-075 §5 rules 1-3 and 5): the registry's `memory` value, the in-tree pointer, and what each tree holds.
-A part of tools/fabric/lint.py, the entry point."""
+(agent-fabric ADR-075 §5 rules 1-3 and 5; rule 2's move, a warning): the registry's `memory` value, the in-tree
+pointer, and what each tree holds. A part of tools/fabric/lint.py, the entry point."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ import os
 
 from .base import layout, roots, workingcopy
 from .docs import OPERATOR_PROJECT_ID
+from .prompts import WARNINGS
 
 corpus_place = layout.corpus_place
 
@@ -31,16 +32,21 @@ def _slice_files(tree: str) -> list[str]:
     return sorted(os.path.relpath(os.path.join(d, f), tree) for d, _dirs, fs in os.walk(root) for f in fs)
 
 
-def operator_client(registry: dict) -> tuple[str | None, str]:
-    """(the operator's own client, how it was found): the `client` of the project the operator's tree is a checkout of,
-    else of the registry's OPERATOR_PROJECT_ID entry. None when neither names one."""
-    projects = registry.get("projects") or {}
+def operator_projects(registry: dict) -> list[str]:
+    """The ids the operator's own tree may go by: the project its checkout resolves to, then OPERATOR_PROJECT_ID."""
     try:
         pid = workingcopy.resolve(roots.operator_root(), registry).get("project")
     except (Exception, SystemExit):  # noqa: BLE001 — a bad marker in the operator's tree is said by its own rule
         pid = None
-    for candidate in (pid, OPERATOR_PROJECT_ID):
-        client = (projects.get(candidate) or {}).get("client") if candidate else None
+    return [c for c in (pid, OPERATOR_PROJECT_ID) if c]
+
+
+def operator_client(registry: dict) -> tuple[str | None, str]:
+    """(the operator's own client, how it was found): the `client` of the project the operator's tree is a checkout of,
+    else of the registry's OPERATOR_PROJECT_ID entry. None when neither names one."""
+    projects = registry.get("projects") or {}
+    for candidate in operator_projects(registry):
+        client = (projects.get(candidate) or {}).get("client")
         if isinstance(client, str) and client:
             return client, f"the client of project {candidate!r}, the operator's own"
     return None, "no project of the operator's own tree names a client"
@@ -73,14 +79,23 @@ def registry_findings(named: dict[str, str], own_checkout: tuple[str, str] | Non
         except corpus_place.Misdeclared as exc:
             findings.append(f"projects/registry.json: {exc}")
     held = [pid for pid, form in forms.items() if form == corpus_place.OPERATOR]
+    own, how = operator_client(registry)
     if held:
-        own, how = operator_client(registry)
         for pid in held:
             client = (projects.get(pid) or {}).get("client")
             if own is None or client != own:
                 findings.append(f"projects/registry.json: project {pid!r} keeps its corpus in the operator, but its client "
                                 f"{client!r} is not the operator's own ({own!r}: {how}); a client's project knowledge stays "
                                 "in that client's repositories (agent-fabric ADR-075 §5 rule 2, ADR-045 §5 rule 6)")
+    # Rule 2's other half, a warning while the move is made project by project: a project of the operator's own client
+    # still on the default. The operator's own tree is the operator, so its default is where the operator form would be.
+    if own is not None:
+        exempt = set(operator_projects(registry))
+        for pid, form in sorted(forms.items()):
+            if form != corpus_place.OPERATOR and pid not in exempt and (projects.get(pid) or {}).get("client") == own:
+                WARNINGS.append(f"projects/registry.json: project {pid!r} is of the operator's own client ({own!r}) and "
+                                "keeps its corpus in its working copy; it moves to the operator (\"memory\": "
+                                f"\"{corpus_place.operator_value(pid)}\", agent-fabric ADR-075 §5 rule 2)")
     # Every corpus directory in the operator, not only the registry's ids: one left under an id that was renamed away is
     # as unread as one whose project declares the default.
     base = roots.projects_dir()
