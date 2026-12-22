@@ -2723,11 +2723,12 @@ def set_claims(claims_dir: str, role: str, items: list[dict]) -> None:
 
 def tree(out: str) -> dict[str, str]:
     """Every file under the fabric root and the working copy, by path —
-    the corpus, not the drain report, which says what each run did."""
+    the corpus, not the drain report, which says what each run did. The writers files are the report's own section_writers since
+    j360 moved it out of the report, so they are left out with it."""
     found: dict[str, str] = {}
     for dirpath, _dirs, files in os.walk(out):
         for name in files:
-            if name == "last-drain-report.json":
+            if name in ("last-drain-report.json", "drain-writers.json"):
                 continue
             path = os.path.join(dirpath, name)
             found[os.path.relpath(path, out)] = read(path)
