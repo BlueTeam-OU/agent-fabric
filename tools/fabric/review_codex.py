@@ -169,7 +169,7 @@ run: completed, failed, timeout, cancelled (a signal), or allowance-exhausted, t
 apart from every other failure (the owner's refinement, 2026-10-14); a model at capacity after its retries
 is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row carries
 `account` beyond the hook's v1 keys (Codex rows only): a 12-hex fingerprint of the ChatGPT account the run
-used (ledger.account_fingerprint), null when none was named, absent from older rows; a reader reads both as
+used (ledger.account_fingerprint), null when none was named or the row's runs used more than one account, absent from older rows; a reader reads both as
 unknown. The row never holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
 not posted: post-review ties the report's header to this row, so exit 1, nothing posted.
 

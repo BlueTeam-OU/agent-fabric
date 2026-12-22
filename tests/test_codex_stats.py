@@ -230,6 +230,14 @@ class SessionLogs(Base):
         finally:
             os.chmod(day, 0o700)
 
+    def test_an_undated_codex_ledger_row_is_said_skipped_not_no_records(self) -> None:
+        undated = row(NOW - DAY, account=FA)
+        undated["completed_at"] = "garbage"
+        with open(os.path.join(self.state, "ledger.jsonl"), "w") as f:
+            f.write(json.dumps(undated) + "\n")
+        c = self.tokens()
+        self.assertEqual((c["status"], c.get("skipped")), ("no-records", 1))
+
     def test_windows_are_told_by_length_whichever_name_carries_them(self) -> None:
         self.signin(ACCT_A)
         t = NOW - 3600000

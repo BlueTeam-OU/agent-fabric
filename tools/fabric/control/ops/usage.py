@@ -570,6 +570,8 @@ def ledger_tokens(file: str, since: float, now: float, codex: codex_stats.Tally 
         ts = util.date_parse_ms(at) if isinstance(at, str) else None
         if ts is None:
             undated += 1
+            if codex is not None and engine == "codex":
+                codex.skipped += 1   # a run with no usable date cannot be placed in a day: said, not "no records"
             continue
         if not since <= ts <= now:
             continue

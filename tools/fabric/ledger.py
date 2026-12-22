@@ -63,7 +63,7 @@ def append(file: str, row: Mapping[str, Any]) -> None:
 
 
 # Codex rows only, beyond the hook's v1 key list: `account` is account_fingerprint() of the run's ChatGPT account, null when
-# none was named, absent from rows written before it existed; a reader reads both as unknown.
+# none was named or the row's runs (a capacity retry) used more than one, absent from rows written before it existed; a reader reads both as unknown.
 ACCOUNT_FINGERPRINT_LEN = 12
 
 
