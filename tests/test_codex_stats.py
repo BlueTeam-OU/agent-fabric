@@ -165,6 +165,37 @@ class SessionLogs(Base):
         c = self.tokens()
         self.assertEqual((c["status"], c["skipped"]), ("no-records", 1))
 
+    @staticmethod
+    def moved(at: float, total: int, last: dict | None) -> dict:
+        """A token_count whose total is `total` and whose own counts are `last` (None: null, which tc() reads as no info)."""
+        return {"timestamp": iso(at), "type": "event_msg",
+                "payload": {"type": "token_count", "info": {"total_token_usage": {"total_tokens": total}, "last_token_usage": last}}}
+
+    def test_a_total_that_moved_without_its_own_counts_is_a_request_of_unknown_cost(self) -> None:
+        use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
+        self.log("rollout-1.jsonl", self.tc(NOW - DAY, 11, use), self.moved(NOW - DAY + 1000, 22, None), self.moved(NOW - DAY + 2000, 22, None))
+        c = self.tokens()
+        self.assertEqual((c["total"]["requests"], c["total"]["unknown"], c["total"]["input"], c["skipped"]), (2, 1, 10, 0),
+                         "the second event moved the total, the third repeated it")
+
+    def test_a_reset_time_no_calendar_holds_is_unknown_and_never_raises(self) -> None:
+        self.signin(ACCT_A)
+        for reset in (10 ** 17, 1e308, -10 ** 18):
+            limits = {"primary": {"used_percent": 10, "window_minutes": 300, "resets_at": reset}}
+            self.log("rollout-1.jsonl", self.tc(NOW - 3600000, 5, {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}, limits))
+            c = ops.tokens(self.home, days=7, now=NOW, state=self.state)["codex"]
+            self.assertEqual(c["usage"][FA]["status"], "ok", reset)
+            self.assertEqual(c["usage"][FA]["five_hour"]["resets_at"], None, reset)
+            self.assertEqual(c["total"]["requests"], 1, "the counts survive the window")
+
+    def test_a_sessions_directory_that_cannot_be_listed_is_counted_not_read_as_no_codex(self) -> None:
+        root = os.path.join(self.home, ".codex", "sessions")
+        os.makedirs(os.path.dirname(root), exist_ok=True)
+        with open(root, "w") as f:   # a file where the directory belongs: it exists and cannot be listed
+            f.write("x")
+        c = self.tokens()
+        self.assertEqual((c["status"], c["skipped"]), ("no-records", 1))
+
     def test_windows_are_told_by_length_whichever_name_carries_them(self) -> None:
         self.signin(ACCT_A)
         t = NOW - 3600000

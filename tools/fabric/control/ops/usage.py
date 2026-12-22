@@ -606,7 +606,7 @@ def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None
             result["ledger"] = {"status": "unreadable", "error": type(e).__name__}
     try:
         windows = codex_stats.read_session_logs(tally, home, since, now)
-    except (ValueError, OverflowError, RecursionError) as e:
+    except (ValueError, OverflowError, RecursionError, OSError) as e:
         windows = {"status": "unreadable", "error": type(e).__name__}
     result["codex"] = tally.result(days)
     if windows is not None:

@@ -1786,6 +1786,43 @@ def main() -> int:
               "what a reproduction is checked against)", sparse["head_sha"] is None and sparse["effort"] is None, sparse)
         for name in streams:
             os.unlink(name)
+        # A retry whose sign-in changed to another account and whose probe fails never ran Codex: the row of the run that
+        # did names the first account (review of #923, F8). Account ids come from the stand-in below, as the gateway's
+        # `provided` environment gives the sign-in's, and the wait between the runs is where the sign-in changes.
+        acct_b = "1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+        flipped = os.path.join(state, "signin-changed")
+        real_account_id = review_codex.account_id
+        real_sleep_of = review_codex._sleep
+
+        def account_of_the_moment(environ: dict) -> str | None:
+            return acct_b if os.path.exists(flipped) else acct
+
+        def change_signin(_seconds: float) -> None:
+            with open(flipped, "w") as f:
+                f.write("1")
+            with open(os.path.join(state, "probe-mode"), "w") as f:
+                f.write("503")
+
+        fresh_ledger(); set_pr(); mode("capacity ok")
+        review_codex.account_id = account_of_the_moment
+        try:
+            saved_env8, saved_cwd8 = dict(os.environ), os.getcwd()
+            review_codex._sleep = change_signin
+            os.environ.clear(); os.environ.update(env0); os.chdir(repo)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                review_codex.main(["codex", "7", req])
+        finally:
+            review_codex.account_id = real_account_id
+            review_codex._sleep = real_sleep_of
+            os.chdir(saved_cwd8); os.environ.clear(); os.environ.update(saved_env8)
+            if os.path.exists(flipped):
+                os.unlink(flipped)
+            with open(os.path.join(state, "probe-mode"), "w") as f:
+                f.write("ok")
+        rows8 = ledger_rows()
+        check("a retry whose sign-in changed and whose probe failed does not rename the run that happened: one row, the first account's",
+              len(rows8) == 1 and rows8[0].get("account") == ledger.account_fingerprint(acct), rows8)
+
         fresh_ledger(); set_pr(); mode("capacity ok")
         inproc("7", req)
         rows = ledger_rows()

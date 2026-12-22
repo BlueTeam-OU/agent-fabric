@@ -151,14 +151,20 @@ def _window(w: Any, now_s: float) -> dict | None:
     ok = isinstance(reset, (int, float)) and not isinstance(reset, bool)
     # A window that has reset since the event was written says nothing of the one running now: unknown, not the old figure.
     live = ok and reset > now_s and isinstance(used, (int, float)) and not isinstance(used, bool)
-    return {"minutes": minutes, "utilization": used if live else None,
-            "resets_at": util.iso_ms(reset * 1000) if ok else None}
+    try:
+        resets_at = util.iso_ms(reset * 1000) if ok else None
+    except (OverflowError, OSError, ValueError):
+        resets_at = None   # a time no calendar holds (1e15, 1e400) is unknown, never an exception out of the op
+    return {"minutes": minutes, "utilization": used if live else None, "resets_at": resets_at}
 
 
 def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict | None:
     """Add the login's Codex sessions' requests in [since, now] (ms) to `tally`; returns its usage windows
     ({status, as_of, five_hour, seven_day}: the newest rate_limits seen), None with no session log at all."""
-    files = session_logs(os.path.join(home, ".codex", "sessions"))
+    root = os.path.join(home, ".codex", "sessions")
+    files = session_logs(root)
+    if files is None and os.path.lexists(root):
+        tally.skipped += 1   # there, and not listable: said, never read as "no Codex here"
     if not files:
         return None
     signin = session_account(home)
@@ -211,16 +217,16 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
             last = info.get("last_token_usage") if isinstance(info, dict) else None
             if info is None:
                 continue   # no usage reported yet
-            if _count(total) is None or not isinstance(last, dict):
+            if _count(total) is None:
                 tally.skipped += 1   # checked before the repeat: a file's first malformed event has total None == last_total None
                 continue
             if total == last_total:
                 continue   # the same total repeated (a rate-limit refresh)
-            last_total = total
+            last_total = total   # the total moved: a request, whatever its own counts are worth
             if not since <= ts <= now:
                 continue
-            fields = {k: last.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens")}
-            if any(_count(v) is None for v in fields.values()) or fields["cached_input_tokens"] > fields["input_tokens"]:
+            fields = {k: last.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens")} if isinstance(last, dict) else {}
+            if len(fields) < 3 or any(_count(v) is None for v in fields.values()) or fields["cached_input_tokens"] > fields["input_tokens"]:
                 tally.add("sessions", vouched(ts), ts, model, None)
                 continue
             tally.add("sessions", vouched(ts), ts, model,

@@ -62,6 +62,8 @@ def append(file: str, row: Mapping[str, Any]) -> None:
     identity.append_line(file, json.dumps(row, separators=(",", ":"), ensure_ascii=True), wait=LOCK_WAIT_S)
 
 
+# Codex rows only, beyond the hook's v1 key list: `account` is account_fingerprint() of the run's ChatGPT account, null when
+# none was named, absent from rows written before it existed; a reader reads both as unknown.
 ACCOUNT_FINGERPRINT_LEN = 12
 
 

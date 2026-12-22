@@ -167,8 +167,10 @@ that is the API's documented shape, not measured against the live backend. turns
 unknown (null): the events report a turn's total, not its API calls. The status says what became of the
 run: completed, failed, timeout, cancelled (a signal), or allowance-exhausted, the over-allowance model
 apart from every other failure (the owner's refinement, 2026-10-14); a model at capacity after its retries
-is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row never
-holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
+is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row carries
+`account` beyond the hook's v1 keys (Codex rows only): a 12-hex fingerprint of the ChatGPT account the run
+used (ledger.account_fingerprint), null when none was named, absent from older rows; a reader reads both as
+unknown. The row never holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
 not posted: post-review ties the report's header to this row, so exit 1, nothing posted.
 
 exit 0 posted (or printed); 1 refused, nothing posted; 2 usage; 3 the review was not
@@ -1493,10 +1495,12 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
             # post's child (fabric-pr) and anything else this process starts never inherit the local key.
             env_run = {**environ, **provided}
             base_url, key = gateway_settings(env_run)
-            # Read from env_run: with the gateway the account is the sign-in's, which only `provided` carries.
+            probe(base_url, key, account_id(env_run), model)
+            # Read from env_run: with the gateway the account is the sign-in's, which only `provided` carries. Named only
+            # once the probe has passed: a retry whose sign-in changed and whose probe failed never ran Codex, and must not
+            # rename the account of the run that did.
             used = account_id(env_run)
             observed.account = ledger.account_fingerprint(used) if used else None
-            probe(base_url, key, account_id(env_run), model)
             scratch = None
             try:
                 scratch = tempfile.mkdtemp(prefix="fabric-review-codex.", dir=root)
