@@ -31,6 +31,7 @@ from __future__ import annotations
 import datetime
 import os
 import re
+import stat
 from typing import Any
 
 import chatgpt_signin  # noqa: E402 — util puts tools/fabric on sys.path
@@ -128,7 +129,10 @@ def session_logs(root: str, unreadable: list[str]) -> list[str] | None:
     cannot be listed is appended to `unreadable`: it is said (skipped), never read as an empty day."""
     try:
         os.listdir(root)
+    except FileNotFoundError:
+        return None   # no such directory: this login has no such Codex data
     except OSError:
+        unreadable.append(root)   # there (or behind a directory that cannot be searched) and not listable: said
         return None
     files: list[str] = []
     for dirpath, dirnames, names in os.walk(root, onerror=lambda e: unreadable.append(str(e.filename))):
@@ -162,11 +166,8 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
     for name in ("sessions", "archived_sessions"):
         root = os.path.join(home, ".codex", name)
         found = session_logs(root, unreadable)
-        if found is None:
-            if os.path.lexists(root):
-                tally.skipped += 1   # there, and not listable: said, never read as "no Codex here"
-            continue
-        files.extend(found)
+        if found is not None:
+            files.extend(found)
     tally.skipped += len(unreadable)
     if not files:
         return None
@@ -177,9 +178,17 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
     newest: tuple[float, dict] | None = None
     for f in files:
         try:
-            if os.stat(f).st_mtime * 1000 < since:
-                continue
-            with open(f, "rb") as fh:
+            # A FIFO or a device named rollout-*.jsonl would block the op in open() or read(): only a regular file is
+            # opened, without waiting (O_NONBLOCK) and without following a link, and what the descriptor is is asked of
+            # the descriptor, not of the path it was listed under.
+            fd = os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as fh:
+                st = os.fstat(fh.fileno())
+                if not stat.S_ISREG(st.st_mode):
+                    tally.skipped += 1
+                    continue
+                if st.st_mtime * 1000 < since:
+                    continue
                 body = fh.read(MAX_LOG_BYTES + 1)
         except OSError:
             tally.skipped += 1

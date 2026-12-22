@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import signal
 import shutil
 import sys
 import tempfile
@@ -237,6 +238,33 @@ class SessionLogs(Base):
             f.write(json.dumps(undated) + "\n")
         c = self.tokens()
         self.assertEqual((c["status"], c.get("skipped")), ("no-records", 1))
+
+    def test_a_fifo_named_like_a_rollout_is_skipped_and_never_waited_for(self) -> None:
+        self.signin(ACCT_A)
+        day = os.path.join(self.home, ".codex", "sessions", "2026", "12", "21")
+        os.makedirs(day)
+        os.mkfifo(os.path.join(day, "rollout-blocked.jsonl"))
+        use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
+        with open(os.path.join(day, "rollout-ok.jsonl"), "w") as f:
+            f.write(json.dumps(self.tc(NOW - DAY, 5, use)) + "\n")
+        signal.alarm(20)   # a regression blocks in open(): the alarm ends the test instead of the suite
+        try:
+            c = self.tokens()
+        finally:
+            signal.alarm(0)
+        self.assertEqual((c["total"]["requests"], c["skipped"]), (1, 1))
+
+    def test_a_codex_directory_that_cannot_be_searched_is_said_not_read_as_no_codex(self) -> None:
+        use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
+        self.log("rollout-1.jsonl", self.tc(NOW - DAY, 5, use))
+        codex = os.path.join(self.home, ".codex")
+        os.chmod(codex, 0)
+        try:
+            if os.access(codex, os.R_OK):
+                return   # root searches it anyway: nothing to prove
+            self.assertEqual(self.tokens()["skipped"], 2, "sessions and archived_sessions, both behind it")
+        finally:
+            os.chmod(codex, 0o700)
 
     def test_windows_are_told_by_length_whichever_name_carries_them(self) -> None:
         self.signin(ACCT_A)
