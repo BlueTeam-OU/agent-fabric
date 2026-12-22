@@ -53,6 +53,7 @@ from .identity import identity, fabric, session, presence, replaced_harness_serv
 from .usage import (USAGE_URL, MESSAGES_URL, PROBE_MODEL, usage, windows_from_headers, ACCOUNTS_TIMEOUT_MS,  # noqa: F401
                     ACCOUNT_SLUG, accounts_dir, take_read_lock, account_slugs, claude_bin, parse_usage_report,
                     read_account, accounts, TOKEN_RATIOS, TOKENS_DAYS, equivalent, cache_hit, tokens)
+from .daily_counts import ACTIVITY_DAYS, daily_activity  # noqa: F401 — not `activity`: that name is the ops/activity.py submodule
 from .keys import KEY_NAMES, keys, STORE_ROW, store_refusal, SIGNING_ROW, signing_secret, CODEX_ROW, codex_signin  # noqa: F401
 from .host import host, DISK_TIMEOUT_MS, DISK_MAX_BUFFER, DISK_TOP, disk  # noqa: F401
 from .activity import (script_counts, langid_cmd, languages, recall_kind, recall, notes_dir, script,  # noqa: F401
@@ -254,6 +255,8 @@ SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
     "script": lambda c: script(c.get("home"), source=source_locale(c.get("who"), root=c.get("root"))),
     "recall": lambda c: recall(c.get("home")),
     "tokens": lambda c: tokens(c.get("home"), state=c.get("state") or util.state_dir(), **({"days": c["days"]} if c.get("days") else {})),
+    "activity": lambda c: daily_activity(c.get("home"), state=c.get("state") or util.state_dir(), ident=identity(c.get("home"), c.get("who")),
+                                   **({"days": c["days"]} if c.get("days") else {})),
     "memory": lambda c: memory(c.get("home"), all=True, **({"run": c["run_bounded"]} if c.get("run_bounded") else {}),
                                **({"part_bytes": c["part_bytes"]} if c.get("part_bytes") else {})),
     "host": _host,
