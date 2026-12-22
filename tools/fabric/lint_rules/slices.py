@@ -85,9 +85,18 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
                 shared_owner_count[rel].add(owner)
             body = FRONTMATTER_RE.sub("", text)
             budget = TIER1_BUDGET_TOKENS if meta.get("tier") == 1 else BUDGET_TOKENS
+            prose = re.sub(r"^```.*?^```", "", body, flags=re.MULTILINE | re.DOTALL)   # a fenced block is quoted text
             approx = len(body) // CHARS_PER_TOKEN
             if approx > budget * BUDGET_TOLERANCE:
-                findings.append(f"{rel}: ~{approx} tokens exceeds the {budget} budget; split the slice")
+                authors = _origin_addresses(meta)
+                if len(re.findall(r"^## ", prose, re.MULTILINE)) == 1 and authors:
+                    # One section is one memory, which only its author can shorten; the next drain re-files it. A
+                    # finding would hold every corpus's CI to another role's memory (j316 step O, owner 2026-12-22).
+                    # Several sections, or no author to ask, stay a finding.
+                    WARNINGS.append(f"{rel}: ~{approx} tokens exceeds the {budget} budget in its one section; only "
+                                    f"its author ({', '.join(authors)}) can split it, and the next drain re-files it")
+                else:
+                    findings.append(f"{rel}: ~{approx} tokens exceeds the {budget} budget; split the slice")
             patterns = PROJECT_PATTERNS.get(project) if project else None
             if patterns is not None:
                 # A slice whose origin names another project holds a claim re-homed out of it (assembler/intake.py
@@ -99,7 +108,6 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
             # are what every holder of the role reads before choosing a
             # slice. The Italian check above missed a whole drain of Russian
             # and Georgian cues (a drain's blind review, 2026-09-25).
-            prose = re.sub(r"^```.*?^```", "", body, flags=re.MULTILINE | re.DOTALL)   # a fenced block is quoted text
             cues = [("description", meta.get("description"))] + \
                    [("heading", h) for h in re.findall(r"^#{1,6} (.+)$", prose, re.MULTILINE)]
             for kind, cue in cues:
@@ -115,6 +123,27 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
             findings.extend(f"{rel}: the same derived_from as {first} (class {klass}) — one memory landed twice; "
                             "keep the current topic and retire the other" for rel in rest)
     return slices
+
+
+# What the assembler writes for evidence it could not attribute (assembler.core.origin_of_row: an `unresolved` agent, an
+# `unknown` host): no one to ask, so not an author; nor is a clone-bound record, which has a clone_id and no agent.
+_NO_AGENT = "unresolved"
+_NO_HOST = "unknown"
+
+
+def _origin_addresses(meta: dict[str, Any]) -> list[str]:
+    """Each origin agent as its GZCoord address (host/login), where the author of a section is asked to change it; an
+    entry without both, or with the assembler's placeholder for either, is no one to ask."""
+    out = []
+    for o in meta.get("origin") or []:
+        if not isinstance(o, dict):
+            continue
+        agent, host = (o[k] if isinstance(o.get(k), str) else "" for k in ("agent", "host"))
+        if agent and host and agent != _NO_AGENT and host != _NO_HOST:
+            address = f"{host}/{agent}"
+            if address not in out:
+                out.append(address)
+    return out
 
 
 def staleness_warnings(corpus: str, label: str, project: str | None = None, engine: str | None = None,
