@@ -475,6 +475,93 @@ def cache_hit(u: Mapping[str, float]) -> float | None:
     return round(u["cache_read"] / total, 3) if total else None
 
 
+AccountAt = Callable[[float], str]
+UNKNOWN_ACCOUNT = "unknown"
+_CACHE_COUNTS = ("cache_write_5m", "cache_write_1h", "cache_write_unsplit", "cold_requests")
+
+
+def cache_write_split(cc: Any, total: float | int) -> tuple[float | int, float | int, float | int]:
+    """A request's cache write as (5-minute, 1-hour, unsplit). The split is the record's own
+    usage.cache_creation.ephemeral_{5m,1h}_input_tokens; a record without both numbers, or whose two do not
+    add up to the total it reports, counts whole to `unsplit` — never guessed into either lifetime."""
+    if isinstance(cc, dict):
+        a, b = cc.get("ephemeral_5m_input_tokens"), cc.get("ephemeral_1h_input_tokens")
+        if all(isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 for x in (a, b)) and a + b == total:
+            return util.whole(a), util.whole(b), 0
+    return 0, 0, total
+
+
+class Series:
+    """The per-day series of the transcript read: counts per UTC day, per account the login was signed in to when
+    the request was made (`account_at(ts)`; `unknown` where nothing says), per model, with the cache's use beside
+    the counts; and, apart from the account, when the login worked (the hours it made a request in, its peak in
+    one minute). Counts only."""
+
+    def __init__(self, account_at: AccountAt | None) -> None:
+        self.account_at = account_at or (lambda ts: UNKNOWN_ACCOUNT)
+        self.cells: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self.hours: set[str] = set()
+        self.minutes: dict[str, int] = {}
+
+    def add(self, ts: float, model: str, req: Mapping[str, float], split: tuple[float, float, float]) -> None:
+        stamp = util.iso_ms(ts)
+        account = self.account_at(ts)
+        c = self.cells.setdefault((stamp[:10], account, model),
+                                  {**{k: 0 for k in _COUNTS}, **{k: 0 for k in _CACHE_COUNTS}, "_cold": {k: 0 for k in req}})
+        c["requests"] += 1
+        for k, v in req.items():
+            c[k] += v
+        c["cache_write_5m"], c["cache_write_1h"], c["cache_write_unsplit"] = (
+            c["cache_write_5m"] + split[0], c["cache_write_1h"] + split[1], c["cache_write_unsplit"] + split[2])
+        if not req["cache_read"]:
+            c["cold_requests"] += 1
+            for k, v in req.items():
+                c["_cold"][k] += v
+        self.hours.add(stamp[:13])
+        self.minutes[stamp[:16]] = self.minutes.get(stamp[:16], 0) + 1
+
+    @staticmethod
+    def _finish(c: Mapping[str, Any]) -> dict[str, Any]:
+        out = {k: v for k, v in c.items() if k != "_cold"}
+        out["equiv"] = equivalent(out)
+        out["cache_hit"] = cache_hit(out)
+        out["cold_equiv"] = equivalent(c["_cold"])
+        return out
+
+    def days(self, since: float, now: float) -> list[dict[str, Any]]:
+        """One entry per (UTC day, account) holding any request, and an account-less empty entry for a day of the
+        window with none, so a quiet day is a zero a reader can see; each with the claude and broker paths apart,
+        and under each its models."""
+        grouped: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+        for (day, account, model), c in self.cells.items():
+            grouped.setdefault((day, account), {})[model] = c
+        out = []
+        day_ms = 86400000
+        day = int(since // day_ms)
+        last = int(now // day_ms)
+        while day <= last:
+            name = util.iso_ms(day * day_ms)[:10]
+            held = sorted(a for d, a in grouped if d == name)
+            for account in held or [None]:
+                entry: dict[str, Any] = {"day": name, "account": account}
+                for path in ("claude", "broker"):
+                    mine = {m: c for m, c in grouped.get((name, account), {}).items() if ("/" in m) == (path == "broker")}
+                    total = {**{k: 0 for k in _COUNTS}, **{k: 0 for k in _CACHE_COUNTS}, "_cold": {k: 0 for k in ("input", "cache_write", "cache_read", "output")}}
+                    for c in mine.values():
+                        for k in (*_COUNTS, *_CACHE_COUNTS):
+                            total[k] += c[k]
+                        for k, v in c["_cold"].items():
+                            total["_cold"][k] += v
+                    entry[path] = {**self._finish(total), "models": {m: self._finish(c) for m, c in sorted(mine.items())}}
+                out.append(entry)
+            day += 1
+        return out
+
+    def concurrency(self) -> dict[str, Any]:
+        """The hours (UTC, `YYYY-MM-DDTHH`) the login made a request in, and its peak requests in any one minute."""
+        return {"hours": sorted(self.hours), "peak_per_minute": max(self.minutes.values(), default=0)}
+
+
 def transcripts(root: str) -> list[tuple[str, str]] | None:
     """Every session transcript under ~/.claude/projects and the subagent
     transcripts beside each, as (path, "session"|"subagent"); None when the
@@ -596,7 +683,7 @@ def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None
     return result
 
 
-def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict:
+def _transcript_tokens(home: str | None, days: float, now: float | None, account_at: AccountAt | None = None) -> dict:
     home = os.path.expanduser("~") if home is None else home
     now = time.time() * 1000 if now is None else now
     since = now - days * 86400000
@@ -604,6 +691,7 @@ def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict
     if files is None:
         return {"status": "no-records", "days": days}
     models: dict[str, dict[str, Any]] = {}
+    series = Series(account_at)
     kinds = {"session": 0, "subagent": 0}
     seen: set[str] = set()
     read = 0
@@ -645,11 +733,12 @@ def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict
             if not isinstance(model, str) or model.startswith("<"):
                 continue   # <synthetic>: the harness's own, no usage
             t = models.setdefault(model, {k: 0 for k in _COUNTS})
+            req = {"input": _num0(js.get(u, "input_tokens")), "cache_write": _num0(js.get(u, "cache_creation_input_tokens")),
+                   "cache_read": _num0(js.get(u, "cache_read_input_tokens")), "output": _num0(js.get(u, "output_tokens"))}
             t["requests"] += 1
-            t["input"] += _num0(js.get(u, "input_tokens"))
-            t["cache_write"] += _num0(js.get(u, "cache_creation_input_tokens"))
-            t["cache_read"] += _num0(js.get(u, "cache_read_input_tokens"))
-            t["output"] += _num0(js.get(u, "output_tokens"))
+            for k, v in req.items():
+                t[k] += v
+            series.add(ts, model, req, cache_write_split(js.get(u, "cache_creation"), req["cache_write"]))
             kinds[kind] += 1
             first = ts if first is None or ts < first else first
             last = ts if last is None or ts > last else last
@@ -672,4 +761,5 @@ def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict
     ordered = dict(sorted(models.items(), key=lambda kv: -kv[1]["equiv"]))
     return {"status": "ok", "days": days, "files": read, "requests": kinds,
             "first": util.iso_ms(first) if first else None, "last": util.iso_ms(last) if last else None,
-            "models": ordered, "claude": paths["claude"], "broker": paths["broker"], "ratios": TOKEN_RATIOS}
+            "models": ordered, "claude": paths["claude"], "broker": paths["broker"], "ratios": TOKEN_RATIOS,
+            "days_series": series.days(since, now), "concurrency": series.concurrency()}

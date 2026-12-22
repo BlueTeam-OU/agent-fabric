@@ -807,6 +807,53 @@ class Tokens(Base):
         self.assertEqual(sorted(c), ["identity", "tokens"], "tokens rides with identity, so the coordinator can group by Claude account")
         self.assertEqual(c["tokens"]["days"], 3)
 
+    def test_the_tokens_per_day_series_sums_each_utc_day_apart_with_the_cache_use_and_when_the_login_worked(self):
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        n = [0]
+
+        def rec(ts, model, u, req):
+            n[0] += 1
+            return json.dumps({"type": "assistant", "timestamp": iso(ts), "requestId": req,
+                               "message": {"id": f"m-{n[0]}", "model": model, "usage": u}}) + "\n"
+
+        def use(i, w, r, o, split=None):
+            u = {"input_tokens": i, "cache_creation_input_tokens": w, "cache_read_input_tokens": r, "output_tokens": o}
+            if split:
+                u["cache_creation"] = {"ephemeral_5m_input_tokens": split[0], "ephemeral_1h_input_tokens": split[1]}
+            return u
+        d18 = datetime(2026, 9, 18, 9, tzinfo=timezone.utc).timestamp() * 1000
+        d19 = datetime(2026, 9, 19, 1, tzinfo=timezone.utc).timestamp() * 1000
+        write(os.path.join(proj, "s1.jsonl"),
+              rec(d18, "claude-opus-5", use(10, 100, 1000, 20, (30, 70)), "r1")
+              + rec(d18, "claude-opus-5", use(10, 100, 1000, 20, (30, 70)), "r1")   # the same request again: counted once
+              + rec(d18 + 30000, "claude-opus-5", use(5, 50, 0, 8), "r2")   # no split on the record, and a cold request
+              + rec(d18 + 60000 * 5, "z-ai/glm-5.3", use(500, 0, 0, 5), "r3")
+              + rec(d19, "claude-opus-5", use(1, 40, 10, 2, (40, 1)), "r4"))   # a split that does not add up to the write
+        t = ops.tokens(h, now=now)
+        series = {(e["day"], e["account"]): e for e in t["days_series"]}
+        self.assertEqual(sorted(series, key=str), sorted([("2026-09-12", None), ("2026-09-13", None), ("2026-09-14", None), ("2026-09-15", None),
+                                                          ("2026-09-16", None), ("2026-09-17", None), ("2026-09-18", "unknown"),
+                                                          ("2026-09-19", "unknown")], key=str),
+                         "one entry per UTC day of the window; the account the log does not cover is unknown, never the current one")
+        a = series[("2026-09-18", "unknown")]["claude"]
+        self.assertEqual({k: a[k] for k in ("requests", "input", "cache_write", "cache_read", "output", "cache_write_5m", "cache_write_1h",
+                                           "cache_write_unsplit", "cold_requests", "equiv", "cold_equiv", "cache_hit")},
+                         {"requests": 2, "input": 15, "cache_write": 150, "cache_read": 1000, "output": 28, "cache_write_5m": 30,
+                          "cache_write_1h": 70, "cache_write_unsplit": 50, "cold_requests": 1, "equiv": 15 + 188 + 100 + 140,
+                          "cold_equiv": 5 + 63 + 40, "cache_hit": 0.858})   # 1000 of 15 + 150 + 1000
+        self.assertEqual(a["cache_write_5m"] + a["cache_write_1h"] + a["cache_write_unsplit"], a["cache_write"])
+        self.assertEqual(a["models"]["claude-opus-5"]["cold_requests"], 1)
+        self.assertEqual(series[("2026-09-18", "unknown")]["broker"]["requests"], 1, "the broker path apart")
+        b = series[("2026-09-19", "unknown")]["claude"]
+        self.assertEqual((b["cache_write_5m"], b["cache_write_1h"], b["cache_write_unsplit"], b["cold_requests"]), (0, 0, 40, 0),
+                         "a split that disagrees with the write counts whole to unsplit")
+        self.assertEqual(sum(e[p]["requests"] for e in t["days_series"] for p in ("claude", "broker")), 4,
+                         "the days add up to the models' totals")
+        self.assertEqual(t["concurrency"], {"hours": ["2026-09-18T09", "2026-09-19T01"], "peak_per_minute": 2})
+
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000
         state = self.scratch("ctl-state-")
