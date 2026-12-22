@@ -3545,7 +3545,8 @@ def case_the_source_locale_translates_nothing() -> None:
 def case_one_section_over_budget_warns_its_author() -> None:
     """An over-budget slice of one section with an origin is one memory only its author can split: a warning naming
     each author's address, exit 0. Two sections, or none named, stay a finding (j447, owner 2026-12-22). Kills: the
-    warning widened to several sections or to a slice with no author, the author unnamed, or the finding kept."""
+    warning widened to several sections, to none, to a fenced heading counted, or to a slice with no author, no host
+    or the assembler's placeholder origin; the author unnamed; or the finding kept."""
     origin = ('origin:\n  - agent: "web-dev-07"\n    host: "host-a"\n'
               '  - agent: "web-dev-07"\n    host: "host-a"\n  - agent: "web-dev-09"\n    host: "host-b"\n')
     filler = ("A claim with provenance, long enough to pass the slice budget. " * 200) + "\n"
@@ -3553,6 +3554,11 @@ def case_one_section_over_budget_warns_its_author() -> None:
         "A claim with provenance.\n", "## One claim\n\n" + filler)
     two = one.replace(filler, filler[: len(filler) // 2] + "\n## Another claim\n\n" + filler[len(filler) // 2:])
     authorless = SLICE.replace("A claim with provenance.\n", "## One claim\n\n" + filler)
+    headless = one.replace("## One claim\n\n", "")
+    hostless = one.replace('    host: "host-a"\n', "").replace('    host: "host-b"\n', "")
+    # the assembler's origin for evidence it could not attribute (assembler.core.UNKNOWN_ORIGIN)
+    placeholder = authorless.replace("derived_from:", 'origin:\n  - agent: "unresolved"\n    host: "unknown"\nderived_from:')
+    fenced = one.replace(filler, filler + "```\n## not a section\n```\n")
     entry = f"- [`{F}memory/domains/web-dev/domain/big.md`]({F}memory/domains/web-dev/domain/big.md) — A well-formed slice, shaped like the real ones\n"
     with tempfile.TemporaryDirectory() as root:
         fabric = make_base(root)
@@ -3562,7 +3568,11 @@ def case_one_section_over_budget_warns_its_author() -> None:
         warned = [ln for ln in out.splitlines() if "domain/big.md" in ln and "exceeds the" in ln]
         assert code == 0 and len(warned) == 1 and "warning:" in warned[0], out
         assert "only its author (host-a/web-dev-07, host-b/web-dev-09) can split it" in warned[0], warned
-        for text, why in ((two, "two sections"), (authorless, "no origin")):
+        write(dom(fabric, "domain", "big.md"), fenced)
+        code, out = run_lint(fabric)
+        assert code == 0 and "budget in its one section" in out, f"a heading in a fence is no section:\n{out}"
+        for text, why in ((two, "two sections"), (authorless, "no origin"), (headless, "no section"),
+                          (hostless, "no host"), (placeholder, "the assembler's unattributed origin")):
             write(dom(fabric, "domain", "big.md"), text)
             code, out = run_lint(fabric)
             assert code == 1 and "domain/big.md: ~" in out and "budget; split the slice" in out, f"{why}:\n{out}"

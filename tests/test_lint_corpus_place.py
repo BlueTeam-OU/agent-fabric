@@ -247,15 +247,25 @@ def case_held_taxonomy_unread() -> None:
                    os.path.join(wc_demo(fabric), ".agent-fabric", "taxonomy.json"))
         write(OP(fabric, "projects", "bound-elsewhere", "taxonomy.json"),
               open(os.path.join(wc_demo(fabric), ".agent-fabric", "taxonomy.json"), encoding="utf-8").read())
+        # A second held project, no checkout: one line names both.
+        second = "held-second"
+        registry_path = OP(fabric, "projects", "registry.json")
+        registry = json.load(open(registry_path, encoding="utf-8"))
+        registry["projects"][second] = {**registry["projects"][PROJECT], "memory": corpus_place.operator_value(second)}
+        write(registry_path, json.dumps(registry))
+        os.makedirs(OP(fabric, "projects", second, "memory"))
         unbound = f"{PROJECT}:{os.path.join('.agent-fabric', 'memory')}: no projects/{PROJECT}/taxonomy.json binds"
         proc = subprocess.run([sys.executable, LINT, "--fabric", fabric], capture_output=True, text=True,
                               env={**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)})
         out = proc.stdout + proc.stderr
         skipped = [ln for ln in out.splitlines() if ln.startswith("corpus lint: SKIPPED the taxonomy binding of")]
         assert unbound not in out, out
-        assert len(skipped) == 1 and PROJECT in skipped[0], out
+        assert len(skipped) == 1 and PROJECT in skipped[0] and second in skipped[0], out
+        assert f"no projects/{second}/taxonomy.json binds" not in out, out
         code, out = run_lint(fabric)
-        assert unbound not in out and "SKIPPED the taxonomy binding" not in out, "named, the binding is read: " + out
+        skipped = [ln for ln in out.splitlines() if ln.startswith("corpus lint: SKIPPED the taxonomy binding of")]
+        assert unbound not in out and len(skipped) == 1 and PROJECT not in skipped[0].replace(second, ""), \
+            "named, its binding is read; the other is still said skipped: " + out
         os.remove(os.path.join(wc_demo(fabric), ".agent-fabric", "taxonomy.json"))
         code, out = run_lint(fabric)
         assert code == 1 and unbound in out, "named and without a taxonomy, it is unbound: " + out

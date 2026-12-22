@@ -1135,9 +1135,9 @@ def _main() -> int:
         link_warnings(pbase, plabel, root, pbase,
                       [layout.project_memory_root(p) for p in layout.list_projects() if p != pid])
         if project_ids and pid not in project_ids:
-            # An operator-held project's taxonomy is in its own checkout (layout.project_taxonomy_path), which a run
-            # given none (the operator's CI) cannot read: unread, not unbound, and said once below. A held project
-            # whose checkout this run has, and still no taxonomy, is unbound.
+            # An operator-held project's taxonomy, if it has one, is in its own checkout (layout.project_taxonomy_path),
+            # which a run given none (the operator's CI) cannot read: unread, not unbound, and said once below. A held
+            # project whose checkout this run has, and still no taxonomy, is unbound.
             if pid in held_projects and layout.working_copy_for(pid) is None:
                 taxonomy_unread.append(pid)
             else:
@@ -1263,8 +1263,8 @@ def _main() -> int:
                       [layout.project_memory_root(p) for p in layout.list_projects()])
     if taxonomy_unread:
         print(f"{SKIPPED_PREFIX} the taxonomy binding of {', '.join(taxonomy_unread)}: the operator holds their corpus "
-              "and their taxonomy is in their own checkout, which this run was not given (--working-copy); a run "
-              "with it judges the binding", flush=True)
+              "and their taxonomy, if any, is in their own checkout, which this run was not given (--working-copy); "
+              "a run with it judges the binding", flush=True)
     if staleness_skipped:
         op.say("the staleness of the move-list anchors and paths of a corpus in the engine (every other one is still judged)",
                "the operator's tree: roots' move list (policies/, projects/, identities/, routing/, docs/live-checks/, …)")

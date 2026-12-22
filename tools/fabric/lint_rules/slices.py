@@ -113,16 +113,22 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
     return slices
 
 
+# What the assembler writes for evidence it could not attribute (assembler.core.UNKNOWN_ORIGIN, its `unresolved` agent):
+# no one to ask, so not an author.
+_NO_AGENT = "unresolved"
+_NO_HOST = "unknown"
+
+
 def _origin_addresses(meta: dict[str, Any]) -> list[str]:
     """Each origin agent as its GZCoord address (host/login), where the author of a section is asked to change it; an
-    entry without both is no one to ask."""
+    entry without both, or with the assembler's placeholder for either, is no one to ask."""
     out = []
     for o in meta.get("origin") or []:
         if not isinstance(o, dict):
             continue
         # parse_frontmatter keeps a nested value's quotes
         agent, host = (o[k].strip('"') if isinstance(o.get(k), str) else "" for k in ("agent", "host"))
-        if agent and host:
+        if agent and host and agent != _NO_AGENT and host != _NO_HOST:
             address = f"{host}/{agent}"
             if address not in out:
                 out.append(address)
