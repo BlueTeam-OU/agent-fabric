@@ -451,7 +451,13 @@ def refused(command: str) -> Verdict:
     if "inbox" not in command:
         return Verdict.PASS
     shape = _sibling("post-review-shape-guard")
-    live = blank_substitutions(shape.live_text(command)[0].replace("\\\n", ""))
+    text, cause = shape.live_text(command)
+    # A heredoc delimiter the scan cannot read as bash does leaves the scan's quote state after its guessed end
+    # unlike bash's, so a quote placed past bash's real end can hide a drain as inert text: refused, as the
+    # post-review guard refuses it (#915 round 10, F21).
+    if cause == "heredoc":
+        return Verdict.REFUSED
+    live = blank_substitutions(text.replace("\\\n", ""))
     if "inbox" not in live:
         return Verdict.PASS
     piped_or_captured = "|" in live or bool(SUBSTITUTION.search(live))

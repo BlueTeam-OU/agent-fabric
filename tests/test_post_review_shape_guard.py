@@ -111,6 +111,8 @@ def main() -> int:
         ("an expanded word after an unquoted delimiter glued to <(", "cat <<E<(x)\nE<(x)\n$c post-review 1 < r.md\nE"),
         ("an expanded word after an extglob delimiter", "cat <<E@(a b)\nx\nE@(a b)\n$c post-review 1 < r.md\nE@"),
         ("an expanded word after a body a backslash-newline ended", "cat <<EOF\nx\nEO\\\nF\n$c post-review 1 < r.md\nEOF"),
+        # An even run of backslashes joins nothing: bash ends the body at `EOF` after `x\\\\` (#915 round 10, F24).
+        ("an expanded word after a body whose even backslash run joined nothing", "cat <<EOF\nx\\\\\nEOF\n$c post-review 1 < r.md\nEOF"),
         ("a runner after a body a backslash-newline ended", "cat <<EOF\nx\nEO\\\nF\nbash -c 'fabric-pr post-review 1 < r.md'\nEOF"),
         # Mutation S10 (j830): `<<<` stepped one character at a time, so `<< 'x'` at i+1 opened a heredoc that hid the
         # next line; bash reads a here-string, and the line after it runs.
@@ -302,10 +304,10 @@ def main() -> int:
         ("surrounding whitespace", "  fabric-pr post-review 12 < r.md\n"),
         ("a quoted path with spaces", "fabric-pr post-review 12 < '/home/a/my report.md'"),
         ("no report redirected", "fabric-pr post-review 12"),
-        # Controls for #915 round 9: a backslash-newline inside an unquoted body that joins two text lines, and a
-        # glued `<(` that is a plain redirection's neighbour, not part of a delimiter, keep their old verdicts.
+        # Controls for #915 rounds 9-10: a backslash-newline inside an unquoted body that joins two text lines, and a
+        # `<(` after a space, a redirection beside the delimiter, not part of it.
         ("a joined line inside an unquoted body", "cat <<EOF\na \\\nb\nEOF\necho done"),
-        ("an even run of backslashes ends no line", "cat <<EOF\nEO\\\\\nF\nEOF\necho done"),
+        ("a <( after a space beside a quoted delimiter", "cat <<'E' <(x)\nE\necho done"),
         ("another fabric-pr subcommand, wrapped", "cd /x && fabric-pr arm 12 --dry-run 2>&1 | tail -5"),
         ("post-review before fabric-pr", "grep -n post-review bin/fabric-pr"),
         # Mentions the shell never runs (review of #451, F2 and F8).
@@ -672,7 +674,8 @@ def main() -> int:
                        ("20 000 quoted heredocs and lines", "cat <<'E'\nx\nE\n" * 20000 + "fabric-pr post-review 1|x"),
                        ("100 000 nested evals", "eval " * 100000 + "fabric-pr post-review 1"),
                        ("100 000 spaces after the bare prefix", "fabric-pr post-review" + " " * 100000 + ";"),
-                       ("100 000 separators, neither word", ";" * 100000)):
+                       ("100 000 separators, neither word", ";" * 100000),
+                       ("200 000 joined lines in an unquoted body", "cat <<EOF\n" + "ab\\\n" * 200000 + "x\nEOF\nfabric-pr post-review 1 < r.md | cat")):
         # CPU time: the guard's own work, which a loaded host's scheduler does not stretch (it failed at 3.02 s of wall clock at load ~30).
         t = time.process_time()
         g.refused(cmd)

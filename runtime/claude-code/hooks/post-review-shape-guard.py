@@ -323,7 +323,8 @@ CAUSES = {
     "bare": " Refused for: the bare-form rule, the call names fabric-pr with post-review and is not the bare command.",
     "undecided": " Refused for: the guard could not decide (its command table is unreadable).",
     "heredoc": " Refused for: a heredoc delimiter the walk cannot read as bash does (an expansion, a backtick or an "
-               "escape in the word); spell the delimiter as plain letters, e.g. <<'EOF'.",
+               "escape in the word, or a `(`, `<(` or `>(` glued to it); spell the delimiter as plain letters, e.g. "
+               "<<'EOF', with a space before any `<(` that follows it.",
 }
 
 
@@ -649,10 +650,16 @@ def live_text(cmd: str) -> tuple[str, str]:
                 line = cmd[i:line_end]
                 # An unquoted body is read as bash reads it: a backslash-newline joins the next line on before the
                 # comparison, so the lines `EO\` and `F` end a `<<EOF` body (#915 round 9, section 2).
+                # Linear: what a join keeps of a line ends in an even run, so the joined line's trailing run has the
+                # parity of the last line alone, and the pieces are joined once (#915 round 10, F23).
+                pieces = []
                 while not quoted and nl != -1 and (len(line) - len(line.rstrip("\\"))) % 2 == 1:
+                    pieces.append(line[:-1])
                     nl = cmd.find("\n", line_end + 1)
-                    nxt = cmd[line_end + 1:n if nl == -1 else nl]
-                    line, line_end = line[:-1] + nxt, n if nl == -1 else nl
+                    nxt_end = n if nl == -1 else nl
+                    line, line_end = cmd[line_end + 1:nxt_end], nxt_end
+                if pieces:
+                    line = "".join(pieces) + line
                 # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
                 if (line.lstrip("\t") if dash else line) == delim:
                     (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
