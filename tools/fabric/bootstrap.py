@@ -400,6 +400,16 @@ def merge_workspace_settings(template: dict, root: str, existing: object) -> dic
     for event, groups in tpl["hooks"].items():
         kept = [g for g in hooks.get(event, []) if not any(o in json.dumps(g) for o in OWNED)]
         hooks[event] = kept + groups
+    # An event the template no longer registers loses the fabric's entries too: SubagentStart moved to the user
+    # settings (j1615), and an entry left here would run beside that one for a session rooted at the workspace.
+    for event in [e for e in hooks if e not in tpl["hooks"]]:
+        if not isinstance(hooks[event], list):
+            continue
+        kept = [g for g in hooks[event] if not any(o in json.dumps(g) for o in OWNED)]
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
     return doc
 
 

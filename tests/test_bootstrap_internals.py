@@ -141,6 +141,14 @@ def workspace_settings_not_an_object(T: str) -> None:
         {"statusLine": {}, "hooks": {"SessionStart": []}}, "/r", {"hooks": []})))
     check("merge: null is an empty file", bootstrap.merge_workspace_settings(
         {"statusLine": 1, "hooks": {}}, "/r", None) == {"statusLine": 1, "hooks": {}})
+    # An event the template stopped registering (SubagentStart, j1615) loses the fabric's entry; the account's own
+    # entry on it is kept, and an event left with nothing is dropped.
+    ours = {"hooks": [{"type": "command", "command": 'bash "/r/runtime/claude-code/hooks/session-start.sh"'}]}
+    mine = {"hooks": [{"type": "command", "command": "mine.sh"}]}
+    merged = bootstrap.merge_workspace_settings({"statusLine": 1, "hooks": {}}, "/r",
+                                                {"hooks": {"SubagentStart": [ours], "Stop": [mine, ours]}})
+    check("merge: a retired event's fabric entry is dropped, the account's own kept",
+          merged["hooks"] == {"Stop": [mine]}, merged["hooks"])
     s = Scratch(T, "settings-list")
     try:
         projects, root = fabric(s)

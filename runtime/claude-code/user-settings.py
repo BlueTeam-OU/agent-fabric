@@ -60,6 +60,17 @@ prompt, a background `git fetch` of the session's working copy when its
 last fetch is over ten minutes old, and one line to the model when the
 checkout lacks commits of origin's default branch, said once per change.
 
+`hooks.SubagentStart` session-start.py (j1615, 2026-12-22): a dispatched
+worker is given its working copy's AGENTS.md, which Claude Code never
+loads (ADR-054 rule 11). Here, not in a project's settings: a session
+reads project settings from its own root's .claude/ only, so the entry
+#915 put in agent-fabric's and the workspace's reached no session rooted
+in a managed project's copy (read back on 2.1.332; ADR-054, A 2026-12-22,
+has the measurement). Those two
+entries are gone with this one's arrival, both written by the same
+bootstrap: a different command string is not merged by the harness, and
+both would have run.
+
 `statusLine`: the fabric's status line (hooks/statusline.sh: harness
 version, model, effort, agent@host, pull request, working copy, branch),
 at user scope so it shows wherever a session starts. The workspace's
@@ -235,7 +246,7 @@ def hooks_problem(hooks) -> str | None:
     # file: iterating it wrote its keys or characters back as entries.
     # Refused, the file left untouched, like an unreadable one.
     if isinstance(hooks, dict):
-        for event in ("PostToolUse", "SubagentStop", *SESSION_EVENTS):
+        for event in ("PostToolUse", "SubagentStart", "SubagentStop", *SESSION_EVENTS):
             if event in hooks and not isinstance(hooks[event], list):
                 return f"hooks.{event} is not a list"
     return None
@@ -370,6 +381,20 @@ def subagent_ledger_hook() -> dict:
         "timeout": 10}]}
 
 
+# A dispatched worker's AGENTS.md (hooks/session-start.py in its SubagentStart mode, ADR-054 rule 11), at user scope
+# so every session of the account gives it, in whichever working copy it was started (j1615). One SubagentStart
+# entry, by script name. The script is called directly, not through session-start.sh: the forwarder only exports
+# AGENT_FABRIC_ROOT, which the SubagentStart mode never reads beyond finding its own checkout.
+SESSION_START = "session-start.py"
+
+
+def subagent_start_hook() -> dict:
+    return {"hooks": [{
+        "type": "command",
+        "command": hook_command(SESSION_START),
+        "timeout": 15}]}
+
+
 def with_one(hooks: dict, event: str, script: str, entry: dict) -> dict:
     """`hooks` with exactly one entry for `script` on `event`, the current
     one; every other entry kept as it was."""
@@ -392,6 +417,7 @@ def with_fabric_hooks(hooks: dict) -> dict:
     hooks = with_one(with_freshness(with_session_state(with_memory_check(hooks))), "Stop", PR_COUNTS, pr_counts_hook())
     hooks = with_one(hooks, "Stop", WATCH_ON_STOP, watch_on_stop_hook())
     hooks = with_one(hooks, "PostToolUse", WATCH_NUDGE, watch_nudge_hook())
+    hooks = with_one(hooks, "SubagentStart", SESSION_START, subagent_start_hook())
     return with_one(hooks, "SubagentStop", SUBAGENT_LEDGER, subagent_ledger_hook())
 
 

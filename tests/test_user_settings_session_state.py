@@ -124,6 +124,35 @@ def main() -> int:
         subs = [h["command"] for e in json.load(open(settings))["hooks"]["SubagentStop"] for h in e["hooks"]]
         check("subagent-ledger: the old checkout's entry replaced, the account's own kept", subs == ["mine-sub.sh", ledger], subs)
 
+        # A worker's AGENTS.md rides SubagentStart at user scope, once, at this path (j1615): a project's settings
+        # reach only sessions rooted in that project, so no project's entry gave it to a managed project's session.
+        starter = f'{PIN} "{HERE}/runtime/claude-code/hooks/session-start.py"'
+        starts = [h["command"] for e in json.load(open(settings))["hooks"]["SubagentStart"] for h in e["hooks"]]
+        check("session-start: one entry on SubagentStart, this checkout's", starts == [starter], starts)
+        doc = json.load(open(settings))
+        doc["hooks"]["SubagentStart"] = [{"hooks": [{"type": "command", "command": "mine-start.sh"}]},
+            {"hooks": [{"type": "command", "command": '/usr/local/bin/fabric-python "/old/runtime/claude-code/hooks/session-start.py"'}]}]
+        write(doc)
+        run()
+        starts = [h["command"] for e in json.load(open(settings))["hooks"]["SubagentStart"] for h in e["hooks"]]
+        check("session-start: the old checkout's entry replaced, the account's own kept", starts == ["mine-start.sh", starter], starts)
+        r = run()
+        check("session-start: a second run is settled", r.returncode == 0 and r.stdout.lstrip().startswith("="), r.stdout)
+
+        raw = '{"hooks": {"SubagentStart": {"hooks": []}}}'
+        with open(settings, "w") as f:
+            f.write(raw)
+        r = run()
+        out = r.stdout + r.stderr
+        check("a SubagentStart that is not a list is refused, untouched",
+              r.returncode == 1 and "SubagentStart is not a list" in out and open(settings).read() == raw, (r.returncode, out))
+
+        # No project settings this checkout renders register it as well: a second command string is not merged by
+        # the harness, so both would run and a worker be given AGENTS.md twice.
+        for rel in (".claude/settings.json", "runtime/claude-code/workspace/settings.json"):
+            check(f"session-start: {rel} registers no SubagentStart",
+                  "SubagentStart" not in json.load(open(os.path.join(HERE, rel))).get("hooks", {}), rel)
+
         raw = '{"hooks": {"SubagentStop": {"hooks": []}}}'
         with open(settings, "w") as f:
             f.write(raw)
