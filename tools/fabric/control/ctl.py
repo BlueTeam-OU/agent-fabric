@@ -5,6 +5,7 @@ bin/fabric-ctl runs this on the pinned Python).
 
     fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|recall|host|disk|accounts|ping] [--json] [--timeout S]
     fabric-ctl <login|all> tokens [--days N]
+    fabric-ctl <login|all> activity [--days N]
     fabric-ctl <login|all> memory --out <dir>
     fabric-ctl <login|all> upgrade claude [--version V] | upgrade fabric
     fabric-ctl <login|all> secrets-sync [--expect SHA12] [--restart]
@@ -193,6 +194,9 @@ VERBS: tuple[Verb, ...] = (
     Verb("tokens", "Each login's spend from its own session records, grouped by Claude account with its share.", "fabric-ctl all tokens --days 7",
          usage=(("<login|all> tokens [--days N]", None),), args="[--days N]",
          options=(("--days N", "the window, a positive number of days"),) + COMMON),
+    Verb("activity", "Each login's counts per UTC day from what only it holds: sessions, active hours, compactions, subagent dispatches by class, refusals, job transitions, GZCoord messages.",
+         "fabric-ctl all activity --days 7", usage=(("<login|all> activity [--days N]", None),), args="[--days N]",
+         options=(("--days N", "the window in UTC days, today included (default 7, at most 90)"),) + COMMON),
     Verb("memory", "The drain: each account's memory bundles, written to <dir>/<login>/<working copy>.tar.", "fabric-ctl all memory --out ./drain",
          usage=(("<login|all> memory --out <dir>", None),), args="--out <dir>",
          options=(("--out DIR", "where the bundles are written (required)"), JSON_OPT,
@@ -693,7 +697,7 @@ def parse_args(argv: list[str]) -> dict:
         out["op"] = "branches-sweep"   # a read and an action are two ops: only the second is signed
     op = out["op"]
     if out["timeout"] is None:
-        out["timeout"] = (units.STEP_TIMEOUT_S if op in units.UNIT_OPS or op == units.RESTART_OP else 5 if op == "ping" else 120 if op == "memory" else 60 if op == "tokens" else 300 if op == "accounts"
+        out["timeout"] = (units.STEP_TIMEOUT_S if op in units.UNIT_OPS or op == units.RESTART_OP else 5 if op == "ping" else 120 if op == "memory" else 60 if op in ("tokens", "activity") else 300 if op == "accounts"
                           else 200 if op == "disk" else (FABRIC_UPGRADE_BUDGET_S + CARRIER_RESTART_BUDGET_S + CARRIER_RERENDER_BUDGET_S + CARRIER_PLUGIN_BUDGET_S if out["piece"] == "fabric" else UPGRADE_BUDGET_S) if op == "upgrade"
                           else 240 if op == "secrets-sync" else WORKTREE_BUDGET_S if op == "worktree" else CLONE_BUDGET_S if op == "clone" else RESTART_BUDGET_S if op == "restart" else TOOLS_INSTALL_BUDGET_S if op == "tools-install"
                           else GATEWAY_INSTALL_BUDGET_S if op == "gateway-install"
@@ -720,8 +724,9 @@ def parse_args(argv: list[str]) -> dict:
     if out["expect"] is not None and not (isinstance(out["expect"], str) and re.fullmatch(r"[0-9a-f]{12}", out["expect"])):
         raise CtlError("--expect takes a 12-hex setup-token fingerprint (fabric-accounts templates)")
     days = out["days"]
-    if days is not None and (op != "tokens" or not math.isfinite(days) or days <= 0):
-        raise CtlError("--days takes a positive number of days, with tokens only")
+    if days is not None and (op not in ("tokens", "activity") or not math.isfinite(days) or days <= 0):
+        # The first sentence is the Node CLI's, frozen with the wire (tests/fixtures/node-oracle-*); activity's refusal says the whole truth.
+        raise CtlError("--days takes a positive number of days, with tokens only" if op != "activity" else "--days takes a positive number of days")
     if (out["topic"] is not None or out["project"] is not None or out["priority"] is not None) and op not in ("jobs-add", "pool-add"):
         raise CtlError("--topic, --project and --priority go with jobs-add and pool-add only")
     # Not in the defaults: the parser's answer for every other verb is the frozen shape (tests/test_control_frozen.py).
@@ -995,7 +1000,7 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "jobsAdd": g("jobs-add"), "toolsInstall": g("tools-install"), "gateway": g("gateway"), "gatewayInstall": g("gateway-install"), CARRIER_NAME: g(CARRIER_NAME), f"{CARRIER_NAME}Install": g(INSTALL_OP), f"{CARRIER_NAME}PluginInstall": g(PLUGIN_OP), f"{CARRIER_NAME}Start": g(START_OP), f"{CARRIER_NAME}Stop": g(STOP_OP), "poolAdd": g("pool-add"), "local": g("local"),
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
-                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold") if dig(d, k) is not UNDEFINED},
+                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold", "activity") if dig(d, k) is not UNDEFINED},
                     **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("worktree", "worktree"), ("sshAgent", "ssh-agent"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
     return out
 
@@ -2133,6 +2138,79 @@ def _table_tokens(rs: list) -> list[str]:
     return lines
 
 
+ACTIVITY_COLUMNS = ("sessions", "hours", "compact", "dispatch", "limit", "overload", "jobs a/s/b/d/n", "msgs out/in")
+UNKNOWN_CELL = "unknown"
+
+
+def _activity_cells(day: dict) -> list[str]:
+    """One day (or a window's sum) as its eight cells; a field the login could not read is `unknown`, never 0."""
+    def n(v: Any) -> str:
+        return S(v) if isinstance(v, int) and not isinstance(v, bool) else UNKNOWN_CELL
+
+    def group(v: Any, keys: tuple[str, ...], sep: str) -> str:
+        return sep.join(n(v.get(k)) for k in keys) if isinstance(v, dict) else UNKNOWN_CELL
+
+    d = day.get("dispatches")
+    dispatch = (S(sum(x for x in d.values() if isinstance(x, int) and not isinstance(x, bool)))
+                if isinstance(d, dict) and all(isinstance(x, int) and not isinstance(x, bool) for x in d.values()) else UNKNOWN_CELL)
+    return [n(day.get("sessions")), n(day.get("active_hours")), n(day.get("compactions")), dispatch, n(day.get("usage_limit")),
+            n(day.get("overloaded")), group(day.get("jobs"), ("added", "started", "blocked", "delivered", "done"), "/"),
+            group(day.get("messages"), ("sent", "received"), "/")]
+
+
+def _activity_sum(by_day: dict) -> dict:
+    """The window's sum per field; a field unknown on any day is unknown for the window."""
+    def total(key: str) -> Any:
+        vals = [d.get(key) for d in by_day.values()]
+        return sum(vals) if vals and all(isinstance(v, int) and not isinstance(v, bool) for v in vals) else UNKNOWN_CELL
+
+    def total_group(key: str, names: tuple[str, ...]) -> Any:
+        vals = [d.get(key) for d in by_day.values()]
+        if not vals or not all(isinstance(v, dict) for v in vals):
+            return UNKNOWN_CELL
+        return {k: sum(v.get(k) for v in vals) if all(isinstance(v.get(k), int) and not isinstance(v.get(k), bool) for v in vals) else UNKNOWN_CELL
+                for k in names}
+    classes = tuple(k for d in by_day.values() if isinstance(d.get("dispatches"), dict) for k in d["dispatches"])
+    return {"sessions": total("sessions"), "active_hours": total("active_hours"), "compactions": total("compactions"),
+            "dispatches": total_group("dispatches", tuple(dict.fromkeys(classes))), "usage_limit": total("usage_limit"),
+            "overloaded": total("overloaded"), "jobs": total_group("jobs", ("added", "started", "blocked", "delivered", "done")),
+            "messages": total_group("messages", ("sent", "received"))}
+
+
+def _table_activity(rs: list) -> list[str]:
+    # Counts only. The window's sum per login, and with a single login its days too; the fleet line says how many answered.
+    # A control agent without the op does not reply to it (agentd refuses an op outside its set, silently), so that row
+    # reads "no answer" with the reason named; one that answered with no section says "unknown op".
+    head = f"{pad_end('account', 22)} {pad_end('claude account', 14)} {pad_end('day', 10)} " + " ".join(pad_start(c, len(c) if c != "jobs a/s/b/d/n" else 14) for c in ACTIVITY_COLUMNS)
+    lines = [head]
+    answered = 0
+    for r in rs:
+        a = r.get("activity")
+        if r["status"] != "ok":
+            lines.append(f"{_row(r)}  (a control agent older than the activity op does not reply to it)")
+            continue
+        if not isinstance(a, dict):
+            lines.append(f"{pad_end(r['account'], 22)} unknown op: activity")
+            continue
+        if a.get("status") != "ok" or not isinstance(a.get("by_day"), dict) or not a["by_day"]:
+            lines.append(trim_end(f"{pad_end(r['account'], 22)} {S(nullish(a.get('status'), 'unknown'))}  {S(nullish(a.get('error'), ''))}"))
+            continue
+        answered += 1
+        acct = a.get("account")
+        fingerprint = S(acct.get("fingerprint")) if isinstance(acct, dict) and isinstance(acct.get("fingerprint"), str) else UNKNOWN_CELL
+        by_day: dict = a["by_day"]
+
+        def row(label: str, day: dict) -> str:
+            cells = _activity_cells(day)
+            return trim_end(f"{pad_end(r['account'], 22)} {pad_end(fingerprint, 14)} {pad_end(label, 10)} " + " ".join(
+                pad_start(c, len(col) if col != "jobs a/s/b/d/n" else 14) for c, col in zip(cells, ACTIVITY_COLUMNS)))
+        lines.append(row(f"{len(by_day)} days", _activity_sum({k: v for k, v in by_day.items() if isinstance(v, dict)})))
+        if len(rs) == 1:
+            lines.extend(row(day, v) for day, v in by_day.items() if isinstance(v, dict))
+    lines.append(f"{answered} of {len(rs)} answered")
+    return lines
+
+
 def _deaf_cell(d: Any) -> str:
     """The deaf section (control/deaf.py) as a status cell: said when the account is deaf or the reading failed, nothing otherwise
     (an older control agent has no section; a not-deaf account has nothing to say)."""
@@ -2420,6 +2498,8 @@ def table(op: str, rs: list) -> str:
         lines = _table_disk(rs)
     elif op == "tokens":
         lines = _table_tokens(rs)
+    elif op == "activity":
+        lines = _table_activity(rs)
     else:
         lines = _table_status(rs)
     return "\n".join(lines)
