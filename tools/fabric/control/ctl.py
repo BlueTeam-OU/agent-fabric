@@ -2106,7 +2106,7 @@ def _table_tokens(rs: list) -> list[str]:
     def hit(f: Any) -> str:
         # a whole percent of the claude path's cache hit; '-' when no prompt tokens (None) or an older answer without the field
         # not finite: a reply integer past a double reads as Infinity (js.json_parse), and no cell may take the table down
-        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(f) else f"{math.floor(100 * f + 0.5)}%"
+        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(100 * f) else f"{math.floor(100 * f + 0.5)}%"
 
     def claude(r: dict, key: str) -> Any:
         return dig(r["tokens"], "claude", key)
@@ -2196,7 +2196,7 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
                 M(dig(c, "equiv"))]
 
     def hit_cell(f: Any) -> str:
-        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(f) else f"{math.floor(100 * f + 0.5)}%"
+        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(100 * f) else f"{math.floor(100 * f + 0.5)}%"
 
     def add(a: dict, c: Any) -> None:
         for k in ("requests", "input", "cache_write", "cache_read", "output", "equiv"):
@@ -2214,21 +2214,26 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
                 if not isinstance(e, dict) or not isinstance(e.get("day"), str):
                     continue
                 who = e.get("account")
-                lines_key = (e["day"], r["account"], S(who) if who is not None else "-")
+                lines_key = (e["day"], r["account"], esc(who) if who is not None else "-")
                 per_day.setdefault(e["day"], {})[lines_key] = e
+        partial = False
         for day in sorted(per_day):
+            shown = esc(day)
+            if any(isinstance(e, dict) and "partial_from" in e for e in per_day[day].values()):
+                shown, partial = shown + "*", True   # the window starts inside this UTC day
             fleet: dict = {}
             fleet_b: dict = {}
             for key in sorted(per_day[day], key=lambda k: (collate(k[1]), collate(k[2]))):
                 e = per_day[day][key]
                 add(fleet, e.get("claude"))
                 add(fleet_b, e.get("broker"))
-                lines.append(trim_end(f"{pad_end(day, 11)} {pad_end(key[1], 22)} {pad_end(key[2], 22)} " + " ".join(pad_start(c, 8) for c in cells(e.get("claude")))
+                lines.append(trim_end(f"{pad_end(shown, 11)} {pad_end(esc(key[1]), 22)} {pad_end(key[2], 22)} " + " ".join(pad_start(c, 8) for c in cells(e.get("claude")))
                                       + f" {pad_start(M(dig(e.get('broker'), 'equiv')), 9)}"))
             if len(per_day[day]) > 1:
-                lines.append(trim_end(f"{pad_end(day, 11)} {pad_end('= all', 22)} {pad_end('', 22)} "
+                lines.append(trim_end(f"{pad_end(shown, 11)} {pad_end('= all', 22)} {pad_end('', 22)} "
                                       + " ".join(pad_start(M(fleet.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
-                                      + f"{pad_start(M(fleet.get('equiv', 0)), 8)} {pad_start(M(fleet_b.get('equiv', 0)), 9)}"))
+                                      + f"{pad_start(M(fleet.get('equiv', 0)), 8)} {pad_start(M(fleet_b.get('equiv', 0)), 9)}  {_answered(rs, 'days_series')}"))
+        lines.append(f"days: {_answered(rs, 'days_series')}" + ("; * the window starts inside that UTC day" if partial else ""))
         lines.append("")
         lines.append(f"{pad_end('account', 22)} {pad_start('hours worked', 12)} {pad_start('peak req/min', 12)}")
         at_once: dict[str, int] = {}
@@ -2236,8 +2241,8 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
             c = dig(r.get("tokens"), "concurrency")
             if r["status"] == "ok" and isinstance(c, dict) and isinstance(c.get("hours"), list):
                 for h in c["hours"]:
-                    at_once[S(h)] = at_once.get(S(h), 0) + 1
-                lines.append(f"{pad_end(r['account'], 22)} {pad_start(S(len(c['hours'])), 12)} {pad_start(S(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
+                    at_once[esc(h)] = at_once.get(esc(h), 0) + 1
+                lines.append(f"{pad_end(esc(r['account']), 22)} {pad_start(S(len(c['hours'])), 12)} {pad_start(S(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
         if at_once:
             peak = max(at_once.values())
             lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
@@ -2257,8 +2262,9 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
         for name in sorted(by_acct, key=lambda n: (n == "unknown", collate(n))):
             g = by_acct[name]
             sm = g["sum"]
-            share = f"{math.floor(100 * sm.get('equiv', 0) / total + 0.5)}%" if total else "-"
-            lines.append(trim_end(f"{pad_end(name, 30)} {pad_end(','.join(sorted(g['logins'])), 22)} "
+            pct = 100 * sm.get("equiv", 0) / total if total else math.nan
+            share = f"{math.floor(pct + 0.5)}%" if math.isfinite(pct) else "-"
+            lines.append(trim_end(f"{pad_end(esc(name), 30)} {pad_end(esc(','.join(sorted(g['logins']))), 22)} "
                                   + " ".join(pad_start(M(sm.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
                                   + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}   {_answered(rs, 'days_series')}"))
         lines.append(f"fleet: {M(total)} claude equiv, {_answered(rs, 'days_series')}")

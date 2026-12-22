@@ -886,6 +886,35 @@ class Tokens(Base):
         write(os.path.join(state, ops.account_log.FILE), "not json\n{\"at\":1}\n")
         self.assertEqual(ops.tokens(h, now=now, state=state)["account_log"]["entries"], 0, "a damaged log covers nothing")
 
+    def test_a_hostile_account_log_is_unknown_never_an_error_a_hang_or_text_in_the_reply(self):
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        log = os.path.join(state, ops.account_log.FILE)
+        good = "sign-in:" + "0" * 12
+        for what, body in (("nesting", "[" * 100000 + "\n"), ("a label that is text", '{"at":"2026-09-17T00:00:00.000Z","account":"/etc/secret path"}\n')):
+            write(log, body)
+            self.assertEqual(ops.account_log.read(state), [], what)
+        write(log, '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+        self.assertEqual([a for _, a in ops.account_log.read(state)], [good], "the positive control: a well-formed line is read")
+        os.unlink(log)
+        write(os.path.join(state, "other.jsonl"), '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+        os.symlink(os.path.join(state, "other.jsonl"), log)
+        self.assertIsNone(ops.account_log.read(state), "a final symlink is not followed")
+        self.assertFalse(ops.account_log.observe(state, h, 1.0), "nor written through")
+        os.unlink(log)
+        os.mkfifo(log)
+        self.assertIsNone(ops.account_log.read(state), "a FIFO is unreadable, and does not hold the read")
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        write(os.path.join(proj, "s.jsonl"), json.dumps({"type": "assistant", "timestamp": iso(now - DAY * 7 + 3600000), "requestId": "r", "message": {"id": "m", "model": "claude-opus-5", "usage": use}}) + "\n")
+        r = ops.tokens(h, now=now, state=state)
+        self.assertEqual(r["account_log"]["status"], "unreadable")
+        first = r["days_series"][0]
+        self.assertEqual((first["day"], first["partial_from"]), ("2026-09-12", iso(now - DAY * 7)), "the window starts inside this day: said")
+        self.assertNotIn("partial_from", r["days_series"][1])
+
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000
         state = self.scratch("ctl-state-")

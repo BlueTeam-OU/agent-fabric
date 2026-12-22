@@ -332,6 +332,25 @@ class Tables(unittest.TestCase):
             ctl.parse_args(["all", "status", "--by", "day"])
         self.assertEqual(ctl.parse_args(["a", "tokens", "--by=day"])["by"], "day")
 
+    def test_tokens_by_tables_survive_huge_numbers_and_never_send_reply_text_to_the_terminal(self):
+        expected = placed("a")
+
+        def cell(eq, hit):
+            return {"requests": 1, "input": 1, "cache_write": 1, "cache_read": 1, "output": 1, "equiv": eq, "cache_hit": hit}
+        for eq, hit in ((1e307, 1e307), (1.7e308, 0.5)):
+            t = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, 0.5), "broker": cell(0, 0),
+                 "days_series": [{"day": "2026-09-12", "account": "sign-in:x\x1b[31m", "partial_from": "2026-09-12T06:00:00.000Z", "claude": cell(eq, hit), "broker": cell(0, 0)},
+                                 {"day": "2026-09-13", "account": "sign-in:y", "claude": cell(eq, hit), "broker": cell(0, 0)}],
+                 "concurrency": {"hours": ["h\x1b[2J"], "peak_per_minute": 1}}
+            rs = ctl.rows(expected, [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
+            for by in ("day", "account"):
+                out = ctl.table("tokens", rs, by)
+                self.assertNotIn("\x1b", out, (eq, by))
+            d = ctl.table("tokens", rs, "day")
+            self.assertRegex(d, re.compile(r"^2026-09-12\*\s", re.M), "the partial first day is starred")
+            self.assertIn("* the window starts inside that UTC day", d)
+            self.assertRegex(d, re.compile(r"^days: 1 of 1 answered", re.M), "the day table always says how many answered")
+
 
 def tar_with(manifest: dict, filler: int = 1200) -> bytes:
     """A tar as the harvester writes it: manifest.json first (ustar header, size in octal), then padding."""

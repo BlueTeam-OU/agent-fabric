@@ -470,8 +470,8 @@ def cache_hit(u: Mapping[str, float]) -> float | None:
     # that switches accounts, or a launch whose prompt prefix changed, reads
     # nothing and writes it all again: it shows here as a low hit rate
     # (ADR-052 measured a switch costing cache_read 0 / cache_creation
-    # 34,616). The transcripts do not split 5-minute from 1-hour writes, so
-    # this is one number, not a per-lifetime one.
+    # 34,616). A record may split its write by lifetime (days_series counts that split); the hit rate stays
+    # one number, not a per-lifetime one.
     total = u["input"] + u["cache_write"] + u["cache_read"]
     return round(u["cache_read"] / total, 3) if total else None
 
@@ -538,13 +538,15 @@ class Series:
             grouped.setdefault((day, account), {})[model] = c
         out = []
         day_ms = 86400000
-        day = int(since // day_ms)
+        day = first_day = int(since // day_ms)
         last = int(now // day_ms)
         while day <= last:
             name = util.iso_ms(day * day_ms)[:10]
             held = sorted(a for d, a in grouped if d == name)
             for account in held or [None]:
                 entry: dict[str, Any] = {"day": name, "account": account}
+                if day == first_day and since % day_ms:
+                    entry["partial_from"] = util.iso_ms(since)   # the window starts inside this day: its sums are the rest of it
                 for path in ("claude", "broker"):
                     mine = {m: c for m, c in grouped.get((name, account), {}).items() if ("/" in m) == (path == "broker")}
                     total = {**{k: 0 for k in _COUNTS}, **{k: 0 for k in _CACHE_COUNTS}, "_cold": {k: 0 for k in ("input", "cache_write", "cache_read", "output")}}

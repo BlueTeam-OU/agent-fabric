@@ -235,7 +235,10 @@ def _identity(c: Mapping[str, Any]) -> dict:
     # The daemon's context names its state directory; a caller's without one leaves no log behind (a test's home is not the login's).
     out = identity(c.get("home"), c.get("who"))
     if c.get("state"):
-        account_log.observe(c["state"], c.get("home"))
+        try:
+            account_log.observe(c["state"], c.get("home"))
+        except Exception:  # noqa: BLE001 — bookkeeping beside the identity read must never cost the identity (observe raises nothing it knows of)
+            pass
     return out
 
 

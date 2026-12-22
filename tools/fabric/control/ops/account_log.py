@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import time
 from typing import Callable
 
@@ -25,6 +27,8 @@ FILE = "claude-account-log.jsonl"
 UNKNOWN = "unknown"
 # A log that outgrew this is read from its end: lines are ~90 bytes and one is added per move of account.
 READ_BYTES = 1 << 20
+# What label() makes, and nothing else: a line holding any other text is not this module's and never reaches a reply.
+LABEL = re.compile(r"(?:setup-token|sign-in):[0-9a-f]{12}")
 
 
 def label(home: str | None = None) -> str | None:
@@ -44,9 +48,13 @@ def read(state: str) -> list[tuple[float, str]] | None:
     """The log as (epoch ms, label), oldest first; [] when there is none, None when it cannot be read. A line that
     is not an object with both keys, or whose time does not parse, is skipped."""
     try:
-        with open(os.path.join(state, FILE), "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
+        # As opsutil.read_json opens: no final symlink followed, and a FIFO no writer holds must not hold this read (every
+        # section of a status reply waits on the slowest).
+        fd = os.open(os.path.join(state, FILE), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
+            size = os.fstat(fh.fileno()).st_size
             fh.seek(max(0, size - READ_BYTES))
             raw = fh.read()
     except FileNotFoundError:
@@ -59,12 +67,12 @@ def read(state: str) -> list[tuple[float, str]] | None:
     out: list[tuple[float, str]] = []
     for text in lines:
         try:
-            d = json.loads(text)
+            d = util.loads(text)
         except ValueError:
             continue
         at = util.date_parse_ms(d.get("at")) if isinstance(d, dict) else None
         acct = d.get("account") if isinstance(d, dict) else None
-        if at is not None and isinstance(acct, str) and acct:
+        if at is not None and isinstance(acct, str) and LABEL.fullmatch(acct):
             out.append((at, acct))
     return sorted(out, key=lambda e: e[0])
 
