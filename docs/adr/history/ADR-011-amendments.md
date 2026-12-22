@@ -49,3 +49,21 @@ rule 7. The owner took the third. Rule 7's organisation token stays private
 repositories' only: a public project gets a deploy key of its own, so that
 withdrawing one project's reach withdraws no other's, and its checkout is
 sparse to the project's own rule files, which hold nothing private.
+
+### Amendment 2026-12-23 — A public project's tool rules never reach a job that runs branch code
+
+Rule 9 said the operator's checkout is removed by the step that reads it,
+before any of the branch's code runs in that job. That protects the copy on
+disk, not the key: a secret a job references is handed to that job's runner
+for the whole job, so a later step of the same job (the branch's tools, a
+dependency's build script) could still read it. devex-tooling built
+InterWeave's read the stricter way (BlueTeam-OU/InterWeave#956, merged
+2026-12-22): one job alone references the deploy key and runs nothing of the
+branch; it hands the two files on as job outputs, never an artifact, since a
+public repository's artifacts are downloadable; and because an output is
+printed wherever a later job expands it, each file travels encrypted under a
+second secret that unlocks the rules alone. Both secrets were set on
+2026-12-22. Read back on InterWeave main, run 51174701156 at fabric-ref
+1c9ee436c: `scan_semantic_collisions` and `check_guards_are_wired` ran and
+passed. The owner's choice of 2026-12-21, a read through a credential the
+branch's code never reaches, stands; this states how it is kept.

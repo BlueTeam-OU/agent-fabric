@@ -374,6 +374,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   a per-project read-only deploy key, sparse, copied out and the checkout
   removed before branch code; the project then holds `operator-ref` too, and
   a run without the key fails those guards (§5 rules 7–9).
+- A 2026-12-23 — the deploy key reaches only a job that runs no branch code;
+  it hands the rule files to the guard jobs as job outputs encrypted under a
+  second secret, and a run without either key fails those guards (§5 rule 9).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
   CI, project checkout, operator-ref, operator checkout, read token,
   deploy key, public project, tool rules, collisions.json, guards.json.
