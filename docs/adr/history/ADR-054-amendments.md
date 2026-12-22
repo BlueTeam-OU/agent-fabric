@@ -75,13 +75,13 @@ only sessions rooted in agent-fabric or in `~/projects` itself, and
 no session started in a managed project's copy, InterWeave's included,
 whose committed settings carry SessionStart but no SubagentStart.
 `runtime/claude-code/user-settings.py` now writes one SubagentStart
-entry, `session-start.py` on the pin by its path, found again by the
-script's name like every user-scope hook; bootstrap writes it, and a
+entry, `session-start.py` on the pin by its path, found again by that
+path under `hooks/`, so an account's own hook of the same name is kept; bootstrap writes it, and a
 fabric upgrade runs bootstrap. The two project entries are removed in
 the same change: a different command string is not merged by the
 harness, and with both a worker would be given `AGENTS.md` twice.
 Bootstrap's merge of the workspace settings now drops the fabric's
-entry from an event the template no longer registers, so the rendered
+hook, hook by hook, from the events it names as retired, so the rendered
 `~/projects/.claude/settings.json` loses its copy as well. A
 managed project registers none of its own for the same reason. The
 managed settings were not chosen: they need the host's operator as

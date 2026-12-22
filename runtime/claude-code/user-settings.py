@@ -203,7 +203,8 @@ PY = "/usr/local/bin/fabric-python"
 
 def hook_command(script: str) -> str:
     """The command a user-scope hook entry runs: `script` under hooks/ on the pin. Entries are found again by the
-    script's name alone (with_one), so a command rendered on the host's python3 is replaced, not kept beside it."""
+    script's name (with_one), SubagentStart's by its path under hooks/ (SESSION_START), so a command rendered on the
+    host's python3 is replaced, not kept beside it."""
     return f'{PY} "{os.path.join(FABRIC_ROOT, "runtime", "claude-code", "hooks", script)}"'
 
 

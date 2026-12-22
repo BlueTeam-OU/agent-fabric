@@ -154,9 +154,9 @@ def workspace_settings_not_an_object(T: str) -> None:
     inbox = {"hooks": [{"type": "command", "command": "/home/u/.local/bin/gzcoord-inbox --peek >> /home/u/stop.log"}]}
     shared = {"hooks": [{"type": "command", "command": "mine-start.sh"}] + ours["hooks"]}
     merged = bootstrap.merge_workspace_settings({"statusLine": 1, "hooks": {}}, "/r",
-                                                {"hooks": {"Stop": [inbox], "SubagentStart": [shared]}})
+                                                {"hooks": {"Stop": [inbox], "SubagentStart": [inbox, shared]}})
     check("merge: the account's own hooks are kept, hook by hook, beside a dropped fabric one",
-          merged["hooks"] == {"Stop": [inbox], "SubagentStart": [{"hooks": [{"type": "command", "command": "mine-start.sh"}]}]},
+          merged["hooks"] == {"Stop": [inbox], "SubagentStart": [inbox, {"hooks": [{"type": "command", "command": "mine-start.sh"}]}]},
           merged["hooks"])
     s = Scratch(T, "settings-list")
     try:
