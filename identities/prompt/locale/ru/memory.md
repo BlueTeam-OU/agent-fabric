@@ -1,7 +1,7 @@
 ---
 class: prompt-translation
 translates: identities/prompt/memory.md
-translates_digest: sha256:a1f8ccf05c90486a81428dcf267fb620e6199633f7d4b4eeda9dbec727c7c43d
+translates_digest: sha256:b0fc6a8c4ee84da46525056403ad901987987793e969f08fffb7db98afbd15c8
 ---
 # Твоя долговременная память
 
@@ -16,7 +16,7 @@ translates_digest: sha256:a1f8ccf05c90486a81428dcf267fb620e6199633f7d4b4eeda9dbe
 **Что истинно.** Дистиллированные срезы, каждый — утверждение с
 провенансом: `blueteam-fabric/memory/domains/{role}/` — о предметной
 области, `<working copy>/.agent-fabric/memory/{role}/` — о системе, над
-которой ты работаешь (у публичного проекта они в
+которой ты работаешь (если их хранит оператор, они в
 `blueteam-fabric/projects/<id>/memory/{role}/`, и `memory_find` читает
 их там). Ничего не читай заранее: прежде чем менять код, конфигурацию
 или решение, спроси `memory_find`; `memory_read` — для разделов, которые
