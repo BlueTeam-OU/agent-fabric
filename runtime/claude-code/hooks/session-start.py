@@ -26,6 +26,11 @@ The agent name is whatever the OS says. The payload's cwd only tells us
 which working copy and project the session is in; a session started in
 the parent projects/ directory has neither and says so.
 
+On SubagentStart (a payload whose hook_event_name says so) it is another
+mode: it gives a dispatched worker the working copy's AGENTS.md and
+nothing else, the review class nothing, and it resolves no agent, reads
+and writes no binding and exports nothing (agent-fabric ADR-054 rule 11).
+
 Never blocks a session start: any failure is one line on stderr and exit 0.
 """
 from __future__ import annotations
@@ -102,18 +107,76 @@ def seal_session_shell() -> None:
         print(f"session-start: shell seal skipped: {exc}", file=sys.stderr)
 
 
+def read_payload() -> object:
+    try:
+        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+        return json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return {}
+
+
+def toplevel_of(cwd: str) -> str | None:
+    """The git toplevel of `cwd`, or None where git says there is none. Asked of git directly, never of identity.py:
+    this is the path taken when identity.py refused or must not be loaded, and a session that started below the
+    toplevel still has its AGENTS.md at the top. None, never `cwd`, outside a repository: a scratch directory, $HOME or
+    an unpacked archive is no working copy, and its AGENTS.md is nobody's project rules (review of #915, F6).
+
+    Only git's own "not a git repository" is that answer. Any other failure (no git, a timeout, a dubious-ownership
+    refusal) raises, so the caller says the file was not loaded instead of passing silence off as "no instructions"
+    (review of #915, F9). LC_ALL=C keeps git's message the one matched here."""
+    # GIT_DIR or GIT_WORK_TREE from the session would steer the answer away from the cwd, and a GIT_DIR naming a
+    # missing path reads as "not a git repository": silence for a real working copy (review of #915, round 5).
+    git_env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")} | {"LC_ALL": "C"}
+    try:
+        p = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                           timeout=GIT_RULES_CALL_S, stdin=subprocess.DEVNULL, check=False,
+                           env=git_env)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"git could not name the working copy: {exc}") from exc
+    if p.returncode == 0 and p.stdout.strip():
+        return p.stdout.strip()
+    if "not a git repository" in p.stderr:
+        return None
+    first = (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[0]
+    raise RuntimeError(f"git could not name the working copy: {first}")
+
+
+# The review class's agent file omits the project's instruction files unconditionally (agent-fabric ADR-020 §5 rule 9):
+# what a reviewer needs of a project is the card, the brief, the lenses and the tree. Giving it AGENTS.md here would
+# undo that blindness for exactly the projects that keep their rules in AGENTS.md alone (review of #915, F5).
+REVIEW_CLASS = "code-review"
+
+
+def subagent_start(payload: object) -> int:
+    """SessionStart never runs for a dispatched subagent, a SubagentStart hook's additionalContext does (measured on
+    Claude Code 2.1.332, every dispatch shape), and the harness loads no AGENTS.md for it. So the mode gives that layer and
+    nothing of the session's work: no shell export or seal, no identity, no binding read or write (a subagent
+    writing the binding is how a scratch checkout once became the login's working copy), no other layer; and to the
+    review class, nothing at all. A failure prints nothing on stdout: a subagent is never blocked."""
+    try:
+        if isinstance(payload, dict) and payload.get("agent_type") == REVIEW_CLASS:
+            return 0
+        cwd = payload.get("cwd") if isinstance(payload, dict) else None
+        lines = agents_md_layer(toplevel_of(cwd if isinstance(cwd, str) and cwd else os.getcwd()))
+        if lines:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart",
+                                                     "additionalContext": "\n".join(lines)}}))
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 — a hook must never block a subagent
+        print(f"agent-fabric session-start (SubagentStart): AGENTS.md not loaded: "
+              f"{exc.code if isinstance(exc, SystemExit) else exc}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
+    payload = read_payload()
+    if isinstance(payload, dict) and payload.get("hook_event_name") == "SubagentStart":
+        return subagent_start(payload)
     export_fabric_root(os.environ.get("CLAUDE_ENV_FILE"), FABRIC_ROOT)
     # The workspace copy of the shell seal (ADR-038 rule 9) runs from here, not from an entry of its own in the
     # workspace settings: rendered settings change only on bootstrap and a launcher pull carries code alone, so a
     # separate workspace entry would be missing on every account that pulled without bootstrapping (review of
     # #464, F1). The managed SessionStart hook is the copy a login cannot drop.
     seal_session_shell()
-    try:
-        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
-        payload = json.loads(raw) if raw.strip() else {}
-    except ValueError:
-        payload = {}
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
     session = payload.get("session_id") if isinstance(payload, dict) else None
     try:
@@ -211,8 +274,15 @@ def main() -> int:
         # agent); the session still starts, and is told what was refused.
         msg = str(exc.code if isinstance(exc, SystemExit) else exc)
         print(f"agent-fabric session-start: {msg}", file=sys.stderr)
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                 "additionalContext": f"agent-fabric: session-start could not resolve this session's binding — {msg}"}}))
+        lines = [f"agent-fabric: session-start could not resolve this session's binding — {msg}"]
+        # A refused binding must not cost the session its project's instructions: the harness never loads AGENTS.md
+        # itself, and the working copy is found from the cwd alone. Its own try, since this handler must not fail.
+        try:
+            lines += agents_md_layer(toplevel_of(cwd if isinstance(cwd, str) and cwd else os.getcwd()))
+        except (Exception, SystemExit) as layer_exc:  # noqa: BLE001
+            why = layer_exc.code if isinstance(layer_exc, SystemExit) else layer_exc
+            lines.append(f"agent-fabric: AGENTS.md of this working copy was not loaded ({why}); read it yourself.")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}))
     return 0
 
 
@@ -600,9 +670,11 @@ def corpus_without_layout(working_copy: str, exc: Exception) -> tuple[str, str |
 
 # The SessionStart hook's timeout is 15 s (runtime/claude-code/workspace/settings.json). The renderer makes at most four
 # local git calls (toplevel in target_of and again in resolve, origin's URL in resolve and in _repo_of), so 1.5 s each
-# is 6 s at the worst, leaving 9 s of the 15 for the rest of the start; each is a local read of milliseconds, and a
-# hook past its timeout says nothing at all.
+# is 6 s at the worst. The reads of a followed link (tree_file_problem) add at most two more, AGENTS.md's and the
+# remit's, 1 s each: 8 s in all, leaving 7 s of the 15 for the rest of the start; each is a local read of
+# milliseconds, and a hook past its timeout says nothing at all.
 GIT_RULES_CALL_S = 1.5
+LINK_TRACKED_CALL_S = 1.0
 
 
 def git_rules_layer(working_copy: str | None, session: str | None) -> list[str]:
@@ -628,15 +700,19 @@ AGENTS_MD_LIMIT = 256 * 1024
 AT_IMPORT = re.compile(r"(?m)(?:^|\s)@(\S+)")
 
 
-def tree_file_problem(real: str, root: str) -> str | None:
+def tree_file_problem(real: str, root: str, linked: bool = False) -> str | None:
     """Why the resolved path `real` must not be read as a file of the tree at
-    `root`, or None.
+    `root`, or None (ADR-054 §5 rule 11).
 
-    A committed symlink is the repository's say-so, not the owner's: following
-    one out of the tree would put any file the reader can open
-    (`/proc/self/environ`, a key) into session context. A link that stays
-    inside it is the repository's own layout, so it is followed: only a regular file whose real path is
-    inside the real root passes."""
+    A committed symlink is the repository's say-so, not the owner's, and the
+    repository vouches for nothing it does not track. So a file is read only
+    if its real path lies inside the real root and is a regular file (a FIFO
+    would block the hook, a device would feed it), and, when `linked` says a
+    link was followed to reach it, only if git tracks it there: `.env`,
+    `.git/config` or a key kept beside the tree is refused though it lies
+    inside. A path reached with no link is the owner's own (a fresh project's
+    untracked AGENTS.md) and is read tracked or not. A git call that fails,
+    times out or finds no repository refuses: unknown is not tracked."""
     real_root = os.path.realpath(root)
     if os.path.commonpath([real_root, real]) != real_root:
         return "lies outside the working copy"
@@ -645,34 +721,78 @@ def tree_file_problem(real: str, root: str) -> str | None:
             return "is not a regular file"
     except OSError as exc:
         return exc.strerror or str(exc)
+    if linked:
+        return untracked_problem(real, real_root)
     return None
+
+
+def untracked_problem(real: str, real_root: str) -> str | None:
+    """Why git does not vouch for `real` in the repository at `real_root`, or None."""
+    # GIT_DIR and the like from the session would point git at another repository than the one asked about.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # --literal-pathspecs: a pathspec is a glob by default, so an untracked `a[b]` would pass as long as a tracked
+    # `ab` matched it, and the repository commits both the link and the decoy (#915 F1). The strip above would drop
+    # GIT_LITERAL_PATHSPECS, so the flag is on the command line.
+    try:
+        proc = subprocess.run(["git", "--literal-pathspecs", "-C", real_root, "ls-files", "--error-unmatch", "--",
+                               os.path.relpath(real, real_root)],
+                              capture_output=True, stdin=subprocess.DEVNULL, timeout=LINK_TRACKED_CALL_S, env=env, check=False)
+    except subprocess.TimeoutExpired:
+        return f"is reached through a link and git did not say within {LINK_TRACKED_CALL_S:g} s that it tracks it"
+    except OSError as exc:
+        return f"is reached through a link and git could not be run ({exc.strerror or exc})"
+    # 1 is ls-files' answer "not tracked"; anything else is git failing to answer (no repository, dubious ownership),
+    # which refuses too but is named as such, so nobody goes looking for a missing `git add`.
+    if proc.returncode == 1:
+        return "is reached through a link to a file git does not track in the working copy"
+    if proc.returncode != 0:
+        said = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+        return f"is reached through a link and git could not say whether it tracks it (exit {proc.returncode}" \
+               + (f": {said[0][:200]})" if said else ")")
+    return None
+
+
+def _followed_a_link(path: str, real: str, root: str) -> bool:
+    """Whether `real` is not where `path` lexically names inside `root`, compared under each one's own
+    root so a working copy that itself lies behind a link is not a followed link."""
+    lexical = os.path.abspath(path)
+    if os.path.commonpath([os.path.abspath(root), lexical]) != os.path.abspath(root):
+        return True
+    return os.path.relpath(lexical, os.path.abspath(root)) != os.path.relpath(real, os.path.realpath(root))
+
+
+def _read_regular(real: str, limit: int) -> bytes:
+    """At most `limit` bytes of `real`, which must be a regular file. O_NONBLOCK so opening a FIFO that appears
+    between a check and this open returns at once, the fstat then refuses it; O_NOFOLLOW closes the window in which
+    the last component could become a link."""
+    fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise OSError(0, "is not a regular file")
+        return fh.read(limit)
 
 
 def read_tree_file(path: str, root: str, limit: int) -> bytes:
     """At most `limit` bytes of `path`, read at its real path once
-    `tree_file_problem` passed that; OSError when it is refused or unreadable.
-    Opening the resolved name with O_NOFOLLOW closes the window between the
-    check and the open in which its last component could become a link."""
+    `tree_file_problem` passed that; OSError when it is refused or unreadable."""
     real = os.path.realpath(path)
-    problem = tree_file_problem(real, root)
+    problem = tree_file_problem(real, root, linked=_followed_a_link(path, real, root))
     if problem:
         raise OSError(0, problem)
-    fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(fd, "rb") as fh:
-        return fh.read(limit)
+    return _read_regular(real, limit)
 
 
 def imports_agents_md(working_copy: str, agents: str) -> bool:
     """Whether CLAUDE.md or .claude/CLAUDE.md already carries `agents` through
     an @import. Claude Code resolves an import against the importing file's own
     directory, so `@AGENTS.md` in .claude/CLAUDE.md names .claude/AGENTS.md and
-    the root file there is `@../AGENTS.md`."""
+    the root file there is `@../AGENTS.md`. Only a regular file is read: a FIFO
+    committed as CLAUDE.md would block the hook on a plain open."""
     target = os.path.realpath(agents)
     for name in ("CLAUDE.md", os.path.join(".claude", "CLAUDE.md")):
         full = os.path.join(working_copy, name)
         try:
-            with open(full, encoding="utf-8", errors="replace") as fh:
-                text = fh.read(AGENTS_MD_LIMIT)
+            text = _read_regular(os.path.realpath(full), AGENTS_MD_LIMIT).decode("utf-8", errors="replace")
         except OSError:
             continue
         base = os.path.dirname(full)

@@ -304,7 +304,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — every launch trusts its start folder's git top and its
   main checkout when a registered project's copy or job worktree; a
   trusted `~/projects` does not cover a repository in it (rule 4).
-- Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
+- A 2026-12-20 — the registry's `coordinator` entry: its key is accepted
+  for all `ACTION_OPS` beside every host operator's; account switch,
+  Codex sign-in, pool and queued REQUESTs follow the coordinator, the
+  host follows its operator (rule 10).
+- Keywords: coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
 
@@ -342,7 +346,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — a build directory is kept for a file under it open,
   mapped or running from it, in plain tidy and `switch` as well as
   `--idle` (§5 rule 13).
-- Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
+- A 2026-12-20 — a host's own operator holds the narrow `operator`
+  role, not a coordinator holding; develop-qzapp's `user` gives way to
+  operator-develop-qzapp in ADR-009 A 2026-12-20's order (§5 rule 14).
+- Keywords: operator role, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
   harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
@@ -864,11 +871,17 @@ its record disagree, the record wins. Look it up, never read it whole:
   settled; a transient failure is retried under the same id within
   100 s and the request's `ttl_s`; the fan-out within its own budget;
   the asker's inbound leg in its own child restart stays open (r18).
+- A 2026-12-20 — a memory read's account with no whole answer is
+  asked once more, a fresh request over the configured channel, within
+  `SECOND_ASK_S` (30 s); only a whole second answer counts (r18).
+- A 2026-12-20 — `status` names a `fleet_hold` section: the account's
+  hold record, or `unknown` when it cannot be read (§2).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
-  control parity, BACKOFF_S, PARTS_BOUND_S.
+  control parity, BACKOFF_S, PARTS_BOUND_S, SECOND_ASK_S, second ask,
+  fleet_hold.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process
@@ -1544,6 +1557,17 @@ its record disagree, the record wins. Look it up, never read it whole:
   PR gets the review class, not Codex, as its review (§5 rules 8-10).
 - A 2026-10-13 — reviews start Codex by the session's gateway path, each
   component with its own gateway-local key (§5 rule 7).
+- A 2026-12-20 — the session-start hook gives `AGENTS.md` and the remit
+  only as a regular file inside the tree; a followed link must reach a
+  file git tracks, so `.env`, `.git/config` or a FIFO is refused in one
+  line (§5 rule 11).
+- A 2026-12-20 — a SubagentStart hook gives a dispatched worker the
+  working copy's `AGENTS.md`, since no SessionStart runs for a subagent;
+  an unresolved binding still gives it or says it was not loaded (§5
+  rule 11).
+- A 2026-12-22 — the SubagentStart hook is in the login's user
+  settings, which every session loads; a project's settings reach only
+  sessions rooted in it, and both would run it twice (§5 rule 11).
 
 ### ADR-055 — Model availability is rediscovered by each run; the control plane reports it to people; a review diverts only when its engine is the only one required (Proposed)
 

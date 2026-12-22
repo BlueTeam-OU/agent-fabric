@@ -272,18 +272,16 @@ def test_committed_indexes_carry_the_banner_the_assembler_emits(tmp: str) -> Non
     banner = body.split("\n## ", 1)[0].strip()
     assert banner, generated
 
-    # The committed project indexes of this repository's own corpus: in the tree, under .agent-fabric/memory/<role>/INDEX.md,
-    # or, once the tree holds only the pointer to it (agent-fabric ADR-075), in the operator's projects/agent-fabric/memory/,
-    # which is live operator data (ADR-045 rule 3). A managed project's are checked in that project by lint.
-    roles_dir = os.path.join(ROOT, ".agent-fabric", "memory")
-    if not os.path.isdir(roles_dir):
-        import roots
-        from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line
-        try:
-            roles_dir = live(roots.project_memory("agent-fabric", root=OPERATOR))
-        except OperatorAbsent as exc:
-            print(skip_line("the committed indexes' banner", exc))
-            return
+    # The committed project indexes of this repository's own corpus, in the operator's projects/agent-fabric/memory/ (the
+    # tree holds only the pointer to it, agent-fabric ADR-075), which is live operator data (ADR-045 rule 3). A managed
+    # project's are checked in that project by lint.
+    import roots
+    from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line
+    try:
+        roles_dir = live(roots.project_memory("agent-fabric", root=OPERATOR))
+    except OperatorAbsent as exc:
+        print(skip_line("the committed indexes' banner", exc))
+        return
     committed = sorted(
         os.path.join(roles_dir, d, "INDEX.md") for d in os.listdir(roles_dir)
         if os.path.isfile(os.path.join(roles_dir, d, "INDEX.md")))

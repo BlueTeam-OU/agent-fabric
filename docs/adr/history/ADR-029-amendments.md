@@ -918,3 +918,52 @@ what is missing. The read-back is blueteam-fabric's live check
 `2026-12-15-coordinator-fan-in-bucket.md` (j1531). Built by python-dev
 in #907 (j329, j334; `tools/fabric/gzcoord/carrier/control_link.py`,
 agentd's `PARTS_BOUND_S`); recorded by fabric-coordinator, job j1519.
+
+
+### Amendment 2026-12-20 — A memory read short of an answer is asked once more
+
+The 2026-12-19 amendment left one leg of rule 18 open: an answer that
+reaches the asker while the asker's own child is restarted is lost on
+the asker's side, with no trace there, and on 2026-12-19 run 3 lost four
+accounts' answers that way. python-dev held it open (j336), to end
+either as the restarted child keeping its queue or as `fabric-ctl`
+asking again for what is missing. It ended as the second.
+
+After a memory read's wait, `fabric-ctl` asks each account that gave no
+answer, or fewer parts than its answer announced, once more: a fresh
+request with its own id, over the channel the run is configured for.
+Never by hostexec: that path is kept for the read about the channel
+itself (ADR-064 rule 14). The second ask waits at most `SECOND_ASK_S`,
+30 s, not `--timeout` again, because the scheduled drain kills
+`fabric-ctl` at its `--timeout` plus 60 s and then removes the run's
+bundles. Only an account the second ask makes whole replaces the first
+ask's answer; one it does not keeps what the first ask got. The bundles
+are written once, from one ask, and a healed row carries `second_ask`
+and has no dual-carrier verdict, since its copies are not in that
+merge. Only a memory read is asked again, because it is idempotent.
+
+A run's wait is therefore up to 30 s longer than its `--timeout`; the
+drain unit's comment and the `--timeout` help now say so. Carried, not
+proven: under `control_carrier` `dual` the second ask's hand-off to the
+operator's agentd happens before its 30 s starts and may take up to
+about 37 s more, which with a 600 s first wait could pass the drain's
+660 s bound. Not yet read back live: no drain has run since the merge,
+and the next scheduled one is the read-back. Built by python-dev in
+#911 (j336; `tools/fabric/control/ctl.py`, `SECOND_ASK_S`); recorded
+by fabric-coordinator, job j1564.
+
+
+### Amendment 2026-12-20 — The status read says the fleet hold
+
+`fabric-ctl all unhold` once missed an account (2026-12-01: 32 of 33
+released, one silent, held until 2026-12-04), and nothing in the control
+plane showed the hold afterwards; only the account's own `fabric-status`
+did. #792 added a `fleet_hold` section to `status`: `{status: ok, held:
+false}`; `held: true` with the hold record's `reason`, `decision`,
+`set_by` and `set_at` as written; or `{status: unknown, reason}` when
+`hold.json` cannot be read or parsed, which is never read as held nor as
+not held. `fabric-ctl` marks a held account in its status line. The §2
+table's `status` row now names the section. Built by python-dev in #792
+(j293, fabric-h2's request; `tools/fabric/control/fleet_hold.py`),
+merged 2026-12-06; the row was review finding F2 there, deferred to this
+record; recorded by fabric-coordinator, job j1278.
