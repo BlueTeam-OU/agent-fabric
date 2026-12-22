@@ -175,6 +175,7 @@ def host_registry_findings(root: str) -> list[str]:
             findings.append(f"{where}: hosts {seen[dest]} and {hid} share the ssh destination {dest!r}; one destination is one host")
         seen[dest] = hid
     findings += one_operator_findings(where, reg)
+    findings += coordinator_findings(where, reg)
     # Two hosts pinned at one sshd address would put two hosts' keys on one
     # known_hosts pattern, and ssh would accept either for both (ADR-048).
     at: dict[str, str] = {}
@@ -313,6 +314,27 @@ def operator_shim_findings(root: str) -> list[str]:
 OPERATOR_TRANSITION: dict[str, str] = {
     "develop-qzapp": "user",   # the coordinator's own login; operator-develop-qzapp is a later job
 }
+
+
+def coordinator_findings(where: str, reg: dict) -> list[str]:
+    """The `coordinator` entry (ADR-009 rule 10): the schema holds the address's and the key's shape; here the address's host
+    is a registered host, and an address that is also a host's operator carries that host's key, because one sender
+    verifies against one key (agentd.operator_keys)."""
+    entry = reg.get("coordinator")
+    if not isinstance(entry, dict):
+        return []
+    hosts = reg.get("hosts") or {}
+    address = entry.get("address")
+    if not isinstance(address, str) or "/" not in address:
+        return []
+    host, login = address.split("/", 1)
+    if host not in hosts:
+        return [f"{where}: coordinator {address!r} names host {host!r}, which is not registered"]
+    own = hosts[host]
+    operator = own.get("operator", "user")
+    if operator == login and own.get("operator_key") not in (None, entry.get("key")):
+        return [f"{where}: coordinator {address!r} is also host {host}'s operator with another operator_key; one address verifies against one key"]
+    return []
 
 
 def one_operator_findings(where: str, reg: dict, transition: dict[str, str] | None = None) -> list[str]:

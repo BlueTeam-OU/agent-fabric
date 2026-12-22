@@ -49,8 +49,8 @@ after it) —
   - a single-quoted string, or an ANSI-C `$'…'` one (a `\\'` in it does not
     close it); a quote left open is live, so a misread cannot hide what
     follows (review of #451, F10);
-  - the body of a heredoc whose delimiter is quoted (`<<'EOF'`, `<<"EOF"`,
-    `<<\\EOF`), wherever it stands, inside a `"$(…)"` included, ended as
+  - the body of a heredoc whose delimiter is quoted in any part (`<<'EOF'`,
+    `<<"EOF"`, `<<\\EOF`, `<<"E"OF`, whose delimiter is EOF), wherever it stands, inside a `"$(…)"` included, ended as
     bash ends it: the delimiter alone on its line, leading tabs only after
     `<<-`;
 and those two last are live after all when the command names a word that
@@ -302,7 +302,19 @@ REASON = ("Post the review as the bare command `fabric-pr post-review [--repo <o
           "which refuses a review on your own pull request as [Self-Approval] for the rest of the session. "
           "Read its output in the next call. If this command only mentions the two words (a grep, a commit message, "
           "a doc), put them in single quotes, a quoted heredoc (<<'EOF') or a file.")
-# One short clause per cause class, appended to REASON, so a refusal says which rule it fell to.
+# The lead for a call that names neither word, refused only for what its unnamed command word could run on a `<`: led by
+# REASON it told a session with a scratch path in a variable or a for-loop over hosts to post a review, naming a command
+# the call does not contain (j1214, seen in j1153). So it says what was seen and the ways through instead.
+# The heredoc cause blames neither the command word nor the post's form: the guard cannot tell where a body ends
+# (#915 round 9, F22).
+HEREDOC = ("This call holds a heredoc whose end this guard cannot find as bash finds it, so it cannot tell which "
+           "lines after it run, and refuses the call whatever they are.")
+UNNAMED = ("This call names neither fabric-pr nor post-review, but one of its command words is one this guard cannot "
+           "name (from a variable, a loop variable, a substitution or a glob, or run by a wrapper such as xargs) and "
+           "it holds a `<`, a here-string or a heredoc, so it could run `fabric-pr post-review` on that input. "
+           "Write the command word out (the path itself, or `cd \"$S\" && ./run.sh`), make one call per loop value, "
+           "or give the input as a file argument instead of on stdin.")
+# One short clause per cause class, appended to the lead, so a refusal says which rule it fell to.
 CAUSES = {
     "word": " Refused for: a command word the walk cannot name (an expansion, substitution, glob, brace list or extglob; "
             "`\"$R\"/bin/fabric-pr` is one).",
@@ -310,6 +322,9 @@ CAUSES = {
                "beside a `<` or the words.",
     "bare": " Refused for: the bare-form rule, the call names fabric-pr with post-review and is not the bare command.",
     "undecided": " Refused for: the guard could not decide (its command table is unreadable).",
+    "heredoc": " Refused for: a heredoc delimiter the walk cannot read as bash does (an expansion, a backtick or an "
+               "escape in the word, or a `(`, `<(` or `>(` glued to it); spell the delimiter as plain letters, e.g. "
+               "<<'EOF', with a space before any `(`, `<(` or `>(` that follows it.",
 }
 
 
@@ -633,6 +648,18 @@ def live_text(cmd: str) -> tuple[str, str]:
                 nl = cmd.find("\n", i)
                 line_end = n if nl == -1 else nl
                 line = cmd[i:line_end]
+                # An unquoted body is read as bash reads it: a backslash-newline joins the next line on before the
+                # comparison, so the lines `EO\` and `F` end a `<<EOF` body (#915 round 9, section 2).
+                # Linear: what a join keeps of a line ends in an even run, so the joined line's trailing run has the
+                # parity of the last line alone, and the pieces are joined once (#915 round 10, F23).
+                pieces = []
+                while not quoted and nl != -1 and (len(line) - len(line.rstrip("\\"))) % 2 == 1:
+                    pieces.append(line[:-1])
+                    nl = cmd.find("\n", line_end + 1)
+                    nxt_end = n if nl == -1 else nl
+                    line, line_end = cmd[line_end + 1:nxt_end], nxt_end
+                if pieces:
+                    line = "".join(pieces) + line
                 # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
                 if (line.lstrip("\t") if dash else line) == delim:
                     (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
@@ -640,7 +667,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                     break
                 i = line_end + 1
             else:
-                (inert if quoted else live).append(" " + cmd[body_start:n] + " ")
+                # No line ended it: the scan and bash disagree about the delimiter, so what follows is read as live,
+                # never inert. A guard that cannot tell where a body ends fails closed (#915 round 3, section 2).
+                live.append(" " + cmd[body_start:n] + " ")
 
     def close_sub(kind: str) -> None:
         unread = pending.pop(len(stack), None)
@@ -812,17 +841,72 @@ def live_text(cmd: str) -> tuple[str, str]:
             j = i + 2 + dash
             while j < n and cmd[j] in " \t":
                 j += 1
-            k = j
+            # The delimiter is one word with its quotes removed, and quoted if any part of it is: `<<"E"OF` is EOF,
+            # quoted, and `<<'a b'` holds a space. Cutting the word at the first closing quote read `<<"E"OF` as `E`,
+            # took the body for live text up to the end, and let a later piped drain through (#721 round 3, j1131).
+            # A backslash-newline is a line continuation bash removes before it reads the word, outside quotes and
+            # inside double quotes alike: `<<\<newline>EOF` and `<<E\<newline>OF` are EOF, unquoted. Kept, the newline
+            # made a delimiter no line equals and the rest of the command inert (#915 round 6, F12). `$'…'` and `$"…"`
+            # are quoting with the `$` dropped: `<<$'EOF'` ends at EOF, not at a line `$EOF` (round 3, section 2).
+            # A delimiter whose end the scan cannot predict is `unsure`: an expansion (`$`, a backtick, in or out of
+            # double quotes) whose word bash may read past WORD_END (`'E'${x y}`, `"$(echo ")")"`), or a `$'…'` holding
+            # an escape bash decodes (`$'E\x4fF'` is EOF). Its body is still queued, as live text, and both guards refuse
+            # the call on the `heredoc` cause, since neither can tell where bash ends the body (#915 rounds 7-11).
+            k, parts, quoted, unsure = j, [], False, False
             while k < n and cmd[k] not in WORD_END:
-                k += 1
-            raw = cmd[j:k]
-            if raw[:1] in "'\"" and raw[-1:] != raw[:1]:
-                close = cmd.find(raw[0], j + 1)          # a quoted delimiter holding a space
-                k = n if close == -1 else close + 1
-                raw = cmd[j:k]
-            delim = raw.replace("'", "").replace('"', "").replace("\\", "")
+                c = cmd[k]
+                if c == "\\" and cmd[k + 1:k + 2] == "\n":
+                    k += 2
+                elif c == "\\":
+                    quoted = True
+                    parts.append(cmd[k + 1:k + 2])
+                    k += 2
+                elif c == "$" and cmd[k + 1:k + 2] in ("'", '"'):
+                    if cmd[k + 1] == "'":
+                        close = cmd.find("'", k + 2)
+                        unsure = unsure or "\\" in cmd[k + 2:n if close == -1 else close]
+                    k += 1
+                elif c == "'":
+                    quoted = True
+                    close = cmd.find("'", k + 1)
+                    close = n if close == -1 else close
+                    parts.append(cmd[k + 1:close])
+                    k = close + 1
+                elif c == '"':
+                    quoted = True
+                    m = k + 1
+                    while m < n and cmd[m] != '"':
+                        if cmd[m] == "\\" and cmd[m + 1:m + 2] == "\n":
+                            m += 2
+                            continue
+                        if cmd[m] == "\\" and m + 1 < n and cmd[m + 1] in '$`"\\':
+                            parts.append(cmd[m + 1])
+                            m += 2
+                            continue
+                        # `"$(echo ")")"`: an inner quote belongs to the substitution in bash, not to this one, so a `$` or
+                        # backtick here makes the word as unreadable as outside quotes (#915 round 8, F19).
+                        unsure = unsure or cmd[m] in "$`"
+                        parts.append(cmd[m])
+                        m += 1
+                    k = m + 1
+                else:
+                    unsure = unsure or c in "$`"
+                    parts.append(c)
+                    k += 1
+            k = min(k, n)
+            # A `(` glued to the word (`'E'<(x)`, `E>(x)`, extglob's `E@(a b)`) is still part of it in bash: the word
+            # runs on past WORD_END, so the scan's `E` is a guess bash does not share (#915 round 9, F21).
+            unsure = unsure or cmd[k:k + 1] == "(" or (cmd[k:k + 1] in ("<", ">") and cmd[k + 1:k + 2] == "(")
+            delim = "".join(parts)
             if delim:
-                pending.setdefault(len(stack), deque()).append((delim, raw != delim, dash))
+                pending.setdefault(len(stack), deque()).append((delim, quoted and not unsure, dash))
+            if unsure:
+                # Live text is not enough: the lines up to the scan's guess are taken as one block and never walked, so a
+                # runner (`bash -c '…'`) or an expanded command word after bash's real end would pass. The delimiter is
+                # undecidable, and the call is refused for it (#915 round 8, F20).
+                # It overrides an earlier cause: the inbox guard refuses on this cause alone, and a first-wins `word`
+                # from a line before would hide it there (#915 round 11, F21). Here any cause refuses.
+                dynamic = "heredoc"
             live.append(cmd[i:k])
             i = k
             continue
@@ -1016,8 +1100,12 @@ def main() -> int:
     except Exception:                       # a guard that cannot decide refuses: over-reporting costs a rephrase
         cause = "undecided"
     if cause:
+        if cause == "heredoc":
+            lead = HEREDOC
+        else:
+            lead = UNNAMED if cause in ("word", "wrapper") and not (VERB in cmd or COMMAND_WORD.search(cmd)) else REASON
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": REASON + CAUSES[cause]}},
+                                                 "permissionDecisionReason": lead + CAUSES[cause]}},
                          separators=(",", ":")))
     return 0
 
