@@ -324,7 +324,11 @@ def case_an_own_scoped_name_is_refused_in_its_own_projects_corpus_only() -> None
     domain slice (read in every project: the strictest set), and a no-scope
     entry is refused everywhere (the positive control). Pattern: springfield
     (own) and shelbyville (no scope). Kills: dropping the "own" branch of
-    layout.load_hygiene_patterns (the other project's slice is then refused)."""
+    layout.load_hygiene_patterns (the other project's slice is then refused).
+    A slice in the other project whose origin names demo holds a claim
+    re-homed out of demo, and demo's "own" name follows it, as the drain
+    screened it (j1187). Kills: lint holding a re-homed slice to its new
+    project's set alone."""
     hyg = {"patterns": [{"pattern": "\\bspringfield\\b", "flags": "i", "label": "city name", "scope": "own"},
                         {"pattern": "\\bshelbyville\\b", "flags": "i", "label": "control name"}]}
     text = SLICE.replace("A claim with provenance.", "The stack runs in Springfield and Shelbyville.")
@@ -337,6 +341,11 @@ def case_an_own_scoped_name_is_refused_in_its_own_projects_corpus_only() -> None
         write(proj(fabric, "solution", "city-demo.md"), text)
         write(os.path.join(wc_other, ".agent-fabric", "memory", "web-dev", "solution", "city-other.md"), text)
         write(dom(fabric, "domain", "city.md"), text)
+        # Two origin records, demo's first: a parser folding the second record's fields over the first's loses demo.
+        rehomed = text.replace("derived_from:", f'origin:\n  - agent: someone\n    host: h\n    project: "{PROJECT}"\n'
+                                                '  - agent: another\n    host: h\n    project: "other"\nderived_from:')
+        assert rehomed != text
+        write(os.path.join(wc_other, ".agent-fabric", "memory", "web-dev", "solution", "city-rehomed.md"), rehomed)
         code, out = run_lint(fabric, "--working-copy", f"other={wc_other}")
         lines = out.splitlines()
         own = [ln for ln in lines if "city name" in ln]
@@ -344,6 +353,7 @@ def case_an_own_scoped_name_is_refused_in_its_own_projects_corpus_only() -> None
         assert any("city-demo.md" in ln for ln in own), f"its own project's slice passed:\n{out}"
         assert any("domains/web-dev/domain/city.md" in ln for ln in own), f"the fabric slice passed:\n{out}"
         assert not any("city-other.md" in ln for ln in own), f"another project's slice was held to it:\n{out}"
+        assert any("city-rehomed.md" in ln for ln in own), f"a claim re-homed out of its project passed:\n{out}"
         assert any("city-other.md" in ln for ln in ctl), f"the control: a no-scope name passed in another project:\n{out}"
         assert "Springfield" not in out and "Shelbyville" not in out, f"a finding echoed the text:\n{out}"
 

@@ -17,6 +17,24 @@
     "description": {
       "type": "string"
     },
+    "coordinator": {
+      "type": "object",
+      "required": ["address", "key"],
+      "additionalProperties": false,
+      "description": "Optional (ADR-009 rule 10, A 2026-12-20): the coordinator, who signs fleet actions beside the hosts' operators. Every account's daemon accepts an action from `address` signed by `key`, with its own ledger floor; the account switch, the Codex sign-in refresh, the pool holder and the REQUESTs that intake queues follow this address instead of a host operator. Absent, a host operator does all of it, as before. lint also holds that the address's host is a registered host.",
+      "properties": {
+        "address": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z_][a-z0-9_-]*$",
+          "description": "<host>/<login>."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^ed25519:[A-Za-z0-9+/]{59}=$",
+          "description": "The coordinator's public signing key, in the form of a host's operator_key."
+        }
+      }
+    },
     "hosts": {
       "type": "object",
       "minProperties": 1,

@@ -99,7 +99,7 @@
       "date": "2026-09-24",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 5
+      "amendments": 6
     },
     {
       "number": "010",
@@ -109,7 +109,7 @@
       "date": "2026-09-16",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 18
+      "amendments": 19
     },
     {
       "number": "011",
@@ -299,7 +299,7 @@
       "date": "2026-09-17",
       "pillar": "P5",
       "class": "engine",
-      "amendments": 56
+      "amendments": 58
     },
     {
       "number": "030",
@@ -549,7 +549,7 @@
       "date": "2026-10-13",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 1
+      "amendments": 3
     },
     {
       "number": "055",

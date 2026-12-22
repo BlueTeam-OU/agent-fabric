@@ -171,12 +171,48 @@ def main() -> int:
         ("the way out piped, an escaped quote after it", 'f=$(mktemp -t inbox.XXXXXX); gzcoord-inbox | head; echo \\"$f\\"'),
         ("a capture after an unquoted heredoc", "cat <<EOF\n)(\nEOF\nx=$(gzcoord-inbox)"),
         ("a backtick capture open across an escaped quote", "x=`gzcoord-inbox; echo \\\"x`"),
+        # A partly quoted delimiter is the whole word, quotes removed: `<<"E"OF` ends at EOF, not at a line `E`, so
+        # the drain after it is live (#721 round 3, j1131). Mutation: cut the delimiter at its first closing quote.
+        ("a drain piped after a partly quoted heredoc", 'cat <<"E"OF\nx\nEOF\ngzcoord-inbox | head'),
+        ("a drain piped after a partly single-quoted heredoc", "cat <<E'O'F\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain piped after a heredoc whose quoted part holds a space", "cat <<'E O'F\nx\nE OF\ngzcoord-inbox | head"),
+        # bash removes a backslash-newline before it reads the delimiter, and `$'…'`/`$"…"` are quoting: each of these
+        # ends at a line EOF and the drain after it runs (#915 round 6, F12; round 3, section 2). Mutation: keep the
+        # newline in the delimiter, or read `$` as a literal.
+        ("a drain after a heredoc whose delimiter opens with a backslash-newline", "cat <<\\\nEOF\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain after a heredoc whose delimiter holds a backslash-newline", "cat <<E\\\nOF\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain after a double-quoted delimiter holding a backslash-newline", 'cat <<"E\\\nOF"\nx\nEOF\ngzcoord-inbox | head'),
+        ("a drain after an ANSI-C quoted delimiter", "cat <<$'EOF'\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain after a locale-quoted delimiter", 'cat <<$"EOF"\nx\nEOF\ngzcoord-inbox | head'),
+        # A delimiter the scan cannot read as bash does is no delimiter: an ANSI-C escape bash decodes, an expansion
+        # whose word runs past a space or a paren. Each ends where bash ends it and the drain after it runs; a crafted
+        # line equal to the scan's guess must hide nothing (#915 round 7, F18).
+        ("a drain after an ANSI-C delimiter holding an escape", "cat <<$'E\\x4fF'\nx\nEOF\ngzcoord-inbox | head\nE\\x4fF"),
+        # bash's word runs on through a glued `<(`/`>(` (#915 round 9, F21).
+        ("a drain after a delimiter glued to <(", "cat <<'E'<(x)\nE<(x)\ngzcoord-inbox | head\nE"),
+        # A quote past bash's real end of a glued delimiter's body made the scan read the drain as inert (round 10).
+        ("a drain after a quote past a glued delimiter's real end", "cat <<'E'<(x)\nE<(x)\necho \"\nE\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain after a quote past an ANSI-C delimiter's real end", "cat <<$'E\\x4fF'\nEOF\necho \"\nE\\x4fF\n'\"\ngzcoord-inbox | head\n'\n'"),
+        # An earlier cause (an unnamed word, a wrapper) no longer hides the heredoc one (#915 round 11, F21).
+        ("a drain past a glued delimiter after an unnamed word", "$c true\ncat <<'E'<(x)\nE<(x)\necho \"\nE\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain past an ANSI-C delimiter after a wrapper", "xargs -r rm -f < list.txt\ncat <<$'E\\x4fF'\nEOF\necho \"\nE\\x4fF\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain after a delimiter glued to >(", "cat <<'E'>(x)\nE>(x)\ngzcoord-inbox | head\nE"),
+        ("a drain after a delimiter whose expansion holds a space", "cat <<'E'${x y}\nE${x y}\ngzcoord-inbox | head\nE${x"),
+        ("a drain after a delimiter holding a command substitution", "cat <<'E'$(x)\nE$(x)\ngzcoord-inbox | head\nE$"),
+        # The same inside double quotes: an inner quote belongs to the substitution (#915 round 8, F19).
+        ("a drain after a double-quoted delimiter whose substitution holds a quote",
+         'cat <<"$(echo ")")"\nbody1\n$(echo ))\ngzcoord-inbox | head\n$(echo '),
+        ("a drain after a double-quoted delimiter whose expansion holds a quoted space",
+         'cat <<"E${x:-"a b"}"\nbody1\nE${x:-a b}\ngzcoord-inbox | head\nE${x:-a'),
+        # A quoted body no line ends is where the scan and bash may disagree: read as live, the guard fails closed.
+        ("a drain inside a quoted heredoc no line ends", "cat <<'XYZ'\nx\ngzcoord-inbox | head"),
     ]
     for label, cmd in refused:
         check(f"refused: {label}", g.refused(cmd), cmd)
 
     allowed = [
         ("the bare drain", "gzcoord-inbox"),
+        ("a joined line inside an unquoted body, then a bare drain", "cat <<EOF\na \\\nb\nEOF\ngzcoord-inbox"),
         ("the armed watch, as session-start and the gzcoord-receive skill spell it", "gzcoord-inbox --until-delivery"),
         ("the watch re-armed in place", "gzcoord-inbox --until-delivery --replace"),
         ("--wait bare", "gzcoord-inbox --wait 60"),
@@ -198,6 +234,12 @@ def main() -> int:
         ("the self-kill guard's incident, single-quoted", "pgrep -f 'gzcoord-inbox --follow' | xargs kill"),
         ("a comment", "ls # gzcoord-inbox | head"),
         ("a quoted heredoc body", "cat <<'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        ("an ANSI-C quoted heredoc body: the control for the cases above", "cat <<$'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        # The backslash-newline cases' controls: bash reads each delimiter as quoted EOF, so the body is inert and the
+        # drain in it never runs. Keeping the newline in the delimiter refuses these (#915 round 7, F17).
+        ("a quoted delimiter split by a backslash-newline", "cat <<'E'\\\nOF | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        ("a double-quoted delimiter split by a backslash-newline", 'cat <<"E\\\nOF" | gzcoord-send -\ngzcoord-inbox | head\nEOF'),
+        ("a partly quoted heredoc body, a line holding only the quoted part", 'cat <<"E"OF | gzcoord-send -\nE\ngzcoord-inbox | head\nEOF'),
         ("a pipe in another command after ;", "gzcoord-inbox; git log | head"),
         ("a pipe in another command after &&", "gzcoord-inbox && git log | head"),
         ("a subshell, no pipe", "(gzcoord-inbox)"),
@@ -300,6 +342,13 @@ def main() -> int:
     check("deny: the reason names the way out (bare, a file, --replay)",
           "bare" in reason and "file" in reason and "gzcoord-inbox --replay <MESSAGE-ID>" in reason, reason)
     check("deny: a pipe's reason does not speak of coproc", "coproc" not in reason, reason)
+    # #915 round 11, F26: a heredoc refusal names the delimiter, never the pipe's way out a bare drain already took.
+    hd = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat <<$'E\\x4fF'\nhi\nEOF\ngzcoord-inbox"}}))
+    hd_reason = (json.loads(hd.stdout) if hd.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+        "permissionDecisionReason", "")
+    check("deny: an unreadable delimiter's reason names the heredoc, not the pipe",
+          decision(hd.stdout) == "deny" and "Refused for: a heredoc delimiter" in hd_reason
+          and "run the drain bare" not in hd_reason, hd_reason)
     # Review of #906 round 3, F12: a coproc already sent to a file is refused, so its reason must name coproc.
     co = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "coproc gzcoord-inbox > out.txt"}}))
     co_reason = (json.loads(co.stdout) if co.stdout.strip() else {}).get("hookSpecificOutput", {}).get(

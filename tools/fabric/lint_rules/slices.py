@@ -8,7 +8,7 @@ from collections import defaultdict
 from typing import Any
 
 from .base import FRONTMATTER_RE, PAYLOAD_DIRS, layout
-from .docs import ITALIAN_MARKERS, PROJECT_PATTERNS, hygiene_findings, parse_frontmatter
+from .docs import ITALIAN_MARKERS, PROJECT_PATTERNS, carried_patterns, hygiene_findings, parse_frontmatter
 from .prompts import (
     WARNINGS,
     BUDGET_TOKENS,
@@ -22,6 +22,12 @@ from .schema import validate_json
 
 
 CLASS_DIRS = ("domain", "solution", "intersection", "rationale", "workflow", "threads")
+
+
+def origin_projects(meta: dict[str, Any]) -> set[str]:
+    """The projects a slice's claims were read under, from its origin records (assembler/core.py origin_of_row)."""
+    origins = meta.get("origin")
+    return {str(o["project"]) for o in origins if isinstance(o, dict) and o.get("project")} if isinstance(origins, list) else set()
 
 
 def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | None,
@@ -91,7 +97,13 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
                                     f"its author ({', '.join(authors)}) can split it, and the next drain re-files it")
                 else:
                     findings.append(f"{rel}: ~{approx} tokens exceeds the {budget} budget; split the slice")
-            findings += hygiene_findings(rel, body, PROJECT_PATTERNS.get(project) if project else None)
+            patterns = PROJECT_PATTERNS.get(project) if project else None
+            if patterns is not None:
+                # A slice whose origin names another project holds a claim re-homed out of it (assembler/intake.py
+                # rehome_unbound), and that project's "own" names hold for it here too, as the drain screened it.
+                for carried_from in sorted(origin_projects(meta) - {project}):
+                    patterns = patterns + carried_patterns(project, carried_from)
+            findings += hygiene_findings(rel, body, patterns)
             # The cue is English like the body: an index line and a heading
             # are what every holder of the role reads before choosing a
             # slice. The Italian check above missed a whole drain of Russian
