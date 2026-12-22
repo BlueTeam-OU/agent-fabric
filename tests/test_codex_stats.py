@@ -212,6 +212,24 @@ class SessionLogs(Base):
         c = self.tokens()
         self.assertEqual((c["status"], c.get("skipped")), ("no-records", 1))
 
+    def test_an_archived_session_still_counts_and_an_unlistable_day_is_said(self) -> None:
+        self.signin(ACCT_A)
+        use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
+        archived = os.path.join(self.home, ".codex", "archived_sessions")
+        os.makedirs(archived)
+        with open(os.path.join(archived, "rollout-old.jsonl"), "w") as f:
+            f.write(json.dumps(self.tc(NOW - DAY, 5, use)) + "\n")
+        self.assertEqual(self.tokens()["total"]["requests"], 1, "the archive is read")
+        day = os.path.join(self.home, ".codex", "sessions", "2026", "12", "21")
+        os.makedirs(day)
+        os.chmod(day, 0)
+        try:
+            if os.access(day, os.R_OK):   # root reads it anyway: nothing to prove
+                return
+            self.assertEqual(self.tokens()["skipped"], 1, "a day that cannot be listed is not an empty day")
+        finally:
+            os.chmod(day, 0o700)
+
     def test_windows_are_told_by_length_whichever_name_carries_them(self) -> None:
         self.signin(ACCT_A)
         t = NOW - 3600000

@@ -6,7 +6,8 @@ Two sources, disjoint by construction, each attributed to an account as a 12-hex
 
   the dispatch ledger   a Codex review run's row (review_codex.py) carries `account`; a row written before that
                         field existed has none and reads `unknown`. One row is one run: it counts one request.
-  Codex session logs    a login bound to Codex keeps ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl; a review's
+  Codex session logs    a login bound to Codex keeps ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl (a session it
+                        archives moves to ~/.codex/archived_sessions, read the same way); a review's
                         scratch CODEX_HOME is deleted with the review, so a review is never in both. The log
                         names no account: the sign-in beside it (~/.codex/auth.json, read for its account id only)
                         does, and a login with none reads `unknown`.
@@ -44,6 +45,7 @@ MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
 # A window is told by its length, not its name: Codex calls them primary and secondary whichever plan reports.
 FIVE_HOUR_MIN, SEVEN_DAY_MIN = 300, 10080
 MAX_LOG_BYTES = 64 * 1024 * 1024
+MAX_DEPTH = 4
 
 
 def day_of(ms: float) -> str:
@@ -120,26 +122,20 @@ def session_account(home: str) -> tuple[str, float] | None:
     return ledger.account_fingerprint(account), mtime
 
 
-def session_logs(root: str) -> list[str] | None:
-    """Every rollout-*.jsonl under <root>/YYYY/MM/DD, sorted; None when the directory cannot be listed."""
+def session_logs(root: str, unreadable: list[str]) -> list[str] | None:
+    """Every rollout-*.jsonl under `root` (sessions/YYYY/MM/DD, and archived_sessions, where Codex moves a session it
+    archives: its spend stays in the window), sorted; None when `root` cannot be listed. A directory below it that
+    cannot be listed is appended to `unreadable`: it is said (skipped), never read as an empty day."""
     try:
-        years = sorted(os.listdir(root))
+        os.listdir(root)
     except OSError:
         return None
     files: list[str] = []
-    for y in years:
-        for m in _ls(os.path.join(root, y)):
-            for d in _ls(os.path.join(root, y, m)):
-                directory = os.path.join(root, y, m, d)
-                files.extend(os.path.join(directory, n) for n in _ls(directory) if re.fullmatch(r"rollout-.*\.jsonl", n))
-    return files
-
-
-def _ls(directory: str) -> list[str]:
-    try:
-        return sorted(os.listdir(directory))
-    except OSError:
-        return []
+    for dirpath, dirnames, names in os.walk(root, onerror=lambda e: unreadable.append(str(e.filename))):
+        if dirpath[len(root):].count(os.sep) >= MAX_DEPTH:
+            dirnames[:] = []   # Codex nests three deep (YYYY/MM/DD); anything deeper is not a rollout this module knows
+        files.extend(os.path.join(dirpath, n) for n in names if re.fullmatch(r"rollout-.*\.jsonl", n))
+    return sorted(files)
 
 
 def _window(w: Any, now_s: float) -> dict | None:
@@ -161,10 +157,17 @@ def _window(w: Any, now_s: float) -> dict | None:
 def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict | None:
     """Add the login's Codex sessions' requests in [since, now] (ms) to `tally`; returns its usage windows
     ({status, as_of, five_hour, seven_day}: the newest rate_limits seen), None with no session log at all."""
-    root = os.path.join(home, ".codex", "sessions")
-    files = session_logs(root)
-    if files is None and os.path.lexists(root):
-        tally.skipped += 1   # there, and not listable: said, never read as "no Codex here"
+    unreadable: list[str] = []
+    files: list[str] = []
+    for name in ("sessions", "archived_sessions"):
+        root = os.path.join(home, ".codex", name)
+        found = session_logs(root, unreadable)
+        if found is None:
+            if os.path.lexists(root):
+                tally.skipped += 1   # there, and not listable: said, never read as "no Codex here"
+            continue
+        files.extend(found)
+    tally.skipped += len(unreadable)
     if not files:
         return None
     signin = session_account(home)
