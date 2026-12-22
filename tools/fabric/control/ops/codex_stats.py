@@ -87,7 +87,7 @@ class Tally:
 
     def result(self, days: float) -> dict:
         if not self.accounts:
-            return {"status": "no-records", "days": days}
+            return {"status": "no-records", "days": days, **({"skipped": self.skipped} if self.skipped else {})}
         total = {**_blank(), "unknown": sum(a["unknown"] for a in self.accounts.values())}
         for a in self.accounts.values():
             for k in COUNTS:
@@ -209,11 +209,13 @@ def read_session_logs(tally: Tally, home: str, since: float, now: float) -> dict
             total = (info.get("total_token_usage") or {}).get("total_tokens") if isinstance(info, dict) \
                 and isinstance(info.get("total_token_usage"), dict) else None
             last = info.get("last_token_usage") if isinstance(info, dict) else None
-            if info is None or total == last_total:
-                continue   # no usage reported yet, or the same total repeated (a rate-limit refresh)
+            if info is None:
+                continue   # no usage reported yet
             if _count(total) is None or not isinstance(last, dict):
-                tally.skipped += 1
+                tally.skipped += 1   # checked before the repeat: a file's first malformed event has total None == last_total None
                 continue
+            if total == last_total:
+                continue   # the same total repeated (a rate-limit refresh)
             last_total = total
             if not since <= ts <= now:
                 continue

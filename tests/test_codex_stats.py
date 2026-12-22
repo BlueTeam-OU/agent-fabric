@@ -142,8 +142,11 @@ class SessionLogs(Base):
     def test_events_before_the_sign_in_file_was_written_read_unknown(self) -> None:
         self.signin(ACCT_B, written=NOW - DAY + 5000)   # the account changed after the first event, before the second
         use = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 1}
-        self.log("rollout-1.jsonl", self.tc(NOW - DAY, 5, use), self.tc(NOW - DAY + 9000, 9, use))
+        early = {"primary": {"used_percent": 3, "window_minutes": 300, "resets_at": int(NOW / 1000) + 600}}
+        self.log("rollout-1.jsonl", self.tc(NOW - DAY, 5, use, early), self.tc(NOW - DAY + 9000, 9, use))
         c = self.tokens()
+        self.assertEqual(list(ops.tokens(self.home, days=7, now=NOW, state=self.state)["codex"]["usage"]), ["unknown"],
+                         "the newest limits event predates the sign-in file: its windows are no account's")
         self.assertEqual((c["accounts"][FB]["total"]["requests"], c["accounts"]["unknown"]["total"]["requests"]), (1, 1),
                          "only what the sign-in can have seen is its account's")
 
@@ -155,6 +158,12 @@ class SessionLogs(Base):
                  self.tc(t + 1000, 6, {"input_tokens": "x", "cached_input_tokens": 0, "output_tokens": 1}))
         c = self.tokens()
         self.assertEqual((c["skipped"], c["total"]["requests"], c["total"]["unknown"]), (2, 2, 1))
+
+    def test_a_first_malformed_token_count_is_counted_and_no_records_says_skipped(self) -> None:
+        bad = {"timestamp": iso(NOW - DAY), "type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+        self.log("rollout-1.jsonl", bad)
+        c = self.tokens()
+        self.assertEqual((c["status"], c["skipped"]), ("no-records", 1))
 
     def test_windows_are_told_by_length_whichever_name_carries_them(self) -> None:
         self.signin(ACCT_A)
