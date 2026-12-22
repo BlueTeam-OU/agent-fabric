@@ -1449,7 +1449,7 @@ class PartsBound(unittest.TestCase):
         self.addCleanup(shutil.rmtree, state, True)
         with open(os.path.join(home, ".claude.json"), "w") as fh:
             fh.write(json.dumps({"oauthAccount": {"emailAddress": "a@example.org"}}))
-        env = {"HOME": home, "XDG_STATE_HOME": state}
+        env = {"HOME": home, "XDG_STATE_HOME": state, "AGENT_FABRIC_STATE_DIR": state}   # the runner sets the latter, which outranks the former
         with mock.patch.dict(os.environ, env), mock.patch("sys.stdout", io.StringIO()):
             self.assertEqual(agentd.main(["--self"]), 0)
         logs = [os.path.join(d, f) for d, _, fs in os.walk(state) for f in fs if f == "claude-account-log.jsonl"]
