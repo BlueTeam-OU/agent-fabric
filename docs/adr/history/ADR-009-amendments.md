@@ -113,3 +113,64 @@ not write. The read-back is
 `docs/live-checks/2026-12-19-worktree-trust-reads-main-checkout.md`.
 Built by python-dev (j1559's contract); recorded by fabric-coordinator,
 job j1559.
+
+### Amendment 2026-12-20 — The coordinator signs beside the operators
+
+§5 rule 10 (new). The hosts registry names one `coordinator`, an
+address (`<host>/<login>`) and its public key in the `operator_key`
+form. Every account's daemon accepts an action signed by it for all of
+`ACTION_OPS`, as it does a host operator's, with its own ledger floor,
+and `fabric-ctl`'s refusal of a caller that no daemon would answer
+admits it. Four things that the engine ties to "the host operator"
+today follow the coordinator instead: the account switch controller
+(ADR-052), the Codex ChatGPT sign-in refresh (ADR-053 rule 8), the pool
+holder, and the sender whose REQUEST the addressee's intake queues as
+a job. These are the coordinator's account's work; the code says so in
+its comments ("the coordinator's account: the host operator's"), and
+the two were one login until now. A host operator keeps what is the
+host's: sudo, provisioning, managed settings, the registry's `fabric`
+checkout, and carrier fix hints.
+
+Why: ADR-010 rule 14 (A 2026-12-02) gives a multi-agent host an
+operator of its own, `operator-<host id>`, and develop-qzapp's operator
+is `user`, the coordinator. The daemons accept a signed action only
+from a host's registry operator (`agentd.operator_list`,
+`operator_keys`, `accept()`), so moving that host's operator to its own
+agent would have cut the coordinator off from every `fabric-ctl all`
+operation, though ADR-009 rule 6 and the coordinator's charter make
+distribution its work. The owner, 2026-12-20, asked how the
+coordinator runs fleet operations afterwards: "Coordinator key accepted
+too"; and which login keeps the four other operator duties:
+"Coordinator keeps them". Rejected: the coordinator asking the operator
+by REQUEST for each fleet operation, and leaving develop-qzapp's
+operator `user` for good.
+
+What this widens: a second key that can order any action on any
+account, as fabric-h2's operator's already can (ADR-069 A 2026-11-29).
+It is the coordinator's present key, the one develop-qzapp's
+`operator_key` names today, moved into the new entry, not a new one.
+develop-qzapp's operator is re-keyed by its own login when it takes
+over (ADR-038), so that one key does not sign under two names.
+
+The order, each step leaving a way in:
+
+1. Engine: the daemons, `fabric-ctl`, break-glass and intake read the
+   `coordinator` entry; a registry without one behaves as today. Built
+   by python-dev, distributed by `fabric-ctl all upgrade fabric`.
+2. Registry: the `coordinator` entry added, with develop-qzapp's
+   present `operator_key`; read back by a signed `fabric-ctl all status`.
+3. operator-develop-qzapp made: a narrow `operator` role (ADR-010
+   rule 14, A 2026-12-20), a pooled subscription, a deck tab in the
+   Operators workspace, its sudoers by the owner's root script.
+4. Switch: develop-qzapp's `operator` becomes operator-develop-qzapp,
+   its `operator_key` re-keyed by `fabric-ctl keygen --force` run as
+   that login, and lint's `OPERATOR_TRANSITION` entry dropped. The
+   registry change and the engine's drop land as one pair: the
+   operator repository's `engine-ref` names the engine commit without
+   the entry. Read back: an action signed by each of the two keys is
+   accepted, and one signed by neither is refused.
+
+Not decided here: whether operator-fabric-h2, fabric-coordinator's
+second holder since 2026-12-02, moves to the narrow role.
+
+Written by fabric-coordinator as job j1218.

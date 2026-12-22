@@ -41,11 +41,12 @@ def generated_key() -> str:
     return sign.generate_operator_key()["publicKeySpec"]
 
 
-def findings_for(tmp: str, host_extra: dict) -> list[str]:
+def findings_for(tmp: str, host_extra: dict, top_extra: dict | None = None) -> list[str]:
     root = os.path.join(tmp, "fabric")
     shutil.copytree(os.path.join(ROOT, "runtime", "hosts", "schema"), os.path.join(root, "runtime", "hosts", "schema"))
     reg = {"version": 1, "description": "fixture", "placement": {"user": "h"},
-           "hosts": {"h": {"platform": "fedora", "ssh": None, "operator": "user", "fabric": "~/projects/agent-fabric", **host_extra}}}
+           "hosts": {"h": {"platform": "fedora", "ssh": None, "operator": "user", "fabric": "~/projects/agent-fabric", **host_extra}},
+           **(top_extra or {})}
     registry = roots.hosts_registry(root=os.path.join(root, "operator"))
     os.makedirs(os.path.dirname(registry), exist_ok=True)
     with open(registry, "w", encoding="utf-8") as fh:
@@ -164,6 +165,27 @@ def test_lint_refuses_a_multi_agent_host_without_its_own_operator() -> None:
                            "hosts": {"lone": {**entry, "operator": operator}}}, fh)
             found = [f for f in host_findings(root) if "ADR-010 rule 14" in f]
             assert bool(found) == refused, (operator, host_findings(root))
+
+
+def test_the_coordinator_entry_is_optional_and_lint_holds_its_shape_and_host() -> None:
+    key = generated_key()
+    other = generated_key()
+    with tempfile.TemporaryDirectory() as tmp:
+        assert findings_for(tmp, {}, {"coordinator": {"address": "h/user", "key": key}}) == [], "operator_key absent: any key is the coordinator's"
+    with tempfile.TemporaryDirectory() as tmp:
+        assert findings_for(tmp, {"operator_key": key}, {"coordinator": {"address": "h/user", "key": key}}) == [], "the same key moved into the entry"
+    with tempfile.TemporaryDirectory() as tmp:
+        assert findings_for(tmp, {}, {"coordinator": {"address": "h/coordinator", "key": key}}) == []
+    for bad in ({"address": "h/user"}, {"key": key}, {"address": "user", "key": key}, {"address": "H/user", "key": key},
+                {"address": "h/user", "key": "ed25519:####"}, {"address": "h/user", "key": key[:-1]}, {"address": "h/user", "key": key, "x": 1}):
+        with tempfile.TemporaryDirectory() as tmp:
+            assert findings_for(tmp, {}, {"coordinator": bad}), bad
+    with tempfile.TemporaryDirectory() as tmp:
+        f = findings_for(tmp, {}, {"coordinator": {"address": "elsewhere/user", "key": key}})
+        assert any("elsewhere" in x and "not registered" in x for x in f), f
+    with tempfile.TemporaryDirectory() as tmp:
+        f = findings_for(tmp, {"operator_key": other}, {"coordinator": {"address": "h/user", "key": key}})
+        assert any("another operator_key" in x for x in f), f
 
 
 def main() -> int:

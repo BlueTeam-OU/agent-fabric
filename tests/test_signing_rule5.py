@@ -63,6 +63,12 @@ SPOOL = os.path.join(T, "spool")
 SCRATCH = os.path.join(T, "tmp")
 os.makedirs(SCRATCH)
 FAKE_OTS = os.path.join(T, "ots")
+# AGENT_FABRIC_PYTHON is no interpreter of the signer's (bin/fabric-sign):
+# aimed at one that fails, every signing case still passes.
+DECOY_PYTHON = os.path.join(T, "decoy-python")
+with open(DECOY_PYTHON, "w", encoding="utf-8") as f:
+    f.write("#!/bin/sh\nexit 1\n")
+os.chmod(DECOY_PYTHON, 0o755)
 SLUG = "acme/widget"
 fails = 0
 
@@ -90,7 +96,7 @@ def env(**extra: str) -> dict[str, str]:
          "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
          "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
          "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
-         "AGENT_FABRIC_PYTHON": sys.executable, "FABRIC_SIGN_OTS": FAKE_OTS, "FABRIC_SIGN_SPOOL": SPOOL,
+         "FABRIC_SIGN_PYTHON": sys.executable, "AGENT_FABRIC_PYTHON": DECOY_PYTHON, "FABRIC_SIGN_OTS": FAKE_OTS, "FABRIC_SIGN_SPOOL": SPOOL,
          "PYTHONDONTWRITEBYTECODE": "1"}
     # Its own, removed with T: git (2.47, Debian stable) leaves a
     # .git_signing_key_tmp* in $TMPDIR for every commit it signs with a literal
