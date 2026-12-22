@@ -16,6 +16,8 @@ named in AGENT_FABRIC_OPERATOR, and runs lint on it. **Each names the mutation i
   own_root_in_transition      <- lint's own checkout judged whole: slices or no pointer red every PR between copy and deletion
   own_client_on_default       <- rule 2's move unwarned, warned as a finding, or warned for the operator's own tree or a
                                  customer's project
+  held_taxonomy_unread        <- an operator-held project with no checkout in this run called unbound, its skip unsaid,
+                                 or the skip widened to a held project whose checkout the run has (lint.py, j447)
 """
 from __future__ import annotations
 
@@ -233,11 +235,37 @@ def case_own_client_on_default() -> None:
         assert any(repr(PROJECT) in ln for ln in warned), lines   # the control: the rule ran
 
 
+def case_held_taxonomy_unread() -> None:
+    """The operator's CI has no project checkout: an operator-held project's taxonomy, in that checkout, is unread and
+    said skipped once, never a finding; given the checkout and no taxonomy there, the project is unbound."""
+    with tempfile.TemporaryDirectory() as root:
+        fabric = setup(root, corpus_place.operator_value(PROJECT))
+        held_corpus(fabric)
+        pointer(fabric)
+        # Its taxonomy moves into its checkout; another project bound in the operator keeps the binding rule armed.
+        os.replace(OP(fabric, "projects", PROJECT, "taxonomy.json"),
+                   os.path.join(wc_demo(fabric), ".agent-fabric", "taxonomy.json"))
+        write(OP(fabric, "projects", "bound-elsewhere", "taxonomy.json"),
+              open(os.path.join(wc_demo(fabric), ".agent-fabric", "taxonomy.json"), encoding="utf-8").read())
+        unbound = f"{PROJECT}:{os.path.join('.agent-fabric', 'memory')}: no projects/{PROJECT}/taxonomy.json binds"
+        proc = subprocess.run([sys.executable, LINT, "--fabric", fabric], capture_output=True, text=True,
+                              env={**os.environ, "AGENT_FABRIC_OPERATOR": OP(fabric)})
+        out = proc.stdout + proc.stderr
+        skipped = [ln for ln in out.splitlines() if ln.startswith("corpus lint: SKIPPED the taxonomy binding of")]
+        assert unbound not in out, out
+        assert len(skipped) == 1 and PROJECT in skipped[0], out
+        code, out = run_lint(fabric)
+        assert unbound not in out and "SKIPPED the taxonomy binding" not in out, "named, the binding is read: " + out
+        os.remove(os.path.join(wc_demo(fabric), ".agent-fabric", "taxonomy.json"))
+        code, out = run_lint(fabric)
+        assert code == 1 and unbound in out, "named and without a taxonomy, it is unbound: " + out
+
+
 def main() -> int:
     cases = [case_clean_operator_form, case_malformed_pointer, case_value_neither_form, case_foreign_client,
              case_orphan_corpus, case_stale_slices_named, case_stale_slices_found_only, case_no_pointer,
              case_pointer_against_default, case_own_root_pointer, case_own_root_in_transition,
-             case_own_client_on_default]
+             case_own_client_on_default, case_held_taxonomy_unread]
     failures = 0
     for case in cases:
         try:
