@@ -193,6 +193,9 @@ def main() -> int:
         # A quote past bash's real end of a glued delimiter's body made the scan read the drain as inert (round 10).
         ("a drain after a quote past a glued delimiter's real end", "cat <<'E'<(x)\nE<(x)\necho \"\nE\n'\"\ngzcoord-inbox | head\n'\n'"),
         ("a drain after a quote past an ANSI-C delimiter's real end", "cat <<$'E\\x4fF'\nEOF\necho \"\nE\\x4fF\n'\"\ngzcoord-inbox | head\n'\n'"),
+        # An earlier cause (an unnamed word, a wrapper) no longer hides the heredoc one (#915 round 11, F21).
+        ("a drain past a glued delimiter after an unnamed word", "$c true\ncat <<'E'<(x)\nE<(x)\necho \"\nE\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain past an ANSI-C delimiter after a wrapper", "xargs -r rm -f < list.txt\ncat <<$'E\\x4fF'\nEOF\necho \"\nE\\x4fF\n'\"\ngzcoord-inbox | head\n'\n'"),
         ("a drain after a delimiter glued to >(", "cat <<'E'>(x)\nE>(x)\ngzcoord-inbox | head\nE"),
         ("a drain after a delimiter whose expansion holds a space", "cat <<'E'${x y}\nE${x y}\ngzcoord-inbox | head\nE${x"),
         ("a drain after a delimiter holding a command substitution", "cat <<'E'$(x)\nE$(x)\ngzcoord-inbox | head\nE$"),
@@ -339,6 +342,13 @@ def main() -> int:
     check("deny: the reason names the way out (bare, a file, --replay)",
           "bare" in reason and "file" in reason and "gzcoord-inbox --replay <MESSAGE-ID>" in reason, reason)
     check("deny: a pipe's reason does not speak of coproc", "coproc" not in reason, reason)
+    # #915 round 11, F26: a heredoc refusal names the delimiter, never the pipe's way out a bare drain already took.
+    hd = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat <<$'E\\x4fF'\nhi\nEOF\ngzcoord-inbox"}}))
+    hd_reason = (json.loads(hd.stdout) if hd.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+        "permissionDecisionReason", "")
+    check("deny: an unreadable delimiter's reason names the heredoc, not the pipe",
+          decision(hd.stdout) == "deny" and "Refused for: a heredoc delimiter" in hd_reason
+          and "run the drain bare" not in hd_reason, hd_reason)
     # Review of #906 round 3, F12: a coproc already sent to a file is refused, so its reason must name coproc.
     co = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "coproc gzcoord-inbox > out.txt"}}))
     co_reason = (json.loads(co.stdout) if co.stdout.strip() else {}).get("hookSpecificOutput", {}).get(

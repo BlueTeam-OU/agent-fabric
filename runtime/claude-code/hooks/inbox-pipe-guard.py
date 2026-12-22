@@ -23,6 +23,9 @@ THE RULE. A consuming run's stdout goes to the session or to a file, never throu
     let one through (review of #906 round 2: a run in a function or an `sh -c` string found no run and passed, F8; a
     quoted `}` ended the group early, F9; `/dev//stdout` read as a file, F10). A coproc beside a consuming run is
     refused by the closed reading below; the way out is the run without coproc, to a file.
+  - Refused before anything else: a call holding `inbox` and a heredoc delimiter live_text cannot read as bash
+    does (its `heredoc` cause), mentions and read-only runs included, since past such a body the scan's quoting is
+    not bash's and a drain can stand where it reads none (#915 rounds 10-11). Its reason names the delimiter.
   - Allowed: the run bare, `> file`, `>> file`, `&> file` (the page is whole and can be read whole), and every run of
     the three read-only modes, piped or not. Stdout to /dev/null is allowed: it is outside the loss this guard was
     asked to fence (the page is discarded whole, not cut), and refusing it is the coordinator's call.
@@ -429,6 +432,7 @@ class Verdict(enum.IntEnum):
     PASS = 0
     REFUSED = 1
     COPROC = 2
+    HEREDOC = 3     # refused for an unreadable heredoc delimiter: the pipe reason would send a bare drain back (F26)
 
 
 def _verdict(coproc: bool) -> Verdict:
@@ -456,7 +460,7 @@ def refused(command: str) -> Verdict:
     # unlike bash's, so a quote placed past bash's real end can hide a drain as inert text: refused, as the
     # post-review guard refuses it (#915 round 10, F21).
     if cause == "heredoc":
-        return Verdict.REFUSED
+        return Verdict.HEREDOC
     live = blank_substitutions(text.replace("\\\n", ""))
     if "inbox" not in live:
         return Verdict.PASS
@@ -502,7 +506,13 @@ def main() -> int:
         return 0
     # A coproc already sent to a file is refused too (review of #906 round 2, F8-F10), so REASON's "redirect it to a
     # file" alone would send the agent back into the same refusal (round 3, F12).
-    reason = REASON + (COPROC_REASON if verdict is Verdict.COPROC else "")
+    # A heredoc refusal is not about a pipe: REASON's "run the drain bare" would send a bare drain back into it (#915
+    # round 11, F26). It gives the post-review guard's own words for the same cause.
+    if verdict is Verdict.HEREDOC:
+        shape = _sibling("post-review-shape-guard")
+        reason = shape.HEREDOC + shape.CAUSES["heredoc"]
+    else:
+        reason = REASON + (COPROC_REASON if verdict is Verdict.COPROC else "")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}, separators=(",", ":")))
     return 0

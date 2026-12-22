@@ -324,7 +324,7 @@ CAUSES = {
     "undecided": " Refused for: the guard could not decide (its command table is unreadable).",
     "heredoc": " Refused for: a heredoc delimiter the walk cannot read as bash does (an expansion, a backtick or an "
                "escape in the word, or a `(`, `<(` or `>(` glued to it); spell the delimiter as plain letters, e.g. "
-               "<<'EOF', with a space before any `<(` that follows it.",
+               "<<'EOF', with a space before any `(`, `<(` or `>(` that follows it.",
 }
 
 
@@ -850,9 +850,8 @@ def live_text(cmd: str) -> tuple[str, str]:
             # are quoting with the `$` dropped: `<<$'EOF'` ends at EOF, not at a line `$EOF` (round 3, section 2).
             # A delimiter whose end the scan cannot predict is `unsure`: an expansion (`$`, a backtick, in or out of
             # double quotes) whose word bash may read past WORD_END (`'E'${x y}`, `"$(echo ")")"`), or a `$'…'` holding
-            # an escape bash decodes (`$'E\x4fF'` is EOF). Its body is still queued, as live text (the inbox guard reads
-            # that), and the post-review guard refuses the call outright, since its walk never visits those lines
-            # (#915 rounds 7-8, F18-F20).
+            # an escape bash decodes (`$'E\x4fF'` is EOF). Its body is still queued, as live text, and both guards refuse
+            # the call on the `heredoc` cause, since neither can tell where bash ends the body (#915 rounds 7-11).
             k, parts, quoted, unsure = j, [], False, False
             while k < n and cmd[k] not in WORD_END:
                 c = cmd[k]
@@ -905,7 +904,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                 # Live text is not enough: the lines up to the scan's guess are taken as one block and never walked, so a
                 # runner (`bash -c '…'`) or an expanded command word after bash's real end would pass. The delimiter is
                 # undecidable, and the call is refused for it (#915 round 8, F20).
-                dynamic = dynamic or "heredoc"
+                # It overrides an earlier cause: the inbox guard refuses on this cause alone, and a first-wins `word`
+                # from a line before would hide it there (#915 round 11, F21). Here any cause refuses.
+                dynamic = "heredoc"
             live.append(cmd[i:k])
             i = k
             continue
