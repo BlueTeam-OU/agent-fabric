@@ -188,6 +188,9 @@ def main() -> int:
         # whose word runs past a space or a paren. Each ends where bash ends it and the drain after it runs; a crafted
         # line equal to the scan's guess must hide nothing (#915 round 7, F18).
         ("a drain after an ANSI-C delimiter holding an escape", "cat <<$'E\\x4fF'\nx\nEOF\ngzcoord-inbox | head\nE\\x4fF"),
+        # bash's word runs on through a glued `<(`/`>(` (#915 round 9, F21).
+        ("a drain after a delimiter glued to <(", "cat <<'E'<(x)\nE<(x)\ngzcoord-inbox | head\nE"),
+        ("a drain after a delimiter glued to >(", "cat <<'E'>(x)\nE>(x)\ngzcoord-inbox | head\nE"),
         ("a drain after a delimiter whose expansion holds a space", "cat <<'E'${x y}\nE${x y}\ngzcoord-inbox | head\nE${x"),
         ("a drain after a delimiter holding a command substitution", "cat <<'E'$(x)\nE$(x)\ngzcoord-inbox | head\nE$"),
         # The same inside double quotes: an inner quote belongs to the substitution (#915 round 8, F19).
@@ -203,6 +206,7 @@ def main() -> int:
 
     allowed = [
         ("the bare drain", "gzcoord-inbox"),
+        ("a joined line inside an unquoted body, then a bare drain", "cat <<EOF\na \\\nb\nEOF\ngzcoord-inbox"),
         ("the armed watch, as session-start and the gzcoord-receive skill spell it", "gzcoord-inbox --until-delivery"),
         ("the watch re-armed in place", "gzcoord-inbox --until-delivery --replace"),
         ("--wait bare", "gzcoord-inbox --wait 60"),

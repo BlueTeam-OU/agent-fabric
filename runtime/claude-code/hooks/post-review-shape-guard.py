@@ -305,6 +305,10 @@ REASON = ("Post the review as the bare command `fabric-pr post-review [--repo <o
 # The lead for a call that names neither word, refused only for what its unnamed command word could run on a `<`: led by
 # REASON it told a session with a scratch path in a variable or a for-loop over hosts to post a review, naming a command
 # the call does not contain (j1214, seen in j1153). So it says what was seen and the ways through instead.
+# The heredoc cause blames neither the command word nor the post's form: the guard cannot tell where a body ends
+# (#915 round 9, F22).
+HEREDOC = ("This call holds a heredoc whose end this guard cannot find as bash finds it, so it cannot tell which "
+           "lines after it run, and refuses the call whatever they are.")
 UNNAMED = ("This call names neither fabric-pr nor post-review, but one of its command words is one this guard cannot "
            "name (from a variable, a loop variable, a substitution or a glob, or run by a wrapper such as xargs) and "
            "it holds a `<`, a here-string or a heredoc, so it could run `fabric-pr post-review` on that input. "
@@ -643,6 +647,12 @@ def live_text(cmd: str) -> tuple[str, str]:
                 nl = cmd.find("\n", i)
                 line_end = n if nl == -1 else nl
                 line = cmd[i:line_end]
+                # An unquoted body is read as bash reads it: a backslash-newline joins the next line on before the
+                # comparison, so the lines `EO\` and `F` end a `<<EOF` body (#915 round 9, section 2).
+                while not quoted and nl != -1 and (len(line) - len(line.rstrip("\\"))) % 2 == 1:
+                    nl = cmd.find("\n", line_end + 1)
+                    nxt = cmd[line_end + 1:n if nl == -1 else nl]
+                    line, line_end = line[:-1] + nxt, n if nl == -1 else nl
                 # bash's own rule: the delimiter alone on its line, leading tabs only after <<- (review of #451, F10).
                 if (line.lstrip("\t") if dash else line) == delim:
                     (inert if quoted else live).append(" " + cmd[body_start:i] + " ")
@@ -878,6 +888,9 @@ def live_text(cmd: str) -> tuple[str, str]:
                     parts.append(c)
                     k += 1
             k = min(k, n)
+            # A `(` glued to the word (`'E'<(x)`, `E>(x)`, extglob's `E@(a b)`) is still part of it in bash: the word
+            # runs on past WORD_END, so the scan's `E` is a guess bash does not share (#915 round 9, F21).
+            unsure = unsure or cmd[k:k + 1] == "(" or (cmd[k:k + 1] in ("<", ">") and cmd[k + 1:k + 2] == "(")
             delim = "".join(parts)
             if delim:
                 pending.setdefault(len(stack), deque()).append((delim, quoted and not unsure, dash))
@@ -1079,7 +1092,10 @@ def main() -> int:
     except Exception:                       # a guard that cannot decide refuses: over-reporting costs a rephrase
         cause = "undecided"
     if cause:
-        lead = UNNAMED if cause in ("word", "wrapper", "heredoc") and not (VERB in cmd or COMMAND_WORD.search(cmd)) else REASON
+        if cause == "heredoc":
+            lead = HEREDOC
+        else:
+            lead = UNNAMED if cause in ("word", "wrapper") and not (VERB in cmd or COMMAND_WORD.search(cmd)) else REASON
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": lead + CAUSES[cause]}},
                          separators=(",", ":")))

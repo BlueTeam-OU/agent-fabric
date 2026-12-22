@@ -104,6 +104,14 @@ def main() -> int:
          'cat <<"$(echo ")")"\nbody1\n$(echo ))\nfabric-pr post-review 1 < r.md | cat\n$(echo '),
         ("a runner after an unsure delimiter", "cat <<$'E\\x4fF'\nx\nEOF\nbash -c 'fabric-pr post-review 1 < r.md'\nE\\x4fF"),
         ("an expanded command word after an unsure delimiter", "cat <<$'E\\x4fF'\nx\nEOF\n$c post-review 1 < r.md\nE\\x4fF"),
+        # A `<(`, `>(` or extglob `@(` glued to the delimiter is part of bash's word, which then ends at `E<(x)`, not at
+        # the scan's `E` (#915 round 9, F21); an unquoted body's backslash-newline ends it at `EO\` + `F` (section 2).
+        ("a post-review after a delimiter glued to <(", "cat <<'E'<(x)\nE<(x)\nfabric-pr post-review 1 < r.md | cat\nE"),
+        ("a post-review after a delimiter glued to >(", "cat <<'E'>(x)\nE>(x)\nfabric-pr post-review 1 < r.md | cat\nE"),
+        ("an expanded word after an unquoted delimiter glued to <(", "cat <<E<(x)\nE<(x)\n$c post-review 1 < r.md\nE"),
+        ("an expanded word after an extglob delimiter", "cat <<E@(a b)\nx\nE@(a b)\n$c post-review 1 < r.md\nE@"),
+        ("an expanded word after a body a backslash-newline ended", "cat <<EOF\nx\nEO\\\nF\n$c post-review 1 < r.md\nEOF"),
+        ("a runner after a body a backslash-newline ended", "cat <<EOF\nx\nEO\\\nF\nbash -c 'fabric-pr post-review 1 < r.md'\nEOF"),
         # Mutation S10 (j830): `<<<` stepped one character at a time, so `<< 'x'` at i+1 opened a heredoc that hid the
         # next line; bash reads a here-string, and the line after it runs.
         ("a quoted here-string, then the command", "cat <<< 'x'\nfabric-pr post-review 1 < r.md"),
@@ -294,6 +302,10 @@ def main() -> int:
         ("surrounding whitespace", "  fabric-pr post-review 12 < r.md\n"),
         ("a quoted path with spaces", "fabric-pr post-review 12 < '/home/a/my report.md'"),
         ("no report redirected", "fabric-pr post-review 12"),
+        # Controls for #915 round 9: a backslash-newline inside an unquoted body that joins two text lines, and a
+        # glued `<(` that is a plain redirection's neighbour, not part of a delimiter, keep their old verdicts.
+        ("a joined line inside an unquoted body", "cat <<EOF\na \\\nb\nEOF\necho done"),
+        ("an even run of backslashes ends no line", "cat <<EOF\nEO\\\\\nF\nEOF\necho done"),
         ("another fabric-pr subcommand, wrapped", "cd /x && fabric-pr arm 12 --dry-run 2>&1 | tail -5"),
         ("post-review before fabric-pr", "grep -n post-review bin/fabric-pr"),
         # Mentions the shell never runs (review of #451, F2 and F8).
@@ -684,6 +696,14 @@ def main() -> int:
         except (ValueError, KeyError) as e:
             why = str(e)
         check(f"hook: the reason names the cause: {label}", "Refused for: " in why and clause in why, why[-160:])
+    # The heredoc cause has a lead of its own, blaming neither a command word nor the post's form (#915 round 9, F22).
+    try:
+        why = json.loads(run(json.dumps({"tool_input": {"command": "cat <<E$x\nhi\nE$x"}})))["hookSpecificOutput"]["permissionDecisionReason"]
+    except (ValueError, KeyError) as e:
+        why = str(e)
+    check("hook: an unreadable delimiter is refused for the heredoc, with its own lead",
+          "Refused for: a heredoc delimiter" in why and why.startswith("This call holds a heredoc") and "names neither" not in why,
+          why[:200])
     # A call naming neither word is not told to post a review: the j1153 shapes, a scratch path in a variable and a
     # for-loop over hosts, each beside a `<` (j1214). A call that does name them keeps the bare-form lead.
     for label, cmd, lead in (("a scratch path in a variable", 'S=/tmp/x; "$S/run.sh" < in.txt', "This call names neither"),

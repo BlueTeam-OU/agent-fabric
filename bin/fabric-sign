@@ -8,11 +8,11 @@ ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 # The fleet's pinned Python (runtime/python.json, ADR-040), one per host;
 # FABRIC_SIGN_PYTHON points elsewhere for a test or a host without it.
 # Never AGENT_FABRIC_PYTHON: git runs this under whatever environment the
-# committer has, and a test that aims that variable at a fake interpreter
-# (InterWeave's test_fabric-root.sh: one that execs bash) and commits under
-# an account that signs had bash run sign.py, whose docstring's backticked
-# `fabric-sign` re-entered this script without end, to the account's
-# process limit (operator-fabric-h2, 2026-12-21).
+# committer has, and a project's test that aimed that variable at a fake
+# interpreter (one that execs bash) and committed under an account that
+# signs had bash run sign.py, whose docstring's backticked `fabric-sign`
+# re-entered this script without end, to the account's process limit
+# (2026-12-21, j1609).
 py="${FABRIC_SIGN_PYTHON:-/usr/local/bin/fabric-python}"
 [[ -x "$py" ]] || { echo "fabric-sign: the fleet's pinned Python is not installed at $py; as root: /usr/bin/python3 <agent-fabric>/tools/fabric/python_pin.py install" >&2; exit 127; }
 exec "$py" "$ROOT/tools/fabric/signing/sign.py" "$@"
