@@ -3566,8 +3566,9 @@ def case_one_section_over_budget_warns_its_author() -> None:
     authorless = SLICE.replace("A claim with provenance.\n", "## One claim\n\n" + filler)
     headless = one.replace("## One claim\n\n", "")
     hostless = one.replace('    host: "host-a"\n', "").replace('    host: "host-b"\n', "")
-    # the assembler's origin for evidence it could not attribute (assembler.core.UNKNOWN_ORIGIN)
-    placeholder = authorless.replace("derived_from:", 'origin:\n  - agent: "unresolved"\n    host: "unknown"\nderived_from:')
+    # the assembler's placeholders for what it could not attribute (assembler.core.origin_of_row), each alone
+    no_agent = authorless.replace("derived_from:", 'origin:\n  - agent: "unresolved"\n    host: "host-a"\nderived_from:')
+    no_host = authorless.replace("derived_from:", 'origin:\n  - agent: "web-dev-07"\n    host: "unknown"\nderived_from:')
     fenced = one.replace(filler, filler + "```\n## not a section\n```\n")
     entry = f"- [`{F}memory/domains/web-dev/domain/big.md`]({F}memory/domains/web-dev/domain/big.md) — A well-formed slice, shaped like the real ones\n"
     with tempfile.TemporaryDirectory() as root:
@@ -3582,7 +3583,8 @@ def case_one_section_over_budget_warns_its_author() -> None:
         code, out = run_lint(fabric)
         assert code == 0 and "budget in its one section" in out, f"a heading in a fence is no section:\n{out}"
         for text, why in ((two, "two sections"), (authorless, "no origin"), (headless, "no section"),
-                          (hostless, "no host"), (placeholder, "the assembler's unattributed origin")):
+                          (hostless, "no host"), (no_agent, "the assembler's unresolved agent"),
+                          (no_host, "the assembler's unknown host")):
             write(dom(fabric, "domain", "big.md"), text)
             code, out = run_lint(fabric)
             assert code == 1 and "domain/big.md: ~" in out and "budget; split the slice" in out, f"{why}:\n{out}"

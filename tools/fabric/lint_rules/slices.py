@@ -125,8 +125,8 @@ def lint_slices(base: str, where_prefix: str, template_schema: dict[str, Any] | 
     return slices
 
 
-# What the assembler writes for evidence it could not attribute (assembler.core.UNKNOWN_ORIGIN, its `unresolved` agent):
-# no one to ask, so not an author.
+# What the assembler writes for evidence it could not attribute (assembler.core.origin_of_row: an `unresolved` agent, an
+# `unknown` host): no one to ask, so not an author; nor is a clone-bound record, which has a clone_id and no agent.
 _NO_AGENT = "unresolved"
 _NO_HOST = "unknown"
 
