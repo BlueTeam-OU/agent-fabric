@@ -67,8 +67,9 @@ reads project settings from its own root's .claude/ only, so the entry
 #915 put in agent-fabric's and the workspace's reached no session rooted
 in a managed project's copy (read back on 2.1.332; ADR-054, A 2026-12-22,
 has the measurement). Those two
-entries are gone with this one's arrival, both written by the same
-bootstrap: a different command string is not merged by the harness, and
+entries are removed in the same change (the committed one arrives with
+the pull, the workspace's rendered copy is dropped by bootstrap's
+merge): a different command string is not merged by the harness, and
 both would have run.
 
 `statusLine`: the fabric's status line (hooks/statusline.sh: harness
@@ -383,15 +384,17 @@ def subagent_ledger_hook() -> dict:
 
 # A dispatched worker's AGENTS.md (hooks/session-start.py in its SubagentStart mode, ADR-054 rule 11), at user scope
 # so every session of the account gives it, in whichever working copy it was started (j1615). One SubagentStart
-# entry, by script name. The script is called directly, not through session-start.sh: the forwarder only exports
-# AGENT_FABRIC_ROOT, which the SubagentStart mode never reads beyond finding its own checkout.
-SESSION_START = "session-start.py"
+# entry, found by the script's path under hooks/, not its bare name: session-start.py is a common name, and an
+# account's own hook of that name is kept (review of #927, F2). The script is called directly, as every user-scope
+# hook is, not through session-start.sh, whose export of AGENT_FABRIC_ROOT and pin check this mode does not need: it
+# finds its checkout from its own path, and the pin is the path every user-scope hook already runs.
+SESSION_START = "/runtime/claude-code/hooks/session-start.py"
 
 
 def subagent_start_hook() -> dict:
     return {"hooks": [{
         "type": "command",
-        "command": hook_command(SESSION_START),
+        "command": hook_command(os.path.basename(SESSION_START)),
         "timeout": 15}]}
 
 

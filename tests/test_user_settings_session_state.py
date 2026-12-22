@@ -131,11 +131,12 @@ def main() -> int:
         check("session-start: one entry on SubagentStart, this checkout's", starts == [starter], starts)
         doc = json.load(open(settings))
         doc["hooks"]["SubagentStart"] = [{"hooks": [{"type": "command", "command": "mine-start.sh"}]},
+            {"hooks": [{"type": "command", "command": "python3 /home/u/bin/session-start.py"}]},
             {"hooks": [{"type": "command", "command": '/usr/local/bin/fabric-python "/old/runtime/claude-code/hooks/session-start.py"'}]}]
         write(doc)
         run()
         starts = [h["command"] for e in json.load(open(settings))["hooks"]["SubagentStart"] for h in e["hooks"]]
-        check("session-start: the old checkout's entry replaced, the account's own kept", starts == ["mine-start.sh", starter], starts)
+        check("session-start: the old checkout's entry replaced, the account's own kept, one of the same bare name too", starts == ["mine-start.sh", "python3 /home/u/bin/session-start.py", starter], starts)
         r = run()
         check("session-start: a second run is settled", r.returncode == 0 and r.stdout.lstrip().startswith("="), r.stdout)
 
