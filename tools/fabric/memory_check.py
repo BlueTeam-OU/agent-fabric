@@ -56,7 +56,7 @@ CONTRACT
            A path that is the engine's is never "gone" for being absent from the operator. Known gap: the operator's
            organisational ADRs (docs/adr/, not yet an item of roots' move list) are judged in the engine until the list names them.
            The other way round, a corpus kept in an engine checkout (its tree holds roots.ENGINE_MARKER and no operator/:
-           agent-fabric's own .agent-fabric/memory after step D) judges a move-list path or anchor in roots.operator_root(),
+           agent-fabric's own corpus, whose working copy is the engine though the operator holds its files, ADR-075) judges a move-list path or anchor in roots.operator_root(),
            and so does an `agent-fabric:` anchor on a move-list path from any other corpus: the engine keeps no such file,
            and a leftover of one there proves nothing. That tree absent, what it would hold is gone and the finding names
            the missing tree, unless AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1: then it is `unchecked` and the run says once

@@ -2,8 +2,9 @@
 # Claude Code SessionStart hook: a forwarder to session-start.py on the
 # fleet's pinned Python (agent-fabric ADR-040 rule 4), which resolves the
 # agent, records the working copy and project, exports AGENT_FABRIC_ROOT
-# into the session's shell and prints one context line. On SubagentStart
-# the same script gives a dispatched worker AGENTS.md alone, and writes
+# into the session's shell and prints one context line. SubagentStart
+# calls session-start.py directly, from the user settings
+# (user-settings.py): that mode gives a dispatched worker AGENTS.md alone
 # and exports nothing (ADR-054 rule 11). Exit 0 always: a start hook
 # never stands in a session's way.
 py="${AGENT_FABRIC_PYTHON:-/usr/local/bin/fabric-python}"

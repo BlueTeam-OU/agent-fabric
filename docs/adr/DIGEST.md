@@ -1562,6 +1562,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   working copy's `AGENTS.md`, since no SessionStart runs for a subagent;
   an unresolved binding still gives it or says it was not loaded (§5
   rule 11).
+- A 2026-12-22 — the SubagentStart hook is in the login's user
+  settings, which every session loads; a project's settings reach only
+  sessions rooted in it, and both would run it twice (§5 rule 11).
 
 ### ADR-055 — Model availability is rediscovered by each run; the control plane reports it to people; a review diverts only when its engine is the only one required (Proposed)
 

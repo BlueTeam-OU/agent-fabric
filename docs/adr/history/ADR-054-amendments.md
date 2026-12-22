@@ -60,3 +60,30 @@ without the identity resolver, so a binding refusal cannot cost the
 worker the file, and it writes nothing. The code and its cases come
 from python-dev on a `for/` branch. A project removes its import only
 after a launched session's worker is read back holding the file.
+
+### Amendment 2026-12-22 — the SubagentStart hook is registered at user scope, where every session loads it
+
+Found by a read-back after #915 was distributed (j1615, 2026-12-22,
+Claude Code 2.1.332). A print-mode session in a scratch copy under
+`~/projects` dispatched a search agent and a review agent. Neither was
+given `AGENTS.md`, and the debug log named no SubagentStart hook at
+all; the hook, run by hand, returned the file. A session reads project
+settings only from its own root's `.claude/`, beside the user and
+managed settings. #915 had registered the hook in agent-fabric's
+`.claude/settings.json` and in the workspace template, so it reached
+only sessions rooted in agent-fabric or in `~/projects` itself, and
+no session started in a managed project's copy, InterWeave's included,
+whose committed settings carry SessionStart but no SubagentStart.
+`runtime/claude-code/user-settings.py` now writes one SubagentStart
+entry, `session-start.py` on the pin by its path, found again by that
+path under `hooks/`, so an account's own hook of the same name is kept; bootstrap writes it, and a
+fabric upgrade runs bootstrap. The two project entries are removed in
+the same change: a different command string is not merged by the
+harness, and with both a worker would be given `AGENTS.md` twice.
+Bootstrap's merge of the workspace settings now drops the fabric's
+hook, hook by hook, from the events it names as retired, so the rendered
+`~/projects/.claude/settings.json` loses its copy as well. A
+managed project registers none of its own for the same reason. The
+managed settings were not chosen: they need the host's operator as
+root to move, and the start context is a convenience, not a guard
+(ADR-043 rule 2).

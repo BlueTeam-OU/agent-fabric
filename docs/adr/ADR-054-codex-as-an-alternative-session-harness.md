@@ -195,7 +195,11 @@ ADR-038's line: no login holds a secret it does not need.
     nothing else: no binding, no remit, no other layer; the review class
     gets nothing, its agent file omitting the project's instruction
     files (ADR-020 §5 rule 9), and a directory no repository holds is no
-    working copy, so its `AGENTS.md` is never given. A session start
+    working copy, so its `AGENTS.md` is never given. That SubagentStart
+    entry is in the login's user settings, which every session loads
+    wherever it starts, and in no project's settings, which reach only
+    a session rooted in that project; both at once would run it twice
+    (A 2026-12-22). A session start
     whose binding cannot be resolved still gives `AGENTS.md`, or one
     line saying it was not loaded and why (A 2026-12-20). Only git's own
     "not a git repository" answer is no working copy; any other git
@@ -258,3 +262,4 @@ The body above reads current; each change's full note is in [history/ADR-054-ame
 | 2026-10-13 | the review engine starts Codex behind the gateway as a session will | §5 rule 7 |
 | 2026-12-20 | the session-start hook reads a link only to a tracked regular file of the tree | §5 rule 11 |
 | 2026-12-20 | a dispatched subagent gets `AGENTS.md` from a SubagentStart hook; an unresolved binding still gives it | §5 rule 11 |
+| 2026-12-22 | the SubagentStart hook is registered at user scope, where every session loads it | §5 rule 11 |

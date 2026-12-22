@@ -183,10 +183,16 @@ def oversized_by_origin(details: list[dict[str, Any]]) -> dict[str, dict[str, An
             for login, claims in sorted(groups.items())}
 
 
+# What lint does with an oversized slice (tools/fabric/lint_rules/slices.py): a warning only where the author can be asked.
+LINT_ON_OVERSIZED = ("lint warns naming the author where the slice is that one section and its origin names a login "
+                     "and host, else it is a finding")
+
+
 def split_request(login: str, claims: list[dict[str, Any]]) -> str:
     lines = [f"Your memories below were drained as one claim each, larger than the slice budget of {claims[0]['budget']} tokens. "
-             "A claim is atomic and cannot be split by the drain, so the slice is written whole and the prompts lint fails "
-             "until you split each memory into smaller ones (one fact each, each with its own roles_class):"]
+             "A claim is atomic and cannot be split by the drain, so the slice is written whole ("
+             f"{LINT_ON_OVERSIZED}) until you split each memory into smaller ones (one fact each, each with its own "
+             "roles_class):"]
     lines += [f"- {c['source_file']}: ~{c['tokens']} tokens against {c['budget']} (slice {c['slice']})" for c in claims]
     if login == UNKNOWN_ORIGIN:
         lines.append("(No readable origin login: the drain operator finds the author before sending.)")
@@ -223,7 +229,7 @@ def commit_message(report: dict[str, Any], built_against: str | None) -> str:
         lines.append(f"Held back: {len(held)} ({', '.join(held)}).")
     oversized = report.get("oversized_claims") or []
     if oversized:
-        lines.append(f"Oversized claims: {len(oversized)}, written whole; lint fails until the memory is split.")
+        lines.append(f"Oversized claims: {len(oversized)}, written whole ({LINT_ON_OVERSIZED}) until the memory is split.")
     lines.append(f"Indexes built against agent-fabric {built_against or 'unknown (its commit could not be read)'}.")
     return "\n".join(lines) + "\n"
 
@@ -648,7 +654,7 @@ def report(run: Run) -> int:
         for note in run.retired_in:
             print(f"  {note}", file=sys.stderr)
     if run.oversized:
-        print("\nOVER BUDGET (written whole; lint will fail until the memory is split):", file=sys.stderr)
+        print(f"\nOVER BUDGET (written whole; {LINT_ON_OVERSIZED}, until the memory is split):", file=sys.stderr)
         for note in run.oversized:
             print(f"  {note}", file=sys.stderr)
         for login, group in report["oversized_by_origin"].items():
