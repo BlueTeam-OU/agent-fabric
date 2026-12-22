@@ -272,7 +272,7 @@ class Tables(unittest.TestCase):
         self.assertRegex(t, re.compile(r"^c\s+ok\s+q@y.z\s+100%\s+500\s+3\s+4.0M\s+-\s+5k", re.M), "no hit (None): a dash")
         self.assertRegex(t, re.compile(r"^a\s+ok\s+x@y.z\s+75%\s+3.0M\s+3\s+4.0M\s+90%\s+5k\s+100k\s+2\s+claude-opus-5 3.0M$", re.M))
         self.assertRegex(t, re.compile(r"^b\s+ok\s+x@y.z\s+25%\s+1.0M\s+3\s+4.0M\s+100%\s+5k", re.M), "a whole percent, rounded")
-        self.assertRegex(t, re.compile(r"= x@y.z\s+100%\s+4.0M\s+6$", re.M), "an account with two logins gets a sum line")
+        self.assertRegex(t, re.compile(r"= x@y.z\s+100%\s+4.0M\s+6\s+3 of 3 answered$", re.M), "an account with two logins gets a sum line")
         self.assertRegex(t, re.compile(r"^c\s+ok\s+q@y.z\s+100%\s+500\b", re.M), "the only login on its account holds all of it")
         self.assertNotIn("= q@y.z", t, "no sum line for one login")
         self.assertRegex(t, re.compile(r"^d\s+ok\s+x@y.z\s+tokens no-records$", re.M))
@@ -289,6 +289,47 @@ class Tables(unittest.TestCase):
             rs = ctl.rows(placed("a"), [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
             out = ctl.table("tokens", rs)
             self.assertRegex(out, re.compile(r"^a\s+ok\s+x@y.z\s+100%\s+10\s+3\s+4\s+-\s+5\b", re.M), repr(bad))
+
+    def test_tokens_by_day_and_by_account_say_n_of_m_answered_and_an_older_agentd_reads_unknown_never_zero(self):
+        expected = placed("a", "b", "c")
+
+        def cell(n, eq=100):
+            return {"requests": n, "input": 1, "cache_write": 2, "cache_read": 3, "output": 4, "equiv": eq, "cache_hit": 0.5}
+
+        def tok(series, hours=("2026-09-18T09",)):
+            return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
+                    "claude": cell(9), "broker": cell(0, 0), "days_series": series, "concurrency": {"hours": list(hours), "peak_per_minute": 4}}
+        old = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
+               "claude": cell(9), "broker": cell(0, 0)}
+
+        def treply(login, t):
+            return reply(login, "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})
+        day = lambda d, acct, n, eq: {"day": d, "account": acct, "claude": cell(n, eq), "broker": cell(0, 0)}
+        rs = ctl.rows(expected, [treply("a", tok([day("2026-09-17", "sign-in:aaa", 2, 300), day("2026-09-18", "sign-in:bbb", 3, 100)])),
+                                 treply("b", tok([day("2026-09-18", "unknown", 5, 100)], hours=("2026-09-18T09", "2026-09-18T10"))), treply("c", old)])
+        ctl.mark_unknown_tokens(rs)
+        self.assertEqual((rs[2]["tokens"]["days_series"], rs[2]["tokens"]["concurrency"]), ("unknown", "unknown"), "an agentd without the field reads unknown in --json")
+        self.assertEqual(rs[2]["tokens"]["claude"]["requests"], 9, "what it did answer is kept")
+        self.assertNotIn("unknown", json.dumps(rs[0]["tokens"]))
+        d = ctl.table("tokens", rs, "day")
+        self.assertRegex(d, re.compile(r"^2026-09-17\s+a\s+sign-in:aaa\s+2\b", re.M))
+        self.assertRegex(d, re.compile(r"^2026-09-18\s+= all\s+8\b.*\b200\b", re.M), "a day with two logins is summed")
+        self.assertRegex(d, re.compile(r"^b\s+2\s+4$", re.M), "hours worked and the peak in a minute")
+        self.assertRegex(d, re.compile(r"most logins working in one hour: 2 \(2026-09-18T09; of 2 of 3 answered\)"))
+        self.assertRegex(d, re.compile(r"^c\s+unknown \(its control agent predates", re.M))
+        a = ctl.table("tokens", rs, "account")
+        self.assertRegex(a, re.compile(r"^sign-in:aaa\s+a\s+2\b.*\b300\b.*\b60%\s+2 of 3 answered", re.M | re.S))
+        self.assertRegex(a, re.compile(r"^unknown\s+b\s+5\b", re.M), "a day the log does not cover is its own row, never the current account")
+        self.assertRegex(a, re.compile(r"^fleet: 500 claude equiv, 2 of 3 answered$", re.M))
+        self.assertRegex(a, re.compile(r"^c\s+unknown \(its control agent", re.M))
+        t = ctl.table("tokens", rs)
+        self.assertRegex(t, re.compile(r"^fleet\s+.*\b3 of 3 answered$", re.M), "the default table's total line: c answered its totals")
+        self.assertRegex(t, re.compile(r"= x@y.z\s+100%.*3 of 3 answered$", re.M))
+        with self.assertRaises(ctl.CtlError):
+            ctl.parse_args(["all", "tokens", "--by", "week"])
+        with self.assertRaises(ctl.CtlError):
+            ctl.parse_args(["all", "status", "--by", "day"])
+        self.assertEqual(ctl.parse_args(["a", "tokens", "--by=day"])["by"], "day")
 
 
 def tar_with(manifest: dict, filler: int = 1200) -> bytes:
@@ -1592,7 +1633,7 @@ class Help(unittest.TestCase):
              "interweave-evidence": ["--since", "2026-10-26T00:00:00Z", "--until", "2026-10-27T00:00:00Z"]}
     VALUES = {"--timeout": "5", "--days": "3", "--version": "1.2.3", "--expect": "0123456789ab", "--out": "d", "--topic": "t", "--project": "p",
               "--priority": "normal", "--role": "python-dev", "--since": "2026-10-26T00:00:00Z", "--until": "2026-10-27T00:00:00Z",
-              "--section": "arrivals", "--reason": "stop", "--mode": "carrier-record", "--decision": "01a18d02-edd3-7bef-8fe9-965718c256b5"}
+              "--section": "arrivals", "--by": "day", "--reason": "stop", "--mode": "carrier-record", "--decision": "01a18d02-edd3-7bef-8fe9-965718c256b5"}
 
     def takes(self, verb: str, flag: str) -> bool:
         argv = ["alice", verb, *self.NEEDS.get(verb, [])]

@@ -4,7 +4,7 @@ post one request on the control channel, read the replies, print them
 bin/fabric-ctl runs this on the pinned Python).
 
     fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|recall|host|disk|accounts|ping] [--json] [--timeout S]
-    fabric-ctl <login|all> tokens [--days N]
+    fabric-ctl <login|all> tokens [--days N] [--by day|account]
     fabric-ctl <login|all> memory --out <dir>
     fabric-ctl <login|all> upgrade claude [--version V] | upgrade fabric
     fabric-ctl <login|all> secrets-sync [--expect SHA12] [--restart]
@@ -191,8 +191,10 @@ VERBS: tuple[Verb, ...] = (
     _read("accounts", "Each observed Claude account's windows: session, weekly, per-model weekly."),
     _read("ping", "Whether each control agent answers, and how fast. Waits 5 s by default."),
     Verb("tokens", "Each login's spend from its own session records, grouped by Claude account with its share.", "fabric-ctl all tokens --days 7",
-         usage=(("<login|all> tokens [--days N]", None),), args="[--days N]",
-         options=(("--days N", "the window, a positive number of days"),) + COMMON),
+         usage=(("<login|all> tokens [--days N] [--by day|account]", None),), args="[--days N] [--by day|account]",
+         options=(("--days N", "the window, a positive number of days"),
+                  ("--by day|account", "per UTC day (requests, cache use, hours worked, peak a minute) or per provider account at request time, "
+                                       "with each total saying how many logins answered it")) + COMMON),
     Verb("memory", "The drain: each account's memory bundles, written to <dir>/<login>/<working copy>.tar.", "fabric-ctl all memory --out ./drain",
          usage=(("<login|all> memory --out <dir>", None),), args="--out <dir>",
          options=(("--out DIR", "where the bundles are written (required)"),) + COMMON),
@@ -365,7 +367,8 @@ def verbs_listing(verb: str | None = None) -> list[str]:
 
 USAGE = render_usage()
 
-VALUE_OPTIONS = ("--via", "--timeout", "--out", "--since", "--until", "--section", "--days", "--version", "--expect", "--topic", "--project", "--priority", "--role")
+TOKENS_BY = ("day", "account")
+VALUE_OPTIONS = ("--by", "--via", "--timeout", "--out", "--since", "--until", "--section", "--days", "--version", "--expect", "--topic", "--project", "--priority", "--role")
 
 
 def help_request(argv: list[str]) -> tuple[str, str | None] | None:
@@ -662,6 +665,10 @@ def parse_args(argv: list[str]) -> dict:
             out["decision"] = nxt()
         elif a.startswith("--decision="):
             out["decision"] = a[11:]
+        elif a == "--by":
+            out["by"] = nxt()   # absent otherwise: the parse defaults are pinned by the frozen suite
+        elif a.startswith("--by="):
+            out["by"] = a[5:]
         elif a == "--role":
             out["role"] = nxt()
         elif a.startswith("--role="):
@@ -720,6 +727,8 @@ def parse_args(argv: list[str]) -> dict:
     days = out["days"]
     if days is not None and (op != "tokens" or not math.isfinite(days) or days <= 0):
         raise CtlError("--days takes a positive number of days, with tokens only")
+    if "by" in out and (op != "tokens" or out["by"] not in TOKENS_BY):
+        raise CtlError(f"--by takes {' or '.join(TOKENS_BY)}, with tokens only")
     if (out["topic"] is not None or out["project"] is not None or out["priority"] is not None) and op not in ("jobs-add", "pool-add"):
         raise CtlError("--topic, --project and --priority go with jobs-add and pool-add only")
     # Not in the defaults: the parser's answer for every other verb is the frozen shape (tests/test_control_frozen.py).
@@ -2070,19 +2079,22 @@ def js_ge(a: Any, b: float) -> bool:
     return not math.isnan(n) and n >= b
 
 
+def _magnitude(n: Any) -> str:
+    if js_ge(n, 1e9):
+        return f"{to_fixed(to_number(n) / 1e9, 2)}G"
+    if js_ge(n, 1e6):
+        return f"{to_fixed(to_number(n) / 1e6, 1)}M"
+    if js_ge(n, 1e3):
+        return f"{to_fixed(to_number(n) / 1e3, 0)}k"
+    return S(n)
+
+
 def _table_tokens(rs: list) -> list[str]:
     # Grouped by Claude account: a login's share is its direct-path
     # equivalents over the account's, from the logins that answered — the
     # meter counts what this host cannot see, so the shares are of the
     # visible spend. The broker column is the login's own key, no share.
-    def M(n: Any) -> str:
-        if js_ge(n, 1e9):
-            return f"{to_fixed(to_number(n) / 1e9, 2)}G"
-        if js_ge(n, 1e6):
-            return f"{to_fixed(to_number(n) / 1e6, 1)}M"
-        if js_ge(n, 1e3):
-            return f"{to_fixed(to_number(n) / 1e3, 0)}k"
-        return S(n)
+    M = _magnitude
     oks = [r for r in rs if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"]
     days = nullish(dig(oks[0]["tokens"], "days"), "-") if oks else "-"
     by_account: dict[str, list] = {}
@@ -2124,10 +2136,134 @@ def _table_tokens(rs: list) -> list[str]:
             requests: Any = 0
             for r in group:
                 requests = js_add(requests, claude(r, "requests"))
-            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(S(requests), 8)}")
+            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(S(requests), 8)}"
+                         f"  {_answered(r2 for r2 in rs if r2['status'] == 'ok' and S(nullish(r2['email'], '(no Claude account)')) == email)}")
+    if rs:
+        every: Any = 0
+        broker_total: Any = 0
+        asked: Any = 0
+        for r in oks:
+            every = js_add(every, claude(r, "equiv"))
+            broker_total = js_add(broker_total, broker(r, "equiv"))
+            asked = js_add(asked, claude(r, "requests"))
+        lines.append(f"{pad_end('fleet', 22)} {pad_end('', 10)} {pad_end('', 30)} {pad_start('', 6)}  {pad_start(M(every), 12)} {pad_start(S(asked), 8)} "
+                     f"{pad_start('', 10)} {pad_start('', 4)} {pad_start('', 8)}  {pad_start(M(broker_total), 12)}   {_answered(rs)}")
     for r in rs:
         if not (r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"):
             lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(S(nullish(r['email'], '-')), 30) + ' tokens ' + S(nullish(dig(r.get('tokens'), 'status'), '-'))}")
+    return lines
+
+
+def _answered(rs: Any, field: str | None = None) -> str:
+    """'N of M answered': a login answered when its control agent replied and its tokens section said ok or no-records (a
+    known nothing), and, with `field`, carried that field (one that reads "unknown" has not answered it). One that did not
+    reply, or whose section failed, is in M and not in N: the total beside it is then of the answering logins only, and says so."""
+    rs = list(rs)
+    n = sum(1 for r in rs if r["status"] == "ok" and dig(r.get("tokens"), "status") in ("ok", "no-records")
+            and (field is None or dig(r.get("tokens"), field) not in ("unknown", UNDEFINED, None) or dig(r.get("tokens"), "status") == "no-records"))
+    return f"{n} of {len(rs)} answered"
+
+
+# What a tokens answer carries since j224; an agentd without one has not computed it, which is not a zero.
+TOKENS_NEW_FIELDS = ("days_series", "concurrency")
+
+
+def mark_unknown_tokens(rs: list) -> None:
+    """In each answered row whose tokens section lacks a field newer than its agentd, say so as the string "unknown", in the
+    JSON and the table alike: absent would read as nothing happened, and 0 as a measured nothing."""
+    for r in rs:
+        t = r.get("tokens")
+        if r["status"] == "ok" and isinstance(t, dict) and t.get("status") == "ok":
+            for k in TOKENS_NEW_FIELDS:
+                if k not in t:
+                    t[k] = "unknown"
+
+
+def _series(r: dict) -> list | None:
+    """A row's per-day entries, None for a login that did not answer with them (older agentd, no records, no answer)."""
+    s = dig(r.get("tokens"), "days_series")
+    return s if r["status"] == "ok" and isinstance(s, list) else None
+
+
+def _table_tokens_by(rs: list, by: str) -> list[str]:
+    def M(n: Any) -> str:
+        return _magnitude(n)
+
+    def cells(c: Any) -> list[str]:
+        return [M(dig(c, "requests")), M(dig(c, "input")), M(dig(c, "cache_write")), M(dig(c, "cache_read")), M(dig(c, "output")), hit_cell(dig(c, "cache_hit")),
+                M(dig(c, "equiv"))]
+
+    def hit_cell(f: Any) -> str:
+        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(f) else f"{math.floor(100 * f + 0.5)}%"
+
+    def add(a: dict, c: Any) -> None:
+        for k in ("requests", "input", "cache_write", "cache_read", "output", "equiv"):
+            v = dig(c, k)
+            a[k] = a.get(k, 0) + (v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0)
+    answering = [r for r in rs if _series(r) is not None]
+    silent = [r for r in rs if _series(r) is None]
+    lines: list[str] = []
+    if by == "day":
+        head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
+        lines.append(f"{pad_end('day', 11)} {pad_end('account', 22)} {pad_end('claude account', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('broker eq', 9)}")
+        per_day: dict[str, dict] = {}
+        for r in answering:
+            for e in _series(r):
+                if not isinstance(e, dict) or not isinstance(e.get("day"), str):
+                    continue
+                who = e.get("account")
+                lines_key = (e["day"], r["account"], S(who) if who is not None else "-")
+                per_day.setdefault(e["day"], {})[lines_key] = e
+        for day in sorted(per_day):
+            fleet: dict = {}
+            fleet_b: dict = {}
+            for key in sorted(per_day[day], key=lambda k: (collate(k[1]), collate(k[2]))):
+                e = per_day[day][key]
+                add(fleet, e.get("claude"))
+                add(fleet_b, e.get("broker"))
+                lines.append(trim_end(f"{pad_end(day, 11)} {pad_end(key[1], 22)} {pad_end(key[2], 22)} " + " ".join(pad_start(c, 8) for c in cells(e.get("claude")))
+                                      + f" {pad_start(M(dig(e.get('broker'), 'equiv')), 9)}"))
+            if len(per_day[day]) > 1:
+                lines.append(trim_end(f"{pad_end(day, 11)} {pad_end('= all', 22)} {pad_end('', 22)} "
+                                      + " ".join(pad_start(M(fleet.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
+                                      + f"{pad_start(M(fleet.get('equiv', 0)), 8)} {pad_start(M(fleet_b.get('equiv', 0)), 9)}"))
+        lines.append("")
+        lines.append(f"{pad_end('account', 22)} {pad_start('hours worked', 12)} {pad_start('peak req/min', 12)}")
+        at_once: dict[str, int] = {}
+        for r in rs:
+            c = dig(r.get("tokens"), "concurrency")
+            if r["status"] == "ok" and isinstance(c, dict) and isinstance(c.get("hours"), list):
+                for h in c["hours"]:
+                    at_once[S(h)] = at_once.get(S(h), 0) + 1
+                lines.append(f"{pad_end(r['account'], 22)} {pad_start(S(len(c['hours'])), 12)} {pad_start(S(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
+        if at_once:
+            peak = max(at_once.values())
+            lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
+    else:
+        head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
+        lines.append(f"{pad_end('claude account (when asked)', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('share', 6)}")
+        by_acct: dict[str, dict] = {}
+        for r in answering:
+            for e in _series(r):
+                who = e.get("account") if isinstance(e, dict) else None
+                if who is None:
+                    continue
+                g = by_acct.setdefault(S(who), {"logins": {}, "sum": {}})
+                g["logins"][r["account"]] = True
+                add(g["sum"], e.get("claude"))
+        total = sum(g["sum"].get("equiv", 0) for g in by_acct.values())
+        for name in sorted(by_acct, key=lambda n: (n == "unknown", collate(n))):
+            g = by_acct[name]
+            sm = g["sum"]
+            share = f"{math.floor(100 * sm.get('equiv', 0) / total + 0.5)}%" if total else "-"
+            lines.append(trim_end(f"{pad_end(name, 30)} {pad_end(','.join(sorted(g['logins'])), 22)} "
+                                  + " ".join(pad_start(M(sm.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
+                                  + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}   {_answered(rs, 'days_series')}"))
+        lines.append(f"fleet: {M(total)} claude equiv, {_answered(rs, 'days_series')}")
+    for r in silent:
+        why = "unknown (its control agent predates the per-day series)" if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok" else \
+            r["status"] if r["status"] != "ok" else f"tokens {S(nullish(dig(r.get('tokens'), 'status'), '-'))}"
+        lines.append(f"{pad_end(r['account'], 22)} {why}")
     return lines
 
 
@@ -2343,7 +2479,9 @@ def _table_status(rs: list) -> list[str]:
     return lines
 
 
-def table(op: str, rs: list) -> str:
+def table(op: str, rs: list, by: str | None = None) -> str:
+    if op == "tokens" and by is not None:
+        return "\n".join(_table_tokens_by(rs, by))
     if op == "secrets-selftest":
         lines = _table_selftest(rs)
     elif op == "secrets-sync":
@@ -2927,11 +3065,13 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     for e, row in zip(expected, rs):
         if e["address"] in healed:
             row["second_ask"] = True
+    if args["op"] == "tokens":
+        mark_unknown_tokens(rs)
     if args["json"]:
         for r in rs:
             out(js.stringify(r))
     else:
-        out(table(args["op"], rs))
+        out(table(args["op"], rs, args.get("by")))
         if healed:
             out(f"answered on the second ask: {', '.join(e['login'] for e in expected if e['address'] in healed)}")
         if by_hostexec:
