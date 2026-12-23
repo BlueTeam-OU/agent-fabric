@@ -613,6 +613,9 @@ def main() -> int:
         check("an agent that is no login: not covered", "agent" in why_not(r4c, b4c, h4c), why_not(r4c, b4c, h4c))
         r4d, b4d, h4d = drain_repo("drain-host", {f"{SLICE}#First": {**good_writer, "host": "bad host"}})
         check("a host that is no host: not covered", "host" in why_not(r4d, b4d, h4d), why_not(r4d, b4d, h4d))
+        r4e, b4e, h4e = drain_repo("drain-host-unknown", {f"{SLICE}#First": {**good_writer, "host": "unknown"}})
+        check("the placeholder host the assembler gives an origin that names none matches the host shape and is no writer's host: not covered, named",
+              "host" in why_not(r4e, b4e, h4e) and "unknown" in why_not(r4e, b4e, h4e), why_not(r4e, b4e, h4e))
         r5, b5, h5 = drain_repo("drain-nofile", {f"{SLICE}#First": good_writer, f"{SLICE.replace('one', 'gone')}#First": good_writer})
         check("a key whose file is not at the head: not covered, named", "gone.md" in why_not(r5, b5, h5), why_not(r5, b5, h5))
         r6, b6, h6 = drain_repo("drain-badjson", "{ not json")

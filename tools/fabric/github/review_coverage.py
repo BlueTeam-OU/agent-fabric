@@ -580,6 +580,7 @@ def counts(review: Review | None, repo: str | None, cwd: str | None = None, envi
 WRITERS_NAME = "drain-writers.json"
 MAX_WRITERS_BYTES = 16_000_000
 WRITER_FIELDS = {"agent", "host", "observed"}
+UNKNOWN_HOST = "unknown"   # the placeholder the assembler gives an origin that names no host: matches HOST_RE, and is no writer's host
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 
 
@@ -698,7 +699,7 @@ def writers_problem(repo: str, head: str, path: str) -> str:
             agent, host, observed = value["agent"], value["host"], value["observed"]
             if not (isinstance(agent, str) and LOGIN_RE.fullmatch(agent)):
                 return f"{path}: key {key[:200]!r}: agent {str(agent)[:40]!r} is not a login"
-            if not (isinstance(host, str) and HOST_RE.fullmatch(host)):
+            if not (isinstance(host, str) and HOST_RE.fullmatch(host)) or host == UNKNOWN_HOST:
                 return f"{path}: key {key[:200]!r}: host {str(host)[:40]!r} is not a host"
             try:
                 if not (isinstance(observed, str) and _ISO_DATE.fullmatch(observed)):

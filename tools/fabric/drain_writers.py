@@ -21,6 +21,7 @@ import corpus_place
 import roots
 
 NAME = "drain-writers.json"
+UNKNOWN_HOST = "unknown"   # what an origin that names no host is given (assembler.core): a placeholder, never a writer's host
 REPORT_CORPUS_PREFIX = corpus_place.DEFAULT + "/"   # how the report spells a project's own corpus, wherever it is kept
 OPERATOR_PREFIX = "operator/"   # assembler.core.OPERATOR_KEY_PREFIX: the report's spelling of a path in the operator repository
 
@@ -30,6 +31,12 @@ def split(writers: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     own = {k: v for k, v in writers.items() if not k.startswith(OPERATOR_PREFIX)}
     operator = {k[len(OPERATOR_PREFIX):]: v for k, v in writers.items() if k.startswith(OPERATOR_PREFIX)}
     return own, operator
+
+
+def whole(value: Any) -> bool:
+    """A writer the gate accepts: exactly agent, host and observed, each a non-empty string, the host not the placeholder."""
+    return (isinstance(value, dict) and set(value) == {"agent", "host", "observed"}
+            and all(isinstance(v, str) and v for v in value.values()) and value["host"] != UNKNOWN_HOST)
 
 
 def corpus_prefix(project: str, where: Any) -> str | None:
@@ -70,7 +77,9 @@ def read(project: str, report: dict[str, Any] | None, where: Any) -> tuple[dict[
     if why:
         return {}, why
     legacy = (report or {}).get("section_writers")
-    writers: dict[str, Any] = dict(legacy) if isinstance(legacy, dict) else {}
+    # A legacy value the writer of that time left short (no observed date, the placeholder host) is not carried into a file the gate checks
+    # whole: the section has no entry, and rule 3 routes it to the running holder.
+    writers: dict[str, Any] = {k: v for k, v in legacy.items() if whole(v)} if isinstance(legacy, dict) else {}
     held = corpus_prefix(project, where)
     writers.update(_rebase(own or {}, held, REPORT_CORPUS_PREFIX) if held else own or {})
     writers.update({OPERATOR_PREFIX + k: v for k, v in (operator or {}).items()})

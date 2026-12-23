@@ -1759,7 +1759,7 @@ def test_a_copy_dropped_from_the_carried_file_loses_its_writer(tmp: str) -> None
         fh.write("\n## Two (2)\n\nSecond way.\n")
     report = with_writers(out)
     key = next(k for k in report["section_writers"] if k.endswith("#One"))
-    report["section_writers"][key.partition("#")[0] + "#Two (2)"] = {"agent": "dev-01", "host": "hostA"}
+    report["section_writers"][key.partition("#")[0] + "#Two (2)"] = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
     with open(report_path(out), "w", encoding="utf-8") as fh:
         json.dump(report, fh)
     set_claims(claims_dir, "alpha", [two, three])
@@ -1990,6 +1990,32 @@ def test_a_writer_without_a_host_or_an_observed_date_is_not_recorded_and_a_whole
     assert run_assemble(drain, claims_dir, out).returncode == 0
     assert {k.partition("#")[2]: v for k, v in writers_of(out).items()} == {"Whole": {"agent": "python-dev-03", "host": "hostA", "observed": "2026-09-18"}}, writers_of(out)
     assert all(os.path.exists(proj(out, "alpha", "workflow", f"{t}.md")) for t in ("whole", "nohost", "nodate")), "precondition: all three sections were written"
+
+
+def test_a_section_rewritten_by_a_writer_no_entry_can_name_loses_the_old_writer_and_a_whole_one_replaces_it(tmp: str) -> None:
+    """An entry the writer cannot make whole (no host, no date, an agent the harvest could not resolve) leaves the section with none:
+    the entry of the writer of its earlier text would credit someone who did not write what the section now says, and the gate, which
+    checks the shape and not the truth, would accept it. The control: a whole writer replaces the earlier one."""
+    def drain_two(sub: str, row: dict, observed: str | None) -> dict:
+        drain, claims_dir, out = build(sub, {"alpha": claims("alpha", [
+            {"class": "solution", "topic": "two", "title": "U", "body": "First text.", "evidence": ["h2"], "observed_at": "2026-09-19"}])})
+        with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"content_hash": "h2", "agent": "web-dev-01", "host": "hostB"}) + "\n")
+        assert run_assemble(drain, claims_dir, out).returncode == 0
+        assert {k.partition("#")[2]: v["agent"] for k, v in writers_of(out).items()} == {"U": "web-dev-01"}, "precondition: the first drain recorded its writer"
+        rewrite = {"class": "solution", "topic": "two", "title": "U", "body": "Second text, other words.", "evidence": ["h5"], "merge_target": "U"}
+        set_claims(claims_dir, "alpha", [dict(rewrite, observed_at=observed) if observed else rewrite])
+        with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict({"content_hash": "h5"}, **row)) + "\n")
+        proc = run_assemble(drain, claims_dir, out, "--stamp", "2026-10-02")
+        assert proc.returncode == 0, proc.stderr
+        assert "Second text, other words." in "".join(read(os.path.join(dp, f)) for dp, _d, fs in os.walk(out) for f in fs if f.endswith(".md")), "precondition: the section was rewritten"
+        return {k.partition("#")[2]: v for k, v in writers_of(out).items()}
+    assert drain_two(os.path.join(tmp, "whole"), {"agent": "python-dev-02", "host": "hostA"}, "2026-10-01") == {
+        "U": {"agent": "python-dev-02", "host": "hostA", "observed": "2026-10-01"}}, "the control"
+    assert drain_two(os.path.join(tmp, "nohost"), {"agent": "python-dev-02"}, "2026-10-01") == {}, "no host"
+    assert drain_two(os.path.join(tmp, "nodate"), {"agent": "python-dev-02", "host": "hostA"}, None) == {}, "no date"
+    assert drain_two(os.path.join(tmp, "unresolved"), {}, "2026-10-01") == {}, "an agent the harvest could not resolve"
 
 
 def alpha_slices(out: str) -> dict[str, str]:
@@ -3625,7 +3651,7 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
     os.makedirs(os.path.join(out, os.path.dirname(ghost_slice)))
     with open(os.path.join(out, ghost_slice), "w", encoding="utf-8") as fh:
         fh.write("## Ghost\n\nIn the fabric root only.\n")
-    writer = {"agent": "dev-01", "host": "hostA"}
+    writer = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
     report["section_writers"].update({f"{ghost_slice}#Ghost": writer, f"{kept.partition('#')[0]}#Lost heading": writer})
     with open(report_path(out), "w", encoding="utf-8") as fh:
         json.dump(report, fh)
@@ -3711,7 +3737,7 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
         with open(os.path.join(out, real, f"{name}.md"), "w", encoding="utf-8") as fh:
             fh.write(f"## {heading}\n\nText.\n")
     old, new = "memory/domains/rust-ui-dev/domain", real
-    older, newer, lone = {"agent": "dev-01", "host": "hostA"}, {"agent": "dev-02", "host": "hostB"}, {"agent": "dev-03", "host": "hostC"}
+    older, newer, lone = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}, {"agent": "dev-02", "host": "hostB", "observed": "2026-09-18"}, {"agent": "dev-03", "host": "hostC", "observed": "2026-09-18"}
     report["section_writers"].update({
         f"{old}/both.md#Both": older, f"{new}/both.md#Both": newer, f"{old}/alias-only.md#Alias only": lone,
         f"{old}/gone.md#Gone": older})
@@ -3811,7 +3837,7 @@ def test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_ins
         assert report_canonical("demo-four", "memory/shared/domain") == "operator/memory/shared/domain", "a stem, through its parent"
         assert report_canonical("demo-four", "memory/README.md") == "memory/README.md"
         assert report_section_held("demo-four", legacy, "Held") and not report_section_held("demo-four", one, "Gone")
-        writer = {"agent": "dev-01", "host": "hostA"}
+        writer = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
         previous = {"stamp": "s0", "section_writers": {f"{one}#Held": writer, f"{legacy}#Held": writer, f"{two}#Gone": writer,
                                                        "operator/memory/shared/none.md#Held": writer},
                     "applied_corrections": [{"slice": legacy, "heading": "Held", "applied_key": "k"}],
@@ -5092,6 +5118,7 @@ def main() -> int:
         test_a_flat_class_file_moves_into_the_directory_when_the_class_splits,
         test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_writers,
         test_a_writer_without_a_host_or_an_observed_date_is_not_recorded_and_a_whole_one_is,
+        test_a_section_rewritten_by_a_writer_no_entry_can_name_loses_the_old_writer_and_a_whole_one_replaces_it,
         test_a_name_pattern_that_spares_the_terminal_phrases_still_withholds_the_name,
         test_an_oversized_single_claim_is_written_whole_and_reported,
         test_an_oversized_claim_is_reported_under_its_origin_login,

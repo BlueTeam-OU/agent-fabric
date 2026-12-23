@@ -41,7 +41,7 @@ DEFAULT_SLICE_BUDGET_TOKENS = 1800
 
 
 UNKNOWN_ORIGIN = "unknown"  # the group of an oversized claim whose evidence names no login
-UNKNOWN_HOST = "unknown"   # what an origin row that names no host is given: a placeholder, never a host a writer may be recorded at
+UNKNOWN_HOST = "unknown"   # what an origin row that names no host is given: a placeholder, never a host a writer may be recorded at (drain_writers.UNKNOWN_HOST, review_coverage.UNKNOWN_HOST: test_drain_writers_held pins the three equal)
 CHARS_PER_TOKEN = 4  # rough, and only used to decide when to split a slice
 
 

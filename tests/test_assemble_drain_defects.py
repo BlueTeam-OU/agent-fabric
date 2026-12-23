@@ -84,7 +84,7 @@ def test_the_control_planes_record_of_a_rehome_pass_drops_a_writer_key_whose_sec
     path = os.path.join(out, ".agent-fabric", "memory", "last-drain-report.json")
     rep = dict(json.loads(ta.read(path)), section_writers=fabric_writers(out))
     live = f".agent-fabric/memory/{COORD}/workflow.md"
-    writer = {"agent": "dev-02", "host": "hostA"}
+    writer = {"agent": "dev-02", "host": "hostA", "observed": "2026-09-18"}
     assert f"{live}#Moved" in rep["section_writers"], "the control: the re-homed section is recorded"
     rep["section_writers"].update({f"{live}#Lost heading": writer, f".agent-fabric/memory/{COORD}/workflow/gone.md#Gone": writer})
     with open(path, "w", encoding="utf-8") as fh:

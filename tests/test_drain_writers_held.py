@@ -22,6 +22,8 @@ from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the sc
 own_instance_tree()
 import corpus_place  # noqa: E402
 import drain_writers  # noqa: E402
+from assembler import core  # noqa: E402
+from github import review_coverage  # noqa: E402
 
 WRITER = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
 
@@ -73,6 +75,20 @@ class Held(unittest.TestCase):
             older = {".agent-fabric/memory/alpha/solution/old.md#Old": WRITER}
             got, why = drain_writers.read("acme", {"section_writers": older}, w)
             self.assertEqual((why, got), (None, older), "the legacy key is the report's own spelling and is not rebased")
+
+
+class Whole(unittest.TestCase):
+    def test_a_legacy_writer_left_short_is_not_carried_into_the_file_and_a_whole_one_is(self):
+        with tempfile.TemporaryDirectory() as root:
+            w = where(root, corpus_place.WORKING_COPY)
+            legacy = {"a.md#Whole": WRITER, "b.md#No date": {"agent": "dev-01", "host": "hostA"},
+                      "c.md#Placeholder host": {"agent": "dev-01", "host": "unknown", "observed": "2026-09-18"},
+                      "d.md#Extra": dict(WRITER, extra="x")}
+            got, why = drain_writers.read("acme", {"section_writers": legacy}, w)
+            self.assertEqual((why, got), (None, {"a.md#Whole": WRITER}))
+
+    def test_the_placeholder_host_is_one_word_for_the_assembler_the_writers_file_and_the_gate(self):
+        self.assertEqual({core.UNKNOWN_HOST, drain_writers.UNKNOWN_HOST, review_coverage.UNKNOWN_HOST}, {"unknown"})
 
 
 if __name__ == "__main__":

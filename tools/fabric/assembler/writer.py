@@ -290,10 +290,15 @@ def write_slice(
                 "replaced_key": section_key(replaced_text), "applied_key": section_key(rendered), "stamp": run.args.stamp})
         # A writer is recorded with all three fields or not at all: the gate checks the file by a closed shape (agent, host, observed),
         # and a section with no entry is routed to the running holder (ADR-050 rule 3). A placeholder host or date would be a forged writer.
+        writer_key = f"{in_report(run, path)}#{heading}"
         if origin and origin.get("agent") and origin["agent"] != "unresolved" and origin.get("host") not in (None, "", UNKNOWN_HOST) \
            and claim.get("observed_at"):
-            run.section_writers[f"{in_report(run, path)}#{heading}"] = {
-                "agent": origin["agent"], "host": origin["host"], "observed": claim["observed_at"]}
+            run.section_writers[writer_key] = {"agent": origin["agent"], "host": origin["host"], "observed": claim["observed_at"]}
+        else:
+            # The section now says what this claim says, and no entry can name its writer: the earlier text's writer is struck, or
+            # the merge would carry it and a flag on the section would go to someone who did not write it (and the gate, which checks
+            # the shape, would accept the entry).
+            retire_writers(run, [writer_key])
 
     if already_elsewhere:
         kept = [c for c in claims if not any(c is e for e in already_elsewhere)]
