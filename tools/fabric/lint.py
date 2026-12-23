@@ -1132,8 +1132,9 @@ def _main() -> int:
     for pid in layout.list_projects():
         pbase = layout.project_memory_root(pid)
         plabel = f"{pid}:{layout.PROJECT_MEMORY_SUBDIR}"
-        # agent-fabric's own corpus lies in the engine: its move-list paths are judged in the operator's tree (memory_check's
-        # TWO TREES), and under the marker with no operator they are said skipped once, not warned stale.
+        # agent-fabric's own corpus is judged from the engine checkout, its working copy, though its files are the operator's
+        # (ADR-075): its move-list paths are judged in the operator's tree (memory_check's TWO TREES). With no operator the
+        # pointer leaves it out of list_projects, so it is not linted here at all; the operator's CI judges it.
         staleness_warnings(pbase, plabel, pid, notes=staleness_skipped)
         link_warnings(pbase, plabel, root, pbase,
                       [layout.project_memory_root(p) for p in layout.list_projects() if p != pid])

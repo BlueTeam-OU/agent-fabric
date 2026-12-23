@@ -677,8 +677,12 @@ def test_the_control_planes_own_bundle_never_rewrites_a_bare_agent_fabric_anchor
     import types
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools", "fabric"))
     from assembler import anchorkeep, links
+    from unittest import mock
     claim = {"anchors": ["agent-fabric/src/b.py::marker"], "topic": "t"}
-    anchorkeep.prefix_named_anchors(types.SimpleNamespace(project="agent-fabric"), claim, None, "x/solution:t")
+    # The control plane's corpus is the operator's (ADR-075): its tree holds only the pointer, so with no operator (CI)
+    # its place is unknown. This case judges the own-anchor guard, not the place, so the place is this case's own.
+    with mock.patch.object(anchorkeep.layout, "project_memory_root", lambda _project: tmp):
+        anchorkeep.prefix_named_anchors(types.SimpleNamespace(project="agent-fabric"), claim, None, "x/solution:t")
     assert claim["anchors"] == ["agent-fabric/src/b.py::marker"], claim
     text = "---\ntopic: t\n---\n\n## T\nSee ^[[1;31m red]] and [[real-link]].\n"
     assert [t for _h, t, _w in links.links_of(text)] == ["real-link"], links.links_of(text)
