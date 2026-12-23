@@ -91,6 +91,19 @@ def scope_of(state: dict[str, Any], prefix: str, project: str) -> dict[str, dict
     return state["projects"].setdefault(project, {"seen": {}, "reads": {}})
 
 
+def rekey_moved(state: dict[str, Any], project: str, moves: dict[str, str]) -> None:
+    """A slice the drain moved keeps its first-seen and last-read dates: its keys name the slice's path, and a section that
+    stands unchanged at a new path is not a new section (its unread clock would restart, 2026-12-21). Where the new key
+    already has a date the new key's own stands."""
+    for scope in (state["fabric"], state["projects"].get(project)):
+        for dates in (scope or {}).values():
+            for key in sorted(dates):
+                path, hash_, heading = key.partition("#")
+                if hash_ and path in moves:
+                    dates.setdefault(f"{moves[path]}#{heading}", dates[key])
+                    del dates[key]
+
+
 def observe(state: dict[str, Any], project: str, rows: list[dict[str, Any]], stamp: str) -> None:
     for r in rows:
         scope_of(state, r["scope"], project)["seen"].setdefault(r["key"], stamp)

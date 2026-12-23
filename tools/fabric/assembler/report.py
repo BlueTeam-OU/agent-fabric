@@ -99,6 +99,7 @@ def review_horizons(run: Run, memory_use: dict[str, Any]) -> dict[str, Any]:
         if isinstance(ids, dict):          # harvest content is untrusted: a list or a string is no counts
             ids_read.update(ids)
     rows = memory_horizons.rows_of(corpora, key_of)
+    memory_horizons.rekey_moved(state, run.project, run.section_moves)
     memory_horizons.observe(state, run.project, rows, run.args.stamp)
     memory_horizons.record_reads(state, run.project, ids_read, corpora, run.args.stamp, key_of)
     out = memory_horizons.horizons(rows, state, run.project, run.args.stamp)

@@ -1963,6 +1963,38 @@ def test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_
     assert "section_moves" not in report, "a hand-off to the merge, not a record"
 
 
+def test_a_moved_slice_keeps_its_applied_correction_and_its_review_clock(tmp: str) -> None:
+    """The slice move of the previous case re-keyed the writers only: the applied correction was dropped (its slice path no longer
+    existed) and the section's first-seen date restarted, so a drain that moved a slice lost what the harvest reads to name a
+    superseded original and gave an old section a new unread horizon (radicle-spike, 2026-12-21). Both follow the move."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.slices import merge_reports
+    old, new = "x/workflow.md", "x/workflow/topic.md"
+    entry = {"slice": old, "heading": "H", "applied_key": "k"}
+    merged = merge_reports({"stamp": "s0", "applied_corrections": [entry]},
+                           {"stamp": "s", "files": [], "section_moves": {old: new}}, exists=lambda path: path == new)
+    assert merged["applied_corrections"] == [dict(entry, slice=new)], merged["applied_corrections"]
+    # The run's own entry may name the old path too (written before the move); and a move names no other slice's entry.
+    other = {"slice": "x/other.md", "heading": "H", "applied_key": "k2"}
+    both = merge_reports({"stamp": "s0"}, {"stamp": "s", "files": [], "applied_corrections": [entry, other], "section_moves": {old: new}},
+                         exists=lambda path: path in (new, other["slice"]))
+    assert [e["slice"] for e in both["applied_corrections"]] == [new, other["slice"]], both["applied_corrections"]
+    # Whole run: the horizon state's first-seen date follows the flat file into the directory.
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "workflow", "topic": "first", "title": "First", "body": "one", "evidence": ["h1"], "observed_at": "2026-09-18"}])})
+    state = os.path.join(tmp, "state", "memory-drain-reads.json")
+    assert run_assemble(drain, claims_dir, out, "--reads-state", state).returncode == 0
+    first_seen = json.loads(read(state))["projects"][PROJECT]["seen"]
+    assert list(first_seen) == [".agent-fabric/memory/alpha/workflow.md#First"], first_seen
+    drain, claims_dir, _ = build(os.path.join(tmp, "two"), {"alpha": claims("alpha", [
+        {"class": "workflow", "topic": "second", "title": "Second", "body": "two", "evidence": ["h2"]},
+        {"class": "workflow", "topic": "third", "title": "Third", "body": "three", "evidence": ["h3"]}])})
+    assert run_assemble(drain, claims_dir, out, "--reads-state", state, "--stamp", "2026-02-02").returncode == 0
+    seen = json.loads(read(state))["projects"][PROJECT]["seen"]
+    moved_key = ".agent-fabric/memory/alpha/workflow/first.md#First"
+    assert seen[moved_key] == first_seen[".agent-fabric/memory/alpha/workflow.md#First"] and seen[moved_key] != "2026-02-02", seen
+
+
 def alpha_slices(out: str) -> dict[str, str]:
     """alpha's slice files, relative to its project directory, without the generated indexes."""
     base = proj(out, "alpha")
@@ -5022,6 +5054,7 @@ def main() -> int:
         test_an_overlong_description_is_clipped_everywhere_it_appears,
         test_a_flat_class_file_moves_into_the_directory_when_the_class_splits,
         test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_writers,
+        test_a_moved_slice_keeps_its_applied_correction_and_its_review_clock,
         test_a_name_pattern_that_spares_the_terminal_phrases_still_withholds_the_name,
         test_an_oversized_single_claim_is_written_whole_and_reported,
         test_an_oversized_claim_is_reported_under_its_origin_login,

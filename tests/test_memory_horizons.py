@@ -142,6 +142,20 @@ class Reads(Scratch):
         self.assertEqual(state["fabric"]["reads"]["memory/python-dev/solution/s.md#Two"], "2026-10-12")
 
 
+class Moves(Scratch):
+    def test_a_moved_slice_keeps_its_dates_and_an_existing_key_at_the_new_path_wins(self):
+        state = {"fabric": {"seen": {"a.md#H": "2026-01-01"}, "reads": {}},
+                 "projects": {"p": {"seen": {"b.md#H": "2026-01-02", "b.md#G": "2026-01-03", "c.md#H": "2026-01-04", "n.md#H": "2026-05-05"},
+                                    "reads": {"b.md#H": "2026-02-01"}}}}
+        mh.rekey_moved(state, "p", {"a.md": "a/x.md", "b.md": "b/x.md", "c.md": "n.md"})
+        self.assertEqual(state["fabric"]["seen"], {"a/x.md#H": "2026-01-01"})
+        self.assertEqual(state["projects"]["p"]["seen"],
+                         {"b/x.md#H": "2026-01-02", "b/x.md#G": "2026-01-03", "n.md#H": "2026-05-05"})
+        self.assertEqual(state["projects"]["p"]["reads"], {"b/x.md#H": "2026-02-01"})
+        mh.rekey_moved(state, "absent-project", {"b/x.md": "z.md"})      # a project with no scope yet is no error, and none is made
+        self.assertNotIn("absent-project", state["projects"])
+
+
 class State(Scratch):
     def test_no_file_starts_empty_and_a_file_that_is_no_state_starts_over_and_says_so(self):
         path = os.path.join(self.tmp, "state", mh.STATE_FILE)
