@@ -353,6 +353,17 @@ class Tables(unittest.TestCase):
             self.assertRegex(d, re.compile(r"^2026-09-12\*\s", re.M), "the partial first day is starred")
             self.assertIn("* the window starts inside that UTC day", d)
             self.assertRegex(d, re.compile(r"^days: 1 of 1 answered", re.M), "the day table always says how many answered")
+        # The default table: every cell that is text an account sent is escaped too (the login's requests, the days header, the top model, the email, the status).
+        evil = "\x1b]0;owned\x07"
+        for field in ("claude.requests", "broker.requests", "days", "model", "email", "status", "tail email"):
+            t = {"status": evil if field == "status" else "no-records" if field == "tail email" else "ok", "days": evil if field == "days" else 7, "files": 1, "requests": {"session": 1, "subagent": 0},
+                 "models": {evil if field == "model" else "claude-opus-5": cell(1, 0.5)}, "claude": dict(cell(1, 0.5), requests=evil if field == "claude.requests" else 1),
+                 "broker": dict(cell(0, 0), requests=evil if field == "broker.requests" else 0)}
+            who = {"email": evil if field in ("email", "tail email") else "x@y.z"}
+            rs = ctl.rows(placed("a", "b"), [reply("a", "tokens", {"identity": {"claude_account": who}, "tokens": t}), reply("b", "tokens", {"identity": {"claude_account": who}, "tokens": dict(t, status="ok", days=7)})])
+            out = ctl.table("tokens", rs)
+            self.assertNotIn("\x1b", out, field)
+            self.assertIn("\\x1b]0;owned\\x07", out, f"{field}: shown escaped, so the case reached the cell")
         # A count or the peak that is text an account sent: escaped like the account and the hours beside it, in this table as in the default one.
         for field in ("count", "peak"):
             evil = "\x1b]0;owned\x07"

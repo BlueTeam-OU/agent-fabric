@@ -2106,7 +2106,7 @@ def _table_tokens(rs: list) -> list[str]:
     days = nullish(dig(oks[0]["tokens"], "days"), "-") if oks else "-"
     by_account: dict[str, list] = {}
     for r in oks:
-        by_account.setdefault(S(nullish(r["email"], "(no Claude account)")), []).append(r)
+        by_account.setdefault(esc(nullish(r["email"], "(no Claude account)")), []).append(r)
 
     def hit(f: Any) -> str:
         # a whole percent of the claude path's cache hit; '-' when no prompt tokens (None) or an older answer without the field
@@ -2119,7 +2119,7 @@ def _table_tokens(rs: list) -> list[str]:
     def broker(r: dict, key: str) -> Any:
         return dig(r["tokens"], "broker", key)
     lines = [f"{pad_end('account', 22)} {pad_end('status', 10)} {pad_end('claude account', 30)} {pad_start('share', 6)}  {pad_start('claude equiv', 12)} "
-             f"{pad_start('requests', 8)} {pad_start('cache read', 10)} {pad_start('hit', 4)} {pad_start('output', 8)}  {pad_start('broker equiv', 12)} {pad_start('requests', 8)}  top model ({S(days)} days)"]
+             f"{pad_start('requests', 8)} {pad_start('cache read', 10)} {pad_start('hit', 4)} {pad_start('output', 8)}  {pad_start('broker equiv', 12)} {pad_start('requests', 8)}  top model ({esc(days)} days)"]
     for email, group in sorted(by_account.items(), key=lambda kv: collate(kv[0])):
         total: Any = 0
         for r in group:
@@ -2137,14 +2137,14 @@ def _table_tokens(rs: list) -> list[str]:
             else:
                 share = "     -"
             lines.append(trim_end(f"{pad_end(r['account'], 22)} {pad_end('ok', 10)} {pad_end(email, 30)} {share}  {pad_start(M(claude(r, 'equiv')), 12)} "
-                                  f"{pad_start(S(claude(r, 'requests')), 8)} {pad_start(M(claude(r, 'cache_read')), 10)} {pad_start(hit(claude(r, 'cache_hit')), 4)} {pad_start(M(claude(r, 'output')), 8)}  "
-                                  f"{pad_start(M(broker(r, 'equiv')), 12)} {pad_start(S(broker(r, 'requests')), 8)}  {top[0] + ' ' + M(dig(top[1], 'equiv')) if top else '-'}"))
+                                  f"{pad_start(esc(claude(r, 'requests')), 8)} {pad_start(M(claude(r, 'cache_read')), 10)} {pad_start(hit(claude(r, 'cache_hit')), 4)} {pad_start(M(claude(r, 'output')), 8)}  "
+                                  f"{pad_start(M(broker(r, 'equiv')), 12)} {pad_start(esc(broker(r, 'requests')), 8)}  {esc(top[0]) + ' ' + M(dig(top[1], 'equiv')) if top else '-'}"))
         if len(group) > 1:
             requests: Any = 0
             for r in group:
                 requests = js_add(requests, claude(r, "requests"))
-            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(S(requests), 8)}"
-                         f"  {_answered(r2 for r2 in rs if r2['status'] == 'ok' and S(nullish(r2['email'], '(no Claude account)')) == email)}")
+            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(esc(requests), 8)}"
+                         f"  {_answered(r2 for r2 in rs if r2['status'] == 'ok' and esc(nullish(r2['email'], '(no Claude account)')) == email)}")
     if rs:
         every: Any = 0
         broker_total: Any = 0
@@ -2153,11 +2153,11 @@ def _table_tokens(rs: list) -> list[str]:
             every = js_add(every, claude(r, "equiv"))
             broker_total = js_add(broker_total, broker(r, "equiv"))
             asked = js_add(asked, claude(r, "requests"))
-        lines.append(f"{pad_end('fleet', 22)} {pad_end('', 10)} {pad_end('', 30)} {pad_start('', 6)}  {pad_start(M(every), 12)} {pad_start(S(asked), 8)} "
+        lines.append(f"{pad_end('fleet', 22)} {pad_end('', 10)} {pad_end('', 30)} {pad_start('', 6)}  {pad_start(M(every), 12)} {pad_start(esc(asked), 8)} "
                      f"{pad_start('', 10)} {pad_start('', 4)} {pad_start('', 8)}  {pad_start(M(broker_total), 12)}   {_answered(rs)}")
     for r in rs:
         if not (r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"):
-            lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(S(nullish(r['email'], '-')), 30) + ' tokens ' + S(nullish(dig(r.get('tokens'), 'status'), '-'))}")
+            lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(esc(nullish(r['email'], '-')), 30) + ' tokens ' + esc(nullish(dig(r.get('tokens'), 'status'), '-'))}")
     return lines
 
 

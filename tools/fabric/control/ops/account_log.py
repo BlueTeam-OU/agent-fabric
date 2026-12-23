@@ -87,12 +87,13 @@ def observe(state: str, home: str | None = None, now_ms: float | None = None) ->
     """Append the current account when it is not the log's last. True when a line was added. Never raises for a
     file it cannot write: the read that asked is not made to fail by its own bookkeeping."""
     current = label(home)
-    if current is None:
-        return False
+    now_ms = time.time() * 1000 if now_ms is None else now_ms
+    if current is None or not AT_RANGE[0] <= now_ms <= AT_RANGE[1]:
+        return False   # a line read() would refuse is not written: a clock in 2100 or garbage would append on every read
     entries = read(state)
     if entries is None or (entries and entries[-1][1] == current):
         return False
-    at = util.iso_ms(time.time() * 1000 if now_ms is None else now_ms)
+    at = util.iso_ms(now_ms)
     data = (json.dumps({"at": at, "account": current}, separators=(",", ":")) + "\n").encode("utf-8")
     try:
         os.makedirs(state, mode=0o700, exist_ok=True)

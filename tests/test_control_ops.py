@@ -965,6 +965,13 @@ class Tokens(Base):
             self.assertEqual(len(fh.read().splitlines()), 2)
         at = ops.account_log.account_at(ops.account_log.read(state))
         self.assertEqual(at(t0 - 1), "unknown", "by time, before either line, unknown")
+        far = datetime(2100, 1, 2, tzinfo=timezone.utc).timestamp() * 1000
+        sign_in("c@example.org")
+        for i in range(3):
+            self.assertFalse(ops.account_log.observe(state, h, far + i), "a clock past the log's range writes nothing: read() would drop the line and the next read would append again")
+        with open(os.path.join(state, ops.account_log.FILE), encoding="utf-8") as fh:
+            self.assertEqual(len(fh.read().splitlines()), 2)
+        self.assertTrue(ops.account_log.observe(state, h, t0 + 120000), "the control: in range, the move to c is written")
         self.assertEqual((at(t0 + 60000), at(t0 + 2 * 3600000)), (f"sign-in:{hashlib.sha256(b'b@example.org').hexdigest()[:12]}", f"sign-in:{hashlib.sha256(b'a@example.org').hexdigest()[:12]}"),
                          "by time the lines are ordered whatever order they were written in")
 
