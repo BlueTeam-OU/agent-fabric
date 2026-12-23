@@ -13,6 +13,7 @@ for a login on its own /login. An identity that cannot be read adds nothing: unk
 """
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -29,6 +30,9 @@ UNKNOWN = "unknown"
 READ_BYTES = 1 << 20
 # What label() makes, and nothing else: a line holding any other text is not this module's and never reaches a reply.
 LABEL = re.compile(r"(?:setup-token|sign-in):[0-9a-f]{12}")
+# A time this log can hold: the epoch to the end of 2099. date_parse_ms accepts any parseable stamp, and one outside the years
+# datetime prints (0001-01-01 in a zone east of UTC) makes iso_ms raise, which would fail the whole tokens section.
+AT_RANGE = (0, 4102444800000.0)
 
 
 def label(home: str | None = None) -> str | None:
@@ -45,8 +49,10 @@ def label(home: str | None = None) -> str | None:
 
 
 def read(state: str) -> list[tuple[float, str]] | None:
-    """The log as (epoch ms, label), oldest first; [] when there is none, None when it cannot be read. A line that
-    is not an object with both keys, or whose time does not parse, is skipped."""
+    """The log as (epoch ms, label) in file order, which is the order the lines were appended in; [] when there is none, None
+    when it cannot be read. A line that is not an object with both keys, or whose time does not parse or is outside AT_RANGE,
+    is skipped. File order, not time order, is what observe() compares with: after the clock stepped back the newest time is
+    not the last line written."""
     try:
         # As opsutil.read_json opens: no final symlink followed, and a FIFO no writer holds must not hold this read (every
         # section of a status reply waits on the slowest).
@@ -72,9 +78,9 @@ def read(state: str) -> list[tuple[float, str]] | None:
             continue
         at = util.date_parse_ms(d.get("at")) if isinstance(d, dict) else None
         acct = d.get("account") if isinstance(d, dict) else None
-        if at is not None and isinstance(acct, str) and LABEL.fullmatch(acct):
+        if at is not None and AT_RANGE[0] <= at <= AT_RANGE[1] and isinstance(acct, str) and LABEL.fullmatch(acct):
             out.append((at, acct))
-    return sorted(out, key=lambda e: e[0])
+    return out
 
 
 def observe(state: str, home: str | None = None, now_ms: float | None = None) -> bool:
@@ -101,15 +107,12 @@ def observe(state: str, home: str | None = None, now_ms: float | None = None) ->
 
 
 def account_at(entries: list[tuple[float, str]] | None) -> Callable[[float], str]:
-    """ts (epoch ms) -> the account signed in then: the last line at or before ts, `unknown` before the first line
+    """ts (epoch ms) -> the account signed in then: the last line at or before ts by time, `unknown` before the first line
     or when the log could not be read."""
-    seq = entries or []
+    seq = sorted(entries or [], key=lambda e: e[0])
+    times = [t for t, _ in seq]
 
     def at(ts: float) -> str:
-        found = UNKNOWN
-        for t, acct in seq:
-            if t > ts:
-                break
-            found = acct
-        return found
+        i = bisect.bisect_right(times, ts)
+        return seq[i - 1][1] if i else UNKNOWN
     return at

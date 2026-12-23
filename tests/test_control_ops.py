@@ -915,6 +915,59 @@ class Tokens(Base):
         self.assertEqual((first["day"], first["partial_from"]), ("2026-09-12", iso(now - DAY * 7)), "the window starts inside this day: said")
         self.assertNotIn("partial_from", r["days_series"][1])
 
+    def test_an_account_log_line_with_a_time_no_date_prints_leaves_the_tokens_section_whole(self):
+        """A line at 0001-01-01 in a zone east of UTC parses to a time before year 1 in UTC, which iso_ms cannot print: it failed the
+        whole section, the transcripts' own totals with it."""
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        write(os.path.join(proj, "s.jsonl"), json.dumps({"type": "assistant", "timestamp": iso(now - 3600000), "requestId": "r", "message": {"id": "m", "model": "claude-opus-5", "usage": use}}) + "\n")
+        good = "sign-in:" + "0" * 12
+        log = os.path.join(state, ops.account_log.FILE)
+        write(log, '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+        self.assertEqual(ops.tokens(h, now=now, state=state)["account_log"]["entries"], 1, "the positive control: a well-formed line is counted")
+        for bad in ('{"at":"0001-01-01T00:00:00+14:00","account":"' + good + '"}\n', '{"at":"9999-12-31T23:59:59+00:00","account":"' + good + '"}\n'):
+            write(log, bad + '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+            r = ops.tokens(h, now=now, state=state)
+            self.assertEqual((r["status"], r["account_log"]["entries"], r["claude"]["requests"]), ("ok", 1, 1), bad)
+
+    def test_two_requests_with_counts_past_any_total_do_not_overflow_the_equivalent(self):
+        """1.7e308 is finite, and two of them summed are an int the equivalent's float ratios cannot take: the op raised and the section
+        failed, the valid requests beside them with it."""
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+
+        def line(i, n):
+            use = {"input_tokens": n, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+            return json.dumps({"type": "assistant", "timestamp": iso(now - 3600000 * (i + 1)), "requestId": f"r{i}", "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": use}}) + "\n"
+        write(os.path.join(proj, "s.jsonl"), line(0, 1.7e308) + line(1, 1.7e308) + line(2, 1000))
+        r = ops.tokens(h, now=now)
+        self.assertEqual((r["status"], r["claude"]["requests"], r["claude"]["input"]), ("ok", 3, 1000), "the damaged counts are no counts; the valid request is counted")
+
+    def test_the_clock_stepping_back_does_not_make_every_identity_read_append(self):
+        """The newest time is not the last line written once the clock was corrected: observe compares with the file's last line."""
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        sign_in = lambda email: write(os.path.join(h, ".claude.json"), json.dumps({"oauthAccount": {"emailAddress": email}}))
+        t0 = datetime(2026, 9, 17, tzinfo=timezone.utc).timestamp() * 1000
+        sign_in("a@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t0 + 3600000), "logged while the clock ran an hour fast")
+        sign_in("b@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t0), "the clock is corrected and the login has moved")
+        for _ in range(3):
+            self.assertFalse(ops.account_log.observe(state, h, t0 + 60000), "b is the file's last line: nothing to add")
+        with open(os.path.join(state, ops.account_log.FILE), encoding="utf-8") as fh:
+            self.assertEqual(len(fh.read().splitlines()), 2)
+        at = ops.account_log.account_at(ops.account_log.read(state))
+        self.assertEqual(at(t0 - 1), "unknown", "by time, before either line, unknown")
+        self.assertEqual((at(t0 + 60000), at(t0 + 2 * 3600000)), (f"sign-in:{hashlib.sha256(b'b@example.org').hexdigest()[:12]}", f"sign-in:{hashlib.sha256(b'a@example.org').hexdigest()[:12]}"),
+                         "by time the lines are ordered whatever order they were written in")
+
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000
         state = self.scratch("ctl-state-")

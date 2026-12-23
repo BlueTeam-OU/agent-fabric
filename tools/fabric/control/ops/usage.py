@@ -593,12 +593,16 @@ def transcripts(root: str) -> list[tuple[str, str]] | None:
     return files
 
 
+COUNT_CEILING = 2.0 ** 63
+
+
 def _num0(v: Any) -> float | int:
     try:
         n = js.number(v) if not isinstance(v, (dict, list)) else float("nan")
     except OverflowError:
         return 0   # an integer past a double: Infinity to the Node, and not finite is 0 here
-    return util.whole(n) if n == n and n not in (float("inf"), float("-inf")) else 0
+    # No token count reaches 2**63; a finite value past it (1.7e308) is a damaged line, and two of them summed overflow equivalent().
+    return util.whole(n) if n == n and abs(n) < COUNT_CEILING else 0
 
 
 ENGINE_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -680,7 +684,7 @@ def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None
     if result.get("status") == "ok":
         # What the per-day split rests on; `entries` None is a log that could not be read (every day `unknown`), [] none yet.
         result["account_log"] = {"status": "unreadable" if state is not None and entries is None else "ok" if state is not None else "not-read",
-                                 "entries": len(entries or []), "since": util.iso_ms(entries[0][0]) if entries else None}
+                                 "entries": len(entries or []), "since": util.iso_ms(min(t for t, _ in entries)) if entries else None}
     if state is not None:
         now = time.time() * 1000 if now is None else now
         try:

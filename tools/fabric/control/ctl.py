@@ -2093,7 +2093,7 @@ def _magnitude(n: Any) -> str:
         return f"{to_fixed(to_number(n) / 1e6, 1)}M"
     if js_ge(n, 1e3):
         return f"{to_fixed(to_number(n) / 1e3, 0)}k"
-    return S(n)
+    return esc(n)
 
 
 def _table_tokens(rs: list) -> list[str]:
@@ -2172,7 +2172,7 @@ def _answered(rs: Any, field: str | None = None) -> str:
 
 
 # What a tokens answer carries since j224; an agentd without one has not computed it, which is not a zero.
-TOKENS_NEW_FIELDS = ("days_series", "concurrency")
+TOKENS_NEW_FIELDS = ("days_series", "concurrency", "account_log")
 
 
 def mark_unknown_tokens(rs: list) -> None:
@@ -2247,7 +2247,7 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
             if r["status"] == "ok" and isinstance(c, dict) and isinstance(c.get("hours"), list):
                 for h in c["hours"]:
                     at_once[esc(h)] = at_once.get(esc(h), 0) + 1
-                lines.append(f"{pad_end(esc(r['account']), 22)} {pad_start(S(len(c['hours'])), 12)} {pad_start(S(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
+                lines.append(f"{pad_end(esc(r['account']), 22)} {pad_start(S(len(c['hours'])), 12)} {pad_start(esc(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
         if at_once:
             peak = max(at_once.values())
             lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
