@@ -1099,6 +1099,14 @@ def test_the_report_lines_ask_for_the_coverage_block(tmp: str) -> None:
         and adj.index("## Coverage") < adj.index("## Report lines"), adj[-400:]
 
 
+def test_the_coverage_section_names_the_machine_checked_writers_file(tmp: str) -> None:
+    """ADR-065 §5 rule 4 (A 2026-12-23): a drain writers file marked not read counts where its shape passes the gate's check,
+    so the brief tells the reviewer it may leave that one file unread, and why the rest of a drain is still read."""
+    out = rb.render(base_request(mkrepo(tmp, "writers")))
+    section = out.split("## Coverage\n", 1)[1].split("\n## ", 1)[0]
+    assert "`drain-writers.json`" in section and '"machine-checked"' in section, section
+
+
 def test_a_prs_adjudication_of_an_earlier_round(tmp: str) -> None:
     """gate 4c (0f6a2e43): post_review posts, as an adjudication, a judgements-only report based on the head of an
     earlier review of the PR that raised findings, read at a later commit. The brief renders that range for a PR,
