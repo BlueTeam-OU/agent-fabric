@@ -750,6 +750,27 @@ def contributor_findings(root: str) -> list[str]:
     return findings
 
 
+def drain_holder_findings() -> list[str]:
+    """policies/authority.json `role_definitions.drain_holder` (ADR-034 §7 step 3, A 2026-12-22): absent, or one of
+    `holders`. A holder dropped in an account change while the field still names it would leave no login collecting
+    and every drain-due run saying "not the holder", so the stale field is said here, not found a week later."""
+    try:
+        doc = json.loads(open(roots.policy("authority.json"), encoding="utf-8").read())
+    except FileNotFoundError:
+        return []
+    except ValueError:
+        return []  # contributor_findings says it is not JSON
+    definitions = doc.get("role_definitions") if isinstance(doc, dict) else None
+    if not isinstance(definitions, dict) or "drain_holder" not in definitions:
+        return []
+    holder, holders = definitions["drain_holder"], definitions.get("holders")
+    if not isinstance(holder, str) or not holder:
+        return [f"policies/authority.json: role_definitions.drain_holder {holder!r} is not a login"]
+    if not isinstance(holders, list) or holder not in holders:
+        return [f"policies/authority.json: role_definitions.drain_holder {holder!r} is not among its holders "
+                f"{holders!r}; name one of them, or drop the field and every holder collects"]
+    return []
+
 # The rules that read operator data (roles, policies, the registries, routing's overlays, the corpus): where the run
 # has no operator by design (roots.operator_checks_elsewhere: agent-fabric's CI after move-plan step D), each is
 # skipped with one line naming it and what it would read, and the operator repository's CI runs it against the engine
@@ -1008,6 +1029,7 @@ def _main() -> int:
 
     # --- a contributor's entry never reaches a definition (ADR-018) ---------
     findings += op.run("the contributors' entries", "policies/authority.json", lambda: contributor_findings(root))
+    findings += op.run("the drain holder", "policies/authority.json", drain_holder_findings)
 
     # --- the review lenses ---------------------------------------------------
     findings += review_lens_findings(root)
