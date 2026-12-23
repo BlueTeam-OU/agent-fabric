@@ -7,10 +7,19 @@ CONTRACT.
             checkout); --timeout is the budget handed to `fabric-ctl all memory` (default 600),
             which then waits up to 30 s more for its second ask (ctl.SECOND_ASK_S); the run is killed at --timeout + 60 s.
   env       AGENT_FABRIC_STATE_DIR / XDG_STATE_HOME (through runtime/identity.py): the binding that is read and the
-            state directory the runs are kept in. Nothing else is read; the child gets this environment as it is.
+            state directory the runs are kept in. AGENT_FABRIC_OPERATOR (else the login's operator clone, through
+            tools/fabric/roots.py): where policies/authority.json is read. Nothing else is read; the child gets this
+            environment as it is.
   role      Runs only under a `fabric-coordinator` binding. Under another role, or none, it says so in one line on
             stdout, changes nothing and exits 0: authority is the role's, not the account's (ADR-034 §7). A binding
             that cannot be read is not "another role": it is said and the exit is 1.
+            Then, before the lock is taken, the drain holder: with several fabric-coordinator logins, the operator's
+            policies/authority.json may name role_definitions.drain_holder, the one login that collects (ADR-034 §7
+            step 3, A 2026-12-22). Field absent: every coordinator collects. Present and another login than this one
+            (identity.current_agent()): one line on stdout naming the holder, nothing done, exit 0: no lock, no run
+            directory, no job. The file missing (no operator clone), unreadable, not JSON, without a role_definitions
+            object, or the field not a non-empty string: said on stderr, exit 1, since an unknown holder is neither
+            "not the holder" nor "every holder" (two collectors raise duplicate jobs).
   work      1. `fabric-ctl all memory --out <state>/drain/<UTC date>/ --json --timeout N`, unsigned. The bundles land
                there; landing them is not done here (a collision needs the owner's ruling, memory/README.md).
             2. <that directory>/report.json: per store (an account's memory directory) the drainable count, the age in
@@ -25,8 +34,9 @@ CONTRACT.
             4. The last 4 run directories are kept; older ones are removed. Only after a report was written and a
                store answered, and a failing collection leaves no directory, so it never evicts a run that worked.
   stdout    the report's summary line, and the job's id.
+            Off the role, or off the drain holder: the one line said above and nothing else.
   stderr    every failure, prefixed `fabric-drain-due: `.
-  exit      0 done, or not the coordinator; 1 the collection or the report failed, or no store answered at all (a
+  exit      0 done, or not the coordinator, or not the drain holder; 1 authority.json missing, unreadable or malformed, the collection or the report failed, or no store answered at all (a
             week of "unknown" must show as a failed unit in the journal; its report is kept and nothing is pruned that day, though
             it counts among the 4 kept at the next success), or
             the job could not be kept, or another run holds the lock; 2 bad argv.
@@ -57,6 +67,7 @@ def _load(name: str, path: str):
 
 
 layout = _load("fabric_layout", os.path.join(HERE, "layout.py"))
+roots = _load("fabric_roots", os.path.join(HERE, "roots.py"))
 identity = _load("fabric_identity", os.path.join(layout.FABRIC_ROOT, "runtime", "identity.py"))
 harvest = _load("fabric_harvest", os.path.join(HERE, "harvest_memory.py"))
 
@@ -74,6 +85,28 @@ UPDATABLE = ("queued", "active", "paused", "blocked")
 
 class Failed(Exception):
     """A failure said in one line, exit 1."""
+
+
+def drain_holder() -> str | None:
+    """role_definitions.drain_holder of the operator's authority.json, None when the field is absent. Anything the
+    file cannot say is a Failed: reading it as "absent" would let every holder collect again."""
+    try:
+        path = roots.policy("authority.json")
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except FileNotFoundError:
+        raise Failed("no policies/authority.json in the operator clone; the drain holder cannot be told") from None
+    except (OSError, ValueError) as e:
+        raise Failed(f"policies/authority.json cannot be read: {e}") from None
+    definitions = doc.get("role_definitions") if isinstance(doc, dict) else None
+    if not isinstance(definitions, dict):
+        raise Failed("policies/authority.json has no role_definitions object")
+    if "drain_holder" not in definitions:
+        return None
+    holder = definitions["drain_holder"]
+    if not isinstance(holder, str) or not holder:
+        raise Failed(f"policies/authority.json: role_definitions.drain_holder {holder!r} is not a login")
+    return holder
 
 
 def utc_date(now_ms: int) -> str:
@@ -276,6 +309,14 @@ def main(argv: list[str] | None = None, now_ms: Callable[[], int] = lambda: int(
         return 1
     if role != ROLE:
         print(f"fabric-drain-due: this login holds {role or 'no role'}, not {ROLE}; nothing done")
+        return 0
+    try:
+        holder = drain_holder()
+    except Failed as e:
+        print(f"fabric-drain-due: {e}", file=sys.stderr)
+        return 1
+    if holder is not None and holder != identity.current_agent():
+        print(f"fabric-drain-due: the drain is {holder}'s (authority.json drain_holder), not {identity.current_agent()}'s; nothing done")
         return 0
     now = now_ms()
     drain_root = os.path.join(identity.agent_state_dir(), "drain")

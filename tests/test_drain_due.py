@@ -54,12 +54,26 @@ def main() -> int:
         state = os.path.join(tmp, "state")
         os.makedirs(state)
         os.environ["AGENT_FABRIC_STATE_DIR"] = state
+        operator = os.path.join(tmp, "operator")
+        os.makedirs(os.path.join(operator, "policies"))
+        os.environ["AGENT_FABRIC_OPERATOR"] = operator
+        authority_path = os.path.join(operator, "policies", "authority.json")
         login = identity.current_agent()
 
         def bind(role: str | None) -> None:
             os.makedirs(identity.agent_state_dir(), exist_ok=True)
             with open(identity.binding_path(), "w", encoding="utf-8") as fh:
                 json.dump({"agent": login, "host": identity.current_host(), "role": role, "updated_at": "2027-01-01T00:00:00Z"}, fh)
+
+        def authority(holder: object = dd, *, raw: str | None = None) -> None:
+            """The operator's authority.json: `holder` is drain_holder's value, `dd` (the module) meaning the field is absent."""
+            definitions = {"role": "fabric-coordinator", "holders": ["user", "operator-fabric-h2"]}
+            if holder is not dd:
+                definitions["drain_holder"] = holder
+            with open(authority_path, "w", encoding="utf-8") as fh:
+                fh.write(raw if raw is not None else json.dumps({"version": 1, "role_definitions": definitions}))
+
+        authority()
 
         def ctl(rows: list[str] | list[dict], *, status: int = 0, name: str = "ctl") -> str:
             """A fabric-ctl that prints `rows`, records its argv beside itself and the directory it was given."""
@@ -110,6 +124,61 @@ def main() -> int:
             fh.write("{broken")
         code, out, err = run(marker)
         check("an unreadable binding is said and fails: it is not 'another role'", code == 1 and "not valid JSON" in err and not os.path.exists(marker + ".argv"), (code, err))
+
+        print("fabric-drain-due: with several coordinators, only authority.json's drain_holder collects")
+        bind("fabric-coordinator")
+        # Nothing drainable: these runs add no job, so "the first run" below is still the first to add one.
+        held = ctl([row("dev-01", [bundle("alpha", 0, None)])], name="ctl-holder")
+        drain_dir = os.path.join(identity.agent_state_dir(), "drain")
+        # The positive control: the same fleet, the holder being this login, is collected: the cases below would
+        # otherwise pass on a ctl that never runs.
+        authority(login)
+        code, out, err = run(held, now=NOW + 5 * DAY)
+        check("control: drain_holder is this login: it collects", code == 0 and os.path.exists(held + ".argv") and os.path.isdir(os.path.join(drain_dir, "2027-01-20")), (code, out, err))
+        shutil.rmtree(os.path.join(drain_dir, "2027-01-20"))
+        os.remove(held + ".argv")
+        jobs_before = jobs()
+        authority("operator-fabric-h2")
+        # The drain lock is held by another process meanwhile: a run that took it would fail, so only a run that
+        # decided before the lock exits 0.
+        import fcntl
+        lockfd = os.open(os.path.join(drain_dir, ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(lockfd, fcntl.LOCK_EX)
+        try:
+            code, out, err = run(held, now=NOW + 5 * DAY)
+        finally:
+            os.close(lockfd)
+        check("another login holds the drain: one line naming it, exit 0, no ctl run, no directory, no job",
+              code == 0 and err == "" and len(out.strip().splitlines()) == 1 and "operator-fabric-h2" in out and "drain_holder" in out
+              and not os.path.exists(held + ".argv") and not os.path.exists(os.path.join(drain_dir, "2027-01-20"))
+              and jobs() == jobs_before, (code, out, err))
+        authority()
+        code, out, err = run(held, now=NOW + 5 * DAY)
+        check("control: no drain_holder field: every holder collects", code == 0 and os.path.exists(held + ".argv"), (code, out, err))
+        shutil.rmtree(os.path.join(drain_dir, "2027-01-20"))
+        os.remove(held + ".argv")
+        bad = {"not JSON": dict(raw="{broken"), "a non-string holder": dict(holder=7), "an empty holder": dict(holder=""),
+               "a null holder": dict(holder=None), "no role_definitions": dict(raw="{}"), "a JSON list": dict(raw="[]")}
+        for label, kw in bad.items():
+            authority(**kw)
+            code, out, err = run(held, now=NOW + 5 * DAY)
+            check(f"{label}: said on stderr, exit 1, nothing run or made",
+                  code == 1 and out == "" and err.startswith("fabric-drain-due: ") and "authority.json" in err and len(err.strip().splitlines()) == 1
+                  and not os.path.exists(held + ".argv") and not os.path.exists(os.path.join(drain_dir, "2027-01-20")), (code, out, err))
+        os.remove(authority_path)
+        code, out, err = run(held, now=NOW + 5 * DAY)
+        check("no authority.json (no operator clone): said and fails, not 'every holder'", code == 1 and "authority.json" in err and not os.path.exists(held + ".argv"), (code, out, err))
+        os.chmod(os.path.join(operator, "policies"), 0)
+        try:
+            code, out, err = run(held, now=NOW + 5 * DAY)
+            check("an unreadable authority.json (EACCES) fails the same", (code, out) == (1, "") and "authority.json" in err and not os.path.exists(held + ".argv") or os.geteuid() == 0, (code, out, err))
+        finally:
+            os.chmod(os.path.join(operator, "policies"), 0o755)
+        authority("someone-else")
+        bind("python-dev")
+        code, out, err = run(held, now=NOW + 5 * DAY)
+        check("the role is checked first: another role says so, whatever authority.json holds", code == 0 and "fabric-coordinator" in out and "drain_holder" not in out, (code, out, err))
+        authority()
 
         print("fabric-drain-due: the first run")
         bind("fabric-coordinator")
@@ -260,6 +329,16 @@ def main() -> int:
         bind("python-dev")
         r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--ctl", marker], capture_output=True, text=True, timeout=60, env=env, check=False)
         check("bin/fabric-drain-due off-role: one line, exit 0", r.returncode == 0 and len(r.stdout.strip().splitlines()) == 1 and "fabric-coordinator" in r.stdout, (r.returncode, r.stdout, r.stderr))
+        bind("fabric-coordinator")
+        authority("operator-fabric-h2")
+        r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--ctl", marker], capture_output=True, text=True, timeout=60, env=env, check=False)
+        check("bin/fabric-drain-due as a coordinator that is not the holder: names the holder, exit 0",
+              r.returncode == 0 and "operator-fabric-h2" in r.stdout and len(r.stdout.strip().splitlines()) == 1 and r.stderr == "", (r.returncode, r.stdout, r.stderr))
+        authority("")
+        r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--ctl", marker], capture_output=True, text=True, timeout=60, env=env, check=False)
+        check("bin/fabric-drain-due with a malformed holder: exit 1 on stderr", r.returncode == 1 and r.stdout == "" and "drain_holder" in r.stderr, (r.returncode, r.stdout, r.stderr))
+        authority()
+        bind("python-dev")
         r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--bogus"], capture_output=True, text=True, timeout=60, env=env, check=False)
         check("bad argv exits 2", r.returncode == 2, (r.returncode, r.stderr))
         unit = {}
