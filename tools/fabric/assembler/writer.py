@@ -266,6 +266,7 @@ def write_slice(
         if heading in blocks and not OBSERVED_RE.search(rendered) and OBSERVED_RE.search(blocks[heading]) \
            and undated(blocks[heading]) == undated(rendered):
             rendered = blocks[heading]
+        text_before = blocks.get(heading)
         blocks[heading] = rendered
         origin = next((run.origins[h] for h in claim.get("evidence", []) if h in run.origins), None)
         if authorised and target and not claim.get("_inferred_target") and replaced_text is not None \
@@ -294,10 +295,11 @@ def write_slice(
         if origin and origin.get("agent") and origin["agent"] != "unresolved" and origin.get("host") not in (None, "", UNKNOWN_HOST) \
            and claim.get("observed_at"):
             run.section_writers[writer_key] = {"agent": origin["agent"], "host": origin["host"], "observed": claim["observed_at"]}
-        else:
+        elif text_before is None or undated(text_before) != undated(rendered):
             # The section now says what this claim says, and no entry can name its writer: the earlier text's writer is struck, or
             # the merge would carry it and a flag on the section would go to someone who did not write it (and the gate, which checks
-            # the shape, would accept the entry).
+            # the shape, would accept the entry). Not when the text is the one already there: that writer did write it, and the same
+            # claim arriving again is no new writing (merge_reports: a section keeps its writer until it is written again).
             retire_writers(run, [writer_key])
 
     if already_elsewhere:

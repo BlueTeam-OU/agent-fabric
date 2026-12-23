@@ -1996,26 +1996,29 @@ def test_a_section_rewritten_by_a_writer_no_entry_can_name_loses_the_old_writer_
     """An entry the writer cannot make whole (no host, no date, an agent the harvest could not resolve) leaves the section with none:
     the entry of the writer of its earlier text would credit someone who did not write what the section now says, and the gate, which
     checks the shape and not the truth, would accept it. The control: a whole writer replaces the earlier one."""
-    def drain_two(sub: str, row: dict, observed: str | None) -> dict:
+    def drain_two(sub: str, row: dict, observed: str | None, same_text: bool = False) -> dict:
         drain, claims_dir, out = build(sub, {"alpha": claims("alpha", [
             {"class": "solution", "topic": "two", "title": "U", "body": "First text.", "evidence": ["h2"], "observed_at": "2026-09-19"}])})
         with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"content_hash": "h2", "agent": "web-dev-01", "host": "hostB"}) + "\n")
         assert run_assemble(drain, claims_dir, out).returncode == 0
         assert {k.partition("#")[2]: v["agent"] for k, v in writers_of(out).items()} == {"U": "web-dev-01"}, "precondition: the first drain recorded its writer"
-        rewrite = {"class": "solution", "topic": "two", "title": "U", "body": "Second text, other words.", "evidence": ["h5"], "merge_target": "U"}
+        rewrite = {"class": "solution", "topic": "two", "title": "U", "body": "First text." if same_text else "Second text, other words.", "evidence": ["h5"], "merge_target": "U"}
         set_claims(claims_dir, "alpha", [dict(rewrite, observed_at=observed) if observed else rewrite])
         with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
             fh.write(json.dumps(dict({"content_hash": "h5"}, **row)) + "\n")
         proc = run_assemble(drain, claims_dir, out, "--stamp", "2026-10-02")
         assert proc.returncode == 0, proc.stderr
-        assert "Second text, other words." in "".join(read(os.path.join(dp, f)) for dp, _d, fs in os.walk(out) for f in fs if f.endswith(".md")), "precondition: the section was rewritten"
+        assert ("First text." if same_text else "Second text, other words.") in "".join(read(os.path.join(dp, f)) for dp, _d, fs in os.walk(out) for f in fs if f.endswith(".md")), "precondition: the section holds the delivered text"
         return {k.partition("#")[2]: v for k, v in writers_of(out).items()}
     assert drain_two(os.path.join(tmp, "whole"), {"agent": "python-dev-02", "host": "hostA"}, "2026-10-01") == {
         "U": {"agent": "python-dev-02", "host": "hostA", "observed": "2026-10-01"}}, "the control"
     assert drain_two(os.path.join(tmp, "nohost"), {"agent": "python-dev-02"}, "2026-10-01") == {}, "no host"
     assert drain_two(os.path.join(tmp, "nodate"), {"agent": "python-dev-02", "host": "hostA"}, None) == {}, "no date"
     assert drain_two(os.path.join(tmp, "unresolved"), {}, "2026-10-01") == {}, "an agent the harvest could not resolve"
+    kept = {"U": {"agent": "web-dev-01", "host": "hostB", "observed": "2026-09-19"}}
+    assert drain_two(os.path.join(tmp, "same-nohost"), {"agent": "python-dev-02"}, "2026-10-01", same_text=True) == kept, "the text already there, said again by a writer with no host: its writer did write it"
+    assert drain_two(os.path.join(tmp, "same-nodate"), {"agent": "web-dev-01", "host": "hostB"}, None, same_text=True) == kept, "the text already there, said again with no date"
 
 
 def alpha_slices(out: str) -> dict[str, str]:
