@@ -13,6 +13,13 @@ CONTRACT.
   role      Runs only under a `fabric-coordinator` binding. Under another role, or none, it says so in one line on
             stdout, changes nothing and exits 0: authority is the role's, not the account's (ADR-034 §7). A binding
             that cannot be read is not "another role": it is said and the exit is 1.
+            Then, before the lock is taken, the drain holder: with several fabric-coordinator logins, the operator's
+            policies/authority.json may name role_definitions.drain_holder, the one login that collects (ADR-034 §7
+            step 3, A 2026-12-22). Field absent: every coordinator collects. Present and another login than this one
+            (identity.current_agent()): one line on stdout naming the holder, nothing done, exit 0: no lock, no run
+            directory, no job. The file missing (no operator clone), unreadable, not JSON, without a role_definitions
+            object, or the field not a non-empty string: said on stderr, exit 1, since an unknown holder is neither
+            "not the holder" nor "every holder" (two collectors raise duplicate jobs).
   work      1. `fabric-ctl all memory --out <state>/drain/<UTC date>/ --json --timeout N`, unsigned. The bundles land
                there; landing them is not done here (a collision needs the owner's ruling, memory/README.md).
             2. <that directory>/report.json: per store (an account's memory directory) the drainable count, the age in
@@ -27,6 +34,7 @@ CONTRACT.
             4. The last 4 run directories are kept; older ones are removed. Only after a report was written and a
                store answered, and a failing collection leaves no directory, so it never evicts a run that worked.
   stdout    the report's summary line, and the job's id.
+            Off the role, or off the drain holder: the one line said above and nothing else.
   stderr    every failure, prefixed `fabric-drain-due: `.
   exit      0 done, or not the coordinator, or not the drain holder; 1 authority.json missing, unreadable or malformed, the collection or the report failed, or no store answered at all (a
             week of "unknown" must show as a failed unit in the journal; its report is kept and nothing is pruned that day, though
