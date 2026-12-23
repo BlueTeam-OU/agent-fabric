@@ -32,6 +32,10 @@ def test_the_committed_key_parses_as_a_daemon_reads_it() -> None:
     keys = sorted(agentd.operator_keys(registry))
     reg = live_json(registry)
     keyed = sorted(f"{h}/{e.get('operator', 'user')}" for h, e in reg["hosts"].items() if e.get("operator_key"))
+    # ADR-009 rule 10: the coordinator's key counts too, unless its address is already a host operator (that host's key is the one kept).
+    coord = reg.get("coordinator")
+    if isinstance(coord, dict) and coord.get("key") and coord.get("address") not in keyed:
+        keyed = sorted([*keyed, coord["address"]])
     assert keyed, "no host carries an operator_key: this case would compare two empty lists and exercise no parser"
     assert keys == keyed, (keys, keyed)
 
