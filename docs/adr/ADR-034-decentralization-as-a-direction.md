@@ -159,6 +159,18 @@ agent can read it:
 - **Off-role, it does nothing.** The service runs only under a
   `fabric-coordinator` binding and says so otherwise: authority is the
   role's, not the account's.
+- **One collector where the role has several holders (A 2026-12-22).**
+  The operator names which of the role's holders runs the drain:
+  `role_definitions.drain_holder` in its `policies/authority.json`, a
+  login that must be one of `holders`. Under the role but not that
+  login, the service says so and does nothing, as off-role; with no
+  `drain_holder` named, every holder collects, as before. The role
+  still carries the authority; the field only says which holder spends
+  it, so two collections never raise two drain jobs for one drain. A
+  policy that cannot be read is a failure, never "not the holder". The
+  timer stays installed on every holder, so naming another one moves
+  the drain without a bootstrap. The other coordinator timers
+  (the scheduled red, the deaf and disk alarms) are not decided here.
 
 **Built, and run by its timer (A 2026-11-10).** #419 built the
 collection, the report and the job (`bin/fabric-drain-due`), and #462
@@ -203,3 +215,4 @@ The body above reads current; each change's full note is in [history/ADR-034-ame
 | 2026-11-07 | The relay down for a working hour: step 2 of §7 done | §7 first and second steps |
 | 2026-11-10 | Step 3 of §7 built; its first scheduled run read back | §7 step 3 |
 | 2026-11-12 | The inventory moves to the operator's record | §1: the inventory table leaves; §2, §3, §5 rules 1 and 5, §6, §7 cite ADR-069; the criterion, rules 2-4 and §7 stay |
+| 2026-12-22 | One drain collector where the role has several holders | §7 step 3 |

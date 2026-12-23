@@ -1018,9 +1018,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — §7 step 2 done: relay down an hour (§7).
 - A 2026-11-10 — §7 step 3 built (#419, #462); first timer run: 33 stores over the 14-day bound, 53 unknown, drain job kept (§7).
 - A 2026-11-12 — the §1 inventory table and rule 1's duty moved to the operator's ADR-069; rule 1 now says the operator keeps its inventory in its own record; criterion, rules 2-5, §7 stay (§1, §5 rule 1).
+- A 2026-12-22 — several coordinators: the operator's `authority.json` `drain_holder` names the one that collects; the others' drain timer does nothing; none named, every holder collects (§7 step 3).
 - Keywords: decentralization, resilience, single point of failure,
   degraded mode, relay, host, crash, backup, autonomy, P5,
-  scheduled drain, drain timer, undrained memory, state backup.
+  scheduled drain, drain timer, undrained memory, state backup,
+  drain holder, drain_holder.
 
 ### ADR-035 — Federation between organizations: expertise transfers, confidential information does not; portable trust first (Accepted)
 
