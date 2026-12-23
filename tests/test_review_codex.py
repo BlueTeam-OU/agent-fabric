@@ -8,6 +8,7 @@ ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -35,6 +36,7 @@ scrub_process_env()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW = os.path.join(ROOT, "bin", "fabric-review")
 sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+import ledger  # noqa: E402
 import review_codex  # noqa: E402
 from github.review_status.config import REVIEW_MARKER  # noqa: E402
 from github.review_status.verdicts import unavailable_of  # noqa: E402 — the one parser, the arm's
@@ -1681,7 +1683,7 @@ def main() -> int:
               "job_id", "project", "repository", "pr", "review_id", "review_round", "evidence", "base_sha", "head_sha",
               "started_at", "session_id", "agent_id", "agent_type", "tool_use_id", "status", "status_source",
               "completed_at", "wall_time", "turns", "input", "cache_write", "cache_read", "output", "reasoning",
-              "first_turn_context", "model", "provider", "effort"}
+              "first_turn_context", "model", "provider", "effort", "account"}
         fresh_ledger(); set_pr(); mode("ok")
         with open(usage_json, "w") as f:
             json.dump({"input_tokens": 1000, "cached_input_tokens": 600, "cache_write_input_tokens": 100,
@@ -1700,6 +1702,7 @@ def main() -> int:
         check("…the tokens: input is what is left after the cached and the cache-write tokens; reasoning inside output",
               (row.get("input"), row.get("cache_read"), row.get("cache_write"), row.get("output"), row.get("reasoning"))
               == (300, 600, 100, 50, 30), row)
+        check("…no account id in the environment: the row's account is null (read as unknown), not a default", row.get("account") is None, row)
         check("…what the events do not give is unknown, not 0 or a guess: turns, first_turn_context, agent ids",
               all(row.get(k) is None for k in ("turns", "first_turn_context", "agent_id", "agent_type", "tool_use_id",
                                                "repository", "description")), row)
@@ -1714,6 +1717,19 @@ def main() -> int:
               and isinstance(row.get("wall_time"), float) and row["wall_time"] >= 0, row)
         check("…no brief or answer text in it", "app.py" not in json.dumps(row) and "scenario" not in json.dumps(row), row)
         check("…the ledger file is private", os.stat(ledger_file).st_mode & 0o777 == 0o600, oct(os.stat(ledger_file).st_mode))
+
+        fresh_ledger(); set_pr(); mode("ok")
+        r = run("7", req, env={**env0, "AGENT_FABRIC_CODEX_ACCOUNT_ID": acct.upper()})
+        rows = ledger_rows()
+        row = rows[0] if len(rows) == 1 else {}
+        fpr = hashlib.sha256(acct.encode()).hexdigest()[:12]
+        check("an account id in the environment: the row names the account by a 12-hex fingerprint of the lowercased id, "
+              "and holds neither the id nor any part of it",
+              row.get("account") == fpr and acct not in json.dumps(row) and acct.upper() not in json.dumps(row)
+              and acct[:8] not in json.dumps(row), (r.stderr, row))
+        check("the fingerprint is ledger.account_fingerprint's, a different account gets a different one",
+              ledger.account_fingerprint(acct) == fpr
+              and ledger.account_fingerprint("1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d") != fpr)
 
         # The row builder on its own: two runs (a capacity retry) sum; a brief with the dispatch header gives the header's.
         streams: list[str] = []
@@ -1770,6 +1786,50 @@ def main() -> int:
               "what a reproduction is checked against)", sparse["head_sha"] is None and sparse["effort"] is None, sparse)
         for name in streams:
             os.unlink(name)
+        # A retry whose sign-in changed to another account and whose probe fails never ran Codex: the row of the run that
+        # did names the first account (review of #923, F8). Account ids come from the stand-in below, as the gateway's
+        # `provided` environment gives the sign-in's, and the wait between the runs is where the sign-in changes.
+        acct_b = "1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+        flipped = os.path.join(state, "signin-changed")
+        real_account_id = review_codex.account_id
+        real_sleep_of = review_codex._sleep
+
+        def account_of_the_moment(environ: dict) -> str | None:
+            return acct_b if os.path.exists(flipped) else acct
+
+        def change_signin(_seconds: float, probe_fails: bool = True) -> None:
+            with open(flipped, "w") as f:
+                f.write("1")
+            if probe_fails:
+                with open(os.path.join(state, "probe-mode"), "w") as f:
+                    f.write("503")
+
+        def run_with_signin_change(probe_fails: bool) -> list[dict]:
+            fresh_ledger(); set_pr(); mode("capacity ok")
+            review_codex.account_id = account_of_the_moment
+            saved_env8, saved_cwd8 = dict(os.environ), os.getcwd()
+            try:
+                review_codex._sleep = lambda s: change_signin(s, probe_fails)
+                os.environ.clear(); os.environ.update(env0); os.chdir(repo)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    review_codex.main(["codex", "7", req])
+            finally:
+                review_codex.account_id = real_account_id
+                review_codex._sleep = real_sleep_of
+                os.chdir(saved_cwd8); os.environ.clear(); os.environ.update(saved_env8)
+                if os.path.exists(flipped):
+                    os.unlink(flipped)
+                with open(os.path.join(state, "probe-mode"), "w") as f:
+                    f.write("ok")
+            return ledger_rows()
+
+        rows8 = run_with_signin_change(True)
+        check("a retry whose sign-in changed and whose probe failed does not rename the run that happened: one row, the first account's",
+              len(rows8) == 1 and rows8[0].get("account") == ledger.account_fingerprint(acct), rows8)
+        rows9 = run_with_signin_change(False)
+        check("two runs under two accounts (the sign-in changed between a capacity retry and its run): the row sums both and names "
+              "neither (review of #923, F9)", len(rows9) == 1 and rows9[0].get("account") is None, rows9)
+
         fresh_ledger(); set_pr(); mode("capacity ok")
         inproc("7", req)
         rows = ledger_rows()
