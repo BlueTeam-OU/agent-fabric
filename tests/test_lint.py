@@ -3243,6 +3243,31 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         assert lint.contributor_findings(root) == ["policies/authority.json: `contributors` is not a list"]
 
 
+def case_the_drain_holder_is_one_of_the_holders() -> None:
+    """ADR-034 §7 step 3 (A 2026-12-22): `drain_holder` absent is every holder; present, it must be a login among
+    `holders`, so an account change that drops the holder is said by lint, not by a week with no drain."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    with tempfile.TemporaryDirectory() as root, operator_at(root):
+        def findings(definitions: dict) -> list[str]:
+            write(OP(root, "policies", "authority.json"), json.dumps({"role_definitions": definitions}))
+            return lint.drain_holder_findings()
+
+        base = {"role": "fabric-coordinator", "holders": ["alpha", "beta"]}
+        assert findings(base) == [], "no drain_holder: every holder collects, nothing to say"
+        assert findings({**base, "drain_holder": "beta"}) == []
+        got = findings({**base, "drain_holder": "gamma"})
+        assert got and "'gamma' is not among its holders" in got[0], got
+        got = findings({**base, "holders": ["alpha"], "drain_holder": "beta"})
+        assert got and "'beta' is not among its holders" in got[0], "the account change the rule exists for"
+        for bad in ("", None, ["beta"]):
+            got = findings({**base, "drain_holder": bad})
+            assert got and "is not a login" in got[0], (bad, got)
+        write(OP(root, "policies", "authority.json"), "{")
+        assert lint.drain_holder_findings() == [], "not JSON is contributor_findings' to say, once"
+
 def case_the_fallback_validator_agrees_with_jsonschema() -> None:
     """On the pinned interpreter (standard library only) the structural
     fallback is the validator: each keyword it claims gives jsonschema's
@@ -3690,6 +3715,7 @@ def main() -> int:
         case_a_dollar_anchored_pattern_follows_source_order,
         case_the_read_tree_of_an_exported_operator_nested_in_the_checkout,
         case_a_contributor_entry_never_reaches_a_definition,
+        case_the_drain_holder_is_one_of_the_holders,
         case_the_fallback_validator_agrees_with_jsonschema,
         case_the_python_pin_is_checkable_and_what_ci_runs,
         case_the_fabrics_own_claude_settings_are_the_workspace_template,
