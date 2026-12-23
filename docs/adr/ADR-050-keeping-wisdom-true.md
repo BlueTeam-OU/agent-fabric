@@ -135,8 +135,12 @@ tree; the words after it say what happens until it is.
    the login, as it travels into every repository), if it
    still holds the section's role; else the role's running holder; else its
    lowest-numbered holder. The assembler records the writer per section
-   (`section_writers` in the drain report, one agent per section, the last
-   to write it), and the flag run routes by it as above; a section with no
+   (`section_writers`, one agent per section, the last to write it, with
+   its host and the date observed, or no record where it lacks any of the
+   three), in `drain-writers.json` beside the drain report, the operator
+   repository's sections in that repository's own file, each file holding
+   paths of the repository it is committed in (A 2026-12-23); the flag
+   run routes by it as above; a section with no
    recorded writer, or whose writer no longer holds the role, goes to the
    running holder, else the lowest-numbered one. A `shared/`
    section is routed by its section's role as recorded in *Observed*; if
@@ -300,7 +304,7 @@ tree; the words after it say what happens until it is.
   The anchors are `parse_memory`, the claims schema and `claim_block`; the
   checker is `memory_check.py` with its lint warning; the flags are routed
   by `memory_flags.py` and `memory_flagrun.py` from the assembler's
-  `section_writers`; the model hint is `memory_hint.py`; the drain report
+  `section_writers` (its files read by `drain_writers.py`); the model hint is `memory_hint.py`; the drain report
   carries the marks, the horizons and the applied corrections; the retire
   path is the schema's empty body, `parse_memory` and `writer.py`. The
   rubric has test 6 and the promote verdict, and the hook
@@ -361,3 +365,4 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | 2026-12-11 | The same evidence under a new topic replaces its own section | §5 rule 11: a single-agent section whose `derived_from` is a claim's whole evidence is replaced across topics and the flat migration; lint refuses one `derived_from` set twice; built (assembler #866, j214; lint #863, j197) |
 | 2026-12-12 | `/home/runner` is no login's home | §5 rule 12: GitHub's hosted-runner home stays in a slice; any other `/home/<login>` is still redacted (InterWeave #735 F6, j77) |
 | 2026-12-12 | The generic patterns are the engine's, and its hashes judge the operator's literals | §5 rule 12: the address, path, link and owner patterns move to `tools/fabric/hygiene-generic.json`; `tools/fabric/hygiene-hashes.json` holds unkeyed hashes of the operator's names and project and repository names, which lint judges the engine's generic files and prompt sections by, operator or not; `fabric-hygiene` writes, adds and checks them (j1453) |
+| 2026-12-23 | Who wrote each section moves to its own file | §5 rule 3: `section_writers` leaves the report for `drain-writers.json` beside it, the operator repository's keys in its own file, a file's keys paths of its own repository; a writer lacking host or date is not recorded; a review gate checks the file's shape (ADR-065 A 2026-12-23; #925, j360, j446) |

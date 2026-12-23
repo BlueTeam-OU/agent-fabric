@@ -760,7 +760,11 @@ COVERAGE_RULE = (
     "once, and every lens above. For paths you treated alike (a memory drain's thousand), the block may instead carry "
     '"default": {"status": ..., "reason": ...} beside "paths", the entry of every changed path it does not name; a '
     "path you name keeps its own entry, and a path outside the range is refused. A path not read, or a default not "
-    "read, keeps the review from counting as coverage of the head.")
+    "read, keeps the review from counting as coverage of the head. One exception: a drain writers file "
+    "(`drain-writers.json`, keys `<slice>#<heading>`, values who last wrote each section) may be marked \"not read\" "
+    "with the reason \"machine-checked\": the gate checks its shape against the head in place of a reader, at the "
+    "places the control plane keeps one, and counts it as read only when that check passes; anywhere else, or "
+    "failing the check, it is not read like any other path. Read the drain's other files as usual.")
 
 
 class EvidenceRefused(Exception):

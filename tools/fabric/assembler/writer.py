@@ -9,7 +9,7 @@ import re
 from collections import defaultdict
 from typing import Callable, Any
 from corrections import section_key
-from assembler.core import oversized_note, one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
+from assembler.core import oversized_note, one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, UNKNOWN_HOST, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
 from assembler.slices import retire_in_siblings, sibling_parts, remove_sections, restamp, read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, is_retire
 from assembler.shapes import report_home
 from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried, topics_on_disk
@@ -266,6 +266,7 @@ def write_slice(
         if heading in blocks and not OBSERVED_RE.search(rendered) and OBSERVED_RE.search(blocks[heading]) \
            and undated(blocks[heading]) == undated(rendered):
             rendered = blocks[heading]
+        text_before = blocks.get(heading)
         blocks[heading] = rendered
         origin = next((run.origins[h] for h in claim.get("evidence", []) if h in run.origins), None)
         if authorised and target and not claim.get("_inferred_target") and replaced_text is not None \
@@ -288,10 +289,18 @@ def write_slice(
                 "slice": in_report(run, path), "heading": heading_out, "replaced": replaced_out, "memory": memory_name,
                 **({"agent": who["agent"]} if who else {}), **({"host": who["host"]} if who.get("host") else {}),
                 "replaced_key": section_key(replaced_text), "applied_key": section_key(rendered), "stamp": run.args.stamp})
-        if origin and origin.get("agent") and origin["agent"] != "unresolved":
-            run.section_writers[f"{in_report(run, path)}#{heading}"] = {
-                "agent": origin["agent"], **({"host": origin["host"]} if origin.get("host") else {}),
-                **({"observed": claim["observed_at"]} if claim.get("observed_at") else {})}
+        # A writer is recorded with all three fields or not at all: the gate checks the file by a closed shape (agent, host, observed),
+        # and a section with no entry is routed to the running holder (ADR-050 rule 3). A placeholder host or date would be a forged writer.
+        writer_key = f"{in_report(run, path)}#{heading}"
+        if origin and origin.get("agent") and origin["agent"] != "unresolved" and origin.get("host") not in (None, "", UNKNOWN_HOST) \
+           and claim.get("observed_at"):
+            run.section_writers[writer_key] = {"agent": origin["agent"], "host": origin["host"], "observed": claim["observed_at"]}
+        elif text_before is None or undated(text_before) != undated(rendered):
+            # The section now says what this claim says, and no entry can name its writer: the earlier text's writer is struck, or
+            # the merge would carry it and a flag on the section would go to someone who did not write it (and the gate, which checks
+            # the shape, would accept the entry). Not when the text is the one already there: that writer did write it, and the same
+            # claim arriving again is no new writing (merge_reports: a section keeps its writer until it is written again).
+            retire_writers(run, [writer_key])
 
     if already_elsewhere:
         kept = [c for c in claims if not any(c is e for e in already_elsewhere)]

@@ -34,7 +34,7 @@ def report(out: str) -> dict:
 
 
 COORD = "fabric-coordinator"
-WF = {"class": "workflow", "topic": "w", "title": "T", "body": "The body.", "evidence": ["h1"]}
+WF = {"class": "workflow", "topic": "w", "title": "T", "body": "The body.", "evidence": ["h1"], "observed_at": "2026-11-01"}
 
 
 def fabric_proj(out: str, role: str, *rest: str) -> str:
@@ -82,15 +82,15 @@ def test_the_control_planes_record_of_a_rehome_pass_drops_a_writer_key_whose_sec
     bind(out, "alpha")
     assert ta.run_assemble(drain, claims_dir, out).returncode == 0
     path = os.path.join(out, ".agent-fabric", "memory", "last-drain-report.json")
-    rep = json.loads(ta.read(path))
+    rep = dict(json.loads(ta.read(path)), section_writers=fabric_writers(out))
     live = f".agent-fabric/memory/{COORD}/workflow.md"
-    writer = {"agent": "dev-02", "host": "hostA"}
+    writer = {"agent": "dev-02", "host": "hostA", "observed": "2026-09-18"}
     assert f"{live}#Moved" in rep["section_writers"], "the control: the re-homed section is recorded"
     rep["section_writers"].update({f"{live}#Lost heading": writer, f".agent-fabric/memory/{COORD}/workflow/gone.md#Gone": writer})
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rep, fh)
     assert ta.run_assemble(drain, claims_dir, out).returncode == 0
-    keys = set(json.loads(ta.read(path))["section_writers"])
+    keys = set(fabric_writers(out))
     assert f"{live}#Moved" in keys and f"{live}#Lost heading" not in keys and f".agent-fabric/memory/{COORD}/workflow/gone.md#Gone" not in keys, keys
 
 
@@ -1037,6 +1037,12 @@ def fabric_report(out: str) -> dict:
         return json.load(fh)
 
 
+def fabric_writers(out: str) -> dict:
+    """The project's own writers file (j360); the operator's is not in these fixtures' keys."""
+    with open(os.path.join(out, ".agent-fabric", "memory", "drain-writers.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def test_f3_what_the_rehome_pass_replaced_is_recorded_in_the_control_planes_report_and_a_replay_keeps_it(tmp: str) -> None:
     """F3: a correction applied in the re-home pass was recorded nowhere, so a replay of the old bundle wrote the replaced text
     back into agent-fabric's corpus."""
@@ -1053,7 +1059,7 @@ def test_f3_what_the_rehome_pass_replaced_is_recorded_in_the_control_planes_repo
     rep = fabric_report(out)
     assert [e["replaced"] for e in rep["applied_corrections"]] == ["The finding"], rep["applied_corrections"]
     assert [e["heading"] for e in rep["replaced_sections"]] == ["The finding"], rep["replaced_sections"]
-    assert any("The finding, corrected" in k for k in rep["section_writers"]), rep["section_writers"]
+    assert any("The finding, corrected" in k for k in fabric_writers(out)), fabric_writers(out)
     def corpus() -> str:
         """Every slice of the coordinator's re-homed workflow corpus (flat or one file per topic), without its index."""
         root = fabric_proj(out, COORD)
@@ -1107,7 +1113,7 @@ def test_f6_the_rehome_pass_updates_the_control_planes_report_in_its_record_keys
     assert proc.returncode == 0, proc.stderr
     rep = fabric_report(out)
     assert {k: v for k, v in rep.items() if k in kept} == kept, {k: v for k, v in rep.items() if k in kept}
-    assert any(COORD in k for k in rep["section_writers"]), "control: the pass's record is there: " + str(rep["section_writers"])
+    assert any(COORD in k for k in fabric_writers(out)), "control: the pass's record is there: " + str(fabric_writers(out))
     assert rep["stamp"] == "2025-12-01" and set(rep["telemetry"]) == {"fabric-coordinator"}, (rep["stamp"], rep["telemetry"])
 
 
@@ -1128,8 +1134,8 @@ def test_f6_with_no_report_of_its_own_the_rehome_pass_writes_only_its_record_key
     proc = ta.run_assemble(drain, claims_dir, out)
     assert proc.returncode == 0, proc.stderr
     rep = fabric_report(out)
-    assert any(COORD in k for k in rep["section_writers"]), "control: " + str(rep)
-    assert set(rep) == {"project", "section_writers", "applied_corrections", "replaced_sections", "collision_decisions", "retitles",
+    assert any(COORD in k for k in fabric_writers(out)), "control: " + str(rep)
+    assert set(rep) == {"project", "applied_corrections", "replaced_sections", "collision_decisions", "retitles",
                         "dropped_collisions"}, sorted(rep)
     assert rep["project"] == "agent-fabric", rep["project"]
 

@@ -32,17 +32,23 @@ WHAT A READER MAY COUNT. A v2 review is coverage of its head only when marker an
 "read" (Review.counts). A review that does not read is not counted and is not an error: unknown stays unknown, and
 the caller shows it (classify's `partial`). v1 is not handled here; it counts as before and is never a checkpoint.
 
+A writers file (drain-writers.json, the drain's record of who wrote each slice section, j360) marked "not read" counts as read when its
+blob at the head passes writers_problem's check of its closed shape: the machine reads what a reviewer cannot page. Only at the paths
+writers_files_for names from the control plane's registry and layout, never from the tree under review.
+
 A path an imported history brought in (policies/signing.json `imported`, ADR-057 §5 rule 10) counts as read where a reader
 holds a clone of the PR's repository: review_counts decides it, counts() is the reader's way in, and Review.counts alone
 is the answer only where no clone is at hand. A reader that gates on a review calls counts(), never Review.counts.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
 import subprocess
 from dataclasses import dataclass
+from typing import Sequence
 
 V2_PREFIX = "<!-- agent-fabric-review v2"
 MARKER_V2 = re.compile(r"<!-- agent-fabric-review v2 base=(?P<base>[0-9a-f]{40}) head=(?P<head>[0-9a-f]{40}) "
@@ -492,31 +498,47 @@ def _owed(review: Review, clone: str) -> tuple[set[str], dict[str, str]]:
     return owed, statuses
 
 
-def review_counts(review: Review, clone: str | None, tips: list[str]) -> bool:
-    """WHETHER A V2 REVIEW IS COVERAGE OF ITS HEAD, with the paths an imported history brought in counted as read
-    (ADR-065 §5 rule 4, A 2026-12-07). The ONE place that decides it: no reader reads `review.counts` for a gate and
-    no reader tests a path itself, since two readings of one review are how it counts for one tool and not the next.
+def review_counts(review: Review, clone: str | None, tips: list[str], writers_files: Sequence[str] = ()) -> bool:
+    """WHETHER A V2 REVIEW IS COVERAGE OF ITS HEAD: judge_review says no reason."""
+    return not judge_review(review, clone, tips, writers_files)
 
-    A path the review marks "not read", named or under a "not read" default, counts when, in `clone` (a clone of the PR's
-    repository): (a) one of `tips` (the control plane's policy, imported_tips_for) is an ancestor of the review's head;
-    (b) the path at head is that tip's, mode and blob; (c) at the base it is what base and tip last shared
+
+def judge_review(review: Review, clone: str | None, tips: list[str], writers_files: Sequence[str] = ()) -> str:
+    """"" when a v2 review is coverage of its head, else why not. The ONE place that decides it: no reader reads `review.counts` for a gate
+    and no reader tests a path itself, since two readings of one review are how it counts for one tool and not the next. Two things count
+    a path the review marks "not read" (named or under a "not read" default) as read, in `clone` (a clone of the PR's repository):
+
+    imported history (ADR-065 §5 rule 4, A 2026-12-07): (a) one of `tips` (the control plane's policy, imported_tips_for) is an ancestor of
+    the review's head; (b) the path at head is that tip's, mode and blob; (c) at the base it is what base and tip last shared
     (merge-base), or it is absent at the base when they share no history. Each path may be covered by a different tip.
-    A path deleted at head, or named outside the range, is never covered. Any doubt, no clone, no tip, a shallow clone, a
-    commit the clone lacks, a failed git, is "not covered": the review counts only as it did, never on a guess."""
+
+    a writers file (j360): the path is one of `writers_files` (writers_files_for, the control plane's) and its blob at the head passes
+    writers_problem. When it does not, the reason names the first failing key.
+
+    A path deleted at head, or named outside the range, is never covered. Any doubt, no clone, no tip, a shallow clone, a commit the clone
+    lacks, a failed git, is "not covered": the review counts only as it did, never on a guess."""
     if review.counts:
-        return True
+        return ""
     if review.marker is None or review.coverage is None or review.problem:
-        return False
-    if not clone or not tips:
-        return False
+        return review.why_not or "the review does not read"
+    why = review.why_not
+    if not clone or not (tips or writers_files):
+        return why
     m = review.marker
     try:
         if [l.strip() for l in _git_lines(clone, "rev-parse", "--is-shallow-repository")] != ["false"]:
-            return False   # merge-base would read a cut history as "no shared commit"; anything but a plain false is a doubt
+            return why   # merge-base would read a cut history as "no shared commit"; anything but a plain false is a doubt
         owed, statuses = _owed(review, clone)
         left = {p for p in owed if statuses.get(p, "D") != "D"}
         if left != owed:
-            return False
+            return why
+        refusal = ""
+        for path in sorted(left & set(writers_files)):
+            problem = writers_problem(clone, m.head, path)
+            if problem:
+                refusal = refusal or problem
+            else:
+                left.discard(path)
         for tip in tips:
             if not left:
                 break
@@ -531,19 +553,161 @@ def review_counts(review: Review, clone: str | None, tips: list[str]) -> bool:
             left = {p for p in left if p in differs_from_tip
                     or (changed_at_base is not None and p in changed_at_base)
                     or (changed_at_base is None and statuses.get(p) != "A")}
-        return not left
+        return "" if not left else (refusal or why)
     except CoverageError:
-        return False
+        return why
+
+
+def not_counted_because(review: Review | None, repo: str | None, cwd: str | None = None, environ=None) -> str:
+    """judge_review for a reader that has the repository's name and a working directory: the clone is `cwd` when its origin is `repo`, the
+    tips and the writers files the control plane's. "" when the review counts; "no review" for none."""
+    if review is None:
+        return "no review"
+    if review.counts:
+        return ""
+    if review.marker is None or review.coverage is None or review.problem:
+        return review.why_not or "the review does not read"
+    return judge_review(review, clone_for(repo, cwd), imported_tips_for(repo, environ), writers_files_for(repo, environ))
 
 
 def counts(review: Review | None, repo: str | None, cwd: str | None = None, environ=None) -> bool:
-    """review_counts for a reader that has the repository's name and a working directory: the clone is `cwd` when its
-    origin is `repo`, the tips the control plane's. False for no review."""
-    if review is None:
-        return False
-    if review.counts:
-        return True
-    if review.marker is None or review.coverage is None or review.problem:
-        return False
-    tips = imported_tips_for(repo, environ)
-    return bool(tips) and review_counts(review, clone_for(repo, cwd), tips)
+    """Whether not_counted_because has nothing to say. False for no review."""
+    return not not_counted_because(review, repo, cwd, environ)
+
+
+# --- the drain's writers file (j360) ---------------------------------------------------------------------------------
+
+WRITERS_NAME = "drain-writers.json"
+MAX_WRITERS_BYTES = 16_000_000
+WRITER_FIELDS = {"agent", "host", "observed"}
+UNKNOWN_HOST = "unknown"   # the placeholder the assembler gives an origin that names no host: matches HOST_RE, and is no writer's host
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
+
+
+def writers_files_for(repo: str | None, environ=None) -> list[str]:
+    """The paths, relative to `repo`'s root, at which the control plane keeps a drain writers file there: its project's corpus
+    (layout.PROJECT_MEMORY_SUBDIR) when the registry says the repository is a project whose corpus is its own, and the operator's field
+    corpus (roots.memory_dir) when it is the operator, and, for the operator, `projects/<id>/memory/drain-writers.json` of each project whose
+    registry `memory` is `projects/<id>/memory` (one that is misdeclared is skipped, and costs no other). Read from the registry and the layout, never from the tree under review: a
+    path the PR's own tree names would let a PR choose what is machine-checked. [] for any doubt, unknown stays unread."""
+    if not repo:
+        return []
+    import corpus_place
+    import layout
+    import roots
+    import workingcopy
+    from guards import signing_policy
+    from lint_rules.docs import OPERATOR_PROJECT_ID
+    try:
+        registry = workingcopy.load_registry(roots.projects_registry(environ=environ))
+        projects = registry.get("projects") or {}
+        found = [pid for pid, entry in projects.items()
+                 if repo.lower() in {(signing_policy.slug_of(u, workingcopy.parse_remote) or "").lower() for u in entry.get("remotes") or []}]
+        files: list[str] = []
+        for pid in found:
+            if corpus_place.registry_form(projects[pid], pid) == corpus_place.WORKING_COPY:
+                files.append("/".join([*layout.PROJECT_MEMORY_SUBDIR.split(os.sep), WRITERS_NAME]))
+            if pid == OPERATOR_PROJECT_ID:
+                files.append(os.path.relpath(roots.memory_dir(WRITERS_NAME, root="/r"), "/r").replace(os.sep, "/"))
+                # A project whose corpus the operator holds drains into this repository: its writers file is committed here, in the
+                # corpus (drain_writers.corpus_prefix), so reviewing that drain must find it as covered by its shape too.
+                # A project whose `memory` is misdeclared has no file named: its own is unread, and no other project's is lost to it.
+                for held, entry in sorted(projects.items()):
+                    try:
+                        if corpus_place.registry_form(entry, held) == corpus_place.OPERATOR:
+                            files.append(os.path.relpath(roots.project_memory(held, WRITERS_NAME, root="/r"), "/r").replace(os.sep, "/"))
+                    except corpus_place.Misdeclared:
+                        continue
+        return files
+    except (OSError, ValueError, AttributeError, TypeError, KeyError, LookupError):
+        return []
+
+
+def _tree_blobs(repo: str, commit: str) -> dict[str, tuple[str, str]]:
+    """path -> (mode, blob id) of every entry of `commit`'s tree."""
+    out: dict[str, tuple[str, str]] = {}
+    for rec in _git_lines(repo, "ls-tree", "-r", "-z", commit):
+        meta, _, path = rec.partition("\t")
+        mode, kind, oid = meta.split(" ")[:3]
+        out[path] = (mode, oid if kind == "blob" else "")
+    return out
+
+
+def _blobs(repo: str, oids: Sequence[str]) -> dict[str, bytes]:
+    """The content of each blob id, one `git cat-file --batch` for all; CoverageError for anything git cannot say."""
+    try:
+        r = subprocess.run(["git", "--no-lazy-fetch", "-C", repo, "cat-file", "--batch"], input="".join(f"{o}\n" for o in oids).encode(),
+                           capture_output=True, timeout=GIT_TIMEOUT_S, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CoverageError(f"git cat-file could not run ({type(e).__name__})") from None
+    if r.returncode != 0:
+        raise CoverageError(f"git cat-file failed: {r.stderr.decode(errors='replace').strip()[:200] or r.returncode}")
+    out, data, at = {}, r.stdout, 0
+    for oid in oids:
+        end = data.find(b"\n", at)
+        fields = data[at:end].split(b" ") if end >= 0 else []
+        if len(fields) != 3 or fields[1] != b"blob":
+            raise CoverageError(f"git cat-file did not give blob {oid[:12]}")
+        size = int(fields[2])
+        out[oid] = data[end + 1:end + 1 + size]
+        at = end + 1 + size + 1
+    return out
+
+
+def writers_problem(repo: str, head: str, path: str) -> str:
+    """"" when the writers file at `path` in `head` holds exactly what the drain writes, else the first thing that does not: a JSON object
+    (each key once) whose every key is "<path>#<heading>" with <path> a regular file at the head and <heading> a section heading of that
+    file as the assembler reads slices (parse_slice), and whose value has exactly the fields agent, host and observed: agent a login and
+    host a host as the carrier's roster spells them, observed a calendar date YYYY-MM-DD. A reviewer cannot page thousands of such keys,
+    and a machine can say whether each is true of the tree it is committed in. Fail closed: a blob that cannot be read, a file that
+    is no slice, a key the head does not hold, is a reason, never a pass. Keys are checked in the file's order."""
+    from assembler.slices import parse_slice
+    from gzcoord.carrier.roster import HOST_RE, LOGIN_RE
+    try:
+        tree = _tree_blobs(repo, head)
+        mode, oid = tree.get(path, ("", ""))
+        if mode not in ("100644", "100755") or not oid:
+            return f"{path}: no regular file at the head"
+        doc_bytes = _blobs(repo, [oid])[oid]
+        if len(doc_bytes) > MAX_WRITERS_BYTES:
+            return f"{path}: {len(doc_bytes)} bytes, over the {MAX_WRITERS_BYTES} it may hold"
+        try:
+            doc = json.loads(doc_bytes.decode("utf-8"), object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+        except (ValueError, RecursionError) as e:
+            return f"{path}: not JSON with each key once ({e})"
+        if not isinstance(doc, dict):
+            return f"{path}: not a JSON object"
+        slice_oids: dict[str, str] = {}
+        for key in doc:
+            file, hash_, heading = key.partition("#")
+            entry = tree.get(file)
+            if not hash_ or not heading or entry is None or entry[0] not in ("100644", "100755") or not entry[1]:
+                return f"{path}: key {key[:200]!r} does not name '<file>#<heading>' of a file at the head"
+            slice_oids[file] = entry[1]
+        texts = _blobs(repo, sorted(set(slice_oids.values())))
+        sections: dict[str, set[str]] = {}
+        for key, value in doc.items():
+            file, _, heading = key.partition("#")
+            if file not in sections:
+                try:
+                    sections[file] = set(parse_slice(texts[slice_oids[file]].decode("utf-8"))[1])
+                except UnicodeDecodeError:
+                    sections[file] = set()
+            if heading not in sections[file]:
+                return f"{path}: key {key[:200]!r}: the file has no `## {heading[:80]}` section at the head"
+            if not isinstance(value, dict) or set(value) != WRITER_FIELDS:
+                return f"{path}: key {key[:200]!r}: the value is not an object of exactly agent, host and observed"
+            agent, host, observed = value["agent"], value["host"], value["observed"]
+            if not (isinstance(agent, str) and LOGIN_RE.fullmatch(agent)):
+                return f"{path}: key {key[:200]!r}: agent {str(agent)[:40]!r} is not a login"
+            if not (isinstance(host, str) and HOST_RE.fullmatch(host)) or host == UNKNOWN_HOST:
+                return f"{path}: key {key[:200]!r}: host {str(host)[:40]!r} is not a host"
+            try:
+                if not (isinstance(observed, str) and _ISO_DATE.fullmatch(observed)):
+                    raise ValueError(observed)
+                datetime.date.fromisoformat(observed)
+            except ValueError:
+                return f"{path}: key {key[:200]!r}: observed {str(observed)[:40]!r} is not a date YYYY-MM-DD"
+        return ""
+    except CoverageError as e:
+        return f"{path}: cannot be read at the head ({e})"

@@ -967,3 +967,28 @@ table's `status` row now names the section. Built by python-dev in #792
 (j293, fabric-h2's request; `tools/fabric/control/fleet_hold.py`),
 merged 2026-12-06; the row was review finding F2 there, deferred to this
 record; recorded by fabric-coordinator, job j1278.
+
+### Amendment 2026-12-22 — The tokens read gives a per-day series by the account at request time, and when the login worked
+
+The owner (2026-12-21) asked for the fleet's token statistics per login
+and per provider account. The `tokens` read summed a login's whole
+window, and `fabric-ctl` grouped it under the account signed in at the
+time of the read, so a login moved by `fabric-accounts assign` or the
+switch controller had its past spend counted on its new account. #925
+extends the op with optional fields only, no new op: `days_series`, one
+entry per UTC day and account, the account being the one signed in when
+the request was made, from a per-login `account_log` the login's own
+agentd appends when its identity read sees a change (a fingerprint
+label and a time, never a token), and `unknown` for a time the log does
+not cover; each day carries cache use (cache_hit, cache writes split
+into 5-minute, 1-hour and unsplit, cold requests and their equivalent)
+for the direct and broker paths apart; `concurrency`, the UTC hours the
+login made a request in and its peak requests in one minute.
+`fabric-ctl <login|all> tokens --by day|account` renders them; the
+default table is unchanged but for a total line. A field an older
+agentd does not send reads `unknown` in the table and in `--json`,
+never 0, and each total says "N of M answered". The window is read by
+a rescan of the transcripts, no persisted rollup: 0.5 s for 7 days and
+3.5 s for 30 on a real account, inside the op's 60 s budget. Built by
+python-dev in #925 (j224); recorded by fabric-coordinator, jobs j1607
+and j1621.
