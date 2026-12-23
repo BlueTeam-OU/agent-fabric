@@ -364,6 +364,18 @@ class Tables(unittest.TestCase):
             out = ctl.table("tokens", rs)
             self.assertNotIn("\x1b", out, field)
             self.assertIn("\\x1b]0;owned\\x07", out, f"{field}: shown escaped, so the case reached the cell")
+        # A tokens section whose status is text an account sent, and one that answered too large: said, escaped, and not counted as answered.
+        evil = "\x1b]0;owned\x07"
+        silent = [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": {"status": evil}}),
+                  reply("b", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}},
+                                        "tokens": {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, 0.5), "broker": cell(0, 0),
+                                                   "days_series": "too-large", "concurrency": "too-large"}})]
+        for by in ("day", "account"):
+            out = ctl.table("tokens", ctl.rows(placed("a", "b"), silent), by)
+            self.assertNotIn("\x1b", out, by)
+            self.assertIn("tokens \\x1b]0;owned\\x07", out, f"{by}: the status shown escaped, so the case reached the line")
+            self.assertRegex(out, re.compile(r"^b\s+too large to answer", re.M), by)
+            self.assertIn("0 of 2 answered", out, f"{by}: a series that was too large is no answer")
         # A count or the peak that is text an account sent: escaped like the account and the hours beside it, in this table as in the default one.
         for field in ("count", "peak"):
             evil = "\x1b]0;owned\x07"

@@ -108,9 +108,13 @@ def observe(state: str, home: str | None = None, now_ms: float | None = None) ->
 
 
 def account_at(entries: list[tuple[float, str]] | None) -> Callable[[float], str]:
-    """ts (epoch ms) -> the account signed in then: the last line at or before ts by time, `unknown` before the first line
-    or when the log could not be read."""
-    seq = sorted(entries or [], key=lambda e: e[0])
+    """ts (epoch ms) -> the account signed in then: the last line at or before ts, `unknown` before the first line or when the
+    log could not be read. The lines are walked in the order they were written and each time is raised to the one before it: a
+    clock that ran fast and was corrected leaves a line from the future, and the line written after it (the login's move) governs
+    from there on, not the account the login has left. Only the skew window itself is lost to `unknown`."""
+    seq: list[tuple[float, str]] = []
+    for t, acct in entries or []:
+        seq.append((max(t, seq[-1][0]) if seq else t, acct))
     times = [t for t, _ in seq]
 
     def at(ts: float) -> str:

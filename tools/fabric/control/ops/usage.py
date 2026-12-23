@@ -685,6 +685,29 @@ def ledger_tokens(file: str, since: float, now: float, codex: codex_stats.Tally 
             "ledger": {"status": "ok", "rows": counted, "unknown": unknown, "skipped": skipped, "undated": undated}}
 
 
+# The relay refuses a message over 128 KiB and a reply travels as a JSON string inside one, so the answer is kept well under it: past this
+# a 90-day window of a login that worked most hours on a few models (150 KB) would lose every field with it, the old ones too.
+REPLY_BUDGET = 96 * 1024
+TOO_LARGE = "too-large"
+
+
+def fit(result: dict[str, Any]) -> None:
+    """Keep the reply inside REPLY_BUDGET: first the per-model detail of each day (the `--by` tables read none of it), then, if that
+    is not enough, the day series and the hours, which then read `too-large`: said, never absent, so a caller does not take a
+    login that worked for one that did nothing. What the op answered before the series is never what is dropped."""
+    def size() -> int:
+        return len(json.dumps(result, separators=(",", ":")))
+    if size() <= REPLY_BUDGET or not isinstance(result.get("days_series"), list):
+        return
+    for entry in result["days_series"]:
+        for path in ("claude", "broker"):
+            entry[path].pop("models", None)
+    result["days_series_models"] = "omitted"
+    if size() > REPLY_BUDGET:
+        result["days_series"] = TOO_LARGE
+        result["concurrency"] = TOO_LARGE
+
+
 def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None = None, state: str | None = None) -> dict:
     """The models' tokens from the session transcripts and, with `state` (the login's state directory), the
     dispatch ledger's beside them (ledger_tokens). Without `state` the ledger is not read: a caller that names
@@ -715,6 +738,7 @@ def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None
     if windows is not None:
         # Per account, as the session's sign-in names it (unknown when it names none): the windows are that account's.
         result["codex"]["usage"] = {windows.get("account") or codex_stats.UNKNOWN: {k: v for k, v in windows.items() if k != "account"}}
+    fit(result)
     return result
 
 

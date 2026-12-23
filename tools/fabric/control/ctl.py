@@ -2167,7 +2167,7 @@ def _answered(rs: Any, field: str | None = None) -> str:
     reply, or whose section failed, is in M and not in N: the total beside it is then of the answering logins only, and says so."""
     rs = list(rs)
     n = sum(1 for r in rs if r["status"] == "ok" and dig(r.get("tokens"), "status") in ("ok", "no-records")
-            and (field is None or dig(r.get("tokens"), field) not in ("unknown", UNDEFINED, None) or dig(r.get("tokens"), "status") == "no-records"))
+            and (field is None or dig(r.get("tokens"), field) not in ("unknown", "too-large", UNDEFINED, None) or dig(r.get("tokens"), "status") == "no-records"))
     return f"{n} of {len(rs)} answered"
 
 
@@ -2247,7 +2247,7 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
             if r["status"] == "ok" and isinstance(c, dict) and isinstance(c.get("hours"), list):
                 for h in c["hours"]:
                     at_once[esc(h)] = at_once.get(esc(h), 0) + 1
-                lines.append(f"{pad_end(esc(r['account']), 22)} {pad_start(S(len(c['hours'])), 12)} {pad_start(esc(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
+                lines.append(f"{pad_end(esc(r['account']), 22)} {pad_start(esc(len(c['hours'])), 12)} {pad_start(esc(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
         if at_once:
             peak = max(at_once.values())
             lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
@@ -2260,7 +2260,7 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
                 who = e.get("account") if isinstance(e, dict) else None
                 if who is None:
                     continue
-                g = by_acct.setdefault(S(who), {"logins": {}, "sum": {}})
+                g = by_acct.setdefault(esc(who), {"logins": {}, "sum": {}})
                 g["logins"][r["account"]] = True
                 add(g["sum"], e.get("claude"))
         total = sum(g["sum"].get("equiv", 0) for g in by_acct.values())
@@ -2274,8 +2274,11 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
                                   + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}   {_answered(rs, 'days_series')}"))
         lines.append(f"fleet: {M(total)} claude equiv, {_answered(rs, 'days_series')}")
     for r in silent:
-        why = "unknown (its control agent predates the per-day series)" if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok" else \
-            r["status"] if r["status"] != "ok" else f"tokens {S(nullish(dig(r.get('tokens'), 'status'), '-'))}"
+        if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok":
+            why = ("too large to answer (ask for fewer --days)" if dig(r.get("tokens"), "days_series") == "too-large"
+                   else "unknown (its control agent predates the per-day series)")
+        else:
+            why = esc(r["status"]) if r["status"] != "ok" else f"tokens {esc(nullish(dig(r.get('tokens'), 'status'), '-'))}"
         lines.append(f"{pad_end(r['account'], 22)} {why}")
     return lines
 

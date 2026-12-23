@@ -949,6 +949,37 @@ class Tokens(Base):
         r = ops.tokens(h, now=now)
         self.assertEqual((r["status"], r["claude"]["requests"], r["claude"]["input"]), ("ok", 3, 1000), "the damaged counts are no counts; the valid request is counted")
 
+    def test_a_busy_ninety_day_window_keeps_the_reply_inside_the_relays_limit_and_says_what_it_dropped(self):
+        """An hour of requests on three models for 90 days is 150 KB of series: the relay refuses a message over 128 KiB and the old
+        fields would have gone with it."""
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 3, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 5, "output_tokens": 1}
+        lines = []
+        for i in range(90 * 24):
+            for m, model in enumerate(("claude-opus-5", "claude-sonnet-5", "acme/broker-model")):
+                lines.append(json.dumps({"type": "assistant", "timestamp": iso(now - 3600000 * i - 60000 * m - 1000), "requestId": f"r{i}-{m}",
+                                         "message": {"id": f"m{i}-{m}", "model": model, "usage": use}}))
+        write(os.path.join(proj, "s.jsonl"), "\n".join(lines) + "\n")
+        r = ops.tokens(h, days=90, now=now)
+        size = len(json.dumps(r, separators=(",", ":")))
+        self.assertLessEqual(size, usage_mod.REPLY_BUDGET, size)
+        self.assertEqual(r["claude"]["requests"], 90 * 24 * 2, "what the op answered before the series is whole")
+        self.assertEqual(r["days_series_models"], "omitted")
+        self.assertTrue(all("models" not in e["claude"] for e in r["days_series"]) and sum(e["claude"]["requests"] for e in r["days_series"]) == 90 * 24 * 2)
+        small = ops.tokens(h, days=7, now=now)
+        self.assertNotIn("days_series_models", small, "the control: a week keeps its models")
+        self.assertTrue(any(e["claude"].get("models") for e in small["days_series"]))
+        was = usage_mod.REPLY_BUDGET
+        usage_mod.REPLY_BUDGET = 4000
+        try:
+            tiny = ops.tokens(h, days=90, now=now)
+        finally:
+            usage_mod.REPLY_BUDGET = was
+        self.assertEqual((tiny["days_series"], tiny["concurrency"], tiny["claude"]["requests"]), ("too-large", "too-large", 90 * 24 * 2), "past that, said too-large, and the old fields stand")
+
     def test_the_clock_stepping_back_does_not_make_every_identity_read_append(self):
         """The newest time is not the last line written once the clock was corrected: observe compares with the file's last line."""
         h = self.home()
@@ -972,8 +1003,9 @@ class Tokens(Base):
         with open(os.path.join(state, ops.account_log.FILE), encoding="utf-8") as fh:
             self.assertEqual(len(fh.read().splitlines()), 2)
         self.assertTrue(ops.account_log.observe(state, h, t0 + 120000), "the control: in range, the move to c is written")
-        self.assertEqual((at(t0 + 60000), at(t0 + 2 * 3600000)), (f"sign-in:{hashlib.sha256(b'b@example.org').hexdigest()[:12]}", f"sign-in:{hashlib.sha256(b'a@example.org').hexdigest()[:12]}"),
-                         "by time the lines are ordered whatever order they were written in")
+        b_label = f"sign-in:{hashlib.sha256(b'b@example.org').hexdigest()[:12]}"
+        self.assertEqual((at(t0 + 60000), at(t0 + 3600000), at(t0 + 2 * 3600000)), ("unknown", b_label, b_label),
+                         "the login moved to b after the fast line was written: b governs from the fast stamp on, not the account it left; the skew window itself is unknown")
 
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000
