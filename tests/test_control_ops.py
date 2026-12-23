@@ -964,8 +964,8 @@ class Tokens(Base):
                                          "message": {"id": f"m{i}-{m}", "model": model, "usage": use}}))
         write(os.path.join(proj, "s.jsonl"), "\n".join(lines) + "\n")
         r = ops.tokens(h, days=90, now=now)
-        size = len(json.dumps(r, separators=(",", ":")))
-        self.assertLessEqual(size, usage_mod.REPLY_BUDGET, size)
+        size = len(json.dumps(json.dumps(r, separators=(",", ":"))))
+        self.assertLessEqual(size, usage_mod.REPLY_BUDGET, "as the relay sees it: a JSON string inside the message")
         self.assertEqual(r["claude"]["requests"], 90 * 24 * 2, "what the op answered before the series is whole")
         self.assertEqual(r["days_series_models"], "omitted")
         self.assertTrue(all("models" not in e["claude"] for e in r["days_series"]) and sum(e["claude"]["requests"] for e in r["days_series"]) == 90 * 24 * 2)
@@ -979,6 +979,17 @@ class Tokens(Base):
         finally:
             usage_mod.REPLY_BUDGET = was
         self.assertEqual((tiny["days_series"], tiny["concurrency"], tiny["claude"]["requests"]), ("too-large", "too-large", 90 * 24 * 2), "past that, said too-large, and the old fields stand")
+
+    def test_the_reply_budget_counts_what_escaping_adds_in_the_message_that_carries_it(self):
+        """Quotes are two bytes in the reply and four in the message it travels in: 30000 of them are 60 KB plain and 120 KB sent."""
+        def reply(pad):
+            return {"claude": {"requests": 1}, "pad": pad, "days_series": [{"claude": {"models": {"m": {}}}, "broker": {"models": {}}}], "concurrency": {"hours": [], "peak_per_minute": 0}}
+        quiet = reply('"' * 10000)
+        usage_mod.fit(quiet)
+        self.assertIsInstance(quiet["days_series"], list, "the control: 20 KB sent is inside the budget and nothing is dropped")
+        loud = reply('"' * 30000)
+        usage_mod.fit(loud)
+        self.assertEqual((loud["days_series"], loud["concurrency"], loud["claude"]), ("too-large", "too-large", {"requests": 1}))
 
     def test_the_clock_stepping_back_does_not_make_every_identity_read_append(self):
         """The newest time is not the last line written once the clock was corrected: observe compares with the file's last line."""
@@ -1006,6 +1017,12 @@ class Tokens(Base):
         b_label = f"sign-in:{hashlib.sha256(b'b@example.org').hexdigest()[:12]}"
         self.assertEqual((at(t0 + 60000), at(t0 + 3600000), at(t0 + 2 * 3600000)), ("unknown", b_label, b_label),
                          "the login moved to b after the fast line was written: b governs from the fast stamp on, not the account it left; the skew window itself is unknown")
+        # An older line before the fast one: the skew window is still unknown, not the account two moves back.
+        x = "sign-in:" + "1" * 12
+        a_label = f"sign-in:{hashlib.sha256(b'a@example.org').hexdigest()[:12]}"
+        longer = ops.account_log.account_at([(t0 - 5 * 3600000, x), (t0 + 3600000, a_label), (t0, b_label)])
+        self.assertEqual([longer(t0 - 6 * 3600000), longer(t0 - 3600000), longer(t0), longer(t0 + 1800000), longer(t0 + 3600000)],
+                         ["unknown", x, "unknown", "unknown", b_label])
 
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000

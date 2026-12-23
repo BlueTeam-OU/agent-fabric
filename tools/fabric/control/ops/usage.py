@@ -696,7 +696,8 @@ def fit(result: dict[str, Any]) -> None:
     is not enough, the day series and the hours, which then read `too-large`: said, never absent, so a caller does not take a
     login that worked for one that did nothing. What the op answered before the series is never what is dropped."""
     def size() -> int:
-        return len(json.dumps(result, separators=(",", ":")))
+        # As it is sent: a reply is a JSON string inside the message, so every quote and backslash a model name holds is escaped again.
+        return len(json.dumps(json.dumps(result, separators=(",", ":"))))
     if size() <= REPLY_BUDGET or not isinstance(result.get("days_series"), list):
         return
     for entry in result["days_series"]:

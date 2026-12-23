@@ -111,13 +111,20 @@ def account_at(entries: list[tuple[float, str]] | None) -> Callable[[float], str
     """ts (epoch ms) -> the account signed in then: the last line at or before ts, `unknown` before the first line or when the
     log could not be read. The lines are walked in the order they were written and each time is raised to the one before it: a
     clock that ran fast and was corrected leaves a line from the future, and the line written after it (the login's move) governs
-    from there on, not the account the login has left. Only the skew window itself is lost to `unknown`."""
+    from the fast stamp on, not the account the login has left. The window between the corrected stamp and the fast one holds
+    stamps of both clocks, which no line can tell apart: it is `unknown`, whatever line stands before it."""
     seq: list[tuple[float, str]] = []
+    skew: list[tuple[float, float]] = []
     for t, acct in entries or []:
-        seq.append((max(t, seq[-1][0]) if seq else t, acct))
+        if seq and t < seq[-1][0]:
+            skew.append((t, seq[-1][0]))
+            t = seq[-1][0]
+        seq.append((t, acct))
     times = [t for t, _ in seq]
 
     def at(ts: float) -> str:
+        if any(lo <= ts < hi for lo, hi in skew):
+            return UNKNOWN
         i = bisect.bisect_right(times, ts)
         return seq[i - 1][1] if i else UNKNOWN
     return at
