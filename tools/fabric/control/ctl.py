@@ -4,7 +4,7 @@ post one request on the control channel, read the replies, print them
 bin/fabric-ctl runs this on the pinned Python).
 
     fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|recall|host|disk|accounts|ping] [--json] [--timeout S]
-    fabric-ctl <login|all> tokens [--days N] [--by day|account]
+    fabric-ctl <login|all> tokens [--days N] [--by day|account|cache]
     fabric-ctl <login|all> activity [--days N]
     fabric-ctl <login|all> memory --out <dir>
     fabric-ctl <login|all> upgrade claude [--version V] | upgrade fabric
@@ -192,9 +192,10 @@ VERBS: tuple[Verb, ...] = (
     _read("accounts", "Each observed Claude account's windows: session, weekly, per-model weekly."),
     _read("ping", "Whether each control agent answers, and how fast. Waits 5 s by default."),
     Verb("tokens", "Each login's spend from its own session records, grouped by Claude account with its share.", "fabric-ctl all tokens --days 7",
-         usage=(("<login|all> tokens [--days N] [--by day|account]", None),), args="[--days N] [--by day|account]",
+         usage=(("<login|all> tokens [--days N] [--by day|account|cache]", None),), args="[--days N] [--by day|account|cache]",
          options=(("--days N", "the window, a positive number of days"),
-                  ("--by day|account", "per UTC day (requests, cache use, hours worked, peak a minute) or per provider account at request time, "
+                  ("--by day|account|cache", "per UTC day (requests, cache use, hours worked, peak a minute), per provider account at request time, "
+                                       "or the prompt cache's use per login and per account (hit rate, writes by lifetime, cold requests), "
                                        "with each total saying how many logins answered it")) + COMMON),
     Verb("activity", "Each login's counts per UTC day from what only it holds: sessions, active hours, compactions, subagent dispatches by class, refusals, job transitions, GZCoord messages.",
          "fabric-ctl all activity --days 7", usage=(("<login|all> activity [--days N]", None),), args="[--days N]",
@@ -373,7 +374,7 @@ def verbs_listing(verb: str | None = None) -> list[str]:
 
 USAGE = render_usage()
 
-TOKENS_BY = ("day", "account")
+TOKENS_BY = ("day", "account", "cache")
 VALUE_OPTIONS = ("--by", "--via", "--timeout", "--out", "--since", "--until", "--section", "--days", "--version", "--expect", "--topic", "--project", "--priority", "--role")
 
 
@@ -2192,6 +2193,58 @@ def _series(r: dict) -> list | None:
     return s if r["status"] == "ok" and isinstance(s, list) else None
 
 
+CACHE_SUMS = ("requests", "input", "cache_write", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit", "cold_requests", "cold_equiv")
+
+
+def _cache_sum(entries: list) -> dict[str, Any]:
+    """The cache counts of the claude path over a login's (or an account's) day entries. A count an entry does not carry as a
+    finite number (an agentd older than the split) leaves that sum None, shown as a dash: never a zero that was not measured."""
+    out: dict[str, Any] = {k: 0 for k in CACHE_SUMS}
+    for e in entries:
+        c = e.get("claude") if isinstance(e, dict) else None
+        for k in CACHE_SUMS:
+            v = dig(c, k)
+            if out[k] is None or not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+                out[k] = None
+            else:
+                out[k] += v
+    # Recomputed from the sums: a mean of the days' rates would weigh a quiet day like a busy one.
+    total = None if None in (out["input"], out["cache_write"], out["cache_read"]) else out["input"] + out["cache_write"] + out["cache_read"]
+    out["hit"] = None if total is None else (out["cache_read"] / total if total else None)
+    return out
+
+
+def _cache_cells(s: dict[str, Any]) -> list[str]:
+    def n(k: str) -> str:
+        return "-" if s[k] is None else _magnitude(s[k])
+    hit = "-" if s["hit"] is None else f"{math.floor(100 * s['hit'] + 0.5)}%"
+    return [n("requests"), hit, n("cache_write"), n("cache_write_5m"), n("cache_write_1h"), n("cache_write_unsplit"), n("cold_requests"), n("cold_equiv")]
+
+
+def _cache_rows(rs: list, answering: list) -> list[str]:
+    head = ["requests", "hit", "cache wr", "wr 5m", "wr 1h", "unsplit", "cold req", "cold eq"]
+    cols = " ".join(pad_start(h, 8) for h in head)
+    lines = [f"{pad_end('login', 22)} {pad_end('claude account (when asked)', 28)} {cols}"]
+    by_acct: dict[str, list] = {}
+    logins: dict[str, set] = {}
+    for r in answering:
+        mine = [e for e in _series(r) if isinstance(e, dict)]
+        lines.append(trim_end(f"{pad_end(esc(r['account']), 22)} {pad_end('', 28)} " + " ".join(pad_start(c, 8) for c in _cache_cells(_cache_sum(mine)))))
+        for e in mine:
+            who = e.get("account")
+            if who is not None:
+                by_acct.setdefault(esc(who), []).append(e)
+                logins.setdefault(esc(who), set()).add(r["account"])
+    lines.append(f"logins: {_answered(rs, 'days_series')}")
+    lines.append("")
+    lines.append(f"{pad_end('claude account (when asked)', 51)} {cols}")
+    for name in sorted(by_acct, key=lambda n: (n == "unknown", collate(n))):
+        lines.append(trim_end(f"{pad_end(esc(name), 51)} " + " ".join(pad_start(c, 8) for c in _cache_cells(_cache_sum(by_acct[name])))
+                              + f"  {esc(','.join(sorted(logins[name])))}"))
+    lines.append(f"accounts: {_answered(rs, 'days_series')}; cold = requests whose cache read was 0, cold eq their equivalents")
+    return lines
+
+
 def _table_tokens_by(rs: list, by: str) -> list[str]:
     def M(n: Any) -> str:
         return _magnitude(n)
@@ -2251,6 +2304,8 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
         if at_once:
             peak = max(at_once.values())
             lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
+    elif by == "cache":
+        lines.extend(_cache_rows(rs, answering))
     else:
         head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
         lines.append(f"{pad_end('claude account (when asked)', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('share', 6)}")

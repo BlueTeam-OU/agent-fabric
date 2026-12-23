@@ -1,5 +1,5 @@
 usage: fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|recall|host|disk|accounts|ping] [--json] [--timeout S]
-       fabric-ctl <login|all> tokens [--days N] [--by day|account]
+       fabric-ctl <login|all> tokens [--days N] [--by day|account|cache]
        fabric-ctl <login|all> activity [--days N]
        fabric-ctl <login|all> memory --out <dir>
        fabric-ctl <login|all> upgrade claude [--version V]
