@@ -306,7 +306,9 @@ DEFAULT_SHAPE = """For paths you treated alike (a memory drain's thousand), "cov
  "default": {"status": "read|not read", "reason": "<why, when not read; else an empty string>"}
 the entry of every path of the range the "paths" array does not name; a path you name keeps its own entry, and a path
 outside the range is refused. Name only the paths that differ, and "default" is then required. Otherwise "default" is
-null. A "not read" default keeps the review from counting as coverage of the head."""
+null. A "not read" default keeps the review from counting as coverage of the head. One exception: a drain writers
+file ("drain-writers.json") marked "not read" with the reason "machine-checked" is checked by its shape against the
+head instead, and counts only where that check passes."""
 
 
 def answer_shape() -> str:

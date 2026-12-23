@@ -41,6 +41,7 @@ DEFAULT_SLICE_BUDGET_TOKENS = 1800
 
 
 UNKNOWN_ORIGIN = "unknown"  # the group of an oversized claim whose evidence names no login
+UNKNOWN_HOST = "unknown"   # what an origin row that names no host is given: a placeholder, never a host a writer may be recorded at (drain_writers.UNKNOWN_HOST, review_coverage.UNKNOWN_HOST: test_drain_writers_held pins the three equal)
 CHARS_PER_TOKEN = 4  # rough, and only used to decide when to split a slice
 
 
@@ -280,12 +281,12 @@ IndexEntry = TypedDict("IndexEntry", {"path": str, "description": str, "class": 
 def origin_of_row(row: dict[str, Any]) -> Origin:
     """The origin record for one observation row."""
     if row.get("agent") or "clone_id" not in row:
-        origin = {"agent": row.get("agent") or "unresolved", "host": row.get("host") or "unknown"}
+        origin = {"agent": row.get("agent") or "unresolved", "host": row.get("host") or UNKNOWN_HOST}
         for key in ("project", "working_copy"):
             if row.get(key):
                 origin[key] = str(row[key])
         return origin
-    return {"clone_id": row.get("clone_id") or "unresolved", "host": row.get("host") or "unknown"}
+    return {"clone_id": row.get("clone_id") or "unresolved", "host": row.get("host") or UNKNOWN_HOST}
 
 
 def origin_key(origin: dict[str, Any]) -> tuple:
@@ -671,7 +672,7 @@ def owners_of(run: Run, claim: dict[str, Any]) -> list[tuple[str, str, str]]:
     for h in claim.get("evidence") or []:
         o = run.origins.get(h) or {}
         if o.get("agent") and o["agent"] != "unresolved":
-            found.append((o["agent"], o.get("host") or "unknown", h))
+            found.append((o["agent"], o.get("host") or UNKNOWN_HOST, h))
     return found
 
 

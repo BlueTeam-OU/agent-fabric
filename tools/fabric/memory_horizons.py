@@ -28,7 +28,7 @@ CONTRACT
                                                  sections that no longer exist dropped from the scopes this drain read; a
                                                  failure to write is the caller's to report and never turns into a listing.
                                                  Two drains of one login at once lose one's reads (read, then replace)
-  keys are the drain report's own: "<slice as the report names it>#<heading>" (the keys of `section_writers`)"""
+  keys are the drain report's own: "<slice as the report names it>#<heading>" (the keys of the writers files, drain_writers)"""
 from __future__ import annotations
 
 import datetime
