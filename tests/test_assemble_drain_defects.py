@@ -34,7 +34,7 @@ def report(out: str) -> dict:
 
 
 COORD = "fabric-coordinator"
-WF = {"class": "workflow", "topic": "w", "title": "T", "body": "The body.", "evidence": ["h1"]}
+WF = {"class": "workflow", "topic": "w", "title": "T", "body": "The body.", "evidence": ["h1"], "observed_at": "2026-11-01"}
 
 
 def fabric_proj(out: str, role: str, *rest: str) -> str:

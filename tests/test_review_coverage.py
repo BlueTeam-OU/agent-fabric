@@ -708,11 +708,13 @@ def main() -> int:
             json.dump({"version": 1, "projects": {
                 "widget": {"remotes": ["https://github.com/acme/drained"], "memory": ".agent-fabric/memory"},
                 "blueteam-fabric": {"remotes": ["https://github.com/acme/operator"], "memory": ".agent-fabric/memory"},
-                "held": {"remotes": ["https://github.com/acme/held"], "memory": "operator"}}}, f)
+                "held": {"remotes": ["https://github.com/acme/held"], "memory": "projects/held/memory"},
+                "garbled": {"remotes": ["https://github.com/acme/garbled"], "memory": "operator"}}}, f)
         wenv = {"AGENT_FABRIC_OPERATOR": opw}
         check("a project's repository: the writers file at its corpus root", rc.writers_files_for("acme/drained", wenv) == [WF], rc.writers_files_for("acme/drained", wenv))
         check("(any case)", rc.writers_files_for("Acme/Drained", wenv) == [WF])
-        check("the operator's repository: its field corpus too", rc.writers_files_for("acme/operator", wenv) == [WF, "memory/drain-writers.json"], rc.writers_files_for("acme/operator", wenv))
+        check("the operator's repository: its field corpus too, and the corpus of each project it holds (a misdeclared one has none named, and costs no other)",
+              rc.writers_files_for("acme/operator", wenv) == [WF, "memory/drain-writers.json", "projects/held/memory/drain-writers.json"], rc.writers_files_for("acme/operator", wenv))
         check("a project whose corpus the operator holds: no writers file here", rc.writers_files_for("acme/held", wenv) == [], rc.writers_files_for("acme/held", wenv))
         check("a repository the registry does not hold: none", rc.writers_files_for("acme/else", wenv) == [])
         check("no registry: none, never a guess", rc.writers_files_for("acme/drained", {"AGENT_FABRIC_OPERATOR": os.path.join(imp_tmp, "nowhere")}) == [])

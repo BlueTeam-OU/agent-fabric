@@ -1710,9 +1710,9 @@ def test_a_section_a_correction_replaced_in_another_part_loses_its_writer(tmp: s
     lives in another budget part removed it there, and its writer stayed in the report, naming a heading no slice holds."""
     big = "y " * 900
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "domain", "topic": "grow", "title": "First", "body": big, "evidence": ["h1"]},
-        {"class": "domain", "topic": "grow", "title": "Second", "body": big, "evidence": ["h2"]},
-        {"class": "domain", "topic": "grow", "title": "Third", "body": "Small.", "evidence": ["h2"]}])})
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "First", "body": big, "evidence": ["h1"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second", "body": big, "evidence": ["h2"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Third", "body": "Small.", "evidence": ["h2"]}])})
     with_agents(drain, {"h1": "dev-01", "h2": "dev-01", "h3": "dev-02"})
     assert run_assemble(drain, claims_dir, out, "--budget", "500").returncode == 0
     parts = {n: read(dom(out, "alpha", "domain", n)) for n in os.listdir(dom(out, "alpha", "domain")) if n.startswith("grow")}
@@ -1720,7 +1720,7 @@ def test_a_section_a_correction_replaced_in_another_part_loses_its_writer(tmp: s
     assert "## First" not in parts[holder] and "## Third" in parts[holder], "precondition: Second shares a part with Third, apart from First"
     heads = lambda: sorted(k.partition("#")[2] for k in writers_of(out))
     assert "Second" in heads(), heads()
-    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "grow", "title": "Second, corrected", "merge_target": "Second",
+    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second, corrected", "merge_target": "Second",
                                       "body": "Less than thought.", "evidence": ["h3"]}])
     proc = run_assemble(drain, claims_dir, out, "--budget", "500")
     assert proc.returncode == 0 and "RETIRED in another part" in proc.stderr, proc.stderr
@@ -1733,9 +1733,9 @@ def test_a_section_written_and_retired_in_one_drain_leaves_no_writer(tmp: str) -
     only, so the key this run recorded itself came back through the merge."""
     big = "y " * 900
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "domain", "topic": "grow", "title": "Third", "body": "Small.", "evidence": ["h1"]},
-        {"class": "domain", "topic": "grow", "title": "Second", "body": big, "evidence": ["h1"]},
-        {"class": "domain", "topic": "grow", "title": "Second, corrected", "merge_target": "Second", "body": big, "evidence": ["h3"]}])})
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Third", "body": "Small.", "evidence": ["h1"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second", "body": big, "evidence": ["h1"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second, corrected", "merge_target": "Second", "body": big, "evidence": ["h3"]}])})
     with_agents(drain, {"h1": "dev-01", "h3": "dev-02"})
     proc = run_assemble(drain, claims_dir, out, "--budget", "500")
     assert proc.returncode == 0, proc.stderr
@@ -1748,9 +1748,9 @@ def test_a_section_written_and_retired_in_one_drain_leaves_no_writer(tmp: str) -
 def test_a_copy_dropped_from_the_carried_file_loses_its_writer(tmp: str) -> None:
     """The copy of a section dropped from a moved-in file takes its recorded writer with it; the section that stays keeps
     its own (a writer is recorded under the path the section now lives at)."""
-    one = {"class": "workflow", "topic": "alpha-one", "title": "One", "body": "First way.", "evidence": ["h1"]}
-    two = {"class": "workflow", "topic": "alpha-two", "title": "Two", "body": "Second way.", "evidence": ["h2"]}
-    three = {"class": "workflow", "topic": "three", "title": "Three", "body": "Third way.", "evidence": ["h3"]}
+    one = {"observed_at": "2026-09-18", "class": "workflow", "topic": "alpha-one", "title": "One", "body": "First way.", "evidence": ["h1"]}
+    two = {"observed_at": "2026-09-18", "class": "workflow", "topic": "alpha-two", "title": "Two", "body": "Second way.", "evidence": ["h2"]}
+    three = {"observed_at": "2026-09-18", "class": "workflow", "topic": "three", "title": "Three", "body": "Third way.", "evidence": ["h3"]}
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [one])})
     with_agents(drain, {"h1": "dev-01", "h2": "dev-01", "h3": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
@@ -1977,6 +1977,21 @@ def test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_
     assert "section_moves" not in report, "a hand-off to the merge, not a record"
 
 
+def test_a_writer_without_a_host_or_an_observed_date_is_not_recorded_and_a_whole_one_is(tmp: str) -> None:
+    """The gate checks the writers file by a closed shape (agent, host, observed), and ADR-050 rule 3 routes a section with no entry to the
+    running holder: an entry missing a field was one the gate refused for the whole file, and a placeholder would be a forged writer."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "workflow", "topic": "whole", "title": "Whole", "body": "one", "evidence": ["h1"], "observed_at": "2026-09-18"},
+        {"class": "workflow", "topic": "nohost", "title": "No host", "body": "two", "evidence": ["h2"], "observed_at": "2026-09-18"},
+        {"class": "workflow", "topic": "nodate", "title": "No date", "body": "three", "evidence": ["h1"]}])})
+    with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"content_hash": "h1", "agent": "python-dev-03", "host": "hostA"}) + "\n")
+        fh.write(json.dumps({"content_hash": "h2", "agent": "python-dev-04"}) + "\n")
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    assert {k.partition("#")[2]: v for k, v in writers_of(out).items()} == {"Whole": {"agent": "python-dev-03", "host": "hostA", "observed": "2026-09-18"}}, writers_of(out)
+    assert all(os.path.exists(proj(out, "alpha", "workflow", f"{t}.md")) for t in ("whole", "nohost", "nodate")), "precondition: all three sections were written"
+
+
 def alpha_slices(out: str) -> dict[str, str]:
     """alpha's slice files, relative to its project directory, without the generated indexes."""
     base = proj(out, "alpha")
@@ -2011,7 +2026,7 @@ def test_a_claim_with_a_merge_target_and_no_body_retires_the_section_and_nothing
 
 def test_retiring_the_only_section_removes_the_file_and_its_index_line(tmp: str) -> None:
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Only", "body": "Alone.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Only", "body": "Alone.", "evidence": ["h1"]}])})
     assert run_assemble(drain, claims_dir, out).returncode == 0
     (path,) = alpha_slices(out)
     with open(os.path.join(claims_dir, "alpha.json"), "w", encoding="utf-8") as fh:
@@ -3601,7 +3616,7 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
     its working copy alone: the fabric root held a file at the same path and kept the key of a slice the project had
     deleted. A key whose heading its file no longer holds goes too (a section removed outside the assembler)."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
     with_agents(drain, {"h1": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
     report = with_writers(out)
@@ -3644,7 +3659,7 @@ def test_a_report_still_holding_section_writers_migrates_to_the_writers_files_wi
     operator's own file without their prefix, so each file holds only keys of the repository it is committed in. A report written
     before the split is read once as before (its key is the previous writers); nothing is lost, and the key is gone from the report."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
     with_agents(drain, {"h1": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
     own = writers_of(out)
@@ -3684,7 +3699,7 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
     path the file lives at; where both are recorded the new key's writer stays and the old key goes; applied corrections and
     replaced sections follow the same rule."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
     with_agents(drain, {"h1": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
     report = with_writers(out)
@@ -5076,6 +5091,7 @@ def main() -> int:
         test_an_overlong_description_is_clipped_everywhere_it_appears,
         test_a_flat_class_file_moves_into_the_directory_when_the_class_splits,
         test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_writers,
+        test_a_writer_without_a_host_or_an_observed_date_is_not_recorded_and_a_whole_one_is,
         test_a_name_pattern_that_spares_the_terminal_phrases_still_withholds_the_name,
         test_an_oversized_single_claim_is_written_whole_and_reported,
         test_an_oversized_claim_is_reported_under_its_origin_login,

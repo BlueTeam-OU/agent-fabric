@@ -607,6 +607,15 @@ def writers_files_for(repo: str | None, environ=None) -> list[str]:
                 files.append("/".join([*layout.PROJECT_MEMORY_SUBDIR.split(os.sep), WRITERS_NAME]))
             if pid == OPERATOR_PROJECT_ID:
                 files.append(os.path.relpath(roots.memory_dir(WRITERS_NAME, root="/r"), "/r").replace(os.sep, "/"))
+                # A project whose corpus the operator holds drains into this repository: its writers file is committed here, in the
+                # corpus (drain_writers.corpus_prefix), so reviewing that drain must find it as covered by its shape too.
+                # A project whose `memory` is misdeclared has no file named: its own is unread, and no other project's is lost to it.
+                for held, entry in sorted(projects.items()):
+                    try:
+                        if corpus_place.registry_form(entry, held) == corpus_place.OPERATOR:
+                            files.append(os.path.relpath(roots.project_memory(held, WRITERS_NAME, root="/r"), "/r").replace(os.sep, "/"))
+                    except corpus_place.Misdeclared:
+                        continue
         return files
     except (OSError, ValueError, AttributeError, TypeError, KeyError, LookupError):
         return []

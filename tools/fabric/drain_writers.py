@@ -17,8 +17,11 @@ import json
 import os
 from typing import Any
 
+import corpus_place
+import roots
 
 NAME = "drain-writers.json"
+REPORT_CORPUS_PREFIX = corpus_place.DEFAULT + "/"   # how the report spells a project's own corpus, wherever it is kept
 OPERATOR_PREFIX = "operator/"   # assembler.core.OPERATOR_KEY_PREFIX: the report's spelling of a path in the operator repository
 
 
@@ -27,6 +30,19 @@ def split(writers: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     own = {k: v for k, v in writers.items() if not k.startswith(OPERATOR_PREFIX)}
     operator = {k[len(OPERATOR_PREFIX):]: v for k, v in writers.items() if k.startswith(OPERATOR_PREFIX)}
     return own, operator
+
+
+def corpus_prefix(project: str, where: Any) -> str | None:
+    """`projects/<id>/memory/` when the project's corpus is the operator's (agent-fabric ADR-075), else None. Its writers file is
+    committed in the operator repository, where a key is a path of that repository: the report spells its project keys
+    `.agent-fabric/memory/<path>`, which is no path there, and the gate refuses a key outside the tree it checks the file against."""
+    if where.project_memory_place(project)[1] != corpus_place.OPERATOR:
+        return None
+    return os.path.relpath(roots.project_memory(project, root="/r"), "/r").replace(os.sep, "/") + "/"
+
+
+def _rebase(keys: dict[str, Any], old: str, new: str) -> dict[str, Any]:
+    return {new + k[len(old):] if k.startswith(old) else k: v for k, v in keys.items()}
 
 
 def _load(path: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -55,7 +71,8 @@ def read(project: str, report: dict[str, Any] | None, where: Any) -> tuple[dict[
         return {}, why
     legacy = (report or {}).get("section_writers")
     writers: dict[str, Any] = dict(legacy) if isinstance(legacy, dict) else {}
-    writers.update(own or {})
+    held = corpus_prefix(project, where)
+    writers.update(_rebase(own or {}, held, REPORT_CORPUS_PREFIX) if held else own or {})
     writers.update({OPERATOR_PREFIX + k: v for k, v in (operator or {}).items()})
     return writers, None
 
@@ -81,7 +98,8 @@ def write(project: str, writers: dict[str, Any], where: Any) -> None:
     it already exists: a project with no operator tree must not create one. Called before the report is written, so a failure between
     the two leaves the report's earlier `section_writers` key, which `read` still honours, never a report with no writers anywhere."""
     own, operator = split(writers)
-    _dump(where.project_writers_path(project), own)
+    held = corpus_prefix(project, where)
+    _dump(where.project_writers_path(project), _rebase(own, REPORT_CORPUS_PREFIX, held) if held else own)
     operator_path = where.fabric_writers_path()
     if operator or os.path.exists(operator_path):
         _dump(operator_path, operator)

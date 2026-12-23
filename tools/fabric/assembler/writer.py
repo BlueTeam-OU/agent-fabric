@@ -9,7 +9,7 @@ import re
 from collections import defaultdict
 from typing import Callable, Any
 from corrections import section_key
-from assembler.core import oversized_note, one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
+from assembler.core import oversized_note, one_line, layout, TIER1, CHARS_PER_TOKEN, UNKNOWN_ORIGIN, UNKNOWN_HOST, CLASS_FILES, origin_key, render_frontmatter, hygiene_check, hygiene_substitute, patterns_for, write_unless_stamp_only, DESCRIPTION_MAX, Run, base_for, in_report
 from assembler.slices import retire_in_siblings, sibling_parts, remove_sections, restamp, read_existing_slice, OBSERVED_RE, undated, claim_heading, absorbed, claim_block, is_retire
 from assembler.shapes import report_home
 from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried, topics_on_disk
@@ -288,10 +288,12 @@ def write_slice(
                 "slice": in_report(run, path), "heading": heading_out, "replaced": replaced_out, "memory": memory_name,
                 **({"agent": who["agent"]} if who else {}), **({"host": who["host"]} if who.get("host") else {}),
                 "replaced_key": section_key(replaced_text), "applied_key": section_key(rendered), "stamp": run.args.stamp})
-        if origin and origin.get("agent") and origin["agent"] != "unresolved":
+        # A writer is recorded with all three fields or not at all: the gate checks the file by a closed shape (agent, host, observed),
+        # and a section with no entry is routed to the running holder (ADR-050 rule 3). A placeholder host or date would be a forged writer.
+        if origin and origin.get("agent") and origin["agent"] != "unresolved" and origin.get("host") not in (None, "", UNKNOWN_HOST) \
+           and claim.get("observed_at"):
             run.section_writers[f"{in_report(run, path)}#{heading}"] = {
-                "agent": origin["agent"], **({"host": origin["host"]} if origin.get("host") else {}),
-                **({"observed": claim["observed_at"]} if claim.get("observed_at") else {})}
+                "agent": origin["agent"], "host": origin["host"], "observed": claim["observed_at"]}
 
     if already_elsewhere:
         kept = [c for c in claims if not any(c is e for e in already_elsewhere)]
