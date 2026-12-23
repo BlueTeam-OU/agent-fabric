@@ -167,8 +167,10 @@ that is the API's documented shape, not measured against the live backend. turns
 unknown (null): the events report a turn's total, not its API calls. The status says what became of the
 run: completed, failed, timeout, cancelled (a signal), or allowance-exhausted, the over-allowance model
 apart from every other failure (the owner's refinement, 2026-10-14); a model at capacity after its retries
-is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row never
-holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
+is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row carries
+`account` beyond the hook's v1 keys (Codex rows only): a 12-hex fingerprint of the ChatGPT account the run
+used (ledger.account_fingerprint), null when none was named or the row's runs used more than one account, absent from older rows; a reader reads both as
+unknown. The row never holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
 not posted: post-review ties the report's header to this row, so exit 1, nothing posted.
 
 exit 0 posted (or printed); 1 refused, nothing posted; 2 usage; 3 the review was not
@@ -971,8 +973,15 @@ class Observed:
         self.seconds = 0.0
         self.status: tuple[str, str] | None = None   # (status, status_source) of the run's end
         self.facts: dict = {}                          # ledger_row's keyword arguments that the review knows
+        self.accounts: set[str | None] = set()         # the account (ledger.account_fingerprint, None unnamed) of each run that started Codex
         self.ledgered = False                          # write_ledger has run: review()'s way out does not write a second row
 
+
+    @property
+    def account(self) -> str | None:
+        """The row's account: the one every run that started Codex ran under; unknown (None) when none started, when a
+        run was unnamed, or when a capacity retry ran under another account (the row sums both runs, so neither's)."""
+        return next(iter(self.accounts)) if len(self.accounts) == 1 else None
 
     def add(self, run: CodexRun, started_at: str, seconds: float) -> None:
         self.runs.append(run)
@@ -1417,6 +1426,8 @@ def ledger_row(observed: Observed, *, brief: str, pr: str, head: str,
         "input": fresh if fresh is not None and fresh >= 0 else None, "cache_write": written, "cache_read": cached,
         "output": usage["output_tokens"], "reasoning": usage["reasoning_output_tokens"], "first_turn_context": None,
         "model": model, "provider": PROVIDER, "effort": level,
+        # Additive to v1, Codex rows only: a reader of an older row reads `unknown`, never a default account.
+        "account": observed.account,
     }
 
 
@@ -1500,6 +1511,11 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
                 env = child_env(environ, scratch, home, key)
                 prompt = brief.rstrip("\n") + "\n" + answer_shape()
                 prove_sandbox(binary, workdir, env)
+                # Named only here, where Codex starts: a refused probe, a failed extract or a failed sandbox proof ran
+                # nothing under this account. Read from env_run: with the gateway the account is the sign-in's, which only
+                # `provided` carries.
+                used = account_id(env_run)
+                observed.accounts.add(ledger.account_fingerprint(used) if used else None)
                 return parse_answer_full(run_codex(binary, model, workdir, scratch, env, prompt, timeout_min * 60, level, observed))
             except (Refused, OSError, subprocess.SubprocessError) as err:
                 # The key was accepted and the head is known: what fails from here (a link out of the head, a full
