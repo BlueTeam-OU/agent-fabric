@@ -119,7 +119,7 @@ def merge_reports(previous: dict[str, Any], current: dict[str, Any],
     for entry in [*(previous.get("applied_corrections") or []), *(current.get("applied_corrections") or [])]:
         if isinstance(entry, dict) and isinstance(entry.get("slice"), str):
             # A slice a drain moved keeps its correction: the corrected section stands unchanged at the new path, and the harvest
-            # keys the superseded original by it (radicle-spike, 2026-12-21).
+            # keys the superseded original by it (a drain, 2026-12-21).
             slice_path = canonical(entry["slice"])
             entry = dict(entry, slice=moves.get(slice_path, slice_path))
             if not exists(entry["slice"]):

@@ -1966,7 +1966,7 @@ def test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_
 def test_a_moved_slice_keeps_its_applied_correction_and_its_review_clock(tmp: str) -> None:
     """The slice move of the previous case re-keyed the writers only: the applied correction was dropped (its slice path no longer
     existed) and the section's first-seen date restarted, so a drain that moved a slice lost what the harvest reads to name a
-    superseded original and gave an old section a new unread horizon (radicle-spike, 2026-12-21). Both follow the move."""
+    superseded original and gave an old section a new unread horizon (a drain, 2026-12-21). Both follow the move."""
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     from assembler.slices import merge_reports
     old, new = "x/workflow.md", "x/workflow/topic.md"
