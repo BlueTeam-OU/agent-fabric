@@ -221,7 +221,9 @@ that killed the host without privilege and without anything going stale.
     lint (`tools/fabric/lint.py`) refuses any other multi-agent host
     whose operator is not `operator-<host id>`. Every host's operator
     holds the narrow `host-operator` role, which runs the host and
-    changes no role's definition, not a fabric-coordinator holding; the
+    changes no role's definition, not a fabric-coordinator holding
+    (operator-fabric-h2 stays a fabric-coordinator holder until its own
+    job moves it); the
     coordinator signs beside it (ADR-009 rule 10, whose amendment sets
     the order in which develop-qzapp's `user` gives way to
     operator-develop-qzapp) (A 2026-12-20). On a host the coordinator

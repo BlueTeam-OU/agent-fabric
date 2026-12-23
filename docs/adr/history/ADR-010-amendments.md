@@ -548,8 +548,9 @@ fabric-coordinator's second holder, moves to it in a later job, after
 operator-develop-qzapp. fabric-coordinator then has one holder again.
 
 On a host the coordinator is placed on, the coordinator keeps its own
-sudo. develop-qzapp's registry row has no `ssh`, so hostexec takes the
-local backend there and runs the worker as the caller. Making
+sudo. hostexec runs the worker locally, as the caller, on the host it
+runs on (§2, A 2026-12-05), and the coordinator stands on
+develop-qzapp. Making
 operator-develop-qzapp the operator therefore moves no command to it.
 The coordinator's sudo is the Qubes AppVM's default user's, not
 something the fabric granted it. The operator holds its own sudo, the
