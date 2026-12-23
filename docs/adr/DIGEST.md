@@ -349,7 +349,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-20 — a host's own operator holds the narrow `operator`
   role, not a coordinator holding; develop-qzapp's `user` gives way to
   operator-develop-qzapp in ADR-009 A 2026-12-20's order (§5 rule 14).
-- Keywords: operator role, host, placement, hostexec, fabric-host, ssh, provisioning,
+- A 2026-12-22 — the role is `host-operator`, held by every host's
+  operator; the coordinator keeps its sudo on its own host and sends
+  host work by REQUEST (§5 rule 14).
+- Keywords: operator role, host-operator, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
   harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
