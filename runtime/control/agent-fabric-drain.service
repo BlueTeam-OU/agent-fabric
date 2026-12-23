@@ -2,7 +2,9 @@
 # `fabric-ctl all memory` into the coordinator's state directory, one report, one drain job (bin/fabric-drain-due),
 # run by agent-fabric-drain.timer. A systemd USER unit, installed by bootstrap.py on the fabric-coordinator
 # account(s) only, as the relay backup's: under any other role the command says so and does nothing, but the unit
-# is not installed there at all.
+# is not installed there at all. With several coordinator logins, the operator's policies/authority.json
+# role_definitions.drain_holder names the one that collects: on another holder the command says so, does nothing
+# and exits 0, and a missing, unreadable or malformed holder fails the unit (ADR-034 §7 step 3, A 2026-12-22).
 # Oneshot: a refusal is the journal's and next week's run tries again. Landing the bundles is not scheduled
 # (memory/README.md): a collision needs the owner's ruling.
 # 15 min bound: fabric-ctl waits up to 600 s for every account's bundles (the command passes --timeout 600; 30

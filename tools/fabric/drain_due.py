@@ -57,6 +57,7 @@ def _load(name: str, path: str):
 
 
 layout = _load("fabric_layout", os.path.join(HERE, "layout.py"))
+roots = _load("fabric_roots", os.path.join(HERE, "roots.py"))
 identity = _load("fabric_identity", os.path.join(layout.FABRIC_ROOT, "runtime", "identity.py"))
 harvest = _load("fabric_harvest", os.path.join(HERE, "harvest_memory.py"))
 
@@ -74,6 +75,28 @@ UPDATABLE = ("queued", "active", "paused", "blocked")
 
 class Failed(Exception):
     """A failure said in one line, exit 1."""
+
+
+def drain_holder() -> str | None:
+    """role_definitions.drain_holder of the operator's authority.json, None when the field is absent. Anything the
+    file cannot say is a Failed: reading it as "absent" would let every holder collect again."""
+    try:
+        path = roots.policy("authority.json")
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except FileNotFoundError:
+        raise Failed("no policies/authority.json in the operator clone; the drain holder cannot be told") from None
+    except (OSError, ValueError) as e:
+        raise Failed(f"policies/authority.json cannot be read: {e}") from None
+    definitions = doc.get("role_definitions") if isinstance(doc, dict) else None
+    if not isinstance(definitions, dict):
+        raise Failed("policies/authority.json has no role_definitions object")
+    if "drain_holder" not in definitions:
+        return None
+    holder = definitions["drain_holder"]
+    if not isinstance(holder, str) or not holder:
+        raise Failed(f"policies/authority.json: role_definitions.drain_holder {holder!r} is not a login")
+    return holder
 
 
 def utc_date(now_ms: int) -> str:
@@ -276,6 +299,14 @@ def main(argv: list[str] | None = None, now_ms: Callable[[], int] = lambda: int(
         return 1
     if role != ROLE:
         print(f"fabric-drain-due: this login holds {role or 'no role'}, not {ROLE}; nothing done")
+        return 0
+    try:
+        holder = drain_holder()
+    except Failed as e:
+        print(f"fabric-drain-due: {e}", file=sys.stderr)
+        return 1
+    if holder is not None and holder != identity.current_agent():
+        print(f"fabric-drain-due: the drain is {holder}'s (authority.json drain_holder), not {identity.current_agent()}'s; nothing done")
         return 0
     now = now_ms()
     drain_root = os.path.join(identity.agent_state_dir(), "drain")
