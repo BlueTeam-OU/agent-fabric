@@ -121,7 +121,7 @@ def main() -> int:
         write(tree, "tests/test_reads_history.py", READS_HISTORY.format(sha=first))
         # Untracked, not ignored: uncommitted work is what is run.
         # The pin names come from run_environment itself: a pin it gains later is not a session variable, with no second edit here.
-        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(suite_run.run_environment({}, "x")))))
+        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(suite_run.run_environment({}, "x")) | {"AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"})))
         write(tree, "tests/test_hangs.py", HANGS.format(marks=marks))
         write(tree, "tests/test_ignored.py", "print('ok')\n")
 
@@ -153,6 +153,9 @@ def main() -> int:
         want = suite_run.run_environment(stripped_run.ci_env(dict(os.environ)), "/scratch")
         check("...and equals run_environment of the CI-stripped environment, no key more or less",
               fenv["FABRIC_CONTROL_CARRIER"] == "relay" and fenv == want, fenv)
+        hostile = {**os.environ, "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "0"}
+        check("a file's environment says the operator's checks run elsewhere, whatever the caller exported",
+              stripped_run.file_env(hostile, "/scratch")["AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"] == "1")
         check("a test that reads the live registry fails on the stripped copy", "tests/test_reads_live.py: FAILED (exit 1)" in lines, lines)
         check("...said with its failing line", any("AssertionError" in ln or "FileNotFoundError" in ln for ln in lines), lines)
         r = subprocess.run([sys.executable, "-B", "tests/test_reads_operator.py"], cwd=tree, capture_output=True, text=True, timeout=60)

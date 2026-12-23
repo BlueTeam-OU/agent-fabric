@@ -90,7 +90,11 @@ class NotRunnable(Exception):
 
 def ci_env(environ: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in environ.items() if not NOT_CI.match(k) and not k.startswith("GIT_")}
-    return {**env, **NO_SIGNING}
+    # The copy has no instance data by design, and NOT_CI strips every AGENT_FABRIC_* the workflow could export, so the
+    # marker is set here: a case reading the operator's committed data (tests/instance_fixtures.py live()) skips as
+    # OperatorAbsent where the runner has no operator tree, and still fails where one exists without the file (j343:
+    # the banner case read red from 2026-12-23 on a runner with no operator clone).
+    return {**env, **NO_SIGNING, "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1"}
 
 
 def file_env(environ: dict[str, str], tmp: str) -> dict[str, str]:
