@@ -311,9 +311,8 @@ def operator_shim_findings(root: str) -> list[str]:
 # goes in the commit that names that agent: an entry for a registered host that no longer needs it (down to one agent,
 # or already compliant) is a finding, so none outlives its need there. Nothing here stops an entry being added; that
 # is a reviewed commit to this file like any other.
-OPERATOR_TRANSITION: dict[str, str] = {
-    "develop-qzapp": "user",   # the coordinator's own login; operator-develop-qzapp is a later job
-}
+# Empty since develop-qzapp's operator became operator-develop-qzapp (j1218); fabric-h2's had already (#757).
+OPERATOR_TRANSITION: dict[str, str] = {}
 
 
 def coordinator_findings(where: str, reg: dict) -> list[str]:
