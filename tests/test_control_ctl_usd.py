@@ -203,7 +203,8 @@ class Figures(unittest.TestCase):
         # A tier split that does not add up to the requests is not trusted either.
         bad = {**haiku, "tiers": [{**haiku["tiers"][0], "requests": 9}, haiku["tiers"][1]]}
         self.assertIsNone(prices.price_model(t, "claude-haiku-5-5", bad))
-        self.assertIsNone(prices.price_model(t, "claude-haiku-5-5", {**haiku, "tiers": haiku["tiers"][:1]}))
+        self.assertIsNone(prices.price_model(t, "claude-haiku-5-5", {**haiku, "tiers": [{**haiku["tiers"][0], "requests": haiku["requests"]}]}),
+                          "a split with fewer tiers than the table has, whose requests add up, is still not the table's")
         # A count the entry lacks (no lifetime split at all): unpriced, not 0.
         opus = rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-opus-5-5"]
         self.assertIsNone(prices.price_model(t, "claude-opus-5-5", {k: v for k, v in opus.items() if k != "cache_write_1h"}))
@@ -256,6 +257,7 @@ class TheTable(unittest.TestCase):
             seen: list[str] = []
             rc = ctl.main(["a", "tokens", "--usd"], prices_path=path, out=seen.append, err=seen.append)
             self.assertEqual(rc, 2, path)
+            self.assertEqual(len(seen), 1, f"it ends there, and sends nothing: {seen}")
             self.assertRegex(seen[0], rf"^fabric-ctl: --usd: the price table .*{why}.*; nothing sent$")
         good = os.path.join(d, "good.json")
         with open(good, "w") as fh:
