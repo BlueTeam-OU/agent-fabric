@@ -127,9 +127,9 @@ def main() -> int:
 
         print("fabric-drain-due: with several coordinators, only authority.json's drain_holder collects")
         bind("fabric-coordinator")
-        held = ctl(fleet, name="ctl-holder")
+        # Nothing drainable: these runs add no job, so "the first run" below is still the first to add one.
+        held = ctl([row("dev-01", [bundle("alpha", 0, None)])], name="ctl-holder")
         drain_dir = os.path.join(identity.agent_state_dir(), "drain")
-        jobs_before = jobs()
         # The positive control: the same fleet, the holder being this login, is collected: the cases below would
         # otherwise pass on a ctl that never runs.
         authority(login)

@@ -7,7 +7,9 @@ CONTRACT.
             checkout); --timeout is the budget handed to `fabric-ctl all memory` (default 600),
             which then waits up to 30 s more for its second ask (ctl.SECOND_ASK_S); the run is killed at --timeout + 60 s.
   env       AGENT_FABRIC_STATE_DIR / XDG_STATE_HOME (through runtime/identity.py): the binding that is read and the
-            state directory the runs are kept in. Nothing else is read; the child gets this environment as it is.
+            state directory the runs are kept in. AGENT_FABRIC_OPERATOR (else the login's operator clone, through
+            tools/fabric/roots.py): where policies/authority.json is read. Nothing else is read; the child gets this
+            environment as it is.
   role      Runs only under a `fabric-coordinator` binding. Under another role, or none, it says so in one line on
             stdout, changes nothing and exits 0: authority is the role's, not the account's (ADR-034 §7). A binding
             that cannot be read is not "another role": it is said and the exit is 1.
@@ -26,7 +28,7 @@ CONTRACT.
                store answered, and a failing collection leaves no directory, so it never evicts a run that worked.
   stdout    the report's summary line, and the job's id.
   stderr    every failure, prefixed `fabric-drain-due: `.
-  exit      0 done, or not the coordinator; 1 the collection or the report failed, or no store answered at all (a
+  exit      0 done, or not the coordinator, or not the drain holder; 1 authority.json missing, unreadable or malformed, the collection or the report failed, or no store answered at all (a
             week of "unknown" must show as a failed unit in the journal; its report is kept and nothing is pruned that day, though
             it counts among the 4 kept at the next success), or
             the job could not be kept, or another run holds the lock; 2 bad argv.
