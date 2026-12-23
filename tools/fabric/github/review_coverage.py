@@ -587,7 +587,8 @@ _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 def writers_files_for(repo: str | None, environ=None) -> list[str]:
     """The paths, relative to `repo`'s root, at which the control plane keeps a drain writers file there: its project's corpus
     (layout.PROJECT_MEMORY_SUBDIR) when the registry says the repository is a project whose corpus is its own, and the operator's field
-    corpus (roots.memory_dir) when it is the operator. Read from the registry and the layout, never from the tree under review: a
+    corpus (roots.memory_dir) when it is the operator, and, for the operator, `projects/<id>/memory/drain-writers.json` of each project whose
+    registry `memory` is `projects/<id>/memory` (one that is misdeclared is skipped, and costs no other). Read from the registry and the layout, never from the tree under review: a
     path the PR's own tree names would let a PR choose what is machine-checked. [] for any doubt, unknown stays unread."""
     if not repo:
         return []

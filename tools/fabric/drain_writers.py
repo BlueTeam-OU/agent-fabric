@@ -10,7 +10,8 @@ Two files hold it, one per repository, because a writers file holds only keys of
 `read` joins them back into the report's spelling, so every reader sees the one map it always saw.
 
 A report written before the split carries the map as its `section_writers` key: that is read as the previous writers, and the files override it
-key by key. The first drain after the split thereby loses nothing, and drops the key from the report."""
+key by key. The first drain after the split thereby loses no writer the gate accepts, and drops the key from the report: a legacy value
+that is not whole (no observed date, the placeholder host, a field more or fewer) is not carried, and its section goes to the running holder."""
 from __future__ import annotations
 
 import json

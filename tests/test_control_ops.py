@@ -986,7 +986,7 @@ class Tokens(Base):
             return {"claude": {"requests": 1}, "pad": pad, "days_series": [{"claude": {"models": {"m": {}}}, "broker": {"models": {}}}], "concurrency": {"hours": [], "peak_per_minute": 0}}
         quiet = reply('"' * 10000)
         usage_mod.fit(quiet)
-        self.assertIsInstance(quiet["days_series"], list, "the control: 20 KB sent is inside the budget and nothing is dropped")
+        self.assertIsInstance(quiet["days_series"], list, "the control: 20 KB plain, 40 KB sent, is inside the budget and nothing is dropped")
         loud = reply('"' * 30000)
         usage_mod.fit(loud)
         self.assertEqual((loud["days_series"], loud["concurrency"], loud["claude"]), ("too-large", "too-large", {"requests": 1}))
