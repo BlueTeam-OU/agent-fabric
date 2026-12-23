@@ -13,6 +13,7 @@ Why each is not a lint finding: lint admits an operator_key by its shape
 refuses can match, and treats a locale's reminder as optional."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -29,15 +30,18 @@ def test_the_committed_key_parses_as_a_daemon_reads_it() -> None:
     from control import agentd  # the daemons' own parser (sign.public_key_from)
     # environ={}: an exported AGENT_FABRIC_HOSTS_REGISTRY would outrank root= and name another file than the operator's.
     registry = live(roots.hosts_registry(root=OPERATOR, environ={}))
-    keys = sorted(agentd.operator_keys(registry))
+    keys = agentd.operator_keys(registry)
     reg = live_json(registry)
-    keyed = sorted(f"{h}/{e.get('operator', 'user')}" for h, e in reg["hosts"].items() if e.get("operator_key"))
+    # The expected value is read from the registry text, key bytes included: the daemon keeps a coordinator's key under a host
+    # operator's address when that host's own key did not parse, and an address list alone would not tell the two keys apart.
+    expected = {f"{h}/{e.get('operator', 'user')}": base64.b64decode(e["operator_key"].removeprefix("ed25519:"))
+                for h, e in reg["hosts"].items() if e.get("operator_key")}
     # ADR-009 rule 10: the coordinator's key counts too, unless its address is already a host operator (that host's key is the one kept).
     coord = reg.get("coordinator")
-    if isinstance(coord, dict) and coord.get("key") and coord.get("address") not in keyed:
-        keyed = sorted([*keyed, coord["address"]])
-    assert keyed, "no host carries an operator_key: this case would compare two empty lists and exercise no parser"
-    assert keys == keyed, (keys, keyed)
+    if isinstance(coord, dict) and coord.get("key") and coord.get("address") not in expected:
+        expected[coord["address"]] = base64.b64decode(coord["key"].removeprefix("ed25519:"))
+    assert expected, "no host carries an operator_key: this case would compare two empty maps and exercise no parser"
+    assert keys == expected, (sorted(keys), sorted(expected))
 
 
 def test_every_language_culture_locale_carries_its_reminder() -> None:
