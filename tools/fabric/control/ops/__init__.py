@@ -50,7 +50,7 @@ from typing import Any, Callable, Mapping
 from . import util  # noqa: F401 — first: it puts tools/fabric on sys.path
 from . import account_log  # noqa: F401
 from .identity import identity, fabric, session, presence, replaced_harness_servers  # noqa: F401
-from .usage import (USAGE_URL, MESSAGES_URL, PROBE_MODEL, usage, windows_from_headers, ACCOUNTS_TIMEOUT_MS,  # noqa: F401
+from .usage import (clean_tiers, USAGE_URL, MESSAGES_URL, PROBE_MODEL, usage, windows_from_headers, ACCOUNTS_TIMEOUT_MS,  # noqa: F401
                     ACCOUNT_SLUG, accounts_dir, take_read_lock, account_slugs, claude_bin, parse_usage_report,
                     read_account, accounts, TOKEN_RATIOS, TOKENS_DAYS, equivalent, cache_hit, tokens)
 from .daily_counts import ACTIVITY_DAYS, daily_activity  # noqa: F401 — not `activity`: that name is the ops/activity.py submodule
@@ -254,7 +254,8 @@ SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
     "presence": lambda c: presence(**(c.get("presence_opts") or {})),
     "script": lambda c: script(c.get("home"), source=source_locale(c.get("who"), root=c.get("root"))),
     "recall": lambda c: recall(c.get("home")),
-    "tokens": lambda c: tokens(c.get("home"), state=c.get("state") or util.state_dir(), **({"days": c["days"]} if c.get("days") else {})),
+    "tokens": lambda c: tokens(c.get("home"), state=c.get("state") or util.state_dir(), **({"days": c["days"]} if c.get("days") else {}),
+                                 **({"tiers": clean_tiers(c["tiers"])} if c.get("tiers") else {})),
     "activity": lambda c: daily_activity(c.get("home"), state=c.get("state") or util.state_dir(), ident=identity(c.get("home"), c.get("who")),
                                    **({"days": c["days"]} if c.get("days") else {})),
     "memory": lambda c: memory(c.get("home"), all=True, **({"run": c["run_bounded"]} if c.get("run_bounded") else {}),

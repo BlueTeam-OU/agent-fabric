@@ -854,6 +854,49 @@ class Tokens(Base):
                          "the days add up to the models' totals")
         self.assertEqual(t["concurrency"], {"hours": ["2026-09-18T09", "2026-09-19T01"], "peak_per_minute": 2})
 
+    def test_counts_are_split_at_the_price_tiers_the_caller_names_per_request_from_its_whole_prompt(self):
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        at = datetime(2026, 9, 18, 9, tzinfo=timezone.utc).timestamp() * 1000
+
+        def rec(n, model, i, w, r, o, split=None):
+            u = {"input_tokens": i, "cache_creation_input_tokens": w, "cache_read_input_tokens": r, "output_tokens": o}
+            if split:
+                u["cache_creation"] = {"ephemeral_5m_input_tokens": split[0], "ephemeral_1h_input_tokens": split[1]}
+            return json.dumps({"type": "assistant", "timestamp": iso(at + n), "requestId": f"r{n}", "message": {"id": f"m{n}", "model": model, "usage": u}}) + "\n"
+        write(os.path.join(proj, "s.jsonl"),
+              rec(1, "claude-haiku-5-5", 10, 0, 99990, 5)                  # 100,000 prompt tokens: "up to 100K", the first tier
+              + rec(2, "claude-haiku-5-5", 11, 0, 99990, 6)                # 100,001: the second
+              + rec(3, "claude-haiku-5-5", 1, 60000, 50000, 7, (20000, 40000))   # 110,001 with a split write
+              + rec(4, "claude-haiku-5-5", 100, 200, 0, 8)                 # small, and the write has no split
+              + rec(5, "claude-opus-5-5", 5, 5, 5, 5))
+        t = ops.tokens(h, now=now, tiers={"claude-haiku-5-5": [100000]})
+        day = next(e for e in t["days_series"] if e["day"] == "2026-09-18")["claude"]["models"]
+        zero = {"requests": 0, "input": 0, "output": 0, "cache_read": 0, "cache_write_5m": 0, "cache_write_1h": 0, "cache_write_unsplit": 0}
+        self.assertEqual(day["claude-haiku-5-5"]["tiers"],
+                         [{**zero, "requests": 2, "input": 110, "output": 13, "cache_read": 99990, "cache_write_unsplit": 200},
+                          {**zero, "requests": 2, "input": 12, "output": 13, "cache_read": 149990, "cache_write_5m": 20000, "cache_write_1h": 40000}])
+        self.assertNotIn("tiers", day["claude-opus-5-5"], "a model the caller named no threshold for is not split")
+        self.assertNotIn("tiers", t["models"]["claude-haiku-5-5"], "the window's totals carry no split")
+        self.assertEqual(day["claude-haiku-5-5"]["requests"], sum(b["requests"] for b in day["claude-haiku-5-5"]["tiers"]))
+        self.assertNotIn("tiers", json.dumps(ops.tokens(h, now=now)), "nothing asked, nothing split: the answer is as it was")
+        two = ops.tokens(h, now=now, tiers={"claude-haiku-5-5": [100, 100000]})
+        buckets = next(e for e in two["days_series"] if e["day"] == "2026-09-18")["claude"]["models"]["claude-haiku-5-5"]["tiers"]
+        self.assertEqual([b["requests"] for b in buckets], [0, 2, 2], "k thresholds make k+1 tiers; the small request (300) is above 100")
+
+    def test_tier_thresholds_a_caller_names_are_cleaned_to_what_can_split_and_the_rest_is_left_unsplit(self):
+        clean = ops.clean_tiers
+        self.assertEqual(clean({"m": [100000], "n": [1, 2.5]}), {"m": [100000], "n": [1, 2.5]})
+        for bad in ({"m": []}, {"m": [0]}, {"m": [-1]}, {"m": [5, 5]}, {"m": [9, 1]}, {"m": ["1"]}, {"m": [True]}, {"m": [float("inf")]}, {"m": [float("nan")]},
+                    {"m": 5}, {"": [1]}, {5: [1]}, {"m": list(range(1, 12))}):
+            self.assertEqual(clean(bad), {}, bad)
+        for not_a_map in (None, [], "x", 5, [["m", [1]]]):
+            self.assertEqual(clean(not_a_map), {})
+        self.assertEqual(clean({"good": [1], "bad": [0]}), {"good": [1]}, "one model's bad thresholds do not cost another's")
+        self.assertEqual(len(clean({f"m{i}": [1] for i in range(500)})), 64)
+
     def test_a_login_moved_between_accounts_splits_its_days_and_a_day_the_log_does_not_cover_is_unknown(self):
         h = self.home()
         state = self.scratch("ctl-state-")

@@ -1,0 +1,188 @@
+"""tools/fabric/control/prices.py — `fabric-ctl <login|all> tokens --usd`: what the counts a login's control agent returned cost at the
+API's list prices, from the owner's table (routing/model-prices.json).
+
+Priced HERE, in the operator's ctl, and never in agentd: a price change is an edit of the table, not an upgrade of every account. The
+agentd only splits its counts where this module asks (`tier_edges`: a model whose price depends on the size of the prompt is
+counted apart per tier, because a day's sums cannot say which tier each request fell in).
+
+The accounts are flat-rate plans: the figure is what the same tokens WOULD cost at list price, never a bill, and every place it is
+shown says so. What cannot be priced is said, never 0: a model the table lacks is `unpriced`, and a total names what it left out.
+A table that cannot be read, or whose shape is not the one this reads, refuses the command before anything is asked: a guessed
+price is worse than no figure."""
+from __future__ import annotations
+
+import json
+import math
+import os
+from decimal import Decimal
+from typing import Any, Mapping
+
+FILE = os.path.join("routing", "model-prices.json")
+SCHEMA = 1
+RATES = ("input", "output", "cache_write_5m", "cache_write_1h", "cache_read")
+TIER_COUNTS = ("requests", "input", "output", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit")
+MILLION = Decimal(1000000)
+BASIS = "API list-price equivalent"
+
+
+class PriceError(Exception):
+    """The table cannot be used; the message says which fact is wrong."""
+
+
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+
+
+def _rates(spec: Any, where: str) -> dict[str, Decimal]:
+    if not isinstance(spec, dict):
+        raise PriceError(f"{where}: not an object")
+    bad = [k for k in RATES if not _num(spec.get(k))]
+    if bad:
+        raise PriceError(f"{where}: {', '.join(bad)} is not a non-negative number")
+    return {k: Decimal(str(spec[k])) for k in RATES}
+
+
+def parse(doc: Any) -> dict[str, Any]:
+    """The table as {as_of, source, models: {name: [(max_prompt_tokens | None, {rate: Decimal})...]}}: one tier for a model with
+    one price. Refuses what it does not read: another schema, currency or unit, a tier list that is not ascending and open at the end."""
+    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
+        raise PriceError(f"schema is not {SCHEMA}")
+    if doc.get("currency") != "USD" or doc.get("unit") != "per_million_tokens":
+        raise PriceError("currency and unit are not USD per_million_tokens")
+    as_of, models = doc.get("as_of"), doc.get("models")
+    if not isinstance(as_of, str) or not as_of or not isinstance(models, dict):
+        raise PriceError("as_of or models missing")
+    out: dict[str, list[tuple[float | None, dict[str, Decimal]]]] = {}
+    for name, spec in models.items():
+        if isinstance(spec, dict) and "tiers" in spec:
+            tiers = spec["tiers"]
+            if not isinstance(tiers, list) or not tiers or any(not isinstance(t, dict) for t in tiers):
+                raise PriceError(f"{name}: tiers is not a list of objects")
+            edges = [t.get("max_prompt_tokens") for t in tiers]
+            if edges[-1] is not None or any(not (isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e) and e > 0) for e in edges[:-1]) \
+                    or any(a >= b for a, b in zip(edges[:-2], edges[1:-1])):
+                raise PriceError(f"{name}: max_prompt_tokens must ascend and the last tier name none")
+            out[name] = [(t.get("max_prompt_tokens"), _rates(t, f"{name} tier {i + 1}")) for i, t in enumerate(tiers)]
+        else:
+            out[name] = [(None, _rates(spec, name))]
+    return {"as_of": as_of, "source": doc.get("source") if isinstance(doc.get("source"), str) else None, "models": out}
+
+
+def load(path: str) -> dict[str, Any]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return parse(json.load(fh))
+    except OSError as e:
+        raise PriceError(f"{path} cannot be read ({e.strerror or type(e).__name__})") from e
+    except ValueError as e:
+        raise PriceError(f"{path} is not JSON ({e})") from e
+
+
+def tier_edges(table: Mapping[str, Any]) -> dict[str, list[float]]:
+    """{model: thresholds} for each model the table prices by prompt size: what the op is asked to split the counts at."""
+    return {m: [e for e, _ in tiers[:-1]] for m, tiers in table["models"].items() if len(tiers) > 1}  # type: ignore[misc]
+
+
+def _count(v: Any) -> Decimal | None:
+    return Decimal(str(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
+
+
+def _cost(rates: Mapping[str, Decimal], c: Mapping[str, Any]) -> tuple[Decimal, Decimal] | None:
+    """(usd, unsplit cache-write tokens) of one set of counts; None when a count is missing or is no number. A write whose
+    lifetime the record did not give is priced at the 5-minute rate, the cheaper of the two, and counted so it can be said."""
+    n = {k: _count(c.get(k)) for k in ("input", "output", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit")}
+    if any(v is None for v in n.values()):
+        return None
+    usd = (n["input"] * rates["input"] + n["output"] * rates["output"] + n["cache_read"] * rates["cache_read"]  # type: ignore[operator]
+           + n["cache_write_5m"] * rates["cache_write_5m"] + n["cache_write_1h"] * rates["cache_write_1h"]  # type: ignore[operator]
+           + n["cache_write_unsplit"] * rates["cache_write_5m"]) / MILLION  # type: ignore[operator]
+    return usd, n["cache_write_unsplit"]  # type: ignore[return-value]
+
+
+def price_model(table: Mapping[str, Any], model: str, entry: Any) -> tuple[Decimal, Decimal] | None:
+    """What one model's counts of one entry cost, None when they cannot be priced: the model is not in the table, or the entry
+    lacks what the price needs (a split an older agentd did not make, a tier split that does not add up to its requests)."""
+    tiers = table["models"].get(model)
+    if tiers is None or not isinstance(entry, dict):
+        return None
+    if len(tiers) == 1:
+        return _cost(tiers[0][1], entry)
+    split = entry.get("tiers")
+    if not isinstance(split, list) or len(split) != len(tiers) or any(not isinstance(b, dict) for b in split):
+        return None
+    parts = [_cost(rates, b) for (_, rates), b in zip(tiers, split)]
+    asked = [_count(b.get("requests")) for b in split]
+    if any(p is None for p in parts) or None in asked or sum(asked, Decimal(0)) != _count(entry.get("requests")):  # type: ignore[arg-type]
+        return None
+    return sum((p[0] for p in parts), Decimal(0)), sum((p[1] for p in parts), Decimal(0))  # type: ignore[index]
+
+
+def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
+    """The claude path of day entries priced: {usd, priced_models, unsplit_cache_write_tokens, unpriced: {model: {requests, equiv}}}.
+    `usd` is the sum of what could be priced; `unpriced` is what was left out of it. An entry that carries no per-model detail
+    (the reply was too large for it, or an agentd that predates it) is left out whole under `(no per-model detail)`."""
+    usd, unsplit, priced = Decimal(0), Decimal(0), 0
+    left: dict[str, dict[str, Any]] = {}
+
+    def leave(model: str, requests: Any, equiv: Any) -> None:
+        cell = left.setdefault(model, {"requests": 0, "equiv": 0})
+        for k, v in (("requests", requests), ("equiv", equiv)):
+            cell[k] = cell[k] + v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and isinstance(cell[k], (int, float)) else "unknown"
+    for e in entries:
+        c = e.get("claude") if isinstance(e, dict) else None
+        if not isinstance(c, dict):
+            leave("(no per-model detail)", "unknown", "unknown")
+            continue
+        models = c.get("models")
+        if not isinstance(models, dict):
+            if c.get("requests") != 0:
+                leave("(no per-model detail)", c.get("requests"), c.get("equiv"))
+            continue
+        for model, m in models.items():
+            got = price_model(table, model, m)
+            if got is None:
+                leave(model, m.get("requests") if isinstance(m, dict) else "unknown", m.get("equiv") if isinstance(m, dict) else "unknown")
+            else:
+                usd, unsplit, priced = usd + got[0], unsplit + got[1], priced + 1
+    return {"usd": float(round(usd, 6)), "priced_models": priced, "unsplit_cache_write_tokens": int(unsplit), "unpriced": left}
+
+
+def merge(parts: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """The sum of summaries, for a login's total, an account's, the fleet's."""
+    left: dict[str, dict[str, Any]] = {}
+    for p in parts:
+        for model, cell in p["unpriced"].items():
+            into = left.setdefault(model, {"requests": 0, "equiv": 0})
+            for k in ("requests", "equiv"):
+                v = cell[k]
+                into[k] = into[k] + v if isinstance(v, (int, float)) and isinstance(into[k], (int, float)) else "unknown"
+    return {"usd": float(round(sum((Decimal(str(p["usd"])) for p in parts), Decimal(0)), 6)),
+            "priced_models": sum(p["priced_models"] for p in parts),
+            "unsplit_cache_write_tokens": sum(p["unsplit_cache_write_tokens"] for p in parts), "unpriced": left}
+
+
+def annotate(table: Mapping[str, Any], rs: list) -> None:
+    """Add what the table says to every answered row, in place and only when asked for: `usd` on each day entry's claude path, on
+    each of its models (the number, or "unpriced"), and a row total with the table's date; "unknown" on a row whose answer has no
+    per-day series (an older agentd, or one too large), never 0."""
+    meta = {"as_of": table["as_of"], "source": table["source"], "basis": BASIS, "currency": "USD"}
+    for r in rs:
+        t = r.get("tokens")
+        if not (r.get("status") == "ok" and isinstance(t, dict) and t.get("status") == "ok"):
+            continue
+        series = t.get("days_series")
+        if not isinstance(series, list):
+            r["usd"] = {**meta, "total": "unknown"}
+            continue
+        parts = []
+        for e in series:
+            c = e.get("claude") if isinstance(e, dict) else None
+            if not isinstance(c, dict):
+                continue
+            c["usd"] = summarize(table, [e])
+            parts.append(c["usd"])
+            for model, m in (c.get("models") or {}).items() if isinstance(c.get("models"), dict) else []:
+                got = price_model(table, model, m)
+                if isinstance(m, dict):
+                    m["usd"] = "unpriced" if got is None else float(round(got[0], 6))
+        r["usd"] = {**meta, "total": merge(parts)}

@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""fabric-ctl <login|all> tokens --usd (control/prices.py): the USD column at the API's list prices, priced in ctl from the owner's table
+(routing/model-prices.json) over the counts the op returns. The oracle for "without --usd the output is as before" is the four tables
+the command printed before the flag existed, pinned below from the commit that preceded it."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+os.environ["FABRIC_CONTROL_CARRIER"] = "relay"   # as tests/test_control_ctl.py: an in-process ctl run must not reach the account's real carrier
+from control import ctl, prices  # noqa: E402
+
+def placed(*logins, host="h"):
+    return [{"login": l, "host": host, "address": f"{host}/{l}"} for l in logins]
+
+def reply(login, op, data):
+    return {"kind": "reply", "from": f"h/{login}", "op": op, "data": data}
+
+def cl(requests, inp, out, cr, w5, w1, un, models):
+    d = {"requests": requests, "input": inp, "cache_write": w5 + w1 + un, "cache_read": cr, "output": out, "equiv": 123456, "cache_hit": 0.9,
+         "cache_write_5m": w5, "cache_write_1h": w1, "cache_write_unsplit": un, "cold_requests": 1, "cold_equiv": 77}
+    if models is not None:
+        d["models"] = models
+    return d
+
+def m(requests, inp, out, cr, w5, w1, un, tiers=None):
+    d = cl(requests, inp, out, cr, w5, w1, un, None)
+    if tiers is not None:
+        d["tiers"] = tiers
+    return d
+
+def bucket(requests, inp, out, cr, w5, w1, un):
+    return {"requests": requests, "input": inp, "output": out, "cache_read": cr, "cache_write_5m": w5, "cache_write_1h": w1, "cache_write_unsplit": un}
+
+def build():
+    opus = m(2, 1000000, 100000, 10000000, 200000, 100000, 50000)
+    haiku = m(4, 1200000, 210000, 6000000, 80000, 100000, 0,
+              [bucket(3, 1000000, 200000, 5000000, 80000, 0, 0), bucket(1, 200000, 10000, 1000000, 0, 100000, 0)])
+    mystery = m(4, 7, 8, 9, 1, 0, 0)
+    day1 = {"day": "2026-09-17", "account": "sign-in:aaa",
+            "claude": cl(10, 2200007, 310008, 16000009, 281, 200000, 50000, {"claude-opus-5-5": opus, "claude-haiku-5-5": haiku, "claude-mystery-1": mystery}),
+            "broker": cl(0, 0, 0, 0, 0, 0, 0, {})}
+    day2 = {"day": "2026-09-18", "account": "sign-in:aaa", "claude": cl(1, 500000, 50000, 0, 0, 0, 0, {"claude-opus-5-5": m(1, 500000, 50000, 0, 0, 0, 0)}),
+            "broker": cl(0, 0, 0, 0, 0, 0, 0, {})}
+    day3 = {"day": "2026-09-18", "account": "sign-in:bbb", "claude": cl(4, 7, 8, 9, 1, 0, 0, {"claude-mystery-1": m(4, 7, 8, 9, 1, 0, 0)}),
+            "broker": cl(0, 0, 0, 0, 0, 0, 0, {})}
+
+    def tok(series):
+        return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0},
+                "models": {"claude-opus-5-5": {"equiv": 5, "requests": 1, "input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "path": "claude"}},
+                "claude": cl(11, 1, 1, 1, 1, 1, 1, None), "broker": cl(0, 0, 0, 0, 0, 0, 0, None), "days_series": series,
+                "concurrency": {"hours": ["2026-09-17T10"], "peak_per_minute": 3}}
+
+    def tr(login, email, t):
+        return reply(login, "tokens", {"identity": {"claude_account": {"email": email}}, "tokens": t})
+    return ctl.rows(placed("a", "b"), [tr("a", "x@y.z", tok([day1, day2])), tr("b", "x@y.z", tok([day3]))])
+
+
+# What the four tables printed at the commit before the flag existed, for build() below.
+BEFORE = {
+    "plain": """account                status     claude account                  share  claude equiv requests cache read  hit   output  broker equiv requests  top model (7 days)
+a                      ok         x@y.z                             50%          123k       11          1  90%        1          123k        0  claude-opus-5-5 5
+b                      ok         x@y.z                             50%          123k       11          1  90%        1          123k        0  claude-opus-5-5 5
+                                  = x@y.z                          100%          247k       22  2 of 2 answered
+fleet                                                                            247k       22                                   247k   2 of 2 answered""",
+    "day": """day         account                claude account         requests    input cache wr cache rd   output      hit    equiv broker eq
+2026-09-17  a                      sign-in:aaa                  10     2.2M     250k    16.0M     310k      90%     123k      123k
+2026-09-18  a                      sign-in:aaa                   1     500k        0        0      50k      90%     123k      123k
+2026-09-18  b                      sign-in:bbb                   4        7        1        9        8      90%     123k      123k
+2026-09-18  = all                                                5     500k        1        9      50k              247k      247k  2 of 2 answered
+days: 2 of 2 answered
+
+account                hours worked peak req/min
+a                                 1            3
+b                                 1            3
+most logins working in one hour: 2 (2026-09-17T10; of 2 of 2 answered)""",
+    "account": """claude account (when asked)    logins                 requests    input cache wr cache rd   output      hit    equiv  share
+sign-in:aaa                    a                            11     2.7M     250k    16.0M     360k              247k    67%   2 of 2 answered
+sign-in:bbb                    b                             4        7        1        9        8              123k    33%   2 of 2 answered
+fleet: 370k claude equiv, 2 of 2 answered""",
+    "cache": """login                  claude account (when asked)  requests      hit cache wr    wr 5m    wr 1h  unsplit cold req  cold eq
+a                                                         11      84%     250k      281     200k      50k        2      154
+b                                                          4      53%        1        1        0        0        1       77
+logins: 2 of 2 answered
+
+claude account (when asked)                         requests      hit cache wr    wr 5m    wr 1h  unsplit cold req  cold eq
+sign-in:aaa                                               11      84%     250k      281     200k      50k        2      154  a
+sign-in:bbb                                                4      53%        1        1        0        0        1       77  b
+accounts: 2 of 2 answered; cold = requests whose cache read was 0, cold eq their equivalents""",
+}
+
+
+# The owner's table, in the shape the owner gave (prices per million tokens; haiku by prompt size, up to 100K and above).
+DOC = {"schema": 1, "as_of": "2026-11-03", "currency": "USD", "unit": "per_million_tokens", "source": "list prices",
+       "models": {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_write_5m": 5.0, "cache_write_1h": 8.0, "cache_read": 0.2},
+                  "claude-haiku-5-5": {"tiers": [
+                      {"max_prompt_tokens": 100000, "input": 0.1, "output": 0.5, "cache_write_5m": 0.125, "cache_write_1h": 0.2, "cache_read": 0.01},
+                      {"input": 0.5, "output": 2.5, "cache_write_5m": 0.625, "cache_write_1h": 1.0, "cache_read": 0.05}]}}}
+
+
+def table_with(**over):
+    return prices.parse({**DOC, **over})
+
+
+def annotated(rs=None):
+    rs = build() if rs is None else rs
+    prices.annotate(table_with(), rs)
+    return rs
+
+
+class WithoutTheFlag(unittest.TestCase):
+    def test_the_four_tables_are_what_they_were_before_the_flag_existed(self):
+        rs = build()
+        for by, text in BEFORE.items():
+            self.assertEqual(ctl.table("tokens", rs, None if by == "plain" else by), text, by)
+        # Annotated rows but no flag: the figures are on the rows and none reach the table.
+        rs = annotated()
+        for by, text in BEFORE.items():
+            self.assertEqual(ctl.table("tokens", rs, None if by == "plain" else by), text, by)
+
+    def test_the_json_row_has_no_usd_unless_it_was_asked_for(self):
+        self.assertNotIn("usd", json.dumps(build()))
+        self.assertIn('"usd"', json.dumps(annotated()))
+
+    def test_the_parse_takes_the_flag_with_tokens_only_and_absent_leaves_no_key(self):
+        self.assertNotIn("usd", ctl.parse_args(["a", "tokens", "--by", "day"]))
+        self.assertIs(ctl.parse_args(["a", "tokens", "--usd", "--by=cache"])["usd"], True)
+        with self.assertRaisesRegex(ctl.CtlError, "--usd goes with tokens only"):
+            ctl.parse_args(["a", "status", "--usd"])
+        with self.assertRaisesRegex(ctl.CtlError, "--usd goes with tokens only"):
+            ctl.parse_args(["a", "activity", "--usd"])
+
+    def test_the_request_names_tier_thresholds_only_for_a_usd_run(self):
+        cfg = {"ttl_s": 60}
+        mk = lambda **a: ctl.build_request({"op": "tokens", "timeout": 60, "days": 3, **a}, id="x", from_="h/u", to="*", cfg=cfg, ts="2026-09-19T00:00:00.000Z")
+        self.assertNotIn("args", mk())
+        self.assertEqual(mk(usd=table_with())["args"], {"tiers": {"claude-haiku-5-5": [100000]}})
+        flat = {**DOC, "models": {"claude-opus-5-5": DOC["models"]["claude-opus-5-5"]}}
+        self.assertNotIn("args", mk(usd=prices.parse(flat)), "no tiered model, nothing to split")
+
+
+class Figures(unittest.TestCase):
+    def test_a_priced_model_a_tiered_model_and_an_unsplit_write_by_hand(self):
+        rs = annotated()
+        day1 = rs[0]["tokens"]["days_series"][0]["claude"]
+        # opus: 1M in 4.00 + 100k out 2.00 + 10M read 2.00 + 200k 5m 1.00 + 100k 1h 0.80 + 50k unsplit at the 5m rate 0.25
+        self.assertEqual(day1["models"]["claude-opus-5-5"]["usd"], 10.05)
+        # haiku, per request: 3 requests up to 100K (0.10 + 0.10 + 0.05 + 0.01), 1 above it (0.10 + 0.025 + 0.05 + 0.10)
+        self.assertEqual(day1["models"]["claude-haiku-5-5"]["usd"], 0.535)
+        self.assertEqual(day1["models"]["claude-mystery-1"]["usd"], "unpriced")
+        self.assertEqual(day1["usd"], {"usd": 10.585, "priced_models": 2, "unsplit_cache_write_tokens": 50000,
+                                       "unpriced": {"claude-mystery-1": {"requests": 4, "equiv": 123456}}})
+        total = rs[0]["usd"]
+        self.assertEqual((total["as_of"], total["currency"], total["basis"]), ("2026-11-03", "USD", "API list-price equivalent"))
+        self.assertEqual(total["total"]["usd"], 13.585)
+
+    def test_each_form_adds_the_column_and_says_what_the_figure_is_and_what_it_left_out(self):
+        rs = annotated()
+        head = r"USD \(API list-price equivalent\)$"
+        plain = ctl.table("tokens", rs, None, usd=True)
+        self.assertRegex(plain, re.compile(r"^account .*broker equiv requests USD \(API list-price equivalent\)  top model", re.M))
+        self.assertRegex(plain, re.compile(r"^a\s+ok\s+x@y\.z .* 13\.59!\*  claude-opus-5-5", re.M))
+        self.assertRegex(plain, re.compile(r"^b\s+ok\s+x@y\.z .* unpriced  claude-opus-5-5", re.M), "a login whose every model has no price reads unpriced, not 0")
+        self.assertRegex(plain, re.compile(r"^fleet .* 13\.59!\*  2 of 2 answered$", re.M))
+        day = ctl.table("tokens", rs, "day", usd=True)
+        self.assertRegex(day, re.compile(r"^day .*broker eq " + head, re.M))
+        self.assertRegex(day, re.compile(r"^2026-09-17\s+a .* 10\.59!\*$", re.M))
+        self.assertRegex(day, re.compile(r"^2026-09-18\s+a .* 3\.00$", re.M), "a day with nothing left out and no unsplit write has no mark")
+        self.assertRegex(day, re.compile(r"^2026-09-18\s+b .* unpriced$", re.M))
+        self.assertRegex(day, re.compile(r"^2026-09-18\s+= all .* 3\.00!  2 of 2 answered$", re.M))
+        acct = ctl.table("tokens", rs, "account", usd=True)
+        self.assertRegex(acct, re.compile(r"^sign-in:aaa .* 13\.59!\*   2 of 2 answered$", re.M))
+        self.assertIn("fleet usd: 13.59!*", acct)
+        cache = ctl.table("tokens", rs, "cache", usd=True)
+        self.assertRegex(cache, re.compile(r"^a\s+11 .* 13\.59!\*$", re.M))
+        self.assertRegex(cache, re.compile(r"^sign-in:aaa\s+11 .* 13\.59!\*  a$", re.M))
+        for out in (plain, day, acct, cache):
+            self.assertEqual(out.count("usd: API list-price equivalent of the claude path, never a bill (the accounts are flat-rate plans); prices as of 2026-11-03, list prices"), 1)
+            self.assertIn("* includes 50k cache-write tokens priced at the 5m rate", out)
+            self.assertRegex(out, r"! left out \(no price in the table, or no tier split from its agentd\): claude-mystery-1 \(8 requests\)")
+
+    def test_a_tier_is_decided_per_request_so_a_day_of_requests_either_side_prices_each_at_its_own_rate(self):
+        # The same 1.3M tokens as one request (above 100K: 0.5/M) and as 13 requests of 100K (up to it: 0.1/M).
+        t = table_with()
+        one = {"requests": 1, "tiers": [dict(zip(prices.TIER_COUNTS, (0, 0, 0, 0, 0, 0, 0))), dict(zip(prices.TIER_COUNTS, (1, 1300000, 0, 0, 0, 0, 0)))]}
+        many = {"requests": 13, "tiers": [dict(zip(prices.TIER_COUNTS, (13, 1300000, 0, 0, 0, 0, 0))), dict(zip(prices.TIER_COUNTS, (0, 0, 0, 0, 0, 0, 0)))]}
+        zero = dict(zip(("input", "output", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit"), (0,) * 6))
+        self.assertEqual(float(prices.price_model(t, "claude-haiku-5-5", {**zero, **one})[0]), 0.65)
+        self.assertEqual(float(prices.price_model(t, "claude-haiku-5-5", {**zero, **many})[0]), 0.13)
+
+    def test_what_cannot_be_priced_is_left_out_and_said_never_a_zero(self):
+        t = table_with()
+        rs = annotated()
+        haiku = rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-haiku-5-5"]
+        # An agentd that predates the split sends no tiers for a tiered model: unpriced, never the cheaper tier's price.
+        old = {k: v for k, v in haiku.items() if k != "tiers"}
+        self.assertIsNone(prices.price_model(t, "claude-haiku-5-5", old))
+        # A tier split that does not add up to the requests is not trusted either.
+        bad = {**haiku, "tiers": [{**haiku["tiers"][0], "requests": 9}, haiku["tiers"][1]]}
+        self.assertIsNone(prices.price_model(t, "claude-haiku-5-5", bad))
+        self.assertIsNone(prices.price_model(t, "claude-haiku-5-5", {**haiku, "tiers": haiku["tiers"][:1]}))
+        # A count the entry lacks (no lifetime split at all): unpriced, not 0.
+        opus = rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-opus-5-5"]
+        self.assertIsNone(prices.price_model(t, "claude-opus-5-5", {k: v for k, v in opus.items() if k != "cache_write_1h"}))
+        # Per-model detail that fit() dropped: the entry is left out whole, named, and its cell says unknown.
+        rs = build()
+        for e in rs[0]["tokens"]["days_series"]:
+            e["claude"].pop("models")
+        prices.annotate(t, rs)
+        self.assertEqual(rs[0]["tokens"]["days_series"][0]["claude"]["usd"]["unpriced"], {"(no per-model detail)": {"requests": 10, "equiv": 123456}})
+        self.assertRegex(ctl.table("tokens", rs, "day", usd=True), re.compile(r"^2026-09-17\s+a .* unknown$", re.M))
+        # No per-day series at all (an older agentd): the row's total is unknown.
+        rs = build()
+        rs[0]["tokens"]["days_series"] = "unknown"
+        prices.annotate(t, rs)
+        self.assertEqual(rs[0]["usd"]["total"], "unknown")
+        self.assertRegex(ctl.table("tokens", rs, None, usd=True), re.compile(r"^a\s+ok .* unknown  claude-opus-5-5", re.M))
+
+    def test_a_quiet_day_is_a_zero_and_a_broker_model_is_not_priced_by_the_claude_table(self):
+        rs = build()
+        e = rs[1]["tokens"]["days_series"][0]
+        e["claude"] = {**e["claude"], "requests": 0, "models": {}}
+        prices.annotate(table_with(), rs)
+        self.assertEqual(e["claude"]["usd"]["usd"], 0.0)
+        self.assertEqual(e["claude"]["usd"]["unpriced"], {})
+        self.assertRegex(ctl.table("tokens", rs, "day", usd=True), re.compile(r"^2026-09-18\s+b .* 0\.00$", re.M))
+
+
+class TheTable(unittest.TestCase):
+    def test_a_table_this_does_not_read_is_refused_with_the_fact_that_is_wrong(self):
+        for label, doc, why in (("schema", {**DOC, "schema": 2}, "schema"), ("currency", {**DOC, "currency": "EUR"}, "currency"),
+                                ("unit", {**DOC, "unit": "per_token"}, "currency"), ("as_of", {**DOC, "as_of": None}, "as_of"),
+                                ("a missing rate", {**DOC, "models": {"m": {"input": 1}}}, "output"),
+                                ("a negative rate", {**DOC, "models": {"m": {**DOC["models"]["claude-opus-5-5"], "input": -1}}}, "input"),
+                                ("a string rate", {**DOC, "models": {"m": {**DOC["models"]["claude-opus-5-5"], "output": "5"}}}, "output"),
+                                ("a bool rate", {**DOC, "models": {"m": {**DOC["models"]["claude-opus-5-5"], "output": True}}}, "output")):
+            with self.assertRaisesRegex(prices.PriceError, why, msg=label):
+                prices.parse(doc)
+        t0, t1 = DOC["models"]["claude-haiku-5-5"]["tiers"]
+        for label, tiers in (("open tier first", [t1, t0]), ("last tier capped", [t0, t0]), ("descending", [{**t0, "max_prompt_tokens": 200000}, {**t0, "max_prompt_tokens": 100000}, t1]),
+                             ("empty", [])):
+            with self.assertRaises(prices.PriceError, msg=label):
+                prices.parse({**DOC, "models": {"claude-haiku-5-5": {"tiers": tiers}}})
+
+    def test_the_command_refuses_before_sending_when_the_table_cannot_be_read(self):
+        d = tempfile_dir(self)
+        bad = os.path.join(d, "bad.json")
+        with open(bad, "w") as fh:
+            fh.write("{ not json")
+        for path, why in ((os.path.join(d, "absent.json"), "cannot be read"), (d, "cannot be read"), (bad, "is not JSON")):
+            seen: list[str] = []
+            rc = ctl.main(["a", "tokens", "--usd"], prices_path=path, out=seen.append, err=seen.append)
+            self.assertEqual(rc, 2, path)
+            self.assertRegex(seen[0], rf"^fabric-ctl: --usd: the price table .*{why}.*; nothing sent$")
+        good = os.path.join(d, "good.json")
+        with open(good, "w") as fh:
+            json.dump(DOC, fh)
+        self.assertEqual(prices.load(good)["as_of"], "2026-11-03")
+
+    def test_the_committed_table_when_there_is_one_is_one_this_reads(self):
+        path = os.path.join(HERE, prices.FILE)
+        if not os.path.exists(path):
+            self.skipTest("the owner supplies routing/model-prices.json")
+        self.assertTrue(prices.load(path)["models"])
+
+
+def tempfile_dir(case: unittest.TestCase) -> str:
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="ctl-usd-")
+    case.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
+    return d
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -125,7 +125,7 @@ from control.selftest import SELFTEST_BUDGET_S
 from control.restart import RESTART_BUDGET_S
 from control.sessions import SESSION_ID
 from control.sign import ACTION_OPS, ACTION_TTL_MAX_S, generate_operator_key, public_key_from, sign_request
-from control import harness_restart, state_read, state_record, units
+from control import harness_restart, prices, state_read, state_record, units
 from control.branches_op import BRANCHES_SWEEP_BUDGET_S
 from control.clone import CLONE_BUDGET_S
 from control.gateway import GATEWAY_INSTALL_BUDGET_S
@@ -192,11 +192,12 @@ VERBS: tuple[Verb, ...] = (
     _read("accounts", "Each observed Claude account's windows: session, weekly, per-model weekly."),
     _read("ping", "Whether each control agent answers, and how fast. Waits 5 s by default."),
     Verb("tokens", "Each login's spend from its own session records, grouped by Claude account with its share.", "fabric-ctl all tokens --days 7",
-         usage=(("<login|all> tokens [--days N] [--by day|account|cache]", None),), args="[--days N] [--by day|account|cache]",
+         usage=(("<login|all> tokens [--days N] [--by day|account|cache] [--usd]", None),), args="[--days N] [--by day|account|cache] [--usd]",
          options=(("--days N", "the window, a positive number of days"),
                   ("--by day|account|cache", "per UTC day (requests, cache use, hours worked, peak a minute), per provider account at request time, "
                                        "or the prompt cache's use per login and per account (hit rate, writes by lifetime, cold requests), "
-                                       "with each total saying how many logins answered it")) + COMMON),
+                                       "with each total saying how many logins answered it"),
+                  ("--usd", "add a USD column, the tokens at the API's list prices (routing/model-prices.json): an equivalent, the accounts are flat-rate plans")) + COMMON),
     Verb("activity", "Each login's counts per UTC day from what only it holds: sessions, active hours, compactions, subagent dispatches by class, refusals, job transitions, GZCoord messages.",
          "fabric-ctl all activity --days 7", usage=(("<login|all> activity [--days N]", None),), args="[--days N]",
          options=(("--days N", "the window in UTC days, today included (default 7, at most 90)"),) + COMMON),
@@ -543,6 +544,8 @@ def build_request(args: dict, *, id: str, from_: str, to: Any, cfg: dict, ts: st
                  "ttl_s": int(ttl) if isinstance(ttl, float) and ttl.is_integer() else ttl}
     if js.truthy(args["days"]):
         req["days"] = args["days"]
+    if op == "tokens" and args.get("usd") and prices.tier_edges(args["usd"]):
+        req["args"] = {"tiers": prices.tier_edges(args["usd"])}   # the table's own thresholds: the op splits, this prices
     if op == "upgrade":
         if args["piece"] == "fabric":
             req["args"] = {"piece": "fabric", "commit": commit()}
@@ -672,6 +675,8 @@ def parse_args(argv: list[str]) -> dict:
             out["decision"] = nxt()
         elif a.startswith("--decision="):
             out["decision"] = a[11:]
+        elif a == "--usd":
+            out["usd"] = True   # absent otherwise: the parse defaults are pinned by the frozen suite
         elif a == "--by":
             out["by"] = nxt()   # absent otherwise: the parse defaults are pinned by the frozen suite
         elif a.startswith("--by="):
@@ -735,6 +740,8 @@ def parse_args(argv: list[str]) -> dict:
     if days is not None and (op not in ("tokens", "activity") or not math.isfinite(days) or days <= 0):
         # The first sentence is the Node CLI's, frozen with the wire (tests/fixtures/node-oracle-*); activity's refusal says the whole truth.
         raise CtlError("--days takes a positive number of days, with tokens only" if op != "activity" else "--days takes a positive number of days")
+    if "usd" in out and op != "tokens":
+        raise CtlError("--usd goes with tokens only")
     if "by" in out and (op != "tokens" or out["by"] not in TOKENS_BY):
         raise CtlError(f"--by takes {' or '.join(TOKENS_BY)}, with tokens only")
     if (out["topic"] is not None or out["project"] is not None or out["priority"] is not None) and op not in ("jobs-add", "pool-add"):
@@ -2097,7 +2104,41 @@ def _magnitude(n: Any) -> str:
     return esc(n)
 
 
-def _table_tokens(rs: list) -> list[str]:
+USD_HEAD = f"USD ({prices.BASIS})"
+NO_DETAIL = "(no per-model detail)"
+
+
+def _usd_cell(s: Any) -> str:
+    """One USD cell from a summary (control/prices.py). `unpriced`: nothing in it has a price; `!` marks a figure that leaves a model
+    out, `*` one that priced a cache write of unknown lifetime at the 5-minute rate; `unknown` where the answer carried no figures."""
+    if not (isinstance(s, dict) and isinstance(s.get("unpriced"), dict) and isinstance(s.get("usd"), (int, float))):
+        return "unknown"
+    if s["unpriced"] and not s["priced_models"]:
+        return "unknown" if set(s["unpriced"]) == {NO_DETAIL} else "unpriced"
+    return f"{s['usd']:,.2f}" + ("!" if s["unpriced"] else "") + ("*" if s["unsplit_cache_write_tokens"] else "")
+
+
+def _usd_col(on: bool) -> Callable[[str], str]:
+    return (lambda cell: f" {pad_start(cell, len(USD_HEAD))}") if on else (lambda cell: "")
+
+
+def _usd_notes(rs: list, summaries: list) -> list[str]:
+    """What stands under every USD table: what the figure is, the table's date, and what the totals left out."""
+    meta = next((r["usd"] for r in rs if isinstance(r.get("usd"), dict)), None)
+    if meta is None:
+        return []
+    got = [x for x in summaries if isinstance(x, dict) and isinstance(x.get("unpriced"), dict)]
+    both = prices.merge(got)
+    notes = [f"usd: {prices.BASIS} of the claude path, never a bill (the accounts are flat-rate plans); prices as of {esc(meta['as_of'])}"
+             + (f", {esc(meta['source'])}" if meta.get("source") else "")]
+    if both["unsplit_cache_write_tokens"]:
+        notes.append(f"* includes {_magnitude(both['unsplit_cache_write_tokens'])} cache-write tokens priced at the 5m rate: the record does not say their lifetime")
+    if both["unpriced"]:
+        notes.append("! left out (no price in the table, or no tier split from its agentd): " + ", ".join(f"{esc(m)} ({_magnitude(c['requests'])} requests)" for m, c in sorted(both["unpriced"].items())))
+    return notes
+
+
+def _table_tokens(rs: list, usd: bool = False) -> list[str]:
     # Grouped by Claude account: a login's share is its direct-path
     # equivalents over the account's, from the logins that answered — the
     # meter counts what this host cannot see, so the shares are of the
@@ -2105,6 +2146,7 @@ def _table_tokens(rs: list) -> list[str]:
     M = _magnitude
     oks = [r for r in rs if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"]
     days = nullish(dig(oks[0]["tokens"], "days"), "-") if oks else "-"
+    u = _usd_col(usd)
     by_account: dict[str, list] = {}
     for r in oks:
         by_account.setdefault(esc(nullish(r["email"], "(no Claude account)")), []).append(r)
@@ -2120,7 +2162,7 @@ def _table_tokens(rs: list) -> list[str]:
     def broker(r: dict, key: str) -> Any:
         return dig(r["tokens"], "broker", key)
     lines = [f"{pad_end('account', 22)} {pad_end('status', 10)} {pad_end('claude account', 30)} {pad_start('share', 6)}  {pad_start('claude equiv', 12)} "
-             f"{pad_start('requests', 8)} {pad_start('cache read', 10)} {pad_start('hit', 4)} {pad_start('output', 8)}  {pad_start('broker equiv', 12)} {pad_start('requests', 8)}  top model ({esc(days)} days)"]
+             f"{pad_start('requests', 8)} {pad_start('cache read', 10)} {pad_start('hit', 4)} {pad_start('output', 8)}  {pad_start('broker equiv', 12)} {pad_start('requests', 8)}{u(USD_HEAD)}  top model ({esc(days)} days)"]
     for email, group in sorted(by_account.items(), key=lambda kv: collate(kv[0])):
         total: Any = 0
         for r in group:
@@ -2139,13 +2181,13 @@ def _table_tokens(rs: list) -> list[str]:
                 share = "     -"
             lines.append(trim_end(f"{pad_end(r['account'], 22)} {pad_end('ok', 10)} {pad_end(email, 30)} {share}  {pad_start(M(claude(r, 'equiv')), 12)} "
                                   f"{pad_start(esc(claude(r, 'requests')), 8)} {pad_start(M(claude(r, 'cache_read')), 10)} {pad_start(hit(claude(r, 'cache_hit')), 4)} {pad_start(M(claude(r, 'output')), 8)}  "
-                                  f"{pad_start(M(broker(r, 'equiv')), 12)} {pad_start(esc(broker(r, 'requests')), 8)}  {esc(top[0]) + ' ' + M(dig(top[1], 'equiv')) if top else '-'}"))
+                                  f"{pad_start(M(broker(r, 'equiv')), 12)} {pad_start(esc(broker(r, 'requests')), 8)}{u(_usd_cell(dig(r.get('usd'), 'total')))}  {esc(top[0]) + ' ' + M(dig(top[1], 'equiv')) if top else '-'}"))
         if len(group) > 1:
             requests: Any = 0
             for r in group:
                 requests = js_add(requests, claude(r, "requests"))
             lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(esc(requests), 8)}"
-                         f"  {_answered(r2 for r2 in rs if r2['status'] == 'ok' and esc(nullish(r2['email'], '(no Claude account)')) == email)}")
+                         f"{(' ' * 48 + u(_usd_cell(_usd_sum(group))) + '  ') if usd else '  '}{_answered(r2 for r2 in rs if r2['status'] == 'ok' and esc(nullish(r2['email'], '(no Claude account)')) == email)}")
     if rs:
         every: Any = 0
         broker_total: Any = 0
@@ -2155,11 +2197,20 @@ def _table_tokens(rs: list) -> list[str]:
             broker_total = js_add(broker_total, broker(r, "equiv"))
             asked = js_add(asked, claude(r, "requests"))
         lines.append(f"{pad_end('fleet', 22)} {pad_end('', 10)} {pad_end('', 30)} {pad_start('', 6)}  {pad_start(M(every), 12)} {pad_start(esc(asked), 8)} "
-                     f"{pad_start('', 10)} {pad_start('', 4)} {pad_start('', 8)}  {pad_start(M(broker_total), 12)}   {_answered(rs)}")
+                     f"{pad_start('', 10)} {pad_start('', 4)} {pad_start('', 8)}  {pad_start(M(broker_total), 12)}"
+                     f"{(' ' + pad_start('', 8) + u(_usd_cell(_usd_sum(oks))) + '  ') if usd else '   '}{_answered(rs)}")
     for r in rs:
         if not (r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"):
             lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(esc(nullish(r['email'], '-')), 30) + ' tokens ' + esc(nullish(dig(r.get('tokens'), 'status'), '-'))}")
+    if usd:
+        lines.extend(_usd_notes(rs, [dig(r.get("usd"), "total") for r in oks]))
     return lines
+
+
+def _usd_sum(rows: list) -> Any:
+    """The sum of the USD totals of rows; `unknown` when any one has none, as a sum with a hole is no sum."""
+    parts = [dig(r.get("usd"), "total") for r in rows]
+    return prices.merge(parts) if all(isinstance(p, dict) for p in parts) else "unknown"
 
 
 def _answered(rs: Any, field: str | None = None) -> str:
@@ -2221,15 +2272,22 @@ def _cache_cells(s: dict[str, Any]) -> list[str]:
     return [n("requests"), hit, n("cache_write"), n("cache_write_5m"), n("cache_write_1h"), n("cache_write_unsplit"), n("cold_requests"), n("cold_equiv")]
 
 
-def _cache_rows(rs: list, answering: list) -> list[str]:
+def _usd_of(entries: list) -> Any:
+    """The USD of day entries, summed from the figures each carries; `unknown` when one carries none."""
+    parts = [dig(e, "claude", "usd") for e in entries if isinstance(e, dict)]
+    return prices.merge(parts) if all(isinstance(p, dict) for p in parts) else "unknown"
+
+
+def _cache_rows(rs: list, answering: list, usd: bool = False) -> list[str]:
     head = ["requests", "hit", "cache wr", "wr 5m", "wr 1h", "unsplit", "cold req", "cold eq"]
     cols = " ".join(pad_start(h, 8) for h in head)
-    lines = [f"{pad_end('login', 22)} {pad_end('claude account (when asked)', 28)} {cols}"]
+    u = _usd_col(usd)
+    lines = [f"{pad_end('login', 22)} {pad_end('claude account (when asked)', 28)} {cols}{u(USD_HEAD)}"]
     by_acct: dict[str, list] = {}
     logins: dict[str, set] = {}
     for r in answering:
         mine = [e for e in _series(r) if isinstance(e, dict)]
-        lines.append(trim_end(f"{pad_end(esc(r['account']), 22)} {pad_end('', 28)} " + " ".join(pad_start(c, 8) for c in _cache_cells(_cache_sum(mine)))))
+        lines.append(trim_end(f"{pad_end(esc(r['account']), 22)} {pad_end('', 28)} " + " ".join(pad_start(c, 8) for c in _cache_cells(_cache_sum(mine))) + u(_usd_cell(_usd_of(mine)))))
         for e in mine:
             who = e.get("account")
             if who is not None:
@@ -2237,15 +2295,17 @@ def _cache_rows(rs: list, answering: list) -> list[str]:
                 logins.setdefault(esc(who), set()).add(r["account"])
     lines.append(f"logins: {_answered(rs, 'days_series')}")
     lines.append("")
-    lines.append(f"{pad_end('claude account (when asked)', 51)} {cols}")
+    lines.append(f"{pad_end('claude account (when asked)', 51)} {cols}{u(USD_HEAD)}")
     for name in sorted(by_acct, key=lambda n: (n == "unknown", collate(n))):
-        lines.append(trim_end(f"{pad_end(esc(name), 51)} " + " ".join(pad_start(c, 8) for c in _cache_cells(_cache_sum(by_acct[name])))
+        lines.append(trim_end(f"{pad_end(esc(name), 51)} " + " ".join(pad_start(c, 8) for c in _cache_cells(_cache_sum(by_acct[name]))) + u(_usd_cell(_usd_of(by_acct[name])))
                               + f"  {esc(','.join(sorted(logins[name])))}"))
     lines.append(f"accounts: {_answered(rs, 'days_series')}; cold = requests whose cache read was 0, cold eq their equivalents")
+    if usd:
+        lines.extend(_usd_notes(rs, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
     return lines
 
 
-def _table_tokens_by(rs: list, by: str) -> list[str]:
+def _table_tokens_by(rs: list, by: str, usd: bool = False) -> list[str]:
     def M(n: Any) -> str:
         return _magnitude(n)
 
@@ -2263,9 +2323,10 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
     answering = [r for r in rs if _series(r) is not None]
     silent = [r for r in rs if _series(r) is None]
     lines: list[str] = []
+    u = _usd_col(usd)
     if by == "day":
         head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
-        lines.append(f"{pad_end('day', 11)} {pad_end('account', 22)} {pad_end('claude account', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('broker eq', 9)}")
+        lines.append(f"{pad_end('day', 11)} {pad_end('account', 22)} {pad_end('claude account', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('broker eq', 9)}{u(USD_HEAD)}")
         per_day: dict[str, dict] = {}
         for r in answering:
             for e in _series(r):
@@ -2286,11 +2347,11 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
                 add(fleet, e.get("claude"))
                 add(fleet_b, e.get("broker"))
                 lines.append(trim_end(f"{pad_end(shown, 11)} {pad_end(esc(key[1]), 22)} {pad_end(key[2], 22)} " + " ".join(pad_start(c, 8) for c in cells(e.get("claude")))
-                                      + f" {pad_start(M(dig(e.get('broker'), 'equiv')), 9)}"))
+                                      + f" {pad_start(M(dig(e.get('broker'), 'equiv')), 9)}{u(_usd_cell(dig(e, 'claude', 'usd')))}"))
             if len(per_day[day]) > 1:
                 lines.append(trim_end(f"{pad_end(shown, 11)} {pad_end('= all', 22)} {pad_end('', 22)} "
                                       + " ".join(pad_start(M(fleet.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
-                                      + f"{pad_start(M(fleet.get('equiv', 0)), 8)} {pad_start(M(fleet_b.get('equiv', 0)), 9)}  {_answered(rs, 'days_series')}"))
+                                      + f"{pad_start(M(fleet.get('equiv', 0)), 8)} {pad_start(M(fleet_b.get('equiv', 0)), 9)}{u(_usd_cell(_usd_of(list(per_day[day].values()))))}  {_answered(rs, 'days_series')}"))
         lines.append(f"days: {_answered(rs, 'days_series')}" + ("; * the window starts inside that UTC day" if partial else ""))
         lines.append("")
         lines.append(f"{pad_end('account', 22)} {pad_start('hours worked', 12)} {pad_start('peak req/min', 12)}")
@@ -2305,18 +2366,19 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
             peak = max(at_once.values())
             lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
     elif by == "cache":
-        lines.extend(_cache_rows(rs, answering))
+        lines.extend(_cache_rows(rs, answering, usd))
     else:
         head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
-        lines.append(f"{pad_end('claude account (when asked)', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('share', 6)}")
+        lines.append(f"{pad_end('claude account (when asked)', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('share', 6)}{u(USD_HEAD)}")
         by_acct: dict[str, dict] = {}
         for r in answering:
             for e in _series(r):
                 who = e.get("account") if isinstance(e, dict) else None
                 if who is None:
                     continue
-                g = by_acct.setdefault(esc(who), {"logins": {}, "sum": {}})
+                g = by_acct.setdefault(esc(who), {"logins": {}, "sum": {}, "entries": []})
                 g["logins"][r["account"]] = True
+                g["entries"].append(e)
                 add(g["sum"], e.get("claude"))
         total = sum(g["sum"].get("equiv", 0) for g in by_acct.values())
         for name in sorted(by_acct, key=lambda n: (n == "unknown", collate(n))):
@@ -2326,8 +2388,12 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
             share = f"{math.floor(pct + 0.5)}%" if math.isfinite(pct) else "-"
             lines.append(trim_end(f"{pad_end(esc(name), 30)} {pad_end(esc(','.join(sorted(g['logins']))), 22)} "
                                   + " ".join(pad_start(M(sm.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
-                                  + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}   {_answered(rs, 'days_series')}"))
+                                  + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}{u(_usd_cell(_usd_of(g['entries'])))}   {_answered(rs, 'days_series')}"))
         lines.append(f"fleet: {M(total)} claude equiv, {_answered(rs, 'days_series')}")
+        if usd:
+            lines.append(f"fleet usd: {_usd_cell(_usd_of([e for g in by_acct.values() for e in g['entries']]))}")
+    if usd and by != "cache":
+        lines.extend(_usd_notes(rs, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
     for r in silent:
         if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok":
             why = ("too large to answer (ask for fewer --days)" if dig(r.get("tokens"), "days_series") == "too-large"
@@ -2623,9 +2689,9 @@ def _table_status(rs: list) -> list[str]:
     return lines
 
 
-def table(op: str, rs: list, by: str | None = None) -> str:
+def table(op: str, rs: list, by: str | None = None, usd: bool = False) -> str:
     if op == "tokens" and by is not None:
-        return "\n".join(_table_tokens_by(rs, by))
+        return "\n".join(_table_tokens_by(rs, by, usd))
     if op == "secrets-selftest":
         lines = _table_selftest(rs)
     elif op == "secrets-sync":
@@ -2699,7 +2765,7 @@ def table(op: str, rs: list, by: str | None = None) -> str:
     elif op == "disk":
         lines = _table_disk(rs)
     elif op == "tokens":
-        lines = _table_tokens(rs)
+        lines = _table_tokens(rs, usd)
     elif op == "activity":
         lines = _table_activity(rs)
     else:
@@ -2727,7 +2793,7 @@ def _agentd():
 def main(argv: list[str] | None = None, *, registry: str | None = None, call: Callable[..., Any] | None = None,
          out: Callable[[str], None] = _out, err: Callable[[str], None] = _err, sleep: Callable[[float], None] = time.sleep,
          now: Callable[[], float] = time.time, who: dict | None = None, token: str | None = None,
-         units_run: units.Run | None = None, _sink: dict | None = None) -> int:
+         units_run: units.Run | None = None, _sink: dict | None = None, prices_path: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     asked = help_request(argv)
     if asked is not None:
@@ -2755,6 +2821,12 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         return 0 if args.get("help") else 2
     if args["op"] == "keygen":
         return keygen(args, registry=registry, who=who, out=out, err=err)
+    if args.get("usd"):
+        try:
+            args["usd"] = prices.load(prices_path if prices_path is not None else os.path.join(FABRIC_ROOT, prices.FILE))
+        except prices.PriceError as e:
+            err(f"fabric-ctl: --usd: the price table {e}; nothing sent")
+            return 2
     agentd = _agentd()
     try:
         placed = placements(registry)
@@ -3213,11 +3285,13 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             row["second_ask"] = True
     if args["op"] == "tokens":
         mark_unknown_tokens(rs)
+        if args.get("usd"):
+            prices.annotate(args["usd"], rs)
     if args["json"]:
         for r in rs:
             out(js.stringify(r))
     else:
-        out(table(args["op"], rs, args.get("by")))
+        out(table(args["op"], rs, args.get("by"), usd=bool(args.get("usd"))))
         if healed:
             out(f"answered on the second ask: {', '.join(e['login'] for e in expected if e['address'] in healed)}")
         if by_hostexec:
