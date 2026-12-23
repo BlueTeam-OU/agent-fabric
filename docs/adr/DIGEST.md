@@ -1458,6 +1458,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-11 — the same evidence under a new topic (the drain's substitution changed the name) replaces that agent's section across topics and the flat migration; lint refuses one `derived_from` set twice in a role and class (§5 r11).
 - A 2026-12-12 — `/home/runner`, GitHub's hosted-runner home, is no login's: it stays in a slice; any other `/home/<login>` is still redacted, and a service account is exempted only once observed (§5 r12).
 - A 2026-12-12 — generic patterns (addresses, paths, links, owners) are the engine's, `hygiene-generic.json`; `hygiene-hashes.json` keeps unkeyed hashes of the operator's names and project names, which lint judges engine text by, operator or not; `fabric-hygiene` exports, adds, checks (counts only); a guess is confirmable, a name never listed (§5 r12).
+- A 2026-12-23 — `section_writers` leaves the drain report for `drain-writers.json` beside it, each file holding its own repository's paths; a writer lacking host or date is not recorded (§5 r3).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report,
   hygiene hashes, fabric-hygiene, generic patterns.
@@ -1839,6 +1840,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — post-review refuses on a marked review whose machine
   lines do not parse, its labels being unknown, unless a later trusted
   review supersedes it (`Supersedes:`), as gate 4c lifts it (§5 rule 5).
+- A 2026-12-23 — a drain writers file (`drain-writers.json`) not read is
+  covered where the control plane keeps one and its shape checks at the
+  head; failing or unplaced, it is not read (§2 C, §5 rule 4).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
