@@ -3130,7 +3130,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         assert any("rule 'tools/' reaches tools/fabric/lint_rules/" in f for f in got), got
         assert "tools/fabric/lint_rules/" in lint.CONTRIBUTOR_NEVER
         for loaded in ("tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py",
-                       "tools/fabric/secretstore/lineage.py"):
+                       "tools/fabric/secretstore/lineage.py", "tools/fabric/control/switch_policy.py"):
             assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by lint by path: it is fenced like lint.py"
         # What a guard imports from tools/fabric is fenced as the guard is (roots.py, #575 review §2: the authority
         # guards took their path from it, unfenced; the mechanism checkers commit_hooks.py imports, j1291), and so is

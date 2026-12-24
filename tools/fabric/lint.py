@@ -619,6 +619,8 @@ CONTRIBUTOR_NEVER = (
     # emptied one passes every address, or every name, with no operator to catch it (ADR-050 §5 rule 12).
     "tools/fabric/hygiene-generic.json", "tools/fabric/hygiene-hashes.json",
     "tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py", "tests/run.sh", "tests/static.sh",
+    # lint_rules/schema.py loads it by path to judge routing/policies/account-switch.json (#941 review §2 item 2).
+    "tools/fabric/control/switch_policy.py",
     # Where a project's corpus is declared to be (ADR-075), which layout, lint and the commit hooks all read: a contributor
     # who changed what it answers would open the public trees to a corpus.
     "tools/fabric/corpus_place.py",
