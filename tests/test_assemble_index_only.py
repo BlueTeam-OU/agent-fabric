@@ -25,6 +25,7 @@ own_instance_tree()
 
 P, Q = ta.PROJECT, "other"   # two projects binding one role, R
 R = "alpha"
+NO_DOMAIN = "gamma"   # bound by both, with no domain slice: no index is due
 DOMAIN_ONE = {"class": "domain", "topic": "one", "title": "First field fact", "body": "b", "evidence": ["h1"]}
 DOMAIN_TWO = {"class": "domain", "topic": "two", "title": "Second field fact", "body": "b", "evidence": ["h1"]}
 PROJECT_CLAIM = {"class": "workflow", "topic": "w", "title": "How it is done here", "body": "b", "evidence": ["h2"]}
@@ -45,7 +46,7 @@ def set_up_projects(out: str) -> None:
         with open(os.path.join(wc(out, project), ".agent-fabric", "hygiene.json"), "w", encoding="utf-8") as fh:
             json.dump(ta.HYGIENE, fh)
         with open(os.path.join(wc(out, project), ".agent-fabric", "taxonomy.json"), "w", encoding="utf-8") as fh:
-            json.dump({"version": 1, "project": project, "roles": [{"id": R}]}, fh)
+            json.dump({"version": 1, "project": project, "roles": [{"id": R}, {"id": NO_DOMAIN}]}, fh)
     ta.lint_inputs(out)
     os.makedirs(os.path.join(out, "identities", "roles"), exist_ok=True)
     with open(os.path.join(out, "identities", "roles", "catalog.json"), "w", encoding="utf-8") as fh:
@@ -138,6 +139,7 @@ def test_index_only_creates_the_role_directory_where_one_is_due_and_no_crossref(
     proc = index_only(out, P)
     assert proc.returncode == 0, proc.stderr
     assert sorted(os.listdir(os.path.join(memory(out, P), R))) == ["INDEX.md"], "the index alone: no crossref, no slice"
+    assert not os.path.exists(os.path.join(memory(out, P), NO_DOMAIN)), "a bound role whose domain holds no slice gets no directory"
     assert drift(out) == []
 
 
