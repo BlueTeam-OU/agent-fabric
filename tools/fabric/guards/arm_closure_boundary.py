@@ -41,41 +41,91 @@ ARM = os.path.join(ENGINE, "github", "arm.py")
 GENERAL = frozenset(os.path.join(ENGINE, f) for f in ("git.py", "roots.py", "workingcopy.py"))
 
 
+class Unreadable(Exception):
+    """A closure module this guard will not or cannot read: .path names it relative to the tree, .why says why with
+    nothing taken from its content."""
+
+    def __init__(self, path: str, why: str) -> None:
+        super().__init__(f"{path}: {why}")
+        self.path, self.why = path, why
+
+
+def _linked(tree: str, path: str) -> str | None:
+    """The first component of <path> below <tree> that is a symbolic link, tree-relative, or None. Asked of every
+    candidate before it is stat()ed, existing or not: the branch's tree sits beside the operator's checkout in CI, and
+    a link followed into it would make this guard's verdict, not only its text, depend on what the private repository
+    holds (whether a guessed file exists, what it imports). A link inside the tree is refused too: the closure would
+    record the link's path while the target decides, so a boundary file could alias one outside it."""
+    cur = tree
+    for part in os.path.relpath(path, tree).split(os.sep):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            return os.path.relpath(cur, tree)
+    return None
+
+
 def closure(tree: str) -> set[str]:
     """Every module arm.py imports, directly or through another, found on the two roots it puts on sys.path
     (tools/fabric, tools/fabric/github), as paths relative to <tree>: the files whose change changes what an arm
-    decides. Computed, not listed, so a new import is caught the day it is added. Relative imports are not followed:
-    the two roots are flat, and arm.py's closure has none."""
+    decides. Computed, not listed, so a new import is caught the day it is added. A relative import is resolved
+    against its module's package, as Python resolves it; skipped, it would leave a package's siblings unseen
+    (lint_rules/ imports its own with `from .base import`). Raises Unreadable for a module reached through a
+    symbolic link, one that is not a regular UTF-8 Python file, and a relative import that climbs out of tools/fabric/."""
     fabric = os.path.join(tree, ENGINE)
     search = (fabric, os.path.join(fabric, "github"))
 
-    def find(dotted: str) -> str | None:
-        parts = dotted.split(".")
-        for root in search:
-            base = os.path.join(root, *parts)
-            for cand in (base + ".py", os.path.join(base, "__init__.py")):
-                if os.path.isfile(cand):
-                    return cand
+    def at(base: str) -> str | None:
+        for cand in (base + ".py", os.path.join(base, "__init__.py")):
+            link = _linked(tree, cand)
+            if link:
+                raise Unreadable(link, "a symbolic link; a closure module is a regular file of the tree")
+            if os.path.isfile(cand):
+                return cand
         return None
 
+    def find(dotted: str, roots_: tuple[str, ...] = search) -> str | None:
+        for root in roots_:
+            hit = at(os.path.join(root, *dotted.split(".")))
+            if hit:
+                return hit
+        return None
+
+    start = os.path.join(tree, ARM)
+    if _linked(tree, start) or not os.path.isfile(start):
+        raise Unreadable(ARM, "not a regular file of the tree")
     seen: set[str] = set()
-    todo = [os.path.join(tree, ARM)]
+    todo = [start]
     while todo:
         f = todo.pop()
         if f in seen:
             continue
         seen.add(f)
-        with open(f, encoding="utf-8") as fh:
-            parsed = ast.parse(fh.read(), f)
+        rel = os.path.relpath(f, tree)
+        try:
+            with open(f, encoding="utf-8") as fh:
+                parsed = ast.parse(fh.read(), rel)
+        except (OSError, SyntaxError, ValueError) as e:
+            # The type alone: a decode or syntax error's text quotes what it read.
+            raise Unreadable(rel, type(e).__name__) from None
         for node in ast.walk(parsed):
             names: list[str] = []
+            where = search
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                prefix = [node.module] if node.module else []
+                names = prefix + [".".join(prefix + [a.name]) for a in node.names]
+                if node.level:
+                    # The package holding f, then one level up per extra dot; never above tools/fabric/.
+                    pkg = os.path.dirname(f)
+                    for _ in range(node.level - 1):
+                        pkg = os.path.dirname(pkg)
+                    if os.path.relpath(pkg, fabric).startswith(os.pardir):
+                        raise Unreadable(rel, f"a relative import (line {node.lineno}) that leaves {ENGINE}/")
+                    where = (pkg,)
             for n in names:
                 for i in range(1, n.count(".") + 2):
-                    hit = find(".".join(n.split(".")[:i]))
+                    hit = find(".".join(n.split(".")[:i]), where)
                     if hit and hit not in seen:
                         todo.append(hit)
     return {os.path.relpath(f, tree) for f in seen}
@@ -88,10 +138,10 @@ def boundary_patterns(path: str) -> tuple[re.Pattern, re.Pattern | None]:
     return re.compile(b["paths"], re.I), (re.compile(b["exempt"]) if b.get("exempt") else None)
 
 
-def outside(tree: str, paths: re.Pattern, exempt: re.Pattern | None) -> list[str]:
-    """The modules of <tree>'s closure under tools/fabric/, the named exceptions apart, that are not boundary."""
+def outside(found: set[str], paths: re.Pattern, exempt: re.Pattern | None) -> list[str]:
+    """The modules of a closure (closure()'s set) under tools/fabric/, the named exceptions apart, not boundary."""
     fabric = ENGINE + os.sep
-    return sorted(f for f in closure(tree)
+    return sorted(f for f in found
                   if f.startswith(fabric) and f not in GENERAL
                   and ((exempt and exempt.search(f.replace(os.sep, "/"))) or not paths.search(f.replace(os.sep, "/"))))
 
@@ -115,13 +165,10 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         found = closure(tree)
-        bad = outside(tree, paths, exempt)
-    except (OSError, SyntaxError, ValueError) as e:
-        # The type alone, as above: the branch's tree may link a module to the operator's checkout beside it, and a
-        # decode or syntax error's text can quote what it read.
-        print(f"arm_closure_boundary: arm.py's import closure cannot be read in {tree} ({type(e).__name__})",
-              file=sys.stderr)
+    except Unreadable as e:
+        print(f"arm_closure_boundary: arm.py's import closure cannot be judged: {e.path}: {e.why}", file=sys.stderr)
         return 1
+    bad = outside(found, paths, exempt)
     if bad:
         for f in bad:
             print(f"arm_closure_boundary: {f} is in arm.py's import closure and outside agent-fabric's security boundary")

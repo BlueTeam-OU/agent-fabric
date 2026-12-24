@@ -77,9 +77,10 @@ def main() -> int:
     # The guard reads the boundary without importing arm_rules (it would fence tools/fabric/github/); its reading and
     # load_config's are one, on the live file and on every sample and closure path above.
     gp, gx = closure_guard.boundary_patterns(CONFIG)
-    check("the guard's boundary patterns are load_config's", (gp.pattern, gp.flags, gx and gx.pattern) ==
-          (paths.pattern, paths.flags, exempt and exempt.pattern))
-    check("the guard finds no closure module outside the boundary", closure_guard.outside(HERE, gp, gx) == [])
+    check("the guard's boundary patterns are load_config's, flags included",
+          (gp.pattern, gp.flags, gx and gx.pattern, gx and gx.flags) ==
+          (paths.pattern, paths.flags, exempt and exempt.pattern, exempt and exempt.flags))
+    check("the guard finds no closure module outside the boundary", closure_guard.outside(closure, gp, gx) == [])
     for cfg in (live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gh", "arm.json"))):
         rel = os.path.relpath(cfg, OPERATOR)
         try:

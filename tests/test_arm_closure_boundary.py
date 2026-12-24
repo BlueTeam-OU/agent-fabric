@@ -108,11 +108,70 @@ def main() -> int:
     check("a pattern that does not compile: exit 2, its type only",
           r.returncode == 2 and "SENTINELPATTERN" not in r.stderr, (r.returncode, r.stderr))
 
-    broken = {**inside, "tools/fabric/github/gh_helper.py": "def (:\n  SENTINELPATTERN\n"}
+    # The sentinel on the failing line itself, so a refusal that printed the error's text (e.text) would show it.
+    broken = {**inside, "tools/fabric/github/gh_helper.py": "SENTINELPATTERN def (:\n"}
     r = run(tree(broken), good_op)
-    check("a closure module that does not parse: exit 1, its type only",
-          r.returncode == 1 and "(SyntaxError)" in r.stderr and "SENTINELPATTERN" not in r.stderr,
+    check("a closure module that does not parse: exit 1, the module and the type, nothing of its text",
+          r.returncode == 1 and "tools/fabric/github/gh_helper.py: SyntaxError" in r.stderr
+          and "SENTINELPATTERN" not in r.stderr, (r.returncode, r.stderr))
+    undecodable = tree(inside)
+    with open(os.path.join(undecodable, "tools/fabric/github/gh_helper.py"), "wb") as fh:
+        fh.write(b"SENTINELPATTERN = '\xff\xfe'\n")
+    r = run(undecodable, good_op)
+    check("a closure module that is not UTF-8: exit 1, the module and the type, nothing of its bytes",
+          r.returncode == 1 and "gh_helper.py: UnicodeDecodeError" in r.stderr and "SENTINELPATTERN" not in r.stderr
+          and "xff" not in r.stderr, (r.returncode, r.stderr))
+
+    # Relative imports are followed as Python resolves them: the #925 shape again, the sibling reached by `from .`.
+    relative = {**leaked, "tools/fabric/lint_rules/docs.py": "from .base import x\nfrom . import hashes\n",
+                "tools/fabric/lint_rules/base.py": "", "tools/fabric/lint_rules/hashes.py": ""}
+    r = run(tree(relative), good_op)
+    for f in ("tools/fabric/lint_rules/base.py", "tools/fabric/lint_rules/hashes.py"):
+        check(f"{f}, reached only by a relative import, named", r.returncode == 1 and f in r.stdout, (r.stdout, r.stderr))
+    climbing = {**inside, "tools/fabric/github/gh_helper.py": "from ... import x\n"}
+    r = run(tree(climbing), good_op)
+    check("a relative import that climbs out of tools/fabric/ is refused, naming its module",
+          r.returncode == 1 and "tools/fabric/github/gh_helper.py: a relative import (line 1) that leaves" in r.stderr,
           (r.returncode, r.stderr))
+
+    # Links: CI's operator checkout sits beside the tree, so the verdict must not depend on whether a link's target
+    # exists. The same refusal for a link to an existing file, a dangling one, a directory, and one inside the tree.
+    secret_dir = scratch("closure-outside-")
+    with open(os.path.join(secret_dir, "present.py"), "w", encoding="utf-8") as fh:
+        fh.write("import decoy\n")
+    cases = {
+        "an existing file outside the tree": ("tools/fabric/probe.py", os.path.join(secret_dir, "present.py")),
+        "a missing file outside the tree": ("tools/fabric/probe.py", os.path.join(secret_dir, "absent.py")),
+        "a directory outside the tree": ("tools/fabric/probe", secret_dir),
+        "a file inside the tree (an alias)": ("tools/fabric/probe.py", "corpus_place.py"),
+    }
+    answers: dict[str, set] = {}
+    for label, (link, target) in cases.items():
+        t = tree({**inside, "tools/fabric/github/gh_helper.py": "import probe.present\n",
+                  "tools/fabric/decoy.py": "", "tools/fabric/corpus_place.py": ""})
+        os.symlink(target, os.path.join(t, link))
+        r = run(t, good_op)
+        check(f"a module linked to {label}: exit 1, the link named",
+              r.returncode == 1 and f"{link}: a symbolic link" in r.stderr and "decoy" not in r.stdout + r.stderr,
+              (r.returncode, r.stdout, r.stderr))
+        answers.setdefault(link, set()).add((r.returncode, r.stdout, r.stderr.replace(t, "<tree>")))
+    check("whether a link's target exists, or is inside the tree, changes nothing in the answer",
+          all(len(a) == 1 for a in answers.values()), answers)
+    linked_root = tree(inside)
+    os.rename(os.path.join(linked_root, "tools/fabric/github"), os.path.join(linked_root, "gh-real"))
+    os.symlink(os.path.join(linked_root, "gh-real"), os.path.join(linked_root, "tools/fabric/github"))
+    r = run(linked_root, good_op)
+    check("arm.py reached through a linked directory: exit 1, nothing judged",
+          r.returncode == 1 and "tools/fabric/github/arm.py: not a regular file of the tree" in r.stderr,
+          (r.returncode, r.stderr))
+
+    # paths is case-insensitive and exempt case-sensitive, as arm_rules.load_config compiles them: an upper-case
+    # module only re.I admits, and an exemption that differs from a path only in case, which must not take it out.
+    cased = {**inside, "tools/fabric/github/gh_helper.py": "import Upper\n", "tools/fabric/github/Upper.py": ""}
+    cased_op = operator({"boundary": {"paths": r"^tools/fabric/(GITHUB/|guards/)", "exempt": r"upper\.py$"}})
+    r = run(tree(cased), cased_op)
+    check("paths matches regardless of case, exempt only in its own case: exit 0",
+          r.returncode == 0 and "(6 modules)" in r.stdout, (r.returncode, r.stdout, r.stderr))
 
     print(f"\n{'all passed' if not fails else str(fails) + ' FAILED'}")
     return 1 if fails else 0

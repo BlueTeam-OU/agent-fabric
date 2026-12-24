@@ -245,4 +245,13 @@ and never the boundary's patterns, because the operator is private and the logs 
 a branch that adds one passes with a notice, and a branch where neither has one is refused, so the tolerance ends on
 the merge that brings the guard. The suite's test computes the closure with the guard's function. It also holds the
 guard's reading of the boundary equal to `arm_rules.load_config`'s on the live file. Read back: red on #925's merge
-(5db8f62a1, the 14 modules #938 removed), green on its first parent and on main.
+(5db8f62a1: 16 modules, the 14 #938 removed and two `lint_rules/` siblings reached only by relative imports, which the
+suite's old walk skipped), green on its first parent (49) and on main (50).
+
+The guard follows a relative import as Python resolves it and refuses one that climbs out of `tools/fabric/`. It
+refuses any module reached through a symbolic link, whether or not the link's target exists. The operator's checkout
+sits beside the tree in that step, and a followed link would make the verdict itself, not only its text, answer
+whether a guessed private file exists (review of #939, F1).
+
+Rule 7 lists the readers of CI's operator checkout and said "to nothing else". It now names this guard and the
+branch-size guard, which has had the checkout since the 2026-11-24 amendment of ADR-019 and was missing from the list.
