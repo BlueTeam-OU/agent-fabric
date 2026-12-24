@@ -50,21 +50,25 @@ def tokens(codex=None):
     return t if codex is None else {**t, "codex": codex}
 
 
-def table(*per_login, by="account"):
+def replies(*per_login):
     logins = [f"l{i}" for i in range(len(per_login))]
     rs = ctl.rows(placed(*logins), [reply(login, "tokens", {"identity": {}, "tokens": t}) for login, t in zip(logins, per_login)])
     ctl.mark_unknown_tokens(rs)
-    return ctl.table("tokens", rs, by)
+    return rs
+
+
+def table(*per_login, by="account"):
+    return ctl.table("tokens", replies(*per_login), by)
 
 
 class CodexRows(unittest.TestCase):
     def test_accounts_sum_over_logins_and_the_one_the_op_could_not_name_sorts_last(self):
-        t = table(tokens(section({"unknown": acct(counts(4, 40, 0, 0, 4), 1), A: acct(counts(3, 100, 0, 900, 50))})),
+        t = table(tokens(section({"unknown": acct(counts(4, 40, 0, 0, 4), 1), "zzz": acct(counts(1, 1, 0, 0, 1)), A: acct(counts(3, 100, 0, 900, 50))})),
                   tokens(section({A: acct(counts(2, 100, 0, 100, 50)), B: acct(counts(1, 10, 0, 0, 5))})))
-        rows = [r for r in t.splitlines() if r.startswith((A, B, "unknown"))]
-        self.assertEqual([r.split()[0] for r in rows], [B, A, "unknown"], "the old row's account is last, whatever its letters")
+        rows = [r for r in t.splitlines() if r.startswith((A, B, "unknown", "zzz"))]
+        self.assertEqual([r.split()[0] for r in rows], [B, A, "zzz", "unknown"], "the old row's account is last, whatever its letters")
         self.assertRegex(rows[1], rf"^{A}\s+l0,l1\s+5\s+200\s+0\s+1k\s+100\s+83%\s+0$", "sums of both logins; hit = cache read over all prompt tokens")
-        self.assertRegex(rows[2], r"^unknown\s+l0\s+4\s+40\s+0\s+0\s+4\s+0%\s+1$", "a request of unreported cost is counted apart")
+        self.assertRegex(rows[3], r"^unknown\s+l0\s+4\s+40\s+0\s+0\s+4\s+0%\s+1$", "a request of unreported cost is counted apart")
         self.assertIn("codex: 2 of 2 answered", t)
 
     def test_a_count_that_is_not_a_number_reads_unknown_and_is_not_summed_into_a_smaller_total(self):
@@ -77,6 +81,13 @@ class CodexRows(unittest.TestCase):
     def test_a_login_with_no_section_is_in_m_and_not_in_n(self):
         t = table(tokens(section({A: acct(counts(1, 1, 0, 0, 1))})), tokens(), {"status": "failed", "error": "x"})
         self.assertIn("codex: 1 of 3 answered", t)
+        failed = table(tokens({"status": "failed", "accounts": {A: acct(counts(9, 9, 0, 0, 9))}}))
+        self.assertNotIn(A, failed, "a section that did not say ok has no rows, whatever it carries")
+        self.assertEqual(replies({"status": "ok", "days": 7})[0]["tokens"]["codex"], "unknown", "an agentd without the field reads unknown in --json")
+
+    def test_a_request_with_no_prompt_tokens_has_no_hit_rate_and_no_division(self):
+        t = table(tokens(section({A: acct(counts(1, 0, 0, 0, 5))})))
+        self.assertRegex(next(r for r in t.splitlines() if r.startswith(A)), r"\s-\s+0$")
 
     def test_a_fleet_with_no_codex_record_prints_the_table_it_always_printed(self):
         quiet = table(tokens({"status": "no-records", "days": 7}), tokens())
