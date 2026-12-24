@@ -42,10 +42,11 @@ def parse_args() -> argparse.Namespace:
                          "without its list")
     ap.add_argument("--index-only", action="store_true",
                     help="write only the INDEX.md of each role the project's taxonomy binds whose domain holds slices (a role directory "
-                         "where one is due), so the lines of a drain half held whole land without its slices: no claims, drain or bundle, "
+                         "where one is due) and of each role directory the project already keeps (but a copy a drain would retire), so the lines of a drain half held whole land without its slices: no claims, drain or bundle, "
                          "no report, crossref or slice, and no INDEX whose only change is its stamp. Prints the files written")
     ap.add_argument("--stamp", required=True, help="distillation date (YYYY-MM-DD)")
-    ap.add_argument("--budget", type=int, default=DEFAULT_SLICE_BUDGET_TOKENS)
+    # None until parsed: an explicit --budget equal to the default must still be told from none, for --index-only's refusal.
+    ap.add_argument("--budget", type=int, default=None)
     ap.add_argument("--hold", default=None, metavar="FILE",
                     help="slices held back from this drain: a JSON list of \"<role>/<class>:<topic>\" "
                          "(\"shared/<class>:<topic>\" for a shared one); their claims are not written, the "
@@ -90,7 +91,7 @@ def parse_args() -> argparse.Namespace:
         stray = [f for f, v in (("--claims", args.claims), ("--drain", args.drain), ("--bundle", args.bundle), ("--hold", args.hold),
                                 ("--collision-decisions", args.collision_decisions), ("--commit-message", args.commit_message),
                                 ("--reads-state", args.reads_state), ("--flags", args.flags),
-                                ("--budget", args.budget != DEFAULT_SLICE_BUDGET_TOKENS or None)) if v is not None and v is not False]
+                                ("--budget", args.budget)) if v is not None and v is not False]
         if stray:
             ap.error(f"--index-only reads no drain and writes no report: not with {', '.join(stray)}")
     elif args.bundle:
@@ -100,6 +101,8 @@ def parse_args() -> argparse.Namespace:
         args.claims = os.path.join(args.drain, "claims")
     elif not (args.claims and args.drain):
         ap.error("--claims and --drain, or --bundle")
+    if args.budget is None:
+        args.budget = DEFAULT_SLICE_BUDGET_TOKENS
     return args
 
 

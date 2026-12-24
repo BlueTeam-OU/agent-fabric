@@ -295,8 +295,11 @@ def index_only(run: Run) -> int:
     # The roles a drain re-indexes too (assemble_project): a directory the project keeps outside its taxonomy drifts the same way,
     # and lint judges it whether or not the taxonomy binds it. A copy a drain would retire is not re-indexed.
     due = bound_roles_with_domain_slices(run)
+    left: list[str] = []
     for role in roles_with_project_directory(run):
-        if not (role == REHOME_ROLE and retires_rehomed_copy(run)):
+        if role == REHOME_ROLE and retires_rehomed_copy(run):
+            left.append(in_report(run, layout.project_dir(run.project, role)))
+        else:
             due.add(role)
     for role in sorted(due):
         os.makedirs(layout.project_dir(run.project, role), exist_ok=True)
@@ -304,6 +307,9 @@ def index_only(run: Run) -> int:
     changed = files_changed(run)
     for path in changed:
         print(in_report(run, path))
+    # Said, never skipped silently: lint still judges a copy a drain would retire, so "current" would claim more than was looked at.
+    for path in left:
+        print(f"assemble --index-only: {path} is left as it is: a drain retires this copy of {REHOME_ROLE}'s directory", file=sys.stderr)
     if not changed:
-        print(f"assemble --index-only: every INDEX.md of {run.project} is current; nothing written")
+        print(f"assemble --index-only: every INDEX.md of {run.project}{' a drain would keep' if left else ''} is current; nothing written")
     return 0

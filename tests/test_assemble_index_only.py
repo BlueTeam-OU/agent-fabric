@@ -152,7 +152,7 @@ def test_index_only_takes_no_drain_and_refuses_the_flags_of_one(tmp: str) -> Non
     assert ok.returncode == 0, ok.stderr
     for flag in (("--claims", tmp), ("--drain", tmp), ("--bundle", "-"), ("--hold", os.path.join(tmp, "h.json")),
                  ("--collision-decisions", os.path.join(tmp, "c.json")), ("--commit-message", os.path.join(tmp, "m")),
-                 ("--reads-state", os.path.join(tmp, "r.json")), ("--budget", "5"), ("--flags",)):
+                 ("--reads-state", os.path.join(tmp, "r.json")), ("--budget", "5"), ("--budget", "1800"), ("--flags",)):
         proc = index_only(out, P, *flag)
         last = proc.stderr.strip().splitlines()[-1]    # argparse's usage line names every option: only the error line says which was refused
         assert proc.returncode == 2 and last.startswith("assemble.py: error: --index-only reads no drain") \
@@ -193,8 +193,27 @@ def test_a_role_directory_the_taxonomy_does_not_bind_is_re_indexed_as_a_drain_wo
     assert drift(out) == [], "never 'current' while lint still reports the project"
 
 
+def test_a_copy_of_the_re_homed_role_a_drain_would_retire_is_left_alone_and_said(tmp: str) -> None:
+    out, _drain = baseline(tmp)
+    copy_dir = os.path.join(memory(out, P), "fabric-coordinator")
+    os.makedirs(copy_dir)
+    stale = os.path.join(copy_dir, "INDEX.md")
+    with open(stale, "w", encoding="utf-8") as fh:
+        fh.write("stale\n")
+    proc = index_only(out, P)
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(stale) == "stale\n", "the copy is not re-indexed"
+    assert "fabric-coordinator" in proc.stderr and "left as it is" in proc.stderr, proc.stderr
+    assert "a drain would keep" in proc.stdout and "nothing written" in proc.stdout, proc.stdout
+    with open(os.path.join(wc(out, P), ".agent-fabric", "taxonomy.json"), "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "project": P, "roles": [{"id": R}, {"id": "fabric-coordinator"}]}, fh)
+    assert index_only(out, P).returncode == 0
+    assert ta.read(stale) != "stale\n", "positive control: a project that binds the role has its directory re-indexed"
+
+
 def main() -> int:
-    cases = [test_a_role_directory_the_taxonomy_does_not_bind_is_re_indexed_as_a_drain_would,
+    cases = [test_a_copy_of_the_re_homed_role_a_drain_would_retire_is_left_alone_and_said,
+             test_a_role_directory_the_taxonomy_does_not_bind_is_re_indexed_as_a_drain_would,
              test_a_held_half_whose_tree_was_discarded_is_brought_current_by_index_only_and_nothing_else_moves,
              test_index_only_on_a_current_project_writes_nothing_and_says_so_even_under_a_later_stamp,
              test_index_only_creates_the_role_directory_where_one_is_due_and_no_crossref,
