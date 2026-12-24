@@ -7,7 +7,6 @@ no role but the owner waives agent-fabric's, the gateway's or
 radicle-spike's (whose PRs could not be armed without one, 2026-10-08)."""
 from __future__ import annotations
 
-import ast
 import os
 import sys
 
@@ -17,52 +16,16 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "github"))
 from instance_fixtures import OPERATOR, OperatorAbsent, live, live_glob  # noqa: E402 — tests/, the script's own directory
 import roots  # noqa: E402 — instance_fixtures puts tools/fabric on sys.path
 import arm  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "tools", "fabric", "guards"))
+import arm_closure_boundary as closure_guard  # noqa: E402 — one closure, the guard's, read by CI's authority step too
 
 # Where the run has no operator by design, live has printed the SKIP line naming the file: the cases that read an
-# arm.json are skipped, and the import closure's own cases (engine code alone) still run.
+# arm.json are skipped, and the import closure's own cases (engine code alone) still run. The closure-in-boundary case
+# is then judged in agent-fabric's CI by its authority step (tools/fabric/guards/arm_closure_boundary.py, j1634).
 try:
     CONFIG = live(roots.project_integration("agent-fabric", "gh", "arm.json", root=OPERATOR))
 except OperatorAbsent:
     CONFIG = None
-
-
-def arm_closure() -> set[str]:
-    """Every module arm.py imports, directly or through another, found on
-    the two roots it puts on sys.path (tools/fabric, tools/fabric/github):
-    the files whose change changes what an arm decides. Computed, not
-    listed, so a new import is caught the day it is added."""
-    fabric = os.path.join(HERE, "tools", "fabric")
-    roots_ = (fabric, os.path.join(fabric, "github"))
-
-    def find(dotted: str) -> str | None:
-        parts = dotted.split(".")
-        for root in roots_:
-            base = os.path.join(root, *parts)
-            for cand in (base + ".py", os.path.join(base, "__init__.py")):
-                if os.path.isfile(cand):
-                    return cand
-        return None
-
-    seen: set[str] = set()
-    todo = [os.path.join(fabric, "github", "arm.py")]
-    while todo:
-        f = todo.pop()
-        if f in seen:
-            continue
-        seen.add(f)
-        tree = ast.parse(open(f, encoding="utf-8").read(), f)
-        for node in ast.walk(tree):
-            names: list[str] = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
-            for n in names:
-                for i in range(1, n.count(".") + 2):
-                    hit = find(".".join(n.split(".")[:i]))
-                    if hit and hit not in seen:
-                        todo.append(hit)
-    return {os.path.relpath(f, HERE) for f in seen}
 
 
 def main() -> int:
@@ -73,15 +36,15 @@ def main() -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {label}")
         fails += not good
 
-    closure = arm_closure()
+    closure = closure_guard.closure(HERE)
     gh_dir = os.path.join("tools", "fabric", "github") + os.sep
     fabric_dir = os.path.join("tools", "fabric") + os.sep
     inside = sorted(f for f in closure if f.startswith(gh_dir))
     check(f"arm.py's import closure reaches into github/ ({len(inside)} modules)", len(inside) >= 10)
     # The whole closure under tools/fabric/, not github/ alone (#437 F3: errors.py and review_lines.py could leave
-    # the pattern unseen). The general modules arm.json's arm-import-closure note keeps out are named here, each
+    # the pattern unseen). The general modules arm.json's arm-import-closure note keeps out are the guard's GENERAL, each
     # checked still in the closure, so the exception cannot outlive the import it excuses.
-    general = {os.path.join("tools", "fabric", f) for f in ("git.py", "roots.py", "workingcopy.py")}
+    general = closure_guard.GENERAL
     for f in sorted(general):
         check(f"{f}: in arm.py's import closure, a named exception (arm.json arm-import-closure)", f in closure)
     under = sorted(f for f in closure if f.startswith(fabric_dir) and f not in general)
@@ -111,6 +74,12 @@ def main() -> int:
     check("no role waives the boundary: the owner arms it", waiver is None)
     for f in under:
         check(f"{f}: in arm.py's import closure, boundary", boundary(f))
+    # The guard reads the boundary without importing arm_rules (it would fence tools/fabric/github/); its reading and
+    # load_config's are one, on the live file and on every sample and closure path above.
+    gp, gx = closure_guard.boundary_patterns(CONFIG)
+    check("the guard's boundary patterns are load_config's", (gp.pattern, gp.flags, gx and gx.pattern) ==
+          (paths.pattern, paths.flags, exempt and exempt.pattern))
+    check("the guard finds no closure module outside the boundary", closure_guard.outside(HERE, gp, gx) == [])
     for cfg in (live_glob(roots.projects_dir(root=OPERATOR), os.path.join("*", "integration", "gh", "arm.json"))):
         rel = os.path.relpath(cfg, OPERATOR)
         try:
