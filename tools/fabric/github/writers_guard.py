@@ -37,8 +37,37 @@ def registry_form(entry: object, project: str) -> str:
     raise Misdeclared(f"project {project!r}: registry `memory` is {value!r}")
 
 
+class SliceUnreadable(ValueError):
+    """The slice's frontmatter is a shape assembler.slices.parse_slice cannot take (it raises there): the file is no slice."""
+
+
 def section_headings(text: str) -> set[str]:
-    """The headings assembler.slices.parse_slice(text)[1] has: the `## ` sections of the body after a leading frontmatter block."""
+    """The headings assembler.slices.parse_slice(text)[1] has: the `## ` sections of the body after a leading frontmatter block.
+    SliceUnreadable where parse_slice raises on the frontmatter: the walk below keeps its shape (a scalar key followed by a list item,
+    an `origin` continuation with no mapping to continue), so a file the assembler cannot read is a reason in the gate, never a pass."""
     match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
-    body = text[match.end():] if match else text
+    body = text
+    if match:
+        body = text[match.end():]
+        current = None
+        meta: dict = {}
+        try:
+            for line in match.group(1).split("\n"):
+                stripped = line.strip()
+                if line.startswith("  - ") and current:
+                    item = line[4:].strip()
+                    if current == "origin" and ":" in item:
+                        k, _, v = item.partition(":")
+                        meta.setdefault("origin", []).append({k.strip(): v})
+                    else:
+                        meta.setdefault(current, []).append(item)
+                elif current == "origin" and line.startswith("    ") and ":" in stripped and meta.get("origin"):
+                    k, _, v = stripped.partition(":")
+                    meta["origin"][-1][k.strip()] = v
+                elif ":" in line and not line.startswith(" "):
+                    key, _, value = line.partition(":")
+                    current = key.strip()
+                    meta[current] = [] if value.strip() == "" else value.strip()
+        except (AttributeError, TypeError):
+            raise SliceUnreadable("the frontmatter is not a shape the assembler reads") from None
     return {part.partition("\n")[0].strip() for part in re.split(r"^## ", body, flags=re.M)[1:]}

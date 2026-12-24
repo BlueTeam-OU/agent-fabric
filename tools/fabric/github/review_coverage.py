@@ -659,6 +659,7 @@ def writers_problem(repo: str, head: str, path: str) -> str:
     host a host as the carrier's roster spells them, observed a calendar date YYYY-MM-DD. A reviewer cannot page thousands of such keys,
     and a machine can say whether each is true of the tree it is committed in. Fail closed: a blob that cannot be read, a file that
     is no slice, a key the head does not hold, is a reason, never a pass. Keys are checked in the file's order."""
+    from github import writers_guard as wg
     from github.writers_guard import HOST_RE, LOGIN_RE, section_headings
     try:
         tree = _tree_blobs(repo, head)
@@ -690,6 +691,8 @@ def writers_problem(repo: str, head: str, path: str) -> str:
                     sections[file] = section_headings(texts[slice_oids[file]].decode("utf-8"))
                 except UnicodeDecodeError:
                     sections[file] = set()
+                except wg.SliceUnreadable as e:
+                    return f"{path}: key {key[:200]!r}: {file} is no slice ({e})"
             if heading not in sections[file]:
                 return f"{path}: key {key[:200]!r}: the file has no `## {heading[:80]}` section at the head"
             if not isinstance(value, dict) or set(value) != WRITER_FIELDS:
