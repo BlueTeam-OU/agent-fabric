@@ -3146,13 +3146,17 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
 
         def executed(base: str, dotted: str) -> list[str]:
             out, parts = [], dotted.split(".")
+            if base == fabric_dir and parts[0] == "fabric_cli":
+                # The name every loader registers for cli/ with it as the search path (commit_hooks.py,
+                # lint_rules/command_names.py, job-copy-guard.py, post-review-shape-guard.py, cli/fabric.py).
+                parts = ["cli", *parts[1:]]
             for i in range(1, len(parts) + 1):
                 stem = os.path.join(base, *parts[:i])
                 out += [f for f in (stem + ".py", os.path.join(stem, "__init__.py")) if os.path.isfile(f)]
             return out
 
         todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
-        todo += [("the guards' by-path load", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
+        todo += [(f"cli/{f} (loaded by path by the guards)", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
                  if f.endswith(".py") and f != "fabric.py"]
         walked = {path for _, path in todo}
         for _, path in todo:
