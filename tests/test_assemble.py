@@ -143,6 +143,20 @@ def report_path(out: str) -> str:
     return os.path.join(working_copy(out), ".agent-fabric", "memory", "last-drain-report.json")
 
 
+def writers_of(out: str) -> dict:
+    """Who last wrote each section: since j360 the drain's writers file beside the report, not a key of it."""
+    writers = json.loads(read(os.path.join(os.path.dirname(report_path(out)), "drain-writers.json")))
+    operator = os.path.join(out, "memory", "drain-writers.json")   # the fixture's operator tree is `out` (AGENT_FABRIC_OPERATOR)
+    if os.path.exists(operator):
+        writers.update({"operator/" + k: v for k, v in json.loads(read(operator)).items()})
+    return writers
+
+
+def with_writers(out: str) -> dict:
+    """The report as it was before j360 held it: its `section_writers` key joined in from the writers file."""
+    return dict(json.loads(read(report_path(out))), section_writers=writers_of(out))
+
+
 def walk_role(out: str, role: str):
     """Every file a role's knowledge is spread over: its domain and project directories."""
     for base in (dom(out, role), proj(out, role)):
@@ -1696,17 +1710,17 @@ def test_a_section_a_correction_replaced_in_another_part_loses_its_writer(tmp: s
     lives in another budget part removed it there, and its writer stayed in the report, naming a heading no slice holds."""
     big = "y " * 900
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "domain", "topic": "grow", "title": "First", "body": big, "evidence": ["h1"]},
-        {"class": "domain", "topic": "grow", "title": "Second", "body": big, "evidence": ["h2"]},
-        {"class": "domain", "topic": "grow", "title": "Third", "body": "Small.", "evidence": ["h2"]}])})
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "First", "body": big, "evidence": ["h1"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second", "body": big, "evidence": ["h2"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Third", "body": "Small.", "evidence": ["h2"]}])})
     with_agents(drain, {"h1": "dev-01", "h2": "dev-01", "h3": "dev-02"})
     assert run_assemble(drain, claims_dir, out, "--budget", "500").returncode == 0
     parts = {n: read(dom(out, "alpha", "domain", n)) for n in os.listdir(dom(out, "alpha", "domain")) if n.startswith("grow")}
     (holder,) = [n for n, t in parts.items() if "## Second" in t]
     assert "## First" not in parts[holder] and "## Third" in parts[holder], "precondition: Second shares a part with Third, apart from First"
-    heads = lambda: sorted(k.partition("#")[2] for k in json.loads(read(report_path(out)))["section_writers"])
+    heads = lambda: sorted(k.partition("#")[2] for k in writers_of(out))
     assert "Second" in heads(), heads()
-    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "grow", "title": "Second, corrected", "merge_target": "Second",
+    set_claims(claims_dir, "alpha", [{"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second, corrected", "merge_target": "Second",
                                       "body": "Less than thought.", "evidence": ["h3"]}])
     proc = run_assemble(drain, claims_dir, out, "--budget", "500")
     assert proc.returncode == 0 and "RETIRED in another part" in proc.stderr, proc.stderr
@@ -1719,33 +1733,33 @@ def test_a_section_written_and_retired_in_one_drain_leaves_no_writer(tmp: str) -
     only, so the key this run recorded itself came back through the merge."""
     big = "y " * 900
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "domain", "topic": "grow", "title": "Third", "body": "Small.", "evidence": ["h1"]},
-        {"class": "domain", "topic": "grow", "title": "Second", "body": big, "evidence": ["h1"]},
-        {"class": "domain", "topic": "grow", "title": "Second, corrected", "merge_target": "Second", "body": big, "evidence": ["h3"]}])})
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Third", "body": "Small.", "evidence": ["h1"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second", "body": big, "evidence": ["h1"]},
+        {"class": "domain", "topic": "grow", "observed_at": "2026-09-18", "title": "Second, corrected", "merge_target": "Second", "body": big, "evidence": ["h3"]}])})
     with_agents(drain, {"h1": "dev-01", "h3": "dev-02"})
     proc = run_assemble(drain, claims_dir, out, "--budget", "500")
     assert proc.returncode == 0, proc.stderr
     texts = {n: read(dom(out, "alpha", "domain", n)) for n in os.listdir(dom(out, "alpha", "domain")) if n.startswith("grow")}
     assert not any("## Second\n" in t for t in texts.values()), texts
-    heads = sorted(k.partition("#")[2] for k in json.loads(read(report_path(out)))["section_writers"])
+    heads = sorted(k.partition("#")[2] for k in writers_of(out))
     assert "Second" not in heads and "Second, corrected" in heads and "Third" in heads, heads
 
 
 def test_a_copy_dropped_from_the_carried_file_loses_its_writer(tmp: str) -> None:
     """The copy of a section dropped from a moved-in file takes its recorded writer with it; the section that stays keeps
     its own (a writer is recorded under the path the section now lives at)."""
-    one = {"class": "workflow", "topic": "alpha-one", "title": "One", "body": "First way.", "evidence": ["h1"]}
-    two = {"class": "workflow", "topic": "alpha-two", "title": "Two", "body": "Second way.", "evidence": ["h2"]}
-    three = {"class": "workflow", "topic": "three", "title": "Three", "body": "Third way.", "evidence": ["h3"]}
+    one = {"observed_at": "2026-09-18", "class": "workflow", "topic": "alpha-one", "title": "One", "body": "First way.", "evidence": ["h1"]}
+    two = {"observed_at": "2026-09-18", "class": "workflow", "topic": "alpha-two", "title": "Two", "body": "Second way.", "evidence": ["h2"]}
+    three = {"observed_at": "2026-09-18", "class": "workflow", "topic": "three", "title": "Three", "body": "Third way.", "evidence": ["h3"]}
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [one])})
     with_agents(drain, {"h1": "dev-01", "h2": "dev-01", "h3": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
     flat = proj(out, "alpha", "workflow.md")
     with open(flat, "a", encoding="utf-8") as fh:
         fh.write("\n## Two (2)\n\nSecond way.\n")
-    report = json.loads(read(report_path(out)))
+    report = with_writers(out)
     key = next(k for k in report["section_writers"] if k.endswith("#One"))
-    report["section_writers"][key.partition("#")[0] + "#Two (2)"] = {"agent": "dev-01", "host": "hostA"}
+    report["section_writers"][key.partition("#")[0] + "#Two (2)"] = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
     with open(report_path(out), "w", encoding="utf-8") as fh:
         json.dump(report, fh)
     set_claims(claims_dir, "alpha", [two, three])
@@ -1753,7 +1767,7 @@ def test_a_copy_dropped_from_the_carried_file_loses_its_writer(tmp: str) -> None
     assert proc.returncode == 0, proc.stderr
     migrated = json.loads(read(report_path(out)))["migrated"]
     assert any("'Two (2)' dropped from workflow/alpha-one.md" in m for m in migrated), migrated
-    heads = sorted(k.partition("#")[2] for k in json.loads(read(report_path(out)))["section_writers"])
+    heads = sorted(k.partition("#")[2] for k in writers_of(out))
     assert "Two (2)" not in heads and "One" in heads, heads
 
 
@@ -1765,11 +1779,11 @@ def test_a_retired_heading_takes_its_writer_with_it_while_the_file_stays_and_a_f
     with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
         fh.write(json.dumps({"content_hash": "h1", "agent": "python-dev-03", "host": "hostA"}) + "\n")
     assert run_assemble(drain, claims_dir, out).returncode == 0
-    heads = lambda: {k.partition("#")[2] for k in json.loads(read(report_path(out)))["section_writers"]}
+    heads = lambda: {k.partition("#")[2] for k in writers_of(out)}
     assert {"Keep me", "Retire me", "Field fact"} <= heads()
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     import memory_flags
-    (fkey,) = [k for k in json.loads(read(report_path(out)))["section_writers"] if k.endswith("#Field fact")]
+    (fkey,) = [k for k in writers_of(out) if k.endswith("#Field fact")]
     assert fkey.startswith(memory_flags.REPORT_PREFIX["f"] + "domains/alpha/"), fkey
     rel = fkey[len(memory_flags.REPORT_PREFIX["f"]):].partition("#")[0]
     (flag,) = memory_flags.flags_from_rows("agent-fabric", [{"slice": rel, "heading": "Field fact", "role": "alpha", "verdict": "stale-hard",
@@ -1840,7 +1854,7 @@ def test_a_real_reports_section_writers_route_a_flag_to_the_agent_that_wrote_the
     assert run_assemble(drain, claims_dir, out).returncode == 0
     sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
     import memory_flags
-    writers = json.loads(read(report_path(out)))["section_writers"]
+    writers = writers_of(out)
     (key,) = writers
     prefix = ".agent-fabric/memory/"
     assert key.startswith(prefix)
@@ -1917,7 +1931,7 @@ def test_the_report_records_who_last_wrote_each_section_and_keeps_it_across_drai
     with open(claims_path, "w", encoding="utf-8") as fh:
         json.dump(first, fh)
     assert run_assemble(drain, claims_dir, out).returncode == 0
-    writers = json.loads(read(report_path(out)))["section_writers"]
+    writers = writers_of(out)
     assert not any(k.endswith("#V") for k in writers), "a section whose origin is unresolved names no writer"
     writers = {k: v for k, v in writers.items() if not k.endswith("#V")}
     assert {k.partition("#")[2]: v for k, v in writers.items()} == {
@@ -1930,15 +1944,15 @@ def test_the_report_records_who_last_wrote_each_section_and_keeps_it_across_drai
     with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
         fh.write(json.dumps({"content_hash": "h2", "agent": "python-dev-02", "host": "hostA"}) + "\n")
     assert run_assemble(drain, claims_dir, out, "--stamp", "2026-02-02").returncode == 0
-    later = {k.partition("#")[2]: v for k, v in json.loads(read(report_path(out)))["section_writers"].items()}
+    later = {k.partition("#")[2]: v for k, v in writers_of(out).items()}
     assert later == {"T": {"agent": "python-dev-03", "host": "hostA", "observed": "2026-09-18"},
                      "U": {"agent": "python-dev-02", "host": "hostA", "observed": "2026-10-01"}}, later
     # a slice that is gone takes its writers with it
-    for key in list(json.loads(read(report_path(out)))["section_writers"]):
+    for key in list(writers_of(out)):
         if key.endswith("#T"):
             os.remove(os.path.join(working_copy(out), key.partition("#")[0]))
     assert run_assemble(drain, claims_dir, out, "--stamp", "2026-02-02").returncode == 0
-    gone = {k.partition("#")[2] for k in json.loads(read(report_path(out)))["section_writers"]}
+    gone = {k.partition("#")[2] for k in writers_of(out)}
     assert gone == {"U"}, gone
 
 
@@ -1951,16 +1965,92 @@ def test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_
     with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
         fh.write(json.dumps({"content_hash": "h1", "agent": "python-dev-03", "host": "hostA"}) + "\n")
     assert run_assemble(drain, claims_dir, out).returncode == 0
-    assert list(json.loads(read(report_path(out)))["section_writers"]) == [".agent-fabric/memory/alpha/workflow.md#First"]
+    assert list(writers_of(out)) == [".agent-fabric/memory/alpha/workflow.md#First"]
     drain, claims_dir, _ = build(os.path.join(tmp, "two"), {"alpha": claims("alpha", [
         {"class": "workflow", "topic": "second", "title": "Second", "body": "two", "evidence": ["h2"]},
         {"class": "workflow", "topic": "third", "title": "Third", "body": "three", "evidence": ["h3"]}])})
     assert run_assemble(drain, claims_dir, out, "--stamp", "2026-02-02").returncode == 0
     assert os.path.exists(proj(out, "alpha", "workflow", "first.md")) and not os.path.exists(proj(out, "alpha", "workflow.md"))
-    report = json.loads(read(report_path(out)))
+    report = with_writers(out)
     assert report["section_writers"] == {".agent-fabric/memory/alpha/workflow/first.md#First":
                                          {"agent": "python-dev-03", "host": "hostA", "observed": "2026-09-18"}}, report["section_writers"]
     assert "section_moves" not in report, "a hand-off to the merge, not a record"
+
+
+def test_a_writer_without_a_host_or_an_observed_date_is_not_recorded_and_a_whole_one_is(tmp: str) -> None:
+    """The gate checks the writers file by a closed shape (agent, host, observed), and ADR-050 rule 3 routes a section with no entry to the
+    running holder: an entry missing a field was one the gate refused for the whole file, and a placeholder would be a forged writer."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "workflow", "topic": "whole", "title": "Whole", "body": "one", "evidence": ["h1"], "observed_at": "2026-09-18"},
+        {"class": "workflow", "topic": "nohost", "title": "No host", "body": "two", "evidence": ["h2"], "observed_at": "2026-09-18"},
+        {"class": "workflow", "topic": "nodate", "title": "No date", "body": "three", "evidence": ["h1"]}])})
+    with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"content_hash": "h1", "agent": "python-dev-03", "host": "hostA"}) + "\n")
+        fh.write(json.dumps({"content_hash": "h2", "agent": "python-dev-04"}) + "\n")
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    assert {k.partition("#")[2]: v for k, v in writers_of(out).items()} == {"Whole": {"agent": "python-dev-03", "host": "hostA", "observed": "2026-09-18"}}, writers_of(out)
+    assert all(os.path.exists(proj(out, "alpha", "workflow", f"{t}.md")) for t in ("whole", "nohost", "nodate")), "precondition: all three sections were written"
+
+
+def test_a_section_rewritten_by_a_writer_no_entry_can_name_loses_the_old_writer_and_a_whole_one_replaces_it(tmp: str) -> None:
+    """An entry the writer cannot make whole (no host, no date, an agent the harvest could not resolve) leaves the section with none:
+    the entry of the writer of its earlier text would credit someone who did not write what the section now says, and the gate, which
+    checks the shape and not the truth, would accept it. The control: a whole writer replaces the earlier one."""
+    def drain_two(sub: str, row: dict, observed: str | None, same_text: bool = False) -> dict:
+        drain, claims_dir, out = build(sub, {"alpha": claims("alpha", [
+            {"class": "solution", "topic": "two", "title": "U", "body": "First text.", "evidence": ["h2"], "observed_at": "2026-09-19"}])})
+        with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"content_hash": "h2", "agent": "web-dev-01", "host": "hostB"}) + "\n")
+        assert run_assemble(drain, claims_dir, out).returncode == 0
+        assert {k.partition("#")[2]: v["agent"] for k, v in writers_of(out).items()} == {"U": "web-dev-01"}, "precondition: the first drain recorded its writer"
+        rewrite = {"class": "solution", "topic": "two", "title": "U", "body": "First text." if same_text else "Second text, other words.", "evidence": ["h5"], "merge_target": "U"}
+        set_claims(claims_dir, "alpha", [dict(rewrite, observed_at=observed) if observed else rewrite])
+        with open(os.path.join(drain, "observations.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict({"content_hash": "h5"}, **row)) + "\n")
+        proc = run_assemble(drain, claims_dir, out, "--stamp", "2026-10-02")
+        assert proc.returncode == 0, proc.stderr
+        assert ("First text." if same_text else "Second text, other words.") in "".join(read(os.path.join(dp, f)) for dp, _d, fs in os.walk(out) for f in fs if f.endswith(".md")), "precondition: the section holds the delivered text"
+        return {k.partition("#")[2]: v for k, v in writers_of(out).items()}
+    assert drain_two(os.path.join(tmp, "whole"), {"agent": "python-dev-02", "host": "hostA"}, "2026-10-01") == {
+        "U": {"agent": "python-dev-02", "host": "hostA", "observed": "2026-10-01"}}, "the control"
+    assert drain_two(os.path.join(tmp, "nohost"), {"agent": "python-dev-02"}, "2026-10-01") == {}, "no host"
+    assert drain_two(os.path.join(tmp, "nodate"), {"agent": "python-dev-02", "host": "hostA"}, None) == {}, "no date"
+    assert drain_two(os.path.join(tmp, "unresolved"), {}, "2026-10-01") == {}, "an agent the harvest could not resolve"
+    kept = {"U": {"agent": "web-dev-01", "host": "hostB", "observed": "2026-09-19"}}
+    assert drain_two(os.path.join(tmp, "same-nohost"), {"agent": "python-dev-02"}, "2026-10-01", same_text=True) == kept, "the text already there, said again by a writer with no host: its writer did write it"
+    assert drain_two(os.path.join(tmp, "same-nodate"), {"agent": "web-dev-01", "host": "hostB"}, None, same_text=True) == kept, "the text already there, said again with no date"
+
+
+def test_a_moved_slice_keeps_its_applied_correction_and_its_review_clock(tmp: str) -> None:
+    """The slice move of the previous case re-keyed the writers only: the applied correction was dropped (its slice path no longer
+    existed) and the section's first-seen date restarted, so a drain that moved a slice lost what the harvest reads to name a
+    superseded original and gave an old section a new unread horizon (a drain, 2026-12-21). Both follow the move."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+    from assembler.slices import merge_reports
+    old, new = "x/workflow.md", "x/workflow/topic.md"
+    entry = {"slice": old, "heading": "H", "applied_key": "k"}
+    merged = merge_reports({"stamp": "s0", "applied_corrections": [entry]},
+                           {"stamp": "s", "files": [], "section_moves": {old: new}}, exists=lambda path: path == new)
+    assert merged["applied_corrections"] == [dict(entry, slice=new)], merged["applied_corrections"]
+    # The run's own entry may name the old path too (written before the move); and a move names no other slice's entry.
+    other = {"slice": "x/other.md", "heading": "H", "applied_key": "k2"}
+    both = merge_reports({"stamp": "s0"}, {"stamp": "s", "files": [], "applied_corrections": [entry, other], "section_moves": {old: new}},
+                         exists=lambda path: path in (new, other["slice"]))
+    assert [e["slice"] for e in both["applied_corrections"]] == [new, other["slice"]], both["applied_corrections"]
+    # Whole run: the horizon state's first-seen date follows the flat file into the directory.
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "workflow", "topic": "first", "title": "First", "body": "one", "evidence": ["h1"], "observed_at": "2026-09-18"}])})
+    state = os.path.join(tmp, "state", "memory-drain-reads.json")
+    assert run_assemble(drain, claims_dir, out, "--reads-state", state).returncode == 0
+    first_seen = json.loads(read(state))["projects"][PROJECT]["seen"]
+    assert list(first_seen) == [".agent-fabric/memory/alpha/workflow.md#First"], first_seen
+    drain, claims_dir, _ = build(os.path.join(tmp, "two"), {"alpha": claims("alpha", [
+        {"class": "workflow", "topic": "second", "title": "Second", "body": "two", "evidence": ["h2"]},
+        {"class": "workflow", "topic": "third", "title": "Third", "body": "three", "evidence": ["h3"]}])})
+    assert run_assemble(drain, claims_dir, out, "--reads-state", state, "--stamp", "2026-02-02").returncode == 0
+    seen = json.loads(read(state))["projects"][PROJECT]["seen"]
+    moved_key = ".agent-fabric/memory/alpha/workflow/first.md#First"
+    assert seen[moved_key] == first_seen[".agent-fabric/memory/alpha/workflow.md#First"] and seen[moved_key] != "2026-02-02", seen
 
 
 def alpha_slices(out: str) -> dict[str, str]:
@@ -1997,7 +2087,7 @@ def test_a_claim_with_a_merge_target_and_no_body_retires_the_section_and_nothing
 
 def test_retiring_the_only_section_removes_the_file_and_its_index_line(tmp: str) -> None:
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Only", "body": "Alone.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Only", "body": "Alone.", "evidence": ["h1"]}])})
     assert run_assemble(drain, claims_dir, out).returncode == 0
     (path,) = alpha_slices(out)
     with open(os.path.join(claims_dir, "alpha.json"), "w", encoding="utf-8") as fh:
@@ -2007,7 +2097,7 @@ def test_retiring_the_only_section_removes_the_file_and_its_index_line(tmp: str)
     assert alpha_slices(out) == {} and not os.path.exists(proj(out, "alpha", path))
     index = read(proj(out, "alpha", "INDEX.md"))
     assert "Only" not in index and path not in index, index
-    rep = json.loads(read(report_path(out)))
+    rep = with_writers(out)
     assert not any(f.endswith(os.path.basename(path)) for f in rep["files"]) and not any(k.startswith(".agent-fabric/memory/alpha/") and k.endswith("#Only") for k in rep["section_writers"])
 
 
@@ -2709,11 +2799,12 @@ def set_claims(claims_dir: str, role: str, items: list[dict]) -> None:
 
 def tree(out: str) -> dict[str, str]:
     """Every file under the fabric root and the working copy, by path —
-    the corpus, not the drain report, which says what each run did."""
+    the corpus, not the drain report, which says what each run did. The writers files are the report's own section_writers since
+    j360 moved it out of the report, so they are left out with it."""
     found: dict[str, str] = {}
     for dirpath, _dirs, files in os.walk(out):
         for name in files:
-            if name == "last-drain-report.json":
+            if name in ("last-drain-report.json", "drain-writers.json"):
                 continue
             path = os.path.join(dirpath, name)
             found[os.path.relpath(path, out)] = read(path)
@@ -3435,7 +3526,7 @@ def test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_t
     assert proc.returncode == 0 and "SUPERSEDED, same agent" in proc.stderr and "'redacted-outputs'" in proc.stderr, proc.stderr
     assert files(out) == ["named-outputs.md"] and not os.path.exists(dom(out, "alpha", "domain.md")) and not twice(out), files(out)
     assert read(dom(out, "alpha", "domain", "named-outputs.md")).count("## ") == 1
-    report = json.loads(read(report_path(out)))
+    report = with_writers(out)
     assert [(r["old_heading"], r["decided_by"]) for r in report["retitles"]] == [("outputs reproduce from cache", "same-agent")], report["retitles"]
     assert not [k for k in report["section_writers"] if "redacted-outputs" in k or "domain.md#" in k], report["section_writers"]
     assert "REPLACED across topics" in proc.stderr and "RETIRED in another part" not in proc.stderr, proc.stderr
@@ -3524,7 +3615,7 @@ def test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_sing
     assert sorted(f for f in os.listdir(home) if f.startswith("lists")) == ["lists.md"], os.listdir(home)
     text = read(dom(out, "alpha", "domain", "lists.md"))
     assert "New text." in text and "Old text." not in text and text.count("## ") == 1, text
-    report = json.loads(read(report_path(out)))
+    report = with_writers(out)
     heads = {k.partition("#")[2] for k in report["section_writers"] if "lists.md" in k}
     assert heads == {"lists in my English"}, f"the replaced section's writer key goes with it: {heads}"
     assert [(r["old_heading"], r["new_heading"], r["decided_by"]) for r in report["retitles"]] == \
@@ -3586,22 +3677,22 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
     its working copy alone: the fabric root held a file at the same path and kept the key of a slice the project had
     deleted. A key whose heading its file no longer holds goes too (a section removed outside the assembler)."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
     with_agents(drain, {"h1": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
-    report = json.loads(read(report_path(out)))
+    report = with_writers(out)
     kept = next(k for k in report["section_writers"] if k.endswith("#Kept"))
     ghost_slice = ".agent-fabric/memory/alpha/solution/ghost.md"
     os.makedirs(os.path.join(out, os.path.dirname(ghost_slice)))
     with open(os.path.join(out, ghost_slice), "w", encoding="utf-8") as fh:
         fh.write("## Ghost\n\nIn the fabric root only.\n")
-    writer = {"agent": "dev-01", "host": "hostA"}
+    writer = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
     report["section_writers"].update({f"{ghost_slice}#Ghost": writer, f"{kept.partition('#')[0]}#Lost heading": writer})
     with open(report_path(out), "w", encoding="utf-8") as fh:
         json.dump(report, fh)
     proc = run_assemble(drain, claims_dir, out)
     assert proc.returncode == 0, proc.stderr
-    keys = set(json.loads(read(report_path(out)))["section_writers"])
+    keys = set(writers_of(out))
     assert kept in keys, keys
     assert f"{ghost_slice}#Ghost" not in keys, "a slice the project lacks is no slice because the fabric root has the path"
     assert f"{kept.partition('#')[0]}#Lost heading" not in keys, "a heading the file no longer holds"
@@ -3624,16 +3715,55 @@ def test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_headi
         layout._WORKING_COPIES.pop("demo-two", None)
 
 
+def test_a_report_still_holding_section_writers_migrates_to_the_writers_files_without_loss(tmp: str) -> None:
+    """j360: the key left the report for drain-writers.json beside it, and the operator repository's keys (`operator/<path>`) for the
+    operator's own file without their prefix, so each file holds only keys of the repository it is committed in. A report written
+    before the split is read once as before (its key is the previous writers); nothing is lost, and the key is gone from the report."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+    with_agents(drain, {"h1": "dev-01"})
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    own = writers_of(out)
+    assert own and not any(k.startswith("operator/") for k in own), "control: a first drain writes the project's file"
+    real = "operator/memory/domains/rust-ui-dev/domain/one.md"
+    os.makedirs(os.path.join(out, os.path.dirname(real)))
+    with open(os.path.join(out, real), "w", encoding="utf-8") as fh:
+        fh.write("## Field\n\nText.\n")
+    writer = {"agent": "dev-02", "host": "hostB", "observed": "2026-09-18"}
+    before = {**own, f"{real}#Field": writer}
+    # The writers as a report before the split held them: both repositories' keys in the one key, and no file of its own.
+    os.remove(os.path.join(os.path.dirname(report_path(out)), "drain-writers.json"))
+    operator_file = os.path.join(out, "memory", "drain-writers.json")
+    if os.path.exists(operator_file):
+        os.remove(operator_file)
+    report = json.loads(read(report_path(out)))
+    report["section_writers"] = before
+    with open(report_path(out), "w", encoding="utf-8") as fh:
+        json.dump(report, fh)
+    assert run_assemble(drain, claims_dir, out).returncode == 0
+    assert "section_writers" not in json.loads(read(report_path(out))), "the key leaves the report"
+    assert writers_of(out) == before, "the same entries, none lost"
+    project_file = json.loads(read(os.path.join(os.path.dirname(report_path(out)), "drain-writers.json")))
+    assert project_file == own, "the project's file holds the project's keys alone"
+    assert json.loads(read(operator_file)) == {real[len("operator/"):] + "#Field": writer}, "the operator's file: its paths, no prefix"
+    # An unreadable writers file refuses the run and is left as it is (unknown is not absent).
+    with open(operator_file, "w", encoding="utf-8") as fh:
+        fh.write("{ not json")
+    proc = run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 1 and operator_file in proc.stderr, (proc.returncode, proc.stderr)
+    assert read(operator_file) == "{ not json"
+
+
 def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_lives(tmp: str) -> None:
     """A slice that moved left its old directory as a compatibility symlink (memory/domains -> operator/memory/domains), so the
     old key still resolved and stood beside the new one in every project's report (2026-12-07). The key is rewritten to the
     path the file lives at; where both are recorded the new key's writer stays and the old key goes; applied corrections and
     replaced sections follow the same rule."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
-        {"class": "solution", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
+        {"class": "solution", "observed_at": "2026-09-18", "topic": "one", "title": "Kept", "body": "Stays.", "evidence": ["h1"]}])})
     with_agents(drain, {"h1": "dev-01"})
     assert run_assemble(drain, claims_dir, out).returncode == 0
-    report = json.loads(read(report_path(out)))
+    report = with_writers(out)
     real = "operator/memory/domains/rust-ui-dev/domain"
     os.makedirs(os.path.join(out, real))
     os.makedirs(os.path.join(out, "memory"))
@@ -3642,7 +3772,7 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
         with open(os.path.join(out, real, f"{name}.md"), "w", encoding="utf-8") as fh:
             fh.write(f"## {heading}\n\nText.\n")
     old, new = "memory/domains/rust-ui-dev/domain", real
-    older, newer, lone = {"agent": "dev-01", "host": "hostA"}, {"agent": "dev-02", "host": "hostB"}, {"agent": "dev-03", "host": "hostC"}
+    older, newer, lone = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}, {"agent": "dev-02", "host": "hostB", "observed": "2026-09-18"}, {"agent": "dev-03", "host": "hostC", "observed": "2026-09-18"}
     report["section_writers"].update({
         f"{old}/both.md#Both": older, f"{new}/both.md#Both": newer, f"{old}/alias-only.md#Alias only": lone,
         f"{old}/gone.md#Gone": older})
@@ -3652,7 +3782,7 @@ def test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_liv
         json.dump(report, fh)
     proc = run_assemble(drain, claims_dir, out)
     assert proc.returncode == 0, proc.stderr
-    after = json.loads(read(report_path(out)))
+    after = with_writers(out)
     writers = after["section_writers"]
     assert not [k for k in writers if k.startswith("memory/domains/")], "no key under the old path of a moved slice"
     assert writers[f"{new}/both.md#Both"] == newer, "the key written at the new path is the writer"
@@ -3742,7 +3872,7 @@ def test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_ins
         assert report_canonical("demo-four", "memory/shared/domain") == "operator/memory/shared/domain", "a stem, through its parent"
         assert report_canonical("demo-four", "memory/README.md") == "memory/README.md"
         assert report_section_held("demo-four", legacy, "Held") and not report_section_held("demo-four", one, "Gone")
-        writer = {"agent": "dev-01", "host": "hostA"}
+        writer = {"agent": "dev-01", "host": "hostA", "observed": "2026-09-18"}
         previous = {"stamp": "s0", "section_writers": {f"{one}#Held": writer, f"{legacy}#Held": writer, f"{two}#Gone": writer,
                                                        "operator/memory/shared/none.md#Held": writer},
                     "applied_corrections": [{"slice": legacy, "heading": "Held", "applied_key": "k"}],
@@ -5022,6 +5152,9 @@ def main() -> int:
         test_an_overlong_description_is_clipped_everywhere_it_appears,
         test_a_flat_class_file_moves_into_the_directory_when_the_class_splits,
         test_a_flat_file_that_moves_into_the_directory_keeps_its_untouched_sections_writers,
+        test_a_writer_without_a_host_or_an_observed_date_is_not_recorded_and_a_whole_one_is,
+        test_a_section_rewritten_by_a_writer_no_entry_can_name_loses_the_old_writer_and_a_whole_one_replaces_it,
+        test_a_moved_slice_keeps_its_applied_correction_and_its_review_clock,
         test_a_name_pattern_that_spares_the_terminal_phrases_still_withholds_the_name,
         test_an_oversized_single_claim_is_written_whole_and_reported,
         test_an_oversized_claim_is_reported_under_its_origin_login,
@@ -5115,6 +5248,7 @@ def main() -> int:
         test_a_memory_rewritten_under_a_heading_with_no_shared_cue_replaces_its_single_claim,
         test_one_memory_under_a_new_topic_replaces_its_own_section_in_the_flat_and_the_directory_shape,
         test_a_section_writer_key_is_checked_at_its_own_root_and_goes_with_its_heading,
+        test_a_report_still_holding_section_writers_migrates_to_the_writers_files_without_loss,
         test_a_section_writer_key_of_a_moved_slice_is_rekeyed_to_where_the_slice_lives,
         test_the_keys_of_an_operator_tree_outside_the_engine_resolve_as_they_did_inside_it,
         test_a_rerun_of_the_stamp_replaces_the_oversized_entries_of_the_claims_it_wrote,

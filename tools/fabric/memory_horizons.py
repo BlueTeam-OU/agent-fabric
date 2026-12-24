@@ -28,7 +28,10 @@ CONTRACT
                                                  sections that no longer exist dropped from the scopes this drain read; a
                                                  failure to write is the caller's to report and never turns into a listing.
                                                  Two drains of one login at once lose one's reads (read, then replace)
-  keys are the drain report's own: "<slice as the report names it>#<heading>" (the keys of `section_writers`)"""
+  save_state(path, state)                      the same atomic write with no key dropped: the re-home pass's re-key of the control
+                                                 plane's scope, made when that pass has written and before the project's own pass can
+                                                 refuse (its rerun finds the slice already moved)
+  keys are the drain report's own: "<slice as the report names it>#<heading>" (the keys of the writers files, drain_writers)"""
 from __future__ import annotations
 
 import datetime
@@ -89,6 +92,19 @@ def scope_of(state: dict[str, Any], prefix: str, project: str) -> dict[str, dict
     if prefix == "f":
         return state["fabric"]
     return state["projects"].setdefault(project, {"seen": {}, "reads": {}})
+
+
+def rekey_moved(state: dict[str, Any], project: str, moves: dict[str, str]) -> None:
+    """A slice the drain moved keeps its first-seen and last-read dates: its keys name the slice's path, and a section that
+    stands unchanged at a new path is not a new section (its unread clock would restart, 2026-12-21). Where the new key
+    already has a date the new key's own stands."""
+    for scope in (state["fabric"], state["projects"].get(project)):
+        for dates in (scope or {}).values():
+            for key in sorted(dates):
+                path, hash_, heading = key.partition("#")
+                if hash_ and path in moves:
+                    dates.setdefault(f"{moves[path]}#{heading}", dates[key])
+                    del dates[key]
 
 
 def observe(state: dict[str, Any], project: str, rows: list[dict[str, Any]], stamp: str) -> None:
@@ -158,6 +174,16 @@ def save_reads(path: str, state: dict[str, Any], project: str, live: dict[str, s
         return {name: {k: v for k, v in sorted(scope[name].items()) if k in keys} for name in ("seen", "reads")}
     doc = {"fabric": pruned(state["fabric"], live["f"]),
            "projects": {p: (pruned(s, live["p"]) if p == project else s) for p, s in sorted(state["projects"].items())}}
+    _write(path, doc)
+
+
+def save_state(path: str, state: dict[str, Any]) -> None:
+    """Writes the state as it is, no key dropped: for a caller that changed keys and read no corpus. Raises OSError."""
+    _write(path, {"fabric": {n: dict(sorted(state["fabric"][n].items())) for n in ("seen", "reads")},
+                  "projects": {p: {n: dict(sorted(s[n].items())) for n in ("seen", "reads")} for p, s in sorted(state["projects"].items())}})
+
+
+def _write(path: str, doc: dict[str, Any]) -> None:
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=STATE_FILE + ".", dir=directory)

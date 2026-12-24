@@ -1441,5 +1441,20 @@ class PartsBound(unittest.TestCase):
         for bad in ({}, {"ts": "yesterday", "ttl_s": 30}, {"ts": "2026-12-14T00:00:00.000Z"}, {"ts": "2026-12-14T00:00:00.000Z", "ttl_s": [30]}):
             self.assertEqual(agentd.parts_bound_s(bad, self.NOW), agentd.PARTS_BOUND_S, bad)
 
+    def test_the_daemons_identity_read_leaves_the_account_log_in_its_state_directory(self):
+        # The log's only writer is the identity section, and only when the daemon's context names its state directory
+        # (a caller's home is not the login's): the daemon must name it, so a login that never asks `tokens` is still logged.
+        home, state = (tempfile.mkdtemp(prefix="agentd-") for _ in range(2))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, state, True)
+        with open(os.path.join(home, ".claude.json"), "w") as fh:
+            fh.write(json.dumps({"oauthAccount": {"emailAddress": "a@example.org"}}))
+        env = {"HOME": home, "XDG_STATE_HOME": state, "AGENT_FABRIC_STATE_DIR": state}   # the runner sets the latter, which outranks the former
+        with mock.patch.dict(os.environ, env), mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(agentd.main(["--self"]), 0)
+        logs = [os.path.join(d, f) for d, _, fs in os.walk(state) for f in fs if f == "claude-account-log.jsonl"]
+        self.assertEqual(len(logs), 1)
+        self.assertIn("sign-in:" + hashlib.sha256(b"a@example.org").hexdigest()[:12], open(logs[0]).read())
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

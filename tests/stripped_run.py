@@ -21,7 +21,9 @@ tree, or not in the copy (an ignored file), is refused, never run where it
 lies, which would read the live data and pass.
 
 Each file runs with the caller's environment less what CI does not have
-(AGENT_FABRIC_*, GITHUB_*, CLAUDE*, ANTHROPIC_*) and less every inherited
+(AGENT_FABRIC_*, GITHUB_*, CLAUDE*, ANTHROPIC_*), plus the one marker the copy
+needs (AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1: it holds no operator tree, so a
+case that reads operator data skips with its reason, said under the file's "ok"), and less every inherited
 GIT_* (a hook's GIT_INDEX_FILE or GIT_WORK_TREE would aim git at the
 caller's repository; tests/git_env.py), then through tests/run.py's
 run_environment, so it carries every pin the suite does (the control
@@ -90,7 +92,11 @@ class NotRunnable(Exception):
 
 def ci_env(environ: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in environ.items() if not NOT_CI.match(k) and not k.startswith("GIT_")}
-    return {**env, **NO_SIGNING}
+    # The copy has no instance data by design, and NOT_CI strips every AGENT_FABRIC_* the workflow could export, so the
+    # marker is set here: a case reading the operator's committed data (tests/instance_fixtures.py live()) skips as
+    # OperatorAbsent where the runner has no operator tree, and still fails where one exists without the file (j343:
+    # the banner case read red from 2026-12-23 on a runner with no operator clone).
+    return {**env, **NO_SIGNING, "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1"}
 
 
 def file_env(environ: dict[str, str], tmp: str) -> dict[str, str]:
@@ -254,6 +260,11 @@ def run(tree: str, files: list[str], out=print, skip: dict[str, str] | None = No
                 out(f"{f}: FAILED (listed in the skip list, but it passes: remove its line)")
             elif code == 0:
                 out(f"{f}: ok")
+                # A case live() skipped (OperatorAbsent, the marker ci_env sets) prints its reason and the file still
+                # exits 0: without these lines a skipped operator-data check reads as one that ran and passed.
+                for line in text.splitlines():
+                    if line.lstrip().startswith("SKIP "):
+                        out(f"    {line.strip()}")
             elif f in skip:
                 out(f"{f}: red, listed — {skip[f]}")
             elif f in KNOWN_RED:

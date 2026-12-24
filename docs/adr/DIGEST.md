@@ -349,7 +349,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-20 — a host's own operator holds the narrow `operator`
   role, not a coordinator holding; develop-qzapp's `user` gives way to
   operator-develop-qzapp in ADR-009 A 2026-12-20's order (§5 rule 14).
-- Keywords: operator role, host, placement, hostexec, fabric-host, ssh, provisioning,
+- A 2026-12-22 — the role is `host-operator`, held by every host's
+  operator; the coordinator keeps its sudo on its own host and sends
+  host work by REQUEST (§5 rule 14).
+- Keywords: operator role, host-operator, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
   harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
@@ -879,12 +882,15 @@ its record disagree, the record wins. Look it up, never read it whole:
   `SECOND_ASK_S` (30 s); only a whole second answer counts (r18).
 - A 2026-12-20 — `status` names a `fleet_hold` section: the account's
   hold record, or `unknown` when it cannot be read (§2).
+- A 2026-12-22 — `tokens` gains `days_series` per UTC day and the
+  account at request time (`account_log`, else `unknown`), cache use,
+  `concurrency`; `--by day|account`; older agentd reads `unknown` (§2).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
   control parity, BACKOFF_S, PARTS_BOUND_S, SECOND_ASK_S, second ask,
-  fleet_hold.
+  fleet_hold, days_series, account_log, concurrency.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process
@@ -1333,6 +1339,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-10 — CI's signing check reads the operator checkout too, same step; with no operator it answers exit 4, set aside where gated elsewhere; a named operator without signing.json refuses, exit 1 (r7).
 - A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
 - A 2026-12-13 — step D: unexported, operator_root() is the login's clone <home>/projects/blueteam-fabric (home from the password database); no engine tree selects it; indexes link the operator's files through ../blueteam-fabric/, readers take the old spelling until re-rendered; operator/ and its shims leave agent-fabric (§5 rule 1).
+- A 2026-12-24 — rules 9, 7: arm.py's import closure is judged in agent-fabric's authority step by main's arm_closure_boundary.py against the operator's arm.json, the branch read as data, links refused; rule 7 lists it and branch_size among the checkout's readers.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1466,6 +1473,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-11 — the same evidence under a new topic (the drain's substitution changed the name) replaces that agent's section across topics and the flat migration; lint refuses one `derived_from` set twice in a role and class (§5 r11).
 - A 2026-12-12 — `/home/runner`, GitHub's hosted-runner home, is no login's: it stays in a slice; any other `/home/<login>` is still redacted, and a service account is exempted only once observed (§5 r12).
 - A 2026-12-12 — generic patterns (addresses, paths, links, owners) are the engine's, `hygiene-generic.json`; `hygiene-hashes.json` keeps unkeyed hashes of the operator's names and project names, which lint judges engine text by, operator or not; `fabric-hygiene` exports, adds, checks (counts only); a guess is confirmable, a name never listed (§5 r12).
+- A 2026-12-23 — `section_writers` leaves the drain report for `drain-writers.json` beside it, each file holding its own repository's paths; a writer lacking host or date is not recorded (§5 r3).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report,
   hygiene hashes, fabric-hygiene, generic patterns.
@@ -1847,6 +1855,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — post-review refuses on a marked review whose machine
   lines do not parse, its labels being unknown, unless a later trusted
   review supersedes it (`Supersedes:`), as gate 4c lifts it (§5 rule 5).
+- A 2026-12-23 — a drain writers file (`drain-writers.json`) not read is
+  covered where the control plane keeps one and its shape checks at the
+  head; failing or unplaced, it is not read (§2 C, §5 rule 4).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open

@@ -110,7 +110,8 @@ read back before this was decided (§1).
   the range is still refused. A review with a `not read` path, or a
   `not read` default, posts, says so in its first lines, and the arm
   does not count it as coverage of the head, unless every path it did
-  not read came in only through an imported history (§5 rule 4).
+  not read came in only through an imported history, or is a drain
+  writers file whose shape a machine checks (§5 rule 4).
 - *Checkpoint marker.* The marker becomes
   `<!-- agent-fabric-review v2 base=<sha> head=<sha> card=<sha> config=<sha256> -->`,
   where `base..head` is the range that review read, `card` the commit
@@ -220,6 +221,15 @@ means a full review.
    the control plane's, never the tree under review's, so a tip covers
    once its own policy change has merged. A tip the clone lacks, or a
    reader with no clone of the repository, reads the path as not read.
+   A drain writers file (`drain-writers.json`, ADR-050 §5 rule 3) not
+   read is read as covered when its blob at the head passes the gate's
+   check of its closed shape: a JSON object, each key once, every key
+   `<path>#<heading>` naming a section of a slice at that head, every
+   value exactly `agent`, `host` and `observed`, a login, a host and a
+   date (A 2026-12-23). Only at the places the control plane's registry
+   and layout keep one for the repository, never a path the tree under
+   review names; a file that fails the check is read as not read, and
+   the reader says the first key that failed.
 5. A re-review's base is the `head`, and its `card_base` the `card`, of
    the last `v2` marker on the PR that `post-review` posted, whose `head`
    is an ancestor of the current head and whose `config` matches;
@@ -355,3 +365,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-14 | a deleted path is judged by its block's mark | §5 rule 5: a path the judging range deletes is no longer absent whatever the block says; the block's mark on it decides, as for any path, and the judgement's prose is never read for it |
 | 2026-12-16 | The labels of one PR never collide | §5 rule 5: a PR's re-review brief numbers new findings past every label the PR's reviews used; `post-review` refuses a `Finding:` label a marked review of the PR already raised, and a review returned without a body; parallel reviews of one head post one at a time, a refused one renumbered past the highest |
 | 2026-12-19 | a marked review whose machine lines do not parse is refused on | §5 rule 5: `post-review` refuses the post, since the labels it took are unknown, unless a later trusted review supersedes it (`Supersedes:`), as gate 4c lifts it (#902 round 1 F4, j1540; #909 round 1 F1) |
+| 2026-12-23 | A drain writers file counts when its shape checks | §2 C, §5 rule 4: a `drain-writers.json` not read, at a place the control plane keeps one, is covered when its blob at the head passes a closed-shape check (keys sections of slices at the head, values exactly agent, host, observed); a failing or unplaced one is not read; the brief says so (#925, j360, j446) |

@@ -630,6 +630,21 @@ def project_report_path(project: str) -> str:
     return os.path.join(project_memory_root(project), "last-drain-report.json")
 
 
+DRAIN_WRITERS_NAME = "drain-writers.json"   # drain_writers.NAME and review_coverage.WRITERS_NAME: the gate checks the file by this name
+
+
+def project_writers_path(project: str) -> str:
+    """The drain writers file of a project's own keys (drain_writers, j360): beside its report, in the same corpus, so the two are
+    committed in one repository and the review gate finds it at layout.PROJECT_MEMORY_SUBDIR (review_coverage.writers_files_for)."""
+    return os.path.join(project_memory_root(project), DRAIN_WRITERS_NAME)
+
+
+def fabric_writers_path() -> str:
+    """The drain writers file of the operator repository's keys (the report's `operator/<path>`): at the root of its field corpus,
+    roots.memory_dir, which is where review_coverage.writers_files_for looks in the operator's repository."""
+    return roots.memory_dir(DRAIN_WRITERS_NAME)
+
+
 def shared_home(klass: str, project: str | None = None) -> str:
     """Where a slice owned by several roles lives: field knowledge under
     memory/shared/, project knowledge under that project's shared/."""

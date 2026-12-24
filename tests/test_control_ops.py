@@ -807,6 +807,223 @@ class Tokens(Base):
         self.assertEqual(sorted(c), ["identity", "tokens"], "tokens rides with identity, so the coordinator can group by Claude account")
         self.assertEqual(c["tokens"]["days"], 3)
 
+    def test_the_tokens_per_day_series_sums_each_utc_day_apart_with_the_cache_use_and_when_the_login_worked(self):
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        n = [0]
+
+        def rec(ts, model, u, req):
+            n[0] += 1
+            return json.dumps({"type": "assistant", "timestamp": iso(ts), "requestId": req,
+                               "message": {"id": f"m-{n[0]}", "model": model, "usage": u}}) + "\n"
+
+        def use(i, w, r, o, split=None):
+            u = {"input_tokens": i, "cache_creation_input_tokens": w, "cache_read_input_tokens": r, "output_tokens": o}
+            if split:
+                u["cache_creation"] = {"ephemeral_5m_input_tokens": split[0], "ephemeral_1h_input_tokens": split[1]}
+            return u
+        d18 = datetime(2026, 9, 18, 9, tzinfo=timezone.utc).timestamp() * 1000
+        d19 = datetime(2026, 9, 19, 1, tzinfo=timezone.utc).timestamp() * 1000
+        write(os.path.join(proj, "s1.jsonl"),
+              rec(d18, "claude-opus-5", use(10, 100, 1000, 20, (30, 70)), "r1")
+              + rec(d18, "claude-opus-5", use(10, 100, 1000, 20, (30, 70)), "r1")   # the same request again: counted once
+              + rec(d18 + 30000, "claude-opus-5", use(5, 50, 0, 8), "r2")   # no split on the record, and a cold request
+              + rec(d18 + 60000 * 5, "z-ai/glm-5.3", use(500, 0, 0, 5), "r3")
+              + rec(d19, "claude-opus-5", use(1, 40, 10, 2, (40, 1)), "r4"))   # a split that does not add up to the write
+        t = ops.tokens(h, now=now)
+        series = {(e["day"], e["account"]): e for e in t["days_series"]}
+        self.assertEqual(sorted(series, key=str), sorted([("2026-09-12", None), ("2026-09-13", None), ("2026-09-14", None), ("2026-09-15", None),
+                                                          ("2026-09-16", None), ("2026-09-17", None), ("2026-09-18", "unknown"),
+                                                          ("2026-09-19", "unknown")], key=str),
+                         "one entry per UTC day of the window; the account the log does not cover is unknown, never the current one")
+        a = series[("2026-09-18", "unknown")]["claude"]
+        self.assertEqual({k: a[k] for k in ("requests", "input", "cache_write", "cache_read", "output", "cache_write_5m", "cache_write_1h",
+                                           "cache_write_unsplit", "cold_requests", "equiv", "cold_equiv", "cache_hit")},
+                         {"requests": 2, "input": 15, "cache_write": 150, "cache_read": 1000, "output": 28, "cache_write_5m": 30,
+                          "cache_write_1h": 70, "cache_write_unsplit": 50, "cold_requests": 1, "equiv": 15 + 188 + 100 + 140,
+                          "cold_equiv": 5 + 63 + 40, "cache_hit": 0.858})   # 1000 of 15 + 150 + 1000
+        self.assertEqual(a["cache_write_5m"] + a["cache_write_1h"] + a["cache_write_unsplit"], a["cache_write"])
+        self.assertEqual(a["models"]["claude-opus-5"]["cold_requests"], 1)
+        self.assertEqual(series[("2026-09-18", "unknown")]["broker"]["requests"], 1, "the broker path apart")
+        b = series[("2026-09-19", "unknown")]["claude"]
+        self.assertEqual((b["cache_write_5m"], b["cache_write_1h"], b["cache_write_unsplit"], b["cold_requests"]), (0, 0, 40, 0),
+                         "a split that disagrees with the write counts whole to unsplit")
+        self.assertEqual(sum(e[p]["requests"] for e in t["days_series"] for p in ("claude", "broker")), 4,
+                         "the days add up to the models' totals")
+        self.assertEqual(t["concurrency"], {"hours": ["2026-09-18T09", "2026-09-19T01"], "peak_per_minute": 2})
+
+    def test_a_login_moved_between_accounts_splits_its_days_and_a_day_the_log_does_not_cover_is_unknown(self):
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        sign_in = lambda email: write(os.path.join(h, ".claude.json"), json.dumps({"oauthAccount": {"emailAddress": email}}))
+        t = lambda day, hour: datetime(2026, 9, day, hour, tzinfo=timezone.utc).timestamp() * 1000
+        now = t(19, 12)
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        write(os.path.join(proj, "s.jsonl"), "".join(
+            json.dumps({"type": "assistant", "timestamp": iso(ts), "requestId": f"r{i}", "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": use}}) + "\n"
+            for i, ts in enumerate([t(16, 9), t(17, 9), t(18, 9), t(18, 20), t(19, 9)])))
+        self.assertFalse(ops.account_log.observe(state, h + "/nowhere", t(16, 0)), "an identity that cannot be read adds nothing")
+        sign_in("a@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t(17, 0)))
+        self.assertFalse(ops.account_log.observe(state, h, t(17, 1)), "the same account again adds nothing")
+        sign_in("b@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t(18, 12)))
+        a, b = (f"sign-in:{hashlib.sha256(e.encode()).hexdigest()[:12]}" for e in ("a@example.org", "b@example.org"))
+        self.assertEqual([x for _, x in ops.account_log.read(state)], [a, b])
+        self.assertEqual(os.stat(os.path.join(state, ops.account_log.FILE)).st_mode & 0o777, 0o600)
+        r = ops.tokens(h, now=now, state=state)
+        self.assertEqual({(e["day"], e["account"]): e["claude"]["requests"] for e in r["days_series"] if e["account"]},
+                         {("2026-09-16", "unknown"): 1, ("2026-09-17", a): 1, ("2026-09-18", a): 1, ("2026-09-18", b): 1, ("2026-09-19", b): 1},
+                         "before the log's first line a day is unknown, never the account in use now; a day of the move is split at the line")
+        self.assertEqual(r["account_log"], {"status": "ok", "entries": 2, "since": iso(t(17, 0))})
+        self.assertEqual(sum(e["claude"]["requests"] for e in r["days_series"]), r["claude"]["requests"])
+        self.assertNotIn("example.org", json.dumps(r), "an account is a fingerprint, never an address")
+        self.assertEqual(ops.tokens(h, now=now)["account_log"]["status"], "not-read")
+        write(os.path.join(state, ops.account_log.FILE), "not json\n{\"at\":1}\n")
+        self.assertEqual(ops.tokens(h, now=now, state=state)["account_log"]["entries"], 0, "a damaged log covers nothing")
+
+    def test_a_hostile_account_log_is_unknown_never_an_error_a_hang_or_text_in_the_reply(self):
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        log = os.path.join(state, ops.account_log.FILE)
+        good = "sign-in:" + "0" * 12
+        for what, body in (("nesting", "[" * 100000 + "\n"), ("a label that is text", '{"at":"2026-09-17T00:00:00.000Z","account":"/etc/secret path"}\n')):
+            write(log, body)
+            self.assertEqual(ops.account_log.read(state), [], what)
+        write(log, '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+        self.assertEqual([a for _, a in ops.account_log.read(state)], [good], "the positive control: a well-formed line is read")
+        os.unlink(log)
+        write(os.path.join(state, "other.jsonl"), '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+        os.symlink(os.path.join(state, "other.jsonl"), log)
+        self.assertIsNone(ops.account_log.read(state), "a final symlink is not followed")
+        self.assertFalse(ops.account_log.observe(state, h, 1.0), "nor written through")
+        os.unlink(log)
+        os.mkfifo(log)
+        self.assertIsNone(ops.account_log.read(state), "a FIFO is unreadable, and does not hold the read")
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        write(os.path.join(proj, "s.jsonl"), json.dumps({"type": "assistant", "timestamp": iso(now - DAY * 7 + 3600000), "requestId": "r", "message": {"id": "m", "model": "claude-opus-5", "usage": use}}) + "\n")
+        r = ops.tokens(h, now=now, state=state)
+        self.assertEqual(r["account_log"]["status"], "unreadable")
+        first = r["days_series"][0]
+        self.assertEqual((first["day"], first["partial_from"]), ("2026-09-12", iso(now - DAY * 7)), "the window starts inside this day: said")
+        self.assertNotIn("partial_from", r["days_series"][1])
+
+    def test_an_account_log_line_with_a_time_no_date_prints_leaves_the_tokens_section_whole(self):
+        """A line at 0001-01-01 in a zone east of UTC parses to a time before year 1 in UTC, which iso_ms cannot print: it failed the
+        whole section, the transcripts' own totals with it."""
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+        write(os.path.join(proj, "s.jsonl"), json.dumps({"type": "assistant", "timestamp": iso(now - 3600000), "requestId": "r", "message": {"id": "m", "model": "claude-opus-5", "usage": use}}) + "\n")
+        good = "sign-in:" + "0" * 12
+        log = os.path.join(state, ops.account_log.FILE)
+        write(log, '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+        self.assertEqual(ops.tokens(h, now=now, state=state)["account_log"]["entries"], 1, "the positive control: a well-formed line is counted")
+        for bad in ('{"at":"0001-01-01T00:00:00+14:00","account":"' + good + '"}\n', '{"at":"9999-12-31T23:59:59+00:00","account":"' + good + '"}\n'):
+            write(log, bad + '{"at":"2026-09-17T00:00:00.000Z","account":"' + good + '"}\n')
+            r = ops.tokens(h, now=now, state=state)
+            self.assertEqual((r["status"], r["account_log"]["entries"], r["claude"]["requests"]), ("ok", 1, 1), bad)
+
+    def test_two_requests_with_counts_past_any_total_do_not_overflow_the_equivalent(self):
+        """1.7e308 is finite, and two of them summed are an int the equivalent's float ratios cannot take: the op raised and the section
+        failed, the valid requests beside them with it."""
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+
+        def line(i, n):
+            use = {"input_tokens": n, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}
+            return json.dumps({"type": "assistant", "timestamp": iso(now - 3600000 * (i + 1)), "requestId": f"r{i}", "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": use}}) + "\n"
+        write(os.path.join(proj, "s.jsonl"), line(0, 1.7e308) + line(1, 1.7e308) + line(2, 1000))
+        r = ops.tokens(h, now=now)
+        self.assertEqual((r["status"], r["claude"]["requests"], r["claude"]["input"]), ("ok", 3, 1000), "the damaged counts are no counts; the valid request is counted")
+
+    def test_a_busy_ninety_day_window_keeps_the_reply_inside_the_relays_limit_and_says_what_it_dropped(self):
+        """An hour of requests on three models for 90 days is 150 KB of series: the relay refuses a message over 128 KiB and the old
+        fields would have gone with it."""
+        h = self.home()
+        now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp() * 1000
+        proj = os.path.join(h, ".claude", "projects", "-home-x-projects-gzapp")
+        os.makedirs(proj)
+        use = {"input_tokens": 3, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 5, "output_tokens": 1}
+        lines = []
+        for i in range(90 * 24):
+            for m, model in enumerate(("claude-opus-5", "claude-sonnet-5", "acme/broker-model")):
+                lines.append(json.dumps({"type": "assistant", "timestamp": iso(now - 3600000 * i - 60000 * m - 1000), "requestId": f"r{i}-{m}",
+                                         "message": {"id": f"m{i}-{m}", "model": model, "usage": use}}))
+        write(os.path.join(proj, "s.jsonl"), "\n".join(lines) + "\n")
+        r = ops.tokens(h, days=90, now=now)
+        size = len(json.dumps(json.dumps(r, separators=(",", ":"))))
+        self.assertLessEqual(size, usage_mod.REPLY_BUDGET, "as the relay sees it: a JSON string inside the message")
+        self.assertEqual(r["claude"]["requests"], 90 * 24 * 2, "what the op answered before the series is whole")
+        self.assertEqual(r["days_series_models"], "omitted")
+        self.assertTrue(all("models" not in e["claude"] for e in r["days_series"]) and sum(e["claude"]["requests"] for e in r["days_series"]) == 90 * 24 * 2)
+        small = ops.tokens(h, days=7, now=now)
+        self.assertNotIn("days_series_models", small, "the control: a week keeps its models")
+        self.assertTrue(any(e["claude"].get("models") for e in small["days_series"]))
+        was = usage_mod.REPLY_BUDGET
+        usage_mod.REPLY_BUDGET = 4000
+        try:
+            tiny = ops.tokens(h, days=90, now=now)
+        finally:
+            usage_mod.REPLY_BUDGET = was
+        self.assertEqual((tiny["days_series"], tiny["concurrency"], tiny["claude"]["requests"]), ("too-large", "too-large", 90 * 24 * 2), "past that, said too-large, and the old fields stand")
+
+    def test_the_reply_budget_counts_what_escaping_adds_in_the_message_that_carries_it(self):
+        """Quotes are two bytes in the reply and four in the message it travels in: 30000 of them are 60 KB plain and 120 KB sent."""
+        def reply(pad):
+            return {"claude": {"requests": 1}, "pad": pad, "days_series": [{"claude": {"models": {"m": {}}}, "broker": {"models": {}}}], "concurrency": {"hours": [], "peak_per_minute": 0}}
+        quiet = reply('"' * 10000)
+        usage_mod.fit(quiet)
+        self.assertIsInstance(quiet["days_series"], list, "the control: 20 KB plain, 40 KB sent, is inside the budget and nothing is dropped")
+        loud = reply('"' * 30000)
+        usage_mod.fit(loud)
+        self.assertEqual((loud["days_series"], loud["concurrency"], loud["claude"]), ("too-large", "too-large", {"requests": 1}))
+
+    def test_the_clock_stepping_back_does_not_make_every_identity_read_append(self):
+        """The newest time is not the last line written once the clock was corrected: observe compares with the file's last line."""
+        h = self.home()
+        state = self.scratch("ctl-state-")
+        sign_in = lambda email: write(os.path.join(h, ".claude.json"), json.dumps({"oauthAccount": {"emailAddress": email}}))
+        t0 = datetime(2026, 9, 17, tzinfo=timezone.utc).timestamp() * 1000
+        sign_in("a@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t0 + 3600000), "logged while the clock ran an hour fast")
+        sign_in("b@example.org")
+        self.assertTrue(ops.account_log.observe(state, h, t0), "the clock is corrected and the login has moved")
+        for _ in range(3):
+            self.assertFalse(ops.account_log.observe(state, h, t0 + 60000), "b is the file's last line: nothing to add")
+        with open(os.path.join(state, ops.account_log.FILE), encoding="utf-8") as fh:
+            self.assertEqual(len(fh.read().splitlines()), 2)
+        at = ops.account_log.account_at(ops.account_log.read(state))
+        self.assertEqual(at(t0 - 1), "unknown", "by time, before either line, unknown")
+        far = datetime(2100, 1, 2, tzinfo=timezone.utc).timestamp() * 1000
+        sign_in("c@example.org")
+        for i in range(3):
+            self.assertFalse(ops.account_log.observe(state, h, far + i), "a clock past the log's range writes nothing: read() would drop the line and the next read would append again")
+        with open(os.path.join(state, ops.account_log.FILE), encoding="utf-8") as fh:
+            self.assertEqual(len(fh.read().splitlines()), 2)
+        self.assertTrue(ops.account_log.observe(state, h, t0 + 120000), "the control: in range, the move to c is written")
+        b_label = f"sign-in:{hashlib.sha256(b'b@example.org').hexdigest()[:12]}"
+        self.assertEqual((at(t0 + 60000), at(t0 + 3600000), at(t0 + 2 * 3600000)), ("unknown", b_label, b_label),
+                         "the login moved to b after the fast line was written: b governs from the fast stamp on, not the account it left; the skew window itself is unknown")
+        # An older line before the fast one: the skew window is still unknown, not the account two moves back.
+        x = "sign-in:" + "1" * 12
+        a_label = f"sign-in:{hashlib.sha256(b'a@example.org').hexdigest()[:12]}"
+        longer = ops.account_log.account_at([(t0 - 5 * 3600000, x), (t0 + 3600000, a_label), (t0, b_label)])
+        self.assertEqual([longer(t0 - 6 * 3600000), longer(t0 - 3600000), longer(t0), longer(t0 + 1800000), longer(t0 + 3600000)],
+                         ["unknown", x, "unknown", "unknown", b_label])
+
     def test_the_dispatch_ledger_by_purpose_and_by_pr_beside_the_models(self):
         now = datetime(2026, 10, 14, 12, tzinfo=timezone.utc).timestamp() * 1000
         state = self.scratch("ctl-state-")

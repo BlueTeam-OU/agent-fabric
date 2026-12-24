@@ -64,12 +64,19 @@ What it does:
     --allow-missing-hygiene lets it through and the report names each project assembled without its list. A checkout named
     by --working-copy PROJECT=DIR counts as found: its hygiene.json is read, and a checkout without one is found with no list.
 
+WHO WROTE EACH SECTION (`section_writers`, ADR-050 rule 3) is not a key of the report since j360 (it was 72% of the lines a drain added):
+the project's keys are in drain-writers.json beside the report (layout.project_writers_path), the keys of the operator repository
+(`operator/<path>` in the report's spelling) in the operator's own drain-writers.json (layout.fabric_writers_path) as `<path>`, so each file
+holds only paths of the repository it is committed in. Both are replaced whole before the report is, and a file that cannot be read as a
+JSON object refuses the run like an unreadable report. A report that still has the key (written before the split) is read as the previous
+writers, the files overriding it key by key; the run drops the key. drain_writers.py is the one reader and writer.
+
 A project-scoped claim (solution, intersection, rationale, workflow, threads) whose role the project's taxonomy does not bind is
 not admitted to that project's corpus (the owner, 2026-11-11; drain of 2026-11-08). fabric-coordinator's goes to agent-fabric's
 own corpus (its .agent-fabric/memory/fabric-coordinator/, wherever layout.project_memory_root keeps it) instead, that role's remit covering the control plane wherever it learned the
 lesson, and the report's `rehomed` names each (its stderr section and the commit body count them). That pass records
-its decisions in agent-fabric's own last-drain-report.json, in the keys section_writers, applied_corrections,
-replaced_sections, collision_decisions, retitles and dropped_collisions only; any other key of that report stays as it is, and a report that
+its decisions in agent-fabric's own last-drain-report.json, in the keys applied_corrections,
+replaced_sections, collision_decisions, retitles and dropped_collisions, and in the writers files (below), only; any other key of that report stays as it is, and a report that
 cannot be read is not replaced: the run refuses (exit 1) before the pass writes anything. The drained project's own
 last-drain-report.json that cannot be read as a JSON object is refused the same way, before anything is written, naming the
 file; an absent one is no refusal. Any other role refuses the
@@ -153,7 +160,7 @@ from assembler.collisions import check_collisions  # noqa: E402
 from assembler.shapes import check_correction_shapes, drop_replayed, drop_undoing_curation, verify_replacements  # noqa: E402
 from assembler.writer import write_shared, write_role  # noqa: E402
 from assembler.index import bound_roles_with_domain_slices, index_role, read_crossref_index, roles_with_project_directory  # noqa: E402
-from assembler.report import report, record_rehomed, read_rehome_report  # noqa: E402
+from assembler.report import report, record_rehomed, read_rehome_report, rekey_rehomed  # noqa: E402
 
 
 def main() -> int:
@@ -222,6 +229,8 @@ def rehome(run: Run, claims: list) -> int:
         rc = assemble_project(other)
     finally:
         load_hygiene(run.args, run.project)
+    if not rc:       # a refused pass moved nothing a rerun cannot move again: its refusal says to discard the tree
+        rekey_rehomed(run, other.section_moves)
     # From the claims the pass screened (a rejected one is gone from them), not those read: see rehomed_row.
     run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
     run.rehomed = [rehomed_row(run, c) for role in sorted(other.all_claims) for c in other.all_claims[role]]

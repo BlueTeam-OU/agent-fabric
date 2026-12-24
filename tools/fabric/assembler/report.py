@@ -11,6 +11,7 @@ import sys
 from typing import Any
 import roots
 import memory_horizons
+import drain_writers
 from assembler.core import report_candidates, report_files, CARRIED_DROP, dropped_rows, files_changed, layout, Run, UNKNOWN_ORIGIN, in_report, hygiene_substitute, patterns_for
 from assembler.slices import merge_reports, scan_collisions, drop_held, read_existing_slice
 from corrections import section_key
@@ -99,6 +100,7 @@ def review_horizons(run: Run, memory_use: dict[str, Any]) -> dict[str, Any]:
         if isinstance(ids, dict):          # harvest content is untrusted: a list or a string is no counts
             ids_read.update(ids)
     rows = memory_horizons.rows_of(corpora, key_of)
+    memory_horizons.rekey_moved(state, run.project, run.section_moves)
     memory_horizons.observe(state, run.project, rows, run.args.stamp)
     memory_horizons.record_reads(state, run.project, ids_read, corpora, run.args.stamp, key_of)
     out = memory_horizons.horizons(rows, state, run.project, run.args.stamp)
@@ -111,6 +113,24 @@ def review_horizons(run: Run, memory_use: dict[str, Any]) -> dict[str, Any]:
     if status in ("unreadable", "unwritable"):
         out["unread"], out["unread_from"] = [], None
     return {**out, "reads_state": status}
+
+
+def rekey_rehomed(run: Run, moves: dict[str, str]) -> None:
+    """The horizon state follows a slice the re-home pass moved in the control plane's corpus, at once: that pass has written
+    when the project's own pass may still refuse, and its rerun finds the slice already moved and records no move, so a re-key
+    left to the report would be lost for good. A state that cannot be read has no dates to carry; one that cannot be written
+    is said, as the drain's own is."""
+    if not moves:
+        return
+    path = reads_state_path(run)
+    state, status = memory_horizons.load_state(path)
+    if status != "ok":
+        return
+    memory_horizons.rekey_moved(state, layout.FABRIC_PROJECT_ID, moves)
+    try:
+        memory_horizons.save_state(path, state)
+    except OSError as e:
+        print(f"memory-drain-reads.json could not be written ({e.strerror or e}); the moved slices of agent-fabric restart their review clocks", file=sys.stderr)
 
 
 def helpful_counts(memory_marks: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
@@ -298,8 +318,9 @@ REHOME_RECORD_KEYS = ("section_writers", "applied_corrections", "replaced_sectio
 
 
 def read_rehome_report(project: str = layout.FABRIC_PROJECT_ID) -> tuple[dict[str, Any] | None, str | None]:
-    """A project's last report (agent-fabric's by default, the re-home pass's): (report, None); (None, None) when there is
-    none; (None, why) when there is a file that is no JSON object or cannot be read, which a writer must neither take for
+    """A project's last report (agent-fabric's by default, the re-home pass's): (report, None), its `section_writers` joined in from the
+    writers files (drain_writers.read) as the key once held them, so the merge reads one map whichever drain wrote it; (None, None) when there is
+    none; (None, why) when there is a file (a writers file too) that is no JSON object or cannot be read, which a writer must neither take for
     absent nor overwrite. A corpus whose place this run cannot say (a pointer the registry does not back: ADR-075 §5 rule 3)
     is such a why too: the re-home pass refuses before it writes a slice where the project's corpus is not."""
     try:
@@ -310,12 +331,17 @@ def read_rehome_report(project: str = layout.FABRIC_PROJECT_ID) -> tuple[dict[st
         with open(path, encoding="utf-8") as fh:
             previous = json.load(fh)
     except FileNotFoundError:
-        return None, None
+        previous = None
     except (OSError, ValueError) as exc:
         return None, f"{path} cannot be read ({type(exc).__name__}: {exc})"
-    if not isinstance(previous, dict):
+    if previous is not None and not isinstance(previous, dict):
         return None, f"{path} is not a JSON object"
-    return previous, None
+    writers, why = drain_writers.read(project, previous, layout)
+    if why:
+        return None, why
+    if previous is None and not writers:
+        return None, None
+    return dict(previous or {}, section_writers=writers), None
 
 
 def record_rehomed(other: Run) -> int:
@@ -360,6 +386,7 @@ def record_rehomed(other: Run) -> int:
     written["replaced_sections"] = still_replaced(other, written["replaced_sections"])
     path = layout.project_report_path(other.project)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    drain_writers.write(other.project, written.pop("section_writers"), layout)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(written, fh, ensure_ascii=False, indent=2, sort_keys=True)
         fh.write("\n")
@@ -608,6 +635,7 @@ def report(run: Run) -> int:
     if rehomed_files:
         report["unresolved_sections"] += unresolved_sections(rehomed_files, [layout.FABRIC_ROOT], fabric_corpus)
     os.makedirs(os.path.dirname(report_path), exist_ok=True)
+    drain_writers.write(run.project, report.pop("section_writers"), layout)
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
         fh.write("\n")
