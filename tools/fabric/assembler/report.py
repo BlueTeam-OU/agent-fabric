@@ -101,7 +101,6 @@ def review_horizons(run: Run, memory_use: dict[str, Any]) -> dict[str, Any]:
             ids_read.update(ids)
     rows = memory_horizons.rows_of(corpora, key_of)
     memory_horizons.rekey_moved(state, run.project, run.section_moves)
-    memory_horizons.rekey_moved(state, layout.FABRIC_PROJECT_ID, run.rehomed_moves)   # the control plane's corpus, which the pass wrote
     memory_horizons.observe(state, run.project, rows, run.args.stamp)
     memory_horizons.record_reads(state, run.project, ids_read, corpora, run.args.stamp, key_of)
     out = memory_horizons.horizons(rows, state, run.project, run.args.stamp)
@@ -114,6 +113,24 @@ def review_horizons(run: Run, memory_use: dict[str, Any]) -> dict[str, Any]:
     if status in ("unreadable", "unwritable"):
         out["unread"], out["unread_from"] = [], None
     return {**out, "reads_state": status}
+
+
+def rekey_rehomed(run: Run, moves: dict[str, str]) -> None:
+    """The horizon state follows a slice the re-home pass moved in the control plane's corpus, at once: that pass has written
+    when the project's own pass may still refuse, and its rerun finds the slice already moved and records no move, so a re-key
+    left to the report would be lost for good. A state that cannot be read has no dates to carry; one that cannot be written
+    is said, as the drain's own is."""
+    if not moves:
+        return
+    path = reads_state_path(run)
+    state, status = memory_horizons.load_state(path)
+    if status != "ok":
+        return
+    memory_horizons.rekey_moved(state, layout.FABRIC_PROJECT_ID, moves)
+    try:
+        memory_horizons.save_state(path, state)
+    except OSError as e:
+        print(f"memory-drain-reads.json could not be written ({e.strerror or e}); the moved slices of agent-fabric restart their review clocks", file=sys.stderr)
 
 
 def helpful_counts(memory_marks: dict[str, list[dict[str, Any]]]) -> dict[str, int]:

@@ -561,9 +561,6 @@ class Run:
     section_writers: dict[str, dict[str, str]] = field(default_factory=dict)
     section_writers_gone: list[str] = field(default_factory=list)   # headings that left a slice this run: their writers go
     section_moves: dict[str, str] = field(default_factory=dict)     # slice moved this run, as the report names it: old path -> new
-    # The moves the re-home pass made in the control plane's own corpus (its Run's section_moves): the horizon state of that
-    # corpus is re-keyed by them, not by this project's.
-    rehomed_moves: dict[str, str] = field(default_factory=dict)
     applied_corrections: list[dict[str, Any]] = field(default_factory=list)
     # Each section a claim's merge_target replaced under another heading, (claim key, file written, replaced heading): what
     # shapes.verify_replacements looks for in the files afterwards.

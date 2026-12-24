@@ -171,6 +171,16 @@ def save_reads(path: str, state: dict[str, Any], project: str, live: dict[str, s
         return {name: {k: v for k, v in sorted(scope[name].items()) if k in keys} for name in ("seen", "reads")}
     doc = {"fabric": pruned(state["fabric"], live["f"]),
            "projects": {p: (pruned(s, live["p"]) if p == project else s) for p, s in sorted(state["projects"].items())}}
+    _write(path, doc)
+
+
+def save_state(path: str, state: dict[str, Any]) -> None:
+    """Writes the state as it is, no key dropped: for a caller that changed keys and read no corpus. Raises OSError."""
+    _write(path, {"fabric": {n: dict(sorted(state["fabric"][n].items())) for n in ("seen", "reads")},
+                  "projects": {p: {n: dict(sorted(s[n].items())) for n in ("seen", "reads")} for p, s in sorted(state["projects"].items())}})
+
+
+def _write(path: str, doc: dict[str, Any]) -> None:
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=STATE_FILE + ".", dir=directory)
