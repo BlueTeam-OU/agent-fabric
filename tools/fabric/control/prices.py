@@ -102,8 +102,6 @@ def load(path: str) -> dict[str, Any]:
         raise PriceError(f"{path} cannot be read ({e.strerror or type(e).__name__})") from e
     except ValueError as e:
         raise PriceError(f"{path} is not JSON ({e})") from e
-    except ArithmeticError as e:
-        raise PriceError(f"{path} holds a number too large to read ({type(e).__name__})") from e
 
 
 def tier_edges(table: Mapping[str, Any]) -> dict[str, list[float]]:
