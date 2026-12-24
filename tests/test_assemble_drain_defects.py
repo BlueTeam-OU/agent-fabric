@@ -74,6 +74,50 @@ def test_a_coordinator_claim_of_a_project_that_does_not_bind_it_lands_in_the_con
     assert report(out)["rehomed"] == [], report(out)["rehomed"]
 
 
+def test_a_slice_the_rehome_pass_moves_keeps_its_review_clock_in_the_control_planes_scope(tmp: str) -> None:
+    """The re-home pass splits the control plane's flat `workflow.md` into `workflow/<topic>.md` as a drain does, but its moves
+    were never handed to the horizon re-key: the state's agent-fabric scope kept the old key and the moved section's first-seen
+    date restarted when the control plane itself was next drained (follow-up of the drain's own re-key, j259). The project's own
+    pass refusing afterwards (a collision the owner decides) must not lose it: the rerun finds the slice already moved. The
+    drained project's own scope, holding a key of the same spelling, is no part of it."""
+    first = {**WF, "topic": "moved", "title": "Moved", "body": "One.", "evidence": ["h2"], "observed_at": "2026-09-18"}
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [WF]), COORD: ta.claims(COORD, [first])})
+    ta.with_agents(drain, {"h1": "dev-01", "h2": "dev-02"})
+    bind(out, "alpha")
+    state = os.path.join(tmp, "state", "memory-drain-reads.json")
+    assert ta.run_assemble(drain, claims_dir, out, "--reads-state", state).returncode == 0
+    old_key = f".agent-fabric/memory/{COORD}/workflow.md#Moved"
+    # The control plane's own corpus was watched by an earlier drain of agent-fabric itself: the scope the pass must re-key.
+    with open(state, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    doc["projects"]["agent-fabric"] = {"seen": {old_key: "2026-01-01"}, "reads": {old_key: "2026-01-05"}}
+    doc["projects"][ta.PROJECT]["seen"][old_key] = "2026-01-03"       # a project that once bound the role: not the pass's to re-key
+    with open(state, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    colliding = {**WF, "body": "Another body under the same heading."}
+    drain, claims_dir, _ = ta.build(os.path.join(tmp, "two"), {"alpha": ta.claims("alpha", [colliding]), COORD: ta.claims(COORD, [
+        first, {**WF, "topic": "second", "title": "Second", "body": "Two.", "evidence": ["h2"]},
+        {**WF, "topic": "third", "title": "Third", "body": "Three.", "evidence": ["h2"]}])})
+    proc = ta.run_assemble(drain, claims_dir, out, "--reads-state", state, "--stamp", "2026-02-02")
+    assert proc.returncode == 1, "positive control: the project's own pass refuses the collision: " + proc.stderr
+    assert os.path.isfile(fabric_proj(out, COORD, "workflow", "moved.md")) and not os.path.exists(fabric_proj(out, COORD, "workflow.md")), \
+        "positive control: the pass moved the slice: " + str(sorted(ta.tree(out)))
+    new_key = f".agent-fabric/memory/{COORD}/workflow/moved.md#Moved"
+
+    def check(drained_keeps_its_key: bool) -> None:
+        scopes = json.load(open(state, encoding="utf-8"))["projects"]
+        scope = scopes["agent-fabric"]
+        assert scope["seen"].get(new_key) == "2026-01-01" and old_key not in scope["seen"], scope
+        assert scope["reads"].get(new_key) == "2026-01-05", scope
+        # A finished drain prunes the keys of its own corpus that no section has; the refused one wrote no prune.
+        assert scopes[ta.PROJECT]["seen"].get(old_key) == ("2026-01-03" if drained_keeps_its_key else None), scopes[ta.PROJECT]
+        assert new_key not in scopes[ta.PROJECT]["seen"], scopes[ta.PROJECT]
+    check(True)
+    proc = ta.run_assemble(drain, claims_dir, out, "--reads-state", state, "--stamp", "2026-02-02", *ta.keep_both(tmp, "alpha/workflow:w#T"))
+    assert proc.returncode == 0, proc.stderr
+    check(False)
+
+
 def test_the_control_planes_record_of_a_rehome_pass_drops_a_writer_key_whose_section_is_gone(tmp: str) -> None:
     """ADR-050 rule 3 at the re-home merge: a writer key whose file the control plane lacks, or whose heading its file no
     longer holds, is pruned there too (the same two checks as the project's own report)."""
@@ -1306,6 +1350,7 @@ def test_a_rehomed_claim_the_control_planes_pass_rejects_is_no_rehomed_row(tmp: 
 def main() -> int:
     cases = [
         test_a_coordinator_claim_of_a_project_that_does_not_bind_it_lands_in_the_control_plane,
+        test_a_slice_the_rehome_pass_moves_keeps_its_review_clock_in_the_control_planes_scope,
         test_the_control_planes_record_of_a_rehome_pass_drops_a_writer_key_whose_section_is_gone,
         test_a_rehomed_claim_is_screened_by_the_control_planes_hygiene_view,
         test_a_rehomed_claim_carries_its_projects_own_scope_names_into_the_control_plane,

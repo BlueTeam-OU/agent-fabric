@@ -160,7 +160,7 @@ from assembler.collisions import check_collisions  # noqa: E402
 from assembler.shapes import check_correction_shapes, drop_replayed, drop_undoing_curation, verify_replacements  # noqa: E402
 from assembler.writer import write_shared, write_role  # noqa: E402
 from assembler.index import bound_roles_with_domain_slices, index_role, read_crossref_index, roles_with_project_directory  # noqa: E402
-from assembler.report import report, record_rehomed, read_rehome_report  # noqa: E402
+from assembler.report import report, record_rehomed, read_rehome_report, rekey_rehomed  # noqa: E402
 
 
 def main() -> int:
@@ -229,6 +229,8 @@ def rehome(run: Run, claims: list) -> int:
         rc = assemble_project(other)
     finally:
         load_hygiene(run.args, run.project)
+    if not rc:       # a refused pass moved nothing a rerun cannot move again: its refusal says to discard the tree
+        rekey_rehomed(run, other.section_moves)
     # From the claims the pass screened (a rejected one is gone from them), not those read: see rehomed_row.
     run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
     run.rehomed = [rehomed_row(run, c) for role in sorted(other.all_claims) for c in other.all_claims[role]]

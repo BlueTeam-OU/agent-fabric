@@ -28,6 +28,9 @@ CONTRACT
                                                  sections that no longer exist dropped from the scopes this drain read; a
                                                  failure to write is the caller's to report and never turns into a listing.
                                                  Two drains of one login at once lose one's reads (read, then replace)
+  save_state(path, state)                      the same atomic write with no key dropped: the re-home pass's re-key of the control
+                                                 plane's scope, made when that pass has written and before the project's own pass can
+                                                 refuse (its rerun finds the slice already moved)
   keys are the drain report's own: "<slice as the report names it>#<heading>" (the keys of the writers files, drain_writers)"""
 from __future__ import annotations
 
@@ -171,6 +174,16 @@ def save_reads(path: str, state: dict[str, Any], project: str, live: dict[str, s
         return {name: {k: v for k, v in sorted(scope[name].items()) if k in keys} for name in ("seen", "reads")}
     doc = {"fabric": pruned(state["fabric"], live["f"]),
            "projects": {p: (pruned(s, live["p"]) if p == project else s) for p, s in sorted(state["projects"].items())}}
+    _write(path, doc)
+
+
+def save_state(path: str, state: dict[str, Any]) -> None:
+    """Writes the state as it is, no key dropped: for a caller that changed keys and read no corpus. Raises OSError."""
+    _write(path, {"fabric": {n: dict(sorted(state["fabric"][n].items())) for n in ("seen", "reads")},
+                  "projects": {p: {n: dict(sorted(s[n].items())) for n in ("seen", "reads")} for p, s in sorted(state["projects"].items())}})
+
+
+def _write(path: str, doc: dict[str, Any]) -> None:
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=STATE_FILE + ".", dir=directory)
