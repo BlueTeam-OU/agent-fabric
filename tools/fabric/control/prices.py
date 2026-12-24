@@ -89,9 +89,12 @@ def parse(doc: Any) -> dict[str, Any]:
             if edges[-1] is not None or any(not (_finite(e) and e > 0) for e in edges[:-1]) \
                     or any(a >= b for a, b in zip(edges[:-2], edges[1:-1])):
                 raise PriceError(f"{name}: max_prompt_tokens must be positive numbers in ascending order, and the last tier names none")
-            tiered += 1
-            if len(tiers) > MAX_TIER_EDGES + 1 or tiered > MAX_TIER_MODELS:
-                raise PriceError(f"{name}: at most {MAX_TIER_EDGES + 1} tiers a model and {MAX_TIER_MODELS} tiered models are read")
+            if len(tiers) > MAX_TIER_EDGES + 1:
+                raise PriceError(f"{name}: {len(tiers)} tiers; at most {MAX_TIER_EDGES + 1} a model are read")
+            # Only a model of two tiers or more is sent to the op (tier_edges); one open tier is a flat price written long.
+            tiered += len(tiers) > 1
+            if tiered > MAX_TIER_MODELS:
+                raise PriceError(f"{name}: more than {MAX_TIER_MODELS} models priced by prompt size are read")
             out[name] = [(t.get("max_prompt_tokens"), _rates(t, f"{name} tier {i + 1}")) for i, t in enumerate(tiers)]
         else:
             out[name] = [(None, _rates(spec, name))]
@@ -151,6 +154,7 @@ def price_model(table: Mapping[str, Any], model: str, entry: Any) -> tuple[Decim
 
 
 NO_PRICE, NO_SPLIT, BAD_COUNTS, NO_DETAIL = "not in the price table", "no tier split from its agentd", "a count missing or out of range", "no per-model detail"
+NO_SUM = "its tier split does not add up to its requests"
 
 
 def reason(table: Mapping[str, Any], model: str, entry: Any) -> str:
@@ -160,11 +164,17 @@ def reason(table: Mapping[str, Any], model: str, entry: Any) -> str:
         return NO_PRICE
     if len(tiers) > 1 and not (isinstance(entry, dict) and isinstance(entry.get("tiers"), list) and len(entry["tiers"]) == len(tiers)):
         return NO_SPLIT
+    if len(tiers) > 1:
+        split = entry["tiers"]
+        counted = [_count(b.get("requests")) if isinstance(b, dict) else None for b in split]
+        whole = all(isinstance(b, dict) and _cost(rates, b) is not None for (_, rates), b in zip(tiers, split)) and None not in counted
+        if whole and sum(counted, Decimal(0)) != _count(entry.get("requests")):  # type: ignore[arg-type]
+            return NO_SUM
     return BAD_COUNTS
 
 
 def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
-    """The claude path of day entries priced: {usd, priced_models, unsplit_cache_write_tokens, unpriced: {model: {requests, equiv}}}.
+    """The claude path of day entries priced: {usd, priced_models, unsplit_cache_write_tokens, unpriced: {model: {requests, equiv, reason}}}.
     `usd` is the sum of what could be priced; `unpriced` is what was left out of it. An entry that carries no per-model detail
     (the reply was too large for it, or an agentd that predates it) is left out whole under `(no per-model detail)`."""
     usd, unsplit, priced = Decimal(0), Decimal(0), 0
@@ -221,16 +231,21 @@ def merge(parts: list[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def _scrub(t: Any) -> None:
-    """Remove every `usd` a reply carries. A figure is ctl's own or absent: a row this run does not price (its tokens section is
-    not ok) is still read by the --by tables when it holds a series, and would otherwise show what its sender wrote."""
-    series = t.get("days_series") if isinstance(t, dict) else None
-    for e in series if isinstance(series, list) else []:
-        c = e.get("claude") if isinstance(e, dict) else None
-        if isinstance(c, dict):
-            c.pop("usd", None)
-            for m in c["models"].values() if isinstance(c.get("models"), dict) else []:
+    """Remove every `usd` a reply carries where a figure of ctl's own would stand or be read next to one: on the tokens section, on its
+    models, and on each day entry's claude and broker paths and their models. A figure is ctl's own or absent: a row this run does not
+    price (its tokens section is not ok) is still read by the --by tables when it holds a series, and would otherwise show what its
+    sender wrote."""
+    def clean(node: Any) -> None:
+        if isinstance(node, dict):
+            node.pop("usd", None)
+            for m in node["models"].values() if isinstance(node.get("models"), dict) else []:
                 if isinstance(m, dict):
                     m.pop("usd", None)
+    clean(t)
+    series = t.get("days_series") if isinstance(t, dict) else None
+    for e in series if isinstance(series, list) else []:
+        for path in ("claude", "broker"):
+            clean(e.get(path) if isinstance(e, dict) else None)
 
 
 def annotate(table: Mapping[str, Any], rs: list) -> None:

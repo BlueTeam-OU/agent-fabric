@@ -319,6 +319,11 @@ class WhatIsLeftOutSaysWhy(unittest.TestCase):
         self.assertIn("claude-opus-5-5 (2 requests, a count missing or out of range)", out)
         self.assertIn("claude-haiku-5-5 (4 requests, no tier split from its agentd)", out)
         self.assertIn("claude-mystery-1 (8 requests, not in the price table)", out)
+        # A tier split whose buckets are all whole but do not add up to the requests: its own reason, not a missing count.
+        rs = annotated()
+        rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-haiku-5-5"]["tiers"][0]["requests"] = 2
+        prices.annotate(table_with(), rs)
+        self.assertIn("claude-haiku-5-5 (4 requests, its tier split does not add up to its requests)", ctl.table("tokens", rs, "day", usd=table_with()))
 
 
 class ForgedFigures(unittest.TestCase):
@@ -341,6 +346,16 @@ class ForgedFigures(unittest.TestCase):
                 self.assertNotIn("123,456", out, (by, summary))
                 self.assertNotIn("1,000,000,000", out)
 
+    def test_every_usd_a_reply_carries_is_removed_from_the_json_too(self):
+        rs = build()
+        t = rs[0]["tokens"]
+        t["usd"] = 999
+        t["models"]["claude-opus-5-5"]["usd"] = 999
+        t["days_series"][0]["broker"]["usd"] = 999
+        t["days_series"][0]["broker"]["models"] = {"z/m": {"usd": 999}}
+        prices.annotate(table_with(), rs)
+        self.assertNotIn("999", json.dumps(rs[0]["tokens"]))
+
     def test_a_summary_missing_a_key_reads_unknown(self):
         self.assertEqual(ctl._usd_cell({"usd": 1.0, "unpriced": {}}), "unknown")
         self.assertEqual(ctl._usd_cell({"usd": 1.0, "unpriced": {"m": {"requests": 1}}, "priced_models": 1, "unsplit_cache_write_tokens": 0}), "unknown")
@@ -348,15 +363,22 @@ class ForgedFigures(unittest.TestCase):
 
 
 class TheTable(unittest.TestCase):
-    def test_a_table_the_op_would_leave_unsplit_is_refused(self):
+    def test_a_table_the_op_would_leave_unsplit_is_refused_and_one_it_keeps_is_not(self):
         tier = DOC["models"]["claude-haiku-5-5"]["tiers"]
-        many = [{**tier[0], "max_prompt_tokens": 1000 * (i + 1)} for i in range(prices.MAX_TIER_EDGES)] + [tier[1]]
-        prices.parse({**DOC, "models": {"m": {"tiers": many}}})   # the most the op keeps: 8 thresholds, 9 tiers
-        with self.assertRaisesRegex(prices.PriceError, "at most 9 tiers"):
-            prices.parse({**DOC, "models": {"m": {"tiers": [{**tier[0], "max_prompt_tokens": 1}] + many[:-1] + [{**tier[0], "max_prompt_tokens": 999999}, tier[1]]}}})
-        models = {f"m{i}": {"tiers": tier} for i in range(prices.MAX_TIER_MODELS + 1)}
-        with self.assertRaisesRegex(prices.PriceError, "tiered models"):
-            prices.parse({**DOC, "models": models})
+
+        def tiers(n):   # n tiers: n - 1 ascending thresholds and the open one
+            return [{**tier[0], "max_prompt_tokens": 1000 * (i + 1)} for i in range(n - 1)] + [tier[1]]
+        top = prices.MAX_TIER_EDGES + 1
+        prices.parse({**DOC, "models": {"m": {"tiers": tiers(top)}}})   # the most the op keeps: 8 thresholds, 9 tiers
+        with self.assertRaisesRegex(prices.PriceError, f"{top + 1} tiers; at most {top}"):
+            prices.parse({**DOC, "models": {"m": {"tiers": tiers(top + 1)}}})
+        prices.parse({**DOC, "models": {f"m{i}": {"tiers": tier} for i in range(prices.MAX_TIER_MODELS)}})
+        with self.assertRaisesRegex(prices.PriceError, "more than 64 models"):
+            prices.parse({**DOC, "models": {f"m{i}": {"tiers": tier} for i in range(prices.MAX_TIER_MODELS + 1)}})
+        # A model of one open tier is a flat price written long: it is not sent to the op and does not count against its limit.
+        one = {"tiers": [tier[1]]}
+        t = prices.parse({**DOC, "models": {**{f"m{i}": {"tiers": tier} for i in range(prices.MAX_TIER_MODELS)}, "single": one}})
+        self.assertEqual(len(prices.tier_edges(t)), prices.MAX_TIER_MODELS)
 
     def test_the_tier_limits_are_the_ops(self):
         import control.ops.usage  # noqa: F401 — the package re-exports a function of the same name, so the module comes from sys.modules
