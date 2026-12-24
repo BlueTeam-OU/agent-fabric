@@ -138,7 +138,9 @@ def main() -> int:
         shutil.rmtree(os.path.join(drain_dir, "2027-01-20"))
         os.remove(held + ".argv")
         jobs_before = jobs()
-        authority("operator-fabric-h2")
+        # Never the running login, whatever login the suite runs as: the holder check would otherwise pass and reach the flock.
+        other = login + "-other"
+        authority(other)
         # The drain lock is held by another process meanwhile: a run that took it would fail, so only a run that
         # decided before the lock exits 0.
         import fcntl
@@ -149,7 +151,7 @@ def main() -> int:
         finally:
             os.close(lockfd)
         check("another login holds the drain: one line naming it, exit 0, no ctl run, no directory, no job",
-              code == 0 and err == "" and len(out.strip().splitlines()) == 1 and "operator-fabric-h2" in out and "drain_holder" in out
+              code == 0 and err == "" and len(out.strip().splitlines()) == 1 and other in out and "drain_holder" in out
               and not os.path.exists(held + ".argv") and not os.path.exists(os.path.join(drain_dir, "2027-01-20"))
               and jobs() == jobs_before, (code, out, err))
         authority()
@@ -330,10 +332,10 @@ def main() -> int:
         r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--ctl", marker], capture_output=True, text=True, timeout=60, env=env, check=False)
         check("bin/fabric-drain-due off-role: one line, exit 0", r.returncode == 0 and len(r.stdout.strip().splitlines()) == 1 and "fabric-coordinator" in r.stdout, (r.returncode, r.stdout, r.stderr))
         bind("fabric-coordinator")
-        authority("operator-fabric-h2")
+        authority(other)
         r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--ctl", marker], capture_output=True, text=True, timeout=60, env=env, check=False)
         check("bin/fabric-drain-due as a coordinator that is not the holder: names the holder, exit 0",
-              r.returncode == 0 and "operator-fabric-h2" in r.stdout and len(r.stdout.strip().splitlines()) == 1 and r.stderr == "", (r.returncode, r.stdout, r.stderr))
+              r.returncode == 0 and other in r.stdout and len(r.stdout.strip().splitlines()) == 1 and r.stderr == "", (r.returncode, r.stdout, r.stderr))
         authority("")
         r = subprocess.run([os.path.join(ROOT, "bin", "fabric-drain-due"), "--ctl", marker], capture_output=True, text=True, timeout=60, env=env, check=False)
         check("bin/fabric-drain-due with a malformed holder: exit 1 on stderr", r.returncode == 1 and r.stdout == "" and "drain_holder" in r.stderr, (r.returncode, r.stdout, r.stderr))
