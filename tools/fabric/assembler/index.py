@@ -7,7 +7,7 @@ import sys
 import os
 from collections import defaultdict
 from typing import Any
-from assembler.core import layout, CLASS_FILES, bound_role_ids, normalize_artifact, render_frontmatter, write_unless_stamp_only, Run, base_for, in_report, role_id_error
+from assembler.core import layout, CLASS_FILES, bound_role_ids, normalize_artifact, render_frontmatter, write_unless_stamp_only, files_changed, Run, base_for, in_report, role_id_error
 from assembler.intake import REHOME_ROLE
 from assembler.slices import read_existing_slice
 from assembler.writer import described
@@ -75,81 +75,9 @@ def _unlisted_here(run: Run, role: str, klass: str) -> bool:
             and run.project != layout.FABRIC_PROJECT_ID)
 
 
-def index_role(run: Run, role: str) -> None:
+def write_crossref(run: Run, role: str, proj_dir: str) -> None:
+    """The role's crossref.json: the citation edges of this run's claims merged into the ones the file already holds."""
     buckets = run.per_role.get(role, {})
-    proj_dir = layout.project_dir(run.project, role)
-    for entry in run.shared_index.get(role, []):
-        run.index_entries[role].append(
-            {"path": entry["path"], "description": entry["description"] + " (shared)",
-             "class": entry["class"]}
-        )
-    # ...and every shared slice ON DISK this role owns and this run did
-    # not write — the same sweep the role's own directories get. A
-    # shared slice untouched by a drain (nothing new for it, or its only
-    # incoming claim dropped by the owner) vanished from its owners'
-    # indexes, and the index is the only thing a session reads.
-    listed_shared = {e["path"] for e in run.index_entries[role]}
-    for klass in CLASS_FILES:
-        try:
-            shared_dir = layout.shared_home(klass, run.project)
-        except ValueError:
-            continue
-        if not os.path.isdir(shared_dir):
-            continue
-        for name in sorted(os.listdir(shared_dir)):
-            if not name.startswith(f"{klass}-") or not name.endswith(".md"):
-                continue
-            path = os.path.join(shared_dir, name)
-            meta, _sections = read_existing_slice(path)
-            owners = meta.get("shared_with") or []
-            if role not in owners:
-                continue
-            rel = layout.link_rel(path, run.project)
-            if rel in listed_shared:
-                continue
-            run.index_entries[role].append(
-                {"path": rel, "description": described(path, name) + " (shared)", "class": klass}
-            )
-            listed_shared.add(rel)
-
-    # Authored files (charter, recall) are not distilled from claims, but
-    # they are part of the role and the index must account for them — an
-    # index that lists only what this tool wrote would read as complete
-    # while omitting the first thing a session should open.
-    for filename, klass in (("charter.md", "charter"), ("brief.md", "brief"), ("recall.md", "recall")):
-        path = os.path.join(layout.role_dir(role), filename)
-        if not os.path.exists(path):
-            continue
-        run.index_entries[role].append(
-            {"path": layout.link_rel(path, run.project), "description": described(path, filename),
-             "class": klass}
-        )
-
-    # Every slice ON DISK, not merely the ones this run wrote. Merge mode
-    # rewrites only the slices a claim touched, so from cycle two onward a
-    # role's untouched slices would vanish from its own index — and the
-    # index is the ONLY thing a session reads before deciding what to load,
-    # so losing an entry silently retires the knowledge behind it. On the
-    # first drain every slice was written and this could not be seen; the
-    # second drain dropped 101 entries across ten roles.
-    listed = {e["path"] for e in run.index_entries[role]}
-    for klass, subdir in CLASS_FILES.items():
-        base = base_for(run, role, klass)
-        candidates = (
-            sorted(os.path.join(base, subdir, n)
-                   for n in os.listdir(os.path.join(base, subdir)) if n.endswith(".md"))
-            if os.path.isdir(os.path.join(base, subdir)) else []
-        ) + ([os.path.join(base, f"{subdir}.md")]
-             if os.path.exists(os.path.join(base, f"{subdir}.md")) else [])
-        for path in candidates:
-            rel = layout.link_rel(path, run.project)
-            if rel in listed:
-                continue
-            run.index_entries[role].append(
-                {"path": rel, "description": described(path, rel), "class": klass}
-            )
-            listed.add(rel)
-
     # crossref: artifact -> where it was learned and where it landed,
     # keyed by a reference that still RESOLVES later (see
     # normalize_artifact).
@@ -225,6 +153,84 @@ def index_role(run: Run, role: str) -> None:
     if not crossref_doc["index"]:
         run.empty_crossrefs.append(in_report(run, os.path.join(proj_dir, "crossref.json")))
 
+
+def index_role(run: Run, role: str) -> None:
+    proj_dir = layout.project_dir(run.project, role)
+    for entry in run.shared_index.get(role, []):
+        run.index_entries[role].append(
+            {"path": entry["path"], "description": entry["description"] + " (shared)",
+             "class": entry["class"]}
+        )
+    # ...and every shared slice ON DISK this role owns and this run did
+    # not write — the same sweep the role's own directories get. A
+    # shared slice untouched by a drain (nothing new for it, or its only
+    # incoming claim dropped by the owner) vanished from its owners'
+    # indexes, and the index is the only thing a session reads.
+    listed_shared = {e["path"] for e in run.index_entries[role]}
+    for klass in CLASS_FILES:
+        try:
+            shared_dir = layout.shared_home(klass, run.project)
+        except ValueError:
+            continue
+        if not os.path.isdir(shared_dir):
+            continue
+        for name in sorted(os.listdir(shared_dir)):
+            if not name.startswith(f"{klass}-") or not name.endswith(".md"):
+                continue
+            path = os.path.join(shared_dir, name)
+            meta, _sections = read_existing_slice(path)
+            owners = meta.get("shared_with") or []
+            if role not in owners:
+                continue
+            rel = layout.link_rel(path, run.project)
+            if rel in listed_shared:
+                continue
+            run.index_entries[role].append(
+                {"path": rel, "description": described(path, name) + " (shared)", "class": klass}
+            )
+            listed_shared.add(rel)
+
+    # Authored files (charter, recall) are not distilled from claims, but
+    # they are part of the role and the index must account for them — an
+    # index that lists only what this tool wrote would read as complete
+    # while omitting the first thing a session should open.
+    for filename, klass in (("charter.md", "charter"), ("brief.md", "brief"), ("recall.md", "recall")):
+        path = os.path.join(layout.role_dir(role), filename)
+        if not os.path.exists(path):
+            continue
+        run.index_entries[role].append(
+            {"path": layout.link_rel(path, run.project), "description": described(path, filename),
+             "class": klass}
+        )
+
+    # Every slice ON DISK, not merely the ones this run wrote. Merge mode
+    # rewrites only the slices a claim touched, so from cycle two onward a
+    # role's untouched slices would vanish from its own index — and the
+    # index is the ONLY thing a session reads before deciding what to load,
+    # so losing an entry silently retires the knowledge behind it. On the
+    # first drain every slice was written and this could not be seen; the
+    # second drain dropped 101 entries across ten roles.
+    listed = {e["path"] for e in run.index_entries[role]}
+    for klass, subdir in CLASS_FILES.items():
+        base = base_for(run, role, klass)
+        candidates = (
+            sorted(os.path.join(base, subdir, n)
+                   for n in os.listdir(os.path.join(base, subdir)) if n.endswith(".md"))
+            if os.path.isdir(os.path.join(base, subdir)) else []
+        ) + ([os.path.join(base, f"{subdir}.md")]
+             if os.path.exists(os.path.join(base, f"{subdir}.md")) else [])
+        for path in candidates:
+            rel = layout.link_rel(path, run.project)
+            if rel in listed:
+                continue
+            run.index_entries[role].append(
+                {"path": rel, "description": described(path, rel), "class": klass}
+            )
+            listed.add(rel)
+
+    if not run.args.index_only:
+        write_crossref(run, role, proj_dir)
+
     # INDEX.md is generated, never hand-maintained: it is the only thing a
     # session sees before choosing what to load, so it must not drift.
     # Paths are relative to the project's working copy, because that is
@@ -279,3 +285,19 @@ def index_role(run: Run, role: str) -> None:
     # Judged before it joins run.written: write_unless_stamp_only keeps a path already there listed.
     write_unless_stamp_only(run, os.path.join(proj_dir, "INDEX.md"), "\n".join(lines).rstrip() + "\n")
     run.written.append(os.path.join(proj_dir, "INDEX.md"))
+
+
+def index_only(run: Run) -> int:
+    """--index-only: the INDEX.md of every role the project binds whose domain holds slices, and nothing else. A drain half held
+    whole (its tree not landed) leaves the project's index without the domain slices the other half brought to the operator
+    tree, and lint calls that drift; this lands those lines alone, with no claim, report, crossref or slice, and no INDEX whose
+    only change is its stamp (write_unless_stamp_only)."""
+    for role in sorted(bound_roles_with_domain_slices(run)):
+        os.makedirs(layout.project_dir(run.project, role), exist_ok=True)
+        index_role(run, role)
+    changed = files_changed(run)
+    for path in changed:
+        print(in_report(run, path))
+    if not changed:
+        print(f"assemble --index-only: every INDEX.md of {run.project} is current; nothing written")
+    return 0
