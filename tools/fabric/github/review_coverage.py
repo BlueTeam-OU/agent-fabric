@@ -586,18 +586,16 @@ _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 
 def writers_files_for(repo: str | None, environ=None) -> list[str]:
     """The paths, relative to `repo`'s root, at which the control plane keeps a drain writers file there: its project's corpus
-    (layout.PROJECT_MEMORY_SUBDIR) when the registry says the repository is a project whose corpus is its own, and the operator's field
+    (writers_guard.PROJECT_MEMORY_SEGMENTS) when the registry says the repository is a project whose corpus is its own, and the operator's field
     corpus (roots.memory_dir) when it is the operator, and, for the operator, `projects/<id>/memory/drain-writers.json` of each project whose
     registry `memory` is `projects/<id>/memory` (one that is misdeclared is skipped, and costs no other). Read from the registry and the layout, never from the tree under review: a
     path the PR's own tree names would let a PR choose what is machine-checked. [] for any doubt, unknown stays unread."""
     if not repo:
         return []
-    import corpus_place
-    import layout
     import roots
     import workingcopy
     from guards import signing_policy
-    from lint_rules.docs import OPERATOR_PROJECT_ID
+    from github import writers_guard as wg
     try:
         registry = workingcopy.load_registry(roots.projects_registry(environ=environ))
         projects = registry.get("projects") or {}
@@ -605,18 +603,18 @@ def writers_files_for(repo: str | None, environ=None) -> list[str]:
                  if repo.lower() in {(signing_policy.slug_of(u, workingcopy.parse_remote) or "").lower() for u in entry.get("remotes") or []}]
         files: list[str] = []
         for pid in found:
-            if corpus_place.registry_form(projects[pid], pid) == corpus_place.WORKING_COPY:
-                files.append("/".join([*layout.PROJECT_MEMORY_SUBDIR.split(os.sep), WRITERS_NAME]))
-            if pid == OPERATOR_PROJECT_ID:
+            if wg.registry_form(projects[pid], pid) == wg.WORKING_COPY:
+                files.append("/".join([*wg.PROJECT_MEMORY_SEGMENTS, WRITERS_NAME]))
+            if pid == wg.OPERATOR_PROJECT_ID:
                 files.append(os.path.relpath(roots.memory_dir(WRITERS_NAME, root="/r"), "/r").replace(os.sep, "/"))
                 # A project whose corpus the operator holds drains into this repository: its writers file is committed here, in the
                 # corpus (drain_writers.corpus_prefix), so reviewing that drain must find it as covered by its shape too.
                 # A project whose `memory` is misdeclared has no file named: its own is unread, and no other project's is lost to it.
                 for held, entry in sorted(projects.items()):
                     try:
-                        if corpus_place.registry_form(entry, held) == corpus_place.OPERATOR:
+                        if wg.registry_form(entry, held) == wg.OPERATOR:
                             files.append(os.path.relpath(roots.project_memory(held, WRITERS_NAME, root="/r"), "/r").replace(os.sep, "/"))
-                    except corpus_place.Misdeclared:
+                    except wg.Misdeclared:
                         continue
         return files
     except (OSError, ValueError, AttributeError, TypeError, KeyError, LookupError):
@@ -661,8 +659,7 @@ def writers_problem(repo: str, head: str, path: str) -> str:
     host a host as the carrier's roster spells them, observed a calendar date YYYY-MM-DD. A reviewer cannot page thousands of such keys,
     and a machine can say whether each is true of the tree it is committed in. Fail closed: a blob that cannot be read, a file that
     is no slice, a key the head does not hold, is a reason, never a pass. Keys are checked in the file's order."""
-    from assembler.slices import parse_slice
-    from gzcoord.carrier.roster import HOST_RE, LOGIN_RE
+    from github.writers_guard import HOST_RE, LOGIN_RE, section_headings
     try:
         tree = _tree_blobs(repo, head)
         mode, oid = tree.get(path, ("", ""))
@@ -690,7 +687,7 @@ def writers_problem(repo: str, head: str, path: str) -> str:
             file, _, heading = key.partition("#")
             if file not in sections:
                 try:
-                    sections[file] = set(parse_slice(texts[slice_oids[file]].decode("utf-8"))[1])
+                    sections[file] = section_headings(texts[slice_oids[file]].decode("utf-8"))
                 except UnicodeDecodeError:
                     sections[file] = set()
             if heading not in sections[file]:
