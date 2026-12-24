@@ -161,8 +161,8 @@ def main() -> int:
     os.rename(os.path.join(linked_root, "tools/fabric/github"), os.path.join(linked_root, "gh-real"))
     os.symlink(os.path.join(linked_root, "gh-real"), os.path.join(linked_root, "tools/fabric/github"))
     r = run(linked_root, good_op)
-    check("arm.py reached through a linked directory: exit 1, nothing judged",
-          r.returncode == 1 and "tools/fabric/github/arm.py: not a regular file of the tree" in r.stderr,
+    check("arm.py reached through a linked directory: exit 1, the link named, nothing judged",
+          r.returncode == 1 and "tools/fabric/github: a symbolic link" in r.stderr,
           (r.returncode, r.stderr))
 
     # paths is case-insensitive and exempt case-sensitive, as arm_rules.load_config compiles them: an upper-case

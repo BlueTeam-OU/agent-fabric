@@ -17,8 +17,10 @@ under the guards' fence (test_lint), and the suite's test holds the two readings
 
 CLI:
   arm_closure_boundary.py <tree>     with AGENT_FABRIC_OPERATOR naming the operator's checkout. Exit 0 when every module
-                                     of <tree>'s closure but the named exceptions is boundary, 1 naming each that is not,
-                                     2 when the operator's arm.json cannot be read.
+                                     of <tree>'s closure but the named exceptions is boundary; 1 naming each that is not,
+                                     or naming the module when the closure cannot be judged (a link, a file that does not
+                                     parse or decode, a relative import out of tools/fabric/); 2 when the operator's
+                                     arm.json cannot be read or no operator is named.
 """
 from __future__ import annotations
 
@@ -91,7 +93,10 @@ def closure(tree: str) -> set[str]:
         return None
 
     start = os.path.join(tree, ARM)
-    if _linked(tree, start) or not os.path.isfile(start):
+    link = _linked(tree, start)
+    if link:
+        raise Unreadable(link, "a symbolic link; a closure module is a regular file of the tree")
+    if not os.path.isfile(start):
         raise Unreadable(ARM, "not a regular file of the tree")
     seen: set[str] = set()
     todo = [start]

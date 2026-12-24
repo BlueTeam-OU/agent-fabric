@@ -248,10 +248,11 @@ guard's reading of the boundary equal to `arm_rules.load_config`'s on the live f
 (5db8f62a1: 16 modules, the 14 #938 removed and two `lint_rules/` siblings reached only by relative imports, which the
 suite's old walk skipped), green on its first parent (49) and on main (50).
 
-The guard follows a relative import as Python resolves it and refuses one that climbs out of `tools/fabric/`. It
+The guard follows a relative import against its module's directory, as strict as Python's resolution or stricter, and refuses one that climbs out of `tools/fabric/`. It
 refuses any module reached through a symbolic link, whether or not the link's target exists. The operator's checkout
 sits beside the tree in that step, and a followed link would make the verdict itself, not only its text, answer
 whether a guessed private file exists (review of #939, F1).
 
 Rule 7 lists the readers of CI's operator checkout and said "to nothing else". It now names this guard and the
-branch-size guard, which has had the checkout since the 2026-11-24 amendment of ADR-019 and was missing from the list.
+branch-size guard, which has had the checkout since 98b305425 (2026-12-14) moved it into the authority step after
+step D, and was missing from the list.
