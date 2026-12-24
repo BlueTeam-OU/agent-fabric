@@ -72,6 +72,12 @@ for ((i = 1; i < ${#args[@]}; i++)); do
 done
 exec "${args[@]}"
 ''',
+    # Never reaches a real sudo; the line it logs is the tripwire the guard case reads.
+    "refused-sudo": r'''#!/bin/sh
+echo "$*" >> "{SANDBOX}/refused-sudo.log"
+echo "sudo: unknown user: refused by the test's stub" >&2
+exit 1
+''',
     "useradd": r'''#!/usr/bin/env bash
 login="${@: -1}"; mkdir -p "{HOMES}/$login"; echo "$login" >> "{SEQ}/passwd"; echo "useradd $login" >> "{CALLS}"
 ''',
@@ -302,12 +308,29 @@ def main() -> int:
         # The operator's gh is the fake whatever PATH a case gives: never the real one, which would ask GitHub.
         ghbin = f"{sandbox}/ghbin"
         put(f"{ghbin}/gh", FAKES["gh"], 0o755)
+        # The dry-run and refusal cases drive the worker with no SUDO of their own, so it resolved `sudo` on PATH and reached the
+        # host's real one: a `sudo -n -u zz-fixture-login` line in the host journal per call (j262). This stub answers as sudo does
+        # for an account it does not know, which is what the real one said, so no case changes its answer; ghbin is first on PATH,
+        # $SUDO names it for the code that takes it from the environment, and the guard below fails a case that reaches another.
+        refused_sudo = f"{ghbin}/sudo"
+        put(refused_sudo, FAKES["refused-sudo"].replace("{SANDBOX}", sandbox), 0o755)
+        base["SUDO"] = refused_sudo
+
+        def real_sudo_reachable(env: dict[str, str]) -> str:
+            """What `sudo` would run for this environment, or "" when it is the stub: PATH lookup and $SUDO both."""
+            stub = os.path.realpath(refused_sudo)
+            found = shutil.which("sudo", path=env.get("PATH", ""))
+            for candidate in (env.get("SUDO"), found):
+                if candidate and os.path.realpath(candidate) != stub:
+                    return candidate
+            return ""
 
         def run(*args: str, **extra: str) -> tuple[int, str]:
             argv = [a for a in with_account(args, ("--no-claude-account",)) if a != "--no-account-flag"]
             env = {**base, "HOME": f"{sandbox}/home", **extra}
             if "PATH" not in extra:
                 env["PATH"] = f"{ghbin}:{env.get('PATH', '/usr/bin:/bin')}"
+            assert not real_sudo_reachable(env), f"the real sudo is reachable: {real_sudo_reachable(env)}"
             r = subprocess.run([sys.executable, shim, *argv], env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
             return r.returncode, r.stdout
@@ -381,7 +404,7 @@ def main() -> int:
                          "sed", "head", "tail", "tr", "sort", "uniq", "mktemp", "cat", "env", "cp", "mkdir", "rm", "ls", "ln",
                          "chmod", "tee", "wc", "awk", "xargs", "curl", "ssh", "git", "jq", "gpg", "node", "npm", "sha256sum",
                          "stat", "pgrep", "timeout", "flock", "useradd", "usermod", "shred", "install"):
-                src = shutil.which(tool, path=base.get("PATH"))
+                src = refused_sudo if tool == "sudo" else shutil.which(tool, path=base.get("PATH"))
                 if src:
                     os.symlink(src, f"{nogh}/{tool}")
             rc, out_deb = run("zz-fixture-login", "backend-dev", "--dry-run", AGENT_FABRIC_PLATFORM="debian", PATH=nogh)
@@ -395,7 +418,7 @@ def main() -> int:
                 if entry != "python3":
                     os.symlink(os.readlink(f"{nogh}/{entry}"), f"{oldpy}/{entry}")
             for tool in ("gh", "paperkey", "openssl", "bwrap"):
-                src = f"{ghbin}/gh" if tool == "gh" else shutil.which(tool, path=base.get("PATH"))
+                src = f"{ghbin}/{tool}" if tool in ("gh", "sudo") else shutil.which(tool, path=base.get("PATH"))
                 if src and not os.path.exists(f"{oldpy}/{tool}"):
                     os.symlink(src, f"{oldpy}/{tool}")
             real_py = shutil.which("python3", path=base.get("PATH"))
@@ -441,6 +464,17 @@ def main() -> int:
             ok("no pin: latest, and that is said",
                has(r"no readable pin .* the vendor's latest instead", out) and "install.sh | bash -s -- latest" in out, out)
             shutil.copy(f"{ROOT}/runtime/claude-code/harness.json", f"{fab}/runtime/claude-code/")
+
+            print("new-agent: the dry-run cases never reach the host's real sudo")
+            stub_env = {**base, "PATH": f"{ghbin}:{base['PATH']}"}
+            ok("the guard: the run's environment resolves sudo to the stub", real_sudo_reachable(stub_env) == "", real_sudo_reachable(stub_env))
+            real = shutil.which("sudo", path="/usr/bin:/bin")
+            ok("…positive control: PATH alone reaches a real sudo, and the guard says so",
+               real is None or real_sudo_reachable({**base, "PATH": "/usr/bin:/bin", "SUDO": ""}) == real, str(real))
+            ok("…positive control: an absolute /usr/bin/sudo in $SUDO is caught",
+               real is None or real_sudo_reachable({**stub_env, "SUDO": real}) == real, str(real))
+            ok("…the stub was the sudo the worker called (it recorded its calls)", "-n" in read(f"{sandbox}/refused-sudo.log"),
+               read(f"{sandbox}/refused-sudo.log"))
 
         # ---- the real sequence, against fakes, with a failure injected at
         # each must. useradd makes a sandbox home; getent answers for it;
@@ -858,7 +892,7 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                          "stat", "pgrep", "timeout", "flock", "useradd", "usermod", "shred", "install", "gh", "paperkey", "openssl", "bwrap",
                          "cmp"):
                 # gh is the fake, never the host's: the role dry run runs it (github_signing_key), and a real one would ask GitHub.
-                src = f"{ghbin}/gh" if tool == "gh" else shutil.which(tool, path=base.get("PATH"))
+                src = f"{ghbin}/{tool}" if tool in ("gh", "sudo") else shutil.which(tool, path=base.get("PATH"))
                 if src:
                     os.symlink(src, f"{full}/{tool}")
                 elif tool in ("paperkey", "openssl", "bwrap"):
