@@ -193,7 +193,17 @@ jobs:
       # a step of its own after it found no operator and refused (exit 4) on
       # main and on every PR from #890's merge on.
       #
-      # The operator's checkout, when there is one, is named to these four
+      # arm.py's import closure (j1634): every module it imports stays inside
+      # the security boundary the operator's agent-fabric arm.json draws, or
+      # an arm's own code changes without the owner arming it. The suites are
+      # handed no operator, so tests/test_arm_fabric_config.py skipped this
+      # here and #925 widened the closure unseen. Main's guard reads the
+      # branch's files as data (ast, no import) and prints engine paths only.
+      # While main lacks the guard, a branch that adds it is said and passes;
+      # one where neither has it is refused, so the tolerance closes itself
+      # on the merge that brings it.
+      #
+      # The operator's checkout, when there is one, is named to these five
       # checks alone, at the commit checked out (main's tip), and removed on
       # the step's exit, failure included.
       - name: the branch's authority, signatures and size, judged by main's own guards and data
@@ -232,6 +242,19 @@ jobs:
           # which would drop the script's directory ($base, main's code) from sys.path; PYTHON* and user site stay out.
           git archive origin/main runtime/identity.py | tar -x -C "$base"
           env "${operator[@]}" /usr/bin/python3 -E -s "$base/tools/fabric/guards/branch_size.py" ci || refused=1
+          if [ "$OPERATOR_NEEDED" = true ]; then
+            closure="$base/tools/fabric/guards/arm_closure_boundary.py"
+            if [ -f "$closure" ]; then
+              AGENT_FABRIC_OPERATOR="$op" /usr/bin/python3 -I "$closure" "$PWD" || refused=1
+            elif [ -f tools/fabric/guards/arm_closure_boundary.py ]; then
+              echo "::notice::origin/main has no arm_closure_boundary.py yet: this branch adds it, and main's copy judges from its merge on"
+            else
+              echo "::error::neither origin/main nor this branch has tools/fabric/guards/arm_closure_boundary.py: arm.py's import closure goes unjudged"
+              refused=1
+            fi
+          else
+            echo "origin/main keeps the operator tree: tests/test_arm_fabric_config.py judges arm.py's import closure in the suites"
+          fi
           exit "$refused"
       # Should the authority step never have started (a cancel between the
       # two), the checkout is still removed before anything else runs.
