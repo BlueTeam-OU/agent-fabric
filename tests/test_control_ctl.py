@@ -299,7 +299,8 @@ class Tables(unittest.TestCase):
         def tok(series, hours=("2026-09-18T09",)):
             return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
                     "claude": cell(9), "broker": cell(0, 0), "days_series": series, "concurrency": {"hours": list(hours), "peak_per_minute": 4},
-                    "account_log": {"status": "ok", "entries": 2, "since": "2026-09-17T00:00:00.000Z"}}
+                    "account_log": {"status": "ok", "entries": 2, "since": "2026-09-17T00:00:00.000Z"},
+                    "codex": {"status": "no-records", "days": 7}}
         old = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
                "claude": cell(9), "broker": cell(0, 0)}
 
@@ -309,7 +310,7 @@ class Tables(unittest.TestCase):
         rs = ctl.rows(expected, [treply("a", tok([day("2026-09-16", None, 0, 0), day("2026-09-17", "sign-in:aaa", 2, 300), day("2026-09-18", "sign-in:bbb", 3, 100)])),
                                  treply("b", tok([day("2026-09-18", "unknown", 5, 100)], hours=("2026-09-18T09", "2026-09-18T10"))), treply("c", old), treply("e", {"status": "failed", "error": "x"})])
         ctl.mark_unknown_tokens(rs)
-        self.assertEqual((rs[2]["tokens"]["days_series"], rs[2]["tokens"]["concurrency"], rs[2]["tokens"]["account_log"]), ("unknown",) * 3,
+        self.assertEqual((rs[2]["tokens"]["days_series"], rs[2]["tokens"]["concurrency"], rs[2]["tokens"]["account_log"], rs[2]["tokens"]["codex"]), ("unknown",) * 4,
                          "an agentd without the field reads unknown in --json, each new field of the op")
         self.assertEqual(rs[2]["tokens"]["claude"]["requests"], 9, "what it did answer is kept")
         self.assertNotIn("unknown", json.dumps(rs[0]["tokens"]))
