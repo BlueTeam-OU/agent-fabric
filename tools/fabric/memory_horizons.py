@@ -28,6 +28,9 @@ CONTRACT
                                                  sections that no longer exist dropped from the scopes this drain read; a
                                                  failure to write is the caller's to report and never turns into a listing.
                                                  Two drains of one login at once lose one's reads (read, then replace)
+  save_state(path, state)                      the same atomic write with no key dropped: the re-home pass's re-key of the control
+                                                 plane's scope, made when that pass has written and before the project's own pass can
+                                                 refuse (its rerun finds the slice already moved)
   keys are the drain report's own: "<slice as the report names it>#<heading>" (the keys of the writers files, drain_writers)"""
 from __future__ import annotations
 

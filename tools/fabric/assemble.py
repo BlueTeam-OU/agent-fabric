@@ -229,7 +229,7 @@ def rehome(run: Run, claims: list) -> int:
         rc = assemble_project(other)
     finally:
         load_hygiene(run.args, run.project)
-    if not rc:
+    if not rc:       # a refused pass moved nothing a rerun cannot move again: its refusal says to discard the tree
         rekey_rehomed(run, other.section_moves)
     # From the claims the pass screened (a rejected one is gone from them), not those read: see rehomed_row.
     run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
