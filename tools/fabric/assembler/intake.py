@@ -89,7 +89,8 @@ def parse_args() -> argparse.Namespace:
     if args.index_only:
         stray = [f for f, v in (("--claims", args.claims), ("--drain", args.drain), ("--bundle", args.bundle), ("--hold", args.hold),
                                 ("--collision-decisions", args.collision_decisions), ("--commit-message", args.commit_message),
-                                ("--flags", args.flags)) if v]
+                                ("--reads-state", args.reads_state), ("--flags", args.flags),
+                                ("--budget", args.budget != DEFAULT_SLICE_BUDGET_TOKENS or None)) if v is not None and v is not False]
         if stray:
             ap.error(f"--index-only reads no drain and writes no report: not with {', '.join(stray)}")
     elif args.bundle:

@@ -8,7 +8,7 @@ import os
 from collections import defaultdict
 from typing import Any
 from assembler.core import layout, CLASS_FILES, bound_role_ids, normalize_artifact, render_frontmatter, write_unless_stamp_only, files_changed, Run, base_for, in_report, role_id_error
-from assembler.intake import REHOME_ROLE
+from assembler.intake import REHOME_ROLE, retires_rehomed_copy
 from assembler.slices import read_existing_slice
 from assembler.writer import described
 
@@ -288,11 +288,17 @@ def index_role(run: Run, role: str) -> None:
 
 
 def index_only(run: Run) -> int:
-    """--index-only: the INDEX.md of every role the project binds whose domain holds slices, and nothing else. A drain half held
+    """--index-only: the INDEX.md of every role the project binds whose domain holds slices, and of every role directory it already keeps, and nothing else. A drain half held
     whole (its tree not landed) leaves the project's index without the domain slices the other half brought to the operator
     tree, and lint calls that drift; this lands those lines alone, with no claim, report, crossref or slice, and no INDEX whose
     only change is its stamp (write_unless_stamp_only)."""
-    for role in sorted(bound_roles_with_domain_slices(run)):
+    # The roles a drain re-indexes too (assemble_project): a directory the project keeps outside its taxonomy drifts the same way,
+    # and lint judges it whether or not the taxonomy binds it. A copy a drain would retire is not re-indexed.
+    due = bound_roles_with_domain_slices(run)
+    for role in roles_with_project_directory(run):
+        if not (role == REHOME_ROLE and retires_rehomed_copy(run)):
+            due.add(role)
+    for role in sorted(due):
         os.makedirs(layout.project_dir(run.project, role), exist_ok=True)
         index_role(run, role)
     changed = files_changed(run)

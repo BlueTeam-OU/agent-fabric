@@ -27,7 +27,7 @@ P, Q = ta.PROJECT, "other"   # two projects binding one role, R
 R = "alpha"
 NO_DOMAIN = "gamma"   # bound by both, with no domain slice: no index is due
 DOMAIN_ONE = {"class": "domain", "topic": "one", "title": "First field fact", "body": "b", "evidence": ["h1"]}
-DOMAIN_TWO = {"class": "domain", "topic": "two", "title": "Second field fact", "body": "b", "evidence": ["h1"]}
+DOMAIN_TWO = {"class": "domain", "topic": "two", "title": "Second field fact", "body": "A different body.", "evidence": ["h3"]}   # its own memory: it stands beside `one`
 PROJECT_CLAIM = {"class": "workflow", "topic": "w", "title": "How it is done here", "body": "b", "evidence": ["h2"]}
 
 
@@ -90,7 +90,7 @@ def tree(root: str) -> dict[str, bytes]:
 def baseline(tmp: str) -> tuple[str, str]:
     """Both projects drained once with the domain slice `one`: every index current. Returns the fabric and the drain directory."""
     drain, _claims, out = ta.build(tmp, {})
-    ta.with_agents(drain, {"h1": "dev-01", "h2": "dev-01"})
+    ta.with_agents(drain, {"h1": "dev-01", "h2": "dev-01", "h3": "dev-01"})
     set_up_projects(out)
     for project in (P, Q):
         proc = drain_for(tmp, out, drain, project, [DOMAIN_ONE, PROJECT_CLAIM])
@@ -109,8 +109,9 @@ def test_a_held_half_whose_tree_was_discarded_is_brought_current_by_index_only_a
     shutil.rmtree(wc(out, P))
     shutil.copytree(p_base, wc(out, P))
     findings = drift(out)
-    assert len(findings) == 1 and findings[0].strip().startswith(f"{P}:") and "does not list" in findings[0] \
-        and "memory/domains/alpha/domain/two.md" in findings[0], findings
+    # `one` moved from a flat file into the domain's directory beside `two`: P's base lists neither new path.
+    assert len(findings) == 2 and all(f.strip().startswith(f"{P}:") and "does not list" in f for f in findings) \
+        and any("domain/two.md" in f for f in findings), findings
     before = tree(wc(out, P))
     operator_before = tree(os.path.join(out, "memory"))
     proc = index_only(out, P)
@@ -121,6 +122,8 @@ def test_a_held_half_whose_tree_was_discarded_is_brought_current_by_index_only_a
     assert proc.stdout.strip().splitlines() and all(line.endswith("INDEX.md") for line in proc.stdout.strip().splitlines()), proc.stdout
     assert tree(os.path.join(out, "memory")) == operator_before, "the operator tree is not touched"
     assert drift(out) == [], "the drift is cleared"
+    index = ta.read(os.path.join(memory(out, P), R, "INDEX.md"))
+    assert "domain/one.md" in index and "domain/two.md" in index, ("a slice that stood is kept beside the new one", index)
 
 
 def test_index_only_on_a_current_project_writes_nothing_and_says_so_even_under_a_later_stamp(tmp: str) -> None:
@@ -147,9 +150,13 @@ def test_index_only_takes_no_drain_and_refuses_the_flags_of_one(tmp: str) -> Non
     out, _drain = baseline(tmp)
     ok = index_only(out, P)
     assert ok.returncode == 0, ok.stderr
-    for flag in (("--claims", tmp), ("--drain", tmp), ("--hold", os.path.join(tmp, "h.json")), ("--flags",)):
+    for flag in (("--claims", tmp), ("--drain", tmp), ("--bundle", "-"), ("--hold", os.path.join(tmp, "h.json")),
+                 ("--collision-decisions", os.path.join(tmp, "c.json")), ("--commit-message", os.path.join(tmp, "m")),
+                 ("--reads-state", os.path.join(tmp, "r.json")), ("--budget", "5"), ("--flags",)):
         proc = index_only(out, P, *flag)
-        assert proc.returncode == 2 and "--index-only reads no drain" in proc.stderr and flag[0] in proc.stderr, (flag, proc.stderr)
+        last = proc.stderr.strip().splitlines()[-1]    # argparse's usage line names every option: only the error line says which was refused
+        assert proc.returncode == 2 and last.startswith("assemble.py: error: --index-only reads no drain") \
+            and last.endswith("not with " + flag[0]), (flag, proc.stderr)
     broken = os.path.join(wc(out, P), ".agent-fabric", "taxonomy.json")
     with open(broken, "w", encoding="utf-8") as fh:
         fh.write("{broken")
@@ -175,8 +182,20 @@ def test_holding_a_slice_with_hold_still_lands_the_projects_index_with_the_new_d
     assert drift(out) == [], drift(out)
 
 
+def test_a_role_directory_the_taxonomy_does_not_bind_is_re_indexed_as_a_drain_would(tmp: str) -> None:
+    out, drain = baseline(tmp)
+    with open(os.path.join(wc(out, P), ".agent-fabric", "taxonomy.json"), "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "project": P, "roles": [{"id": NO_DOMAIN}]}, fh)
+    assert drain_for(tmp, out, drain, Q, [DOMAIN_TWO, PROJECT_CLAIM]).returncode == 0
+    assert any(P in f for f in drift(out)), "positive control: the directory P keeps for R has drifted"
+    proc = index_only(out, P)
+    assert proc.returncode == 0 and proc.stdout.strip().endswith("INDEX.md"), proc.stdout + proc.stderr
+    assert drift(out) == [], "never 'current' while lint still reports the project"
+
+
 def main() -> int:
-    cases = [test_a_held_half_whose_tree_was_discarded_is_brought_current_by_index_only_and_nothing_else_moves,
+    cases = [test_a_role_directory_the_taxonomy_does_not_bind_is_re_indexed_as_a_drain_would,
+             test_a_held_half_whose_tree_was_discarded_is_brought_current_by_index_only_and_nothing_else_moves,
              test_index_only_on_a_current_project_writes_nothing_and_says_so_even_under_a_later_stamp,
              test_index_only_creates_the_role_directory_where_one_is_due_and_no_crossref,
              test_index_only_takes_no_drain_and_refuses_the_flags_of_one,
