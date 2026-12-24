@@ -121,9 +121,10 @@ def main() -> int:
         write(tree, "tests/test_reads_history.py", READS_HISTORY.format(sha=first))
         # Untracked, not ignored: uncommitted work is what is run.
         # The pin names come from run_environment itself: a pin it gains later is not a session variable, with no second edit here.
-        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(suite_run.run_environment({}, "x")) | {"AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"})))
+        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(stripped_run.file_env({}, "x")))))
         write(tree, "tests/test_hangs.py", HANGS.format(marks=marks))
         write(tree, "tests/test_ignored.py", "print('ok')\n")
+        write(tree, "tests/test_skips.py", "print('  SKIP the case: operator data not read: x')\nprint('SKIPPED nothing, not a skip line')\n")
 
         r = subprocess.run([sys.executable, "-B", "tests/test_reads_live.py"], cwd=tree, capture_output=True, text=True, timeout=60)
         check("control: tests/test_reads_live.py passes on the tree itself", r.returncode == 0, r.stderr[-300:])
@@ -153,6 +154,10 @@ def main() -> int:
         want = suite_run.run_environment(stripped_run.ci_env(dict(os.environ)), "/scratch")
         check("...and equals run_environment of the CI-stripped environment, no key more or less",
               fenv["FABRIC_CONTROL_CARRIER"] == "relay" and fenv == want, fenv)
+        skipped: list[str] = []
+        stripped_run.run(tree, ["tests/test_skips.py"], out=skipped.append)
+        check("a file that exits 0 after a skipped case is ok and says the skip with its reason, only the SKIP line",
+              skipped == ["tests/test_skips.py: ok", "    SKIP the case: operator data not read: x"], skipped)
         hostile = {**os.environ, "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "0"}
         check("a file's environment says the operator's checks run elsewhere, whatever the caller exported",
               stripped_run.file_env(hostile, "/scratch")["AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"] == "1")
