@@ -232,13 +232,14 @@ class Figures(unittest.TestCase):
         rs = build()
         e = rs[1]["tokens"]["days_series"][0]
         e["claude"] = {**e["claude"], "requests": 0, "models": {}}
-        # A broker model whose name the table prices (it is not the vendor's list price on that path): the claude figure ignores it.
+        # The table knows this broker-path name (on purpose: a broker model is not priced at the vendor's list, whatever its name), so
+        # pricing e["broker"] would add 4.00 here and the claude figure would not stay 0.
+        known = table_with(models={**DOC["models"], "anthropic/claude-opus-5-5": DOC["models"]["claude-opus-5-5"]})
         e["broker"] = {**e["broker"], "requests": 1, "models": {"anthropic/claude-opus-5-5": m(1, 1000000, 0, 0, 0, 0, 0)}}
-        prices.annotate(table_with(), rs)
-        prices.annotate(table_with(), rs)
+        prices.annotate(known, rs)
         self.assertEqual(e["claude"]["usd"]["usd"], 0.0)
         self.assertEqual(e["claude"]["usd"]["unpriced"], {})
-        self.assertRegex(ctl.table("tokens", rs, "day", usd=table_with()), re.compile(r"^2026-09-18\s+b .* 0\.00$", re.M))
+        self.assertRegex(ctl.table("tokens", rs, "day", usd=known), re.compile(r"^2026-09-18\s+b .* 0\.00$", re.M))
 
 
 class HostileInput(unittest.TestCase):
@@ -262,17 +263,39 @@ class HostileInput(unittest.TestCase):
         self.assertGreater(one, 3e13)
         self.assertAlmostEqual(rs[0]["usd"]["total"]["usd"], 40 * one, delta=1)
 
+    def test_a_sum_of_hostile_sized_cells_past_28_digits_is_still_a_number(self):
+        # 400 models at the highest rate the table accepts, each just under the count ceiling: 2e22, where round() of a Decimal in the
+        # default context raises. Only the 80-digit context of money() carries it.
+        top = {k: 1e6 for k in prices.RATES}
+        table = prices.parse({**DOC, "models": {f"m{i}": top for i in range(400)}})
+        big = 2 ** 63 - 1025
+        entry = {"day": "d", "account": None, "claude": {"requests": 400, "models": {f"m{i}": {"requests": 1, "input": big, "output": big, "cache_read": big,
+                 "cache_write_5m": big, "cache_write_1h": big, "cache_write_unsplit": 0} for i in range(400)}}}
+        self.assertGreater(prices.summarize(table, [entry])["usd"], 1e22)
+
+    def test_the_count_ceiling_is_the_ops(self):
+        import control.ops.usage  # noqa: F401 — the package re-exports a function of the same name, so the module comes from sys.modules
+        self.assertEqual(prices.COUNT_CEILING, sys.modules["control.ops.usage"].COUNT_CEILING)
+
+    def test_a_price_table_nested_past_the_parsers_stack_is_refused_naming_the_table(self):
+        d = tempfile_dir(self)
+        path = os.path.join(d, "deep.json")
+        with open(path, "w") as fh:
+            fh.write("[" * 200000)
+        with self.assertRaisesRegex(prices.PriceError, "deep.json is not JSON"):
+            prices.load(path)
+
     def test_a_price_table_with_a_number_too_large_to_read_refuses_naming_the_table(self):
         d = tempfile_dir(self)
-        for label, mutate in (("rate", lambda doc: doc["models"]["claude-opus-5-5"].__setitem__("input", 10 ** 400)),
-                              ("edge", lambda doc: doc["models"]["claude-haiku-5-5"]["tiers"][0].__setitem__("max_prompt_tokens", 10 ** 400)),
-                              ("a rate past any price", lambda doc: doc["models"]["claude-opus-5-5"].__setitem__("input", 1e9))):
+        for label, reason, mutate in (("rate", "input is not a number from 0 to 1e\\+06", lambda doc: doc["models"]["claude-opus-5-5"].__setitem__("input", 10 ** 400)),
+                              ("edge", "max_prompt_tokens must be positive numbers", lambda doc: doc["models"]["claude-haiku-5-5"]["tiers"][0].__setitem__("max_prompt_tokens", 10 ** 400)),
+                              ("a rate past any price", "input is not a number from 0 to 1e\\+06", lambda doc: doc["models"]["claude-opus-5-5"].__setitem__("input", 1e9))):
             doc = json.loads(json.dumps(DOC))
             mutate(doc)
             path = os.path.join(d, f"{label}.json".replace(" ", "-"))
             with open(path, "w") as fh:
                 fh.write(json.dumps(doc))
-            with self.assertRaises(prices.PriceError, msg=label):
+            with self.assertRaisesRegex(prices.PriceError, reason, msg=label):
                 prices.load(path)
         path = os.path.join(d, "digits.json")
         with open(path, "w") as fh:

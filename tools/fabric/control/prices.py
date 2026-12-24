@@ -61,7 +61,7 @@ def _rates(spec: Any, where: str) -> dict[str, Decimal]:
         raise PriceError(f"{where}: not an object")
     bad = [k for k in RATES if not _num(spec.get(k))]
     if bad:
-        raise PriceError(f"{where}: {', '.join(bad)} is not a non-negative number")
+        raise PriceError(f"{where}: {', '.join(bad)} is not a number from 0 to {RATE_CEILING:g} (USD per million tokens)")
     return {k: Decimal(str(spec[k])) for k in RATES}
 
 
@@ -84,7 +84,7 @@ def parse(doc: Any) -> dict[str, Any]:
             edges = [t.get("max_prompt_tokens") for t in tiers]
             if edges[-1] is not None or any(not (_finite(e) and e > 0) for e in edges[:-1]) \
                     or any(a >= b for a, b in zip(edges[:-2], edges[1:-1])):
-                raise PriceError(f"{name}: max_prompt_tokens must ascend and the last tier name none")
+                raise PriceError(f"{name}: max_prompt_tokens must be positive numbers in ascending order, and the last tier names none")
             out[name] = [(t.get("max_prompt_tokens"), _rates(t, f"{name} tier {i + 1}")) for i, t in enumerate(tiers)]
         else:
             out[name] = [(None, _rates(spec, name))]
@@ -100,8 +100,8 @@ def load(path: str) -> dict[str, Any]:
         raise PriceError(f"{path}: {e}") from e
     except OSError as e:
         raise PriceError(f"{path} cannot be read ({e.strerror or type(e).__name__})") from e
-    except ValueError as e:
-        raise PriceError(f"{path} is not JSON ({e})") from e
+    except (ValueError, RecursionError) as e:   # a table nested deeper than the parser's stack is no table
+        raise PriceError(f"{path} is not JSON ({type(e).__name__})" if isinstance(e, RecursionError) else f"{path} is not JSON ({e})") from e
 
 
 def tier_edges(table: Mapping[str, Any]) -> dict[str, list[float]]:
