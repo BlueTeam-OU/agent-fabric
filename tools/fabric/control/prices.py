@@ -39,6 +39,9 @@ class PriceError(Exception):
 
 # A rate above this is a typo, not a price (per million tokens), and bounding it bounds every cost summed below.
 RATE_CEILING = 1e6
+# What the op's clean_tiers keeps (ops.usage.MAX_TIER_*, equal by test): a table past either would be silently left unsplit there.
+MAX_TIER_MODELS = 64
+MAX_TIER_EDGES = 8
 # No token count reaches this; the op caps a request's counts at the same figure (ops.usage.COUNT_CEILING). A reply that
 # carries more is damaged or hostile, and its model is left unpriced rather than priced from it.
 COUNT_CEILING = 2.0 ** 63
@@ -76,6 +79,7 @@ def parse(doc: Any) -> dict[str, Any]:
     if not isinstance(as_of, str) or not as_of or not isinstance(models, dict):
         raise PriceError("as_of or models missing")
     out: dict[str, list[tuple[float | None, dict[str, Decimal]]]] = {}
+    tiered = 0
     for name, spec in models.items():
         if isinstance(spec, dict) and "tiers" in spec:
             tiers = spec["tiers"]
@@ -85,6 +89,9 @@ def parse(doc: Any) -> dict[str, Any]:
             if edges[-1] is not None or any(not (_finite(e) and e > 0) for e in edges[:-1]) \
                     or any(a >= b for a, b in zip(edges[:-2], edges[1:-1])):
                 raise PriceError(f"{name}: max_prompt_tokens must be positive numbers in ascending order, and the last tier names none")
+            tiered += 1
+            if len(tiers) > MAX_TIER_EDGES + 1 or tiered > MAX_TIER_MODELS:
+                raise PriceError(f"{name}: at most {MAX_TIER_EDGES + 1} tiers a model and {MAX_TIER_MODELS} tiered models are read")
             out[name] = [(t.get("max_prompt_tokens"), _rates(t, f"{name} tier {i + 1}")) for i, t in enumerate(tiers)]
         else:
             out[name] = [(None, _rates(spec, name))]
@@ -143,6 +150,19 @@ def price_model(table: Mapping[str, Any], model: str, entry: Any) -> tuple[Decim
     return sum((p[0] for p in parts), Decimal(0)), sum((p[1] for p in parts), Decimal(0))  # type: ignore[index]
 
 
+NO_PRICE, NO_SPLIT, BAD_COUNTS, NO_DETAIL = "not in the price table", "no tier split from its agentd", "a count missing or out of range", "no per-model detail"
+
+
+def reason(table: Mapping[str, Any], model: str, entry: Any) -> str:
+    """Why price_model gave None, for the note that names what a total left out: said as it is, never one reason for all."""
+    tiers = table["models"].get(model)
+    if tiers is None:
+        return NO_PRICE
+    if len(tiers) > 1 and not (isinstance(entry, dict) and isinstance(entry.get("tiers"), list) and len(entry["tiers"]) == len(tiers)):
+        return NO_SPLIT
+    return BAD_COUNTS
+
+
 def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
     """The claude path of day entries priced: {usd, priced_models, unsplit_cache_write_tokens, unpriced: {model: {requests, equiv}}}.
     `usd` is the sum of what could be priced; `unpriced` is what was left out of it. An entry that carries no per-model detail
@@ -150,27 +170,38 @@ def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
     usd, unsplit, priced = Decimal(0), Decimal(0), 0
     left: dict[str, dict[str, Any]] = {}
 
-    def leave(model: str, requests: Any, equiv: Any) -> None:
-        cell = left.setdefault(model, {"requests": 0, "equiv": 0})
+    def leave(model: str, requests: Any, equiv: Any, why: str) -> None:
+        cell = left.setdefault(model, {"requests": 0, "equiv": 0, "reason": why})
+        if cell["reason"] != why:
+            cell["reason"] = "several reasons"
         for k, v in (("requests", requests), ("equiv", equiv)):
             cell[k] = cell[k] + v if _finite(v) and isinstance(cell[k], (int, float)) else "unknown"
     for e in entries:
         c = e.get("claude") if isinstance(e, dict) else None
         if not isinstance(c, dict):
-            leave("(no per-model detail)", "unknown", "unknown")
+            leave("(no per-model detail)", "unknown", "unknown", NO_DETAIL)
             continue
         models = c.get("models")
         if not isinstance(models, dict):
             if c.get("requests") != 0:
-                leave("(no per-model detail)", c.get("requests"), c.get("equiv"))
+                leave("(no per-model detail)", c.get("requests"), c.get("equiv"), NO_DETAIL)
             continue
         for model, m in models.items():
             got = price_model(table, model, m)
             if got is None:
-                leave(model, m.get("requests") if isinstance(m, dict) else "unknown", m.get("equiv") if isinstance(m, dict) else "unknown")
+                leave(model, m.get("requests") if isinstance(m, dict) else "unknown", m.get("equiv") if isinstance(m, dict) else "unknown",
+                      reason(table, model, m))
             else:
                 usd, unsplit, priced = usd + got[0], unsplit + got[1], priced + 1
     return {"usd": money(usd), "priced_models": priced, "unsplit_cache_write_tokens": int(unsplit), "unpriced": left}
+
+
+def valid(s: Any) -> bool:
+    """A summary this module made, whole: what a reply could forge is read only through this."""
+    return (isinstance(s, dict) and _finite(s.get("usd")) and isinstance(s.get("priced_models"), int) and not isinstance(s.get("priced_models"), bool)
+            and isinstance(s.get("unsplit_cache_write_tokens"), int) and not isinstance(s.get("unsplit_cache_write_tokens"), bool)
+            and isinstance(s.get("unpriced"), dict)
+            and all(isinstance(c, dict) and {"requests", "equiv", "reason"} <= c.keys() for c in s["unpriced"].values()))
 
 
 def merge(parts: list[Mapping[str, Any]]) -> dict[str, Any]:
@@ -178,13 +209,28 @@ def merge(parts: list[Mapping[str, Any]]) -> dict[str, Any]:
     left: dict[str, dict[str, Any]] = {}
     for p in parts:
         for model, cell in p["unpriced"].items():
-            into = left.setdefault(model, {"requests": 0, "equiv": 0})
+            into = left.setdefault(model, {"requests": 0, "equiv": 0, "reason": cell["reason"]})
+            if into["reason"] != cell["reason"]:
+                into["reason"] = "several reasons"
             for k in ("requests", "equiv"):
                 v = cell[k]
                 into[k] = into[k] + v if isinstance(v, (int, float)) and isinstance(into[k], (int, float)) else "unknown"
     return {"usd": money(sum((Decimal(str(p["usd"])) for p in parts), Decimal(0))),
             "priced_models": sum(p["priced_models"] for p in parts),
             "unsplit_cache_write_tokens": sum(p["unsplit_cache_write_tokens"] for p in parts), "unpriced": left}
+
+
+def _scrub(t: Any) -> None:
+    """Remove every `usd` a reply carries. A figure is ctl's own or absent: a row this run does not price (its tokens section is
+    not ok) is still read by the --by tables when it holds a series, and would otherwise show what its sender wrote."""
+    series = t.get("days_series") if isinstance(t, dict) else None
+    for e in series if isinstance(series, list) else []:
+        c = e.get("claude") if isinstance(e, dict) else None
+        if isinstance(c, dict):
+            c.pop("usd", None)
+            for m in c["models"].values() if isinstance(c.get("models"), dict) else []:
+                if isinstance(m, dict):
+                    m.pop("usd", None)
 
 
 def annotate(table: Mapping[str, Any], rs: list) -> None:
@@ -194,6 +240,7 @@ def annotate(table: Mapping[str, Any], rs: list) -> None:
     meta = {"as_of": table["as_of"], "source": table["source"], "basis": BASIS, "currency": "USD"}
     for r in rs:
         t = r.get("tokens")
+        _scrub(t)
         if not (r.get("status") == "ok" and isinstance(t, dict) and t.get("status") == "ok"):
             continue
         series = t.get("days_series")

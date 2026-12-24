@@ -2111,7 +2111,7 @@ NO_DETAIL = "(no per-model detail)"
 def _usd_cell(s: Any) -> str:
     """One USD cell from a summary (control/prices.py). `unpriced`: nothing in it has a price; `!` marks a figure that leaves a model
     out, `*` one that priced a cache write of unknown lifetime at the 5-minute rate; `unknown` where the answer carried no figures."""
-    if not (isinstance(s, dict) and isinstance(s.get("unpriced"), dict) and isinstance(s.get("usd"), (int, float))):
+    if not prices.valid(s):
         return "unknown"
     if s["unpriced"] and not s["priced_models"]:
         return "unknown" if set(s["unpriced"]) == {NO_DETAIL} else "unpriced"
@@ -2126,14 +2126,14 @@ def _usd_notes(table: dict, summaries: list) -> list[str]:
     """What stands under every USD table: what the figure is, the table's date (from the table itself, so a run where no login
     answered still says which prices it meant), and what the totals left out."""
     meta = table
-    got = [x for x in summaries if isinstance(x, dict) and isinstance(x.get("unpriced"), dict)]
+    got = [x for x in summaries if prices.valid(x)]
     both = prices.merge(got)
     notes = [f"usd: {prices.BASIS} of the claude path, never a bill (the accounts are flat-rate plans); prices as of {esc(meta['as_of'])}"
              + (f", {esc(meta['source'])}" if meta.get("source") else "")]
     if both["unsplit_cache_write_tokens"]:
         notes.append(f"* includes {_magnitude(both['unsplit_cache_write_tokens'])} cache-write tokens priced at the 5m rate: the record does not say their lifetime")
     if both["unpriced"]:
-        notes.append("! left out (no price in the table, or no tier split from its agentd): " + ", ".join(f"{esc(m)} ({_magnitude(c['requests'])} requests)" for m, c in sorted(both["unpriced"].items())))
+        notes.append("! left out: " + ", ".join(f"{esc(m)} ({_magnitude(c['requests'])} requests, {esc(c['reason'])})" for m, c in sorted(both["unpriced"].items())))
     return notes
 
 
@@ -2209,7 +2209,7 @@ def _table_tokens(rs: list, usd: dict | None = None) -> list[str]:
 def _usd_sum(rows: list) -> Any:
     """The sum of the USD totals of rows; `unknown` when any one has none, as a sum with a hole is no sum."""
     parts = [dig(r.get("usd"), "total") for r in rows]
-    return prices.merge(parts) if all(isinstance(p, dict) for p in parts) else "unknown"
+    return prices.merge(parts) if all(prices.valid(p) for p in parts) else "unknown"
 
 
 def _answered(rs: Any, field: str | None = None) -> str:
@@ -2274,7 +2274,7 @@ def _cache_cells(s: dict[str, Any]) -> list[str]:
 def _usd_of(entries: list) -> Any:
     """The USD of day entries, summed from the figures each carries; `unknown` when one carries none."""
     parts = [dig(e, "claude", "usd") for e in entries if isinstance(e, dict)]
-    return prices.merge(parts) if all(isinstance(p, dict) for p in parts) else "unknown"
+    return prices.merge(parts) if all(prices.valid(p) for p in parts) else "unknown"
 
 
 def _cache_rows(rs: list, answering: list, usd: dict | None = None) -> list[str]:

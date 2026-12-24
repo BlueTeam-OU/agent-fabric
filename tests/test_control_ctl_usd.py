@@ -154,7 +154,7 @@ class Figures(unittest.TestCase):
         self.assertEqual(day1["models"]["claude-haiku-5-5"]["usd"], 0.535)
         self.assertEqual(day1["models"]["claude-mystery-1"]["usd"], "unpriced")
         self.assertEqual(day1["usd"], {"usd": 10.585, "priced_models": 2, "unsplit_cache_write_tokens": 50000,
-                                       "unpriced": {"claude-mystery-1": {"requests": 4, "equiv": 123456}}})
+                                       "unpriced": {"claude-mystery-1": {"requests": 4, "equiv": 123456, "reason": "not in the price table"}}})
         total = rs[0]["usd"]
         self.assertEqual((total["as_of"], total["currency"], total["basis"]), ("2026-11-03", "USD", "API list-price equivalent"))
         self.assertEqual(total["total"]["usd"], 13.585)
@@ -182,7 +182,7 @@ class Figures(unittest.TestCase):
         for out in (plain, day, acct, cache):
             self.assertEqual(out.count("usd: API list-price equivalent of the claude path, never a bill (the accounts are flat-rate plans); prices as of 2026-11-03, list prices"), 1)
             self.assertIn("* includes 50k cache-write tokens priced at the 5m rate", out)
-            self.assertRegex(out, r"! left out \(no price in the table, or no tier split from its agentd\): claude-mystery-1 \(8 requests\)")
+            self.assertRegex(out, r"! left out: claude-mystery-1 \(8 requests, not in the price table\)")
 
     def test_a_tier_is_decided_per_request_so_a_day_of_requests_either_side_prices_each_at_its_own_rate(self):
         # The same 1.3M tokens as one request (above 100K: 0.5/M) and as 13 requests of 100K (up to it: 0.1/M).
@@ -213,7 +213,7 @@ class Figures(unittest.TestCase):
         for e in rs[0]["tokens"]["days_series"]:
             e["claude"].pop("models")
         prices.annotate(t, rs)
-        self.assertEqual(rs[0]["tokens"]["days_series"][0]["claude"]["usd"]["unpriced"], {"(no per-model detail)": {"requests": 10, "equiv": 123456}})
+        self.assertEqual(rs[0]["tokens"]["days_series"][0]["claude"]["usd"]["unpriced"], {"(no per-model detail)": {"requests": 10, "equiv": 123456, "reason": "no per-model detail"}})
         self.assertRegex(ctl.table("tokens", rs, "day", usd=table_with()), re.compile(r"^2026-09-17\s+a .* unknown$", re.M))
         # No per-day series at all (an older agentd): the row's total is unknown.
         rs = build()
@@ -308,7 +308,62 @@ class HostileInput(unittest.TestCase):
         self.assertRegex(seen[0], "price table")
 
 
+class WhatIsLeftOutSaysWhy(unittest.TestCase):
+    def test_each_left_out_model_gives_its_own_reason(self):
+        rs = annotated()
+        e = rs[0]["tokens"]["days_series"][0]["claude"]["models"]
+        del e["claude-opus-5-5"]["cache_write_1h"]            # a priced, single-tier model whose count is missing
+        del e["claude-haiku-5-5"]["tiers"]                    # a tiered model the agentd did not split
+        prices.annotate(table_with(), rs)
+        out = ctl.table("tokens", rs, "day", usd=table_with())
+        self.assertIn("claude-opus-5-5 (2 requests, a count missing or out of range)", out)
+        self.assertIn("claude-haiku-5-5 (4 requests, no tier split from its agentd)", out)
+        self.assertIn("claude-mystery-1 (8 requests, not in the price table)", out)
+
+
+class ForgedFigures(unittest.TestCase):
+    def forged(self, summary):
+        rs = build()
+        t = rs[1]["tokens"]
+        t["status"] = "partial"   # not ok: annotate prices nothing in this reply, and the --by tables still read its series
+        t["days_series"][0]["claude"]["usd"] = summary
+        t["days_series"][0]["claude"]["models"] = {"x": {"usd": 1e9}}
+        prices.annotate(table_with(), rs)
+        return rs
+
+    def test_a_usd_a_reply_carries_is_never_shown_nor_does_it_break_the_tables(self):
+        whole = {"usd": 123456789.0, "unpriced": {}, "priced_models": 1, "unsplit_cache_write_tokens": 0}
+        for summary in ({"usd": 1e9, "unpriced": {"x": {}}}, whole, "x", 5, None):
+            rs = self.forged(summary)
+            self.assertNotIn("usd", rs[1]["tokens"]["days_series"][0]["claude"], "removed, not kept")
+            for by in ("day", "account", "cache"):
+                out = ctl.table("tokens", rs, by, usd=table_with())
+                self.assertNotIn("123,456", out, (by, summary))
+                self.assertNotIn("1,000,000,000", out)
+
+    def test_a_summary_missing_a_key_reads_unknown(self):
+        self.assertEqual(ctl._usd_cell({"usd": 1.0, "unpriced": {}}), "unknown")
+        self.assertEqual(ctl._usd_cell({"usd": 1.0, "unpriced": {"m": {"requests": 1}}, "priced_models": 1, "unsplit_cache_write_tokens": 0}), "unknown")
+        self.assertEqual(ctl._usd_cell({"usd": 1.0, "unpriced": {}, "priced_models": 1, "unsplit_cache_write_tokens": 0}), "1.00")
+
+
 class TheTable(unittest.TestCase):
+    def test_a_table_the_op_would_leave_unsplit_is_refused(self):
+        tier = DOC["models"]["claude-haiku-5-5"]["tiers"]
+        many = [{**tier[0], "max_prompt_tokens": 1000 * (i + 1)} for i in range(prices.MAX_TIER_EDGES)] + [tier[1]]
+        prices.parse({**DOC, "models": {"m": {"tiers": many}}})   # the most the op keeps: 8 thresholds, 9 tiers
+        with self.assertRaisesRegex(prices.PriceError, "at most 9 tiers"):
+            prices.parse({**DOC, "models": {"m": {"tiers": [{**tier[0], "max_prompt_tokens": 1}] + many[:-1] + [{**tier[0], "max_prompt_tokens": 999999}, tier[1]]}}})
+        models = {f"m{i}": {"tiers": tier} for i in range(prices.MAX_TIER_MODELS + 1)}
+        with self.assertRaisesRegex(prices.PriceError, "tiered models"):
+            prices.parse({**DOC, "models": models})
+
+    def test_the_tier_limits_are_the_ops(self):
+        import control.ops.usage  # noqa: F401 — the package re-exports a function of the same name, so the module comes from sys.modules
+        usage = sys.modules["control.ops.usage"]
+        self.assertEqual((prices.MAX_TIER_EDGES, prices.MAX_TIER_MODELS), (usage.MAX_TIER_EDGES, usage.MAX_TIER_MODELS))
+
+
     def test_a_table_this_does_not_read_is_refused_with_the_fact_that_is_wrong(self):
         for label, doc, why in (("schema", {**DOC, "schema": 2}, "schema"), ("currency", {**DOC, "currency": "EUR"}, "currency"),
                                 ("unit", {**DOC, "unit": "per_token"}, "currency"), ("as_of", {**DOC, "as_of": None}, "as_of"),
