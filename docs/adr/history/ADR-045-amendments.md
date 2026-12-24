@@ -230,3 +230,19 @@ A project's `INDEX.md` linked the operator's files as if they were still in the 
 them through the operator's clone (`../blueteam-fabric/...`). Until the first drain after step E renders every index
 again, the readers (the corpus lint's index checks, `layout.resolve_link`, the memory index) take both spellings.
 
+### Amendment 2026-12-24 — arm.py's import closure is judged in agent-fabric's authority step
+
+Rule 9 sent every check that reads operator data to the operator's CI. One of them,
+`tests/test_arm_fabric_config.py`'s case that every module `arm.py` imports is inside agent-fabric's security boundary,
+judges a property of a pull request's code. The operator's CI runs it only against the engine at `engine-ref`, after
+the merge. #925 added imports that took `arm.py`'s closure 14 modules past the boundary. Its own CI skipped the case,
+and blueteam-fabric's `main` went red on 2026-12-23 until #938 narrowed the closure again (j1634).
+
+The case is now a guard, `tools/fabric/guards/arm_closure_boundary.py`. It runs in the authority step, the one step
+that holds the operator's checkout. Main's copy runs there, as for the other checks in that step, and reads the
+branch's tree as data: imports found by `ast`, never by importing a branch module. It prints the branch's engine paths
+and never the boundary's patterns, because the operator is private and the logs are public. While main has no copy,
+a branch that adds one passes with a notice, and a branch where neither has one is refused, so the tolerance ends on
+the merge that brings the guard. The suite's test computes the closure with the guard's function. It also holds the
+guard's reading of the boundary equal to `arm_rules.load_config`'s on the live file. Read back: red on #925's merge
+(5db8f62a1, the 14 modules #938 removed), green on its first parent and on main.
