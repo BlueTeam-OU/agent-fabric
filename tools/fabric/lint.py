@@ -605,7 +605,13 @@ CONTRIBUTOR_NEVER = (
     # The checkers' exception lists, engine data beside them since ADR-045 step A (move-plan §3), fenced as they were
     # under policies/. Not bash-allowlist.json: the port shrinks it, and lint holds it to shrinking (ADR-040 §5 rule 2).
     *(f"tools/fabric/{n}.json" for n in ("command-names", "context-reads", "evidence-caps", "mechanisms", "process-spawns",
-                                         "state-writers", "transport-calls", "work-writes")),
+                                         "roots_bypass", "state-writers", "transport-calls", "work-writes")),
+    # The checkers themselves, which commit_hooks.py imports and lint asks: a contributor who made one answer clean would
+    # pass its own commit through the hook it weakened (#575 review §2, j1291). cli/ file by file: the guards load the
+    # package by path for canonical() and checks; fabric.py, the command bin/fabric runs, no guard loads.
+    *(f"tools/fabric/{n}.py" for n in ("agent_text", "context_reads", "evidence_caps", "hidden_unicode", "process_spawns",
+                                       "roots_bypass", "state_writes", "transport_calls", "work_writes")),
+    *(f"tools/fabric/cli/{n}.py" for n in ("__init__", "canonical", "checks", "table")),
     # Loaded by lint by path: a contributor who made one answer clean would
     # weaken lint without touching it (review of #106).
     # The engine's generic hygiene patterns and its hashes of the operator's literals, which layout.py and lint read: an
