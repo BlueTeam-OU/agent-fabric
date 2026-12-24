@@ -156,6 +156,17 @@ class Moves(Scratch):
         self.assertNotIn("absent-project", state["projects"])
 
 
+class Saved(Scratch):
+    def test_save_state_drops_no_key_where_save_reads_prunes(self):
+        path = os.path.join(self.tmp, "state", mh.STATE_FILE)
+        state = {"fabric": {"seen": {"m.md#A": "2026-01-01"}, "reads": {}},
+                 "projects": {"p": {"seen": {"gone.md#H": "2026-01-02"}, "reads": {"gone.md#H": "2026-01-03"}}}}
+        mh.save_state(path, state)
+        self.assertEqual(mh.load_state(path), (state, "ok"))
+        mh.save_reads(path, state, "p", {"f": set(), "p": set()})      # control: the pruning writer does drop them
+        self.assertEqual(mh.load_state(path)[0]["projects"]["p"], {"seen": {}, "reads": {}})
+
+
 class State(Scratch):
     def test_no_file_starts_empty_and_a_file_that_is_no_state_starts_over_and_says_so(self):
         path = os.path.join(self.tmp, "state", mh.STATE_FILE)
