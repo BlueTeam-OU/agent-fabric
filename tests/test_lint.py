@@ -3147,8 +3147,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         def executed(base: str, dotted: str) -> list[str]:
             out, parts = [], dotted.split(".")
             if base == fabric_dir and parts[0] == "fabric_cli":
-                # The name every loader registers for cli/ with it as the search path (commit_hooks.py,
-                # lint_rules/command_names.py, job-copy-guard.py, post-review-shape-guard.py, cli/fabric.py).
+                # The name every loader of cli/ registers for it, with cli/ as the search path (grep fabric_cli).
                 parts = ["cli", *parts[1:]]
             for i in range(1, len(parts) + 1):
                 stem = os.path.join(base, *parts[:i])
