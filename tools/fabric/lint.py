@@ -607,8 +607,9 @@ CONTRIBUTOR_NEVER = (
     *(f"tools/fabric/{n}.json" for n in ("command-names", "context-reads", "evidence-caps", "mechanisms", "process-spawns",
                                          "roots_bypass", "state-writers", "transport-calls", "work-writes")),
     # The checkers themselves, which commit_hooks.py imports and lint asks: a contributor who made one answer clean would
-    # pass its own commit through the hook it weakened (#575 review §2, j1291). cli/ file by file: the guards load the
-    # package by path for canonical() and checks; fabric.py, the command bin/fabric runs, no guard loads.
+    # pass its own commit through the hook it weakened (#575 review §2, j1291). cli/ file by file, a package loaded by path:
+    # commit_hooks.py and lint for checks and table, the guard hooks job-copy-guard.py and post-review-shape-guard.py for
+    # canonical(); fabric.py, the command bin/fabric runs, no guard loads.
     *(f"tools/fabric/{n}.py" for n in ("agent_text", "context_reads", "evidence_caps", "hidden_unicode", "process_spawns",
                                        "roots_bypass", "state_writes", "transport_calls", "work_writes")),
     *(f"tools/fabric/cli/{n}.py" for n in ("__init__", "canonical", "checks", "table")),

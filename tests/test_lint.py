@@ -3133,29 +3133,38 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                        "tools/fabric/secretstore/lineage.py"):
             assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by lint by path: it is fenced like lint.py"
         # What a guard imports from tools/fabric is fenced as the guard is (roots.py, #575 review §2: the authority
-        # guards took their path from it, unfenced; the mechanism checkers commit_hooks.py imports, j1291); a new
-        # import is hard until listed.
+        # guards took their path from it, unfenced; the mechanism checkers commit_hooks.py imports, j1291), and so is
+        # what those modules import in turn: a new import anywhere in the closure is hard until listed.
         fabric_dir = os.path.join(ROOT, "tools", "fabric")
         modules = {f[:-3] for f in os.listdir(fabric_dir) if f.endswith(".py")}
         guards_dir = os.path.join(fabric_dir, "guards")
-        for g in sorted(f for f in os.listdir(guards_dir) if f.endswith(".py")):
-            tree = ast.parse(open(os.path.join(guards_dir, g), encoding="utf-8").read())
-            for node in ast.walk(tree):
+        todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
+        walked = set()
+        while todo:
+            who, path = todo.pop()
+            for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
                 names = ([a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else
                          [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.module and not node.level
                          else [])
-                for m in names:
-                    if m in modules:
-                        assert any(lint._rule_covers(n, f"tools/fabric/{m}.py") for n in lint.CONTRIBUTOR_NEVER), \
-                            f"guards/{g} imports tools/fabric/{m}.py, which CONTRIBUTOR_NEVER does not fence"
-        # What the walk above cannot see: the package commit_hooks.py loads by path, and the exception list each fenced
-        # checker reads as data, the path its POLICY names (roots_bypass.json was missed by a hand-kept list).
-        for loaded in (f"tools/fabric/cli/{n}.py" for n in ("__init__", "canonical", "checks", "table")):
-            assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by a guard by path: it is fenced like the guard"
+                for m in (m for m in names if m in modules and m not in walked):
+                    assert any(lint._rule_covers(n, f"tools/fabric/{m}.py") for n in lint.CONTRIBUTOR_NEVER), \
+                        f"{who} imports tools/fabric/{m}.py, which CONTRIBUTOR_NEVER does not fence"
+                    walked.add(m)
+                    todo.append((f"tools/fabric/{m}.py", os.path.join(fabric_dir, f"{m}.py")))
+        # What the walk cannot see. tools/fabric/cli/, a package loaded by path: commit_hooks.py and lint for checks and
+        # table, the guard hooks job-copy-guard.py and post-review-shape-guard.py for canonical(). Every module in it
+        # is fenced but fabric.py, the command only bin/fabric runs, so a new one is hard until it is judged.
+        cli_dir = os.path.join(fabric_dir, "cli")
+        for f in sorted(os.listdir(cli_dir)):
+            if f.endswith(".py") and f != "fabric.py":
+                assert f"tools/fabric/cli/{f}" in lint.CONTRIBUTOR_NEVER, \
+                    f"tools/fabric/cli/{f} is in the package guards load by path: it is fenced like the guard"
+        assert "tools/fabric/cli/fabric.py" not in lint.CONTRIBUTOR_NEVER, "no guard loads cli/fabric.py: it stays a contributor's"
+        # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
+        # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()
         for rel in (n for n in lint.CONTRIBUTOR_NEVER if n.startswith("tools/fabric/") and n.endswith(".py")):
-            if not os.path.exists(os.path.join(ROOT, rel)):
-                continue
+            assert os.path.exists(os.path.join(ROOT, rel)), f"{rel}: CONTRIBUTOR_NEVER names a module the tree lacks"
             for node in ast.parse(open(os.path.join(ROOT, rel), encoding="utf-8").read()).body:
                 if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "POLICY" for t in node.targets)
                         and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
