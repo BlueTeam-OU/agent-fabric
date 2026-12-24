@@ -4,7 +4,7 @@ post one request on the control channel, read the replies, print them
 bin/fabric-ctl runs this on the pinned Python).
 
     fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|recall|host|disk|accounts|ping] [--json] [--timeout S]
-    fabric-ctl <login|all> tokens [--days N] [--by day|account|cache]
+    fabric-ctl <login|all> tokens [--days N] [--by day|account|cache] [--usd]
     fabric-ctl <login|all> activity [--days N]
     fabric-ctl <login|all> memory --out <dir>
     fabric-ctl <login|all> upgrade claude [--version V] | upgrade fabric
@@ -2118,15 +2118,14 @@ def _usd_cell(s: Any) -> str:
     return f"{s['usd']:,.2f}" + ("!" if s["unpriced"] else "") + ("*" if s["unsplit_cache_write_tokens"] else "")
 
 
-def _usd_col(on: bool) -> Callable[[str], str]:
+def _usd_col(on: Any) -> Callable[[str], str]:
     return (lambda cell: f" {pad_start(cell, len(USD_HEAD))}") if on else (lambda cell: "")
 
 
-def _usd_notes(rs: list, summaries: list) -> list[str]:
-    """What stands under every USD table: what the figure is, the table's date, and what the totals left out."""
-    meta = next((r["usd"] for r in rs if isinstance(r.get("usd"), dict)), None)
-    if meta is None:
-        return []
+def _usd_notes(table: dict, summaries: list) -> list[str]:
+    """What stands under every USD table: what the figure is, the table's date (from the table itself, so a run where no login
+    answered still says which prices it meant), and what the totals left out."""
+    meta = table
     got = [x for x in summaries if isinstance(x, dict) and isinstance(x.get("unpriced"), dict)]
     both = prices.merge(got)
     notes = [f"usd: {prices.BASIS} of the claude path, never a bill (the accounts are flat-rate plans); prices as of {esc(meta['as_of'])}"
@@ -2138,7 +2137,7 @@ def _usd_notes(rs: list, summaries: list) -> list[str]:
     return notes
 
 
-def _table_tokens(rs: list, usd: bool = False) -> list[str]:
+def _table_tokens(rs: list, usd: dict | None = None) -> list[str]:
     # Grouped by Claude account: a login's share is its direct-path
     # equivalents over the account's, from the logins that answered — the
     # meter counts what this host cannot see, so the shares are of the
@@ -2203,7 +2202,7 @@ def _table_tokens(rs: list, usd: bool = False) -> list[str]:
         if not (r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"):
             lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(esc(nullish(r['email'], '-')), 30) + ' tokens ' + esc(nullish(dig(r.get('tokens'), 'status'), '-'))}")
     if usd:
-        lines.extend(_usd_notes(rs, [dig(r.get("usd"), "total") for r in oks]))
+        lines.extend(_usd_notes(usd, [dig(r.get("usd"), "total") for r in oks]))
     return lines
 
 
@@ -2278,7 +2277,7 @@ def _usd_of(entries: list) -> Any:
     return prices.merge(parts) if all(isinstance(p, dict) for p in parts) else "unknown"
 
 
-def _cache_rows(rs: list, answering: list, usd: bool = False) -> list[str]:
+def _cache_rows(rs: list, answering: list, usd: dict | None = None) -> list[str]:
     head = ["requests", "hit", "cache wr", "wr 5m", "wr 1h", "unsplit", "cold req", "cold eq"]
     cols = " ".join(pad_start(h, 8) for h in head)
     u = _usd_col(usd)
@@ -2301,11 +2300,11 @@ def _cache_rows(rs: list, answering: list, usd: bool = False) -> list[str]:
                               + f"  {esc(','.join(sorted(logins[name])))}"))
     lines.append(f"accounts: {_answered(rs, 'days_series')}; cold = requests whose cache read was 0, cold eq their equivalents")
     if usd:
-        lines.extend(_usd_notes(rs, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
+        lines.extend(_usd_notes(usd, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
     return lines
 
 
-def _table_tokens_by(rs: list, by: str, usd: bool = False) -> list[str]:
+def _table_tokens_by(rs: list, by: str, usd: dict | None = None) -> list[str]:
     def M(n: Any) -> str:
         return _magnitude(n)
 
@@ -2393,7 +2392,7 @@ def _table_tokens_by(rs: list, by: str, usd: bool = False) -> list[str]:
         if usd:
             lines.append(f"fleet usd: {_usd_cell(_usd_of([e for g in by_acct.values() for e in g['entries']]))}")
     if usd and by != "cache":
-        lines.extend(_usd_notes(rs, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
+        lines.extend(_usd_notes(usd, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
     for r in silent:
         if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok":
             why = ("too large to answer (ask for fewer --days)" if dig(r.get("tokens"), "days_series") == "too-large"
@@ -2689,7 +2688,7 @@ def _table_status(rs: list) -> list[str]:
     return lines
 
 
-def table(op: str, rs: list, by: str | None = None, usd: bool = False) -> str:
+def table(op: str, rs: list, by: str | None = None, usd: dict | None = None) -> str:
     if op == "tokens" and by is not None:
         return "\n".join(_table_tokens_by(rs, by, usd))
     if op == "secrets-selftest":
@@ -3291,7 +3290,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         for r in rs:
             out(js.stringify(r))
     else:
-        out(table(args["op"], rs, args.get("by"), usd=bool(args.get("usd"))))
+        out(table(args["op"], rs, args.get("by"), usd=args.get("usd") or None))
         if healed:
             out(f"answered on the second ask: {', '.join(e['login'] for e in expected if e['address'] in healed)}")
         if by_hostexec:

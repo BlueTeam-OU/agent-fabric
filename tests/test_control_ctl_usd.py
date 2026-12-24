@@ -162,21 +162,21 @@ class Figures(unittest.TestCase):
     def test_each_form_adds_the_column_and_says_what_the_figure_is_and_what_it_left_out(self):
         rs = annotated()
         head = r"USD \(API list-price equivalent\)$"
-        plain = ctl.table("tokens", rs, None, usd=True)
+        plain = ctl.table("tokens", rs, None, usd=table_with())
         self.assertRegex(plain, re.compile(r"^account .*broker equiv requests USD \(API list-price equivalent\)  top model", re.M))
         self.assertRegex(plain, re.compile(r"^a\s+ok\s+x@y\.z .* 13\.59!\*  claude-opus-5-5", re.M))
         self.assertRegex(plain, re.compile(r"^b\s+ok\s+x@y\.z .* unpriced  claude-opus-5-5", re.M), "a login whose every model has no price reads unpriced, not 0")
         self.assertRegex(plain, re.compile(r"^fleet .* 13\.59!\*  2 of 2 answered$", re.M))
-        day = ctl.table("tokens", rs, "day", usd=True)
+        day = ctl.table("tokens", rs, "day", usd=table_with())
         self.assertRegex(day, re.compile(r"^day .*broker eq " + head, re.M))
         self.assertRegex(day, re.compile(r"^2026-09-17\s+a .* 10\.59!\*$", re.M))
         self.assertRegex(day, re.compile(r"^2026-09-18\s+a .* 3\.00$", re.M), "a day with nothing left out and no unsplit write has no mark")
         self.assertRegex(day, re.compile(r"^2026-09-18\s+b .* unpriced$", re.M))
         self.assertRegex(day, re.compile(r"^2026-09-18\s+= all .* 3\.00!  2 of 2 answered$", re.M))
-        acct = ctl.table("tokens", rs, "account", usd=True)
+        acct = ctl.table("tokens", rs, "account", usd=table_with())
         self.assertRegex(acct, re.compile(r"^sign-in:aaa .* 13\.59!\*   2 of 2 answered$", re.M))
         self.assertIn("fleet usd: 13.59!*", acct)
-        cache = ctl.table("tokens", rs, "cache", usd=True)
+        cache = ctl.table("tokens", rs, "cache", usd=table_with())
         self.assertRegex(cache, re.compile(r"^a\s+11 .* 13\.59!\*$", re.M))
         self.assertRegex(cache, re.compile(r"^sign-in:aaa\s+11 .* 13\.59!\*  a$", re.M))
         for out in (plain, day, acct, cache):
@@ -214,22 +214,75 @@ class Figures(unittest.TestCase):
             e["claude"].pop("models")
         prices.annotate(t, rs)
         self.assertEqual(rs[0]["tokens"]["days_series"][0]["claude"]["usd"]["unpriced"], {"(no per-model detail)": {"requests": 10, "equiv": 123456}})
-        self.assertRegex(ctl.table("tokens", rs, "day", usd=True), re.compile(r"^2026-09-17\s+a .* unknown$", re.M))
+        self.assertRegex(ctl.table("tokens", rs, "day", usd=table_with()), re.compile(r"^2026-09-17\s+a .* unknown$", re.M))
         # No per-day series at all (an older agentd): the row's total is unknown.
         rs = build()
         rs[0]["tokens"]["days_series"] = "unknown"
         prices.annotate(t, rs)
         self.assertEqual(rs[0]["usd"]["total"], "unknown")
-        self.assertRegex(ctl.table("tokens", rs, None, usd=True), re.compile(r"^a\s+ok .* unknown  claude-opus-5-5", re.M))
+        self.assertRegex(ctl.table("tokens", rs, None, usd=table_with()), re.compile(r"^a\s+ok .* unknown  claude-opus-5-5", re.M))
 
-    def test_a_quiet_day_is_a_zero_and_a_broker_model_is_not_priced_by_the_claude_table(self):
+    def test_the_tables_date_stands_under_the_output_when_no_login_answered_with_records(self):
+        rs = ctl.rows(placed("a"), [])
+        for by in (None, "day", "account", "cache"):
+            out = ctl.table("tokens", rs, by, usd=table_with())
+            self.assertIn("prices as of 2026-11-03, list prices", out, by)
+
+    def test_a_quiet_day_is_a_zero_and_a_broker_path_model_is_never_priced(self):
         rs = build()
         e = rs[1]["tokens"]["days_series"][0]
         e["claude"] = {**e["claude"], "requests": 0, "models": {}}
+        # A broker model whose name the table prices (it is not the vendor's list price on that path): the claude figure ignores it.
+        e["broker"] = {**e["broker"], "requests": 1, "models": {"anthropic/claude-opus-5-5": m(1, 1000000, 0, 0, 0, 0, 0)}}
+        prices.annotate(table_with(), rs)
         prices.annotate(table_with(), rs)
         self.assertEqual(e["claude"]["usd"]["usd"], 0.0)
         self.assertEqual(e["claude"]["usd"]["unpriced"], {})
-        self.assertRegex(ctl.table("tokens", rs, "day", usd=True), re.compile(r"^2026-09-18\s+b .* 0\.00$", re.M))
+        self.assertRegex(ctl.table("tokens", rs, "day", usd=table_with()), re.compile(r"^2026-09-18\s+b .* 0\.00$", re.M))
+
+
+class HostileInput(unittest.TestCase):
+    def test_a_huge_count_in_one_reply_leaves_that_model_unpriced_and_the_run_goes_on(self):
+        for huge in (10 ** 31, 1.7e308, 2 ** 63, 10 ** 400):
+            rs = build()
+            rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-opus-5-5"]["input"] = huge
+            prices.annotate(table_with(), rs)
+            day = rs[0]["tokens"]["days_series"][0]["claude"]
+            self.assertEqual(day["models"]["claude-opus-5-5"]["usd"], "unpriced", huge)
+            self.assertIn("claude-opus-5-5", day["usd"]["unpriced"], huge)
+            self.assertEqual(day["models"]["claude-haiku-5-5"]["usd"], 0.535, "the other models of the same entry are priced")
+            self.assertIsInstance(rs[1]["usd"]["total"], dict, "and the other logins")
+            self.assertIn("claude-opus-5-5", ctl.table("tokens", rs, "day", usd=table_with()))
+        rs = build()
+        rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-opus-5-5"]["input"] = 2 ** 63 - 1025
+        many = rs[0]["tokens"]["days_series"][:1] * 40
+        rs[0]["tokens"]["days_series"] = many
+        prices.annotate(table_with(), rs)   # a count just under the ceiling is priced, and forty of them sum
+        one = rs[0]["tokens"]["days_series"][0]["claude"]["usd"]["usd"]
+        self.assertGreater(one, 3e13)
+        self.assertAlmostEqual(rs[0]["usd"]["total"]["usd"], 40 * one, delta=1)
+
+    def test_a_price_table_with_a_number_too_large_to_read_refuses_naming_the_table(self):
+        d = tempfile_dir(self)
+        for label, mutate in (("rate", lambda doc: doc["models"]["claude-opus-5-5"].__setitem__("input", 10 ** 400)),
+                              ("edge", lambda doc: doc["models"]["claude-haiku-5-5"]["tiers"][0].__setitem__("max_prompt_tokens", 10 ** 400)),
+                              ("a rate past any price", lambda doc: doc["models"]["claude-opus-5-5"].__setitem__("input", 1e9))):
+            doc = json.loads(json.dumps(DOC))
+            mutate(doc)
+            path = os.path.join(d, f"{label}.json".replace(" ", "-"))
+            with open(path, "w") as fh:
+                fh.write(json.dumps(doc))
+            with self.assertRaises(prices.PriceError, msg=label):
+                prices.load(path)
+        path = os.path.join(d, "digits.json")
+        with open(path, "w") as fh:
+            fh.write('{"schema": 1, "as_of": "x", "currency": "USD", "unit": "per_million_tokens", "models": {"m": {"input": ' + "9" * 400
+                     + ', "output": 1, "cache_write_5m": 1, "cache_write_1h": 1, "cache_read": 1}}}')
+        with self.assertRaisesRegex(prices.PriceError, "digits.json"):
+            prices.load(path)
+        seen: list[str] = []
+        self.assertEqual(ctl.main(["a", "tokens", "--usd"], prices_path=path, out=seen.append, err=seen.append), 2)
+        self.assertRegex(seen[0], "price table")
 
 
 class TheTable(unittest.TestCase):

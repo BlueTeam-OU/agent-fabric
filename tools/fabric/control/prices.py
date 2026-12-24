@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import math
 import os
-from decimal import Decimal
+from decimal import Context, Decimal
 from typing import Any, Mapping
 
 FILE = os.path.join("routing", "model-prices.json")
@@ -25,12 +25,35 @@ MILLION = Decimal(1000000)
 BASIS = "API list-price equivalent"
 
 
+# round() of a Decimal works in the default 28 digits and raises past them; a sum of many hostile-sized cells is far past.
+_MONEY = Context(prec=80)
+
+
+def money(d: Decimal) -> float:
+    return float(d.quantize(Decimal("0.000001"), context=_MONEY))
+
+
 class PriceError(Exception):
     """The table cannot be used; the message says which fact is wrong."""
 
 
+# A rate above this is a typo, not a price (per million tokens), and bounding it bounds every cost summed below.
+RATE_CEILING = 1e6
+# No token count reaches this; the op caps a request's counts at the same figure (ops.usage.COUNT_CEILING). A reply that
+# carries more is damaged or hostile, and its model is left unpriced rather than priced from it.
+COUNT_CEILING = 2.0 ** 63
+
+
+def _finite(v: Any) -> bool:
+    """A real number that is not a bool and is finite. An integer too large for a float is not finite here (isfinite raises)."""
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+    return _finite(v) and 0 <= v <= RATE_CEILING
 
 
 def _rates(spec: Any, where: str) -> dict[str, Decimal]:
@@ -59,7 +82,7 @@ def parse(doc: Any) -> dict[str, Any]:
             if not isinstance(tiers, list) or not tiers or any(not isinstance(t, dict) for t in tiers):
                 raise PriceError(f"{name}: tiers is not a list of objects")
             edges = [t.get("max_prompt_tokens") for t in tiers]
-            if edges[-1] is not None or any(not (isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e) and e > 0) for e in edges[:-1]) \
+            if edges[-1] is not None or any(not (_finite(e) and e > 0) for e in edges[:-1]) \
                     or any(a >= b for a, b in zip(edges[:-2], edges[1:-1])):
                 raise PriceError(f"{name}: max_prompt_tokens must ascend and the last tier name none")
             out[name] = [(t.get("max_prompt_tokens"), _rates(t, f"{name} tier {i + 1}")) for i, t in enumerate(tiers)]
@@ -71,11 +94,16 @@ def parse(doc: Any) -> dict[str, Any]:
 def load(path: str) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as fh:
-            return parse(json.load(fh))
+            doc = json.load(fh)
+        return parse(doc)
+    except PriceError as e:
+        raise PriceError(f"{path}: {e}") from e
     except OSError as e:
         raise PriceError(f"{path} cannot be read ({e.strerror or type(e).__name__})") from e
     except ValueError as e:
         raise PriceError(f"{path} is not JSON ({e})") from e
+    except ArithmeticError as e:
+        raise PriceError(f"{path} holds a number too large to read ({type(e).__name__})") from e
 
 
 def tier_edges(table: Mapping[str, Any]) -> dict[str, list[float]]:
@@ -84,7 +112,7 @@ def tier_edges(table: Mapping[str, Any]) -> dict[str, list[float]]:
 
 
 def _count(v: Any) -> Decimal | None:
-    return Decimal(str(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
+    return Decimal(str(v)) if _finite(v) and 0 <= v < COUNT_CEILING else None
 
 
 def _cost(rates: Mapping[str, Decimal], c: Mapping[str, Any]) -> tuple[Decimal, Decimal] | None:
@@ -127,7 +155,7 @@ def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
     def leave(model: str, requests: Any, equiv: Any) -> None:
         cell = left.setdefault(model, {"requests": 0, "equiv": 0})
         for k, v in (("requests", requests), ("equiv", equiv)):
-            cell[k] = cell[k] + v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and isinstance(cell[k], (int, float)) else "unknown"
+            cell[k] = cell[k] + v if _finite(v) and isinstance(cell[k], (int, float)) else "unknown"
     for e in entries:
         c = e.get("claude") if isinstance(e, dict) else None
         if not isinstance(c, dict):
@@ -144,7 +172,7 @@ def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
                 leave(model, m.get("requests") if isinstance(m, dict) else "unknown", m.get("equiv") if isinstance(m, dict) else "unknown")
             else:
                 usd, unsplit, priced = usd + got[0], unsplit + got[1], priced + 1
-    return {"usd": float(round(usd, 6)), "priced_models": priced, "unsplit_cache_write_tokens": int(unsplit), "unpriced": left}
+    return {"usd": money(usd), "priced_models": priced, "unsplit_cache_write_tokens": int(unsplit), "unpriced": left}
 
 
 def merge(parts: list[Mapping[str, Any]]) -> dict[str, Any]:
@@ -156,7 +184,7 @@ def merge(parts: list[Mapping[str, Any]]) -> dict[str, Any]:
             for k in ("requests", "equiv"):
                 v = cell[k]
                 into[k] = into[k] + v if isinstance(v, (int, float)) and isinstance(into[k], (int, float)) else "unknown"
-    return {"usd": float(round(sum((Decimal(str(p["usd"])) for p in parts), Decimal(0)), 6)),
+    return {"usd": money(sum((Decimal(str(p["usd"])) for p in parts), Decimal(0))),
             "priced_models": sum(p["priced_models"] for p in parts),
             "unsplit_cache_write_tokens": sum(p["unsplit_cache_write_tokens"] for p in parts), "unpriced": left}
 
@@ -184,5 +212,5 @@ def annotate(table: Mapping[str, Any], rs: list) -> None:
             for model, m in (c.get("models") or {}).items() if isinstance(c.get("models"), dict) else []:
                 got = price_model(table, model, m)
                 if isinstance(m, dict):
-                    m["usd"] = "unpriced" if got is None else float(round(got[0], 6))
+                    m["usd"] = "unpriced" if got is None else money(got[0])
         r["usd"] = {**meta, "total": merge(parts)}
