@@ -168,7 +168,8 @@ def reason(table: Mapping[str, Any], model: str, entry: Any) -> str:
         split = entry["tiers"]
         counted = [_count(b.get("requests")) if isinstance(b, dict) else None for b in split]
         whole = all(isinstance(b, dict) and _cost(rates, b) is not None for (_, rates), b in zip(tiers, split)) and None not in counted
-        if whole and sum(counted, Decimal(0)) != _count(entry.get("requests")):  # type: ignore[arg-type]
+        total = _count(entry.get("requests"))
+        if whole and total is not None and sum(counted, Decimal(0)) != total:  # type: ignore[arg-type]
             return NO_SUM
     return BAD_COUNTS
 

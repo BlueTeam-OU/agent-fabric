@@ -324,6 +324,14 @@ class WhatIsLeftOutSaysWhy(unittest.TestCase):
         rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-haiku-5-5"]["tiers"][0]["requests"] = 2
         prices.annotate(table_with(), rs)
         self.assertIn("claude-haiku-5-5 (4 requests, its tier split does not add up to its requests)", ctl.table("tokens", rs, "day", usd=table_with()))
+        # The model's own request count is the missing one: that is the reason, not a split that cannot add up to nothing.
+        rs = annotated()
+        m = rs[0]["tokens"]["days_series"][0]["claude"]["models"]["claude-haiku-5-5"]
+        del m["requests"]
+        prices.annotate(table_with(), rs)
+        out = ctl.table("tokens", rs, "day", usd=table_with())
+        self.assertIn("claude-haiku-5-5 (unknown requests, a count missing or out of range)", out)
+        self.assertNotIn("does not add up", out)
 
 
 class ForgedFigures(unittest.TestCase):
