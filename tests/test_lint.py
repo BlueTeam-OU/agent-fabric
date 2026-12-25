@@ -3130,7 +3130,8 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         assert any("rule 'tools/' reaches tools/fabric/lint_rules/" in f for f in got), got
         assert "tools/fabric/lint_rules/" in lint.CONTRIBUTOR_NEVER
         for loaded in ("tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py",
-                       "tools/fabric/secretstore/lineage.py", "tools/fabric/control/switch_policy.py"):
+                       "tools/fabric/secretstore/lineage.py", "tools/fabric/control/switch_policy.py",
+                       "tools/fabric/gzcoord/carrier/roster.py"):
             assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by lint by path: it is fenced like lint.py"
         # What a guard imports from tools/fabric is fenced as the guard is (roots.py, #575 review §2: the authority
         # guards took their path from it, unfenced; the mechanism checkers commit_hooks.py imports, j1291), and so is
@@ -3157,6 +3158,24 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
         todo += [(f"cli/{f} (loaded by path by the guards)", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
                  if f.endswith(".py") and f != "fabric.py"]
+        # Lint is a root too: its rules run in its process with tools/fabric on sys.path, so what they import is lint
+        # (#941 review §2 item 1). The carrier's roster module is loaded by path, alone, and walked from here.
+        rules_dir = os.path.join(fabric_dir, "lint_rules")
+        todo += [("lint.py", LINT), ("gzcoord/carrier/roster.py (loaded by path by lint)",
+                                     os.path.join(fabric_dir, "gzcoord", "carrier", "roster.py"))]
+        todo += [(f"lint_rules/{f}", os.path.join(rules_dir, f)) for f in sorted(os.listdir(rules_dir)) if f.endswith(".py")]
+        # The one import in the closure that is not followed, because lint never runs it: memory_check.main()'s
+        # --flags mode, the drain's flag phase that sends (memory_flagrun and gzmsg, jobsparts behind it). Pinned to
+        # that branch: the same import anywhere else in memory_check.py is followed like any other.
+        memory_check_py = os.path.join(fabric_dir, "memory_check.py")
+        not_run = set()
+        for fn in ast.parse(open(memory_check_py, encoding="utf-8").read()).body:
+            if isinstance(fn, ast.FunctionDef) and fn.name == "main":
+                for branch in fn.body:
+                    if isinstance(branch, ast.If) and ast.unparse(branch.test) == "'--flags' in argv":
+                        not_run |= {n.lineno for n in ast.walk(branch) if isinstance(n, ast.Import)
+                                    and [a.name for a in n.names] == ["memory_flagrun"]}
+        assert len(not_run) == 1, "memory_check.main's --flags branch no longer imports memory_flagrun: re-judge the cut"
         walked = {path for _, path in todo}
         for _, path in todo:
             rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
@@ -3165,6 +3184,8 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         while todo:
             who, path = todo.pop()
             for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
+                if path == memory_check_py and isinstance(node, ast.Import) and node.lineno in not_run:
+                    continue
                 if isinstance(node, ast.Import):
                     reached = [f for a in node.names for f in executed(fabric_dir, a.name)]
                 elif isinstance(node, ast.ImportFrom):
@@ -3186,6 +3207,9 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         walked.add(f)
                         todo.append((rel, f))
         assert os.path.join(cli_dir, "table.py") in walked and os.path.join(fabric_dir, "agent_text.py") in walked, walked
+        for reached in ("memory_check.py", "agentd_unit.py", os.path.join("assembler", "links.py")):
+            assert os.path.join(fabric_dir, reached) in walked, f"lint's walk never reached {reached}"
+        assert os.path.join(fabric_dir, "memory_flagrun.py") not in walked, "the --flags cut was not applied"
         assert not any(lint._rule_covers(n, "tools/fabric/cli/fabric.py") for n in lint.CONTRIBUTOR_NEVER), \
             "no guard loads cli/fabric.py: it stays a contributor's"
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
@@ -3215,6 +3239,22 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         hard = [m for m, _, _ in hook_entry.GUARDS.values()] + [
             "runtime/claude-code/hooks/hook_jq.py", "runtime/claude-code/hooks/session-seal.py"]
         hard += [f"runtime/claude-code/hooks/{h}" for h in os.listdir(hooks) if "guard" in h or "fence" in h]
+        # And every sibling a hard hook loads by path, as the hook runs it (#941 review §2 item 2: inbox-pipe-guard.py
+        # and self-kill-guard.py run inbox-watch.py for canonical_module() and NODE_SHIM). A sibling is named by a
+        # string in the hook's source, with or without its .py (inbox-pipe-guard.py appends it): any string that names
+        # a file beside it counts, walked until nothing new is named.
+        siblings = {f for f in os.listdir(hooks) if os.path.isfile(os.path.join(hooks, f))}
+        pending = [h for h in hard if h.startswith("runtime/claude-code/hooks/") and h.endswith(".py")]
+        while pending:
+            src = open(os.path.join(ROOT, pending.pop()), encoding="utf-8").read()
+            for node in ast.walk(ast.parse(src)):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    for name in (node.value, node.value + ".py"):
+                        rel = f"runtime/claude-code/hooks/{name}"
+                        if name in siblings and name.endswith(".py") and rel not in hard:
+                            hard.append(rel)
+                            pending.append(rel)
+        assert "runtime/claude-code/hooks/inbox-watch.py" in hard, "inbox-pipe-guard.py loads inbox-watch.py by path"
         for h in hard:
             assert not any(lint._rule_covers(s, h) for s in lint.CONTRIBUTOR_SUPPLY), f"{h} is a guard: hard"
         for s in lint.CONTRIBUTOR_SUPPLY:

@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 from typing import Any
 
 from .base import _git, _tracked, lint_environ, roots
@@ -191,18 +192,34 @@ def host_registry_findings(root: str) -> list[str]:
     # IPv4Network(strict=True) refuses, so lint holds the same reading. A /0 admits every source: it is spelled "any",
     # where the owner's word for it is recorded (ADR-064 rule 1), never as an address that looks narrower than it is.
     # The key is the carrier roster module's, as persist_host_settings reads it: a generic file names no managed project.
-    from gzcoord.carrier.roster import ADMIT_KEY  # noqa: PLC0415 — only this check needs the carrier package
+    # By path, the module alone: importing it runs the gzcoord and carrier packages' __init__, which lint would then
+    # execute unfenced (#941 review §2 item 1); roster.py itself is on CONTRIBUTOR_NEVER.
+    import importlib.util  # noqa: PLC0415 — only this check needs the carrier's roster
+    spec = importlib.util.spec_from_file_location(
+        "fabric_lint_carrier_roster",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "gzcoord", "carrier", "roster.py"))
+    roster = sys.modules.get(spec.name)
+    if roster is None:
+        roster = importlib.util.module_from_spec(spec)
+        # Registered before it runs: its dataclasses look their module up there.
+        sys.modules[spec.name] = roster
+        try:
+            spec.loader.exec_module(roster)
+        except BaseException:
+            del sys.modules[spec.name]
+            raise
+    admit_key = roster.ADMIT_KEY
     for hid, e in sorted(hosts.items()):
-        admit = e.get(ADMIT_KEY)
+        admit = e.get(admit_key)
         if not isinstance(admit, str) or admit == "any":
             continue
         try:
             net = ipaddress.IPv4Network(admit, strict=True)
         except ValueError as exc:
-            findings.append(f"{where}: host {hid}'s {ADMIT_KEY} {admit!r} is not an IPv4 address or a CIDR without host bits ({exc})")
+            findings.append(f"{where}: host {hid}'s {admit_key} {admit!r} is not an IPv4 address or a CIDR without host bits ({exc})")
             continue
         if net.prefixlen == 0:
-            findings.append(f"{where}: host {hid}'s {ADMIT_KEY} {admit!r} admits every source; write \"any\" (ADR-064 rule 1)")
+            findings.append(f"{where}: host {hid}'s {admit_key} {admit!r} admits every source; write \"any\" (ADR-064 rule 1)")
     placement = reg.get("placement") or {}
     for login, hid in sorted(placement.items()):
         if hid not in hosts:
