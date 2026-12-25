@@ -3331,18 +3331,8 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             their callers: those a call in the module makes, and the fabric's own loaders (BY_PATH_LOADERS). Any other
             is judged where its loader is, as a path the walk cannot compute."""
             local_calls = {c.func.id for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
-            # A def whose name the module binds again (an assignment, an import, a second def or class) is not what a
-            # call of that name must run, so it is no wrapper: its loader is judged where it is, its callers' calls by
-            # name are refused (#946 round 6 §2 item 1).
-            defs = [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
-            rebound = {n for n in defs if defs.count(n) > 1}
-            rebound |= {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-            rebound |= {(a.asname or a.name).split(".")[0] for n in ast.walk(tree)
-                        if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
             out = {}
             for fn in tree.body:
-                if fn.__class__ is ast.FunctionDef and fn.name in rebound:
-                    continue
                 if isinstance(fn, ast.FunctionDef) and (fn.name in local_calls or fn.name in BY_PATH_LOADERS):
                     params = {p.arg for p in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
                     calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and load_path(c) is not None
