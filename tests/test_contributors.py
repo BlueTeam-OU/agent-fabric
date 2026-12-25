@@ -43,7 +43,7 @@ HOST = subprocess.run(["hostname", "-s"], capture_output=True, text=True, check=
 AUTH = roots.git_path("policies", "authority.json", base=HERE, environ={})
 
 ENTRY = {"role": "python-dev", "paths": ["tools/", "bin/fabric-x", "policies/bash-allowlist.json"],
-         "excluding": ["tools/fabric/guards/"]}
+         "excluding": ["tools/fabric/guards/", "tools/fabric/cli/checks.py"]}
 AUTHORITY = {"role_definitions": {"role": "fabric-coordinator", "holders": []}, "contributors": [ENTRY]}
 # The supply tier (A 2026-11-07): tools/sup.py is excluded from `paths` and
 # supplied again, as the fabric's own entry keeps it; runtime/sup.json lies
@@ -154,6 +154,56 @@ def main() -> int:
     check("no path is no contribution", not ok([]))
     check("another role", not ok(["tools/a.py"], role="web-dev"))
     check("the owner role is no contributor", not ok(["tools/a.py"], role="fabric-coordinator"))
+
+    print("the import shadow: a path Python imports in place of an excluded module or the standard library's")
+    # An entry shaped like python-dev's: all of tools/ and tests/, the fenced modules excluded file by file.
+    shadow_entry = {"paths": ["tools/", "tests/"], "supplies": [], "merges": False,
+                    "excluding": ["tools/fabric/guards/", "tools/fabric/cli/checks.py", "tools/fabric/agent_text.py",
+                                  "tools/fabric/roots_bypass.py", "tools/fabric/roots_bypass.json"]}
+    refused = lambda p: co.outside(shadow_entry, [p]) == [p]  # noqa: E731
+    # Mutation (j1651): shadows()'s `D/<stem>/` branch off fails checks/ and agent_text/; its extension branch
+    # agent_text.abi3.so; stdlib_shadow()'s file branch ast.py and tests/ast.py (guards/json.py is excluded here
+    # anyway), its __init__ branch ast/__init__.py; widening that branch to anything under fails the operator/ case.
+    for p in ("tools/fabric/cli/checks/__init__.py", "tools/fabric/agent_text/__init__.py",
+              "tools/fabric/agent_text.abi3.so", "tools/fabric/ast.py", "tools/fabric/guards/json.py",
+              "tests/ast.py", "tools/fabric/ast/__init__.py"):
+        check(f"refused: {p}", refused(p))
+    for p in ("tools/fabric/agent_text.cpython-399-x86_64-linux-gnu.so", "tools/fabric/agent_text.so",
+              "tools/fabric/agent_text/helpers.py", "tools/fabric/json.pyc", "tools/fabric/json.abi3.so",
+              "runtime/claude-code/hooks/os.py", "tools/fabric/github/json.py", "json.py", "operator/__init__.py"):
+        check(f"…and {p}", refused(p))
+    sup_entry = {**shadow_entry, "supplies": ["tools/fabric/github/"]}
+    check("a stdlib shadow is refused through supplies too",
+          co.outside(sup_entry, ["tools/fabric/github/json.py"]) == ["tools/fabric/github/json.py"]
+          and co.outside(sup_entry, ["tools/fabric/github/pr_gate.py"]) == [])
+    for p in ("tools/fabric/control/queue.py", "tools/fabric/control/secrets.py", "tools/fabric/jobsparts/queue.py",
+              "tools/fabric/launcher/secrets.py", "tools/fabric/agent_text_helpers.py",
+              "tools/fabric/roots_bypass_extra.py", "tools/fabric/run.sh", "tools/fabric/agent_text.md",
+              "tools/fabric/agent_text.pyc", "tools/fabric/astro.py", "tools/fabric/ast/notes.md",
+              "tools/fabric/sub/json.py", "tests/fixtures/os.py"):
+        check(f"admitted: {p}", co.outside(shadow_entry, [p]) == [], str(co.outside(shadow_entry, [p])))
+    check("an operator/ tree at the checkout's top is no stdlib shadow: a namespace directory loses to the library",
+          not co.stdlib_shadow("operator/policies/authority.json"))
+    check("a stdlib shadow outside the entry's paths is still outside (runtime/ is not python-dev's here)",
+          refused("runtime/os.py"))
+    check("a directory or non-.py rule shadows nothing: the exclusion covers what it always did",
+          not co.shadows("tools/fabric/guards/", "tools/fabric/guards.py")
+          and not co.shadows("tools/fabric/roots_bypass.json", "tools/fabric/roots_bypass.json/x"))
+
+    print("why: a package beside a module of the same name is what Python imports")
+    planted = tempfile.mkdtemp(prefix="shadow-")
+    try:
+        with open(os.path.join(planted, "agent_text.py"), "w") as f:
+            f.write("WHO = 'module'\n")
+        os.makedirs(os.path.join(planted, "agent_text"))
+        with open(os.path.join(planted, "agent_text", "__init__.py"), "w") as f:
+            f.write("WHO = 'package'\n")
+        r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "import agent_text; print(agent_text.WHO)", planted],
+                           capture_output=True, text=True, timeout=60)
+        check("the package, not agent_text.py", r.stdout.strip() == "package", r.stdout + r.stderr)
+    finally:
+        shutil.rmtree(planted, ignore_errors=True)
 
     print("the supply tier: admitted whatever paths and excluding say, and named as supply")
     supply_text = json.dumps(SUPPLY_AUTHORITY)
@@ -308,6 +358,18 @@ def main() -> int:
         check("an excluded path (the guard itself): refused", r.returncode != 0, r.stderr)
         r = attempt(AUTH)
         check("its own entry: refused", r.returncode != 0, r.stderr)
+        # The shadow a contributor would plant: checks.py itself, as the package that is imported in its place. A
+        # body that did not load would refuse too, but as the hook's own crash: the keyboard's hook imports from the
+        # working tree, so what it refuses with is the guard only while the shadow still works (CI's copy is main's).
+        shadow = os.path.join(fab, "tools", "fabric", "cli", "checks", "__init__.py")
+        os.makedirs(os.path.dirname(shadow))
+        with open(os.path.join(fab, "tools", "fabric", "cli", "checks.py"), encoding="utf-8") as f:
+            body = f.read()
+        with open(shadow, "w", encoding="utf-8") as f:
+            f.write(body.replace("from . import table", "from .. import table"))
+        r = attempt()
+        check("a package shadowing an excluded module: refused", r.returncode != 0 and "outside what python-dev" in r.stderr, r.stderr)
+        shutil.rmtree(os.path.join(fab, "tools", "fabric", "cli", "checks"), ignore_errors=True)
 
         # Review of #75, finding 1: an unstaged edit widening the entry, then
         # a typed owner trailer — each on its own, and together.
@@ -514,6 +576,13 @@ def main() -> int:
         rc, o, e = ci()
         check("one outside it fails the branch", rc == 1 and "[Fabric-Role: python-dev]" in e, o + e)
         sh(fab, "reset", "-q", "--hard", "HEAD~1")
+        os.makedirs(os.path.join(fab, "tools", "fabric", "cli", "checks"))
+        commit_raw("tools/fabric/cli/checks/__init__.py", "shadow\n\nFabric-Role: python-dev")
+        rc, o, e = ci()
+        check("a package shadowing an excluded module fails the branch (review of #941, §2 item 1)",
+              rc == 1 and "shadow  [Fabric-Role: python-dev]" in e, o + e)
+        sh(fab, "reset", "-q", "--hard", "HEAD~1")
+        shutil.rmtree(os.path.join(fab, "tools", "fabric", "cli", "checks"), ignore_errors=True)
         with auth_file(fab) as f:
             json.dump({**AUTHORITY, "contributors": [{**ENTRY, "paths": ENTRY["paths"] + ["src/"]}]}, f)
         sh(fab, "add", "-A")
