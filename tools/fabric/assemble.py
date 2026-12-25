@@ -7,6 +7,7 @@ Turn distiller claims into the knowledge corpus, filed by scope.
     tools/fabric/assemble.py --claims DIR --drain DIR --project <project> --stamp DATE
     tools/fabric/assemble.py --bundle FILE|- --project <project> --stamp DATE
     tools/fabric/assemble.py … --flags [--send]      # then the flag phase (memory_flagrun.py): dry run, or --send
+    tools/fabric/assemble.py --index-only --project <project> --stamp DATE   # only the INDEX.md lines a held half lacks, no report
     tools/fabric/assemble.py … --commit-message FILE  # the commit body for the drain, built from its report (commit with -F)
 
 A BUNDLE is the drain as one tar with a manifest (harvest_memory.py
@@ -159,13 +160,15 @@ from assembler.anchorkeep import keep_resolving_anchors  # noqa: E402
 from assembler.collisions import check_collisions  # noqa: E402
 from assembler.shapes import check_correction_shapes, drop_replayed, drop_undoing_curation, verify_replacements  # noqa: E402
 from assembler.writer import write_shared, write_role  # noqa: E402
-from assembler.index import bound_roles_with_domain_slices, index_role, read_crossref_index, roles_with_project_directory  # noqa: E402
+from assembler.index import bound_roles_with_domain_slices, index_only, index_role, read_crossref_index, roles_with_project_directory  # noqa: E402
 from assembler.report import report, record_rehomed, read_rehome_report, rekey_rehomed  # noqa: E402
 
 
 def main() -> int:
     args = parse_args()
     run = Run(args=args, project=open_layout(args))
+    if args.index_only:
+        return index_only(run)
     if read_claims(run):
         return 1
     # Before anything is written: the passes read this report for the corrections they already applied (shapes._earlier,
