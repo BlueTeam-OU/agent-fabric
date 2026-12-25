@@ -192,8 +192,8 @@ def host_registry_findings(root: str) -> list[str]:
     # IPv4Network(strict=True) refuses, so lint holds the same reading. A /0 admits every source: it is spelled "any",
     # where the owner's word for it is recorded (ADR-064 rule 1), never as an address that looks narrower than it is.
     # The key is the carrier roster module's, as persist_host_settings reads it: a generic file names no managed project.
-    # By path, the module alone: importing it runs the gzcoord and carrier packages' __init__, which lint would then
-    # execute unfenced (#941 review §2 item 1); roster.py itself is on CONTRIBUTOR_NEVER.
+    # By path, the module alone: importing it runs the carrier package's __init__, which is not fenced, so lint would
+    # execute a contributor's code (#941 review §2 item 1); roster.py itself is on CONTRIBUTOR_NEVER.
     import importlib.util  # noqa: PLC0415 — only this check needs the carrier's roster
     spec = importlib.util.spec_from_file_location(
         "fabric_lint_carrier_roster",

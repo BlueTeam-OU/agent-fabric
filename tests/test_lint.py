@@ -3085,6 +3085,62 @@ def case_the_read_tree_of_an_exported_operator_nested_in_the_checkout() -> None:
             os.environ["AGENT_FABRIC_OPERATOR"] = saved
 
 
+# What the closure walk in case_a_contributor_entry_never_reaches_a_definition knows that the syntax does not say. Each
+# entry carries its reason, and an entry the tree no longer uses fails the case, so a reason cannot outlive its use.
+#
+# Top-level names an import finds outside tools/fabric/ and the standard library: the directory and module name Python
+# finds it as (None: not in the tree), the importers that put it there (None: whoever registers the name), and why.
+IMPORT_HOMES = {
+    "identity": ("runtime", "identity", ("tools/fabric/guards/branch_size.py", "tools/fabric/gzcoord/paths.py",
+                                         "tools/fabric/review_brief.py", "tools/fabric/review_mcp/server.py",
+                                         "tools/fabric/review_rounds.py"),
+                 "each of these inserts runtime/ on sys.path before it imports it, so runtime/identity.py runs"),
+    "fabric_cli": ("tools/fabric", "cli", None,
+                   "the name every loader of cli/ registers it under, by path with cli/ as its search path (grep fabric_cli)"),
+    "fabric_lint_rules": ("tools/fabric", "lint_rules", None,
+                          "the name lint.py registers its rules package under, by path, before it imports the parts"),
+    "jsonschema": (None, None, ("tools/fabric/lint_rules/schema.py",),
+                   "third-party, never in the tree: validate_json() falls back to its own check when it is not installed"),
+}
+# By-path loads whose path the walk cannot compute from constants, __file__ and os.path (a root the caller passes, or
+# roots.engine_root() behind FABRIC_ROOT), keyed by the importer and the path's source text (a helper's whole call): the
+# file it lands on in this checkout, which is walked as any load is, and why that file.
+BY_PATH_LOADS = {
+    ("runtime/identity.py", "file"):
+        ("tools/fabric/workingcopy.py", "_workingcopy() joins FABRIC_ROOT ($AGENT_FABRIC_ROOT, else this checkout) to it"),
+    ("tools/fabric/layout.py", "os.path.join(FABRIC_ROOT, 'runtime', 'identity.py')"):
+        ("runtime/identity.py", "FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
+    ("tools/fabric/layout.py", "os.path.join(FABRIC_ROOT, 'tools', 'fabric', 'workingcopy.py')"):
+        ("tools/fabric/workingcopy.py", "FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
+    ("tools/fabric/lint_rules/schema.py", "os.path.join(root, 'tools', 'fabric', 'routing.py')"):
+        ("tools/fabric/routing.py", "availability_findings() judges the tree lint is given, this checkout's when lint "
+                                    "judges itself"),
+    ("tools/fabric/role.py", "_load('fabric_identity', os.path.join(layout.FABRIC_ROOT, 'runtime', 'identity.py'))"):
+        ("runtime/identity.py", "layout.FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
+    ("tools/fabric/routing.py", "os.path.join(root or FABRIC_ROOT, 'runtime', 'identity.py')"):
+        ("runtime/identity.py", "_whose() takes the tree --fabric names, else FABRIC_ROOT, roots.engine_root()"),
+    ("tools/fabric/routing.py", "file"):
+        ("runtime/identity.py", "local_override_path() joins the tree it is given, else FABRIC_ROOT, to it, by "
+                                "paths.load_by_path or, without gzcoord, by spec"),
+}
+# Edges out of the fence, accepted by name with their reason, and then not followed (j1659).
+ACCEPTED_EDGES = {
+    ("tools/fabric/review_brief.py", "tools/fabric/github/"):
+        "checkpoint() and earlier_reviews() read a PR's reviews through devex-tooling's entry; fencing the "
+        "package takes that entry whole, the owner's decision (j1660)",
+    ("tools/fabric/review_brief.py", "tools/fabric/gh.py"):
+        "earlier_reviews() asks GitHub for the PR's author; follows github/ (j1660)",
+    ("tools/fabric/review_mcp/runner.py", "tools/fabric/process.py"):
+        "the one owner of process lifetime, which every spawning module calls; follows github/ (j1660)",
+    ("tools/fabric/review_mcp/sandbox.py", "tools/fabric/python_pin.py"):
+        "CONTRIBUTOR_SUPPLY: a contributor writes it only on a for/ branch this role folds and merges",
+}
+# The calls that execute a file by path, and where their path is: the argument's position and keyword. load_by_path
+# (gzcoord/paths.py) and load_package (by_path.py, a directory) are the fabric's own, called across modules.
+BY_PATH_LOADERS = {"spec_from_file_location": (1, "location"), "SourceFileLoader": (1, "path"),
+                   "load_by_path": (1, "file"), "load_package": (1, "directory"), "run_path": (0, "path_name")}
+
+
 def case_a_contributor_entry_never_reaches_a_definition() -> None:
     """ADR-018 §5 rule 8: a contributor's entry names a catalogued role, is
     whole, and admits nothing that defines a role — however broad its
@@ -3135,119 +3191,242 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by lint by path: it is fenced like lint.py"
         # What a guard imports from tools/fabric is fenced as the guard is (roots.py, #575 review §2: the authority
         # guards took their path from it, unfenced; the mechanism checkers commit_hooks.py imports, j1291), and so is
-        # what those modules import in turn. The guards put tools/fabric on sys.path, so an import is resolved to the
-        # files it executes there: a module, or a package's __init__.py and the submodule a dotted name reaches; a
-        # relative import against its own package. tools/fabric/cli/ is a package the guards load by path
-        # (commit_hooks.py and lint for checks and table, the guard hooks job-copy-guard.py and post-review-shape-guard.py
-        # for canonical()): every module in it but fabric.py, the command only bin/fabric runs, is a root of the walk,
-        # so a new one, or a new import anywhere in the closure, is hard until listed.
+        # what those modules import, or load by path, in turn. The guards put tools/fabric on sys.path, so an import is
+        # resolved to the files it executes there: a module, or a package's __init__.py and the submodule a dotted name
+        # reaches; a guard's own directory too, where it runs as a script; a relative import against its own package. A
+        # name found nowhere the walk knows (not there, not the standard library's, not IMPORT_HOMES) fails, as does a
+        # load by path the walk cannot compute and BY_PATH_LOADS does not name: a skipped edge is a fence walked round
+        # (#946 review F1). tools/fabric/cli/ is a package the guards load by path (commit_hooks.py and lint for checks
+        # and table, the guard hooks job-copy-guard.py and post-review-shape-guard.py for canonical()): every module in it
+        # but fabric.py, the command only bin/fabric runs, is a root of the walk, so a new one, or a new import anywhere
+        # in the closure, is hard until listed.
+        import collections
         fabric_dir = os.path.join(ROOT, "tools", "fabric")
         guards_dir = os.path.join(fabric_dir, "guards")
         cli_dir = os.path.join(fabric_dir, "cli")
+        spec = importlib.util.spec_from_file_location("fabric_contributors_under_test", os.path.join(guards_dir, "contributors.py"))
+        contributors = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(contributors)
+        stdlib = contributors.stdlib_names()
+
+        def rel_of(path: str) -> str:
+            return os.path.relpath(path, ROOT).replace(os.sep, "/")
 
         def executed(base: str, dotted: str) -> list[str]:
             out, parts = [], dotted.split(".")
-            if base == fabric_dir and parts[0] == "fabric_cli":
-                # The name every loader of cli/ registers for it, with cli/ as the search path (grep fabric_cli).
-                parts = ["cli", *parts[1:]]
             for i in range(1, len(parts) + 1):
                 stem = os.path.join(base, *parts[:i])
                 out += [f for f in (stem + ".py", os.path.join(stem, "__init__.py")) if os.path.isfile(f)]
             return out
 
+        homes_used, loads_used = set(), set()
+
+        def absolute(importer: str, dotted: str, where: str) -> list[str]:
+            """The files an absolute import of `dotted` in `importer` executes; one found nowhere the walk knows fails."""
+            bases = [fabric_dir] + ([guards_dir] if os.path.dirname(importer) == guards_dir else [])
+            hits = [fs for fs in (executed(b, dotted) for b in bases) if fs]
+            # Found in both, which one runs is sys.path order, and the walk would judge one of two.
+            assert len(hits) <= 1, f"{where}: {dotted} is found in both guards/ and tools/fabric/"
+            if hits:
+                return hits[0]
+            top, _, rest = dotted.partition(".")
+            if top in IMPORT_HOMES:
+                home, name, importers, _ = IMPORT_HOMES[top]
+                assert importers is None or rel_of(importer) in importers, \
+                    f"{where} imports {dotted}, which IMPORT_HOMES finds only for {importers}"
+                homes_used.add(top)
+                return executed(os.path.join(ROOT, home), ".".join(p for p in (name, rest) if p)) if home else []
+            assert top in stdlib, (f"{where} imports {dotted}: no file under tools/fabric/ or beside a guard, no "
+                                   "standard-library name and no IMPORT_HOMES entry, so the walk cannot say what runs")
+            return []
+
+        def value(e: ast.expr, env: dict) -> str | None:
+            """The string `e` computes from constants, the names in `env`, f-strings and os.path, or None."""
+            if isinstance(e, ast.Constant) and isinstance(e.value, str):
+                return e.value
+            if isinstance(e, ast.Name):
+                return env.get(e.id)
+            if isinstance(e, ast.JoinedStr):
+                parts = [value(v.value if isinstance(v, ast.FormattedValue) else v, env) for v in e.values]
+                return None if None in parts else "".join(parts)
+            if isinstance(e, ast.Call) and not e.keywords:
+                # realpath read as abspath: the walk names a file as the tree spells it, as `walked` does.
+                fn = {"os.path.join": os.path.join, "os.path.dirname": os.path.dirname,
+                      "os.path.realpath": os.path.abspath, "os.path.abspath": os.path.abspath}.get(ast.unparse(e.func))
+                args = [value(a, env) for a in e.args]
+                return fn(*args) if fn and args and None not in args else None
+            return None
+
+        def own(scope: ast.AST):
+            """The nodes of `scope` but those of the functions and classes nested in it."""
+            todo = list(ast.iter_child_nodes(scope))
+            while todo:
+                n = todo.pop()
+                yield n
+                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    todo.extend(ast.iter_child_nodes(n))
+
+        def env_of(scope: ast.AST, outer: dict, bound: dict | None = None) -> dict:
+            """`outer` with what `scope` binds: a name one plain assignment binds, to its value; a parameter, to what
+            `bound` gives it; any other name the scope binds (a loop variable, a second assignment), to None."""
+            env = dict(outer)
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                a = scope.args
+                env.update({p.arg: (bound or {}).get(p.arg)
+                            for p in (*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg) if p})
+            stores = collections.Counter(n.id for n in own(scope) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+            env.update(dict.fromkeys(stores))
+            for n in sorted((n for n in own(scope) if isinstance(n, ast.Assign) and len(n.targets) == 1
+                             and isinstance(n.targets[0], ast.Name) and stores[n.targets[0].id] == 1), key=lambda n: n.lineno):
+                env[n.targets[0].id] = value(n.value, env)
+            return env
+
+        def load_path(call: ast.Call) -> ast.expr | None:
+            fn = call.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else None
+            if name not in BY_PATH_LOADERS:
+                return None
+            i, kw = BY_PATH_LOADERS[name]
+            return call.args[i] if len(call.args) > i else next((k.value for k in call.keywords if k.arg == kw), None)
+
+        def loads_of(path: str, tree: ast.Module):
+            """(line, source text, file or None) for each file `path` executes by path: a loader's call, or the call of
+            a function of the module's own whose loader takes its path from a parameter, with the call's arguments. A
+            function no call in its module makes is judged where its loader is, as a path the walk cannot compute; the
+            fabric's own loaders (BY_PATH_LOADERS) are judged at their callers instead."""
+            module_env = env_of(tree, {"__file__": path})
+            local_calls = {c.func.id for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+            wrappers, inner = {}, set()
+            for fn in tree.body:
+                if isinstance(fn, ast.FunctionDef) and (fn.name in local_calls or fn.name in BY_PATH_LOADERS):
+                    params = {p.arg for p in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
+                    calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and load_path(c) is not None
+                             and any(isinstance(n, ast.Name) and n.id in params for n in ast.walk(load_path(c)))]
+                    if calls:
+                        wrappers[fn.name] = (fn, calls)
+                        inner.update(map(id, calls))
+
+            def visit(scope: ast.AST, env: dict):
+                for n in own(scope):
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        yield from visit(n, env_of(n, env))
+                    elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in wrappers:
+                        fn, calls = wrappers[n.func.id]
+                        params = [p.arg for p in (*fn.args.posonlyargs, *fn.args.args)]
+                        bound = {**{p: value(a, env) for p, a in zip(params, n.args)},
+                                 **{k.arg: value(k.value, env) for k in n.keywords if k.arg}}
+                        callee = env_of(fn, module_env, bound)
+                        for c in calls:
+                            yield n.lineno, ast.unparse(n), value(load_path(c), callee), c
+                    elif isinstance(n, ast.Call) and id(n) not in inner and load_path(n) is not None:
+                        yield n.lineno, ast.unparse(load_path(n)), value(load_path(n), env), n
+
+            for line, text, target, call in visit(tree, module_env):
+                fn = call.func
+                if target is not None and (fn.attr if isinstance(fn, ast.Attribute) else fn.id) == "load_package":
+                    target = os.path.join(target, "__init__.py")
+                yield line, text, target
+
+        fenced = lambda rel: any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER)  # noqa: E731
         todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
         todo += [(f"cli/{f} (loaded by path by the guards)", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
                  if f.endswith(".py") and f != "fabric.py"]
-        # Lint is a root too: its rules run in its process with tools/fabric on sys.path, so what they import is lint
-        # (#941 review §2 item 1). The carrier's roster module is loaded by path, alone, and walked from here.
+        # Lint is a root too: its rules run in its process with tools/fabric on sys.path, so what they import, or load
+        # by path (the carrier's roster module, alone), is lint (#941 review §2 item 1).
         rules_dir = os.path.join(fabric_dir, "lint_rules")
-        todo += [("lint.py", LINT), ("gzcoord/carrier/roster.py (loaded by path by lint)",
-                                     os.path.join(fabric_dir, "gzcoord", "carrier", "roster.py"))]
+        todo += [("lint.py", LINT)]
         todo += [(f"lint_rules/{f}", os.path.join(rules_dir, f)) for f in sorted(os.listdir(rules_dir)) if f.endswith(".py")]
         # The one import in the closure that is not followed, because lint never runs it: memory_check.main()'s
         # --flags mode, the drain's flag phase that sends (memory_flagrun and gzmsg, jobsparts behind it). Pinned to
-        # that branch: the same import anywhere else in memory_check.py is followed like any other.
+        # that statement: the same import anywhere else in memory_check.py, on its line too, is followed like any other.
         memory_check_py = os.path.join(fabric_dir, "memory_check.py")
         not_run = set()
         for fn in ast.parse(open(memory_check_py, encoding="utf-8").read()).body:
             if isinstance(fn, ast.FunctionDef) and fn.name == "main":
                 for branch in fn.body:
                     if isinstance(branch, ast.If) and ast.unparse(branch.test) == "'--flags' in argv":
-                        not_run |= {n.lineno for n in ast.walk(branch) if isinstance(n, ast.Import)
+                        not_run |= {(n.lineno, n.col_offset) for n in ast.walk(branch) if isinstance(n, ast.Import)
                                     and [a.name for a in n.names] == ["memory_flagrun"]}
         assert len(not_run) == 1, "memory_check.main's --flags branch no longer imports memory_flagrun: re-judge the cut"
         walked = {path for _, path in todo}
         for _, path in todo:
-            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-            assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
-                f"{rel} is a guard, or in the package guards load by path: CONTRIBUTOR_NEVER does not fence it"
+            assert fenced(rel_of(path)), \
+                f"{rel_of(path)} is a guard, or in the package guards load by path: CONTRIBUTOR_NEVER does not fence it"
 
-        def imports_of(path: str):
-            """Each file under tools/fabric an import in `path` executes, but the one cut above."""
-            for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
-                if path == memory_check_py and isinstance(node, ast.Import) and node.lineno in not_run:
+        def edges_of(path: str):
+            """Each file `path` executes: what its imports run, but the one cut above, and what it loads by path."""
+            who = rel_of(path)
+            tree = ast.parse(open(path, encoding="utf-8").read())
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                    continue
+                where = f"{who}:{node.lineno}"
+                if path == memory_check_py and isinstance(node, ast.Import) and (node.lineno, node.col_offset) in not_run:
                     continue
                 if isinstance(node, ast.Import):
-                    yield from (f for a in node.names for f in executed(fabric_dir, a.name))
-                elif isinstance(node, ast.ImportFrom):
-                    base = fabric_dir
-                    if node.level:
-                        base = os.path.dirname(path)
-                        for _ in range(node.level - 1):
-                            base = os.path.dirname(base)
+                    for a in node.names:
+                        yield from absolute(path, a.name, where)
+                elif node.level:
+                    base = os.path.dirname(path)
+                    for _ in range(node.level - 1):
+                        base = os.path.dirname(base)
                     mod = node.module or ""
-                    yield from (executed(base, mod) if mod else [])
+                    found = executed(base, mod) if mod else executed(base, "__init__")
+                    assert found, f"{where}: the relative import of {'.' * node.level}{mod} executes no file"
+                    yield from found
                     yield from (f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name))
+                else:
+                    yield from absolute(path, node.module, where)
+                    yield from (f for a in node.names for f in absolute(path, f"{node.module}.{a.name}", where))
+            for line, text, target in loads_of(path, tree):
+                if target is None:
+                    assert (who, text) in BY_PATH_LOADS, (
+                        f"{who}:{line} loads {text} by path, which the walk cannot compute: build it from constants and "
+                        "__file__, or name it in BY_PATH_LOADS with the file it lands on")
+                    loads_used.add((who, text))
+                    target = os.path.join(ROOT, BY_PATH_LOADS[(who, text)][0])
+                assert os.path.isfile(target), f"{who}:{line} loads {text} by path, and {rel_of(target)} is no file"
+                yield os.path.normpath(target)
 
         while todo:
             who, path = todo.pop()
-            for f in imports_of(path):
-                rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
-                assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
-                    f"{who} imports {rel}, which CONTRIBUTOR_NEVER does not fence"
+            for f in edges_of(path):
+                rel = rel_of(f)
+                assert fenced(rel), f"{who} imports or loads {rel}, which CONTRIBUTOR_NEVER does not fence"
                 if f not in walked:
                     walked.add(f)
                     todo.append((rel, f))
         assert os.path.join(cli_dir, "table.py") in walked and os.path.join(fabric_dir, "agent_text.py") in walked, walked
-        for reached in ("memory_check.py", "agentd_unit.py", os.path.join("assembler", "links.py")):
+        for reached in ("memory_check.py", "agentd_unit.py", os.path.join("assembler", "links.py"),
+                        os.path.join("gzcoord", "carrier", "roster.py")):
             assert os.path.join(fabric_dir, reached) in walked, f"lint's walk never reached {reached}"
         assert os.path.join(fabric_dir, "memory_flagrun.py") not in walked, "the --flags cut was not applied"
-        assert not any(lint._rule_covers(n, "tools/fabric/cli/fabric.py") for n in lint.CONTRIBUTOR_NEVER), \
-            "no guard loads cli/fabric.py: it stays a contributor's"
+        assert not fenced("tools/fabric/cli/fabric.py"), "no guard loads cli/fabric.py: it stays a contributor's"
         # Every fenced module under tools/fabric is a root as well (j1659): what a fenced module imports runs in its
         # process, so a fence that stops at the file is a fence a contributor walks round. Unlike the guards' and lint's
-        # walk above, an edge out of the fence may be accepted here, by name and with its reason, and is then not
-        # followed; an entry no import still makes is stale and fails, so a justification cannot outlive its edge.
-        accepted_edges = {
-            ("tools/fabric/review_brief.py", "tools/fabric/github/"):
-                "checkpoint() and earlier_reviews() read a PR's reviews through devex-tooling's entry; fencing the "
-                "package takes that entry whole, the owner's decision (j1660)",
-            ("tools/fabric/review_brief.py", "tools/fabric/gh.py"):
-                "earlier_reviews() asks GitHub for the PR's author; follows github/ (j1660)",
-            ("tools/fabric/review_mcp/runner.py", "tools/fabric/process.py"):
-                "the one owner of process lifetime, which every spawning module calls; follows github/ (j1660)",
-            ("tools/fabric/review_mcp/sandbox.py", "tools/fabric/python_pin.py"):
-                "CONTRIBUTOR_SUPPLY: a contributor writes it only on a for/ branch this role folds and merges",
-        }
+        # walk above, an edge out of the fence may be accepted here, in ACCEPTED_EDGES by name and with its reason, and
+        # is then not followed; an entry no import still makes is stale and fails, so a justification cannot outlive
+        # its edge.
         roots = sorted(path for dp, _, fs in os.walk(fabric_dir) for path in (os.path.join(dp, f) for f in fs)
-                       if path.endswith(".py") and any(
-                           lint._rule_covers(n, os.path.relpath(path, ROOT).replace(os.sep, "/")) for n in lint.CONTRIBUTOR_NEVER))
+                       if path.endswith(".py") and fenced(rel_of(path)))
         assert LINT in roots and os.path.join(fabric_dir, "review_brief.py") in roots, "the fenced roots were not found"
         used, seen, todo = set(), set(roots), list(roots)
         while todo:
             path = todo.pop()
-            who = os.path.relpath(path, ROOT).replace(os.sep, "/")
-            for f in imports_of(path):
-                rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
-                if any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER):
+            who = rel_of(path)
+            for f in edges_of(path):
+                rel = rel_of(f)
+                if fenced(rel):
                     if f not in seen:
                         seen.add(f)
                         todo.append(f)
                     continue
-                edge = [e for e in accepted_edges if e[0] == who and lint._rule_covers(e[1], rel)]
-                assert edge, f"{who}, fenced, imports {rel}, which CONTRIBUTOR_NEVER does not fence: fence it or accept the edge"
+                edge = [e for e in ACCEPTED_EDGES if e[0] == who and lint._rule_covers(e[1], rel)]
+                assert edge, f"{who}, fenced, imports or loads {rel}, which CONTRIBUTOR_NEVER does not fence: fence it or accept the edge"
                 used.update(edge)
-        assert used == set(accepted_edges), f"accepted edges no import makes any more: {set(accepted_edges) - used}"
+        assert used == set(ACCEPTED_EDGES), f"accepted edges no import makes any more: {set(ACCEPTED_EDGES) - used}"
+        assert homes_used == set(IMPORT_HOMES), f"IMPORT_HOMES entries no import uses any more: {set(IMPORT_HOMES) - homes_used}"
+        assert loads_used == set(BY_PATH_LOADS), f"BY_PATH_LOADS entries no load makes any more: {set(BY_PATH_LOADS) - loads_used}"
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()
