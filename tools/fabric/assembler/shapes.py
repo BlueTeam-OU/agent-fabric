@@ -17,7 +17,8 @@ only the writer knows what it left; it names the files already written, and the 
 failure.
 
 A claim that is an earlier committed text of its section is dropped, with a report line, by drop_undoing_curation (below),
-from the tree's own git history; only a history git cannot read refuses the run."""
+from the tree's own git history, and for a project whose corpus is the operator's also from the project checkout's history
+before its pointer (earlier_home); only a history git cannot read refuses the run."""
 from __future__ import annotations
 
 import glob
@@ -29,6 +30,7 @@ import sys
 from collections import defaultdict
 from typing import Any
 from assembler.core import layout, report_files, CLASS_FILES, Run, in_report, hygiene_substitute, patterns_for, memory_ref, note_superseded
+import corpus_place
 from corrections import demote_headings, section_key
 from assembler.slices import parse_slice, read_existing_slice, claim_heading, claim_block, undated, is_retire
 from assembler.targets import existing_sections, slice_candidates, topic_stem
@@ -371,6 +373,41 @@ def committed_versions(path: str) -> list[tuple[dict[str, Any], dict[str, str]]]
     return versions
 
 
+def earlier_home(run: Run) -> str | None:
+    """For a project whose corpus the registry keeps in the operator, the project checkout the drain names, whose history
+    holds the slices' texts from before the move (agent-fabric ADR-075 §5 rule 7): the operator's copy begins at its copy
+    commit, so a curation made before it is seen nowhere else. None for any other project. HistoryUnreadable when the
+    checkout cannot answer: none named, its `.agent-fabric/memory` not the pointer of this project (it may still hold the
+    corpus itself, or another project's pointer), or a shallow clone, whose history stops short of the curation without
+    saying so. Not a repository at all is no history, as for any file in no repository."""
+    try:
+        form = layout.registry_memory_form(run.project)
+    except corpus_place.Misdeclared as exc:
+        raise HistoryUnreadable(f"project {run.project!r}: {exc}") from None
+    if form != corpus_place.OPERATOR:
+        return None
+    wc = layout.working_copy_for(run.project)
+    if not wc:
+        raise HistoryUnreadable(f"project {run.project!r} keeps its memory in the operator and no project checkout is named "
+                                "(--working-copy): the earlier texts of a slice are in that checkout's history")
+    try:
+        named = corpus_place.read_pointer(wc)
+    except corpus_place.Misdeclared as exc:
+        raise HistoryUnreadable(f"project {run.project!r}: {exc}") from None
+    if named != run.project:
+        raise HistoryUnreadable(f"project {run.project!r}: {corpus_place.pointer_file(wc)} is not the pointer for this project "
+                                f"({'no pointer' if named is None else 'it names ' + repr(named)}); the checkout {wc} is not the one "
+                                "whose history holds its slices' earlier texts")
+    shallow = _git(wc, "rev-parse", "--is-shallow-repository")
+    if shallow.returncode:
+        if not _no_history(shallow):
+            _unreadable(f"git rev-parse --is-shallow-repository in {wc}", shallow)
+    elif shallow.stdout.strip() == b"true":
+        raise HistoryUnreadable(f"project {run.project!r}: the checkout {wc} is a shallow clone, its history stops before the "
+                                "curations the guard must read; fetch the whole history (git fetch --unshallow)")
+    return wc
+
+
 def drop_undoing_curation(run: Run) -> int | None:
     """A claim that is an EARLIER committed text of its section, and not the text the section holds now, is the author's
     memory harvested again after someone edited the section by hand (a review-fix commit on the drain's branch, round 1 of a project's review,
@@ -382,13 +419,27 @@ def drop_undoing_curation(run: Run) -> int | None:
     1 when git cannot say, with nothing written."""
     versions: dict[str, list[tuple[dict[str, Any], dict[str, str]]]] = {}
     try:
-        for role, label, klass, topic, group in _groups(run):
+        groups = _groups(run)
+        home = earlier_home(run) if groups else None
+        corpus = layout.project_memory_root(run.project, home) if home else None
+
+        def earlier(path: str) -> str | None:
+            """`path` as the project checkout held it before the pointer, when it is a slice of the project's corpus."""
+            rel = os.path.relpath(path, corpus) if corpus else os.pardir
+            return None if rel == os.pardir or rel.startswith(os.pardir + os.sep) else os.path.join(corpus_place.pointer_file(home), rel)
+
+        for role, label, klass, topic, group in groups:
             stem = topic_stem(run, role, klass, topic)
             candidates = slice_candidates(run, role, klass, topic)
             # The topic file itself even when a curation deleted it: a removed slice has no candidate left to read.
             # A role's flat class file too, which holds a lone topic.
             flat = [] if role is None else [os.path.join(layout.class_home(klass, role, run.project), f"{CLASS_FILES[klass]}.md")]
             paths = list(dict.fromkeys([*candidates, *history_paths(stem + ".md", with_parts=True), *flat]))
+            # Each path of the operator's corpus has its twin in the checkout's history: the same slice before it moved.
+            twins = [t for t in (earlier(p) for p in paths) if t]
+            if (twin_stem := earlier(stem + ".md")):
+                twins += history_paths(twin_stem, with_parts=True)
+            paths = list(dict.fromkeys([*paths, *twins]))
             present = existing_sections(candidates)
             for claim in list(group):
                 if is_retire(claim) or (claim.get("merge_target") or "").strip():
