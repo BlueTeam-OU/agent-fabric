@@ -358,6 +358,24 @@ def stdlib_shadow(path: str) -> bool:
     return False
 
 
+def shadow_reason(excluding: list[str], path: str) -> str:
+    """Why `path` is refused as an import shadow, for a refusal's text; "" when it is none. `excluding` is the
+    entry's, whose `.py` rules a package or extension module stands in for."""
+    if bytecode(path):
+        return "bytecode, which the source loader takes in place of its source"
+    if stdlib_shadow(path):
+        return "named for a standard library module at an import root"
+    for r in excluding:
+        if shadows(r, path):
+            return f"imported in place of {r}"
+    return ""
+
+
+def shown_with_reasons(excluding: list[str], paths: list[str]) -> str:
+    """`paths` for a refusal, each import shadow followed by its reason in parentheses."""
+    return " ".join(f"{p} ({why})" if (why := shadow_reason(excluding, p)) else p for p in paths)
+
+
 def outside(entry: dict, paths: list[str]) -> list[str]:
     """The paths this entry does not admit; every path when there are none
     to judge (an amend or an empty commit is not a contribution). Bytecode
@@ -546,7 +564,7 @@ def hook(fabric_root: str, held: str) -> int:
     # commits already judged; an empty list is otherwise an amend.
     bad = [] if not staged and _merge_heads() else outside(entry, staged)
     if bad:
-        shown = " ".join(bad[:8]) + (f" … ({len(bad)} paths)" if len(bad) > 8 else "")
+        shown = shown_with_reasons(entry["excluding"], bad[:8]) + (f" … ({len(bad)} paths)" if len(bad) > 8 else "")
         problems.append(f"outside what {held} commits here: {shown}")
     if not problems:
         return 0

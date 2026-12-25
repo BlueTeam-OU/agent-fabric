@@ -211,6 +211,13 @@ def main() -> int:
           co.outside(sup_entry, ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
           == ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
     check("…and outside the entry's paths, anywhere: docs/x.pyo", co.bytecode("docs/x.pyo"))
+    check("a refusal says why each shadow is one (review of the j1651 branch, F4)",
+          co.shown_with_reasons(shadow_entry["excluding"], ["tools/fabric/ast.py", "tools/fabric/agent_text.abi3.so",
+                                                            "tools/fabric/x/__pycache__/y.pyc", "src/a.py"])
+          == "tools/fabric/ast.py (named for a standard library module at an import root) "
+             "tools/fabric/agent_text.abi3.so (imported in place of tools/fabric/agent_text.py) "
+             "tools/fabric/x/__pycache__/y.pyc (bytecode, which the source loader takes in place of its source) "
+             "src/a.py")
     check("a directory or non-.py rule shadows nothing: the exclusion covers what it always did",
           not co.shadows("tools/fabric/guards/", "tools/fabric/guards.py")
           and not co.shadows("tools/fabric/roots_bypass.json", "tools/fabric/roots_bypass.json/x"))
@@ -452,7 +459,9 @@ def main() -> int:
         with open(shadow, "w", encoding="utf-8") as f:
             f.write(body.replace("from . import table", "from .. import table"))
         r = attempt()
-        check("a package shadowing an excluded module: refused", r.returncode != 0 and "outside what python-dev" in r.stderr, r.stderr)
+        check("a package shadowing an excluded module: refused, saying why",
+              r.returncode != 0 and "outside what python-dev commits here: tools/fabric/cli/checks/__init__.py "
+              "(imported in place of tools/fabric/cli/checks.py)" in r.stderr, r.stderr)
         shutil.rmtree(os.path.join(fab, "tools", "fabric", "cli", "checks"), ignore_errors=True)
 
         # Review of #75, finding 1: an unstaged edit widening the entry, then
@@ -664,7 +673,8 @@ def main() -> int:
         commit_raw("tools/fabric/cli/checks/__init__.py", "shadow\n\nFabric-Role: python-dev")
         rc, o, e = ci()
         check("a package shadowing an excluded module fails the branch (review of #941, §2 item 1)",
-              rc == 1 and "shadow  [Fabric-Role: python-dev]" in e, o + e)
+              rc == 1 and "shadow  [Fabric-Role: python-dev]  import shadows: tools/fabric/cli/checks/__init__.py "
+              "(imported in place of tools/fabric/cli/checks.py)" in e, o + e)
         sh(fab, "reset", "-q", "--hard", "HEAD~1")
         shutil.rmtree(os.path.join(fab, "tools", "fabric", "cli", "checks"), ignore_errors=True)
         with auth_file(fab) as f:
