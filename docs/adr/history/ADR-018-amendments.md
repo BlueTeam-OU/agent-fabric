@@ -180,11 +180,20 @@ fenced path. The review reproduced both on Python 3.14.
 `D/<stem>.py` as also excluding anything under `D/<stem>/` and
 `D/<stem>` with an extension-module suffix, and refuses to every entry a
 module named for the standard library (`sys.stdlib_module_names`) at a
-directory the fence's code puts on `sys.path`: `tools/`, `tools/fabric/`,
-`tools/fabric/guards/`, `runtime/`, `runtime/claude-code/`,
-`runtime/claude-code/hooks/`, `tests/` and `bin/`. A module in a
+directory the fence's code puts on `sys.path` (`IMPORT_ROOTS`, read from
+every `sys.path` insert in fenced code and every fenced script's own
+directory): the repository root (CI's `python3 -` in
+`pr-counts.yml`), `bin/`, `runtime/`, `runtime/claude-code/`,
+`runtime/claude-code/hooks/`, `runtime/claude-code/managed/`, `tests/`,
+`tools/`, `tools/fabric/`, `tools/fabric/github/` and
+`tools/fabric/guards/`. The module is `<name>.py`, `<name>.pyc`, an
+extension module, or a package `<name>/__init__.*`; a directory without
+`__init__` is a namespace portion, which loses to the standard
+library, so `operator/` at the root stays admitted. A module in a
 package below them (`tools/fabric/control/queue.py`) is imported by its
-package name and stays admitted. A `<stem>.pyc` is not excluded: the
+package name and stays admitted. The extension suffixes are every
+`.<tag>.so`, not only the running interpreter's: CI judges on one
+Python and the hooks import on each host's pin. A `<stem>.pyc` is not excluded: the
 source outranks it. Nor is every `<stem>.*`: `roots_bypass.json` and
 `run.sh` are legitimate siblings of fenced modules.
 
@@ -199,3 +208,15 @@ flag changes nothing. `-I` would also drop user site. The verdict that
 counts is the guard in CI's authority step, which is main's copy run
 with `python3 -I` against the branch's paths. There, the importing tree
 is not the judged tree.
+
+The keyboard hook is no fence against this class. It imports the
+branch's working tree before it judges, so a planted shadow runs inside
+the contributor's own `pre-commit`: a broken one crashed it at
+`commit_hooks.py`'s `from fabric_cli import checks`. The hook still
+catches the accident. CI's authority step is what stops the intent.
+
+Left open, the same class: a same-named module at a root that fenced
+code puts ahead of a sibling's own directory (`guards/branch_size.py`
+puts `tools/fabric/` and `runtime/` first, then imports `common`), and a
+third-party name at a root (`jsonschema.py`). Closing either needs each
+root's import order. That is a design of its own, not an exclusion.
