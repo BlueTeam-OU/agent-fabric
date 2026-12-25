@@ -13,7 +13,7 @@ uses closure() below, so the two can never compute different closures.
 WHAT IT SAYS. Only engine paths (the branch's tools/fabric/ files), never the patterns: the operator is private and
 CI's logs are public. The boundary is read as arm_rules.load_config reads it (paths case-insensitive, exempt
 case-sensitive); the guard does not import arm_rules, which is devex-tooling's code and would put tools/fabric/github/
-under the guards' fence (test_lint), and the suite's test holds the two readings equal on the live arm.json.
+under the guards' fence (test_lint_fence), and the suite's test holds the two readings equal on the live arm.json.
 
 CLI:
   arm_closure_boundary.py <tree>     with AGENT_FABRIC_OPERATOR naming the operator's checkout. Exit 0 when every module

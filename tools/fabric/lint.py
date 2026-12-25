@@ -633,6 +633,9 @@ CONTRIBUTOR_NEVER = (
     "tests/run.py", "tests/static.py", "tests/run_python_suites.py",
     "tools/fabric/secretstore/lineage.py", "tests/test_lineage_fence.py",
     "tests/test_contributors.py", "tests/test_agent_fabric_dir_authority.py", "tests/test_charter_authority.py",
+    # The fence's own cases and the closure walk's tables (ACCEPTED_EDGES and the rest): in a contributor's tests/ they
+    # could accept its own edge or drop the case (#946 review round 7 §1, j1665).
+    "tests/test_lint_fence.py",
     "runtime/identity.py", "runtime/claude-code/",
     "bin/fabric-role", "tools/fabric/role.py", "tools/fabric/routing.py",
     "bin/fabric-review", "tools/fabric/review_brief.py", "tools/fabric/review_card.py",
@@ -646,7 +649,7 @@ CONTRIBUTOR_NEVER = (
     # the review class's read tools (review_brief asks their rule; the server is the only reader a review has), and the
     # loader routing.py takes runtime/identity.py through (j1659). github/ and gh.py, which the brief asks for a PR's
     # earlier reviews, are not here: they are devex-tooling's entry. They are two of the four edges out of the fence,
-    # with process.py and python_pin.py, that tests/test_lint.py's ACCEPTED_EDGES names, each with its reason.
+    # with process.py and python_pin.py, that tests/test_lint_fence.py's ACCEPTED_EDGES names, each with its reason.
     *(f"tools/fabric/{n}.py" for n in ("review_lines", "session_proc", "gzcoord/__init__", "gzcoord/paths")),
     "tools/fabric/review_mcp/",
     # The carrier release every account installs, and who it admits (ADR-064).
