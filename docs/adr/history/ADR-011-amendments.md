@@ -67,3 +67,14 @@ second secret that unlocks the rules alone. Both secrets were set on
 1c9ee436c: `scan_semantic_collisions` and `check_guards_are_wired` ran and
 passed. The owner's choice of 2026-12-21, a read through a credential the
 branch's code never reaches, stands; this states how it is kept.
+
+### Amendment 2026-12-25 — The key the rules travel under is rotated with the deploy key
+
+InterWeave's guard jobs hold `OPERATOR_RULES_KEY` while they run the branch's
+code, so the key keeps the rule files from the run's public log and not from
+the fleet's own branches: a branch could copy it out, and a copy decrypts every
+later run's log until the key changes. Rounds 3 and 4 of #956's review raised it
+as a risk, not a finding, and devex-tooling left it to this role to decide. Rule
+9 now says the owner rotates it with the deploy key, and at once when a branch
+is suspected of reading it out or a login that pushes to the project is
+withdrawn; §6 says the content stays off the log only until then.

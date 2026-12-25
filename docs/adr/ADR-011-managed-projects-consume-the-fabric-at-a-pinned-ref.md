@@ -135,7 +135,12 @@ and the indexes that match it.
    secret that unlocks those files alone; the guard jobs hold that
    second key, decrypt the files outside the workspace and hand them to
    the guards through their own settings (`AGENT_FABRIC_COLLISIONS_CONFIG`,
-   `AGENT_FABRIC_GUARDS_CONFIG`). Both secrets are the project's
+   `AGENT_FABRIC_GUARDS_CONFIG`). The guard jobs run the branch's code,
+   so the second key keeps the files from the public log, not from the
+   fleet's own branches, which could copy it out, and a key copied once
+   decrypts every later run's log: the owner rotates it with the deploy
+   key, and at once when a branch is suspected of reading it out or a
+   login that pushes to the project is withdrawn. Both secrets are the project's
    repository secrets, and Dependabot secrets too where Dependabot's
    pull requests run those guards. Nothing else of the operator leaves
    the reading job. A run without either key, a fork's pull request
@@ -161,7 +166,8 @@ and the indexes that match it.
   them, and the fleet's own branches, which carry the secrets, are the
   ones they gate. The operator commit `operator-ref` names becomes
   public in that project, and so does the ciphertext of its rule files
-  in the run's log; their content does not.
+  in the run's log; their content does not, unless the second key is
+  copied out, and then only until the owner rotates it.
 
 ## 7. Future Evolution
 
@@ -189,3 +195,4 @@ The body above reads current; each change's full note is in [history/ADR-011-ame
 | 2026-12-16 | A project's CI reads the operator at a pinned operator-ref | Scope, §2, §5 rule 3, rules 6–9 (new), §6: past step D, a project's CI checks out the operator at `.agent-fabric/operator-ref` with a read-only token the owner holds as an organisation secret |
 | 2026-12-21 | A public project's own tool rules come from the operator through a deploy key | Scope, §5 rules 7–9: a public project whose guards read their configuration from `projects/<id>/integration/gh/` holds `operator-ref`; its CI reads those files alone through a per-project read-only deploy key, copied out and the checkout removed before branch code; a run without the key fails those guards |
 | 2026-12-23 | A public project's tool rules never reach a job that runs branch code | §5 rule 9, §6: the deploy key is referenced by one job that runs no branch code; it hands the rule files to the guard jobs as job outputs, encrypted under a second secret those jobs hold; a run without either key fails those guards |
+| 2026-12-25 | The key the rules travel under is rotated with the deploy key | §5 rule 9, §6: the guard jobs run branch code, so the rules key hides the rules from the public log only; the owner rotates it with the deploy key, and at once on a suspected copy or a withdrawn login |

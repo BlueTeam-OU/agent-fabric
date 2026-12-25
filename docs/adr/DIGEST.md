@@ -380,9 +380,13 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-23 — the deploy key reaches only a job that runs no branch code;
   it hands the rule files to the guard jobs as job outputs encrypted under a
   second secret, and a run without either key fails those guards (§5 rule 9).
+- A 2026-12-25 — the guard jobs run branch code, so the rules key hides the
+  rules from the public log only; the owner rotates it with the deploy key,
+  and at once on a suspected copy or a withdrawn login (§5 rule 9, §6).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
   CI, project checkout, operator-ref, operator checkout, read token,
-  deploy key, public project, tool rules, collisions.json, guards.json.
+  deploy key, public project, tool rules, collisions.json, guards.json,
+  rules key, rotation.
 
 ### ADR-012 — Credentials (Accepted)
 
