@@ -14,3 +14,16 @@ back to the default is a project passing to another client. The owner's word, 20
 acceptance: only the operator is an operator, a customer is not, and a customer's memory keeps the
 organisation ADR-045 §5 rule 6 already gives it. Visibility is a setting a repository can change, and
 the guard already ignored it.
+
+### Amendment 2026-12-25 — The undo guard reads a moved slice's history in the project's checkout too
+
+§5 rule 7 is new. The drain drops a claim whose text is one a section held in an earlier commit, reading
+that history with git in the repository it writes. For a project in the operator form that repository is the
+operator, where the corpus begins at the commit that copied it; every curation made to a slice before then
+(a review's fix in place, a de-identification) is in the project's own history only, so the first drain after
+a move wrote the curated sections back to the text their authors' memories still held, and nothing reported it.
+The guard now reads both homes. Which checkout is the drain's word, as it is for every project half; one that
+holds no pointer may end before the move, and a shallow one before the curation, so either is refused rather
+than read as a history with nothing in it, which is the rule the guard already keeps for a history git cannot
+read. Carrying a list of earlier texts into the operator at the copy was the alternative: it is one more file
+to keep in step, and the history it would copy is already where the drain looks for the project's tree.

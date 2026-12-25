@@ -1989,4 +1989,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - Remits, taxonomy and hygiene files stay in the tree (§5 rule 6).
 - A 2026-12-21 — every project of the operator's own client, not only a
   public one (§5 rule 2).
-- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer.
+- A 2026-12-25 — the drain's undo guard reads a moved slice's earlier
+  texts in the project's checkout before the pointer too; no checkout
+  named, none holding the pointer, or a shallow one writes nothing for
+  that project (§5 rule 7).
+- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.
