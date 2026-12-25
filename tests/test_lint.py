@@ -3103,11 +3103,11 @@ IMPORT_HOMES = {
                    "third-party, never in the tree: validate_json() falls back to its own check when it is not installed"),
 }
 # By-path loads whose path the walk cannot compute from constants, __file__ and os.path (a root the caller passes, or
-# roots.engine_root() behind FABRIC_ROOT), keyed by the importer and the path's source text (a helper's whole call): the
-# file it lands on in this checkout, which is walked as any load is, and why that file.
+# roots.engine_root() behind FABRIC_ROOT), keyed by the importer and the path's source text (a name's assignment; a
+# helper's whole call): the file it lands on in this checkout, which is walked as any load is, and why that file.
 BY_PATH_LOADS = {
-    ("runtime/identity.py", "file"):
-        ("tools/fabric/workingcopy.py", "_workingcopy() joins FABRIC_ROOT ($AGENT_FABRIC_ROOT, else this checkout) to it"),
+    ("runtime/identity.py", "os.path.join(FABRIC_ROOT, 'tools', 'fabric', 'workingcopy.py')"):
+        ("tools/fabric/workingcopy.py", "FABRIC_ROOT is $AGENT_FABRIC_ROOT, else this checkout"),
     ("tools/fabric/layout.py", "os.path.join(FABRIC_ROOT, 'runtime', 'identity.py')"):
         ("runtime/identity.py", "FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
     ("tools/fabric/layout.py", "os.path.join(FABRIC_ROOT, 'tools', 'fabric', 'workingcopy.py')"):
@@ -3118,10 +3118,8 @@ BY_PATH_LOADS = {
     ("tools/fabric/role.py", "_load('fabric_identity', os.path.join(layout.FABRIC_ROOT, 'runtime', 'identity.py'))"):
         ("runtime/identity.py", "layout.FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
     ("tools/fabric/routing.py", "os.path.join(root or FABRIC_ROOT, 'runtime', 'identity.py')"):
-        ("runtime/identity.py", "_whose() takes the tree --fabric names, else FABRIC_ROOT, roots.engine_root()"),
-    ("tools/fabric/routing.py", "file"):
-        ("runtime/identity.py", "local_override_path() joins the tree it is given, else FABRIC_ROOT, to it, by "
-                                "paths.load_by_path or, without gzcoord, by spec"),
+        ("runtime/identity.py", "_whose() and local_override_path() take the tree they are given (--fabric), else "
+                                "FABRIC_ROOT, roots.engine_root()"),
 }
 # Edges out of the fence, accepted by name with their reason, and then not followed (j1659).
 ACCEPTED_EDGES = {
@@ -3258,12 +3256,12 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             return None
 
         def own(scope: ast.AST):
-            """The nodes of `scope` but those of the functions and classes nested in it."""
+            """The nodes of `scope` but those of the functions and classes nested in it (a lambda's are the scope's)."""
             todo = list(ast.iter_child_nodes(scope))
             while todo:
                 n = todo.pop()
                 yield n
-                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     todo.extend(ast.iter_child_nodes(n))
 
         def env_of(scope: ast.AST, outer: dict, bound: dict | None = None) -> dict:
@@ -3289,27 +3287,43 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             i, kw = BY_PATH_LOADERS[name]
             return call.args[i] if len(call.args) > i else next((k.value for k in call.keywords if k.arg == kw), None)
 
-        def loads_of(path: str, tree: ast.Module):
-            """(line, source text, file or None) for each file `path` executes by path: a loader's call, or the call of
-            a function of the module's own whose loader takes its path from a parameter, with the call's arguments. A
-            function no call in its module makes is judged where its loader is, as a path the walk cannot compute; the
-            fabric's own loaders (BY_PATH_LOADERS) are judged at their callers instead."""
-            module_env = env_of(tree, {"__file__": path})
+        def source_of(e: ast.expr, chain: list) -> str:
+            """The text a load's path is known by: a name's assignments in the nearest scope that binds it, so that an
+            entry names the path, never a variable a second load could share."""
+            if isinstance(e, ast.Name):
+                for scope in chain:
+                    binds = [n.value for n in own(scope) if isinstance(n, ast.Assign) and len(n.targets) == 1
+                             and isinstance(n.targets[0], ast.Name) and n.targets[0].id == e.id]
+                    if binds:
+                        return " | ".join(map(ast.unparse, binds))
+            return ast.unparse(e)
+
+        def wrappers_of(tree: ast.Module) -> dict:
+            """The module's functions whose loader takes its path from a parameter, with those loader calls, judged at
+            their callers: those a call in the module makes, and the fabric's own loaders (BY_PATH_LOADERS). Any other
+            is judged where its loader is, as a path the walk cannot compute."""
             local_calls = {c.func.id for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
-            wrappers, inner = {}, set()
+            out = {}
             for fn in tree.body:
                 if isinstance(fn, ast.FunctionDef) and (fn.name in local_calls or fn.name in BY_PATH_LOADERS):
                     params = {p.arg for p in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
                     calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and load_path(c) is not None
                              and any(isinstance(n, ast.Name) and n.id in params for n in ast.walk(load_path(c)))]
                     if calls:
-                        wrappers[fn.name] = (fn, calls)
-                        inner.update(map(id, calls))
+                        out[fn.name] = (fn, calls)
+            return out
 
-            def visit(scope: ast.AST, env: dict):
+        def loads_of(path: str, tree: ast.Module):
+            """(line, source text, file or None) for each file `path` executes by path: a loader's call, or the call of
+            one of the module's wrappers_of, with the call's arguments."""
+            module_env = env_of(tree, {"__file__": path})
+            wrappers = wrappers_of(tree)
+            inner = {id(c) for _, calls in wrappers.values() for c in calls}
+
+            def visit(scope: ast.AST, env: dict, chain: list):
                 for n in own(scope):
                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        yield from visit(n, env_of(n, env))
+                        yield from visit(n, env_of(n, env), [n, *chain])
                     elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in wrappers:
                         fn, calls = wrappers[n.func.id]
                         params = [p.arg for p in (*fn.args.posonlyargs, *fn.args.args)]
@@ -3319,15 +3333,25 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         for c in calls:
                             yield n.lineno, ast.unparse(n), value(load_path(c), callee), c
                     elif isinstance(n, ast.Call) and id(n) not in inner and load_path(n) is not None:
-                        yield n.lineno, ast.unparse(load_path(n)), value(load_path(n), env), n
+                        yield n.lineno, source_of(load_path(n), chain), value(load_path(n), env), n
 
-            for line, text, target, call in visit(tree, module_env):
+            for line, text, target, call in visit(tree, module_env, [tree]):
                 fn = call.func
                 if target is not None and (fn.attr if isinstance(fn, ast.Attribute) else fn.id) == "load_package":
                     target = os.path.join(target, "__init__.py")
                 yield line, text, target
 
         fenced = lambda rel: any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER)  # noqa: E731
+        # An entry lands on the file its path's text ends in, so it cannot claim one its load does not name.
+        for (who, text), (lands, _) in BY_PATH_LOADS.items():
+            joins = [c for c in ast.walk(ast.parse(text.split(" | ")[0], mode="eval"))
+                     if isinstance(c, ast.Call) and ast.unparse(c.func) == "os.path.join"]
+            tail = []
+            for a in reversed(joins[-1].args if joins else []):
+                if not (isinstance(a, ast.Constant) and isinstance(a.value, str)):
+                    break
+                tail.insert(0, a.value)
+            assert tail and lands.endswith("/".join(tail)), f"BY_PATH_LOADS ({who}, {text}): lands on {lands}"
         todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
         todo += [(f"cli/{f} (loaded by path by the guards)", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
                  if f.endswith(".py") and f != "fabric.py"]
@@ -3353,6 +3377,15 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             assert fenced(rel_of(path)), \
                 f"{rel_of(path)} is a guard, or in the package guards load by path: CONTRIBUTOR_NEVER does not fence it"
 
+        def no_wrapper(module: str, node: ast.ImportFrom, where: str):
+            # A wrapper is judged at its own module's calls: one imported and called elsewhere would be seen by neither
+            # module, and a fabric loader (BY_PATH_LOADERS) is judged wherever it is called.
+            theirs = wrappers_of(ast.parse(open(module, encoding="utf-8").read()))
+            for a in node.names:
+                assert a.name not in theirs or a.name in BY_PATH_LOADERS, (
+                    f"{where} imports {a.name}(), which loads by path from its parameters in {rel_of(module)}: call "
+                    "a loader of its own, or add it to BY_PATH_LOADERS")
+
         def edges_of(path: str):
             """Each file `path` executes: what its imports run, but the one cut above, and what it loads by path."""
             who = rel_of(path)
@@ -3373,10 +3406,14 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                     mod = node.module or ""
                     found = executed(base, mod) if mod else executed(base, "__init__")
                     assert found, f"{where}: the relative import of {'.' * node.level}{mod} executes no file"
+                    no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name))
                 else:
-                    yield from absolute(path, node.module, where)
+                    found = absolute(path, node.module, where)
+                    if found:
+                        no_wrapper(found[-1], node, where)
+                    yield from found
                     yield from (f for a in node.names for f in absolute(path, f"{node.module}.{a.name}", where))
             for line, text, target in loads_of(path, tree):
                 if target is None:
