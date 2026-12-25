@@ -159,3 +159,43 @@ The guard is `tools/fabric/guards/agent_fabric_dir_authority.py`
 (`base_links`, `through_base_links`), its suite
 `tests/test_agent_fabric_dir_authority.py`. CI runs main's copy of the
 guard, so the change lands before any pre-move branch is folded.
+
+### Amendment 2026-12-25 — What would be imported in place of an excluded module is excluded
+
+The blind review of #941 (§2 item 1) found that the fence names files
+and Python imports modules. Within one directory Python's path finder
+takes a package `<stem>/__init__.*` first, then an extension module
+(`<stem>.cpython-*.so`, `<stem>.abi3.so`, `<stem>.so`), then
+`<stem>.py`. So `tools/fabric/cli/checks/__init__.py` stands in for the
+fenced `tools/fabric/cli/checks.py`, and `tools/fabric/agent_text/__init__.py`
+for `tools/fabric/agent_text.py`, though neither path is in any rule.
+Lint, the guards and the hooks put `tools/fabric/` (and the other
+directories below) at the front of `sys.path`, so a module named for
+the standard library there, `tools/fabric/ast.py`, is imported in place
+of the standard library's. A contributor whose entry covers `tools/`
+could replace what lint and the commit hooks run without staging a
+fenced path. The review reproduced both on Python 3.14.
+
+`tools/fabric/guards/contributors.py` now reads an exclusion of
+`D/<stem>.py` as also excluding anything under `D/<stem>/` and
+`D/<stem>` with an extension-module suffix, and refuses to every entry a
+module named for the standard library (`sys.stdlib_module_names`) at a
+directory the fence's code puts on `sys.path`: `tools/`, `tools/fabric/`,
+`tools/fabric/guards/`, `runtime/`, `runtime/claude-code/`,
+`runtime/claude-code/hooks/`, `tests/` and `bin/`. A module in a
+package below them (`tools/fabric/control/queue.py`) is imported by its
+package name and stays admitted. A `<stem>.pyc` is not excluded: the
+source outranks it. Nor is every `<stem>.*`: `roots_bypass.json` and
+`run.sh` are legitimate siblings of fenced modules.
+
+Lint gives the same two findings on the tree, for every `.py` rule in
+`CONTRIBUTOR_NEVER`, whoever committed the path. It decides from the
+path listing alone, and the rule runs in agent-fabric's own CI.
+
+What was considered and not done: running lint with `-P` or `-I`, as
+the review suggested. `-P` drops only the script directory, and
+`lint.py` puts its own directory first on `sys.path` itself, so the
+flag changes nothing. `-I` would also drop user site. The verdict that
+counts is the guard in CI's authority step, which is main's copy run
+with `python3 -I` against the branch's paths. There, the importing tree
+is not the judged tree.

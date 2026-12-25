@@ -539,8 +539,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — `supplies`, the supply tier: for/<holder> only (§5 rule 8).
 - A 2026-12-05 — a pre-move contributor commit is read through the base's
   link; one that replaces the link is not (§5 rule 8).
+- A 2026-12-25 — what Python would import in place of an excluded
+  module, or a stdlib-named one on the fence's `sys.path`, is excluded
+  (§5 rule 8).
 - Keywords: pre-commit, commit-msg, locale carve-out, symlink,
-  never-list.
+  never-list, import shadowing.
 
 ### ADR-019 — Work arrives as pull requests: one open PR per agent and repository, the minimum of work commits to arm, the gate read before arming, no machine attribution, repository settings (Accepted)
 
