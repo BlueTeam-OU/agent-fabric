@@ -254,6 +254,20 @@ once decoded makes the run exit 1 under `TITLES WITH A LINE BREAK`,
 naming each memory and its agent: the memory is fixed at its source, or
 a slice of this project is held with `--hold` (a re-homed one cannot be).
 
+**Holding a project's half whole.** A role's domain slices land in the
+operator tree, and every project whose taxonomy binds the role lists
+each of them in its own `INDEX.md`. So a half is never held by
+discarding the tree its run assembled: the operator's half would land
+slices that the held project's index must list, and lint fails every
+later pull request there ("the index has drifted"; blueteam-fabric#29,
+2026-12-21). Either hold slices with `--hold` over a tree that lands,
+or, to hold the half whole, run `assemble.py --index-only` for that
+project (no claims, drain or bundle; it writes only the `INDEX.md` of
+each bound role whose domain holds slices, and of each role directory
+the project already keeps) and land those `INDEX.md` changes in the
+same landing as the operator's half. When neither is possible, the
+operator's half waits too.
+
 One `assemble.py --bundle` run per bundle, all with the drain's one
 `--stamp`, build one drain report: a run finding a report of the same
 stamp merges into it — roles and shared topics unioned, decisions (one
