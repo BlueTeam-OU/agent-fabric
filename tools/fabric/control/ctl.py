@@ -2310,6 +2310,13 @@ def _codex_sum(vals: list) -> int | None:
     return None if any(c is None for c in counts) else sum(counts)
 
 
+def window_pct(w: Any) -> str:
+    """A usage window's utilization as the op writes it (a number or none); any other value in a reply is not a figure, and
+    to_fixed would print `true` as 1% and a word as NaN%."""
+    u = dig(w, "utilization")
+    return pct(w) if u is None or u is UNDEFINED or (isinstance(u, (int, float)) and not isinstance(u, bool) and math.isfinite(u)) else "unknown"
+
+
 def _codex_rows(rs: list) -> list[str]:
     """`tokens --by account`, the Codex provider's rows (the op's `codex` section, ops/codex_stats.py), under the Claude
     ones: per ChatGPT account as the op names it (a 12-hex fingerprint, `unknown` when the run or sign-in named none), the
@@ -2326,7 +2333,12 @@ def _codex_rows(rs: list) -> list[str]:
         for name, a in (accounts.items() if isinstance(accounts, dict) else ()):
             if isinstance(a, dict) and isinstance(a.get("total"), dict):
                 by_account.setdefault(esc(name), []).append((r, a, dig(c, "usage", name)))
-    if not by_account and all(_codex_section(r) is not None for r in rs if r["status"] == "ok"):
+    # A reading the op could not take sits under an account row only when the op named an account; `unknown` has none when the
+    # whole section is a no-records one, and that silence would be the same output as a fleet without Codex.
+    unrowed = [(name, u) for _, c in answering for name, u in (c.get("usage").items() if isinstance(c.get("usage"), dict) else ())
+               if esc(name) not in by_account and isinstance(u, dict) and u.get("status") != "ok"]
+    n_skipped = _codex_sum(skipped)
+    if not by_account and not unrowed and n_skipped == 0 and all(_codex_section(r) is not None for r in rs if r["status"] == "ok"):
         return []
     head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "unreported"]
     lines = ["", f"{pad_end('codex account', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 10 if h == "unreported" else 8) for h in head)] if by_account else []
@@ -2345,11 +2357,12 @@ def _codex_rows(rs: list) -> list[str]:
         okay = [u for u in usage if u.get("status") == "ok" and isinstance(u.get("as_of"), str)]
         if okay:
             u = max(okay, key=lambda x: x["as_of"])
-            lines.append(trim_end(f"{pad_end('', 30)}   5h {pct(u.get('five_hour'))} resets {pad_end(esc(at(u.get('five_hour'))), 16)}  "
-                                  f"7d {pct(u.get('seven_day'))} resets {pad_end(esc(at(u.get('seven_day'))), 16)}  as of {esc(u['as_of'])[:16]}"))
+            lines.append(trim_end(f"{pad_end('', 30)}   5h {window_pct(u.get('five_hour'))} resets {pad_end(esc(at(u.get('five_hour'))), 16)}  "
+                                  f"7d {window_pct(u.get('seven_day'))} resets {pad_end(esc(at(u.get('seven_day'))), 16)}  as of {esc(u['as_of'])[:16]}"))
         else:
             lines.append(f"{pad_end('', 30)}   usage windows: {esc(nullish(usage[0].get('status'), 'unknown')) if usage else 'unknown'}")
-    n_skipped = _codex_sum(skipped)
+    for name, u in sorted(unrowed, key=lambda x: collate(esc(x[0]))):
+        lines.append(f"codex usage {esc(name)}: {esc(nullish(u.get('status'), 'unknown'))}")
     lines.append(f"codex: {_answered_codex(rs)}" + ("" if not n_skipped else f"; {n_skipped} log lines or files skipped, their requests are in no count")
                  + ("; skipped: unknown" if n_skipped is None else ""))
     return lines

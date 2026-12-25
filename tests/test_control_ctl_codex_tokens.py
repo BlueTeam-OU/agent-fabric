@@ -105,6 +105,21 @@ class CodexRows(unittest.TestCase):
         self.assertEqual(replies({"status": "no-records", "days": 7})[0]["tokens"]["codex"], "unknown")
         self.assertNotIn("days_series", replies({"status": "no-records", "days": 7})[0]["tokens"], "the other new fields stay absent from a no-records reply")
 
+    def test_a_no_records_section_with_skipped_files_or_an_unreadable_reading_is_said(self):
+        sec = {"status": "no-records", "days": 7, "skipped": 4, "usage": {"unknown": {"status": "unreadable", "error": "OSError"}}}
+        out = table(tokens(sec), tokens(sec))
+        self.assertIn("codex usage unknown: unreadable", out)
+        self.assertIn("8 log lines or files skipped", out)
+        skipped_only = table(tokens({"status": "no-records", "days": 7, "skipped": 2}))
+        self.assertIn("2 log lines or files skipped", skipped_only)
+        self.assertNotIn("codex", table(tokens({"status": "no-records", "days": 7, "skipped": 0})), "positive control: a known nothing stays silent")
+
+    def test_a_utilization_that_is_not_a_number_reads_unknown(self):
+        for bad, shown in ((True, "unknown"), ("abc", "unknown"), (float("nan"), "unknown"), (42, "42%"), (None, "-")):
+            with self.subTest(bad=bad):
+                t = table(tokens(section({A: acct(counts(1, 1, 0, 0, 1))}, {A: usage(window(bad), None)})))
+                self.assertRegex(next(r for r in t.splitlines() if "5h" in r), rf"5h\s+{shown}\s+resets")
+
     def test_the_claude_side_lines_of_silent_logins_stay_above_the_codex_block(self):
         rows = table(tokens(section({A: acct(counts(1, 1, 0, 0, 1))}))).splitlines()
         self.assertLess(next(i for i, r in enumerate(rows) if "tokens no-records" in r), next(i for i, r in enumerate(rows) if r.startswith("codex account")))
