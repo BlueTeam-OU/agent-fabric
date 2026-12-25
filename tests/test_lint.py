@@ -3181,13 +3181,14 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
             assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
                 f"{rel} is a guard, or in the package guards load by path: CONTRIBUTOR_NEVER does not fence it"
-        while todo:
-            who, path = todo.pop()
+
+        def imports_of(path: str):
+            """Each file under tools/fabric an import in `path` executes, but the one cut above."""
             for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
                 if path == memory_check_py and isinstance(node, ast.Import) and node.lineno in not_run:
                     continue
                 if isinstance(node, ast.Import):
-                    reached = [f for a in node.names for f in executed(fabric_dir, a.name)]
+                    yield from (f for a in node.names for f in executed(fabric_dir, a.name))
                 elif isinstance(node, ast.ImportFrom):
                     base = fabric_dir
                     if node.level:
@@ -3195,23 +3196,58 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         for _ in range(node.level - 1):
                             base = os.path.dirname(base)
                     mod = node.module or ""
-                    reached = executed(base, mod) if mod else []
-                    reached += [f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name)]
-                else:
-                    continue
-                for f in reached:
-                    rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
-                    assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
-                        f"{who} imports {rel}, which CONTRIBUTOR_NEVER does not fence"
-                    if f not in walked:
-                        walked.add(f)
-                        todo.append((rel, f))
+                    yield from (executed(base, mod) if mod else [])
+                    yield from (f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name))
+
+        while todo:
+            who, path = todo.pop()
+            for f in imports_of(path):
+                rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
+                assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
+                    f"{who} imports {rel}, which CONTRIBUTOR_NEVER does not fence"
+                if f not in walked:
+                    walked.add(f)
+                    todo.append((rel, f))
         assert os.path.join(cli_dir, "table.py") in walked and os.path.join(fabric_dir, "agent_text.py") in walked, walked
         for reached in ("memory_check.py", "agentd_unit.py", os.path.join("assembler", "links.py")):
             assert os.path.join(fabric_dir, reached) in walked, f"lint's walk never reached {reached}"
         assert os.path.join(fabric_dir, "memory_flagrun.py") not in walked, "the --flags cut was not applied"
         assert not any(lint._rule_covers(n, "tools/fabric/cli/fabric.py") for n in lint.CONTRIBUTOR_NEVER), \
             "no guard loads cli/fabric.py: it stays a contributor's"
+        # Every fenced module under tools/fabric is a root as well (j1659): what a fenced module imports runs in its
+        # process, so a fence that stops at the file is a fence a contributor walks round. Unlike the guards' and lint's
+        # walk above, an edge out of the fence may be accepted here, by name and with its reason, and is then not
+        # followed; an entry no import still makes is stale and fails, so a justification cannot outlive its edge.
+        accepted_edges = {
+            ("tools/fabric/review_brief.py", "tools/fabric/github/"):
+                "checkpoint() and earlier_reviews() read a PR's reviews through devex-tooling's entry; fencing the "
+                "package takes that entry whole, the owner's decision (j1660)",
+            ("tools/fabric/review_brief.py", "tools/fabric/gh.py"):
+                "earlier_reviews() asks GitHub for the PR's author; follows github/ (j1660)",
+            ("tools/fabric/review_mcp/runner.py", "tools/fabric/process.py"):
+                "the one owner of process lifetime, which every spawning module calls; follows github/ (j1660)",
+            ("tools/fabric/review_mcp/sandbox.py", "tools/fabric/python_pin.py"):
+                "CONTRIBUTOR_SUPPLY: a contributor writes it only on a for/ branch this role folds and merges",
+        }
+        roots = sorted(path for dp, _, fs in os.walk(fabric_dir) for path in (os.path.join(dp, f) for f in fs)
+                       if path.endswith(".py") and any(
+                           lint._rule_covers(n, os.path.relpath(path, ROOT).replace(os.sep, "/")) for n in lint.CONTRIBUTOR_NEVER))
+        assert LINT in roots and os.path.join(fabric_dir, "review_brief.py") in roots, "the fenced roots were not found"
+        used, seen, todo = set(), set(roots), list(roots)
+        while todo:
+            path = todo.pop()
+            who = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            for f in imports_of(path):
+                rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
+                if any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER):
+                    if f not in seen:
+                        seen.add(f)
+                        todo.append(f)
+                    continue
+                edge = [e for e in accepted_edges if e[0] == who and lint._rule_covers(e[1], rel)]
+                assert edge, f"{who}, fenced, imports {rel}, which CONTRIBUTOR_NEVER does not fence: fence it or accept the edge"
+                used.update(edge)
+        assert used == set(accepted_edges), f"accepted edges no import makes any more: {set(accepted_edges) - used}"
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()

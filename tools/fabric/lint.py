@@ -642,6 +642,12 @@ CONTRIBUTOR_NEVER = (
     ".claude/", "tools/fabric/fabric_settings.py",
     # Derives a re-review's brief, as review_brief.py renders one.
     "tools/fabric/review_rounds.py",
+    # What review_brief.py and routing.py import, run in their process: the brief's finding lines and session lookup,
+    # the review class's read tools (review_brief asks their rule; the server is the only reader a review has), and the
+    # loader routing.py takes runtime/identity.py through (j1659). github/ and gh.py, which the brief asks for a PR's
+    # earlier reviews, are not here: they are devex-tooling's entry, an exposure test_lint names (ACCEPTED_EDGES).
+    *(f"tools/fabric/{n}.py" for n in ("review_lines", "session_proc", "gzcoord/__init__", "gzcoord/paths")),
+    "tools/fabric/review_mcp/",
     # The carrier release every account installs, and who it admits (ADR-064).
     *CARRIER_FENCE,
     # GitHub's published host keys, appended to every account's known_hosts.
