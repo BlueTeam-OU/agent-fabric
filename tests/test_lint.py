@@ -3348,13 +3348,17 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                 parsed[path] = ast.parse(open(path, encoding="utf-8").read())
             return parsed[path]
 
+        def defined_in(path: str) -> set:
+            return {n.name for n in tree_of(path).body
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+
         def wrappers_in(path: str) -> dict:
             if path not in wrapped:
                 wrapped[path] = wrappers_of(tree_of(path))
             return wrapped[path]
 
-        # Attribute calls not judged as a wrapper's (a receiver no import names, a local, self, a call's result; or a
-        # module with no wrapper by that name, which an assignment could still bind to one), by name: one whose name
+        # Attribute calls not judged as a wrapper's (a receiver no import names or with no one home, a local, self, a
+        # call's result; or a tree module that binds the name otherwise than by def or class), by name: one whose name
         # is a wrapper of any walked module is refused once the walks are done, as the walk cannot say whose it is.
         unresolved = []
 
@@ -3386,9 +3390,10 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         if home and n.func.attr in wrappers_in(home):
                             yield from called(n, wrappers_in(home)[n.func.attr], env,
                                               env_of(tree_of(home), {"__file__": home}))
-                        elif home is None:
-                            # Only a receiver no import binds is unknown: one bound outside the tree ("") or to a
-                            # tree module without that wrapper is resolved, and json.load is not status.load (#946 F4).
+                        elif home is None or (home and n.func.attr not in defined_in(home)):
+                            # Resolved, and not recorded, only when the receiver's one home is outside the tree ("":
+                            # json.load is not status.load, #946 F4) or defines the name itself as a def or class that
+                            # is not a wrapper; a name the home binds by assignment or import could be one (#946 F5).
                             unresolved.append((f"{rel_of(path)}:{n.lineno}", ast.unparse(n), n.func.attr))
                     elif isinstance(n, ast.Call) and id(n) not in inner and load_path(n) is not None:
                         yield n.lineno, source_of(load_path(n), chain), value(load_path(n), env), n
@@ -3458,7 +3463,13 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             who = rel_of(path)
             tree = tree_of(path)
             # The name each import binds to the module it names ("" outside the tree), for loads_of's attribute calls.
-            aliases = {}
+            # Every home a name is bound to is kept: the map is one per file, so a second binding elsewhere in it would
+            # otherwise decide what a call in another scope reaches (#946 F6).
+            bindings: dict[str, set] = {}
+
+            def bind(pairs):
+                for k, f in pairs:
+                    bindings.setdefault(k, set()).add(f)
             for node in ast.walk(tree):
                 where = f"{who}:{getattr(node, 'lineno', 0)}"
                 if isinstance(node, ast.Call) and (node.func.attr if isinstance(node.func, ast.Attribute)
@@ -3484,7 +3495,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         parts = a.name.split(".")
                         bound = {a.asname: a.name} if a.asname else {
                             ".".join(parts[:i]): ".".join(parts[:i]) for i in range(1, len(parts) + 1)}
-                        aliases.update({k: f for k, d in bound.items() if (f := module_file(path, d)) is not None})
+                        bind((k, f) for k, d in bound.items() if (f := module_file(path, d)) is not None)
                 elif node.level:
                     base = os.path.dirname(path)
                     for _ in range(node.level - 1):
@@ -3495,16 +3506,22 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                     no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name))
-                    aliases.update({a.asname or a.name: f for a in node.names
-                                    if (f := exact(base, f"{mod}.{a.name}" if mod else a.name))})
+                    bind((a.asname or a.name, f) for a in node.names
+                                 if (f := exact(base, f"{mod}.{a.name}" if mod else a.name)))
                 else:
                     found = absolute(path, node.module, where)
                     if found:
                         no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in absolute(path, f"{node.module}.{a.name}", where))
-                    aliases.update({a.asname or a.name: f for a in node.names
-                                    if (f := module_file(path, f"{node.module}.{a.name}")) is not None})
+                    bind((a.asname or a.name, f) for a in node.names
+                                 if (f := module_file(path, f"{node.module}.{a.name}")) is not None)
+            # A name bound to two homes, or also assigned or a parameter somewhere in the file, has no one home: it is
+            # left out, so a wrapper's name called on it is unknown and refused, never judged against the wrong module.
+            local = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            local |= {a.arg for n in ast.walk(tree) if isinstance(n, ast.arguments)
+                      for a in (*n.posonlyargs, *n.args, *n.kwonlyargs, n.vararg, n.kwarg) if a is not None}
+            aliases = {k: next(iter(fs)) for k, fs in bindings.items() if len(fs) == 1 and k not in local}
             for line, text, target in loads_of(path, tree, aliases):
                 if target is None:
                     assert (who, text) in BY_PATH_LOADS, (
@@ -3558,7 +3575,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             f"DYNAMIC_IMPORTS entries no import makes any more: {set(DYNAMIC_IMPORTS) - dynamic_used}"
         names = {n for f in walked | seen for n in wrappers_in(f)} - set(BY_PATH_LOADERS)
         hidden = sorted({(where, text) for where, text, attr in unresolved if attr in names})
-        assert not hidden, (f"calls of a loader wrapper's name on a receiver no import names, so the walk cannot say "
+        assert not hidden, (f"calls of a loader wrapper's name on a receiver the walk cannot tie to one module's def, so it cannot say "
                             f"whose wrapper it is or what it loads: {hidden}; call the wrapper on the module an import binds")
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
