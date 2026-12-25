@@ -197,6 +197,15 @@ Python and the hooks import on each host's pin. Not every `<stem>.*`
 is excluded: `roots_bypass.json` and `run.sh` are legitimate siblings
 of fenced modules.
 
+The standard library's names are, for the same reason, not only the
+judging interpreter's: CI's runner Python is older than the pin, and a
+name only the pin has (`annotationlib` in 3.14) would pass there and
+be imported where the hooks run. `tools/fabric/guards/stdlib_names.py`
+holds the pin's `sys.stdlib_module_names` and the top-level modules
+3.11 to 3.13 removed, generated; the guard takes it with the running
+interpreter's, refuses when it cannot read it, and the suite fails
+when a Python's names are not all in it (review F2).
+
 Bytecode is refused to every entry, anywhere in the tree: a path in a
 `__pycache__/` directory or ending `.pyc` or `.pyo`. The source loader
 reads `__pycache__/<stem>.cpython-<tag>.pyc` in place of `<stem>.py`,

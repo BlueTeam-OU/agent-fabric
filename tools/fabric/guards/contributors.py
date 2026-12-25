@@ -48,6 +48,7 @@ supply commit needs an owner-role commit beside it.
 from __future__ import annotations
 
 import importlib.machinery
+import importlib.util
 import json
 import os
 import pwd
@@ -299,23 +300,60 @@ def _module_suffix(suffix: str) -> bool:
     return suffix in importlib.machinery.all_suffixes() or _extension_shaped(suffix)
 
 
+# The standard library's names, as a module beside this guard rather than only the judging interpreter's
+# sys.stdlib_module_names: CI judges with the runner's /usr/bin/python3, older than the hosts' pin, and a name only the
+# pin has (annotationlib, compression in 3.14) would pass the judge and then be imported in the library's place where
+# the hooks run. Generated from the pin's sys.stdlib_module_names with the top-level modules 3.11 to 3.13 removed
+# (an older judge still has them); the running interpreter's names are added, and the suite fails naming any of them
+# missing there, so a new Python is listed before it judges. A generated module of its own, not a constant here: it
+# is regenerated whole; a .py, not a data file, so it travels wherever this guard's modules are copied (a scratch
+# fabric copies only .py, githook_fixtures.copy_fabric_modules); in guards/, which every contributor entry excludes and
+# CI's `git archive origin/main tools/fabric` carries. Loaded by path, as lint loads this guard, so no sys.path entry
+# decides which file it is. Missing or malformed, it raises: an unreadable list never narrows the fence to the
+# judge's own names.
+STDLIB_NAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stdlib_names.py")
+_stdlib_names: frozenset[str] | None = None
+
+
+class StdlibNamesUnreadable(RuntimeError):
+    pass
+
+
+def stdlib_names() -> frozenset[str]:
+    """The committed standard-library names with the running interpreter's; raises StdlibNamesUnreadable."""
+    global _stdlib_names
+    if _stdlib_names is None:
+        try:
+            spec = importlib.util.spec_from_file_location("fabric_stdlib_names", STDLIB_NAMES)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            names = module.NAMES
+        except Exception as exc:  # any failure to read it is a refusal, never the judge's names alone
+            raise StdlibNamesUnreadable(f"{STDLIB_NAMES}: {exc}") from exc
+        if not isinstance(names, tuple) or not names or not all(isinstance(n, str) and n for n in names):
+            raise StdlibNamesUnreadable(f"{STDLIB_NAMES}: NAMES is no tuple of module names")
+        _stdlib_names = frozenset(names) | sys.stdlib_module_names
+    return _stdlib_names
+
+
 def stdlib_shadow(path: str) -> bool:
     """Whether `path` is a top-level module named as a standard-library one at an IMPORT_ROOTS directory, which the
     guards, lint and the hooks would import in place of the library's: `R<name>.py`, `.pyc` (sourceless, a module of
     its own with no `.py` beside it) or an extension, or `R<name>/__init__.*`. A directory without an `__init__` is
     a namespace portion, which loses to the library, so other files under it are not judged here: that keeps an
     operator/ tree (the stdlib's `operator`, ADR-045) at the checkout's top what it was."""
+    known = stdlib_names()
     for root in IMPORT_ROOTS:
         if not path.startswith(root):
             continue
         head, sep, tail = path[len(root):].partition("/")
         if sep:
-            if head in sys.stdlib_module_names and "/" not in tail and tail.startswith("__init__.") \
+            if head in known and "/" not in tail and tail.startswith("__init__.") \
                     and _module_suffix(tail[len("__init__"):]):
                 return True
             continue
         name, dot, _ = head.partition(".")
-        if dot and name in sys.stdlib_module_names and _module_suffix(head[len(name):]):
+        if dot and name in known and _module_suffix(head[len(name):]):
             return True
     return False
 

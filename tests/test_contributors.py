@@ -202,6 +202,48 @@ def main() -> int:
           not co.shadows("tools/fabric/guards/", "tools/fabric/guards.py")
           and not co.shadows("tools/fabric/roots_bypass.json", "tools/fabric/roots_bypass.json/x"))
 
+    print("the standard library's names: the committed list with the judge's own (review of the j1651 branch, F2)")
+    from guards import stdlib_names
+    committed = frozenset(stdlib_names.NAMES)
+    unlisted = sorted(sys.stdlib_module_names - committed)
+    check(f"guards/stdlib_names.py lists every name of this Python {sys.version.split()[0]} (regenerate it if not)",
+          not unlisted, " ".join(unlisted))
+    check("…and 3.11-3.13's removed ones an older judge has", {"imp", "distutils", "asyncore", "lib2to3", "telnetlib",
+                                                                 "cgi", "binhex"} <= committed)
+    # A judge whose own names lack one (an older Python on a 3.14 name, or any Python on a removed one) still refuses
+    # it: the running names are taken away and the committed file alone decides.
+    real_sys, real_file = co.sys, co.STDLIB_NAMES
+    try:
+        co.sys, co._stdlib_names = type("Judge", (), {"stdlib_module_names": frozenset()}), None
+        check("a judge that knows no name refuses tools/fabric/annotationlib.py and imp.py from the list",
+              refused("tools/fabric/annotationlib.py") and refused("tools/fabric/imp.py")
+              and refused("tools/fabric/compression/__init__.py"))
+        co._stdlib_names = None
+        co.STDLIB_NAMES = os.path.join(tempfile.gettempdir(), "no-such-stdlib_names.py")
+        try:
+            co.outside(shadow_entry, ["tools/fabric/notes.md"])
+            raised = ""
+        except co.StdlibNamesUnreadable as exc:
+            raised = str(exc)
+        check("a missing list raises, never falls back to the judge's names", "no-such-stdlib_names.py" in raised,
+              raised)
+        for body, said in (("NAMES = ()\n", "no tuple of module names"), ("NAMES = (\n", "never closed"),
+                           ("OTHER = 1\n", "NAMES")):
+            co._stdlib_names = None
+            bad = tempfile.NamedTemporaryFile("w", suffix=".py", delete=False)
+            with bad:
+                bad.write(body)
+            co.STDLIB_NAMES = bad.name
+            try:
+                co.stdlib_shadow("tools/fabric/json.py")
+                raised = ""
+            except co.StdlibNamesUnreadable as exc:
+                raised = str(exc)
+            os.unlink(bad.name)
+            check(f"…and a malformed one ({body.strip()}) too", said in raised, raised)
+    finally:
+        co.sys, co.STDLIB_NAMES, co._stdlib_names = real_sys, real_file, None
+
     print("why: a package beside a module of the same name is what Python imports")
     planted = tempfile.mkdtemp(prefix="shadow-")
     try:
