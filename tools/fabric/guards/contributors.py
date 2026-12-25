@@ -251,8 +251,15 @@ def _covers(rule: str, path: str) -> bool:
 # THE IMPORT SHADOW (review of #941, §2 item 1). Within one directory Python's FileFinder takes a regular package
 # `<name>/__init__.*` first, then an extension module, then `<name>.py` (extensions are listed before source in
 # importlib's loaders), so a path no file rule names can stand in for one that is fenced: tools/fabric/cli/checks/
-# __init__.py is what `checks` imports, not the fenced checks.py beside it. A `.pyc` beside the `.py` is not: the
-# source loader comes before the sourceless one.
+# __init__.py is what `checks` imports, not the fenced checks.py beside it. Bytecode is the other way in: the source
+# loader reads `__pycache__/<stem>.cpython-<tag>.pyc` in place of `<stem>.py`, and an unchecked-hash one (PEP 552) is
+# never compared with the source, so a committed cache file runs instead of the fenced module beside it.
+
+
+def bytecode(path: str) -> bool:
+    """Whether `path` is bytecode, which no one commits as source: anything in a `__pycache__/` directory, or ending
+    `.pyc` or `.pyo`, anywhere in the tree. It is outside every entry, supplies included (see outside())."""
+    return "__pycache__" in path.split("/") or path.endswith((".pyc", ".pyo"))
 
 def _extension_shaped(suffix: str) -> bool:
     """Whether `suffix`, what follows a module's stem, names an extension module. Every `.<tag>.so`, not only this
@@ -315,12 +322,13 @@ def stdlib_shadow(path: str) -> bool:
 
 def outside(entry: dict, paths: list[str]) -> list[str]:
     """The paths this entry does not admit; every path when there are none
-    to judge (an amend or an empty commit is not a contribution). A stdlib
-    shadow is outside every entry, its supplies included; a shadow of an
-    excluded module is excluded with it, as the module itself would be."""
+    to judge (an amend or an empty commit is not a contribution). Bytecode
+    and a stdlib shadow are outside every entry, its supplies included; a
+    shadow of an excluded module is excluded with it, as the module itself
+    would be."""
     if not paths:
         return ["(no path staged: an amend or an empty commit)"]
-    return [p for p in paths if stdlib_shadow(p) or (not supplied(entry, [p])
+    return [p for p in paths if bytecode(p) or stdlib_shadow(p) or (not supplied(entry, [p])
             and (not any(_covers(r, p) for r in entry["paths"])
                  or any(_covers(r, p) or shadows(r, p) for r in entry["excluding"])))]
 

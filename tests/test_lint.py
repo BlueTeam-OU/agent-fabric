@@ -3295,9 +3295,9 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
 
 
 def case_no_tracked_path_shadows_a_fenced_or_stdlib_module() -> None:
-    """ADR-018 §5 rule 8 (review of #941, §2 item 1): a tracked path Python would import in place of a fenced
-    module of CONTRIBUTOR_NEVER, or of the standard library's at a directory fenced code puts first, is a finding,
-    judged from the listing alone; the fabric's own tree has none."""
+    """ADR-018 §5 rule 8 (review of #941, §2 item 1): tracked bytecode anywhere, or a tracked path Python would
+    import in place of a fenced module of CONTRIBUTOR_NEVER, or of the standard library's at a directory fenced code
+    puts first, is a finding, judged from the listing alone, one per path; the fabric's own tree has none."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
     lint = importlib.util.module_from_spec(spec)
@@ -3308,7 +3308,9 @@ def case_no_tracked_path_shadows_a_fenced_or_stdlib_module() -> None:
         "tools/fabric/hidden_unicode.cpython-314-x86_64-linux-gnu.so": "in place of tools/fabric/hidden_unicode.py",
         "tools/fabric/ast.py": "standard library",
         "tools/fabric/guards/json/__init__.py": "standard library",
-        "tests/os.pyc": "standard library",
+        "tests/os.pyc": "bytecode",
+        "tools/fabric/cli/__pycache__/checks.cpython-314.pyc": "bytecode",
+        "runtime/deep/x.pyo": "bytecode",
     }
     near = ("tools/fabric/agent_text.py", "tools/fabric/roots_bypass.json", "tools/fabric/control/queue.py",
             "tools/fabric/agent_text_helpers.py", "tools/fabric/ast/notes.md", "operator/policies/authority.json")
@@ -3316,7 +3318,7 @@ def case_no_tracked_path_shadows_a_fenced_or_stdlib_module() -> None:
         for p in (*planted, *near):
             write(os.path.join(root, p), "x\n")
         subprocess.run(["git", "-C", root, "init", "-q"], check=True, env=git_env())
-        subprocess.run(["git", "-C", root, "add", "-A"], check=True, env=git_env())
+        subprocess.run(["git", "-C", root, "add", "-A", "-f"], check=True, env=git_env())
         got = lint.import_shadow_findings(root)
         for p, said in planted.items():
             assert any(f.startswith(f"{p}: ") and said in f for f in got), (p, got)

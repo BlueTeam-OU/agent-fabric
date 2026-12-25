@@ -180,14 +180,24 @@ def main() -> int:
     for p in ("tools/fabric/control/queue.py", "tools/fabric/control/secrets.py", "tools/fabric/jobsparts/queue.py",
               "tools/fabric/launcher/secrets.py", "tools/fabric/agent_text_helpers.py",
               "tools/fabric/roots_bypass_extra.py", "tools/fabric/run.sh", "tools/fabric/agent_text.md",
-              "tools/fabric/agent_text.pyc", "tools/fabric/astro.py", "tools/fabric/ast/notes.md",
+              "tools/fabric/astro.py", "tools/fabric/ast/notes.md",
               "tools/fabric/ast/__init__.md",
-              "tools/fabric/sub/json.py", "tests/fixtures/os.py"):
+              "tools/fabric/sub/json.py", "tests/fixtures/os.py", "tools/fabric/pycache.md", "tools/fabric/x.pyc.md"):
         check(f"admitted: {p}", co.outside(shadow_entry, [p]) == [], str(co.outside(shadow_entry, [p])))
     check("an operator/ tree at the checkout's top is no stdlib shadow: a namespace directory loses to the library",
           not co.stdlib_shadow("operator/policies/authority.json"))
     check("a stdlib shadow outside the entry's paths is still outside (runtime/ is not python-dev's here)",
           refused("runtime/os.py"))
+    # Bytecode (review of the j1651 branch, F1): anywhere, whatever the entry covers or supplies. Mutation: bytecode()'s
+    # __pycache__ test off fails __pycache__/notes.txt (the cache files still end .pyc); its suffix test off fails
+    # agent_text.pyc, x.pyo and docs/x.pyo.
+    for p in ("tools/fabric/cli/__pycache__/checks.cpython-314.pyc", "tools/fabric/control/__pycache__/queue.cpython-314.pyc",
+              "tools/fabric/__pycache__/notes.txt", "tools/fabric/agent_text.pyc", "tests/deep/er/x.pyo"):
+        check(f"refused as bytecode: {p}", refused(p))
+    check("…through supplies too",
+          co.outside(sup_entry, ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
+          == ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
+    check("…and outside the entry's paths, anywhere: docs/x.pyo", co.bytecode("docs/x.pyo"))
     check("a directory or non-.py rule shadows nothing: the exclusion covers what it always did",
           not co.shadows("tools/fabric/guards/", "tools/fabric/guards.py")
           and not co.shadows("tools/fabric/roots_bypass.json", "tools/fabric/roots_bypass.json/x"))
@@ -204,6 +214,19 @@ def main() -> int:
                             "import agent_text; print(agent_text.WHO)", planted],
                            capture_output=True, text=True, timeout=60)
         check("the package, not agent_text.py", r.stdout.strip() == "package", r.stdout + r.stderr)
+        # An unchecked-hash cache file is never compared with its source: the source loader runs it in its place.
+        cached = os.path.join(planted, "cached.py")
+        with open(cached, "w") as f:
+            f.write("WHO = 'cache'\n")
+        subprocess.run([sys.executable, "-I", "-c", "import py_compile, sys; py_compile.compile(sys.argv[1], "
+                        "invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH, doraise=True)", cached],
+                       capture_output=True, timeout=60, check=True)
+        with open(cached, "w") as f:
+            f.write("WHO = 'source'\n")
+        r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "import cached; print(cached.WHO)", planted],
+                           capture_output=True, text=True, timeout=60)
+        check("an unchecked-hash __pycache__ file, not cached.py", r.stdout.strip() == "cache", r.stdout + r.stderr)
     finally:
         shutil.rmtree(planted, ignore_errors=True)
 
@@ -305,6 +328,10 @@ def main() -> int:
         # the hooks' modules, every one of tools/fabric/ (ADR-040 rule 5: a fixture that copies the scripts copies their
         # modules); a list kept here went stale when a checker loaded a new module (bf9c1302, j906)
         githook_fixtures.copy_fabric_modules(HERE, fab)
+        # The hooks write their caches into the scratch tree as they run; ignored as the fabric's own .gitignore does,
+        # or `add -A` stages them and the fence refuses every commit as bytecode.
+        with open(os.path.join(fab, ".gitignore"), "w") as f:
+            f.write("__pycache__/\n")
         with auth_file(fab) as f:
             json.dump(AUTHORITY, f)
         # The owner role is the operator clone's beside the hooks' checkout (commit_hooks.owner_role), which refuses a

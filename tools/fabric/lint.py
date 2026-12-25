@@ -705,15 +705,19 @@ def _contributors_guard():
 
 
 def import_shadow_findings(root: str) -> list[str]:
-    """Every tracked path Python would import in place of a fenced module (a package or an extension beside a `.py`
-    rule of CONTRIBUTOR_NEVER) or of a standard-library one (a top-level module at a directory fenced code puts first
-    on sys.path), as guards/contributors.py judges a contributor's commit (review of #941, §2 item 1). From the
+    """Every tracked bytecode path, and every one Python would import in place of a fenced module (a package or an
+    extension beside a `.py` rule of CONTRIBUTOR_NEVER) or of a standard-library one (a top-level module at a
+    directory fenced code puts first on sys.path), as guards/contributors.py judges a contributor's commit (review of #941, §2 item 1). From the
     listing alone: nothing of the judged tree is imported to decide it. An engine rule, whatever the operator: the
     shapes are the engine's own tree."""
     co = _contributors_guard()
     fenced = [n for n in CONTRIBUTOR_NEVER if n.endswith(".py")]
     out = []
     for p in _tracked(root):
+        if co.bytecode(p):
+            out.append(f"{p}: bytecode, which the source loader takes in place of its source; no one commits it "
+                       "(ADR-018 §5 rule 8)")
+            continue
         for n in fenced:
             if co.shadows(n, p):
                 out.append(f"{p}: imported in place of {n}, which no contributor commits (ADR-018 §5 rule 8)")

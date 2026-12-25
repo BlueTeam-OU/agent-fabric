@@ -197,8 +197,11 @@ record says so rather than claim otherwise.
    would import in its place: anything under `D/<stem>/` and
    `D/<stem>` with an extension-module suffix. A module named for the
    standard library, at a directory the fence's code puts on
-   `sys.path`, is in no entry. Lint gives both as findings on the
-   tree (A 2026-12-25).
+   `sys.path`, is in no entry. Nor is bytecode anywhere in the tree,
+   a path in a `__pycache__/` directory or ending `.pyc` or `.pyo`:
+   the source loader takes a cache file in place of its source, and
+   an unchecked-hash one is never compared with it. Lint gives all
+   three as findings on the tree (A 2026-12-25).
 
 ## 6. Consequences
 
@@ -271,4 +274,4 @@ The body above reads current; each change's full note is in [history/ADR-018-ame
 | 2026-10-18 | The shared prompt pieces' renderings are language-culture's | §5 rule 5: `identities/prompt/locale/<suffix>/` falls under the locale carve-out as `language-culture`'s (ADR-060) |
 | 2026-11-07 | A supply tier between a contributor's paths and the fence | §5 rule 8: an entry's `supplies` admits supply-tier paths on a for/<holder> branch only; CI requires an owner-role commit beside them; lint splits the never-list into hard and supply |
 | 2026-12-05 | A contributor commit from before a move is read through the base's link | §5 rule 8: CI judges a path under a base symlink at the link's target when the commit was made where the path was no link; a commit that replaces the link is judged as written |
-| 2026-12-25 | What would be imported in place of an excluded module is excluded | §5 rule 8: an exclusion of `D/<stem>.py` covers `D/<stem>/` and its extension modules; a stdlib-named module at a directory the fence's code puts on `sys.path` is in no entry; lint finds both in the tree |
+| 2026-12-25 | What would be imported in place of an excluded module is excluded | §5 rule 8: an exclusion of `D/<stem>.py` covers `D/<stem>/` and its extension modules; a stdlib-named module at a directory the fence's code puts on `sys.path`, and tracked bytecode anywhere, are in no entry; lint finds all three in the tree |

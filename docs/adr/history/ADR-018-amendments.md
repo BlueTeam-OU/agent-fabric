@@ -193,12 +193,22 @@ library, so `operator/` at the root stays admitted. A module in a
 package below them (`tools/fabric/control/queue.py`) is imported by its
 package name and stays admitted. The extension suffixes are every
 `.<tag>.so`, not only the running interpreter's: CI judges on one
-Python and the hooks import on each host's pin. A `<stem>.pyc` is not excluded: the
-source outranks it. Nor is every `<stem>.*`: `roots_bypass.json` and
-`run.sh` are legitimate siblings of fenced modules.
+Python and the hooks import on each host's pin. Not every `<stem>.*`
+is excluded: `roots_bypass.json` and `run.sh` are legitimate siblings
+of fenced modules.
 
-Lint gives the same two findings on the tree, for every `.py` rule in
-`CONTRIBUTOR_NEVER`, whoever committed the path. It decides from the
+Bytecode is refused to every entry, anywhere in the tree: a path in a
+`__pycache__/` directory or ending `.pyc` or `.pyo`. The source loader
+reads `__pycache__/<stem>.cpython-<tag>.pyc` in place of `<stem>.py`,
+and an unchecked-hash cache file (PEP 552) is never compared with its
+source, so one committed with `git add -f` beside a fenced module runs
+in its place. No one commits bytecode as source, so the rule names no
+directory. The blind review of this amendment's branch found it (F1);
+its first text said the source outranked a `.pyc`, which holds only
+for a `.pyc` beside the `.py`, not one in `__pycache__/`.
+
+Lint gives the same three findings on the tree, the shadows for every
+`.py` rule in `CONTRIBUTOR_NEVER`, whoever committed the path. It decides from the
 path listing alone, and the rule runs in agent-fabric's own CI.
 
 What was considered and not done: running lint with `-P` or `-I`, as
