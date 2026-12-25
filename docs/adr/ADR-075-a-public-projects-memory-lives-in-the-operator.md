@@ -63,7 +63,7 @@ history of a project's repository is not rewritten; only its tip moves.
   its repository.
 - **Every client's corpus in a private repository of the client.** Not
   taken: a customer has no operator repository and runs no engine; its
-  knowledge stays in its own repositories, as ADR-045 §5 rule 6 already
+  corpus stays in its own repositories, as ADR-045 §5 rule 6 already
   says.
 - **The registry alone, without a pointer in the tree.** Rejected: the
   registry is private and unreadable in a public repository's CI or on

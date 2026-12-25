@@ -278,3 +278,26 @@ What this does not change: on `pull_request` the workflow file is the branch's o
 can reach the key whatever the job layout. That boundary stays with the review of `.github/`, which is
 fabric-coordinator's alone (`policies/AUTHORITY.md`) and moves the pin in
 `tests/test_ci_operator_step_order.py` (j452).
+
+### Amendment 2026-12-24 — The operator's private corpus may carry what was learned in a client's work
+
+Rule 6 said a client's project knowledge stays in that client's repositories and that a drain refuses to carry it
+into the operator's corpus. Read whole, that held every slice of the operator's own roles that names a client's
+repository, pull request or commit, though the lesson in it is the operator's: the fabric's own roles work in a
+client's checkouts and learn the control plane there. Drain j473 found such slices in the operator's own projects'
+corpora, and its review held them under the rule. The owner ruled on 2026-12-24 that a slice landing in the
+operator's private repository may tell about a customer's private repositories, because the customer is the
+operator's; asked whether that covered a slice describing a customer's change in detail, a security fix included, the
+owner answered that it did.
+
+The rule now separates the two things it had joined. A client's project *corpus*, the slices that describe that
+client's system, stays in that client's repositories, and the operator form is refused for it (ADR-075 §5 rule 2,
+whose lint is this half's enforcement, so §8 no longer lists a drain refusal still to come). A slice of the operator's
+own corpus, which is private, may name and describe a client's repositories, pull requests, commits and changes,
+security fixes included. No client reads the operator's repository, which is what makes this safe; the rule widens
+nothing a client's own repositories, or another client's, may hold. The owner's ruling of the same day that a host's
+security state is held and rewritten at source is a hygiene rule for every corpus, not a client one, and is not
+recorded here.
+
+ADR-075's alternatives cite rule 6 for a customer's corpus, and its wording follows; the corpus lint's message names
+the corpus, not the knowledge (j480).
