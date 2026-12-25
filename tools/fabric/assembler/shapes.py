@@ -379,7 +379,8 @@ def earlier_home(run: Run) -> str | None:
     commit, so a curation made before it is seen nowhere else. None for any other project. HistoryUnreadable when the
     checkout cannot answer: none named, its `.agent-fabric/memory` not the pointer of this project (it may still hold the
     corpus itself, or another project's pointer), or a shallow clone, whose history stops short of the curation without
-    saying so. Not a repository at all is no history, as for any file in no repository."""
+    saying so. Not a repository at all is as unreadable: this checkout is the only holder of those texts, so unlike a file in
+    no repository its silence is not "held nothing"."""
     try:
         form = layout.registry_memory_form(run.project)
     except corpus_place.Misdeclared as exc:
@@ -400,9 +401,8 @@ def earlier_home(run: Run) -> str | None:
                                 "whose history holds its slices' earlier texts")
     shallow = _git(wc, "rev-parse", "--is-shallow-repository")
     if shallow.returncode:
-        if not _no_history(shallow):
-            _unreadable(f"git rev-parse --is-shallow-repository in {wc}", shallow)
-    elif shallow.stdout.strip() == b"true":
+        _unreadable(f"project {run.project!r}: git rev-parse --is-shallow-repository in {wc}", shallow)
+    if shallow.stdout.strip() == b"true":
         raise HistoryUnreadable(f"project {run.project!r}: the checkout {wc} is a shallow clone, its history stops before the "
                                 "curations the guard must read; fetch the whole history (git fetch --unshallow)")
     return wc
@@ -420,13 +420,23 @@ def drop_undoing_curation(run: Run) -> int | None:
     versions: dict[str, list[tuple[dict[str, Any], dict[str, str]]]] = {}
     try:
         groups = _groups(run)
-        home = earlier_home(run) if groups else None
-        corpus = layout.project_memory_root(run.project, home) if home else None
+        try:
+            in_operator = layout.registry_memory_form(run.project) == corpus_place.OPERATOR
+        except corpus_place.Misdeclared as exc:
+            raise HistoryUnreadable(f"project {run.project!r}: {exc}") from None
+        corpus = layout.roots.project_memory(run.project) if in_operator else None
+        # Asked at the first claim that is compared and lives in the corpus, so a drain of domain slices, retirements and
+        # merge_targets needs no checkout, as before.
+        homes: list[str | None] = []
 
         def earlier(path: str) -> str | None:
             """`path` as the project checkout held it before the pointer, when it is a slice of the project's corpus."""
             rel = os.path.relpath(path, corpus) if corpus else os.pardir
-            return None if rel == os.pardir or rel.startswith(os.pardir + os.sep) else os.path.join(corpus_place.pointer_file(home), rel)
+            if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+                return None
+            if not homes:
+                homes.append(earlier_home(run))
+            return os.path.join(corpus_place.pointer_file(homes[0]), rel)
 
         for role, label, klass, topic, group in groups:
             stem = topic_stem(run, role, klass, topic)
@@ -435,11 +445,7 @@ def drop_undoing_curation(run: Run) -> int | None:
             # A role's flat class file too, which holds a lone topic.
             flat = [] if role is None else [os.path.join(layout.class_home(klass, role, run.project), f"{CLASS_FILES[klass]}.md")]
             paths = list(dict.fromkeys([*candidates, *history_paths(stem + ".md", with_parts=True), *flat]))
-            # Each path of the operator's corpus has its twin in the checkout's history: the same slice before it moved.
-            twins = [t for t in (earlier(p) for p in paths) if t]
-            if (twin_stem := earlier(stem + ".md")):
-                twins += history_paths(twin_stem, with_parts=True)
-            paths = list(dict.fromkeys([*paths, *twins]))
+            twinned = False
             present = existing_sections(candidates)
             for claim in list(group):
                 if is_retire(claim) or (claim.get("merge_target") or "").strip():
@@ -451,6 +457,13 @@ def drop_undoing_curation(run: Run) -> int | None:
                 siblings = [k for k in present if k == heading or re.fullmatch(re.escape(heading) + r" \(\d+\)", k)]
                 if any(section_key(present[k]) in keys for k in siblings):
                     continue
+                if not twinned:
+                    # Each path of the operator's corpus has its twin in the checkout's history: the same slice before it moved.
+                    twins = [t for t in (earlier(p) for p in paths) if t]
+                    if (twin_stem := earlier(stem + ".md")):
+                        twins += history_paths(twin_stem, with_parts=True)
+                    paths = list(dict.fromkeys([*paths, *twins]))
+                    twinned = True
                 for path in paths:
                     if path not in versions:
                         versions[path] = committed_versions(path)

@@ -76,6 +76,12 @@ def main() -> int:
         claims = os.path.join(tmp, "claims")
         os.makedirs(claims)
         write(corpus_place.pointer_file(wc), corpus_place.pointer_line(PID) + "\n")
+        # The undo guard reads the checkout's history for a project the operator holds (ADR-075 §5 rule 7): a repository
+        # holding only the pointer, as a project after its move holds nothing earlier.
+        git_env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
+                   "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "the pointer"]):
+            subprocess.run(["git", "-C", wc, *argv], env=git_env, check=True, capture_output=True, timeout=60)
         write(roots.projects_registry(root=op), json.dumps({"projects": {PID: {}}}))
         try:
             print("a drain into a tree that points elsewhere")

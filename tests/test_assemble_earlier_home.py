@@ -99,13 +99,13 @@ def operator_tree(op: str) -> str:
     return op
 
 
-def drain(tmp: str, op: str, wc: str | None, *more: str) -> tuple[subprocess.CompletedProcess, str]:
+def drain(tmp: str, op: str, wc: str | None, *more: str, klass: str = "solution") -> tuple[subprocess.CompletedProcess, str]:
     fabric, claims, dr = (os.path.join(tmp, n) for n in ("fabric", "claims", "drain"))
     os.makedirs(os.path.join(fabric, "identities"), exist_ok=True)
     write(os.path.join(dr, "observations.jsonl"), json.dumps({"content_hash": "h1", "clone_id": "c", "host": "h"}) + "\n")
     write(os.path.join(dr, "references.json"), "{}")
     write(os.path.join(claims, "role-a.json"), json.dumps({"role": "role-a", "telemetry": {}, "claims": [
-        {"class": "solution", "topic": "how", "title": "How the fixture builds", "body": TEXT_A, "evidence": ["h1"]}]}))
+        {"class": klass, "topic": "how", "title": "How the fixture builds", "body": TEXT_A, "evidence": ["h1"]}]}))
     env = {k: v for k, v in os.environ.items() if k not in ("AGENT_FABRIC_ROOT", roots.ENV_OPERATOR, "AGENT_FABRIC_WORKING_COPY")}
     state = os.path.join(tmp, "state")
     env["XDG_STATE_HOME"], env["AGENT_FABRIC_STATE_DIR"] = state, os.path.join(state, "agent-fabric")
@@ -169,11 +169,27 @@ def main() -> int:
         refused("another project's pointer", tmp, op, project_checkout(os.path.join(tmp, "wc"), pointer=OTHER), repr(OTHER))
     with tempfile.TemporaryDirectory() as tmp:
         op = operator_tree(os.path.join(tmp, "op"))
+        bare = project_checkout(os.path.join(tmp, "wc"), pointer=PID)
+        shutil.rmtree(os.path.join(bare, ".git"))
+        refused("a checkout that is no repository", tmp, op, bare, "not a git repository")
+    with tempfile.TemporaryDirectory() as tmp:
+        op = operator_tree(os.path.join(tmp, "op"))
+        wc = project_checkout(os.path.join(tmp, "wc"), pointer=PID)
+        write(corpus_place.pointer_file(wc), "not a pointer\n")
+        refused("a file there that is no pointer", tmp, op, wc, "pointer")
+    with tempfile.TemporaryDirectory() as tmp:
+        op = operator_tree(os.path.join(tmp, "op"))
         full = project_checkout(os.path.join(tmp, "full"), pointer=PID)
         shallow = os.path.join(tmp, "wc")
         subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + full, shallow], env=GIT_ENV, check=True, capture_output=True, timeout=60)
         refused("a shallow clone", tmp, op, shallow, "shallow clone")
         check("the positive control: the whole clone of it is read", drain(tmp, op, full)[0].returncode == 0)
+
+    print("a drain with no slice of the project's corpus needs no checkout")
+    with tempfile.TemporaryDirectory() as tmp:
+        op = operator_tree(os.path.join(tmp, "op"))
+        proc, _ = drain(tmp, op, None, klass="domain")
+        check("a domain slice is written as before", proc.returncode == 0, proc.stderr[-600:])
 
     print("a project the registry keeps in its working copy")
     with tempfile.TemporaryDirectory() as tmp:
