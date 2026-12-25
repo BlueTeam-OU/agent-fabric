@@ -108,7 +108,11 @@ class CodexRows(unittest.TestCase):
     def test_a_no_records_section_with_skipped_files_or_an_unreadable_reading_is_said(self):
         sec = {"status": "no-records", "days": 7, "skipped": 4, "usage": {"unknown": {"status": "unreadable", "error": "OSError"}}}
         out = table(tokens(sec), tokens(sec))
-        self.assertIn("codex usage unknown: unreadable", out)
+        self.assertIn("codex usage unknown (l0): unreadable", out)
+        self.assertIn("codex usage unknown (l1): unreadable", out, "each login's failure is its own line")
+        reading_only = table(tokens({"status": "no-records", "days": 7, "usage": {"unknown": {"status": "unreadable"}}}))
+        self.assertIn("codex usage unknown (l0): unreadable", reading_only, "the reading alone, with no skipped file, is said")
+        self.assertNotIn("codex", table(tokens({"status": "no-records", "days": 7, "usage": {"unknown": {"status": "no-limits"}}})), "a known nothing is silent")
         self.assertIn("8 log lines or files skipped", out)
         skipped_only = table(tokens({"status": "no-records", "days": 7, "skipped": 2}))
         self.assertIn("2 log lines or files skipped", skipped_only)

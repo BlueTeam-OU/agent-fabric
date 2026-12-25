@@ -2323,7 +2323,8 @@ def _codex_rows(rs: list) -> list[str]:
     logins that spent on it, its counts over the window and, beneath, its five-hour and weekly usage windows as the newest
     session log of a login showed them. Counts only. A count a login did not send as a number reads `unknown`, a request whose
     cost the source did not report is counted apart (`unreported`), neither is added into a figure. Nothing is printed when no
-    login has a Codex record and every answering login answered the section; a failed or missing section is said in the footer."""
+    login has a Codex record, every answering login answered the section, no file was skipped and no usage reading failed; otherwise
+    the footer (and a line per failed reading no account row carries) says what is missing."""
     answering = [(r, c) for r in rs if (c := _codex_section(r)) is not None]
     by_account: dict[str, list[tuple[dict, dict, Any]]] = {}
     skipped: list = []
@@ -2333,10 +2334,11 @@ def _codex_rows(rs: list) -> list[str]:
         for name, a in (accounts.items() if isinstance(accounts, dict) else ()):
             if isinstance(a, dict) and isinstance(a.get("total"), dict):
                 by_account.setdefault(esc(name), []).append((r, a, dig(c, "usage", name)))
-    # A reading the op could not take sits under an account row only when the op named an account; `unknown` has none when the
-    # whole section is a no-records one, and that silence would be the same output as a fleet without Codex.
-    unrowed = [(name, u) for _, c in answering for name, u in (c.get("usage").items() if isinstance(c.get("usage"), dict) else ())
-               if esc(name) not in by_account and isinstance(u, dict) and u.get("status") != "ok"]
+    # A reading the op could not take (`unreadable`, or a status this reader does not know) sits under an account row only when the
+    # op named an account; `unknown` has none when the section is a no-records one, and that silence would be the same output as a
+    # fleet without Codex. `no-limits` is the op's answer (no rate-limit event in the window), a known nothing, so it stays silent.
+    unrowed = [(r["account"], name, u) for r, c in answering for name, u in (c.get("usage").items() if isinstance(c.get("usage"), dict) else ())
+               if esc(name) not in by_account and isinstance(u, dict) and u.get("status") not in ("ok", "no-limits")]
     n_skipped = _codex_sum(skipped)
     if not by_account and not unrowed and n_skipped == 0 and all(_codex_section(r) is not None for r in rs if r["status"] == "ok"):
         return []
@@ -2361,8 +2363,8 @@ def _codex_rows(rs: list) -> list[str]:
                                   f"7d {window_pct(u.get('seven_day'))} resets {pad_end(esc(at(u.get('seven_day'))), 16)}  as of {esc(u['as_of'])[:16]}"))
         else:
             lines.append(f"{pad_end('', 30)}   usage windows: {esc(nullish(usage[0].get('status'), 'unknown')) if usage else 'unknown'}")
-    for name, u in sorted(unrowed, key=lambda x: collate(esc(x[0]))):
-        lines.append(f"codex usage {esc(name)}: {esc(nullish(u.get('status'), 'unknown'))}")
+    for login, name, u in sorted(unrowed, key=lambda x: (collate(esc(x[1])), x[0])):
+        lines.append(f"codex usage {esc(name)} ({esc(login)}): {esc(nullish(u.get('status'), 'unknown'))}")
     lines.append(f"codex: {_answered_codex(rs)}" + ("" if not n_skipped else f"; {n_skipped} log lines or files skipped, their requests are in no count")
                  + ("; skipped: unknown" if n_skipped is None else ""))
     return lines
