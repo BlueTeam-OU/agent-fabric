@@ -43,7 +43,7 @@ HOST = subprocess.run(["hostname", "-s"], capture_output=True, text=True, check=
 AUTH = roots.git_path("policies", "authority.json", base=HERE, environ={})
 
 ENTRY = {"role": "python-dev", "paths": ["tools/", "bin/fabric-x", "policies/bash-allowlist.json"],
-         "excluding": ["tools/fabric/guards/"]}
+         "excluding": ["tools/fabric/guards/", "tools/fabric/cli/checks.py"]}
 AUTHORITY = {"role_definitions": {"role": "fabric-coordinator", "holders": []}, "contributors": [ENTRY]}
 # The supply tier (A 2026-11-07): tools/sup.py is excluded from `paths` and
 # supplied again, as the fabric's own entry keeps it; runtime/sup.json lies
@@ -155,6 +155,153 @@ def main() -> int:
     check("another role", not ok(["tools/a.py"], role="web-dev"))
     check("the owner role is no contributor", not ok(["tools/a.py"], role="fabric-coordinator"))
 
+    print("the import shadow: a path Python imports in place of an excluded module or the standard library's")
+    # An entry shaped like python-dev's: all of tools/ and tests/, the fenced modules excluded file by file.
+    shadow_entry = {"paths": ["tools/", "tests/"], "supplies": [], "merges": False,
+                    "excluding": ["tools/fabric/guards/", "tools/fabric/cli/checks.py", "tools/fabric/agent_text.py",
+                                  "tools/fabric/roots_bypass.py", "tools/fabric/roots_bypass.json"]}
+    refused = lambda p: co.outside(shadow_entry, [p]) == [p]  # noqa: E731
+    # Mutation (j1651): shadows()'s `D/<stem>/` branch off fails checks/ and agent_text/; its extension branch
+    # agent_text.abi3.so; stdlib_shadow()'s file branch ast.py and tests/ast.py (guards/json.py is excluded here
+    # anyway), its __init__ branch ast/__init__.py; widening that branch to anything under fails the operator/ case, and
+    # dropping its module-suffix test fails ast/__init__.md.
+    for p in ("tools/fabric/cli/checks/__init__.py", "tools/fabric/agent_text/__init__.py",
+              "tools/fabric/agent_text.abi3.so", "tools/fabric/ast.py", "tools/fabric/guards/json.py",
+              "tests/ast.py", "tools/fabric/ast/__init__.py"):
+        check(f"refused: {p}", refused(p))
+    for p in ("tools/fabric/agent_text.cpython-399-x86_64-linux-gnu.so", "tools/fabric/agent_text.so",
+              "tools/fabric/agent_text/helpers.py", "tools/fabric/json.pyc", "tools/fabric/json.abi3.so",
+              "runtime/claude-code/hooks/os.py", "tools/fabric/github/json.py", "json.py", "operator/__init__.py"):
+        check(f"…and {p}", refused(p))
+    sup_entry = {**shadow_entry, "supplies": ["tools/fabric/github/"]}
+    check("a stdlib shadow is refused through supplies too",
+          co.outside(sup_entry, ["tools/fabric/github/json.py"]) == ["tools/fabric/github/json.py"]
+          and co.outside(sup_entry, ["tools/fabric/github/pr_gate.py"]) == [])
+    for p in ("tools/fabric/control/queue.py", "tools/fabric/control/secrets.py", "tools/fabric/jobsparts/queue.py",
+              "tools/fabric/launcher/secrets.py", "tools/fabric/agent_text_helpers.py",
+              "tools/fabric/roots_bypass_extra.py", "tools/fabric/run.sh", "tools/fabric/agent_text.md",
+              "tools/fabric/astro.py", "tools/fabric/ast/notes.md",
+              "tools/fabric/ast/__init__.md",
+              "tools/fabric/sub/json.py", "tests/fixtures/os.py", "tools/fabric/pycache.md", "tools/fabric/x.pyc.md"):
+        check(f"admitted: {p}", co.outside(shadow_entry, [p]) == [], str(co.outside(shadow_entry, [p])))
+    check("an operator/ tree at the checkout's top is no stdlib shadow: a namespace directory loses to the library",
+          not co.stdlib_shadow("operator/policies/authority.json"))
+    # Every root, under an entry that covers it (review of the j1651 branch, F3): a stdlib name there is refused, a
+    # sibling that is none admitted, so the refusal is IMPORT_ROOTS's and not the entry's. Mutation: dropping any one
+    # root from IMPORT_ROOTS fails that root's line; no shallower root reaches a deeper root's module (`runtime/`
+    # reads runtime/claude-code/hooks/json.py as package claude-code's).
+    roots_entry = {"paths": ["tools/", "tests/", "runtime/", "bin/", "json.py", "jsonish.py"], "supplies": [],
+                   "merges": False, "excluding": []}
+    # Written out, not read from co.IMPORT_ROOTS, or a dropped root would drop its own case with it.
+    for root in ("", "bin/", "runtime/", "runtime/claude-code/", "runtime/claude-code/hooks/",
+                 "runtime/claude-code/managed/", "tests/", "tools/", "tools/fabric/", "tools/fabric/github/",
+                 "tools/fabric/guards/"):
+        check(f"at the import root {root or '(the top)'}: json.py refused, jsonish.py admitted",
+              co.outside(roots_entry, [root + "json.py"]) == [root + "json.py"]
+              and co.outside(roots_entry, [root + "jsonish.py"]) == [])
+    check("a stdlib shadow outside the entry's paths is still outside (runtime/ is not python-dev's here)",
+          refused("runtime/os.py"))
+    # Bytecode (review of the j1651 branch, F1, narrowed by F8): a .pyc anywhere, whatever the entry covers or
+    # supplies; what Python 3 never loads (a .pyo, a non-.pyc in __pycache__/) is no bytecode and stays the entry's.
+    # Mutation: bytecode() off fails every refused line; widened back to .pyo or __pycache__/ fails the admitted ones.
+    for p in ("tools/fabric/cli/__pycache__/checks.cpython-314.pyc", "tools/fabric/control/__pycache__/queue.cpython-314.pyc",
+              "tools/fabric/agent_text.pyc", "tests/deep/er/x.pyc"):
+        check(f"refused as bytecode: {p}", refused(p))
+    for p in ("tools/fabric/__pycache__/notes.txt", "tests/deep/er/x.pyo"):
+        check(f"admitted, no bytecode Python 3 loads: {p}", co.outside(shadow_entry, [p]) == [])
+    check("…through supplies too",
+          co.outside(sup_entry, ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
+          == ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
+    check("…and outside the entry's paths, anywhere: docs/x.pyc", co.bytecode("docs/x.pyc"))
+    check("a refusal says why each shadow is one (review of the j1651 branch, F4)",
+          co.shown_with_reasons(shadow_entry["excluding"], ["tools/fabric/ast.py", "tools/fabric/agent_text.abi3.so",
+                                                            "tools/fabric/x/__pycache__/y.pyc", "src/a.py"])
+          == "tools/fabric/ast.py (named for a standard library module at an import root) "
+             "tools/fabric/agent_text.abi3.so (imported in place of tools/fabric/agent_text.py) "
+             "tools/fabric/x/__pycache__/y.pyc (bytecode, which the source loader takes in place of its source) "
+             "src/a.py")
+    check("a directory or non-.py rule shadows nothing: the exclusion covers what it always did",
+          not co.shadows("tools/fabric/guards/", "tools/fabric/guards.py")
+          and not co.shadows("tools/fabric/roots_bypass.json", "tools/fabric/roots_bypass.json/x"))
+
+    print("the standard library's names: the committed list with the judge's own (review of the j1651 branch, F2)")
+    from guards import stdlib_names
+    committed = frozenset(stdlib_names.NAMES)
+    unlisted = sorted(sys.stdlib_module_names - committed)
+    check(f"guards/stdlib_names.py lists every name of this Python {sys.version.split()[0]} (regenerate it if not)",
+          not unlisted, " ".join(unlisted))
+    check("…and 3.11-3.13's removed ones an older judge has", {"imp", "distutils", "asyncore", "lib2to3", "telnetlib",
+                                                                 "cgi", "binhex"} <= committed)
+    # A judge whose own names lack one (an older Python on a 3.14 name, or any Python on a removed one) still refuses
+    # it: the running names are taken away and the committed file alone decides.
+    real_sys, real_file = co.sys, co.STDLIB_NAMES
+    try:
+        co.sys, co._stdlib_names = type("Judge", (), {"stdlib_module_names": frozenset()}), None
+        check("a judge that knows no name refuses tools/fabric/annotationlib.py and imp.py from the list",
+              refused("tools/fabric/annotationlib.py") and refused("tools/fabric/imp.py")
+              and refused("tools/fabric/compression/__init__.py") and refused("tools/fabric/_compression.py"))
+        # The judge's own names count too (F7): a name the list lacks but the judge has is refused. Mutation: the
+        # union in stdlib_names() off fails it.
+        co.sys, co._stdlib_names = type("Judge", (), {"stdlib_module_names": frozenset({"zzfake"})}), None
+        check("a name only the judge knows is refused too: tools/fabric/zzfake.py", refused("tools/fabric/zzfake.py"))
+        co._stdlib_names = None
+        co.STDLIB_NAMES = os.path.join(tempfile.gettempdir(), "no-such-stdlib_names.py")
+        try:
+            co.outside(shadow_entry, ["tools/fabric/notes.md"])
+            raised = ""
+        except co.StdlibNamesUnreadable as exc:
+            raised = str(exc)
+        check("a missing list raises, never falls back to the judge's names",
+              "no-such-stdlib_names.py" in raised and "No such file" in raised,
+              raised)
+        for body, said in (("NAMES = ()\n", "no tuple of module names"), ("NAMES = (\n", "never closed"),
+                           ("OTHER = 1\n", "NAMES")):
+            co._stdlib_names = None
+            # A directory of its own: loading the list by path writes its __pycache__/ beside it, which the runner's
+            # scratch check finds left behind if it lands in the temp root.
+            bad_dir = tempfile.mkdtemp(prefix="stdlib-names-")
+            co.STDLIB_NAMES = os.path.join(bad_dir, "stdlib_names.py")
+            with open(co.STDLIB_NAMES, "w", encoding="utf-8") as bad:
+                bad.write(body)
+            try:
+                co.stdlib_shadow("tools/fabric/json.py")
+                raised = ""
+            except co.StdlibNamesUnreadable as exc:
+                raised = str(exc)
+            finally:
+                shutil.rmtree(bad_dir)
+            check(f"…and a malformed one ({body.strip()}) too", said in raised, raised)
+    finally:
+        co.sys, co.STDLIB_NAMES, co._stdlib_names = real_sys, real_file, None
+
+    print("why: a package beside a module of the same name is what Python imports")
+    planted = tempfile.mkdtemp(prefix="shadow-")
+    try:
+        with open(os.path.join(planted, "agent_text.py"), "w") as f:
+            f.write("WHO = 'module'\n")
+        os.makedirs(os.path.join(planted, "agent_text"))
+        with open(os.path.join(planted, "agent_text", "__init__.py"), "w") as f:
+            f.write("WHO = 'package'\n")
+        r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "import agent_text; print(agent_text.WHO)", planted],
+                           capture_output=True, text=True, timeout=60)
+        check("the package, not agent_text.py", r.stdout.strip() == "package", r.stdout + r.stderr)
+        # An unchecked-hash cache file is never compared with its source: the source loader runs it in its place.
+        cached = os.path.join(planted, "cached.py")
+        with open(cached, "w") as f:
+            f.write("WHO = 'cache'\n")
+        subprocess.run([sys.executable, "-I", "-c", "import py_compile, sys; py_compile.compile(sys.argv[1], "
+                        "invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH, doraise=True)", cached],
+                       capture_output=True, timeout=60, check=True)
+        with open(cached, "w") as f:
+            f.write("WHO = 'source'\n")
+        r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "import cached; print(cached.WHO)", planted],
+                           capture_output=True, text=True, timeout=60)
+        check("an unchecked-hash __pycache__ file, not cached.py", r.stdout.strip() == "cache", r.stdout + r.stderr)
+    finally:
+        shutil.rmtree(planted, ignore_errors=True)
+
     print("the supply tier: admitted whatever paths and excluding say, and named as supply")
     supply_text = json.dumps(SUPPLY_AUTHORITY)
     check("an excluded path it supplies", co.admitted(supply_text, "python-dev", ["tools/sup.py"]))
@@ -186,7 +333,7 @@ def main() -> int:
         print(skip_line("the operator's own policy", exc))
     except AssertionError as exc:
         real = None
-        check("the operator's own policy is there to read", False, exc)
+        check("the operator's own policy is there to read", False, str(exc))
     if real is not None:
         check("devex-tooling commits the suites that test only tools/fabric/github/ beside it (j574: the fence refused a test on #465)",
               co.admitted(real, "devex-tooling", ["tools/fabric/github/review_checkpoint.py", *github_suites]))
@@ -253,6 +400,10 @@ def main() -> int:
         # the hooks' modules, every one of tools/fabric/ (ADR-040 rule 5: a fixture that copies the scripts copies their
         # modules); a list kept here went stale when a checker loaded a new module (bf9c1302, j906)
         githook_fixtures.copy_fabric_modules(HERE, fab)
+        # The hooks write their caches into the scratch tree as they run; ignored as the fabric's own .gitignore does,
+        # or `add -A` stages them and the fence refuses every commit as bytecode.
+        with open(os.path.join(fab, ".gitignore"), "w") as f:
+            f.write("__pycache__/\n")
         with auth_file(fab) as f:
             json.dump(AUTHORITY, f)
         # The owner role is the operator clone's beside the hooks' checkout (commit_hooks.owner_role), which refuses a
@@ -308,6 +459,20 @@ def main() -> int:
         check("an excluded path (the guard itself): refused", r.returncode != 0, r.stderr)
         r = attempt(AUTH)
         check("its own entry: refused", r.returncode != 0, r.stderr)
+        # The shadow a contributor would plant: checks.py itself, as the package that is imported in its place. A
+        # body that did not load would refuse too, but as the hook's own crash: the keyboard's hook imports from the
+        # working tree, so what it refuses with is the guard only while the shadow still works (CI's copy is main's).
+        shadow = os.path.join(fab, "tools", "fabric", "cli", "checks", "__init__.py")
+        os.makedirs(os.path.dirname(shadow))
+        with open(os.path.join(fab, "tools", "fabric", "cli", "checks.py"), encoding="utf-8") as f:
+            body = f.read()
+        with open(shadow, "w", encoding="utf-8") as f:
+            f.write(body.replace("from . import table", "from .. import table"))
+        r = attempt()
+        check("a package shadowing an excluded module: refused, saying why",
+              r.returncode != 0 and "outside what python-dev commits here: tools/fabric/cli/checks/__init__.py "
+              "(imported in place of tools/fabric/cli/checks.py)" in r.stderr, r.stderr)
+        shutil.rmtree(os.path.join(fab, "tools", "fabric", "cli", "checks"), ignore_errors=True)
 
         # Review of #75, finding 1: an unstaged edit widening the entry, then
         # a typed owner trailer — each on its own, and together.
@@ -514,6 +679,14 @@ def main() -> int:
         rc, o, e = ci()
         check("one outside it fails the branch", rc == 1 and "[Fabric-Role: python-dev]" in e, o + e)
         sh(fab, "reset", "-q", "--hard", "HEAD~1")
+        os.makedirs(os.path.join(fab, "tools", "fabric", "cli", "checks"))
+        commit_raw("tools/fabric/cli/checks/__init__.py", "shadow\n\nFabric-Role: python-dev")
+        rc, o, e = ci()
+        check("a package shadowing an excluded module fails the branch (review of #941, §2 item 1)",
+              rc == 1 and "shadow  [Fabric-Role: python-dev]  import shadows: tools/fabric/cli/checks/__init__.py "
+              "(imported in place of tools/fabric/cli/checks.py)" in e, o + e)
+        sh(fab, "reset", "-q", "--hard", "HEAD~1")
+        shutil.rmtree(os.path.join(fab, "tools", "fabric", "cli", "checks"), ignore_errors=True)
         with auth_file(fab) as f:
             json.dump({**AUTHORITY, "contributors": [{**ENTRY, "paths": ENTRY["paths"] + ["src/"]}]}, f)
         sh(fab, "add", "-A")

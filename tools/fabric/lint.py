@@ -695,6 +695,32 @@ def contributor_rule_findings(paths: list[str], excluding: list[str], supplies: 
     return out
 
 
+def _contributors_guard():
+    """guards/contributors.py, this lint's own copy loaded by path: the fence's one decision, never a second one here."""
+    spec = importlib.util.spec_from_file_location(
+        "fabric_contributors", os.path.join(os.path.dirname(os.path.abspath(__file__)), "guards", "contributors.py"))
+    co = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(co)
+    return co
+
+
+def import_shadow_findings(root: str) -> list[str]:
+    """Every tracked bytecode path, and every one Python would import in place of a fenced module (a package or an
+    extension beside a `.py` rule of CONTRIBUTOR_NEVER) or of a standard-library one (a top-level module at a
+    directory fenced code puts first on sys.path), one finding per path, as guards/contributors.py judges a
+    contributor's commit and in its words (review of #941, §2 item 1). From the
+    listing alone: nothing of the judged tree is imported to decide it. An engine rule, whatever the operator: the
+    shapes are the engine's own tree."""
+    co = _contributors_guard()
+    fenced = [n for n in CONTRIBUTOR_NEVER if n.endswith(".py")]
+    out = []
+    for p in _tracked(root):
+        why = co.shadow_reason(fenced, p)
+        if why:
+            out.append(f"{p}: {why}; no contributor commits it (ADR-018 §5 rule 8)")
+    return out
+
+
 def contributor_findings(root: str) -> list[str]:
     """policies/authority.json `contributors`: each entry is whole
     (contributors.py drops a half-written one, which then admits nothing —
@@ -712,10 +738,7 @@ def contributor_findings(root: str) -> list[str]:
     raw = doc.get("contributors", [])
     if not isinstance(raw, list):
         return ["policies/authority.json: `contributors` is not a list"]
-    spec = importlib.util.spec_from_file_location(
-        "fabric_contributors", os.path.join(os.path.dirname(os.path.abspath(__file__)), "guards", "contributors.py"))
-    co = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(co)
+    co = _contributors_guard()
     whole = co.contributors_of(text)
     findings = []
     catalogued: set[str] | None
@@ -1039,6 +1062,7 @@ def _main() -> int:
     # --- a contributor's entry never reaches a definition (ADR-018) ---------
     findings += op.run("the contributors' entries", "policies/authority.json", lambda: contributor_findings(root))
     findings += op.run("the drain holder", "policies/authority.json", drain_holder_findings)
+    findings += import_shadow_findings(root)
 
     # --- the review lenses ---------------------------------------------------
     findings += review_lens_findings(root)

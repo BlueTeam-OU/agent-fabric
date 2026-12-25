@@ -3294,6 +3294,40 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         assert lint.contributor_findings(root) == ["policies/authority.json: `contributors` is not a list"]
 
 
+def case_no_tracked_path_shadows_a_fenced_or_stdlib_module() -> None:
+    """ADR-018 §5 rule 8 (review of #941, §2 item 1): tracked bytecode anywhere, or a tracked path Python would
+    import in place of a fenced module of CONTRIBUTOR_NEVER, or of the standard library's at a directory fenced code
+    puts first, is a finding, judged from the listing alone, one per path; the fabric's own tree has none."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
+    lint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lint)
+    planted = {
+        "tools/fabric/cli/checks/__init__.py": "in place of tools/fabric/cli/checks.py",
+        "tools/fabric/agent_text/__init__.py": "in place of tools/fabric/agent_text.py",
+        "tools/fabric/hidden_unicode.cpython-314-x86_64-linux-gnu.so": "in place of tools/fabric/hidden_unicode.py",
+        "tools/fabric/ast.py": "standard library",
+        "tools/fabric/guards/json/__init__.py": "standard library",
+        "tests/os.pyc": "bytecode",
+        "tools/fabric/cli/__pycache__/checks.cpython-314.pyc": "bytecode",
+        "runtime/deep/x.pyc": "bytecode",
+    }
+    near = ("tools/fabric/agent_text.py", "tools/fabric/roots_bypass.json", "tools/fabric/control/queue.py",
+            "tools/fabric/agent_text_helpers.py", "tools/fabric/ast/notes.md", "operator/policies/authority.json",
+            "runtime/deep/x.pyo", "tools/__pycache__/notes.txt")
+    with tempfile.TemporaryDirectory() as root:
+        for p in (*planted, *near):
+            write(os.path.join(root, p), "x\n")
+        subprocess.run(["git", "-C", root, "init", "-q"], check=True, env=git_env())
+        subprocess.run(["git", "-C", root, "add", "-A", "-f"], check=True, env=git_env())
+        got = lint.import_shadow_findings(root)
+        for p, said in planted.items():
+            assert any(f.startswith(f"{p}: ") and said in f for f in got), (p, got)
+        assert len(got) == len(planted), got
+    got = lint.import_shadow_findings(ROOT)
+    assert got == [], got
+
+
 def case_the_drain_holder_is_one_of_the_holders() -> None:
     """ADR-034 §7 step 3 (A 2026-12-22): `drain_holder` absent is every holder; present, it must be a login among
     `holders`, so an account change that drops the holder is said by lint, not by a week with no drain."""
@@ -3767,6 +3801,7 @@ def main() -> int:
         case_the_read_tree_of_an_exported_operator_nested_in_the_checkout,
         case_a_contributor_entry_never_reaches_a_definition,
         case_the_drain_holder_is_one_of_the_holders,
+        case_no_tracked_path_shadows_a_fenced_or_stdlib_module,
         case_the_fallback_validator_agrees_with_jsonschema,
         case_the_python_pin_is_checkable_and_what_ci_runs,
         case_the_fabrics_own_claude_settings_are_the_workspace_template,
