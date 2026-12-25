@@ -89,10 +89,31 @@ class CodexRows(unittest.TestCase):
         t = table(tokens(section({A: acct(counts(1, 0, 0, 0, 5))})))
         self.assertRegex(next(r for r in t.splitlines() if r.startswith(A)), r"\s-\s+0$")
 
-    def test_a_fleet_with_no_codex_record_prints_the_table_it_always_printed(self):
-        quiet = table(tokens({"status": "no-records", "days": 7}), tokens())
-        self.assertEqual(quiet, table(tokens(), tokens()), "an answered nothing and an agentd without the section print the same")
-        self.assertNotIn("codex", quiet, "no row and no footer: the frozen table")
+    def test_a_fleet_whose_every_login_answered_no_records_prints_the_table_it_always_printed(self):
+        quiet = table(tokens({"status": "no-records", "days": 7}), tokens({"status": "no-records", "days": 7}))
+        self.assertEqual(quiet, table(tokens(), tokens()).replace("\ncodex: 0 of 2 answered", ""), "an answered nothing adds no row and no footer")
+        self.assertNotIn("codex", quiet)
+
+    def test_no_row_anywhere_still_says_a_section_that_failed_or_was_never_sent(self):
+        for t in ({"status": "failed", "error": "x"}, None):
+            with self.subTest(section=t):
+                out = table(tokens(), tokens(t))
+                self.assertEqual(out.rstrip().splitlines()[-1], "codex: 0 of 2 answered", out)
+        self.assertIn("codex: 1 of 2 answered", table(tokens({"status": "no-records", "days": 7}), tokens({"status": "failed", "error": "x"})))
+
+    def test_an_older_agentd_with_no_claude_records_reads_unknown_in_json(self):
+        self.assertEqual(replies({"status": "no-records", "days": 7})[0]["tokens"]["codex"], "unknown")
+        self.assertNotIn("days_series", replies({"status": "no-records", "days": 7})[0]["tokens"], "the other new fields stay absent from a no-records reply")
+
+    def test_the_claude_side_lines_of_silent_logins_stay_above_the_codex_block(self):
+        rows = table(tokens(section({A: acct(counts(1, 1, 0, 0, 1))}))).splitlines()
+        self.assertLess(next(i for i, r in enumerate(rows) if "tokens no-records" in r), next(i for i, r in enumerate(rows) if r.startswith("codex account")))
+
+    def test_a_hostile_resets_at_never_reaches_the_terminal_raw(self):
+        evil = "2026\x1b[2J\x1b]0;pwn\x07"
+        t = table(tokens(section({A: acct(counts(1, 1, 0, 0, 1))}, {A: usage(window(1, evil), window(1, evil))})))
+        self.assertNotIn("\x1b", t)
+        self.assertNotIn("\x07", t)
 
     def test_usage_windows_come_from_the_newest_reading_and_a_window_with_no_figure_reads_a_dash(self):
         u_old = usage(window(90), window(10, minutes=10080), as_of="2026-12-24T09:00:00.000Z")

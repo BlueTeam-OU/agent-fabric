@@ -2172,7 +2172,10 @@ def _answered(rs: Any, field: str | None = None) -> str:
 
 
 # What a tokens answer carries since j224; an agentd without one has not computed it, which is not a zero.
-TOKENS_NEW_FIELDS = ("days_series", "concurrency", "account_log", "codex")
+TOKENS_NEW_FIELDS = ("days_series", "concurrency", "account_log")
+# The op adds `codex` whatever the Claude section's status, so a no-records reply of a newer agentd has it and an older one's
+# has not: the marker must tell them apart there too, where the fields above are absent in every version.
+TOKENS_NEW_FIELDS_ANY_STATUS = ("codex",)
 
 
 def mark_unknown_tokens(rs: list) -> None:
@@ -2180,8 +2183,8 @@ def mark_unknown_tokens(rs: list) -> None:
     JSON and the table alike: absent would read as nothing happened, and 0 as a measured nothing."""
     for r in rs:
         t = r.get("tokens")
-        if r["status"] == "ok" and isinstance(t, dict) and t.get("status") == "ok":
-            for k in TOKENS_NEW_FIELDS:
+        if r["status"] == "ok" and isinstance(t, dict) and t.get("status") in ("ok", "no-records"):
+            for k in (TOKENS_NEW_FIELDS if t["status"] == "ok" else ()) + TOKENS_NEW_FIELDS_ANY_STATUS:
                 if k not in t:
                     t[k] = "unknown"
 
@@ -2273,7 +2276,6 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
                                   + " ".join(pad_start(M(sm.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
                                   + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}   {_answered(rs, 'days_series')}"))
         lines.append(f"fleet: {M(total)} claude equiv, {_answered(rs, 'days_series')}")
-        lines.extend(_codex_rows(rs))
     for r in silent:
         if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok":
             why = ("too large to answer (ask for fewer --days)" if dig(r.get("tokens"), "days_series") == "too-large"
@@ -2281,6 +2283,8 @@ def _table_tokens_by(rs: list, by: str) -> list[str]:
         else:
             why = esc(r["status"]) if r["status"] != "ok" else f"tokens {esc(nullish(dig(r.get('tokens'), 'status'), '-'))}"
         lines.append(f"{pad_end(r['account'], 22)} {why}")
+    if by == "account":
+        lines.extend(_codex_rows(rs))
     return lines
 
 
@@ -2312,7 +2316,7 @@ def _codex_rows(rs: list) -> list[str]:
     logins that spent on it, its counts over the window and, beneath, its five-hour and weekly usage windows as the newest
     session log of a login showed them. Counts only. A count a login did not send as a number reads `unknown`, a request whose
     cost the source did not report is counted apart (`unreported`), neither is added into a figure. Nothing is printed when no
-    login has a Codex record, which keeps the table a fleet without Codex has always had."""
+    login has a Codex record and every answering login answered the section; a failed or missing section is said in the footer."""
     answering = [(r, c) for r in rs if (c := _codex_section(r)) is not None]
     by_account: dict[str, list[tuple[dict, dict, Any]]] = {}
     skipped: list = []
@@ -2322,10 +2326,10 @@ def _codex_rows(rs: list) -> list[str]:
         for name, a in (accounts.items() if isinstance(accounts, dict) else ()):
             if isinstance(a, dict) and isinstance(a.get("total"), dict):
                 by_account.setdefault(esc(name), []).append((r, a, dig(c, "usage", name)))
-    if not by_account:
+    if not by_account and all(_codex_section(r) is not None for r in rs if r["status"] == "ok"):
         return []
     head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "unreported"]
-    lines = ["", f"{pad_end('codex account', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 10 if h == "unreported" else 8) for h in head)]
+    lines = ["", f"{pad_end('codex account', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 10 if h == "unreported" else 8) for h in head)] if by_account else []
     for name in sorted(by_account, key=lambda n: (n == "unknown", collate(n))):
         group = by_account[name]
         sums = {k: _codex_sum([a["total"].get(k) for _, a, _ in group]) for k in CODEX_COUNTS}
@@ -2341,8 +2345,8 @@ def _codex_rows(rs: list) -> list[str]:
         okay = [u for u in usage if u.get("status") == "ok" and isinstance(u.get("as_of"), str)]
         if okay:
             u = max(okay, key=lambda x: x["as_of"])
-            lines.append(trim_end(f"{pad_end('', 30)}   5h {pct(u.get('five_hour'))} resets {pad_end(at(u.get('five_hour')), 16)}  "
-                                  f"7d {pct(u.get('seven_day'))} resets {pad_end(at(u.get('seven_day')), 16)}  as of {esc(u['as_of'])[:16]}"))
+            lines.append(trim_end(f"{pad_end('', 30)}   5h {pct(u.get('five_hour'))} resets {pad_end(esc(at(u.get('five_hour'))), 16)}  "
+                                  f"7d {pct(u.get('seven_day'))} resets {pad_end(esc(at(u.get('seven_day'))), 16)}  as of {esc(u['as_of'])[:16]}"))
         else:
             lines.append(f"{pad_end('', 30)}   usage windows: {esc(nullish(usage[0].get('status'), 'unknown')) if usage else 'unknown'}")
     n_skipped = _codex_sum(skipped)

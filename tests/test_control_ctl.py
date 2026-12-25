@@ -321,7 +321,7 @@ class Tables(unittest.TestCase):
         self.assertRegex(d, re.compile(r"most logins working in one hour: 2 \(2026-09-18T09; of 2 of 4 answered\)"))
         self.assertRegex(d, re.compile(r"^c\s+unknown \(its control agent predates", re.M))
         a = ctl.table("tokens", rs, "account")
-        self.assertEqual(len(a.splitlines()), 1 + 3 + 1 + 2, "a quiet day's account-less entry is no account row: header, three accounts, the fleet line, the two silent logins")
+        self.assertEqual(len(a.splitlines()), 1 + 3 + 1 + 2 + 1, "a quiet day's account-less entry is no account row: header, three accounts, the fleet line, the two silent logins, the codex footer (neither answered the section)")
         self.assertRegex(a, re.compile(r"^sign-in:aaa\s+a\s+2\b.*\b300\b.*\b60%\s+2 of 4 answered", re.M | re.S))
         self.assertRegex(a, re.compile(r"^unknown\s+b\s+5\b", re.M), "a day the log does not cover is its own row, never the current account")
         self.assertRegex(a, re.compile(r"^fleet: 500 claude equiv, 2 of 4 answered$", re.M))
