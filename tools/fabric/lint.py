@@ -605,13 +605,22 @@ CONTRIBUTOR_NEVER = (
     # The checkers' exception lists, engine data beside them since ADR-045 step A (move-plan §3), fenced as they were
     # under policies/. Not bash-allowlist.json: the port shrinks it, and lint holds it to shrinking (ADR-040 §5 rule 2).
     *(f"tools/fabric/{n}.json" for n in ("command-names", "context-reads", "evidence-caps", "mechanisms", "process-spawns",
-                                         "state-writers", "transport-calls", "work-writes")),
+                                         "roots_bypass", "state-writers", "transport-calls", "work-writes")),
+    # The checkers themselves, which commit_hooks.py imports and lint asks: a contributor who made one answer clean would
+    # pass its own commit through the hook it weakened (#575 review §2, j1291). cli/ file by file, a package loaded by path:
+    # commit_hooks.py and lint for checks and table, the guard hooks job-copy-guard.py and post-review-shape-guard.py for
+    # canonical(); fabric.py, the command bin/fabric runs, no guard loads.
+    *(f"tools/fabric/{n}.py" for n in ("agent_text", "context_reads", "evidence_caps", "hidden_unicode", "process_spawns",
+                                       "roots_bypass", "state_writes", "transport_calls", "work_writes")),
+    *(f"tools/fabric/cli/{n}.py" for n in ("__init__", "canonical", "checks", "table")),
     # Loaded by lint by path: a contributor who made one answer clean would
     # weaken lint without touching it (review of #106).
     # The engine's generic hygiene patterns and its hashes of the operator's literals, which layout.py and lint read: an
     # emptied one passes every address, or every name, with no operator to catch it (ADR-050 §5 rule 12).
     "tools/fabric/hygiene-generic.json", "tools/fabric/hygiene-hashes.json",
     "tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py", "tests/run.sh", "tests/static.sh",
+    # lint_rules/schema.py loads it by path to judge routing/policies/account-switch.json (#941 review §2 item 2).
+    "tools/fabric/control/switch_policy.py",
     # Where a project's corpus is declared to be (ADR-075), which layout, lint and the commit hooks all read: a contributor
     # who changed what it answers would open the public trees to a corpus.
     "tools/fabric/corpus_place.py",

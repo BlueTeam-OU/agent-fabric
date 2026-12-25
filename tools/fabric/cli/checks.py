@@ -1,5 +1,6 @@
 """tools/fabric/cli/checks.py — the two checks ADR-068 puts in lint (rules 3 and 7). Wiring them into lint and the
-pre-commit hook, the catalogue entry and the exceptions file (tools/fabric/command-names.json) are the control plane's.
+pre-commit hook, the catalogue entry, the exceptions file (tools/fabric/command-names.json) and this package but
+fabric.py (lint.py CONTRIBUTOR_NEVER: a guard loads it by path) are the control plane's.
 
 table_findings(doc, own_verbs) — the `fabric` table against `commands` (rule 3), one finding per fault:
 - the table is missing or malformed;
