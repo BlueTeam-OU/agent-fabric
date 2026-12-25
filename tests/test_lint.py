@@ -3331,8 +3331,18 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
             their callers: those a call in the module makes, and the fabric's own loaders (BY_PATH_LOADERS). Any other
             is judged where its loader is, as a path the walk cannot compute."""
             local_calls = {c.func.id for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+            # A def whose name the module binds again (an assignment, an import, a second def or class) is not what a
+            # call of that name must run, so it is no wrapper: its loader is judged where it is, its callers' calls by
+            # name are refused (#946 round 6 §2 item 1).
+            defs = [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+            rebound = {n for n in defs if defs.count(n) > 1}
+            rebound |= {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            rebound |= {(a.asname or a.name).split(".")[0] for n in ast.walk(tree)
+                        if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
             out = {}
             for fn in tree.body:
+                if fn.__class__ is ast.FunctionDef and fn.name in rebound:
+                    continue
                 if isinstance(fn, ast.FunctionDef) and (fn.name in local_calls or fn.name in BY_PATH_LOADERS):
                     params = {p.arg for p in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
                     calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and load_path(c) is not None
@@ -3576,11 +3586,23 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         assert loads_used == set(BY_PATH_LOADS), f"BY_PATH_LOADS entries no load makes any more: {set(BY_PATH_LOADS) - loads_used}"
         assert dynamic_used == set(DYNAMIC_IMPORTS), \
             f"DYNAMIC_IMPORTS entries no import makes any more: {set(DYNAMIC_IMPORTS) - dynamic_used}"
-        names = {n for f in walked | seen for n in wrappers_in(f)} - set(BY_PATH_LOADERS)
-        hidden = sorted({(where, text) for where, text, attr in unresolved if attr in names})
-        assert not hidden, (f"calls of a loader wrapper's name on a receiver the walk cannot tie to one module's def, so it cannot say "
-                            f"whose wrapper it is or what it loads: {hidden}; call the wrapper on the module an import binds, or rename "
-                            f"a wrapper whose name these calls share")
+        names = {}
+        for f in sorted(walked | seen):
+            for n in set(wrappers_in(f)) - set(BY_PATH_LOADERS):
+                names.setdefault(n, []).append(rel_of(f))
+        hidden = {}
+        for where, text, attr in unresolved:
+            if attr in names:
+                hidden.setdefault(attr, set()).add((where, text))
+        # By wrapper name, with the modules that define it first: a name a common method shares (json.load beside a
+        # wrapper named load) is answered by renaming that wrapper, which the message has to name (#946 F4, round 6).
+        assert not hidden, "; ".join(
+            f"{attr}() is a loader wrapper in {', '.join(names[attr])}, and {len(calls)} call(s) of that name are on a "
+            f"receiver the walk does not follow to one of its defs (a module outside the tree, one without the wrapper, "
+            f"or a name with no one home), so it cannot say what they load: {sorted(calls)[:5]}"
+            f"{' …' if len(calls) > 5 else ''}; call the wrapper on the module an import binds, or rename it in "
+            f"{', '.join(names[attr])} if those calls are another method of that name"
+            for attr, calls in sorted(hidden.items()))
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()
