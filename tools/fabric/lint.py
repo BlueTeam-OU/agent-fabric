@@ -621,6 +621,12 @@ CONTRIBUTOR_NEVER = (
     "tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py", "tests/run.sh", "tests/static.sh",
     # lint_rules/schema.py loads it by path to judge routing/policies/account-switch.json (#941 review §2 item 2).
     "tools/fabric/control/switch_policy.py",
+    # What lint's rules import, run in lint's process with tools/fabric on sys.path: the agentd unit, slice-staleness,
+    # link and roster checks would answer clean for whoever changed them (#941 review §2 item 1). The carrier's roster
+    # module alone, loaded by path, so the carrier package's __init__ stays a contributor's.
+    *(f"tools/fabric/{n}.py" for n in ("agentd_unit", "registry_id", "memory_check", "anchors", "corrections",
+                                       "assembler/__init__", "assembler/core", "assembler/slices", "assembler/links",
+                                       "gzcoord/carrier/roster")),
     # Where a project's corpus is declared to be (ADR-075), which layout, lint and the commit hooks all read: a contributor
     # who changed what it answers would open the public trees to a corpus.
     "tools/fabric/corpus_place.py",
@@ -636,6 +642,13 @@ CONTRIBUTOR_NEVER = (
     ".claude/", "tools/fabric/fabric_settings.py",
     # Derives a re-review's brief, as review_brief.py renders one.
     "tools/fabric/review_rounds.py",
+    # What review_brief.py and routing.py import, run in their process: the brief's finding lines and session lookup,
+    # the review class's read tools (review_brief asks their rule; the server is the only reader a review has), and the
+    # loader routing.py takes runtime/identity.py through (j1659). github/ and gh.py, which the brief asks for a PR's
+    # earlier reviews, are not here: they are devex-tooling's entry. They are two of the four edges out of the fence,
+    # with process.py and python_pin.py, that tests/test_lint.py's ACCEPTED_EDGES names, each with its reason.
+    *(f"tools/fabric/{n}.py" for n in ("review_lines", "session_proc", "gzcoord/__init__", "gzcoord/paths")),
+    "tools/fabric/review_mcp/",
     # The carrier release every account installs, and who it admits (ADR-064).
     *CARRIER_FENCE,
     # GitHub's published host keys, appended to every account's known_hosts.
@@ -650,7 +663,9 @@ CONTRIBUTOR_NEVER = (
 # routing.py and fabric_settings.py went back to the hard list on it.
 # A hook under runtime/claude-code/ is named file by file, so a new hook is
 # hard until it is listed; what the managed settings run (hook_entry.py
-# GUARDS), hook_jq.py and session-seal.py, which guards load, never are.
+# GUARDS), hook_jq.py and session-seal.py, which guards load, never are,
+# nor a sibling a guard loads by path: inbox-watch.py, whose canonical_module()
+# and NODE_SHIM inbox-pipe-guard.py and self-kill-guard.py read (#941 review §2 item 2).
 CONTRIBUTOR_SUPPLY = (
     "tools/fabric/launch_prompt.py",
     # Runs as root on every host and installs the interpreter every tool runs on.
@@ -664,7 +679,7 @@ CONTRIBUTOR_SUPPLY = (
     "bin/fabric-history", "tools/fabric/reflect.py", "bin/fabric-reflect",
     # The workspace hooks that refuse nothing a commit or a review depends on.
     *(f"runtime/claude-code/hooks/{h}" for h in (
-        "context-sample.py", "freshness.py", "inbox-watch.py", "memory-write-check.py", "model-fallback-note.sh",
+        "context-sample.py", "freshness.py", "memory-write-check.py", "model-fallback-note.sh",
         "plan-hold.sh", "pr-counts.py", "session-start.py", "session-start.sh", "session-state.py", "statusline.sh",
         "subagent-ledger.py", "tab-title.sh", "watch-nudge.py", "watch-on-stop.py", "testdata/")),
 )
