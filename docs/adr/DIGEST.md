@@ -589,6 +589,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
+- A 2026-12-25 — ci-ok needs `authority`; the settings row names the one secret, OPERATOR_DEPLOY_KEY, referenced by that job alone (§6).
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -1344,6 +1345,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
 - A 2026-12-13 — step D: unexported, operator_root() is the login's clone <home>/projects/blueteam-fabric (home from the password database); no engine tree selects it; indexes link the operator's files through ../blueteam-fabric/, readers take the old spelling until re-rendered; operator/ and its shims leave agent-fabric (§5 rule 1).
 - A 2026-12-24 — rules 9, 7: arm.py's import closure is judged in agent-fabric's authority step by main's arm_closure_boundary.py against the operator's arm.json, the branch read as data, links refused; rule 7 lists it and branch_size among the checkout's readers.
+- A 2026-12-25 — rules 7, 9: the deploy key's read is a job of its own, `authority`, which runs none of the branch's code (a secret a job references is the whole job's; InterWeave#956 F1 shape); ci-ok needs it.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,

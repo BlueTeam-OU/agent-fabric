@@ -256,3 +256,25 @@ whether a guessed private file exists (review of #939, F1).
 Rule 7 lists the readers of CI's operator checkout and said "to nothing else". It now names this guard and the
 branch-size guard, which has had the checkout since 98b305425 (2026-12-14) moved it into the authority step after
 step D, and was missing from the list.
+
+### Amendment 2026-12-25 — The deploy key's job runs no branch code
+
+Rule 7 had the authority step delete the operator's checkout "before any of the branch's code runs". The step stood
+first in `guards-and-suites`, whose later steps install with pip and run the bash suites from the branch. A secret a
+job references is handed to that job's runner for the whole job. Removing the checkout removes only the copy on disk,
+so a branch's test or module could still reach `OPERATOR_DEPLOY_KEY`. This is the shape devex-tooling's
+BlueTeam-OU/InterWeave#956 was reviewed for (its F1), and rule 9's "the private operator never enters a job that runs a
+pull request's code" did not hold here until now.
+
+The probe, the operator's checkout, the judging step and its cleanup are now a job of their own, `authority`, with
+the branch's checkout and the timestamp-proof fetch. It runs main's code only and treats the branch's tree as data.
+It has no setup action, no pip, no suite and no step after the cleanup. It is one leg, since every check in it runs
+the runner's `/usr/bin/python3`. `ci-ok` needs it. `guards-and-suites` keeps its own proof fetch for the branch's
+signing check in the bash suites, which runs without an operator as before. `tests/test_ci_operator_step_order.py`'s
+rule (a) now says that no other job references the key and that no step of this one runs the branch's code, before
+the judging step or after it.
+
+What this does not change: on `pull_request` the workflow file is the branch's own, so a branch that edits `ci.yml`
+can reach the key whatever the job layout. That boundary stays with the review of `.github/`, which is
+fabric-coordinator's alone (`policies/AUTHORITY.md`) and moves the pin in
+`tests/test_ci_operator_step_order.py` (j452).
