@@ -201,16 +201,18 @@ def main() -> int:
               and co.outside(roots_entry, [root + "jsonish.py"]) == [])
     check("a stdlib shadow outside the entry's paths is still outside (runtime/ is not python-dev's here)",
           refused("runtime/os.py"))
-    # Bytecode (review of the j1651 branch, F1): anywhere, whatever the entry covers or supplies. Mutation: bytecode()'s
-    # __pycache__ test off fails __pycache__/notes.txt (the cache files still end .pyc); its suffix test off fails
-    # agent_text.pyc, x.pyo and docs/x.pyo.
+    # Bytecode (review of the j1651 branch, F1, narrowed by F8): a .pyc anywhere, whatever the entry covers or
+    # supplies; what Python 3 never loads (a .pyo, a non-.pyc in __pycache__/) is no bytecode and stays the entry's.
+    # Mutation: bytecode() off fails every refused line; widened back to .pyo or __pycache__/ fails the admitted ones.
     for p in ("tools/fabric/cli/__pycache__/checks.cpython-314.pyc", "tools/fabric/control/__pycache__/queue.cpython-314.pyc",
-              "tools/fabric/__pycache__/notes.txt", "tools/fabric/agent_text.pyc", "tests/deep/er/x.pyo"):
+              "tools/fabric/agent_text.pyc", "tests/deep/er/x.pyc"):
         check(f"refused as bytecode: {p}", refused(p))
+    for p in ("tools/fabric/__pycache__/notes.txt", "tests/deep/er/x.pyo"):
+        check(f"admitted, no bytecode Python 3 loads: {p}", co.outside(shadow_entry, [p]) == [])
     check("…through supplies too",
           co.outside(sup_entry, ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
           == ["tools/fabric/github/__pycache__/pr_gate.cpython-314.pyc"])
-    check("…and outside the entry's paths, anywhere: docs/x.pyo", co.bytecode("docs/x.pyo"))
+    check("…and outside the entry's paths, anywhere: docs/x.pyc", co.bytecode("docs/x.pyc"))
     check("a refusal says why each shadow is one (review of the j1651 branch, F4)",
           co.shown_with_reasons(shadow_entry["excluding"], ["tools/fabric/ast.py", "tools/fabric/agent_text.abi3.so",
                                                             "tools/fabric/x/__pycache__/y.pyc", "src/a.py"])
@@ -237,7 +239,11 @@ def main() -> int:
         co.sys, co._stdlib_names = type("Judge", (), {"stdlib_module_names": frozenset()}), None
         check("a judge that knows no name refuses tools/fabric/annotationlib.py and imp.py from the list",
               refused("tools/fabric/annotationlib.py") and refused("tools/fabric/imp.py")
-              and refused("tools/fabric/compression/__init__.py"))
+              and refused("tools/fabric/compression/__init__.py") and refused("tools/fabric/_compression.py"))
+        # The judge's own names count too (F7): a name the list lacks but the judge has is refused. Mutation: the
+        # union in stdlib_names() off fails it.
+        co.sys, co._stdlib_names = type("Judge", (), {"stdlib_module_names": frozenset({"zzfake"})}), None
+        check("a name only the judge knows is refused too: tools/fabric/zzfake.py", refused("tools/fabric/zzfake.py"))
         co._stdlib_names = None
         co.STDLIB_NAMES = os.path.join(tempfile.gettempdir(), "no-such-stdlib_names.py")
         try:

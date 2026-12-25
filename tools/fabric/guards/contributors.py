@@ -258,9 +258,10 @@ def _covers(rule: str, path: str) -> bool:
 
 
 def bytecode(path: str) -> bool:
-    """Whether `path` is bytecode, which no one commits as source: anything in a `__pycache__/` directory, or ending
-    `.pyc` or `.pyo`, anywhere in the tree. It is outside every entry, supplies included (see outside())."""
-    return "__pycache__" in path.split("/") or path.endswith((".pyc", ".pyo"))
+    """Whether `path` is bytecode Python 3 would load, anywhere in the tree: a `.pyc`, as a cache file in
+    `__pycache__/` or sourceless beside no source. It is outside every entry, supplies included (see outside()).
+    Nothing else: Python 3 never loads a `.pyo`, nor a file in `__pycache__/` that is no `.pyc`."""
+    return path.endswith(".pyc")
 
 def _extension_shaped(suffix: str) -> bool:
     """Whether `suffix`, what follows a module's stem, names an extension module. Every `.<tag>.so`, not only this
@@ -301,11 +302,11 @@ def _module_suffix(suffix: str) -> bool:
 
 
 # The standard library's names, as a module beside this guard rather than only the judging interpreter's
-# sys.stdlib_module_names: CI judges with the runner's /usr/bin/python3, older than the hosts' pin, and a name only the
-# pin has (annotationlib, compression in 3.14) would pass the judge and then be imported in the library's place where
-# the hooks run. Generated from the pin's sys.stdlib_module_names with the top-level modules 3.11 to 3.13 removed
-# (an older judge still has them); the running interpreter's names are added, and the suite fails naming any of them
-# missing there, so a new Python is listed before it judges. A generated module of its own, not a constant here: it
+# sys.stdlib_module_names: the judge (CI's runner /usr/bin/python3, a host's hook) and the importer (each host's
+# Python, 3.12 to 3.15 across CI's legs) differ, and a name only the importer has (annotationlib in 3.14, _compression
+# until 3.13) would pass the judge and then be imported in the library's place. The union of every measured
+# interpreter's names (its docstring says which); the running interpreter's names are added, and the suite fails naming
+# any of them missing there, so a new Python is listed before it judges. A generated module of its own, not a constant here: it
 # is regenerated whole; a .py, not a data file, so it travels wherever this guard's modules are copied (a scratch
 # fabric copies only .py, githook_fixtures.copy_fabric_modules); in guards/, which every contributor entry excludes and
 # CI's `git archive origin/main tools/fabric` carries. Loaded by path, as lint loads this guard, so no sys.path entry

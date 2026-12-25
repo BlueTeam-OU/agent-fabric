@@ -197,8 +197,7 @@ record says so rather than claim otherwise.
    would import in its place: anything under `D/<stem>/` and
    `D/<stem>` with an extension-module suffix. A module named for the
    standard library, at a directory the fence's code puts on
-   `sys.path`, is in no entry. Nor is bytecode anywhere in the tree,
-   a path in a `__pycache__/` directory or ending `.pyc` or `.pyo`:
+   `sys.path`, is in no entry. Nor is a `.pyc` anywhere in the tree:
    the source loader takes a cache file in place of its source, and
    an unchecked-hash one is never compared with it. Lint gives all
    three as findings on the tree (A 2026-12-25).

@@ -3310,10 +3310,11 @@ def case_no_tracked_path_shadows_a_fenced_or_stdlib_module() -> None:
         "tools/fabric/guards/json/__init__.py": "standard library",
         "tests/os.pyc": "bytecode",
         "tools/fabric/cli/__pycache__/checks.cpython-314.pyc": "bytecode",
-        "runtime/deep/x.pyo": "bytecode",
+        "runtime/deep/x.pyc": "bytecode",
     }
     near = ("tools/fabric/agent_text.py", "tools/fabric/roots_bypass.json", "tools/fabric/control/queue.py",
-            "tools/fabric/agent_text_helpers.py", "tools/fabric/ast/notes.md", "operator/policies/authority.json")
+            "tools/fabric/agent_text_helpers.py", "tools/fabric/ast/notes.md", "operator/policies/authority.json",
+            "runtime/deep/x.pyo", "tools/__pycache__/notes.txt")
     with tempfile.TemporaryDirectory() as root:
         for p in (*planted, *near):
             write(os.path.join(root, p), "x\n")

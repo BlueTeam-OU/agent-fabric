@@ -198,16 +198,19 @@ is excluded: `roots_bypass.json` and `run.sh` are legitimate siblings
 of fenced modules.
 
 The standard library's names are, for the same reason, not only the
-judging interpreter's: CI's runner Python is older than the pin, and a
-name only the pin has (`annotationlib` in 3.14) would pass there and
-be imported where the hooks run. `tools/fabric/guards/stdlib_names.py`
-holds the pin's `sys.stdlib_module_names` and the top-level modules
-3.11 to 3.13 removed, generated; the guard takes it with the running
-interpreter's, refuses when it cannot read it, and the suite fails
-when a Python's names are not all in it (review F2).
+judging interpreter's: the judge (CI's runner Python, a host's hook)
+and the importer (CI's legs run 3.12 to 3.15) differ, and a name only
+the importer has (`annotationlib` from 3.14, `_compression` until
+3.13) would pass the judge and be imported in the library's place.
+`tools/fabric/guards/stdlib_names.py` holds the union of every
+measured interpreter's `sys.stdlib_module_names`, generated; the guard
+takes it with the running interpreter's, refuses when it cannot read
+it, and the suite fails when a Python's names are not all in it
+(review F2; the union, not the pin's names alone, review F6).
 
-Bytecode is refused to every entry, anywhere in the tree: a path in a
-`__pycache__/` directory or ending `.pyc` or `.pyo`. The source loader
+Bytecode is refused to every entry, anywhere in the tree: a path
+ending `.pyc`. What Python 3 never loads, a `.pyo` or a file in
+`__pycache__/` that is no `.pyc`, stays the entry's (review F8). The source loader
 reads `__pycache__/<stem>.cpython-<tag>.pyc` in place of `<stem>.py`,
 and an unchecked-hash cache file (PEP 552) is never compared with its
 source, so one committed with `git add -f` beside a fenced module runs
