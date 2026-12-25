@@ -3348,17 +3348,13 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                 parsed[path] = ast.parse(open(path, encoding="utf-8").read())
             return parsed[path]
 
-        def defined_in(path: str) -> set:
-            return {n.name for n in tree_of(path).body
-                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
-
         def wrappers_in(path: str) -> dict:
             if path not in wrapped:
                 wrapped[path] = wrappers_of(tree_of(path))
             return wrapped[path]
 
         # Attribute calls not judged as a wrapper's (a receiver no import names or with no one home, a local, self, a
-        # call's result; or a tree module that binds the name otherwise than by def or class), by name: one whose name
+        # call's result, a module outside the tree, or one without that wrapper), by name: one whose name
         # is a wrapper of any walked module is refused once the walks are done, as the walk cannot say whose it is.
         unresolved = []
 
@@ -3390,10 +3386,10 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         if home and n.func.attr in wrappers_in(home):
                             yield from called(n, wrappers_in(home)[n.func.attr], env,
                                               env_of(tree_of(home), {"__file__": home}))
-                        elif home is None or (home and n.func.attr not in defined_in(home)):
-                            # Resolved, and not recorded, only when the receiver's one home is outside the tree ("":
-                            # json.load is not status.load, #946 F4) or defines the name itself as a def or class that
-                            # is not a wrapper; a name the home binds by assignment or import could be one (#946 F5).
+                        else:
+                            # Every other attribute call is recorded, whatever its receiver's home: what a home binds a
+                            # name to, by def, assignment or import, is more than a parse can settle (#946 F5, round 5),
+                            # and only calls named like a wrapper are refused, which a wrapper's rename ends (F4).
                             unresolved.append((f"{rel_of(path)}:{n.lineno}", ast.unparse(n), n.func.attr))
                     elif isinstance(n, ast.Call) and id(n) not in inner and load_path(n) is not None:
                         yield n.lineno, source_of(load_path(n), chain), value(load_path(n), env), n
@@ -3506,22 +3502,29 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                     no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name))
-                    bind((a.asname or a.name, f) for a in node.names
-                                 if (f := exact(base, f"{mod}.{a.name}" if mod else a.name)))
+                    # A name that is no module is bound too, to None, so it still takes the name's one home away.
+                    bind((a.asname or a.name, exact(base, f"{mod}.{a.name}" if mod else a.name) or None)
+                         for a in node.names)
                 else:
                     found = absolute(path, node.module, where)
                     if found:
                         no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in absolute(path, f"{node.module}.{a.name}", where))
-                    bind((a.asname or a.name, f) for a in node.names
-                                 if (f := module_file(path, f"{node.module}.{a.name}")) is not None)
+                    bind((a.asname or a.name, module_file(path, f"{node.module}.{a.name}")) for a in node.names)
             # A name bound to two homes, or also assigned or a parameter somewhere in the file, has no one home: it is
             # left out, so a wrapper's name called on it is unknown and refused, never judged against the wrong module.
             local = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
             local |= {a.arg for n in ast.walk(tree) if isinstance(n, ast.arguments)
                       for a in (*n.posonlyargs, *n.args, *n.kwonlyargs, n.vararg, n.kwarg) if a is not None}
-            aliases = {k: next(iter(fs)) for k, fs in bindings.items() if len(fs) == 1 and k not in local}
+            # And what a statement binds by a string field, not a Name: def, class, except, match (#946 F6, round 5).
+            local |= {n.name for n in ast.walk(tree)
+                      if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler,
+                                        ast.MatchAs, ast.MatchStar)) and n.name}
+            local |= {n.rest for n in ast.walk(tree) if isinstance(n, ast.MatchMapping) and n.rest}
+            if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(tree)):
+                bindings.clear()  # a star import binds names no parse can list: no alias has one home
+            aliases = {k: f for k, fs in bindings.items() if len(fs) == 1 and k not in local and (f := next(iter(fs))) is not None}
             for line, text, target in loads_of(path, tree, aliases):
                 if target is None:
                     assert (who, text) in BY_PATH_LOADS, (
@@ -3576,7 +3579,8 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         names = {n for f in walked | seen for n in wrappers_in(f)} - set(BY_PATH_LOADERS)
         hidden = sorted({(where, text) for where, text, attr in unresolved if attr in names})
         assert not hidden, (f"calls of a loader wrapper's name on a receiver the walk cannot tie to one module's def, so it cannot say "
-                            f"whose wrapper it is or what it loads: {hidden}; call the wrapper on the module an import binds")
+                            f"whose wrapper it is or what it loads: {hidden}; call the wrapper on the module an import binds, or rename "
+                            f"a wrapper whose name these calls share")
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()
