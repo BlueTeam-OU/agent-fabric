@@ -186,6 +186,19 @@ def main() -> int:
         check(f"admitted: {p}", co.outside(shadow_entry, [p]) == [], str(co.outside(shadow_entry, [p])))
     check("an operator/ tree at the checkout's top is no stdlib shadow: a namespace directory loses to the library",
           not co.stdlib_shadow("operator/policies/authority.json"))
+    # Every root, under an entry that covers it (review of the j1651 branch, F3): a stdlib name there is refused, a
+    # sibling that is none admitted, so the refusal is IMPORT_ROOTS's and not the entry's. Mutation: dropping any one
+    # root from IMPORT_ROOTS fails that root's line; no shallower root reaches a deeper root's module (`runtime/`
+    # reads runtime/claude-code/hooks/json.py as package claude-code's).
+    roots_entry = {"paths": ["tools/", "tests/", "runtime/", "bin/", "json.py", "jsonish.py"], "supplies": [],
+                   "merges": False, "excluding": []}
+    # Written out, not read from co.IMPORT_ROOTS, or a dropped root would drop its own case with it.
+    for root in ("", "bin/", "runtime/", "runtime/claude-code/", "runtime/claude-code/hooks/",
+                 "runtime/claude-code/managed/", "tests/", "tools/", "tools/fabric/", "tools/fabric/github/",
+                 "tools/fabric/guards/"):
+        check(f"at the import root {root or '(the top)'}: json.py refused, jsonish.py admitted",
+              co.outside(roots_entry, [root + "json.py"]) == [root + "json.py"]
+              and co.outside(roots_entry, [root + "jsonish.py"]) == [])
     check("a stdlib shadow outside the entry's paths is still outside (runtime/ is not python-dev's here)",
           refused("runtime/os.py"))
     # Bytecode (review of the j1651 branch, F1): anywhere, whatever the entry covers or supplies. Mutation: bytecode()'s
