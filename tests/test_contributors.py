@@ -245,7 +245,8 @@ def main() -> int:
             raised = ""
         except co.StdlibNamesUnreadable as exc:
             raised = str(exc)
-        check("a missing list raises, never falls back to the judge's names", "no-such-stdlib_names.py" in raised,
+        check("a missing list raises, never falls back to the judge's names",
+              "no-such-stdlib_names.py" in raised and "No such file" in raised,
               raised)
         for body, said in (("NAMES = ()\n", "no tuple of module names"), ("NAMES = (\n", "never closed"),
                            ("OTHER = 1\n", "NAMES")):
