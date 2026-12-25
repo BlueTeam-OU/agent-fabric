@@ -257,16 +257,19 @@ def main() -> int:
         for body, said in (("NAMES = ()\n", "no tuple of module names"), ("NAMES = (\n", "never closed"),
                            ("OTHER = 1\n", "NAMES")):
             co._stdlib_names = None
-            bad = tempfile.NamedTemporaryFile("w", suffix=".py", delete=False)
-            with bad:
+            # A directory of its own: loading the list by path writes its __pycache__/ beside it, which the runner's
+            # scratch check finds left behind if it lands in the temp root.
+            bad_dir = tempfile.mkdtemp(prefix="stdlib-names-")
+            co.STDLIB_NAMES = os.path.join(bad_dir, "stdlib_names.py")
+            with open(co.STDLIB_NAMES, "w", encoding="utf-8") as bad:
                 bad.write(body)
-            co.STDLIB_NAMES = bad.name
             try:
                 co.stdlib_shadow("tools/fabric/json.py")
                 raised = ""
             except co.StdlibNamesUnreadable as exc:
                 raised = str(exc)
-            os.unlink(bad.name)
+            finally:
+                shutil.rmtree(bad_dir)
             check(f"…and a malformed one ({body.strip()}) too", said in raised, raised)
     finally:
         co.sys, co.STDLIB_NAMES, co._stdlib_names = real_sys, real_file, None
