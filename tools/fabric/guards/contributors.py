@@ -47,6 +47,7 @@ supply commit needs an owner-role commit beside it.
 """
 from __future__ import annotations
 
+import importlib.machinery
 import json
 import os
 import pwd
@@ -247,14 +248,80 @@ def _covers(rule: str, path: str) -> bool:
     return path.startswith(rule) if rule.endswith("/") else path == rule
 
 
+# THE IMPORT SHADOW (review of #941, §2 item 1). Within one directory Python's FileFinder takes a regular package
+# `<name>/__init__.*` first, then an extension module, then `<name>.py` (extensions are listed before source in
+# importlib's loaders), so a path no file rule names can stand in for one that is fenced: tools/fabric/cli/checks/
+# __init__.py is what `checks` imports, not the fenced checks.py beside it. A `.pyc` beside the `.py` is not: the
+# source loader comes before the sourceless one.
+
+def _extension_shaped(suffix: str) -> bool:
+    """Whether `suffix`, what follows a module's stem, names an extension module. Every `.<tag>.so`, not only this
+    interpreter's EXTENSION_SUFFIXES: CI judges with main's python3, while the hooks and lint import on each host's
+    pinned one, and a tag the judge lacks still loads where it matches. Nothing else ends a sibling in `.so` (a
+    stem's `.json` or `.sh` sibling is no module and stays the entry's: roots_bypass.json, run.sh)."""
+    return suffix in importlib.machinery.EXTENSION_SUFFIXES or (suffix.startswith(".") and suffix.endswith(".so"))
+
+
+def shadows(rule: str, path: str) -> bool:
+    """Whether `path` is imported in place of the module file `rule` names (`D/<stem>.py`): anything under
+    `D/<stem>/`, which is the package once it holds an `__init__` (the path is all a guard judges, and the
+    `__init__` can come in a later commit), or `D/<stem>` with an extension suffix. A directory rule, or a file rule
+    that is no `.py`, shadows nothing: the exclusion covers it as it always did."""
+    if rule.endswith("/") or not rule.endswith(".py"):
+        return False
+    stem = rule[: -len(".py")]
+    if path.startswith(stem + "/"):
+        return True
+    rest = path[len(stem):] if path.startswith(stem + ".") else ""
+    return "/" not in rest and _extension_shaped(rest)
+
+
+# The directories fenced code puts ahead of the standard library on sys.path: its `sys.path.insert`s and the script
+# directory Python puts first when it runs a fenced script (grep `sys.path.insert|sys.path[` over what lint.py
+# CONTRIBUTOR_NEVER covers, j1651). "" is the checkout's top, where .github/workflows/pr-counts.yml runs `python3 -`
+# (sys.path[0] is the working directory); tools/fabric/github/ is the same step's insert; runtime/claude-code/managed/
+# holds the scripts the managed settings run; tools/ and bin/ are kept although no fenced script imports from them
+# today, a directory a fenced runner may yet put first. A package member (control/secrets.py, jobsparts/queue.py) is
+# at none of them and never shadows a top-level module.
+IMPORT_ROOTS = ("", "bin/", "runtime/", "runtime/claude-code/", "runtime/claude-code/hooks/",
+                "runtime/claude-code/managed/", "tests/", "tools/", "tools/fabric/", "tools/fabric/github/",
+                "tools/fabric/guards/")
+
+
+def _module_suffix(suffix: str) -> bool:
+    return suffix in importlib.machinery.all_suffixes() or _extension_shaped(suffix)
+
+
+def stdlib_shadow(path: str) -> bool:
+    """Whether `path` is a top-level module named as a standard-library one at an IMPORT_ROOTS directory, which the
+    guards, lint and the hooks would import in place of the library's: `R<name>.py`, `.pyc` (sourceless, a module of
+    its own with no `.py` beside it) or an extension, or `R<name>/__init__.*`. A directory without an `__init__` is
+    a namespace portion, which loses to the library, so other files under it are not judged here: that keeps an
+    operator/ tree (the stdlib's `operator`, ADR-045) at the checkout's top what it was."""
+    for root in IMPORT_ROOTS:
+        if not path.startswith(root):
+            continue
+        head, sep, tail = path[len(root):].partition("/")
+        if sep:
+            if head in sys.stdlib_module_names and tail.startswith("__init__.") and "/" not in tail:
+                return True
+            continue
+        name, dot, _ = head.partition(".")
+        if dot and name in sys.stdlib_module_names and _module_suffix(head[len(name):]):
+            return True
+    return False
+
+
 def outside(entry: dict, paths: list[str]) -> list[str]:
     """The paths this entry does not admit; every path when there are none
-    to judge (an amend or an empty commit is not a contribution)."""
+    to judge (an amend or an empty commit is not a contribution). A stdlib
+    shadow is outside every entry, its supplies included; a shadow of an
+    excluded module is excluded with it, as the module itself would be."""
     if not paths:
         return ["(no path staged: an amend or an empty commit)"]
-    return [p for p in paths if not supplied(entry, [p])
+    return [p for p in paths if stdlib_shadow(p) or (not supplied(entry, [p])
             and (not any(_covers(r, p) for r in entry["paths"])
-                 or any(_covers(r, p) for r in entry["excluding"]))]
+                 or any(_covers(r, p) or shadows(r, p) for r in entry["excluding"])))]
 
 
 def supplied(entry: dict, paths: list[str]) -> list[str]:
