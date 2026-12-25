@@ -297,9 +297,9 @@ not on a pipe's exit status.
   | auto-merge | on (it waits for the ruleset's required checks) |
   | delete branch on merge, suggest updating branches | off |
   | web commit sign-off | not required |
-  | ruleset on `main` | `tools/fabric/github-ruleset-main.json`: deletion and force-push refused; a pull request (merge commits only, no approval count); one CI check required, `ci-ok`, which fails unless `static`, `reuse` and every `guards-and-suites` and `platform-smoke` leg succeeded (the AlmaLinux 10 leg runs nightly in `stripped-nightly.yml`, outside it (A 2026-11-21)); signed commits required. No merge queue, no branch protection beside it |
+  | ruleset on `main` | `tools/fabric/github-ruleset-main.json`: deletion and force-push refused; a pull request (merge commits only, no approval count); one CI check required, `ci-ok`, which fails unless `static`, `reuse`, `authority` (A 2026-12-25) and every `guards-and-suites` and `platform-smoke` leg succeeded (the AlmaLinux 10 leg runs nightly in `stripped-nightly.yml`, outside it (A 2026-11-21)); signed commits required. No merge queue, no branch protection beside it |
   | Actions | enabled, all actions allowed, SHA pinning not required; default workflow permissions read, may not approve pull requests |
-  | secrets, variables, environments, self-hosted runners | none |
+  | secrets, variables, environments, self-hosted runners | one secret, `OPERATOR_DEPLOY_KEY`, an Actions and a Dependabot secret, referenced by the `authority` job alone (agent-fabric ADR-045 rule 7); no variables, environments or self-hosted runners (A 2026-12-25) |
   | code scanning | CodeQL default setup (actions, JavaScript/TypeScript, Python), weekly and on every PR |
   | secret scanning | on, with push protection, validity checks and non-provider patterns; AI detection off |
   | Dependabot security updates | off |
@@ -376,3 +376,4 @@ The body above reads current; each change's full note is in [history/ADR-019-ame
 | 2026-12-05 | a fold or a sync is judged at its merge | §5 rule 4: only the branch's first-parent line is judged; a commit off it is admitted by the word on the merge that brings it, so an upstream sync longer than `refuse_over` takes one word; a fast-forwarded sync is judged commit by commit |
 | 2026-12-10 | A record of documents commits straight to main too | §5 rule 1: direct mode is not only for brand copy; a repository one role keeps as a record of documents, with no build, declares it as well, its `pr_paths` adding the instruction files and `.agent-fabric/` (the owner, 2026-12-10) |
 | 2026-12-12 | an EL 10 red is filed while another stripped job is open | §6: scheduled-red's marker names the failed job since #681 (python-dev-02's j176), so an open job for one job of `stripped-nightly.yml` no longer hides the other's red; the 2026-11-21 row's gap is closed |
+| 2026-12-25 | ci-ok needs the authority job, and the repository has one secret | §6 settings table: `ci-ok` needs `authority`, the job ADR-045 rule 7 moved the operator's read into; the settings row names `OPERATOR_DEPLOY_KEY`, which it said was none since step D (j452) |

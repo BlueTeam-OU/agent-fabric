@@ -108,8 +108,8 @@ BASH_SUITES: list[tuple[str, dict[str, str], list[str]]] = [
 ]
 # After docs/split/move-plan.md step D the two authority guards read the operator repository's main, and where no
 # operator is readable refuse with a status of their own, OPERATOR_UNREADABLE, every other refusal being exit 2 (ADR-045
-# rule 7). A CI job whose authority gate is another step (ci.yml's authority step in guards-and-suites, which alone is
-# handed the operator) says so with this variable set to 1: there, and only there, that status from one of those two
+# rule 7). A CI job whose authority gate is elsewhere (ci.yml's authority job, which alone is handed the operator and
+# runs none of the branch's code) says so with this variable set to 1: there, and only there, that status from one of those two
 # guards is said as NOT ENFORCED and not counted. Unset, it stays a failure: a local run must stay loud. The status is
 # the guard's own word for why it refused; asking afterwards whether the operator is readable cannot tell an operator
 # refusal from a diff that failed (review of #717, F7). The signing checker reads the same operator and is judged in
@@ -484,7 +484,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
                              env, ROOT, graceful=True) != 0
         if what in ("all", "bash"):
             # The branch's authority, from the branch's own copy of the guards: the local check. CI's verdict is main's
-            # copy, run isolated in a step before this script (ci.yml), since a contributor's tests and modules run
+            # copy, run in ci.yml's authority job, where nothing of the branch runs, since a contributor's tests and modules run
             # here first (docs/live-checks/2026-10-01-guard-shadowing.md).
             for label, extra, cmd in BASH_SUITES:
                 status = invoke(label, [ROOT if a == "{root}" else a for a in cmd], {**env, **extra}, ROOT)

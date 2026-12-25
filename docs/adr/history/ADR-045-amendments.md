@@ -256,3 +256,48 @@ whether a guessed private file exists (review of #939, F1).
 Rule 7 lists the readers of CI's operator checkout and said "to nothing else". It now names this guard and the
 branch-size guard, which has had the checkout since 98b305425 (2026-12-14) moved it into the authority step after
 step D, and was missing from the list.
+
+### Amendment 2026-12-25 — The deploy key's job runs no branch code
+
+Rule 7 had the authority step delete the operator's checkout "before any of the branch's code runs". The step stood
+first in `guards-and-suites`, whose later steps install with pip and run the bash suites from the branch. A secret a
+job references is handed to that job's runner for the whole job. Removing the checkout removes only the copy on disk,
+so a branch's test or module could still reach `OPERATOR_DEPLOY_KEY`. This is the shape devex-tooling's
+BlueTeam-OU/InterWeave#956 was reviewed for (its F1), and rule 9's "the private operator never enters a job that runs a
+pull request's code" did not hold here until now.
+
+The probe, the operator's checkout, the judging step and its cleanup are now a job of their own, `authority`, with
+the branch's checkout and the timestamp-proof fetch. It runs main's code only and treats the branch's tree as data.
+It has no setup action, no pip, no suite and no step after the cleanup. It is one leg, since every check in it runs
+the runner's `/usr/bin/python3`. `ci-ok` needs it. `guards-and-suites` keeps its own proof fetch for the branch's
+signing check in the bash suites, which runs without an operator as before. `tests/test_ci_operator_step_order.py`'s
+rule (a) now says that no other job references the key and that no step of this one runs the branch's code, before
+the judging step or after it.
+
+What this does not change: on `pull_request` the workflow file is the branch's own, so a branch that edits `ci.yml`
+can reach the key whatever the job layout. That boundary stays with the review of `.github/`, which is
+fabric-coordinator's alone (`policies/AUTHORITY.md`) and moves the pin in
+`tests/test_ci_operator_step_order.py` (j452).
+
+### Amendment 2026-12-24 — The operator's private corpus may carry what was learned in a client's work
+
+Rule 6 said a client's project knowledge stays in that client's repositories and that a drain refuses to carry it
+into the operator's corpus. Read whole, that held every slice of the operator's own roles that names a client's
+repository, pull request or commit, though the lesson in it is the operator's: the fabric's own roles work in a
+client's checkouts and learn the control plane there. Drain j473 found such slices in the operator's own projects'
+corpora, and its review held them under the rule. The owner ruled on 2026-12-24 that a slice landing in the
+operator's private repository may tell about a customer's private repositories, because the customer is the
+operator's; asked whether that covered a slice describing a customer's change in detail, a security fix included, the
+owner answered that it did.
+
+The rule now separates the two things it had joined. A client's project *corpus*, the slices that describe that
+client's system, stays in that client's repositories, and the operator form is refused for it (ADR-075 §5 rule 2,
+whose lint is this half's enforcement, so §8 no longer lists a drain refusal still to come). A slice of the operator's
+own corpus, which is private, may name and describe a client's repositories, pull requests, commits and changes,
+security fixes included. No client reads the operator's repository, which is what makes this safe; the rule widens
+nothing a client's own repositories, or another client's, may hold. The owner's ruling of the same day that a host's
+security state is held and rewritten at source is a hygiene rule for every corpus, not a client one, and is not
+recorded here.
+
+ADR-075's alternatives cite rule 6 for a customer's corpus, and its wording follows; the corpus lint's message names
+the corpus, not the knowledge (j480).

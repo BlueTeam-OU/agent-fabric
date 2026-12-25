@@ -2,14 +2,18 @@
 """A change tripwire on .github/workflows/ci.yml (docs/split/move-plan.md step D;
 agent-fabric ADR-045).
 
-Past step D the job `guards-and-suites` checks out the private operator
+Past step D the job `authority` checks out the private operator
 repository's main into `.operator-main`, and one step judges the branch's
 authority, signatures and size against it with MAIN's guards. That is safe only while
 the workflow keeps three rules:
 
-  (a) nothing before the judging step runs the branch's own code: no command,
-      action, environment, shell or container that the branch's tree can supply
-      or steer, on the step, the job or the workflow;
+  (a) the job `authority` is the only one that references OPERATOR_DEPLOY_KEY,
+      and none of its steps, before the judging step or after it, runs the
+      branch's own code: no command, action, environment, shell or container
+      that the branch's tree can supply or steer, on the step, the job or the
+      workflow. A secret a job references is the whole job's, so a step after
+      the operator's checkout is gone could still reach the key (A 2026-12-25,
+      agent-fabric ADR-045 rule 7);
   (b) no step lies between the operator checkout and the judging step;
   (c) a step before that checkout refuses, unconditionally and before any early
       `exit 0`, a `.operator-main` that already exists (file, directory or
@@ -43,10 +47,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 # sha256 of ci.yml's bytes as last read against rules (a) to (c) above.
-PINNED = "d0482f7d9c42c75696d7d8caaa6e3bb64f5df4d48a7cf9247abd58bd0ce6b2bb"
+PINNED = "81577efe5c9de86f4ef6d3a8d79a455c8414506c0ef923d2f2ea98f6f29fe71f"
 
 RULES = """\
-  (a) nothing before the step "the branch's authority, signatures and size" runs the branch's own code
+  (a) the job `authority` alone references OPERATOR_DEPLOY_KEY, and no step of it, before or after the step
+      "the branch's authority, signatures and size", runs the branch's own code
       (command, action, env, shell, container; step, job and workflow level);
   (b) no step between the `.operator-main` checkout and that step;
   (c) a step before that checkout refuses an existing `.operator-main`, unconditionally,

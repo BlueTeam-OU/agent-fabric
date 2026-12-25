@@ -481,3 +481,10 @@ What follows: an EL 10 break still merges green (`platform-almalinux`
 stays outside `ci-ok`), and is filed at the next 17:00 UTC read whatever
 else is open for the stripped run. j80 (from develop-qzapp/user j1037,
 REQUEST 01a24d81).
+
+### Amendment 2026-12-25 — ci-ok needs the authority job, and the repository has one secret
+
+agent-fabric ADR-045 rule 7 (A 2026-12-25) moved CI's read of the operator repository out of `guards-and-suites` into
+a job of its own, `authority`, which runs none of the branch's code. `ci-ok` needs that job, or the authority and
+signing gate would stop being required. The settings row also said the repository has no secrets. It has had one since
+step D, `OPERATOR_DEPLOY_KEY`, an Actions and a Dependabot secret, and it is now referenced by `authority` alone (j452).

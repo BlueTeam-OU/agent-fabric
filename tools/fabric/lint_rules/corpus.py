@@ -85,7 +85,7 @@ def registry_findings(named: dict[str, str], own_checkout: tuple[str, str] | Non
             client = (projects.get(pid) or {}).get("client")
             if own is None or client != own:
                 findings.append(f"projects/registry.json: project {pid!r} keeps its corpus in the operator, but its client "
-                                f"{client!r} is not the operator's own ({own!r}: {how}); a client's project knowledge stays "
+                                f"{client!r} is not the operator's own ({own!r}: {how}); a client's project corpus stays "
                                 "in that client's repositories (agent-fabric ADR-075 §5 rule 2, ADR-045 §5 rule 6)")
     # Rule 2's other half, a warning while the move is made project by project: a project of the operator's own client
     # still on the default. The operator's own tree is the operator, so its default is where the operator form would be.

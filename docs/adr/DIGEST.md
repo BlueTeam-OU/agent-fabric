@@ -372,8 +372,21 @@ its record disagree, the record wins. Look it up, never read it whole:
   operator at `.agent-fabric/operator-ref`, with a read-only token the
   owner holds as an organisation secret (§5 rules 6–9); a public
   project's CI checks the operator's data elsewhere instead (rule 9).
+- A 2026-12-21 — a public project's own tool rules (`projects/<id>/integration/gh/`,
+  InterWeave's `collisions.json` and `guards.json`) are read in its CI through
+  a per-project read-only deploy key, sparse, copied out and the checkout
+  removed before branch code; the project then holds `operator-ref` too, and
+  a run without the key fails those guards (§5 rules 7–9).
+- A 2026-12-23 — the deploy key reaches only a job that runs no branch code;
+  it hands the rule files to the guard jobs as job outputs encrypted under a
+  second secret, and a run without either key fails those guards (§5 rule 9).
+- A 2026-12-25 — the guard jobs run branch code, so the rules key hides the
+  rules from the public log only; the owner rotates it with the deploy key,
+  and at once on a suspected copy or a withdrawn login (§5 rule 9, §6).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
-  CI, project checkout, operator-ref, operator checkout, read token.
+  CI, project checkout, operator-ref, operator checkout, read token,
+  deploy key, public project, tool rules, collisions.json, guards.json,
+  rules key, rotation.
 
 ### ADR-012 — Credentials (Accepted)
 
@@ -576,6 +589,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
+- A 2026-12-25 — ci-ok needs `authority`; the settings row names the one secret, OPERATOR_DEPLOY_KEY, referenced by that job alone (§6).
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -1331,6 +1345,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
 - A 2026-12-13 — step D: unexported, operator_root() is the login's clone <home>/projects/blueteam-fabric (home from the password database); no engine tree selects it; indexes link the operator's files through ../blueteam-fabric/, readers take the old spelling until re-rendered; operator/ and its shims leave agent-fabric (§5 rule 1).
 - A 2026-12-24 — rules 9, 7: arm.py's import closure is judged in agent-fabric's authority step by main's arm_closure_boundary.py against the operator's arm.json, the branch read as data, links refused; rule 7 lists it and branch_size among the checkout's readers.
+- A 2026-12-24 — rule 6: a client's project corpus stays in its repositories (ADR-075 rule 2's lint); the operator's private corpus may name and describe a client's repos, PRs, commits and changes, on the owner's word (j473, j480).
+- A 2026-12-25 — rules 7, 9: the deploy key's read is a job of its own, `authority`, which runs none of the branch's code (a secret a job references is the whole job's; InterWeave#956 F1 shape); ci-ok needs it.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1974,4 +1990,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - Remits, taxonomy and hygiene files stay in the tree (§5 rule 6).
 - A 2026-12-21 — every project of the operator's own client, not only a
   public one (§5 rule 2).
-- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer.
+- A 2026-12-25 — the drain's undo guard reads a moved slice's earlier
+  texts in the project's checkout before the pointer too; no checkout
+  named, none holding the pointer, or a shallow one writes nothing for
+  that project (§5 rule 7).
+- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.

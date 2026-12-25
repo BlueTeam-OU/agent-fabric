@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-09-27, by arming agent-fabric #51 (ratification by merge, the owner's rule of 2026-09-27)
 **Decision Makers:** fabric-coordinator, after the CEO's challenge of 2026-09-18 ("all time the same error … did you learn?"); the pin in gzapp's CI landed there (gzapp#854, gzapp#857)
-**Scope:** `<working copy>/.agent-fabric/fabric-ref` in every managed project and `.agent-fabric/operator-ref` in every private one; the checkout step of a project's CI that runs the fabric's guards; the order in which a drain lands (memory/README.md, "Landing a drain"); `fabric_ref_findings` in tools/fabric/lint.py
+**Scope:** `<working copy>/.agent-fabric/fabric-ref` in every managed project and `.agent-fabric/operator-ref` in every private one and in a public one whose CI reads its own tool rules from the operator (rule 9); the checkout step of a project's CI that runs the fabric's guards; the order in which a drain lands (memory/README.md, "Landing a drain"); `fabric_ref_findings` in tools/fabric/lint.py
 **Pillar:** P1
 **Class:** engine
 
@@ -97,23 +97,56 @@ and the indexes that match it.
    holds one copy per GitHub organisation that has managed projects, as
    an organisation secret available to private repositories only, never
    to a public one, whose CI logs would publish what the guards print
-   from the operator; a repository secret of the same name would shadow
+   from the operator (a public project's own reach is rule 9's deploy key); a repository secret of the same name would shadow
    it, so none is kept. Where Dependabot pull requests run the fabric's
    guards, it is also a Dependabot secret. The owner rotates it before it
    expires. It never enters an agent's store, a committed file or a
    message.
 8. `operator-ref` moves with `fabric-ref` under rules 3 and 4: a drain
-   writes both on a private project's branch, the operator commit being the one its operator half
+   writes both on a private project's branch, and on a public project's
+   that holds `operator-ref` under rule 9, the operator commit being the one its operator half
    landed at, and a change to a project's taxonomy that names a role the
    pinned operator does not know moves `operator-ref` in the same pull
    request.
-9. A public project holds no `operator-ref`, and its CI checks out no
-   operator and is given no token (rule 7): it runs the fabric's guards
-   with `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, as the engine's own
-   CI does (ADR-045), so a check that reads operator data says it is
-   unchecked instead of failing. Those checks of a public project's
-   corpus run in agent sessions, where the operator is present, until the
-   operator repository's CI covers that corpus.
+9. A public project's CI never names the operator to the fabric's guards
+   and never holds the organisation token (rule 7): it runs them with
+   `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, as the engine's own CI does
+   (ADR-045), so a check that reads operator data says it is unchecked
+   instead of failing; those checks of its corpus run in agent sessions,
+   where the operator is present, until the operator repository's CI
+   covers that corpus. Its own tool rules are the exception:
+   the files of `projects/<id>/integration/gh/` its guards
+   read as their configuration (InterWeave's `collisions.json` and
+   `guards.json`), which describe the project's own tree. For those the
+   project holds `operator-ref` (rules 1, 8) and its CI reads the
+   operator through a read-only deploy key of the operator repository,
+   one key per project, created and rotated by the owner. Unlike
+   ADR-045 rule 7's token, the key never reaches a job that runs any of
+   the branch's code: a secret a job references is handed to that job's
+   runner for the whole job, so removing a checkout only removes the copy
+   on disk, and a later step of the same job could still read the key.
+   One job alone references it, runs nothing of the branch and installs
+   nothing; it checks out the pin's one file and the operator at that
+   commit, sparse to `projects/<id>/integration/gh/`, never persisting
+   the credential, and hands the files the guards name to the guard jobs
+   as job outputs, never as an artifact (an artifact of a public
+   repository is downloadable). An output is printed wherever a later job
+   expands it, so it carries only ciphertext, encrypted under a second
+   secret that unlocks those files alone; the guard jobs hold that
+   second key, decrypt the files outside the workspace and hand them to
+   the guards through their own settings (`AGENT_FABRIC_COLLISIONS_CONFIG`,
+   `AGENT_FABRIC_GUARDS_CONFIG`). The guard jobs run the branch's code,
+   so the second key keeps the files from the public log, not from the
+   fleet's own branches, which could copy it out, and a key copied once
+   decrypts every later run's log: the owner rotates it with the deploy
+   key, and at once when a branch is suspected of reading it out or a
+   login that pushes to the project is withdrawn. Both secrets are the project's
+   repository secrets, and Dependabot secrets too where Dependabot's
+   pull requests run those guards. Nothing else of the operator leaves
+   the reading job. A run without either key, a fork's pull request
+   among them, fails those guards and says why; it never passes them
+   unseen. InterWeave's `operator-rules` job is the reference
+   (BlueTeam-OU/InterWeave#956).
 
 ## 6. Consequences
 
@@ -127,6 +160,14 @@ and the indexes that match it.
   an expired or missing token turns the check red with a checkout error,
   which says so, rather than letting the operator-dependent checks pass
   unseen.
+- A public project's two rule-driven guards depend on two secrets the
+  owner holds (rule 9), the deploy key and the key its rules travel
+  under between jobs: a fork's pull request has no secrets and fails
+  them, and the fleet's own branches, which carry the secrets, are the
+  ones they gate. The operator commit `operator-ref` names becomes
+  public in that project, and so does the ciphertext of its rule files
+  in the run's log; their content does not, unless the second key is
+  copied out, and then only until the owner rotates it.
 
 ## 7. Future Evolution
 
@@ -152,3 +193,6 @@ The body above reads current; each change's full note is in [history/ADR-011-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-16 | A project's CI reads the operator at a pinned operator-ref | Scope, §2, §5 rule 3, rules 6–9 (new), §6: past step D, a project's CI checks out the operator at `.agent-fabric/operator-ref` with a read-only token the owner holds as an organisation secret |
+| 2026-12-21 | A public project's own tool rules come from the operator through a deploy key | Scope, §5 rules 7–9: a public project whose guards read their configuration from `projects/<id>/integration/gh/` holds `operator-ref`; its CI reads those files alone through a per-project read-only deploy key, copied out and the checkout removed before branch code; a run without the key fails those guards |
+| 2026-12-23 | A public project's tool rules never reach a job that runs branch code | §5 rule 9, §6: the deploy key is referenced by one job that runs no branch code; it hands the rule files to the guard jobs as job outputs, encrypted under a second secret those jobs hold; a run without either key fails those guards |
+| 2026-12-25 | The key the rules travel under is rotated with the deploy key | §5 rule 9, §6: the guard jobs run branch code, so the rules key hides the rules from the public log only; the owner rotates it with the deploy key, and at once on a suspected copy or a withdrawn login |

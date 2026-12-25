@@ -63,7 +63,7 @@ history of a project's repository is not rewritten; only its tip moves.
   its repository.
 - **Every client's corpus in a private repository of the client.** Not
   taken: a customer has no operator repository and runs no engine; its
-  knowledge stays in its own repositories, as ADR-045 §5 rule 6 already
+  corpus stays in its own repositories, as ADR-045 §5 rule 6 already
   says.
 - **The registry alone, without a pointer in the tree.** Rejected: the
   registry is private and unreadable in a public repository's CI or on
@@ -117,6 +117,18 @@ describes, which ADR-045 already accepts for the domain corpus.
 6. A project's remit, taxonomy and hygiene files stay in its tree: they
    are authored control-plane text, reviewed in a pull request, not
    drained memory.
+7. A slice's history is its history in both homes. The drain's undo
+   guard, which does not write again a text a section held in an earlier
+   commit, reads a slice of an operator-form project in the operator
+   repository and also, at its logical name, in the history of the
+   project's own checkout, where it was committed until the pointer
+   replaced the directory: the operator's copy begins at the copy
+   commit, and a curation made before it is otherwise unseen and undone
+   by the next harvest of its author's memory. The checkout is the one
+   the drain names for the project; with none named, or one that holds
+   no pointer for the project (its history may stop before the move) or
+   is shallow, the drain writes nothing for that project and says why,
+   since a history not read is never an empty one.
 
 ## 6. Consequences
 
@@ -178,3 +190,4 @@ The body above reads current; each change's full note is in [history/ADR-075-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-21 | Every project of the operator's own client, not only a public one | title, Scope, §1, §2, §3, §4, §6, §7, §8 and §5 rule 2: the operator form for every project of the operator's own client, the operator repository excepted; lint warns on one still on the default; a customer's projects never; a drain's project halves are commits on the operator's one drain pull request |
+| 2026-12-25 | The undo guard reads a moved slice's history in the project's checkout too | §5 rule 7: an operator-form project's slice has its earlier texts in the checkout's history before the pointer as well as in the operator's; the drain names a checkout holding the pointer, not shallow, or writes nothing for that project |
