@@ -303,7 +303,8 @@ def stdlib_shadow(path: str) -> bool:
             continue
         head, sep, tail = path[len(root):].partition("/")
         if sep:
-            if head in sys.stdlib_module_names and tail.startswith("__init__.") and "/" not in tail:
+            if head in sys.stdlib_module_names and "/" not in tail and tail.startswith("__init__.") \
+                    and _module_suffix(tail[len("__init__"):]):
                 return True
             continue
         name, dot, _ = head.partition(".")

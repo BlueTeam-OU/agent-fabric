@@ -163,7 +163,8 @@ def main() -> int:
     refused = lambda p: co.outside(shadow_entry, [p]) == [p]  # noqa: E731
     # Mutation (j1651): shadows()'s `D/<stem>/` branch off fails checks/ and agent_text/; its extension branch
     # agent_text.abi3.so; stdlib_shadow()'s file branch ast.py and tests/ast.py (guards/json.py is excluded here
-    # anyway), its __init__ branch ast/__init__.py; widening that branch to anything under fails the operator/ case.
+    # anyway), its __init__ branch ast/__init__.py; widening that branch to anything under fails the operator/ case, and
+    # dropping its module-suffix test fails ast/__init__.md.
     for p in ("tools/fabric/cli/checks/__init__.py", "tools/fabric/agent_text/__init__.py",
               "tools/fabric/agent_text.abi3.so", "tools/fabric/ast.py", "tools/fabric/guards/json.py",
               "tests/ast.py", "tools/fabric/ast/__init__.py"):
@@ -180,6 +181,7 @@ def main() -> int:
               "tools/fabric/launcher/secrets.py", "tools/fabric/agent_text_helpers.py",
               "tools/fabric/roots_bypass_extra.py", "tools/fabric/run.sh", "tools/fabric/agent_text.md",
               "tools/fabric/agent_text.pyc", "tools/fabric/astro.py", "tools/fabric/ast/notes.md",
+              "tools/fabric/ast/__init__.md",
               "tools/fabric/sub/json.py", "tests/fixtures/os.py"):
         check(f"admitted: {p}", co.outside(shadow_entry, [p]) == [], str(co.outside(shadow_entry, [p])))
     check("an operator/ tree at the checkout's top is no stdlib shadow: a namespace directory loses to the library",
