@@ -176,7 +176,7 @@ def main() -> int:
             check("an unreadable authority.json (EACCES) fails the same", (code, out) == (1, "") and "authority.json" in err and not os.path.exists(held + ".argv") or os.geteuid() == 0, (code, out, err))
         finally:
             os.chmod(os.path.join(operator, "policies"), 0o755)
-        authority("someone-else")
+        authority(other)
         bind("python-dev")
         code, out, err = run(held, now=NOW + 5 * DAY)
         check("the role is checked first: another role says so, whatever authority.json holds", code == 0 and "fabric-coordinator" in out and "drain_holder" not in out, (code, out, err))
