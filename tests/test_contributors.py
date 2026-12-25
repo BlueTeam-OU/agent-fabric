@@ -236,7 +236,7 @@ def main() -> int:
         print(skip_line("the operator's own policy", exc))
     except AssertionError as exc:
         real = None
-        check("the operator's own policy is there to read", False, exc)
+        check("the operator's own policy is there to read", False, str(exc))
     if real is not None:
         check("devex-tooling commits the suites that test only tools/fabric/github/ beside it (j574: the fence refused a test on #465)",
               co.admitted(real, "devex-tooling", ["tools/fabric/github/review_checkpoint.py", *github_suites]))
