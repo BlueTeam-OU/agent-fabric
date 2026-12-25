@@ -3386,7 +3386,9 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         if home and n.func.attr in wrappers_in(home):
                             yield from called(n, wrappers_in(home)[n.func.attr], env,
                                               env_of(tree_of(home), {"__file__": home}))
-                        else:
+                        elif home is None:
+                            # Only a receiver no import binds is unknown: one bound outside the tree ("") or to a
+                            # tree module without that wrapper is resolved, and json.load is not status.load (#946 F4).
                             unresolved.append((f"{rel_of(path)}:{n.lineno}", ast.unparse(n), n.func.attr))
                     elif isinstance(n, ast.Call) and id(n) not in inner and load_path(n) is not None:
                         yield n.lineno, source_of(load_path(n), chain), value(load_path(n), env), n
@@ -3557,7 +3559,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         names = {n for f in walked | seen for n in wrappers_in(f)} - set(BY_PATH_LOADERS)
         hidden = sorted({(where, text) for where, text, attr in unresolved if attr in names})
         assert not hidden, (f"calls of a loader wrapper's name on a receiver no import names, so the walk cannot say "
-                            f"whose wrapper it is or what it loads: {hidden}; call it as module.{{name}}() on the module")
+                            f"whose wrapper it is or what it loads: {hidden}; call the wrapper on the module an import binds")
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()
