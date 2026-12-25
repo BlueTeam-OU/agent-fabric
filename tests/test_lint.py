@@ -3133,6 +3133,13 @@ ACCEPTED_EDGES = {
     ("tools/fabric/review_mcp/sandbox.py", "tools/fabric/python_pin.py"):
         "CONTRIBUTOR_SUPPLY: a contributor writes it only on a for/ branch this role folds and merges",
 }
+# The one accepted edge onto a directory: every other entry names a single file, so that accepting an edge never
+# accepts its neighbours too (#946 review round 2 §2 item 1).
+ACCEPTED_DIRECTORY_EDGES = {("tools/fabric/review_brief.py", "tools/fabric/github/")}
+# importlib.import_module and __import__ calls whose name the walk cannot read as a constant, keyed by the importer
+# and the argument's source text: the dotted name it imports in this checkout, which is walked as any import is, and
+# why that name. None is needed today.
+DYNAMIC_IMPORTS: dict[tuple[str, str], tuple[str, str]] = {}
 # The calls that execute a file by path, and where their path is: the argument's position and keyword. load_by_path
 # (gzcoord/paths.py) and load_package (by_path.py, a directory) are the fabric's own, called across modules.
 BY_PATH_LOADERS = {"spec_from_file_location": (1, "location"), "SourceFileLoader": (1, "path"),
@@ -3193,8 +3200,9 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         # resolved to the files it executes there: a module, or a package's __init__.py and the submodule a dotted name
         # reaches; a guard's own directory too, where it runs as a script; a relative import against its own package. A
         # name found nowhere the walk knows (not there, not the standard library's, not IMPORT_HOMES) fails, as does a
-        # load by path the walk cannot compute and BY_PATH_LOADS does not name: a skipped edge is a fence walked round
-        # (#946 review F1). tools/fabric/cli/ is a package the guards load by path (commit_hooks.py and lint for checks
+        # load by path the walk cannot compute and BY_PATH_LOADS does not name, an import_module or __import__ of a name
+        # it cannot read and DYNAMIC_IMPORTS does not name, and a loader wrapper's call it cannot tie to the wrapper's
+        # module: a skipped edge is a fence walked round (#946 review F1). tools/fabric/cli/ is a package the guards load by path (commit_hooks.py and lint for checks
         # and table, the guard hooks job-copy-guard.py and post-review-shape-guard.py for canonical()): every module in it
         # but fabric.py, the command only bin/fabric runs, is a root of the walk, so a new one, or a new import anywhere
         # in the closure, is hard until listed.
@@ -3217,7 +3225,7 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                 out += [f for f in (stem + ".py", os.path.join(stem, "__init__.py")) if os.path.isfile(f)]
             return out
 
-        homes_used, loads_used = set(), set()
+        homes_used, loads_used, dynamic_used = set(), set(), set()
 
         def absolute(importer: str, dotted: str, where: str) -> list[str]:
             """The files an absolute import of `dotted` in `importer` executes; one found nowhere the walk knows fails."""
@@ -3233,10 +3241,30 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                 assert importers is None or rel_of(importer) in importers, \
                     f"{where} imports {dotted}, which IMPORT_HOMES finds only for {importers}"
                 homes_used.add(top)
-                return executed(os.path.join(ROOT, home), ".".join(p for p in (name, rest) if p)) if home else []
+                if not home:
+                    return []
+                files = executed(os.path.join(ROOT, home), ".".join(p for p in (name, rest) if p))
+                # A home the tree no longer has would resolve the import to nothing, and nothing would be followed.
+                assert files, f"{where} imports {dotted}, which IMPORT_HOMES finds as {home}/{name}: the tree lacks it"
+                return files
             assert top in stdlib, (f"{where} imports {dotted}: no file under tools/fabric/ or beside a guard, no "
                                    "standard-library name and no IMPORT_HOMES entry, so the walk cannot say what runs")
             return []
+
+        def exact(base: str, dotted: str) -> str | None:
+            stem = os.path.join(base, *dotted.split("."))
+            return next((f for f in (stem + ".py", os.path.join(stem, "__init__.py")) if os.path.isfile(f)), None)
+
+        def module_file(importer: str, dotted: str) -> str | None:
+            """The file of the module `dotted` names, as absolute() finds it; "" for a module outside the tree, None
+            where `dotted` is no module the walk knows (a name defined in one)."""
+            bases = [fabric_dir] + ([guards_dir] if os.path.dirname(importer) == guards_dir else [])
+            found = next((f for f in (exact(b, dotted) for b in bases) if f), None)
+            top, _, rest = dotted.partition(".")
+            if found or top not in IMPORT_HOMES:
+                return found or ("" if top in stdlib else None)
+            home, name = IMPORT_HOMES[top][:2]
+            return exact(os.path.join(ROOT, home), ".".join(p for p in (name, rest) if p)) if home else ""
 
         def value(e: ast.expr, env: dict) -> str | None:
             """The string `e` computes from constants, the names in `env`, f-strings and os.path, or None."""
@@ -3313,25 +3341,53 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                         out[fn.name] = (fn, calls)
             return out
 
-        def loads_of(path: str, tree: ast.Module):
+        parsed, wrapped = {}, {}
+
+        def tree_of(path: str) -> ast.Module:
+            if path not in parsed:
+                parsed[path] = ast.parse(open(path, encoding="utf-8").read())
+            return parsed[path]
+
+        def wrappers_in(path: str) -> dict:
+            if path not in wrapped:
+                wrapped[path] = wrappers_of(tree_of(path))
+            return wrapped[path]
+
+        # Attribute calls not judged as a wrapper's (a receiver no import names, a local, self, a call's result; or a
+        # module with no wrapper by that name, which an assignment could still bind to one), by name: one whose name
+        # is a wrapper of any walked module is refused once the walks are done, as the walk cannot say whose it is.
+        unresolved = []
+
+        def loads_of(path: str, tree: ast.Module, aliases: dict):
             """(line, source text, file or None) for each file `path` executes by path: a loader's call, or the call of
-            one of the module's wrappers_of, with the call's arguments."""
+            a wrappers_of, with the call's arguments: one of the module's by its bare name, another module's as an
+            attribute of the name `aliases` binds that module to."""
             module_env = env_of(tree, {"__file__": path})
-            wrappers = wrappers_of(tree)
+            wrappers = wrappers_in(path)
             inner = {id(c) for _, calls in wrappers.values() for c in calls}
+
+            def called(n: ast.Call, wrapper: tuple, env: dict, home_env: dict):
+                fn, calls = wrapper
+                params = [p.arg for p in (*fn.args.posonlyargs, *fn.args.args)]
+                bound = {**{p: value(a, env) for p, a in zip(params, n.args)},
+                         **{k.arg: value(k.value, env) for k in n.keywords if k.arg}}
+                callee = env_of(fn, home_env, bound)
+                for c in calls:
+                    yield n.lineno, ast.unparse(n), value(load_path(c), callee), c
 
             def visit(scope: ast.AST, env: dict, chain: list):
                 for n in own(scope):
                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                         yield from visit(n, env_of(n, env), [n, *chain])
                     elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in wrappers:
-                        fn, calls = wrappers[n.func.id]
-                        params = [p.arg for p in (*fn.args.posonlyargs, *fn.args.args)]
-                        bound = {**{p: value(a, env) for p, a in zip(params, n.args)},
-                                 **{k.arg: value(k.value, env) for k in n.keywords if k.arg}}
-                        callee = env_of(fn, module_env, bound)
-                        for c in calls:
-                            yield n.lineno, ast.unparse(n), value(load_path(c), callee), c
+                        yield from called(n, wrappers[n.func.id], env, module_env)
+                    elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and load_path(n) is None:
+                        home = aliases.get(ast.unparse(n.func.value))
+                        if home and n.func.attr in wrappers_in(home):
+                            yield from called(n, wrappers_in(home)[n.func.attr], env,
+                                              env_of(tree_of(home), {"__file__": home}))
+                        else:
+                            unresolved.append((f"{rel_of(path)}:{n.lineno}", ast.unparse(n), n.func.attr))
                     elif isinstance(n, ast.Call) and id(n) not in inner and load_path(n) is not None:
                         yield n.lineno, source_of(load_path(n), chain), value(load_path(n), env), n
 
@@ -3342,16 +3398,24 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                 yield line, text, target
 
         fenced = lambda rel: any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER)  # noqa: E731
-        # An entry lands on the file its path's text ends in, so it cannot claim one its load does not name.
+        # An entry lands on the file its path's text ends in, so it cannot claim one its load does not name; a name
+        # bound by several assignments is known by all of them, and each must end in it.
         for (who, text), (lands, _) in BY_PATH_LOADS.items():
-            joins = [c for c in ast.walk(ast.parse(text.split(" | ")[0], mode="eval"))
-                     if isinstance(c, ast.Call) and ast.unparse(c.func) == "os.path.join"]
-            tail = []
-            for a in reversed(joins[-1].args if joins else []):
-                if not (isinstance(a, ast.Constant) and isinstance(a.value, str)):
-                    break
-                tail.insert(0, a.value)
-            assert tail and lands.endswith("/".join(tail)), f"BY_PATH_LOADS ({who}, {text}): lands on {lands}"
+            for alternative in text.split(" | "):
+                joins = [c for c in ast.walk(ast.parse(alternative, mode="eval"))
+                         if isinstance(c, ast.Call) and ast.unparse(c.func) == "os.path.join"]
+                tail = []
+                for a in reversed(joins[-1].args if joins else []):
+                    if not (isinstance(a, ast.Constant) and isinstance(a.value, str)):
+                        break
+                    tail.insert(0, a.value)
+                assert tail and lands.endswith("/".join(tail)), \
+                    f"BY_PATH_LOADS ({who}, {text}): {alternative} does not land on {lands}"
+        # An accepted edge is matched as a rule, so a directory target accepts every file under it.
+        broad = {e for e in ACCEPTED_EDGES if not os.path.isfile(os.path.join(ROOT, e[1]))}
+        assert broad == ACCEPTED_DIRECTORY_EDGES, (
+            f"ACCEPTED_EDGES targets that are no single file: {sorted(broad)}; only {sorted(ACCEPTED_DIRECTORY_EDGES)} "
+            "accepts a directory")
         todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
         todo += [(f"cli/{f} (loaded by path by the guards)", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
                  if f.endswith(".py") and f != "fabric.py"]
@@ -3378,9 +3442,10 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                 f"{rel_of(path)} is a guard, or in the package guards load by path: CONTRIBUTOR_NEVER does not fence it"
 
         def no_wrapper(module: str, node: ast.ImportFrom, where: str):
-            # A wrapper is judged at its own module's calls: one imported and called elsewhere would be seen by neither
-            # module, and a fabric loader (BY_PATH_LOADERS) is judged wherever it is called.
-            theirs = wrappers_of(ast.parse(open(module, encoding="utf-8").read()))
+            # Refuses `from module import wrapper`. loads_of judges a wrapper's call by its bare name in its own module
+            # and as `module.wrapper(...)` elsewhere; a from-import binds it under a name in another module, whose bare
+            # calls neither matches. A fabric loader (BY_PATH_LOADERS) passes: load_path judges it wherever it is called.
+            theirs = wrappers_in(module)
             for a in node.names:
                 assert a.name not in theirs or a.name in BY_PATH_LOADERS, (
                     f"{where} imports {a.name}(), which loads by path from its parameters in {rel_of(module)}: call "
@@ -3389,16 +3454,35 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         def edges_of(path: str):
             """Each file `path` executes: what its imports run, but the one cut above, and what it loads by path."""
             who = rel_of(path)
-            tree = ast.parse(open(path, encoding="utf-8").read())
+            tree = tree_of(path)
+            # The name each import binds to the module it names ("" outside the tree), for loads_of's attribute calls.
+            aliases = {}
             for node in ast.walk(tree):
+                where = f"{who}:{getattr(node, 'lineno', 0)}"
+                if isinstance(node, ast.Call) and (node.func.attr if isinstance(node.func, ast.Attribute)
+                                                   else getattr(node.func, "id", None)) in ("import_module", "__import__"):
+                    # An import by name is an import: a constant is resolved as one, anything else is named.
+                    arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and not arg.value.startswith("."):
+                        yield from absolute(path, arg.value, where)
+                        continue
+                    text = ast.unparse(arg) if arg is not None else ast.unparse(node)
+                    assert (who, text) in DYNAMIC_IMPORTS, (
+                        f"{where} imports {text} by name, which the walk cannot read: import a constant name, or name "
+                        "it in DYNAMIC_IMPORTS with the module it imports")
+                    dynamic_used.add((who, text))
+                    yield from absolute(path, DYNAMIC_IMPORTS[(who, text)][0], where)
                 if not isinstance(node, (ast.Import, ast.ImportFrom)):
                     continue
-                where = f"{who}:{node.lineno}"
                 if path == memory_check_py and isinstance(node, ast.Import) and (node.lineno, node.col_offset) in not_run:
                     continue
                 if isinstance(node, ast.Import):
                     for a in node.names:
                         yield from absolute(path, a.name, where)
+                        parts = a.name.split(".")
+                        bound = {a.asname: a.name} if a.asname else {
+                            ".".join(parts[:i]): ".".join(parts[:i]) for i in range(1, len(parts) + 1)}
+                        aliases.update({k: f for k, d in bound.items() if (f := module_file(path, d)) is not None})
                 elif node.level:
                     base = os.path.dirname(path)
                     for _ in range(node.level - 1):
@@ -3409,13 +3493,17 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
                     no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name))
+                    aliases.update({a.asname or a.name: f for a in node.names
+                                    if (f := exact(base, f"{mod}.{a.name}" if mod else a.name))})
                 else:
                     found = absolute(path, node.module, where)
                     if found:
                         no_wrapper(found[-1], node, where)
                     yield from found
                     yield from (f for a in node.names for f in absolute(path, f"{node.module}.{a.name}", where))
-            for line, text, target in loads_of(path, tree):
+                    aliases.update({a.asname or a.name: f for a in node.names
+                                    if (f := module_file(path, f"{node.module}.{a.name}")) is not None})
+            for line, text, target in loads_of(path, tree, aliases):
                 if target is None:
                     assert (who, text) in BY_PATH_LOADS, (
                         f"{who}:{line} loads {text} by path, which the walk cannot compute: build it from constants and "
@@ -3464,6 +3552,12 @@ def case_a_contributor_entry_never_reaches_a_definition() -> None:
         assert used == set(ACCEPTED_EDGES), f"accepted edges no import makes any more: {set(ACCEPTED_EDGES) - used}"
         assert homes_used == set(IMPORT_HOMES), f"IMPORT_HOMES entries no import uses any more: {set(IMPORT_HOMES) - homes_used}"
         assert loads_used == set(BY_PATH_LOADS), f"BY_PATH_LOADS entries no load makes any more: {set(BY_PATH_LOADS) - loads_used}"
+        assert dynamic_used == set(DYNAMIC_IMPORTS), \
+            f"DYNAMIC_IMPORTS entries no import makes any more: {set(DYNAMIC_IMPORTS) - dynamic_used}"
+        names = {n for f in walked | seen for n in wrappers_in(f)} - set(BY_PATH_LOADERS)
+        hidden = sorted({(where, text) for where, text, attr in unresolved if attr in names})
+        assert not hidden, (f"calls of a loader wrapper's name on a receiver no import names, so the walk cannot say "
+                            f"whose wrapper it is or what it loads: {hidden}; call it as module.{{name}}() on the module")
         # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
         # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
         policies = set()
