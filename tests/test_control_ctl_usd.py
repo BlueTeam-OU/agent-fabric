@@ -342,7 +342,7 @@ class WhatIsLeftOutSaysWhy(unittest.TestCase):
             prices.annotate(table_with(), rs)
             plain = ctl.table("tokens", rs, None, usd=table_with())
             b_row = next(line for line in plain.splitlines() if line.startswith("b "))
-            self.assertNotRegex(b_row, r"\s0\.00\s*$", label)
+            self.assertNotRegex(b_row, r"\s0\.00\s+claude-", label)   # the cell is followed by the top model, never at the line's end
             self.assertRegex(b_row, r"unknown|unpriced|!", label)
             if label != "claude has requests and no models":
                 self.assertIn("(no per-model detail)", plain, label)

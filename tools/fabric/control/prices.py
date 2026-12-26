@@ -193,7 +193,8 @@ def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
             leave("(no per-model detail)", "unknown", "unknown", NO_DETAIL)
             continue
         models = c.get("models")
-        # No models beside requests is no detail either (a reply trimmed to `{}`), not a login that cost nothing.
+        # An agentd writes `{}` only beside 0 requests (and `fit` drops the key), so `{}` beside requests is a reply that does not add up:
+        # no detail, never a login that cost nothing.
         if not isinstance(models, dict) or (not models and c.get("requests") != 0):
             if c.get("requests") != 0:
                 leave("(no per-model detail)", c.get("requests"), c.get("equiv"), NO_DETAIL)
