@@ -2466,10 +2466,17 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
         # session's own (review of #242, pre-existing B).
         held = kill_operands(shell_text)[1]
         if held:
+            # The pidfile is never read here (j1328): the shell reads it again
+            # after this hook, so the pid checked need not be the pid killed,
+            # and what the guard cannot read is refused (j1547, 2026-12-18).
+            # The two-call form below is what a session's own program takes.
             return "deny", (f"This command kills a pid held in a variable or a command substitution ({held[0]}), "
                             "whose value cannot be checked against this session's tree. Read the pid first (echo "
-                            "it), then kill it by the literal number; `kill $!` of a job this command started is "
-                            "read as it is.")
+                            "it, or cat its pidfile), then kill it by the literal number in the next call; `kill "
+                            "$!` of a job this command started is read as it is. A program of yours that must "
+                            "outlive the call writes its own pid: setsid sh -c 'echo $$ > F.pid; exec PROG' "
+                            ">/dev/null 2>&1 </dev/null & (the $! of setsid is its wrapper, gone at once); out of "
+                            "this session's tree, its literal pid is killed without a prompt.")
     return None
 
 

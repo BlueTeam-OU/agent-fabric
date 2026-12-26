@@ -211,6 +211,12 @@ def main() -> int:
                 "kill $(pgrep -x zzqx | head -1)"):
         check(f"an unreadable pid is refused: {cmd}", (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "deny",
               g.decision(cmd, CLAUDE, shell=False))
+    # j1328: a pid read from a pidfile is refused, never read by the hook, and the refusal gives the session's own
+    # program its way: cat, then the literal pid; a launch whose pidfile names the program, not setsid's wrapper.
+    d = g.decision("kill $(cat /run/user/1/app.pid)", CLAUDE, shell=False)
+    check("j1328: a pidfile kill is refused with the two-call way and the launch that records the program's pid",
+          d is not None and d[0] == "deny" and "cat its pidfile" in d[1] and "in the next call" in d[1]
+          and "echo $$ > F.pid; exec PROG" in d[1], d)
     for cmd in ("sleep 9 & kill $!", "kill -l", "kill -l 9", "echo the word kill, no number", "kill $(pgrep -x zzqx-nothing-qx)", "kill 999999999"):
         check(f"a readable or harmless kill: no decision: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
