@@ -2248,22 +2248,44 @@ def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
     the session (the daemon resumes it 10 s later under new pids); one to the daemon orphans the session from its
     supervisor, and `claude daemon stop` ends every worker: both stay guarded, since a guard of the session and its
     descendants alone passed `kill <its ppid>` and `pkill -f '[c]laude daemon'` (review of #612, P1). No daemon
-    above it (the older layout, where the session is comm `claude` under a terminal's shell): nothing, since what is
-    above is no harness process."""
+    above it: the unbroken run of harness helpers (bg-pty-host, bg-spare: harness_helper) directly above the session,
+    and nothing past it. Once the daemon is stopped the session and its bg-pty-host live on under `systemd --user`
+    (the live check's "The signals" step 2), and a SIGTERM to bg-pty-host still ends the session, now with nothing to
+    resume it: a walk that guarded only below a daemon returned nothing there (review 6207925488 of #795, j1294). The
+    older layout, where the session is comm `claude` under a terminal's shell, has no helper above it: nothing, since
+    what is above is no harness process. Between the session and a daemon everything is kept, helper or not, as
+    before."""
     sp, out, p = session_proc(), {}, session
+    helpers: Tree = {}
+    in_helpers = True
     for _ in range(sp.MAX_HOPS):
         stat = sp.read_stat(p, proc)
         if stat is None or stat[1] <= 1:
-            return {}
+            return helpers
         p = stat[1]
         parent = sp.read_stat(p, proc)
         if parent is None:
-            return {}
+            return helpers
         argv = sp.read_argv(p, proc) or []
         out[p] = (parent[0], argv)
         if (parent[0] == sp.SESSION_COMM or sp.VERSION_COMM.match(parent[0])) and argv[1:2] == ["daemon"]:
             return out
-    return {}
+        in_helpers = in_helpers and harness_helper(parent[0], argv)
+        if in_helpers:
+            helpers[p] = out[p]
+    return helpers
+
+
+# The process titles 2.1.322's helpers set (argv[0] one string, docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
+HELPER_TITLES = ("claude bg-pty-host", "claude bg-spare")
+
+
+def harness_helper(comm: str, argv: list[str]) -> bool:
+    """A bg-pty-host or bg-spare process: comm `claude` or a version, argv[0] the helper's one-string title."""
+    sp = session_proc()
+    if comm != sp.SESSION_COMM and not sp.VERSION_COMM.match(comm):
+        return False
+    return bool(argv) and argv[0] in HELPER_TITLES
 
 
 def guarded_tree(session: int, proc: str = "/proc", me: int | None = None) -> Tree:
