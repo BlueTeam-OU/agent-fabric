@@ -23,9 +23,10 @@ DECISIONS, in order, with their exact words:
   3. the command does not commit or publish                                             -> nothing
      It commits or publishes when it holds `git commit|push|merge|rebase|cherry-pick|am` (git's global options,
      `-C <dir>` among them, may come before the subcommand), `gh pr create|merge`, or `fabric-pr <verb>` for any
-     verb but the read-only ones in READ_ONLY_PR_VERBS (an unknown verb counts). Which words are `fabric-pr` is
-     tools/fabric/cli canonical()'s to say (agent-fabric ADR-068 §5 rule 7), asked of each word by its last path
-     part: `fabric pr <verb>` is the same command, and no name is matched here. Found anywhere in the command,
+     verb but the read-only ones in READ_ONLY_PR_VERBS (an unknown verb counts) and a writing verb's `--dry-run`
+     (DRY_RUN_PR_VERBS: the flag where that verb's parser reads it, never the value of an option). Which words
+     are `fabric-pr` is tools/fabric/cli canonical()'s to say (agent-fabric ADR-068 §5 rule 7), asked of each
+     word by its last path part: `fabric pr <verb>` is the same command, and no name is matched here. Found anywhere in the command,
      a `bash -c`/`sh -c`/`eval`/`env -S` script and a command substitution included. Only an unquoted `<<`
      outside a comment opens a heredoc (a quote-aware scan, never a regex on the raw line: a quoted `'<<X'` and a
      later line `X` must not hide the lines between; a `$(` or backquote inside double quotes is command text
@@ -192,6 +193,23 @@ GH_ACTS = ("create", "merge")
 # a verb not named here (a new one) counts as writing.
 READ_ONLY_PR_VERBS = ("gate", "review-status", "sessions", "trial-merge", "wait-merged", "owed-supply", "compliance",
                       "counts", "help", "-h", "--help")
+# fabric-pr writing verbs whose --dry-run writes nothing (each module returns on `dry` before its first gh write),
+# each with every option its argv loop reads and how many values that option takes: a `--basis --dry-run` is a
+# basis and the arm real, so the word counts only where that loop would read it as a flag. A dry arm of another
+# repository's PR is the read j870 was refused (j1293). test_job_copy_guard compares each table with the options
+# its module's loop names, so an option added there and not here fails the suite rather than a value passing as
+# the flag.
+DRY_RUN_PR_VERBS = {
+    "arm": {"--basis": 1, "--no-boundary": 1, "--waiver": 1, "--authorization": 1, "--defer": 2, "--defer-job": 2,
+            "--boundary": 0, "--any-owner": 0, "--dry-run": 0, "-h": 0, "--help": 0},
+    "disarm": {"--basis": 1, "--any-owner": 0, "--dry-run": 0, "-h": 0, "--help": 0},
+    "post-review": {"--model": 1, "--head": 1, "--dry-run": 0, "-h": 0, "--help": 0},
+    "reply": {"--no-resolve": 0, "--resolve": 0, "--dry-run": 0, "-h": 0, "--help": 0},
+}
+# A word the shell may not pass as written: an expansion (`--basis $B --dry-run` with B empty is a real arm), a
+# glob, a redirection (`> --dry-run` names a file) or a comment (`# --dry-run` is no argument). Quotes are gone by
+# then, so a quoted `$` reads as one too: a false deny costs a rephrase.
+UNPLAIN_WORD = re.compile(r"[$`<>*?\[{]|^[#~]")
 GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix",
                      "--attr-source", "--list-cmds")
 GIT_DIR_OPTIONS = ("-C", "--git-dir", "--work-tree")
@@ -828,7 +846,7 @@ class Reading:
 
     def fabric_pr(self, rest: list[str]) -> None:
         # --repo stands anywhere (fabric_pr.take_repo); the verb is the first other word.
-        repos, verb, i = [], None, 0
+        repos, verb, args, i = [], None, [], 0
         while i < len(rest):
             value, nxt = option_value(rest, i, ("--repo",))
             if value is not None:
@@ -837,15 +855,34 @@ class Reading:
                 continue
             if verb is None:
                 verb = rest[i]
+            else:
+                args.append(rest[i])
             i += 1
         verb = verb if verb is not None else "help"
-        if verb not in READ_ONLY_PR_VERBS:
+        if verb not in READ_ONLY_PR_VERBS and not dry_run(verb, args):
             self.acts.append(f"{PR_COMMAND} {verb}")
             self.repos += [(spelled, None, value, PR_COMMAND) for spelled, value in repos]
             self.by_gh = True
 
     def publishes_by_gh(self) -> bool:
         return self.by_gh
+
+
+def dry_run(verb: str, args: list[str]) -> bool:
+    """Whether the verb's own argv loop, given `args` (the --repo words already out, as fabric_pr.take_repo leaves
+    them), reads a `--dry-run` flag: a value of one of its options is skipped, as that loop skips it, and a word
+    before the flag the shell may not pass as written (UNPLAIN_WORD) leaves it unread."""
+    options = DRY_RUN_PR_VERBS.get(verb)
+    if options is None:
+        return False
+    i = 0
+    while i < len(args):
+        if any(UNPLAIN_WORD.search(w) for w in args[i:i + 1 + options.get(args[i], 0)]):
+            return False
+        if args[i] == "--dry-run":
+            return True
+        i += 1 + options.get(args[i], 0)
+    return False
 
 
 class Undecided(Exception):

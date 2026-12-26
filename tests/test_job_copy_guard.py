@@ -37,8 +37,10 @@ PR URLs read with a fullmatch again (query, fragment); include.path, includeIf o
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -209,6 +211,59 @@ class Guard(unittest.TestCase):
         self.active_j7()
         self.assertEqual(self.decision("gh pr create --fill", self.other), "deny")
         self.assertEqual(self.decision(f"cd {self.other} && fabric-pr arm 12", self.worktree), "deny")
+
+    def test_a_writing_verb_s_dry_run_is_a_read_wherever_it_points(self):
+        # j1293: `fabric-pr arm --dry-run --repo <other>` posts nothing, and was refused as a publish (j870).
+        self.active_j7()
+        for cmd in ("fabric-pr arm 12 --dry-run --repo acme/other", "fabric-pr --repo another-project arm 12 --dry-run",
+                    f"cd {self.other} && fabric-pr arm 12 --dry-run", "fabric-pr arm 12 --basis 'b' --dry-run --repo acme/other",
+                    "fabric-pr arm 12 --defer ab12cd34:F1 'why' --dry-run --repo acme/other",
+                    "GH_REPO=acme/other fabric-pr disarm 3 --basis x --dry-run",
+                    "fabric-pr post-review 12 --model fable --dry-run --repo acme/other",
+                    "fabric-pr reply PRRT_x --dry-run --repo acme/other", "fabric-pr arm --dry-run --repo acme/other",
+                    "fabric-pr arm 12 --dry-run --repo acme/other > out.txt"):
+            with self.subTest(command=cmd):
+                self.assertEqual(self.decision(cmd, self.worktree), "allow")
+        # The word as an option's value is no flag: the verb's loop reads it as the basis, the reason, the model.
+        for cmd in ("fabric-pr arm 12 --basis --dry-run --repo acme/other", "fabric-pr arm 12 --no-boundary --dry-run --repo acme/other",
+                    "fabric-pr arm 12 --defer ab12cd34:F1 --dry-run --repo acme/other",
+                    "fabric-pr --repo acme/other disarm 3 --basis --dry-run",
+                    "fabric-pr post-review 12 --head --dry-run --repo acme/other",
+                    "fabric-pr arm 12 --dry-run=1 --repo acme/other", "fabric-pr --dry-run arm 12 --repo acme/other",
+                    "fabric-pr arm 12 --repo acme/other && fabric-pr gate 12 --dry-run",
+                    f"cd {self.other} && fabric-pr arm 12 --basis --dry-run"):
+            with self.subTest(command=cmd):
+                self.assertEqual(self.decision(cmd, self.worktree), "deny")
+        # Nor is a word the shell does not pass as the verb's argument: another command's, a comment, a redirection's
+        # target, or one after an expansion that may come out empty.
+        real = "fabric-pr arm 12 --basis x --repo acme/other"
+        for tail in ("; echo --dry-run", "| echo --dry-run", "|| echo --dry-run", "& echo --dry-run", "\necho --dry-run",
+                     "# --dry-run", "> --dry-run", "2> --dry-run", "< --dry-run"):
+            with self.subTest(command=real + " " + tail):
+                self.assertEqual(self.decision(real + " " + tail, self.worktree), "deny")
+        for cmd in ("fabric-pr arm 12 --basis $B --dry-run --repo acme/other", "fabric-pr arm 12 $B --dry-run --repo acme/other",
+                    'fabric-pr arm 12 --basis "`x`" --dry-run --repo acme/other', "fabric-pr arm 12 * --dry-run --repo acme/other"):
+            with self.subTest(command=cmd):
+                self.assertEqual(self.decision(cmd, self.worktree), "deny")
+
+    def test_the_dry_run_table_names_every_option_its_module_reads(self):
+        # DRY_RUN_PR_VERBS stands for each module's argv loop: an option the loop gains and the table lacks would
+        # let that option's value pass as the flag.
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "runtime", "claude-code", "hooks", "job-copy-guard.py")) as f:
+            guard = ast.parse(f.read())
+        table = next(ast.literal_eval(node.value) for node in guard.body if isinstance(node, ast.Assign)
+                     and [getattr(t, "id", None) for t in node.targets] == ["DRY_RUN_PR_VERBS"])
+        modules = {"arm": "arm", "disarm": "disarm", "post-review": "post_review", "reply": "pr_reply"}
+        self.assertEqual(set(table), set(modules))
+        for verb, module in modules.items():
+            with open(os.path.join(root, "tools", "fabric", "github", f"{module}.py")) as f:
+                text = f.read()
+            read = set(re.findall(r'\ba == "(--?[A-Za-z][\w-]*)"', text))
+            for group in re.findall(r'\ba in \(([^)]*)\)', text):
+                read |= set(re.findall(r'"(--?[A-Za-z][\w-]*)"', group))
+            with self.subTest(verb=verb):
+                self.assertEqual(set(table[verb]), read)
 
     def test_a_session_that_worked_a_job_now_closed_is_denied_every_commit(self):
         self.write_jobs(self.job("j6", "delivered", sessions=(SESSION,)))
