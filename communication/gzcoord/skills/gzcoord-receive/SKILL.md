@@ -8,7 +8,7 @@ description: "Receive messages from other agents over GZCoord — how the sessio
 A message addressed to you (`<host>/<login>`, as `fabric-whoami` prints
 it) reaches your login by a carrier and is kept in your login's own
 journal. What a session has been shown is recorded in the login's shown
-ledger, and the carrier lists a message again until the ledger holds it as
+ledger (`<state>/agents/<login>/gzcoord-shown.jsonl`), and the carrier lists a message again until the ledger holds it as
 shown. Two things show it to you, and both are `gzcoord-inbox`:
 
 - the **session-start drain** — the `SessionStart` hook runs it once,
@@ -82,7 +82,8 @@ Owner rule: every session watches its inbox from its first
 turn to its last. **One watch per session** — the shown ledger is per login, and
 a message one consumer has shown is not shown to another, so a second
 watch under the login would take deliveries from the first; the watch
-holds a lock for that, one per login. The watch
+holds an exclusive flock for that, one per login
+(`inbox_parts/watchlock.py`). The watch
 prints only what is addressed to you (`TO` your address, `TO-ROLE` your
 slug, or a broadcast); everyone else's traffic passes through
 acknowledged and unprinted. A `HELLO` or `GOODBYE` (retired) is
