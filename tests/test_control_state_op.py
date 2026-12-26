@@ -510,14 +510,15 @@ class States(Tmp):
         _, rows, _, sleeps, calls = self.run_states(None, follow=True, scripted=[first, second])
         self.assertEqual(sleeps, [5])
         self.assertEqual(len(calls), 2)
-        self.assertEqual([r["address"] for r in rows], [A, B, B])   # A unchanged, B now unknown
-        self.assertEqual(rows[-1]["state"], "unknown")
+        # j266: B's failed ask keeps its record (staleness is judged on the record's ts), so nothing changed after the first cycle.
+        self.assertEqual([r["address"] for r in rows], [A, B])
+        self.assertEqual(rows[-1]["state"], "none")
 
-    def test_an_account_that_stops_answering_is_not_shown_by_its_last_record(self):
+    def test_an_account_whose_ask_fails_keeps_its_last_record_until_that_ages_out(self):
         first = {A: {"record": record(A, sessions=[{"session": "s1", "state": "working", "since": iso(NOW_MS)}])}, B: {"record": record(B)}}
         second = {A: {"error": "silent"}, B: {"record": record(B)}}
         _, rows, *_ = self.run_states(None, follow=True, scripted=[first, second])
-        self.assertEqual([r["state"] for r in rows if r["address"] == A], ["working", "unknown"])
+        self.assertEqual([r["state"] for r in rows if r["address"] == A], ["working"])
 
 
 class Follower(Tmp):

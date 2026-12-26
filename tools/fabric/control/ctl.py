@@ -3613,9 +3613,9 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
         row = state_row(address, latest.get(address), clock())
         if latest.get(address) is None and address in why_missing:
             row["why"] = why_missing[address]
-        said = {k: v for k, v in row.items() if k != "ts"}
-        # Text prints neither activity nor the context sample: a row that differs only in them is the same line.
-        key = js.stringify(said) if args["json"] else line(row)
+        # A program reading --json ages a row by its ts (tab-states.md), so a heartbeat that only advanced ts is a row it needs;
+        # text prints neither ts, activity nor the context sample: a row that differs only in them is the same line.
+        key = js.stringify(row) if args["json"] else line(row)
         if not force and shown.get(address) == key:
             return
         shown[address] = key
@@ -3638,7 +3638,9 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
     def asked() -> None:
         for address, said in ask(sorted(want)).items():
             if "error" in said:
-                latest.pop(address, None)   # an answer that is missing now is not the last one's
+                # A failed ask (a fan-out miss when the shared budget is spent) says nothing about the account: the last good
+                # record stays and ages out by STATES_STALE_MS in state_row, as on the relay path. The error is the row's
+                # only when there is no record at all.
                 why_missing[address] = said["error"]
                 continue
             # Only a record whose every field the row reads has agentd's shape, as one read from the channel must.
