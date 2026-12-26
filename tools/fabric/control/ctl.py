@@ -2224,6 +2224,9 @@ def _answered(rs: Any, field: str | None = None) -> str:
 
 # What a tokens answer carries since j224; an agentd without one has not computed it, which is not a zero.
 TOKENS_NEW_FIELDS = ("days_series", "concurrency", "account_log")
+# The op adds `codex` whatever the Claude section's status, so a no-records reply of a newer agentd has it and an older one's
+# has not: the marker must tell them apart there too, where the fields above are absent in every version.
+TOKENS_NEW_FIELDS_ANY_STATUS = ("codex",)
 
 
 def mark_unknown_tokens(rs: list) -> None:
@@ -2231,8 +2234,8 @@ def mark_unknown_tokens(rs: list) -> None:
     JSON and the table alike: absent would read as nothing happened, and 0 as a measured nothing."""
     for r in rs:
         t = r.get("tokens")
-        if r["status"] == "ok" and isinstance(t, dict) and t.get("status") == "ok":
-            for k in TOKENS_NEW_FIELDS:
+        if r["status"] == "ok" and isinstance(t, dict) and t.get("status") in ("ok", "no-records"):
+            for k in (TOKENS_NEW_FIELDS if t["status"] == "ok" else ()) + TOKENS_NEW_FIELDS_ANY_STATUS:
                 if k not in t:
                     t[k] = "unknown"
 
@@ -2400,7 +2403,95 @@ def _table_tokens_by(rs: list, by: str, usd: dict | None = None) -> list[str]:
         else:
             why = esc(r["status"]) if r["status"] != "ok" else f"tokens {esc(nullish(dig(r.get('tokens'), 'status'), '-'))}"
         lines.append(f"{pad_end(r['account'], 22)} {why}")
+    if by == "account":
+        lines.extend(_codex_rows(rs))
     return lines
+
+
+CODEX_COUNTS = ("requests", "input", "cache_write", "cache_read", "output")
+
+
+def _codex_count(v: Any) -> int | None:
+    """A reply's count as an int, None for anything else (a bool, a float, a negative, a string): a figure the login did not
+    send in the shape the op writes is unknown, and no table cell reads it as 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _codex_section(r: dict) -> dict | None:
+    """A login's `codex` section when it answered it: the op replied and the section says ok or no-records (a known nothing).
+    An older agentd has none (mark_unknown_tokens says "unknown"), and a failed one a status: neither is an answer."""
+    c = dig(r.get("tokens"), "codex") if r["status"] == "ok" else None
+    return c if isinstance(c, dict) and c.get("status") in ("ok", "no-records") else None
+
+
+def _codex_sum(vals: list) -> int | None:
+    """The sum of the logins' counts, None when any login's count is not one: a total with a hole in it is not a smaller total."""
+    counts = [_codex_count(v) for v in vals]
+    return None if any(c is None for c in counts) else sum(counts)
+
+
+def window_pct(w: Any) -> str:
+    """A usage window's utilization as the op writes it (a number or none); any other value in a reply is not a figure, and
+    to_fixed would print `true` as 1% and a word as NaN%."""
+    u = dig(w, "utilization")
+    return pct(w) if u is None or u is UNDEFINED or (isinstance(u, (int, float)) and not isinstance(u, bool) and math.isfinite(u)) else "unknown"
+
+
+def _codex_rows(rs: list) -> list[str]:
+    """`tokens --by account`, the Codex provider's rows (the op's `codex` section, ops/codex_stats.py), under the Claude
+    ones: per ChatGPT account as the op names it (a 12-hex fingerprint, `unknown` when the run or sign-in named none), the
+    logins that spent on it, its counts over the window and, beneath, its five-hour and weekly usage windows as the newest
+    session log of a login showed them. Counts only. A count a login did not send as a number reads `unknown`, a request whose
+    cost the source did not report is counted apart (`unreported`), neither is added into a figure. Nothing is printed when no
+    login has a Codex record, every answering login answered the section, no file was skipped and no usage reading failed; otherwise
+    the footer (and a line per failed reading no account row carries) says what is missing."""
+    answering = [(r, c) for r in rs if (c := _codex_section(r)) is not None]
+    by_account: dict[str, list[tuple[dict, dict, Any]]] = {}
+    skipped: list = []
+    for r, c in answering:
+        skipped.append(c.get("skipped", 0))
+        accounts = c.get("accounts")
+        for name, a in (accounts.items() if isinstance(accounts, dict) else ()):
+            if isinstance(a, dict) and isinstance(a.get("total"), dict):
+                by_account.setdefault(esc(name), []).append((r, a, dig(c, "usage", name)))
+    # A reading the op could not take (`unreadable`, or a status this reader does not know) sits under an account row only when the
+    # op named an account; `unknown` has none when the section is a no-records one, and that silence would be the same output as a
+    # fleet without Codex. `no-limits` is the op's answer (no rate-limit event in the window), a known nothing, so it stays silent.
+    unrowed = [(r["account"], name, u) for r, c in answering for name, u in (c.get("usage").items() if isinstance(c.get("usage"), dict) else ())
+               if esc(name) not in by_account and isinstance(u, dict) and u.get("status") not in ("ok", "no-limits")]
+    n_skipped = _codex_sum(skipped)
+    if not by_account and not unrowed and n_skipped == 0 and all(_codex_section(r) is not None for r in rs if r["status"] == "ok"):
+        return []
+    head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "unreported"]
+    lines = ["", f"{pad_end('codex account', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 10 if h == "unreported" else 8) for h in head)] if by_account else []
+    for name in sorted(by_account, key=lambda n: (n == "unknown", collate(n))):
+        group = by_account[name]
+        sums = {k: _codex_sum([a["total"].get(k) for _, a, _ in group]) for k in CODEX_COUNTS}
+        unreported = _codex_sum([a.get("unknown") for _, a, _ in group])
+        prompt = [sums["input"], sums["cache_write"], sums["cache_read"]]
+        hit = "-" if any(v is None for v in prompt) or not sum(prompt) else f"{math.floor(100 * sums['cache_read'] / sum(prompt) + 0.5)}%"
+        cell = lambda v: "unknown" if v is None else _magnitude(v)
+        lines.append(trim_end(f"{pad_end(name, 30)} {pad_end(esc(','.join(sorted({r['account'] for r, _, _ in group}))), 22)} "
+                              + " ".join(pad_start(cell(sums[k]), 8) for k in CODEX_COUNTS) + f" {pad_start(hit, 8)} {pad_start(cell(unreported), 10)}"))
+        # The windows are the account's: the newest reading of its logins' session logs. A reading that is not a mapping, or not ok,
+        # says why it has no figures; an older one is not shown beside the newer (its figures would be of a window that has moved on).
+        usage = [u for _, _, u in group if isinstance(u, dict)]
+        okay = [u for u in usage if u.get("status") == "ok" and isinstance(u.get("as_of"), str)]
+        if okay:
+            u = max(okay, key=lambda x: x["as_of"])
+            lines.append(trim_end(f"{pad_end('', 30)}   5h {window_pct(u.get('five_hour'))} resets {pad_end(esc(at(u.get('five_hour'))), 16)}  "
+                                  f"7d {window_pct(u.get('seven_day'))} resets {pad_end(esc(at(u.get('seven_day'))), 16)}  as of {esc(u['as_of'])[:16]}"))
+        else:
+            lines.append(f"{pad_end('', 30)}   usage windows: {esc(nullish(usage[0].get('status'), 'unknown')) if usage else 'unknown'}")
+    for login, name, u in sorted(unrowed, key=lambda x: (collate(esc(x[1])), x[0])):
+        lines.append(f"codex usage {esc(name)} ({esc(login)}): {esc(nullish(u.get('status'), 'unknown'))}")
+    lines.append(f"codex: {_answered_codex(rs)}" + ("" if not n_skipped else f"; {n_skipped} log lines or files skipped, their requests are in no count")
+                 + ("; skipped: unknown" if n_skipped is None else ""))
+    return lines
+
+
+def _answered_codex(rs: list) -> str:
+    return f"{sum(1 for r in rs if _codex_section(r) is not None)} of {len(rs)} answered"
 
 
 ACTIVITY_COLUMNS = ("sessions", "hours", "compact", "dispatch", "limit", "overload", "jobs a/s/b/d/n", "msgs out/in")
