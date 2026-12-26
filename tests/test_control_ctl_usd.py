@@ -82,8 +82,9 @@ most logins working in one hour: 2 (2026-09-17T10; of 2 of 2 answered)""",
     "account": """claude account (when asked)    logins                 requests    input cache wr cache rd   output      hit    equiv  share
 sign-in:aaa                    a                            11     2.7M     250k    16.0M     360k              247k    67%   2 of 2 answered
 sign-in:bbb                    b                             4        7        1        9        8              123k    33%   2 of 2 answered
-fleet: 370k claude equiv, 2 of 2 answered""",
-    "cache": """login                  claude account (when asked)  requests      hit cache wr    wr 5m    wr 1h  unsplit cold req  cold eq
+fleet: 370k claude equiv, 2 of 2 answered
+codex: 0 of 2 answered""",
+    "cache":"""login                  claude account (when asked)  requests      hit cache wr    wr 5m    wr 1h  unsplit cold req  cold eq
 a                                                         11      84%     250k      281     200k      50k        2      154
 b                                                          4      53%        1        1        0        0        1       77
 logins: 2 of 2 answered
