@@ -859,7 +859,11 @@ class Reading:
                 args.append(rest[i])
             i += 1
         verb = verb if verb is not None else "help"
-        if verb not in READ_ONLY_PR_VERBS and not dry_run(verb, args):
+        # A --repo word the shell may split or expand can carry an option of its own into the verb's argv
+        # (`R='o/r --basis'; --repo $R --dry-run` is a real arm), so it leaves the flag unread wherever it stands
+        # (review of #947, F1).
+        plain_repos = not any(UNPLAIN_WORD.search(w) for spelled, value in repos for w in (*spelled.split(), value))
+        if verb not in READ_ONLY_PR_VERBS and not (plain_repos and dry_run(verb, args)):
             self.acts.append(f"{PR_COMMAND} {verb}")
             self.repos += [(spelled, None, value, PR_COMMAND) for spelled, value in repos]
             self.by_gh = True

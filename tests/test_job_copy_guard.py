@@ -229,6 +229,7 @@ class Guard(unittest.TestCase):
                     "fabric-pr arm 12 --defer ab12cd34:F1 --dry-run --repo acme/other",
                     "fabric-pr --repo acme/other disarm 3 --basis --dry-run",
                     "fabric-pr post-review 12 --head --dry-run --repo acme/other",
+                    "fabric-pr post-review 12 --model --dry-run --repo acme/other",
                     "fabric-pr arm 12 --dry-run=1 --repo acme/other", "fabric-pr --dry-run arm 12 --repo acme/other",
                     "fabric-pr arm 12 --repo acme/other && fabric-pr gate 12 --dry-run",
                     f"cd {self.other} && fabric-pr arm 12 --basis --dry-run"):
@@ -242,7 +243,12 @@ class Guard(unittest.TestCase):
             with self.subTest(command=real + " " + tail):
                 self.assertEqual(self.decision(real + " " + tail, self.worktree), "deny")
         for cmd in ("fabric-pr arm 12 --basis $B --dry-run --repo acme/other", "fabric-pr arm 12 $B --dry-run --repo acme/other",
-                    'fabric-pr arm 12 --basis "`x`" --dry-run --repo acme/other', "fabric-pr arm 12 * --dry-run --repo acme/other"):
+                    'fabric-pr arm 12 --basis "`x`" --dry-run --repo acme/other', "fabric-pr arm 12 * --dry-run --repo acme/other",
+                    # Review of #947, F1: a --repo value that may split carries an option into the verb's argv.
+                    "R='acme/other --basis'; fabric-pr arm 12 --repo $R --dry-run", "fabric-pr --repo $R arm 12 --dry-run",
+                    "fabric-pr arm 12 --repo=$R --dry-run", "fabric-pr arm 12 --dry-run --repo $R",
+                    "fabric-pr post-review 12 --repo $R --dry-run", "fabric-pr disarm 3 --basis x --repo $R --dry-run",
+                    "fabric-pr arm 12 --repo * --dry-run"):
             with self.subTest(command=cmd):
                 self.assertEqual(self.decision(cmd, self.worktree), "deny")
 
