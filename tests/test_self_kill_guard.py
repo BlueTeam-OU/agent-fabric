@@ -1730,7 +1730,7 @@ def main() -> int:
             os.makedirs(os.path.join(proc, str(pid)))
             open(os.path.join(proc, str(pid), "stat"), "w").write(f"{pid} ({comm}) S {ppid} 0 0\n")
             open(os.path.join(proc, str(pid), "cmdline"), "wb").write(cmd.replace(" ", "\0").encode())
-        # bg-pty-host's title is one string in argv[0], as measured (docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
+        # bg-pty-host's title is one string in argv[0], as measured (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
         open(os.path.join(proc, "12", "cmdline"), "wb").write(b"claude bg-pty-host\0")
         found = g.own_claude(proc=proc, pid=30)
         check("bg-pty-host layout: the session is found, not the daemon", found == (15, "2.1.322 --session-id s"), found)
@@ -1758,7 +1758,7 @@ def main() -> int:
         open(os.path.join(proc, "13", "cmdline"), "wb").write(b"claude bg-spare\0--bg-spare\0/nonexistent/x.claim.sock\0")
         check("…and a bg-spare in the helper run, no daemon above it, is guarded with bg-pty-host",
               sorted(g.harness_ancestors(15, proc=proc)) == [12, 13], g.harness_ancestors(15, proc=proc))
-    # The tree `claude --bg` makes, as measured (docs/live-checks/2026-12-06-bg-pty-host-process-tree.md): every
+    # The tree `claude --bg` makes, as measured (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md): every
     # harness process has the version comm, bg-pty-host's argv[0] is the one string `claude bg-pty-host`, and the
     # daemon sits under `systemd --user`. A stop on a comm-`claude` daemon walked past it to pid 1 (j888).
     V = "/home/u/.local/share/claude/versions/2.1.322"

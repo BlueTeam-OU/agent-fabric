@@ -2243,7 +2243,7 @@ def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
     """The harness processes above the session, as (name, argv): under 2.1.322's bg-pty-host layout every process
     from the session's parent up to and including the nearest daemon (session_proc's rule: argv[1] `daemon`, under a
     comm `claude` or a version comm). The daemon's comm follows how it was exec'd: `claude` under the launched
-    harness (j800), `2.1.322` when `claude --bg` started it (docs/live-checks/2026-12-06-bg-pty-host-process-tree.md);
+    harness (j800), `2.1.322` when `claude --bg` started it (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md);
     a stop on comm `claude` alone walked past the latter and guarded nothing (j888). A SIGTERM to bg-pty-host ends
     the session (the daemon resumes it 10 s later under new pids); one to the daemon orphans the session from its
     supervisor, and `claude daemon stop` ends every worker: both stay guarded, since a guard of the session and its
@@ -2276,7 +2276,7 @@ def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
     return helpers
 
 
-# The process titles 2.1.322's helpers set (argv[0] one string, docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
+# The process titles 2.1.322's helpers set (argv[0] one string, operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
 HELPER_TITLES = ("claude bg-pty-host", "claude bg-spare")
 
 
@@ -2470,12 +2470,15 @@ def decision(command: str, cmdline: str | None, pid: int | None = None, tree: Tr
             # after this hook, so the pid checked need not be the pid killed,
             # and what the guard cannot read is refused (j1547, 2026-12-18).
             # The two-call form below is what a session's own program takes.
+            # setsid forks when it starts as a group leader: the Bash tool's
+            # $! named the wrapper on 2026-12-26 (2.1.332), plain bash -c the
+            # program (review of #947, F3), so the text says "may".
             return "deny", (f"This command kills a pid held in a variable or a command substitution ({held[0]}), "
                             "whose value cannot be checked against this session's tree. Read the pid first (echo "
                             "it, or cat its pidfile), then kill it by the literal number in the next call; `kill "
                             "$!` of a job this command started is read as it is. A program of yours that must "
                             "outlive the call writes its own pid: setsid sh -c 'echo $$ > F.pid; exec PROG' "
-                            ">/dev/null 2>&1 </dev/null & (the $! of setsid is its wrapper, gone at once); out of "
+                            ">/dev/null 2>&1 </dev/null & (the $! of setsid may be its wrapper, gone at once); out of "
                             "this session's tree, its literal pid is killed without a prompt.")
     return None
 
