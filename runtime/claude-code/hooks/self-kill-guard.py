@@ -2243,7 +2243,7 @@ def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
     """The harness processes above the session, as (name, argv): under 2.1.322's bg-pty-host layout every process
     from the session's parent up to and including the nearest daemon (session_proc's rule: argv[1] `daemon`, under a
     comm `claude` or a version comm). The daemon's comm follows how it was exec'd: `claude` under the launched
-    harness (j800), `2.1.322` when `claude --bg` started it (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md);
+    harness (j800), `2.1.322` when `claude --bg` started it (the operator's docs/live-checks/2026-12-06-bg-pty-host-process-tree.md);
     a stop on comm `claude` alone walked past the latter and guarded nothing (j888). A SIGTERM to bg-pty-host ends
     the session (the daemon resumes it 10 s later under new pids); one to the daemon orphans the session from its
     supervisor, and `claude daemon stop` ends every worker: both stay guarded, since a guard of the session and its
@@ -2276,7 +2276,7 @@ def harness_ancestors(session: int, proc: str = "/proc") -> Tree:
     return helpers
 
 
-# The process titles 2.1.322's helpers set (argv[0] one string, operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
+# The process titles 2.1.322's helpers set (argv[0] one string, the operator's docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
 HELPER_TITLES = ("claude bg-pty-host", "claude bg-spare")
 
 
