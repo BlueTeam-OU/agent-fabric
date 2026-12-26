@@ -47,6 +47,8 @@ supply commit needs an owner-role commit beside it.
 """
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import pwd
@@ -247,14 +249,145 @@ def _covers(rule: str, path: str) -> bool:
     return path.startswith(rule) if rule.endswith("/") else path == rule
 
 
+# THE IMPORT SHADOW (review of #941, §2 item 1). Within one directory Python's FileFinder takes a regular package
+# `<name>/__init__.*` first, then an extension module, then `<name>.py` (extensions are listed before source in
+# importlib's loaders), so a path no file rule names can stand in for one that is fenced: tools/fabric/cli/checks/
+# __init__.py is what `checks` imports, not the fenced checks.py beside it. Bytecode is the other way in: the source
+# loader reads `__pycache__/<stem>.cpython-<tag>.pyc` in place of `<stem>.py`, and an unchecked-hash one (PEP 552) is
+# never compared with the source, so a committed cache file runs instead of the fenced module beside it.
+
+
+def bytecode(path: str) -> bool:
+    """Whether `path` is bytecode Python 3 would load, anywhere in the tree: a `.pyc`, as a cache file in
+    `__pycache__/` or sourceless beside no source. It is outside every entry, supplies included (see outside()).
+    Nothing else: Python 3 never loads a `.pyo`, nor a file in `__pycache__/` that is no `.pyc`."""
+    return path.endswith(".pyc")
+
+def _extension_shaped(suffix: str) -> bool:
+    """Whether `suffix`, what follows a module's stem, names an extension module. Every `.<tag>.so`, not only this
+    interpreter's EXTENSION_SUFFIXES: CI judges with main's python3, while the hooks and lint import on each host's
+    pinned one, and a tag the judge lacks still loads where it matches. Nothing else ends a sibling in `.so` (a
+    stem's `.json` or `.sh` sibling is no module and stays the entry's: roots_bypass.json, run.sh)."""
+    return suffix in importlib.machinery.EXTENSION_SUFFIXES or (suffix.startswith(".") and suffix.endswith(".so"))
+
+
+def shadows(rule: str, path: str) -> bool:
+    """Whether `path` is imported in place of the module file `rule` names (`D/<stem>.py`): anything under
+    `D/<stem>/`, which is the package once it holds an `__init__` (the path is all a guard judges, and the
+    `__init__` can come in a later commit), or `D/<stem>` with an extension suffix. A directory rule, or a file rule
+    that is no `.py`, shadows nothing: the exclusion covers it as it always did."""
+    if rule.endswith("/") or not rule.endswith(".py"):
+        return False
+    stem = rule[: -len(".py")]
+    if path.startswith(stem + "/"):
+        return True
+    rest = path[len(stem):] if path.startswith(stem + ".") else ""
+    return "/" not in rest and _extension_shaped(rest)
+
+
+# The directories fenced code puts ahead of the standard library on sys.path: its `sys.path.insert`s and the script
+# directory Python puts first when it runs a fenced script (grep `sys.path.insert|sys.path[` over what lint.py
+# CONTRIBUTOR_NEVER covers, j1651). "" is the checkout's top, where .github/workflows/pr-counts.yml runs `python3 -`
+# (sys.path[0] is the working directory); tools/fabric/github/ is the same step's insert; runtime/claude-code/managed/
+# holds the scripts the managed settings run; tools/ and bin/ are kept although no fenced script imports from them
+# today, a directory a fenced runner may yet put first. A package member (control/secrets.py, jobsparts/queue.py) is
+# at none of them and never shadows a top-level module.
+IMPORT_ROOTS = ("", "bin/", "runtime/", "runtime/claude-code/", "runtime/claude-code/hooks/",
+                "runtime/claude-code/managed/", "tests/", "tools/", "tools/fabric/", "tools/fabric/github/",
+                "tools/fabric/guards/")
+
+
+def _module_suffix(suffix: str) -> bool:
+    return suffix in importlib.machinery.all_suffixes() or _extension_shaped(suffix)
+
+
+# The standard library's names, as a module beside this guard rather than only the judging interpreter's
+# sys.stdlib_module_names: the judge (CI's runner /usr/bin/python3, a host's hook) and the importer (each host's
+# Python, 3.12 to 3.15 across CI's legs) differ, and a name only the importer has (annotationlib in 3.14, _compression
+# until 3.13) would pass the judge and then be imported in the library's place. The union of every measured
+# interpreter's names (its docstring says which); the running interpreter's names are added, and the suite fails naming
+# any of them missing there, so a new Python is listed before it judges. A generated module of its own, not a constant here: it
+# is regenerated whole; a .py, not a data file, so it travels wherever this guard's modules are copied (a scratch
+# fabric copies only .py, githook_fixtures.copy_fabric_modules); in guards/, which every contributor entry excludes and
+# CI's `git archive origin/main tools/fabric` carries. Loaded by path, as lint loads this guard, so no sys.path entry
+# decides which file it is. Missing or malformed, it raises: an unreadable list never narrows the fence to the
+# judge's own names.
+STDLIB_NAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stdlib_names.py")
+_stdlib_names: frozenset[str] | None = None
+
+
+class StdlibNamesUnreadable(RuntimeError):
+    pass
+
+
+def stdlib_names() -> frozenset[str]:
+    """The committed standard-library names with the running interpreter's; raises StdlibNamesUnreadable."""
+    global _stdlib_names
+    if _stdlib_names is None:
+        try:
+            spec = importlib.util.spec_from_file_location("fabric_stdlib_names", STDLIB_NAMES)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            names = module.NAMES
+        except Exception as exc:  # any failure to read it is a refusal, never the judge's names alone
+            raise StdlibNamesUnreadable(f"{STDLIB_NAMES}: {exc}") from exc
+        if not isinstance(names, tuple) or not names or not all(isinstance(n, str) and n for n in names):
+            raise StdlibNamesUnreadable(f"{STDLIB_NAMES}: NAMES is no tuple of module names")
+        _stdlib_names = frozenset(names) | sys.stdlib_module_names
+    return _stdlib_names
+
+
+def stdlib_shadow(path: str) -> bool:
+    """Whether `path` is a top-level module named as a standard-library one at an IMPORT_ROOTS directory, which the
+    guards, lint and the hooks would import in place of the library's: `R<name>.py`, `.pyc` (sourceless, a module of
+    its own with no `.py` beside it) or an extension, or `R<name>/__init__.*`. A directory without an `__init__` is
+    a namespace portion, which loses to the library, so other files under it are not judged here: that keeps an
+    operator/ tree (the stdlib's `operator`, ADR-045) at the checkout's top what it was."""
+    known = stdlib_names()
+    for root in IMPORT_ROOTS:
+        if not path.startswith(root):
+            continue
+        head, sep, tail = path[len(root):].partition("/")
+        if sep:
+            if head in known and "/" not in tail and tail.startswith("__init__.") \
+                    and _module_suffix(tail[len("__init__"):]):
+                return True
+            continue
+        name, dot, _ = head.partition(".")
+        if dot and name in known and _module_suffix(head[len(name):]):
+            return True
+    return False
+
+
+def shadow_reason(excluding: list[str], path: str) -> str:
+    """Why `path` is refused as an import shadow, for a refusal's text; "" when it is none. `excluding` is the
+    entry's, whose `.py` rules a package or extension module stands in for."""
+    if bytecode(path):
+        return "bytecode, which the source loader takes in place of its source"
+    if stdlib_shadow(path):
+        return "named for a standard library module at an import root"
+    for r in excluding:
+        if shadows(r, path):
+            return f"imported in place of {r}"
+    return ""
+
+
+def shown_with_reasons(excluding: list[str], paths: list[str]) -> str:
+    """`paths` for a refusal, each import shadow followed by its reason in parentheses."""
+    return " ".join(f"{p} ({why})" if (why := shadow_reason(excluding, p)) else p for p in paths)
+
+
 def outside(entry: dict, paths: list[str]) -> list[str]:
     """The paths this entry does not admit; every path when there are none
-    to judge (an amend or an empty commit is not a contribution)."""
+    to judge (an amend or an empty commit is not a contribution). Bytecode
+    and a stdlib shadow are outside every entry, its supplies included; a
+    shadow of an excluded module is excluded with it, as the module itself
+    would be."""
     if not paths:
         return ["(no path staged: an amend or an empty commit)"]
-    return [p for p in paths if not supplied(entry, [p])
+    return [p for p in paths if bytecode(p) or stdlib_shadow(p) or (not supplied(entry, [p])
             and (not any(_covers(r, p) for r in entry["paths"])
-                 or any(_covers(r, p) for r in entry["excluding"]))]
+                 or any(_covers(r, p) or shadows(r, p) for r in entry["excluding"])))]
 
 
 def supplied(entry: dict, paths: list[str]) -> list[str]:
@@ -432,7 +565,7 @@ def hook(fabric_root: str, held: str) -> int:
     # commits already judged; an empty list is otherwise an amend.
     bad = [] if not staged and _merge_heads() else outside(entry, staged)
     if bad:
-        shown = " ".join(bad[:8]) + (f" … ({len(bad)} paths)" if len(bad) > 8 else "")
+        shown = shown_with_reasons(entry["excluding"], bad[:8]) + (f" … ({len(bad)} paths)" if len(bad) > 8 else "")
         problems.append(f"outside what {held} commits here: {shown}")
     if not problems:
         return 0
