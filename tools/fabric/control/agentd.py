@@ -44,7 +44,7 @@ signature by the operator's committed key (or, for the registry's `coordinator` 
 and must be newer than the last action accepted from that operator (a
 ledger in the account's fabric state), and no more than a minute in
 its future. A read op takes no argument but `tokens`'s and `activity`'s `days` (a number
-capped at 90), pool-list's `role` and pool-claim's `id`; an action takes
+capped at 90), `tokens`'s `args.tiers` (the prompt-size thresholds its counts are split at, for a price table the caller holds), pool-list's `role` and pool-claim's `id`; an action takes
 only its closed set (check_args in control/upgrade.py, control/secrets.py and control/restart.py,
 check_job_args in control/jobs.py, check_pool_args in control/pool.py). No field of a
 request ever reaches a shell; the answer carries no secret (control/ops).
@@ -1029,7 +1029,10 @@ def answer(request: dict, ctx: dict) -> dict:
     elif op == "secrets-selftest":
         data = {"secrets-selftest": secrets_selftest(request, home=home, root=root, **(ctx.get("selftest_opts") or {}))}
     else:
-        data = ops.collect(op, {**ctx, "days": min(days, 90)} if math.isfinite(days) and days > 0 else ctx)
+        asked = {**ctx, "days": min(days, 90)} if math.isfinite(days) and days > 0 else ctx
+        if op == "tokens" and isinstance(request.get("args"), dict):
+            asked = {**asked, "tiers": request["args"].get("tiers")}
+        data = ops.collect(op, asked)
 
     def head() -> dict:
         return {"v": 1, "kind": "reply", "id": new_id(), "in_reply_to": request.get("id"), "from": me, "op": op,
