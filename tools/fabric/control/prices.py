@@ -193,7 +193,8 @@ def summarize(table: Mapping[str, Any], entries: list) -> dict[str, Any]:
             leave("(no per-model detail)", "unknown", "unknown", NO_DETAIL)
             continue
         models = c.get("models")
-        if not isinstance(models, dict):
+        # No models beside requests is no detail either (a reply trimmed to `{}`), not a login that cost nothing.
+        if not isinstance(models, dict) or (not models and c.get("requests") != 0):
             if c.get("requests") != 0:
                 leave("(no per-model detail)", c.get("requests"), c.get("equiv"), NO_DETAIL)
             continue
@@ -265,11 +266,14 @@ def annotate(table: Mapping[str, Any], rs: list) -> None:
             continue
         parts = []
         for e in series:
+            # An entry that is no object is still part of the total: it is summarized, so it is named left out and not dropped
+            # from a sum that would then read as whole.
+            figure = summarize(table, [e])
+            parts.append(figure)
             c = e.get("claude") if isinstance(e, dict) else None
             if not isinstance(c, dict):
                 continue
-            c["usd"] = summarize(table, [e])
-            parts.append(c["usd"])
+            c["usd"] = figure
             for model, m in (c.get("models") or {}).items() if isinstance(c.get("models"), dict) else []:
                 got = price_model(table, model, m)
                 if isinstance(m, dict):

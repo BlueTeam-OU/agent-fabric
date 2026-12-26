@@ -2274,6 +2274,13 @@ def _cache_cells(s: dict[str, Any]) -> list[str]:
     return [n("requests"), hit, n("cache_write"), n("cache_write_5m"), n("cache_write_1h"), n("cache_write_unsplit"), n("cold_requests"), n("cold_equiv")]
 
 
+def _usd_entries(answering: list) -> list:
+    """The figure of each day entry of the answering logins, for the notes under a --by table: a legend is for every mark a row
+    prints, and a row prints its marks from its own entries, so one login's entry without a figure must not take the legends of
+    its other entries with it (what a login's figures sum to would read unknown, and the notes would drop all of them)."""
+    return [dig(e, "claude", "usd") for r in answering for e in _series(r)]
+
+
 def _usd_of(entries: list) -> Any:
     """The USD of day entries, summed from the figures each carries; `unknown` when one carries none."""
     parts = [dig(e, "claude", "usd") for e in entries if isinstance(e, dict)]
@@ -2303,7 +2310,7 @@ def _cache_rows(rs: list, answering: list, usd: dict | None = None) -> list[str]
                               + f"  {esc(','.join(sorted(logins[name])))}"))
     lines.append(f"accounts: {_answered(rs, 'days_series')}; cold = requests whose cache read was 0, cold eq their equivalents")
     if usd:
-        lines.extend(_usd_notes(usd, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
+        lines.extend(_usd_notes(usd, _usd_entries(answering)))
     return lines
 
 
@@ -2395,7 +2402,7 @@ def _table_tokens_by(rs: list, by: str, usd: dict | None = None) -> list[str]:
         if usd:
             lines.append(f"fleet usd: {_usd_cell(_usd_of([e for g in by_acct.values() for e in g['entries']]))}")
     if usd and by != "cache":
-        lines.extend(_usd_notes(usd, [_usd_of([e for e in _series(r) if isinstance(e, dict)]) for r in answering]))
+        lines.extend(_usd_notes(usd, _usd_entries(answering)))
     for r in silent:
         if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok":
             why = ("too large to answer (ask for fewer --days)" if dig(r.get("tokens"), "days_series") == "too-large"

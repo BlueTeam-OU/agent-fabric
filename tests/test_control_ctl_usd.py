@@ -334,6 +334,34 @@ class WhatIsLeftOutSaysWhy(unittest.TestCase):
         self.assertIn("claude-haiku-5-5 (unknown requests, a count missing or out of range)", out)
         self.assertNotIn("does not add up", out)
 
+    def test_a_day_entry_that_is_no_object_is_left_out_by_name_never_dropped_from_a_total(self):
+        for label, spoil in (("claude is None", lambda e: e.update(claude=None)), ("claude is a string", lambda e: e.update(claude="x")),
+                             ("claude has requests and no models", lambda e: e["claude"].update(models={}))):
+            rs = build()
+            spoil(rs[1]["tokens"]["days_series"][0])      # login b's only day: its whole figure is what is spoiled
+            prices.annotate(table_with(), rs)
+            plain = ctl.table("tokens", rs, None, usd=table_with())
+            b_row = next(line for line in plain.splitlines() if line.startswith("b "))
+            self.assertNotRegex(b_row, r"\s0\.00\s*$", label)
+            self.assertRegex(b_row, r"unknown|unpriced|!", label)
+            if label != "claude has requests and no models":
+                self.assertIn("(no per-model detail)", plain, label)
+            total = rs[1]["usd"]["total"]
+            self.assertTrue(total["unpriced"], f"the total names what it left out: {label}")
+        # Positive control: the same row unspoiled prices.
+        rs = annotated()
+        self.assertEqual(rs[1]["usd"]["total"]["unpriced"].keys(), {"claude-mystery-1"})
+
+    def test_one_entry_without_a_figure_keeps_the_legends_its_other_rows_still_mark(self):
+        for by in ("day", "account", "cache"):
+            rs = build()
+            rs[0]["tokens"]["days_series"].append({"day": "2026-09-19", "account": "sign-in:aaa", "claude": None})
+            prices.annotate(table_with(), rs)
+            out = ctl.table("tokens", rs, by, usd=table_with())
+            self.assertIn("* includes 50k cache-write tokens", out, by)
+            self.assertIn("claude-mystery-1 (8 requests", out, by)
+
+
 
 class ForgedFigures(unittest.TestCase):
     def forged(self, summary):
@@ -431,6 +459,61 @@ class TheTable(unittest.TestCase):
         if not os.path.exists(path):
             self.skipTest("the owner supplies routing/model-prices.json")
         self.assertTrue(prices.load(path)["models"])
+
+
+class TheCommand(unittest.TestCase):
+    """main() with a table: what is sent, and what is printed from what came back (the rendering tests above call annotate and table
+    directly, so only this one fails when main stops annotating or stops passing the table to the printer)."""
+
+    def run_main(self, argv, path=None):
+        import test_control_ctl as base
+        rows: list[dict] = []
+        posts: list[dict] = []
+        reg = base.registry_file(self)
+        data = {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": build()[0]["tokens"]}
+
+        def call(url, method="GET", body=None, **_kw):
+            if method == "POST":
+                posted = json.loads(body)
+                req = json.loads(posted["content"])
+                posts.append(req)
+                rows.append({"seq": 1, "id": "id-1", "sender": posted["sender"], "timestamp": "T", "content": posted["content"]})
+                rows.append({"seq": 2, "id": "id-2", "sender": f"{base.H}/db-admin", "timestamp": "T",
+                             "content": json.dumps({"v": 1, "kind": "reply", "id": "r-1", "in_reply_to": req["id"], "from": f"{base.H}/db-admin",
+                                                    "op": "tokens", "ok": True, "data": data})})
+                return {"seq": 1, "id": "id-1"}
+            since = re.search(r"since_id=([^&]+)", url)
+            ids = [r["id"] for r in rows]
+            return {"messages": rows[ids.index(since.group(1)) + 1:] if since and since.group(1) in ids else list(rows)}
+        said: list[str] = []
+        errs: list[str] = []
+        rc = ctl.main(argv, registry=reg, call=call, out=said.append, err=errs.append, sleep=lambda _s: None,
+                      who={"host": base.H, "agent": base.ME["agent"], "project": "agent-fabric"}, token="t", prices_path=path)
+        return rc, posts, "\n".join(said), errs
+
+    def good_table(self):
+        path = os.path.join(tempfile_dir(self), "prices.json")
+        with open(path, "w") as fh:
+            json.dump(DOC, fh)
+        return path
+
+    def test_it_sends_the_thresholds_and_prints_the_column_and_the_date(self):
+        rc, posts, out, errs = self.run_main(["db-admin", "tokens", "--usd", "--timeout", "3"], self.good_table())
+        self.assertEqual((rc, errs), (0, []), out)
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0].get("args"), {"tiers": {"claude-haiku-5-5": [100000]}})
+        self.assertIn("USD (API list-price equivalent)", out)
+        self.assertIn("prices as of 2026-11-03", out)
+        self.assertRegex(out, r"(?m)^db-admin .* 13\.59!\*  ", "the row carries the figure ctl priced from what came back")
+        self.assertIn("! left out: claude-mystery-1 (4 requests, not in the price table)", out)
+
+    def test_without_the_flag_it_sends_no_argument_and_prints_no_column(self):
+        rc, posts, out, errs = self.run_main(["db-admin", "tokens", "--timeout", "3"], self.good_table())
+        self.assertEqual((rc, errs), (0, []), out)
+        self.assertNotIn("args", posts[0])
+        self.assertNotIn("USD", out)
+        self.assertNotIn("prices as of", out)
+
 
 
 def tempfile_dir(case: unittest.TestCase) -> str:

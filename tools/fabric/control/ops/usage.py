@@ -731,7 +731,7 @@ TOO_LARGE = "too-large"
 
 
 def fit(result: dict[str, Any]) -> None:
-    """Keep the reply inside REPLY_BUDGET: first the per-model detail of each day (the `--by` tables read none of it), then, if that
+    """Keep the reply inside REPLY_BUDGET: first the per-model detail of each day (only `--usd` reads it, and then says unknown), then, if that
     is not enough, the day series and the hours, which then read `too-large`: said, never absent, so a caller does not take a
     login that worked for one that did nothing. What the op answered before the series is never what is dropped."""
     def size() -> int:
