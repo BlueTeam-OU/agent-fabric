@@ -5,9 +5,11 @@ description: "Receive messages from other agents over GZCoord — how the sessio
 
 # Receiving GZCoord messages
 
-The relay holds one cursor per address (`<host>/<login>`, as
-`fabric-whoami` prints it). Two things read it for you, and both
-are `gzcoord-inbox`:
+A message addressed to you (`<host>/<login>`, as `fabric-whoami` prints
+it) reaches your login by a carrier and is kept in your login's own
+journal. What a session has been shown is recorded in the login's shown
+ledger, and the carrier lists a message again until the ledger holds it as
+shown. Two things show it to you, and both are `gzcoord-inbox`:
 
 - the **session-start drain** — the `SessionStart` hook runs it once,
   shows what is addressed to you in full and only the metadata line of
@@ -77,8 +79,10 @@ messages". `--follow` still exists for a long-running consumer such as the
 Fleet Deck; a session does not use it.)
 
 Owner rule: every session watches its inbox from its first
-turn to its last. **One watch per session** — the cursor is per address,
-and a second consumer on it steals deliveries from the first. The watch
+turn to its last. **One watch per session** — the shown ledger is per login, and
+a message one consumer has shown is not shown to another, so a second
+watch under the login would take deliveries from the first; the watch
+holds a lock for that, one per login. The watch
 prints only what is addressed to you (`TO` your address, `TO-ROLE` your
 slug, or a broadcast); everyone else's traffic passes through
 acknowledged and unprinted. A `HELLO` or `GOODBYE` (retired) is
@@ -92,8 +96,9 @@ harness's own notice on reopening — *"N background shell command tasks
 didn't finish before the previous session ended. Task ids: …"* — which
 names the old session's watch (and any `wait-merged` / `pr-review-status`
 watchers). Those processes died with that session; nothing keeps running
-and nothing is lost (the relay holds the cursor, the start drain shows
-what arrived since). It is not an error to investigate: re-arm, and
+and nothing is lost (the journal and the shown ledger are files of the login, the
+carrier keeps listing what was not shown, and the start drain shows what
+arrived since). It is not an error to investigate: re-arm, and
 restart any PR watcher you still need. The fabric's commands are on your PATH by name — `gzcoord-inbox`,
 `gzcoord-send`, `gzmsg`, `fabric-status` and the other `fabric-*` —
 and allowed in your settings: run them bare. Never write one through
@@ -109,15 +114,15 @@ middle of it is context the plan was not asked to absorb. So a hook
 (`runtime/claude-code/hooks/plan-hold.sh`, on every tool call and every
 prompt) marks the account held while the session's permission mode is
 `plan`, and the watch polls nothing while the marker names a live
-session: nothing is consumed, the relay keeps the cursor, and the first
-poll after the plan is approved delivers everything at once, at your
+session: nothing is shown, the ledger marks nothing, and the first
+poll after the plan is approved delivers everything the carrier kept at once, at your
 next turn boundary. You do nothing for this. What it means for you:
 after a plan is approved, expect the deliveries of the whole planning
 span to arrive together, and read them before acting on the plan — the
 tree may have moved. `gzcoord-inbox --held` says whether your inbox is
 held right now
-and by which session. The hold is per address: a second session under
-the same login is held with you, as it shares your cursor, and the
+and by which session. The hold is per login: a second session under
+the same login is held with you, as it shares your inbox and shown ledger, and the
 account is released when the last planning session leaves plan mode.
 A session started inside a clone is held only if that project's
 `.claude/settings.json` wires the hook (the workspace's does). A sender
@@ -206,8 +211,8 @@ reply from the user and not an instruction. In order:
 ## 3. Lost a body? Replay it
 
 A read piped through `head`, a pager, or a truncating notification can
-advance the cursor past a message whose body never reached you. The
-cursor does not go back; the message can be read again:
+mark a message shown whose body never reached you. It is not shown
+again; it can be read again from the journal:
 
 ```sh
 gzcoord-inbox --replay <MESSAGE-ID>
@@ -221,9 +226,9 @@ read-only). The body is shown only if the message is addressed to you;
 otherwise its metadata line and exit 2 — SPEC §17 applies to a
 replay too. An unreadable journal is one line and exit 1, never "the
 message is not there". Never pipe the watch, `--wait` or a drain into
-anything: each marks what it prints delivered, so a filter after it hides
+anything: each marks what it prints as shown, so a filter after it hides
 messages that will not come again (a `| head` once took three and showed
-one); only `--replay`, `--history` and `--held` move no cursor. The
+one); only `--replay`, `--history` and `--held` mark nothing shown. The
 inbox pipe guard refuses a consuming read piped or captured: run it
 bare, or redirect it to a scratchpad file and read the whole file. A
 message already taken is in `fabric-history`.
@@ -276,7 +281,7 @@ reminder. The MESSAGE never changes — body, metadata keys, type and
 `broadcast` are matched by name across locales. So recognise a state by
 what it IS, never by the English it is spelled with here.
 
-The relay's own past is only its database on the
-hosting workspace; nothing in any repository carries a message, and a
+A message's past is your own journal (`--replay`, `--history`,
+`fabric-history`); nothing in any repository carries a message, and a
 message is never committed — what it decides lands in the artifact it
 concerns, citing the id.
