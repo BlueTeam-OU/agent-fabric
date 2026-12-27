@@ -17,6 +17,7 @@ import json
 import os
 import pwd
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1447,6 +1448,71 @@ def main() -> int:
         rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover("sub/c.py"), header=rerun)
         check("…a report that raises nothing asks no question of the list, and is not held by it",
               rc != 2 or "taken finding labels" not in out, f"rc={rc}\n{out}")
+
+        print("post-review: a finding's Evidence citations are warned about, never judged (ADR-065 §5 rule 9)")
+        # The log where the review server writes it for this login (review_mcp/server.obs_log_path, under
+        # AGENT_FABRIC_STATE_DIR); each case writes the rows it needs, or none.
+        obs_dir = f"{STATE_DIR}/agents/{pwd.getpwuid(os.geteuid()).pw_name}/review-observations"
+        warned = "warning, Evidence (advisory"
+
+        def obs_log(*rows: dict) -> None:
+            shutil.rmtree(obs_dir, ignore_errors=True)
+            if rows:
+                os.makedirs(obs_dir)
+                with open(f"{obs_dir}/20261227T000000Z-1.jsonl", "w", encoding="utf-8") as fh:
+                    fh.writelines(json.dumps(r) + "\n" for r in rows)
+
+        def show(ident: str, ok: bool = True, rev: str = HEAD, path: str = "h.py") -> dict:
+            return {"id": ident, "tool": "review_show", "args": {"rev": rev, "path": path}, "ok": ok, "bytes": 1,
+                    "resolved": {"rev": rev}}
+
+        finding = "F1 (P2) the head's file.\n\nFinding: F1 | P2 | certain | h.py:1 | the head's file\n"
+
+        def evidence_case(label: str, report: str, rows: tuple, expect: str | None, *args: str) -> None:
+            set_pr(f"{me}/feat/thing")
+            obs_log(*rows)
+            rc, out = invoke(report, "552", *args)
+            said = [l for l in out.splitlines() if warned in l]
+            want = [] if expect is None else [expect]
+            check(f"{label}: exit 0, posted, {'no warning' if expect is None else 'its one warning'}",
+                  rc == 0 and posted() and len(said) == len(want) and all(w in said[0] for w in want),
+                  f"rc={rc}\n{out}")
+            check(f"{label}: the warning is on stderr, never with the URL",
+                  not any(warned in l for l in case["stdout"].splitlines()), case["stdout"])
+
+        evidence_case("a clean citation", finding + "Evidence: F1 | obs-1\n", (show("obs-1"),), None)
+        evidence_case("no Evidence line", finding, (show("obs-1"),), "finding F1 has no Evidence line")
+        evidence_case("an id the log does not hold", finding + "Evidence: F1 | obs-9\n", (show("obs-1"),),
+                      "finding F1 cites obs-9: no such call")
+        evidence_case("an id whose call failed", finding + "Evidence: F1 | obs-1\n", (show("obs-1", ok=False),),
+                      "finding F1 cites obs-1: that call failed")
+        evidence_case("an id of another review's range", finding + "Evidence: F1 | obs-1\n", (show("obs-1", rev="7" * 40),),
+                      "no observation log for this review's range")
+        evidence_case("no log at all", finding + "Evidence: F1 | obs-1\n", (), "no observation log for this review's range")
+        evidence_case("Finding: none, no log: not checked", "Nothing on the change.\n\nFinding: none\n", (), None)
+        evidence_case("a Codex report, no log and no ids: not checked", finding, (), None, "--model", "codex")
+        # The control for the two above: the same reports, checked, warn; so their silence was a decision, not a miss.
+        evidence_case("…the same findings as the review class's: checked", finding, (), "no observation log", "--model", "opus")
+        set_pr(f"{me}/feat/thing")
+        obs_log()
+        os.makedirs(f"{obs_dir}/20261227T000000Z-1.jsonl")   # a .jsonl the reader cannot open: unreadable, not absent
+        rc, out = invoke(finding + "Evidence: F1 | obs-1\n", "552")
+        said = [l for l in out.splitlines() if warned in l]
+        check("an unreadable log: one warning, exit 0, posted",
+              rc == 0 and posted() and len(said) == 1 and "could not be read" in said[0], f"rc={rc}\n{out}")
+        obs_log()
+        named = f"{sandbox}/named-obs.jsonl"
+        with open(named, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(show("obs-1")) + "\n")
+        base["FABRIC_REVIEW_OBS_LOG"] = named
+        try:
+            evidence_case("FABRIC_REVIEW_OBS_LOG names the log read", finding + "Evidence: F1 | obs-1\n", (), None)
+        finally:
+            del base["FABRIC_REVIEW_OBS_LOG"]
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(finding + "Evidence: F1 | obs-1\n", "552", "--dry-run")
+        check("--dry-run shows the warning and posts nothing",
+              rc == 0 and not posted() and any(warned in l for l in out.splitlines()), f"rc={rc}\n{out}")
 
         print("post-review: the marker matches the READER's, byte for byte")
         # THE CROSS-FILE CONTRACT. Two constants in two modules; a one-sided
