@@ -504,17 +504,17 @@ class States(Tmp):
         _, rows, *_ = self.run_states({A: {"record": old}, B: {"record": record(B)}})
         self.assertEqual(rows[0]["state"], "unknown")
 
-    def test_follow_asks_again_every_5_s_and_prints_only_a_change(self):
+    def test_follow_asks_again_every_5_s_and_a_failed_ask_prints_no_new_row(self):
         first = {A: {"record": record(A)}, B: {"record": record(B)}}
         second = {A: {"record": record(A)}, B: {"error": "h/b did not answer"}}
         _, rows, _, sleeps, calls = self.run_states(None, follow=True, scripted=[first, second])
         self.assertEqual(sleeps, [5])
         self.assertEqual(len(calls), 2)
-        # j266: B's failed ask keeps its record (staleness is judged on the record's ts), so nothing changed after the first cycle.
+        # j266 (the age-out and the printed change are test_control_ctl's test_states_op_*): B's failed ask keeps its record (staleness is judged on the record's ts), so nothing changed after the first cycle.
         self.assertEqual([r["address"] for r in rows], [A, B])
         self.assertEqual(rows[-1]["state"], "none")
 
-    def test_an_account_whose_ask_fails_keeps_its_last_record_until_that_ages_out(self):
+    def test_an_account_whose_ask_fails_keeps_its_last_record_and_prints_no_unknown_row(self):
         first = {A: {"record": record(A, sessions=[{"session": "s1", "state": "working", "since": iso(NOW_MS)}])}, B: {"record": record(B)}}
         second = {A: {"error": "silent"}, B: {"record": record(B)}}
         _, rows, *_ = self.run_states(None, follow=True, scripted=[first, second])

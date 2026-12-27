@@ -1569,7 +1569,7 @@ class States(unittest.TestCase):
             return {"messages": []}
         paths: list = []
         script = [lambda: {"messages": [st("1", "working")]},          # snapshot
-                  lambda: {"messages": [st("2", "working")]},          # a heartbeat: nothing new
+                  lambda: {"messages": [st("2", "working")]},          # the same record again (same ts): nothing new; a later ts prints in --json (test_states_follow_json_prints_a_heartbeat...)
                   silence,                                     # silence past the deadline
                   {"warning": "since_id_not_found"},           # the cursor is lost
                   lambda: {"messages": [st("5", "blocked")]},          # the re-anchor holds the news (its ts is read when it arrives)
@@ -1581,7 +1581,7 @@ class States(unittest.TestCase):
         with self.assertRaises(StopStates):
             ctl.states({"json": True, "follow": True}, [{"address": "h/a"}], call=scripted(script, paths), cfg=CFG,
                        out=lambda m: out.append(json.loads(m)["state"]), err=err.append, now=lambda: t[0], sleep=lambda _s: None)
-        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the heartbeat or the odd replies")
+        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the repeated record or the odd replies")
         self.assertEqual(err, [])
         self.assertTrue(all("channel=fabric%3Astate%3Acontrol" in p for p in paths), f"the state channel only: {paths}")
         self.assertTrue(any("since_id=6" in p for p in paths), "an odd reply with an id still moves the cursor")

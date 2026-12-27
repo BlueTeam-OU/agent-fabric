@@ -3678,7 +3678,8 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
            err: Callable[[str], None] = _err, now: Callable[[], float] | None = None, sleep: Callable[[float], None] = time.sleep,
            forever: bool = True, ask: Callable[[list], dict] | None = None, reading: Callable[[], str | None] | None = None) -> int:
     """With `ask` (state_read.ask, bound to this account) the records are asked of the accounts, never read from the
-    channel: an account that gives none is a row of unknown with the reason it gave, and --follow asks again every
+    channel: an account that has given no record is a row of unknown with the reason it gave (a failed ask keeps the last record until
+    it ages out by STATES_STALE_MS), and --follow asks again every
     STATES_ASK_EVERY_S, the op having no stream to wait on. `reading` (states_reading) is asked once per cycle of --follow; a
     line from it ends the follow with exit 3."""
     def moved() -> bool:
@@ -3698,15 +3699,15 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
                 f"{n} session{'' if n == 1 else 's'}{'  since ' + printable(row['since']) if T(row.get('since')) else ''}{'  (' + printable(row['why']) + ')' if row.get('why') else ''}")
     latest: dict[str, dict] = {}
     why_missing: dict[str, str] = {}
-    shown: dict[str, str] = {}   # address → the row last printed, without its ts: a heartbeat that says nothing new prints nothing
+    shown: dict[str, str] = {}   # address → the key of the row last printed: with --json the whole row, ts included (a heartbeat prints); in text the printed line
 
     def show(address: str, force: bool = False) -> None:
         row = state_row(address, latest.get(address), clock())
         if latest.get(address) is None and address in why_missing:
             row["why"] = why_missing[address]
         # A program reading --json ages a row by its ts (tab-states.md), so a heartbeat that only advanced ts is a row it needs;
-        # text prints neither ts, activity nor the context sample: a row that differs only in them is the same line.
-        key = js.stringify(row) if args["json"] else line(row)
+        # text prints neither ts, activity nor the context sample: a row that differs only in them is the same line (line() is the JSON row with --json).
+        key = line(row)
         if not force and shown.get(address) == key:
             return
         shown[address] = key
