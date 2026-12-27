@@ -282,10 +282,15 @@ def apply(candidates: list[dict], mem_dir: str) -> list[str]:
     return changed
 
 
+# The verbs this command takes, in a module-level dict because lint reads them from here (OWN_VERB_SOURCES in
+# lint_rules/command_names.py) to judge the command table's rule 3 against them.
+VERBS = {"tidy": "delete own memories a drain applied or replaced, once origin/main shows it"}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fabric-memory", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="verb", required=True)
-    tidy = sub.add_parser("tidy", help="delete own memories a drain applied or replaced, once origin/main shows it")
+    tidy = sub.add_parser("tidy", help=VERBS["tidy"])
     tidy.add_argument("--apply", action="store_true", help="delete (default: a dry run)")
     tidy.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
