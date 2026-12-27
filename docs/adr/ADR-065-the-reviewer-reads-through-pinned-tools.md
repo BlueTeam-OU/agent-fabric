@@ -113,12 +113,14 @@ read back before this was decided (§1).
   not read came in only through an imported history, or is a drain
   writers file whose shape a machine checks (§5 rule 4).
 - *Checkpoint marker.* The marker becomes
-  `<!-- agent-fabric-review v2 base=<sha> head=<sha> card=<sha> config=<sha256> -->`,
+  `<!-- agent-fabric-review v2 base=<sha> head=<sha> card=<sha> config=<sha256>[ engine=<sha40>[-dirty]|unknown] -->`,
   where `base..head` is the range that review read, `card` the commit
   its project card was read at (`card_base`: the card is never read from
-  the range under review, so on a re-review it is not `base`), and
+  the range under review, so on a re-review it is not `base`),
   `config` hashes the review class's agent file, that card's text and
-  the brief renderer's versions. The next review of the same PR is a
+  the brief renderer's versions, and the optional `engine` is the
+  control plane's commit that rendered the brief (§5 rule 8; a marker
+  without it still reads). The next review of the same PR is a
   re-review of `head..<current head>` with the card at `card` only when
   every check holds: the review object was posted by `post-review` on
   this PR, its `head` is an ancestor of the PR's current head, and
