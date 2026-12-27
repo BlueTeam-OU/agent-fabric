@@ -295,6 +295,21 @@ def test_the_dispatch_header(tmp: str) -> None:
         h = _header(rb.render({k: v for k, v in {**base_request(repo), "diff": diff}.items() if k != "range"}))
         assert h["base_sha"] is None and h["head_sha"] is None and h["evidence_mode"] == "working-tree", h
         assert h["card_base"] is None and h["config"] is None, h
+        # ADR-065 §5 rule 8: engine_commit is engine_state() of the engine root, read at render. A fixture root that
+        # is also the running code is stamped with its HEAD; the same root under the real code is unknown.
+        engine = mkrepo(tmp, "engine-root")
+        saved_root, saved_code = rb.FABRIC_ROOT, rb.roots.code_root
+        try:
+            rb.FABRIC_ROOT = engine
+            rb.roots.code_root = lambda: engine
+            want = rb.engine_state()
+            h = _header(rb.render(base_request(repo)))
+            assert want == g(engine, "rev-parse", "HEAD") and h["engine_commit"] == want, (want, h)
+            rb.roots.code_root = saved_code
+            h = _header(rb.render(base_request(repo)))
+            assert h["engine_commit"] == rb.ENGINE_UNKNOWN == rb.engine_state(), h
+        finally:
+            rb.FABRIC_ROOT, rb.roots.code_root = saved_root, saved_code
     finally:
         rb.earlier_reviews = saved_reviews
         if env0["CLAUDE_CODE_SESSION_ID"] is None:

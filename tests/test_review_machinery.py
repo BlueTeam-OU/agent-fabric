@@ -224,6 +224,20 @@ def main() -> int:
         p = rb.engine_problem(c0, fallback=lone, root=lone)
         check("neither has it: unknown, never passed, naming both", "cannot be found in the engine root" in p
               and f"nor in the PR's clone {lone}" in p, p)
+        saved_git = rb._git
+
+        def failing_merge_base(repo: str, *args: str):
+            if args[:1] == ("merge-base",):
+                raise OSError("git vanished")
+            return saved_git(repo, *args)
+
+        rb._git = failing_merge_base
+        try:
+            p = rb.engine_problem(c0, root=root)
+        finally:
+            rb._git = saved_git
+        check("git failing on the ancestry question: refused, saying git could not say, and where",
+              f"git could not say in {root} whether its engine {c0[:12]} is on origin/main" in p, p)
         p = rb.engine_problem(c0, root=os.path.join(tmp, "nowhere"))
         check("an engine root that is no directory, no fallback: unknown, never passed", "cannot be found" in p, p)
 

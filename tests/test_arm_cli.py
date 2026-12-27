@@ -740,6 +740,27 @@ def main() -> int:
         reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0} abcdef01:codex:{e0}")
         rc, out = run4d("7", "--basis", "b", policy=both)
         check("…both engines clean on main: armed", rc == 0 and "ARMED #7" in out and "(claude, codex)" in out, out)
+        # Gate 4d asks pr-review-status again after 4b; an answer that changed between the two calls is what reaches
+        # its own refusals. Only the call made from check_review_machinery is rewritten: 4b reads the mock's answer.
+        real_status = arm.review_status
+
+        def status_changed_at_4d(rewrite):
+            def status(num):
+                rs = real_status(num)
+                return rewrite(rs) if sys._getframe(1).f_code.co_name == "check_review_machinery" else rs
+            return mock.patch.object(arm, "review_status", status)
+
+        for label, rewrite, says in (
+            ("gate 4d's answer carries no blind.rows: cannot judge, refused",
+             lambda rs: {**rs, "blind": {"count": 0}}, "carried no blind.rows for #7 — cannot judge gate 4d"),
+            ("gate 4d's answer has no review of the head: refused, saying so",
+             lambda rs: {**rs, "blind": {"count": 1, "rows": [dict(rs["blind"]["rows"][0], commit_sha8="12345678")]}},
+             "claude: no review of abcdef01"),
+        ):
+            reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0}")
+            with status_changed_at_4d(rewrite):
+                rc, out = run4d("7", "--basis", "b")
+            check(label, rc != 0 and says in out and "pr merge" not in calls(), out)
         reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0} abcdef01:codex:{e0}-dirty")
         rc, out = run4d("7", "--basis", "b", policy=dict(claude_only, additional_reviews=["codex"]))
         check("…an additional engine's dirty review is never required: armed on claude's",
