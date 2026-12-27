@@ -1856,12 +1856,16 @@ its record disagree, the record wins. Look it up, never read it whole:
   machinery counts only when its brief's `engine_commit` was a clean
   commit of the default branch: `post-review` refuses and gate 4d skips any other; past it
   only on the owner's word (§5 rule 8).
+- A 2026-12-27 — each Claude finding cites the OBS ids of the review_*
+  calls it stands on, one showing its path, on an `Evidence:` line;
+  post-review warns on a bad citation and refuses nothing (§5 rule 9).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
   open-code-review, P3, not_reviewed, label collision, parallel reviews,
-  review machinery, engine provenance, gate 4d.
+  review machinery, engine provenance, gate 4d, observation id, evidence
+  line, citation.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 
