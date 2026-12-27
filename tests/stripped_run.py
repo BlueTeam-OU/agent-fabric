@@ -36,11 +36,13 @@ setsid (a test's gpg-agent) outlives a run killed before the test's own
 cleanup stops it; nothing short of a /proc sweep finds it, and the copy
 it lived in is gone.
 
-stdout: one line per file, "<file>: ok" or "<file>: FAILED (exit <n>)"
-followed by its failing lines. A file in KNOWN_RED reads the operator's own
+stdout: a line per file, "<file>: ok" or "<file>: FAILED (exit <n>)"
+followed by its failing lines; an "ok" file whose cases were skipped for want
+of operator data is followed by one indented "SKIP <case>: <reason>" line per
+skip. A file in KNOWN_RED reads the operator's own
 data on purpose (tests/test_tests_read_fixtures.py STRIPPED_RED says why):
-red on a stripped copy is its answer, said as "<file>: red, deliberate — <why>"
-and not counted; the same file passing is "ok". Exit 0 all passed, 1 any
+red on a stripped copy, if it is, is said as "<file>: red, deliberate — <why>"
+and not counted; the same file passing (skipping its operator-data cases) is "ok". Exit 0 all passed, 1 any
 failed, 2 the run could not be made or not cleaned up (no tree, not a git
 work tree, a file not in it, a copy that could not be removed).
 
