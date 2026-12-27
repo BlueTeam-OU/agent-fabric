@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""review_brief.REVIEW_MACHINERY and the engine a brief records (agent-fabric ADR-065 §5 rule 8): the path set
+covers every module that renders, posts or counts a review, and engine_state / engine_problem read a control plane's
+commit as the brief, post-review and gate 4d rely on. Plain script: prints ok/FAIL, exit 1 on any failure.
+
+The rule leaves .gitattributes, .gitignore and .gitmodules out of the set because the review server's git ignores
+them: tests/test_review_mcp.py holds that (`--attr-source` at the empty tree, `core.attributesFile` and
+`core.excludesFile` at /dev/null, in gittools.git_argv), so it is not held a second time here."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+
+from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
+scrub_process_env()
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "fabric", "guards"))
+import arm_closure_boundary as closure_guard  # noqa: E402 — the closure CI's authority step computes too
+import review_brief as rb  # noqa: E402
+from github import review_coverage  # noqa: E402
+
+FABRIC = "tools/fabric/"
+# Where a module that decides a review lives by its name: what the set must hold whatever is added there.
+REVIEW_DIRS = (FABRIC + "review_mcp/", FABRIC + "github/review_status/")
+
+
+def deciding(closure: set[str]) -> list[str]:
+    """The modules of `closure` that render, post or count a review by where they live: under tools/fabric/, a name
+    starting with review, or a module of review_mcp/ or review_status/."""
+    return sorted(f for f in closure if f.startswith(FABRIC) and (os.path.basename(f).startswith("review")
+                                                                  or f.startswith(REVIEW_DIRS)))
+
+
+def uncovered(closure: set[str], machinery: tuple[str, ...]) -> list[str]:
+    saved = rb.REVIEW_MACHINERY
+    rb.REVIEW_MACHINERY = machinery
+    try:
+        return [f for f in deciding(closure) if not rb.touches_machinery([f])]
+    finally:
+        rb.REVIEW_MACHINERY = saved
+
+
+def main() -> int:
+    fails = 0
+
+    def check(label: str, good: bool, detail: object = "") -> None:
+        nonlocal fails
+        print(f"  {'ok  ' if good else 'FAIL'} {label}")
+        if not good and detail:
+            print("      " + str(detail).replace("\n", "\n      "))
+        fails += not good
+
+    print("every path of the set is in the tree, a directory where it ends in /")
+    for m in rb.REVIEW_MACHINERY:
+        path = os.path.join(ROOT, m)
+        check(m, os.path.isdir(path) if m.endswith("/") else os.path.isfile(path))
+
+    print("the set holds every module that renders, posts or counts a review")
+    closure = closure_guard.closure(ROOT)
+    # arm.py's closure holds post_review's and review_brief's, since arm imports both: one walk, the guard's.
+    for entry in (FABRIC + "github/post_review.py", FABRIC + "review_brief.py", FABRIC + "github/arm.py"):
+        check(f"{entry} is in arm.py's import closure", entry in closure)
+    found = deciding(closure)
+    check("the closure has review modules to judge", len(found) >= 10, found)
+    missing = uncovered(closure, rb.REVIEW_MACHINERY)
+    check("each is in REVIEW_MACHINERY", not missing, missing)
+    narrowed = tuple(m for m in rb.REVIEW_MACHINERY if m != FABRIC + "review_mcp/")
+    check("control: the set without review_mcp/ leaves its modules out",
+          any(f.startswith(FABRIC + "review_mcp/") for f in uncovered(closure, narrowed)), uncovered(closure, narrowed))
+
+    print("touches_machinery")
+    for label, paths, want in (
+        ("an exact file", ["docs/x.md", "tools/fabric/github/arm.py"], True),
+        ("a file under a directory entry", ["runtime/claude-code/review/lenses/general.md"], True),
+        ("the server's registration", ["runtime/mcp/fabric-review/install.py"], True),
+        ("no path", [], False),
+        ("a sibling whose name starts like an entry", ["bin/fabric-review-calibration"], False),
+        ("a directory whose name starts like one", ["tools/fabric/review_mcpx/a.py"], False),
+        ("a module of the same name elsewhere", ["vendor/tools/fabric/errors.py"], False),
+        ("a None from an unrenamed file's previous name", [None, "README.md"], False),
+    ):
+        check(f"{label}: {want}", rb.touches_machinery(paths) is want)
+
+    print("the marker's engine= takes what the brief writes")
+    sha = "a" * 40
+    for value in (sha, sha + rb.DIRTY, rb.ENGINE_UNKNOWN, None):
+        line = review_coverage.format_marker("b" * 40, "c" * 40, "d" * 40, "e" * 64, value)
+        got = review_coverage.parse_marker(line + "\nbody")
+        check(f"{value}: written and read back", got is not None and got.engine == value
+              and (value is None or rb.ENGINE_RE.fullmatch(value)), line)
+    old = f"<!-- agent-fabric-review v2 base={'b' * 40} head={'c' * 40} card={'d' * 40} config={'e' * 64} -->"
+    check("a marker without engine= reads, engine None, and is written back byte for byte",
+          review_coverage.parse_marker(old) is not None and review_coverage.parse_marker(old).line() == old)
+    for bad in ("a" * 12, sha + "-clean", "UNKNOWN", ""):
+        try:
+            review_coverage.format_marker("b" * 40, "c" * 40, "d" * 40, "e" * 64, bad)
+            check(f"{bad!r}: refused", False)
+        except review_coverage.CoverageError:
+            check(f"{bad!r}: refused", not rb.ENGINE_RE.fullmatch(bad))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env = git_env()
+
+        def git(repo: str, *args: str) -> str:
+            return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True, env=env,
+                                  timeout=60).stdout.strip()
+
+        def write(repo: str, rel: str, text: str) -> None:
+            os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+            with open(os.path.join(repo, rel), "w", encoding="utf-8") as fh:
+                fh.write(text)
+
+        print("engine_state: the root's commit, -dirty when a machinery path differs, unknown when git cannot say")
+        origin = os.path.join(tmp, "origin")
+        os.makedirs(origin)
+        git(origin, "init", "-q", "-b", "main")
+        for rel in ("tools/fabric/review_brief.py", "tools/fabric/review_mcp/server.py", "README.md"):
+            write(origin, rel, "x\n")
+        git(origin, "add", "-A")
+        git(origin, "commit", "-q", "-m", "c0")
+        c0 = git(origin, "rev-parse", "HEAD")
+        root = os.path.join(tmp, "root")
+        git(tmp, "clone", "-q", origin, root)
+        check("a clean root: its HEAD", rb.engine_state(root) == c0, rb.engine_state(root))
+        write(root, "README.md", "y\n")
+        write(root, "notes/new.txt", "n\n")
+        check("a change outside the set: still clean", rb.engine_state(root) == c0, rb.engine_state(root))
+        write(root, "tools/fabric/review_brief.py", "edited\n")
+        check("an edited machinery file: dirty", rb.engine_state(root) == c0 + rb.DIRTY, rb.engine_state(root))
+        git(root, "add", "tools/fabric/review_brief.py")
+        check("the same change staged: dirty", rb.engine_state(root) == c0 + rb.DIRTY)
+        git(root, "checkout", "-q", "HEAD", "--", "tools/fabric/review_brief.py")
+        check("restored: clean again", rb.engine_state(root) == c0, rb.engine_state(root))
+        write(root, "tools/fabric/review_mcp/extra.py", "planted\n")
+        check("an untracked file under a machinery directory: dirty", rb.engine_state(root) == c0 + rb.DIRTY)
+        os.remove(os.path.join(root, "tools/fabric/review_mcp/extra.py"))
+        check("not a git checkout: unknown", rb.engine_state(os.path.join(tmp, "nowhere")) == rb.ENGINE_UNKNOWN)
+        check("a directory inside a checkout, not its top: unknown",
+              rb.engine_state(os.path.join(root, "tools")) == rb.ENGINE_UNKNOWN)
+
+        print("engine_problem: a clean commit that origin's default branch contains, and nothing else")
+        check("the commit on origin/main: no problem", rb.engine_problem(root, c0) == "", rb.engine_problem(root, c0))
+        git(root, "commit", "-q", "-am", "local")
+        c1 = git(root, "rev-parse", "HEAD")
+        p = rb.engine_problem(root, c1)
+        check("a commit on a local main that origin has not: not an ancestor of origin/main",
+              "not an ancestor of origin/main" in p, p)
+        for label, value, says in (("no engine", None, "names no engine"), ("unknown", rb.ENGINE_UNKNOWN, "unknown"),
+                                   ("dirty", c0 + rb.DIRTY, "dirty"), ("not a sha", "main", "not a commit"),
+                                   ("a sha this clone lacks", "f" * 40, "not an ancestor")):
+            p = rb.engine_problem(root, value)
+            check(f"{label}: refused, saying {says!r}", says in p, p)
+        p = rb.engine_problem(None, c0)
+        check("no clone at hand: unknown, never passed", "no clone" in p, p)
+        lone = os.path.join(tmp, "lone")
+        os.makedirs(lone)
+        git(lone, "init", "-q", "-b", "main")
+        write(lone, "a", "a\n")
+        git(lone, "add", "-A")
+        git(lone, "commit", "-q", "-m", "a")
+        p = rb.engine_problem(lone, git(lone, "rev-parse", "HEAD"))
+        check("a clone with no origin: its local main does not stand in", "cannot be found" in p, p)
+
+    print("FAILED" if fails else "all ok")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

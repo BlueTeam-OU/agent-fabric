@@ -205,9 +205,11 @@ def main() -> int:
                 with open(f"{state}/commits_flat.json", "w", encoding="utf-8") as fh:
                     json.dump([c for page in json.loads(text) for c in page], fh)
 
-        def set_pr(branch: str, *files: str) -> None:
+        def set_pr(branch: str, *files: str, unread: bool = False) -> None:
             """The PR on <branch>, changing <files> ("old=>new" a rename);
-            none: the file list cannot be read."""
+            none: the head's own o.py and h.py, which no review-machinery path is (ADR-065 §5 rule 8 asks nothing of
+            the engine then); unread: the file list cannot be read."""
+            files = () if unread else (files or ("o.py", "h.py"))
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": branch,
                                        "headRefOid": HEAD, "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", ROOT_C)
@@ -1195,6 +1197,56 @@ def main() -> int:
         rc, out = v2_post(report + cover("sub/c.py"), header=fence_header(base_sha=c2, head_sha=c3))
         check("an adjudication posted last is no checkpoint: the round's second engine (c2..c3) still posts",
               rc == 0 and posted() and not rcov.is_adjudication(body_of()), f"rc={rc}\n{out}")
+
+        print("post-review: a change to the review machinery is posted only from a clean engine on main (ADR-065 §5 rule 8)")
+        # origin's default branch as this clone has it: c0 is on it, `side` and c1 are not.
+        git("update-ref", "refs/remotes/origin/main", c0)
+        machinery = json.dumps([[{"filename": "tools/fabric/github/arm.py"}, {"filename": "sub/c.py"}]]) + "\n"
+        plain_files = json.dumps([[{"filename": "a.py"}, {"filename": "sub/c.py"}]]) + "\n"
+        key = "engine_commit"
+        for label, files, engine, refused, says in (
+            ("a machinery PR, its engine a clean commit on origin/main: posts", machinery, c0, False, ""),
+            ("a machinery PR, a dirty engine: refused", machinery, c0 + "-dirty", True, "was dirty"),
+            ("a machinery PR, an engine not on origin/main: refused", machinery, side, True, "not an ancestor of origin/main"),
+            ("a machinery PR, an unknown engine: refused", machinery, "unknown", True, "engine is unknown"),
+            ("a machinery PR whose headers name no engine (a brief from before the rule): refused", machinery, "-", True,
+             "names no engine"),
+            ("a machinery PR whose file list cannot be read, no engine: refused", None, "-", True, "could not be read whole"),
+            ("a PR outside the set, a dirty engine: posts as before", plain_files, c0 + "-dirty", False, ""),
+            ("a PR outside the set, no engine: posts as before", plain_files, "-", False, ""),
+        ):
+            v2_pr()
+            if files is None:
+                drop("files.json")
+            else:
+                put("files.json", files)
+            rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: engine}))
+            if refused:
+                check(label, rc == 2 and not posted() and says in out and "ADR-065 §5 rule 8" in out
+                      and "clean control plane at main" in out, f"rc={rc}\n{out}")
+            else:
+                check(label, rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr()
+        put("files.json", machinery)
+        rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: c0}))
+        check("…the posted marker carries the engine after config",
+              body_of().split("\n")[0] == f"<!-- agent-fabric-review v2 base={c0} head={c1} card={CARD} config={CONFIG} engine={c0} -->",
+              body_of()[:300])
+        v2_pr()
+        put("files.json", machinery)
+        rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: c0}) + fence_header())
+        check("headers that disagree on the engine (one names none): refused, nothing sent",
+              rc == 2 and not posted() and "different engines" in out, f"rc={rc}\n{out}")
+        for label, engine, refused in (("an adjudication of a machinery PR, an engine not on origin/main: refused", side, True),
+                                       ("an adjudication of a machinery PR, a clean engine on main: posted", c0, False)):
+            v2_pr(c3, listed=(c0, c1, c2, c3))
+            put("reviews.json", rounds)
+            put("files.json", machinery)
+            rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose=ADJ, **{key: engine}))
+            check(label, (rc == 2 and not posted() and "ADR-065 §5 rule 8" in out) if refused else
+                  (rc == 0 and posted() and rcov.is_adjudication(body_of())), f"rc={rc}\n{out}")
+        git("update-ref", "-d", "refs/remotes/origin/main")
+        put("files.json", plain_files)
 
         # REQUEST 01a248d1 (#588 round 3): the headers' purpose decides an adjudication, never base_refusal's order.
         print("post-review: an adjudication is what its brief's purpose says, whatever its base")

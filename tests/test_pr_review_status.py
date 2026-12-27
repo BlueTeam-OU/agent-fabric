@@ -361,7 +361,8 @@ def main() -> int:
           list(doc) == ["pr", "state", "merge_state", "head", "head_reviewed", "independent", "blind", "unavailable", "partial", "not_trusted",
                         "no_review_coming", "marked_by_others", "verdicts", "self", "unresolved_threads", "unresolved_paths", "checks"])
     check("pr is a number, a cause carries a null reason", doc["pr"] == 77 and doc["no_review_coming"] == {"cause": "head-moved", "reason": None})
-    check("rows carry the 8-character sha", doc["blind"]["rows"] == [{"login": "me", "commit_sha8": "abc123de", "at": "2026-08-07T10:00:00Z", "engine": "claude"}])
+    check("rows carry the 8-character sha", doc["blind"]["rows"] == [{"login": "me", "commit_sha8": "abc123de", "at": "2026-08-07T10:00:00Z", "engine": "claude",
+                                                                 "engine_commit": None}])
     out_doc = json.loads(rs.render_json(ctx, rs.Probe(head=HEAD, state="OPEN", buckets=rs.Buckets(unavailable=[review("me", body=gone)])),
                                         x, "", ""))
     check("an unavailable row carries the marker's full head and its reason, beside the review's own commit",
