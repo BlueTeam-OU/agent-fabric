@@ -115,6 +115,11 @@ def main() -> int:
                 fh.write(text)
 
         print("engine_state: the root's commit, -dirty when a machinery path differs, unknown when git cannot say")
+
+        def state(r: str) -> str:
+            """engine_state of a scratch root as the code running from it would stamp it."""
+            return rb.engine_state(r, code_root=r)
+
         origin = os.path.join(tmp, "origin")
         os.makedirs(origin)
         git(origin, "init", "-q", "-b", "main")
@@ -125,22 +130,25 @@ def main() -> int:
         c0 = git(origin, "rev-parse", "HEAD")
         root = os.path.join(tmp, "root")
         git(tmp, "clone", "-q", origin, root)
-        check("a clean root: its HEAD", rb.engine_state(root) == c0, rb.engine_state(root))
+        check("a clean root: its HEAD", state(root) == c0, state(root))
         write(root, "README.md", "y\n")
         write(root, "notes/new.txt", "n\n")
-        check("a change outside the set: still clean", rb.engine_state(root) == c0, rb.engine_state(root))
+        check("a change outside the set: still clean", state(root) == c0, state(root))
         write(root, "tools/fabric/review_brief.py", "edited\n")
-        check("an edited machinery file: dirty", rb.engine_state(root) == c0 + rb.DIRTY, rb.engine_state(root))
+        check("an edited machinery file: dirty", state(root) == c0 + rb.DIRTY, state(root))
         git(root, "add", "tools/fabric/review_brief.py")
-        check("the same change staged: dirty", rb.engine_state(root) == c0 + rb.DIRTY)
+        check("the same change staged: dirty", state(root) == c0 + rb.DIRTY)
         git(root, "checkout", "-q", "HEAD", "--", "tools/fabric/review_brief.py")
-        check("restored: clean again", rb.engine_state(root) == c0, rb.engine_state(root))
+        check("restored: clean again", state(root) == c0, state(root))
         write(root, "tools/fabric/review_mcp/extra.py", "planted\n")
-        check("an untracked file under a machinery directory: dirty", rb.engine_state(root) == c0 + rb.DIRTY)
+        check("an untracked file under a machinery directory: dirty", state(root) == c0 + rb.DIRTY)
         os.remove(os.path.join(root, "tools/fabric/review_mcp/extra.py"))
-        check("not a git checkout: unknown", rb.engine_state(os.path.join(tmp, "nowhere")) == rb.ENGINE_UNKNOWN)
+        check("a clean root that is not the running code: unknown", rb.engine_state(root) == rb.ENGINE_UNKNOWN,
+              rb.engine_state(root))
+        check("…nor when named as another code root", rb.engine_state(root, code_root=ROOT) == rb.ENGINE_UNKNOWN)
+        check("not a git checkout: unknown", state(os.path.join(tmp, "nowhere")) == rb.ENGINE_UNKNOWN)
         check("a directory inside a checkout, not its top: unknown",
-              rb.engine_state(os.path.join(root, "tools")) == rb.ENGINE_UNKNOWN)
+              state(os.path.join(root, "tools")) == rb.ENGINE_UNKNOWN)
 
         print("engine_problem: a clean commit that origin's default branch contains, and nothing else")
         check("the commit on origin/main: no problem", rb.engine_problem(root, c0) == "", rb.engine_problem(root, c0))

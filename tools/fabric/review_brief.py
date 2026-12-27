@@ -183,11 +183,17 @@ ENGINE_RE = re.compile(r"[0-9a-f]{40}(?:" + re.escape(DIRTY) + r")?|" + re.escap
 ENGINE_COMMIT_KEY = "engine_commit"
 
 
-def engine_state(root: str | None = None) -> str:
+def engine_state(root: str | None = None, code_root: str | None = None) -> str:
     """The engine root's HEAD as 40 hex, with DIRTY appended when a REVIEW_MACHINERY path in its work tree differs from
-    that commit (staged, unstaged or untracked), or ENGINE_UNKNOWN when the root is not a git checkout of its own or
-    git cannot say. Never raises: a brief is still rendered, and post-review and gate 4d judge what it says."""
+    that commit (staged, unstaged or untracked), or ENGINE_UNKNOWN when the root is not a git checkout of its own,
+    git cannot say, or the root is not `code_root` (default roots.code_root(), the checkout this code was loaded
+    from). Never raises: a brief is still rendered, and post-review and gate 4d judge what it says."""
     root = root or FABRIC_ROOT
+    # The stamp must name the code that rendered the brief: a job copy's own bin/fabric-review with AGENT_FABRIC_ROOT
+    # at a clean main runs the copy's renderer, and main's commit would vouch for it. Production passes no code_root;
+    # the commands are links into the control plane, which is also AGENT_FABRIC_ROOT, so the two agree there.
+    if os.path.realpath(code_root or roots.code_root()) != os.path.realpath(root):
+        return ENGINE_UNKNOWN
     try:
         head = worktree_head(root)
         if not head or not SHA_RE.fullmatch(head):
@@ -208,7 +214,8 @@ def engine_problem(clone: str | None, engine: str | None) -> str:
     if engine is None:
         return "it names no engine (a review rendered before agent-fabric ADR-065 §5 rule 8, or by hand)"
     if engine == ENGINE_UNKNOWN:
-        return "its engine is unknown (the control plane that rendered it was not a git checkout, or git failed there)"
+        return ("its engine is unknown (the control plane that rendered it was not a git checkout, git failed there, "
+                "or the code that rendered it was not AGENT_FABRIC_ROOT's)")
     if engine.endswith(DIRTY):
         return (f"its engine {engine[:12]} was dirty: a review-machinery path in the control plane's work tree "
                 "differed from that commit")

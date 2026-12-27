@@ -300,7 +300,8 @@ means a full review.
    gate 4c and the arm). The brief writes the engine root's commit into
    its dispatch headers as `engine_commit` (`engine` there already names
    the engine that ran), marked dirty when a machinery path in the root's
-   work tree differs from that commit, and `post-review` carries it into
+   work tree differs from that commit, or `unknown` when the root is not
+   the checkout whose code renders the brief; `post-review` carries it into
    the v2 marker as `engine=`. The rule judges only a PR of the engine's
    own repository, the one its root's `origin` names: the set's paths are
    agent-fabric's, and elsewhere they name nothing that reviews. For such
