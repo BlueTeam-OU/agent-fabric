@@ -363,6 +363,12 @@ def main() -> int:
     check("pr is a number, a cause carries a null reason", doc["pr"] == 77 and doc["no_review_coming"] == {"cause": "head-moved", "reason": None})
     check("rows carry the 8-character sha", doc["blind"]["rows"] == [{"login": "me", "commit_sha8": "abc123de", "at": "2026-08-07T10:00:00Z", "engine": "claude",
                                                                  "engine_commit": None}])
+    for engine_value in ("e" * 40, "e" * 40 + "-dirty", "unknown"):
+        engine_body = rcov.format_marker("b" * 40, HEAD.ljust(40, "0")[:40], "c" * 40, "d" * 64, engine_value) + "\nbody"
+        engine_rows = json.loads(rs.render_json(ctx, rs.Probe(head=HEAD, state="OPEN", buckets=rs.Buckets(
+            blind=[review("me", body=engine_body)])), x, "", ""))["blind"]["rows"]
+        check(f"a blind row names its marker's engine= as engine_commit, which gate 4d reads ({engine_value[-12:]})",
+              engine_rows[0].get("engine_commit") == engine_value)
     out_doc = json.loads(rs.render_json(ctx, rs.Probe(head=HEAD, state="OPEN", buckets=rs.Buckets(unavailable=[review("me", body=gone)])),
                                         x, "", ""))
     check("an unavailable row carries the marker's full head and its reason, beside the review's own commit",

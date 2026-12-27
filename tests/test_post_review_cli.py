@@ -205,11 +205,11 @@ def main() -> int:
                 with open(f"{state}/commits_flat.json", "w", encoding="utf-8") as fh:
                     json.dump([c for page in json.loads(text) for c in page], fh)
 
-        def set_pr(branch: str, *files: str, unread: bool = False) -> None:
+        def set_pr(branch: str, *files: str) -> None:
             """The PR on <branch>, changing <files> ("old=>new" a rename);
             none: the head's own o.py and h.py, which no review-machinery path is (ADR-065 §5 rule 8 asks nothing of
-            the engine then); unread: the file list cannot be read."""
-            files = () if unread else (files or ("o.py", "h.py"))
+            the engine then). A case of a file list that cannot be read drops files.json after."""
+            files = files or ("o.py", "h.py")
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": branch,
                                        "headRefOid": HEAD, "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", ROOT_C)

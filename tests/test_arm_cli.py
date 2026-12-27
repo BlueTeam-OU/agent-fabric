@@ -692,6 +692,12 @@ def main() -> int:
         rc, out = run4d("7", "--basis", "b", "--authorization", "01a2")
         check("…an --authorization is no owner's word: refused at gate 4d before it is read",
               rc == 1 and "gate 4d" in out and "replay" not in calls(), out)
+        reset(); set_pr(me, "plain", [*mig, *machinery]); set_gate(9); set_waiver(); set_presence()
+        put("blind", f"abcdef01:claude:{e0}-dirty")
+        rc, out = waive()
+        check("…a boundary waiver lifts gate 4 and not 4d: a machinery PR's dirty-engine review is refused",
+              rc == 1 and "boundary gate WAIVED" in out and "gate 4d" in out and "was dirty" in out
+              and "pr merge" not in calls(), out)
         reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0}")
         rc, out = run4d("7", "--basis", "b", clone=None)
         check("…no clone of the PR's repository at hand: the engine is unknown, refused",

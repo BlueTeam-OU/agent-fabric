@@ -562,10 +562,13 @@ def machinery_refusal(root: str, repo: str, pr: str, marker: review_coverage.Mar
     problem = review_brief.engine_problem(root, marker.engine)
     if not problem:
         return ""
+    # A list GitHub failed to give may touch nothing of the set, and a retry may read it; one cut at GitHub's cap
+    # stays cut, so there a review from main is the only way.
+    retry = "; if the PR changes none of it, post again once GitHub lists its files" if listed is None else ""
     return (f"PR #{pr} {why}, and {problem}. Under {MACHINERY_RULE} such a review counts only when a clean commit "
             "of the default branch rendered it: render the brief again from a clean control plane at main "
             "(AGENT_FABRIC_ROOT its main checkout, on origin's default branch, no machinery path changed), review "
-            "that, and post its report")
+            f"that, and post its report{retry}")
 
 
 SAME_HEAD = ("an adjudication's head is the commit it judged the findings at, after the head they were raised on, "

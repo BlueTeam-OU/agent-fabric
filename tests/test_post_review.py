@@ -385,6 +385,21 @@ def main() -> int:
             refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, engine))
             check(label, bool(refusal) is refused and (not refused or (post_review.MACHINERY_RULE in refusal
                                                                        and "clean control plane at main" in refusal)))
+        cut = lambda *names: post_review.evidence.Incomplete("files", 3000, 3000, tuple({"filename": n} for n in names))
+        for label, listed, engine, says in (
+            ("a list cut at GitHub's cap whose listed part meets the set, no engine: refused as a machinery change",
+             cut("docs/x.md", "tools/fabric/review_lines.py"), None, "changes the review machinery"),
+            ("a cut list whose listed part does not, no engine: refused, the rest unknown, no retry offered",
+             cut("docs/x.md"), None, "could not be read whole"),
+            ("a list GitHub failed to give, no engine: refused, the retry offered", gh.GhError("gh api", "HTTP 502"), None,
+             "post again once GitHub lists its files"),
+        ):
+            Files.listed = listed
+            refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, engine))
+            check(label, says in refusal and ("post again" in refusal) is isinstance(listed, gh.GhError))
+        Files.listed = cut("tools/fabric/review_lines.py")
+        check("…a cut list that meets the set, a clean engine on main: posts",
+              post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, E)) == "")
         Files.listed = [{"filename": "docs/x.md"}]
         asked[:] = []
         post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
