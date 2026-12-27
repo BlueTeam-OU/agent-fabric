@@ -27,6 +27,43 @@ FABRIC = "tools/fabric/"
 # Where a module that decides a review lives by its name: what the set must hold whatever is added there.
 REVIEW_DIRS = (FABRIC + "review_mcp/", FABRIC + "github/review_status/")
 
+# REVIEW_MACHINERY as ADR-065 §5 rule 8 decides it, written out: the closure check below finds only modules named
+# review*, so post_review, arm*, pr_gate*, pr_review_status, gh, evidence and roots are held by this list alone.
+EXPECTED = (
+    "bin/fabric-review",
+    "bin/fabric-review-mcp",
+    FABRIC + "review_brief.py",
+    FABRIC + "review_card.py",
+    FABRIC + "review_cli.py",
+    FABRIC + "review_codex.py",
+    FABRIC + "review_gateway.py",
+    FABRIC + "review_lines.py",
+    FABRIC + "review_rounds.py",
+    FABRIC + "review_mcp/",
+    "runtime/claude-code/agents/code-review.md",
+    "runtime/claude-code/review/",
+    "runtime/claude-code/hooks/review-bash-guard.py",
+    FABRIC + "install_agent_files.py",
+    "runtime/mcp/fabric-review/",
+    "runtime/mcp/stdio_entry.py",
+    FABRIC + "github/post_review.py",
+    FABRIC + "github/review_checkpoint.py",
+    FABRIC + "github/review_coverage.py",
+    FABRIC + "github/review_posters.py",
+    FABRIC + "github/arm_findings.py",
+    FABRIC + "github/arm.py",
+    FABRIC + "github/arm_policy.py",
+    FABRIC + "github/arm_rules.py",
+    FABRIC + "github/pr_gate.py",
+    FABRIC + "github/pr_gate_base.py",
+    FABRIC + "github/pr_review_status.py",
+    FABRIC + "github/review_status/",
+    FABRIC + "errors.py",
+    FABRIC + "gh.py",
+    FABRIC + "github/evidence.py",
+    FABRIC + "roots.py",
+)
+
 
 def deciding(closure: set[str]) -> list[str]:
     """The modules of `closure` that render, post or count a review by where they live: under tools/fabric/, a name
@@ -58,6 +95,11 @@ def main() -> int:
     for m in rb.REVIEW_MACHINERY:
         path = os.path.join(ROOT, m)
         check(m, os.path.isdir(path) if m.endswith("/") else os.path.isfile(path))
+
+    print("the set is the one this test names: a path dropped from it, or added, is a decision made here too")
+    check("REVIEW_MACHINERY is EXPECTED, in order", rb.REVIEW_MACHINERY == EXPECTED,
+          {"missing": [m for m in EXPECTED if m not in rb.REVIEW_MACHINERY],
+           "added": [m for m in rb.REVIEW_MACHINERY if m not in EXPECTED]})
 
     print("the set holds every module that renders, posts or counts a review")
     closure = closure_guard.closure(ROOT)

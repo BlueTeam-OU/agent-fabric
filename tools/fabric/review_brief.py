@@ -152,6 +152,10 @@ REVIEW_MACHINERY = (
     "tools/fabric/errors.py",
     # origin_repo decides machinery_applies: a change to it could switch the rule off for agent-fabric itself.
     "tools/fabric/gh.py",
+    # PrEvidence.files() is the list touches_machinery judges, in post-review and gate 4d alike.
+    "tools/fabric/github/evidence.py",
+    # engine_root() is FABRIC_ROOT, whose commit engine_state stamps and whose origin machinery_applies reads.
+    "tools/fabric/roots.py",
 )
 
 
