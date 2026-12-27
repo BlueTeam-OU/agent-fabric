@@ -39,6 +39,10 @@ GIT_TIMEOUT_S = 30
 MAX_PARTS = 99   # a bound on the `topic-N.md` walk, so a reader that answers every path cannot loop
 
 
+class NoContext(Exception):
+    """The session names no working copy or project: refused, never answered as an empty plan."""
+
+
 def _git(top: str, *args: str) -> subprocess.CompletedProcess:
     # GIT_* from the session (GIT_DIR, GIT_INDEX_FILE ...) would point git at another repository than `top`.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -87,17 +91,43 @@ def slice_on_main(project: str, rel: str, read, core, slices):
     return None
 
 
+def topic_stem(project: str, key: str, core) -> str:
+    """The file stem (no `.md`) of a `label/class:topic` slice key, where the assembler writes it (targets.topic_stem): a
+    shared slice is the flat `<class>-<topic>` in the shared home, a role's the topic file under its class home."""
+    label, _, rest = key.partition("/")
+    klass, _, topic = rest.partition(":")
+    if label == "shared":
+        return os.path.join(core.layout.shared_home(klass, project), f"{klass}-{topic}")
+    return os.path.join(core.layout.class_home(klass, label, project), core.CLASS_FILES[klass], topic)
+
+
 def topic_texts_on_main(project: str, key: str, read, core, slices):
-    """The section texts of a `label/class:topic` slice (the key `obsolete_memories` rows carry) on main: the topic's file
-    and the budget parts `topic-2.md`, `topic-3.md` … beside it, any of which may hold a text. None when no part is there."""
-    label_class, _, topic = key.partition(":")
-    stem = f".agent-fabric/memory/{label_class}/{topic}"
-    texts: list[str] = []
-    part = 1
-    while part <= MAX_PARTS and (sections := slice_on_main(project, f"{stem}.md" if part == 1 else f"{stem}-{part}.md", read, core, slices)) is not None:
-        texts += sections.values()
+    """The section texts of a `label/class:topic` slice (the key `obsolete_memories` rows carry) on main: the topic's file,
+    the budget parts `topic-2.md`, `topic-3.md` … beside it (written in sequence, so the walk ends at the first missing one)
+    and the role's flat class file, any of which may hold a text. None when none is there; OSError: unknown."""
+    stem = topic_stem(project, key, core)
+    label_class = key.partition(":")[0]
+    paths = [f"{stem}.md"]
+    if not label_class.startswith("shared/"):
+        paths.append(os.path.join(os.path.dirname(os.path.dirname(stem)), f"{core.CLASS_FILES[label_class.partition('/')[2]]}.md"))
+    texts: list[str] | None = None
+    for path in paths:
+        sections = slice_text_on_main(path, read, slices)
+        if sections is not None:
+            texts = (texts or []) + list(sections.values())
+    part = 2
+    while part <= MAX_PARTS and (sections := slice_text_on_main(f"{stem}-{part}.md", read, slices)) is not None:
+        texts = (texts or []) + list(sections.values())
         part += 1
-    return texts or None
+    return texts
+
+
+def slice_text_on_main(path: str, read, slices):
+    """{heading: text} of one slice file as committed on main; None when it is there nowhere; OSError: unknown."""
+    try:
+        return slices.parse_slice(read(path))[1]
+    except FileNotFoundError:
+        return None
 
 
 def plan(ctx, root, read=None):
@@ -108,8 +138,12 @@ def plan(ctx, root, read=None):
     from assembler import core, slices
     read = read or main_reader()
     harvest = status.load("fabric_harvest", os.path.join(root, "tools", "fabric", "harvest_memory.py"))
+    # Silence would read as "nothing to tidy": a session with no working copy or project has no memory directory to speak of.
+    for missing in ("working_copy", "project"):
+        if not ctx[missing]:
+            raise NoContext(f"no {missing.replace('_', ' ')} is known for this session")
     mem_dir = harvest.default_memory_dir(ctx["working_copy"])
-    if not (ctx["working_copy"] and ctx["project"]) or not os.path.isdir(mem_dir):
+    if not os.path.isdir(mem_dir):
         return [], []
     unknown: list[str] = []
     files: dict[str, dict] = {}
@@ -125,10 +159,19 @@ def plan(ctx, root, read=None):
             files[path] = rec
     found: dict[str, dict] = {}
 
-    retired = status.obsolete_memories(ctx, root, read_report=read)
-    if retired is None:
-        unknown.append("the drain reports on origin/main could not be read for obsolete memories")
-    for row in retired or []:
+    # One report at a time: status.obsolete_memories answers None when any one report is unreadable, which would drop the
+    # rows of the readable ones and name no culprit.
+    retired: list[dict] = []
+    for report_path in status.drain_reports(ctx, root, harvest):
+        def only_this(path, _own=report_path):
+            if os.path.realpath(path) != _own:
+                raise FileNotFoundError(path)
+            return read(path)
+        rows = status.obsolete_memories(ctx, root, read_report=only_this)
+        if rows is None:
+            unknown.append(f"{report_path} on {MAIN_REF} could not be read for obsolete memories")
+        retired += rows or []
+    for row in retired:
         rec = files.get(row["file"])
         if rec is None:
             continue
@@ -167,6 +210,12 @@ def plan(ctx, root, read=None):
                     continue
                 if rec["mtime_ms"] > watermark:
                     continue    # written after the drain that applied a text of that name: not what the report applied
+                # The row is carried by later drains, whose watermark passes a rewrite no drain applied: the text itself must be
+                # the applied one. The memory as written only: a body whose links the assembler pointed elsewhere is kept.
+                judged = harvest.judge_memory(rec)
+                if judged.get("verdict") != "taken" or corrections.memory_key(judged["text"]) != entry["applied_key"] \
+                        or rec["merge_target"] != entry.get("replaced"):
+                    continue
                 try:
                     sections = slice_on_main(ctx["project"], entry["slice"], read, core, slices)
                 except OSError as exc:
@@ -218,6 +267,8 @@ def apply(candidates: list[dict], mem_dir: str) -> list[str]:
                 continue
         except FileNotFoundError:
             continue
+        # Index line first: an interruption between the two leaves a file the next run finds again, never an index line
+        # pointing at nothing.
         drop_index_line(mem_dir, os.path.basename(path))
         os.unlink(path)
     return changed
@@ -234,14 +285,15 @@ def main(argv=None) -> int:
     root = roots.engine_root()
     os.environ["AGENT_FABRIC_ROOT"] = root
     ctx = status.load("fabric_identity", os.path.join(root, "runtime", "identity.py")).resolve_context()
+    harvest = status.load("fabric_harvest", os.path.join(root, "tools", "fabric", "harvest_memory.py"))
     try:
         candidates, unknown = plan(ctx, root)
-    except (OSError, subprocess.SubprocessError) as exc:
+    except (OSError, subprocess.SubprocessError, NoContext) as exc:
         print(f"fabric-memory tidy: {exc}", file=sys.stderr)
         return 1
     skipped: list[str] = []
     if args.apply and candidates:
-        skipped = apply(candidates, os.path.dirname(candidates[0]["file"]))
+        skipped = apply(candidates, harvest.default_memory_dir(ctx["working_copy"]))
     if args.json:
         print(json.dumps({"candidates": candidates, "unknown": unknown, "applied": args.apply, "changed_since_plan": skipped}, indent=2))
     else:
