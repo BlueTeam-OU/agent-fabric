@@ -1110,13 +1110,16 @@ def render(req: dict, lenses_dir: str | None = None, allow_rationale: bool = Fal
            dispatch_id: str | None = None, started_at: str | None = None,
            evidence_path: str | None = None) -> str:
     """The brief, or a RequestError naming every problem. Byte-stable for
-    the same request and lens files. `delta` is what review_rounds derives
+    the same request, lens files and engine root state. `delta` is what review_rounds derives
     for a re-review and keeps out of the saved request: {"diff": the range's
     diff text, or None with "note" and "stat" when it was too large,
     "locators": lines, "symbols": lines}; the brief's format lives here and
     nowhere else. The first block is the dispatch header; its dispatch_id and
-    started_at are minted here, so two renders differ in exactly those (and
-    tests pass them in). `evidence_path` is the pinned head's worktree, made by
+    started_at are minted here, so two renders differ in those (and tests
+    pass them in), and in its engine_commit, which engine_state reads at
+    render from the engine root's HEAD, its machinery paths' work tree and
+    whether it is the running code, none of them the request or the lens
+    files (ADR-065 §5 rule 8). `evidence_path` is the pinned head's worktree, made by
     the caller (prepare_evidence), so that rendering has no side effect."""
     rationale = rationale_findings(req)
     if (problems := refusals(req, allow_rationale, lenses_dir, engine)):
