@@ -49,6 +49,7 @@ EXPECTED = (
     FABRIC + "github/post_review.py",
     FABRIC + "github/review_checkpoint.py",
     FABRIC + "github/review_coverage.py",
+    FABRIC + "github/review_observations.py",
     FABRIC + "github/review_posters.py",
     FABRIC + "github/arm_findings.py",
     FABRIC + "github/arm.py",
