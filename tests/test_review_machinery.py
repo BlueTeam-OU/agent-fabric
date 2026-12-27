@@ -215,6 +215,18 @@ def main() -> int:
         check("an engine root with no origin, no fallback: its local main does not stand in", "cannot be found" in p, p)
         check("…the engine's commit, checked in the engine root whatever the PR's clone (another repository's)",
               rb.engine_problem(c0, fallback=lone, root=root) == "", rb.engine_problem(c0, fallback=lone, root=root))
+        # A PR clone of another repository has an origin/main of its own, which never holds the engine: were it asked
+        # before the engine root, this would refuse. `lone` above has no origin, so it cannot tell the order.
+        other = os.path.join(tmp, "other-origin")
+        os.makedirs(other)
+        git(other, "init", "-q", "-b", "main")
+        write(other, "b", "b\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-q", "-m", "b")
+        other_clone = os.path.join(tmp, "other-clone")
+        git(tmp, "clone", "-q", other, other_clone)
+        p = rb.engine_problem(c0, fallback=other_clone, root=root)
+        check("…the engine root answers before a PR clone that has a default branch of its own", p == "", p)
         check("…a refusal the engine root gives names the engine root, not the PR's clone",
               f"in {root}" in rb.engine_problem(c1, fallback=lone, root=root))
         check("an engine root whose default branch cannot be found: the PR's clone answers",
