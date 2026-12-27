@@ -1852,9 +1852,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-23 — a drain writers file (`drain-writers.json`) not read is
   covered where the control plane keeps one and its shape checks at the
   head; failing or unplaced, it is not read (§2 C, §5 rule 4).
-- A 2026-12-27 — a review of a change to the review machinery counts
-  only when its brief's `engine` was a clean commit of the default
-  branch: `post-review` refuses and gate 4d skips any other; past it
+- A 2026-12-27 — a review of a change to agent-fabric's review
+  machinery counts only when its brief's `engine_commit` was a clean
+  commit of the default branch: `post-review` refuses and gate 4d skips any other; past it
   only on the owner's word (§5 rule 8).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint

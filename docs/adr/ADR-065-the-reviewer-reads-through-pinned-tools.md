@@ -298,10 +298,13 @@ means a full review.
    server and its registration, `post-review`, and the readers that
    decide whether a review counts (the checkpoint, coverage, posters,
    gate 4c and the arm). The brief writes the engine root's commit into
-   its dispatch headers as `engine`, marked dirty when a machinery path in
-   the root's work tree differs from that commit, and `post-review`
-   carries it into the v2 marker. For a PR whose changed paths meet the
-   set, `post-review` refuses a report whose `engine` is missing, dirty or
+   its dispatch headers as `engine_commit` (`engine` there already names
+   the engine that ran), marked dirty when a machinery path in the root's
+   work tree differs from that commit, and `post-review` carries it into
+   the v2 marker as `engine=`. The rule judges only a PR of the engine's
+   own repository, the one its root's `origin` names: the set's paths are
+   agent-fabric's, and elsewhere they name nothing that reviews. For such
+   a PR whose changed paths meet the set, `post-review` refuses a report whose `engine` is missing, dirty or
    not an ancestor of the default branch on `origin`. Gate 4d of `fabric-pr
    arm` does not count such a review of the head for any engine `reviews`
    or `boundary_reviews` names, and a marker posted before this rule,
@@ -388,4 +391,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-16 | The labels of one PR never collide | §5 rule 5: a PR's re-review brief numbers new findings past every label the PR's reviews used; `post-review` refuses a `Finding:` label a marked review of the PR already raised, and a review returned without a body; parallel reviews of one head post one at a time, a refused one renumbered past the highest |
 | 2026-12-19 | a marked review whose machine lines do not parse is refused on | §5 rule 5: `post-review` refuses the post, since the labels it took are unknown, unless a later trusted review supersedes it (`Supersedes:`), as gate 4c lifts it (#902 round 1 F4, j1540; #909 round 1 F1) |
 | 2026-12-23 | A drain writers file counts when its shape checks | §2 C, §5 rule 4: a `drain-writers.json` not read, at a place the control plane keeps one, is covered when its blob at the head passes a closed-shape check (keys sections of slices at the head, values exactly agent, host, observed); a failing or unplaced one is not read; the brief says so (#925, j360, j446) |
-| 2026-12-27 | A change to the review machinery is reviewed by main's | §5 rule 8: the brief records the engine root's commit and whether its machinery paths are clean; for a PR touching that path set, `post-review` refuses, and gate 4d does not count, a review whose engine is missing, dirty or not on the default branch; only the owner's word arms past it (j1334, the owner's choice of 2026-12-26) |
+| 2026-12-27 | A change to the review machinery is reviewed by main's | §5 rule 8: the brief records the engine root's commit and whether its machinery paths are clean (`engine_commit`); for an agent-fabric PR touching that path set, `post-review` refuses, and gate 4d does not count, a review whose engine is missing, dirty or not on the default branch; only the owner's word arms past it (j1334, the owner's choice of 2026-12-26) |
