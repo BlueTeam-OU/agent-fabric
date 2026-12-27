@@ -177,7 +177,8 @@ def machinery_applies(repo: str, root: str | None = None) -> bool:
     return origin is None or repo.lower() == origin.lower()
 
 
-# What the brief writes for the engine root when its commit cannot be read: never a guess at one.
+# What the brief writes for the engine root when its commit cannot be read, or when that root is not the checkout
+# whose code is rendering (engine_state): never a guess at one.
 ENGINE_UNKNOWN = "unknown"
 DIRTY = "-dirty"
 ENGINE_RE = re.compile(r"[0-9a-f]{40}(?:" + re.escape(DIRTY) + r")?|" + re.escape(ENGINE_UNKNOWN))

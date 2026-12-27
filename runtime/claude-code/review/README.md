@@ -204,7 +204,8 @@ class's agent file, that card and the renderer's versions: what a
 re-review compares before it starts from an earlier head, agent-fabric
 ADR-065 §2 C), `engine_commit` (the control plane's own commit that
 rendered the brief, `<sha>-dirty` when a review-machinery path of its
-work tree differs from it, `unknown` when git cannot say; `engine` is
+work tree differs from it, `unknown` when git cannot say or the
+engine root is not the checkout the rendering code was loaded from; `engine` is
 already the engine that ran it, so this is its own key; `post-review`
 writes it into the marker as `engine=`, and for a change to the review
 machinery refuses one that is not a clean commit of the default branch,
