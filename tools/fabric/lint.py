@@ -621,12 +621,21 @@ CONTRIBUTOR_NEVER = (
     "tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py", "tests/run.sh", "tests/static.sh",
     # lint_rules/schema.py loads it by path to judge routing/policies/account-switch.json (#941 review §2 item 2).
     "tools/fabric/control/switch_policy.py",
+    # What lint's rules import, run in lint's process with tools/fabric on sys.path: the agentd unit, slice-staleness,
+    # link and roster checks would answer clean for whoever changed them (#941 review §2 item 1). The carrier's roster
+    # module alone, loaded by path, so the carrier package's __init__ stays a contributor's.
+    *(f"tools/fabric/{n}.py" for n in ("agentd_unit", "registry_id", "memory_check", "anchors", "corrections",
+                                       "assembler/__init__", "assembler/core", "assembler/slices", "assembler/links",
+                                       "gzcoord/carrier/roster")),
     # Where a project's corpus is declared to be (ADR-075), which layout, lint and the commit hooks all read: a contributor
     # who changed what it answers would open the public trees to a corpus.
     "tools/fabric/corpus_place.py",
     "tests/run.py", "tests/static.py", "tests/run_python_suites.py",
     "tools/fabric/secretstore/lineage.py", "tests/test_lineage_fence.py",
     "tests/test_contributors.py", "tests/test_agent_fabric_dir_authority.py", "tests/test_charter_authority.py",
+    # The fence's own cases and the closure walk's tables (ACCEPTED_EDGES and the rest): in a contributor's tests/ they
+    # could accept its own edge or drop the case (#946 review round 7 §1, j1665).
+    "tests/test_lint_fence.py",
     "runtime/identity.py", "runtime/claude-code/",
     "bin/fabric-role", "tools/fabric/role.py", "tools/fabric/routing.py",
     "bin/fabric-review", "tools/fabric/review_brief.py", "tools/fabric/review_card.py",
@@ -636,6 +645,13 @@ CONTRIBUTOR_NEVER = (
     ".claude/", "tools/fabric/fabric_settings.py",
     # Derives a re-review's brief, as review_brief.py renders one.
     "tools/fabric/review_rounds.py",
+    # What review_brief.py and routing.py import, run in their process: the brief's finding lines and session lookup,
+    # the review class's read tools (review_brief asks their rule; the server is the only reader a review has), and the
+    # loader routing.py takes runtime/identity.py through (j1659). github/ and gh.py, which the brief asks for a PR's
+    # earlier reviews, are not here: they are devex-tooling's entry. They are two of the four edges out of the fence,
+    # with process.py and python_pin.py, that tests/test_lint_fence.py's ACCEPTED_EDGES names, each with its reason.
+    *(f"tools/fabric/{n}.py" for n in ("review_lines", "session_proc", "gzcoord/__init__", "gzcoord/paths")),
+    "tools/fabric/review_mcp/",
     # The carrier release every account installs, and who it admits (ADR-064).
     *CARRIER_FENCE,
     # GitHub's published host keys, appended to every account's known_hosts.
@@ -650,7 +666,9 @@ CONTRIBUTOR_NEVER = (
 # routing.py and fabric_settings.py went back to the hard list on it.
 # A hook under runtime/claude-code/ is named file by file, so a new hook is
 # hard until it is listed; what the managed settings run (hook_entry.py
-# GUARDS), hook_jq.py and session-seal.py, which guards load, never are.
+# GUARDS), hook_jq.py and session-seal.py, which guards load, never are,
+# nor a sibling a guard loads by path: inbox-watch.py, whose canonical_module()
+# and NODE_SHIM inbox-pipe-guard.py and self-kill-guard.py read (#941 review §2 item 2).
 CONTRIBUTOR_SUPPLY = (
     "tools/fabric/launch_prompt.py",
     # Runs as root on every host and installs the interpreter every tool runs on.
@@ -664,7 +682,7 @@ CONTRIBUTOR_SUPPLY = (
     "bin/fabric-history", "tools/fabric/reflect.py", "bin/fabric-reflect",
     # The workspace hooks that refuse nothing a commit or a review depends on.
     *(f"runtime/claude-code/hooks/{h}" for h in (
-        "context-sample.py", "freshness.py", "inbox-watch.py", "memory-write-check.py", "model-fallback-note.sh",
+        "context-sample.py", "freshness.py", "memory-write-check.py", "model-fallback-note.sh",
         "plan-hold.sh", "pr-counts.py", "session-start.py", "session-start.sh", "session-state.py", "statusline.sh",
         "subagent-ledger.py", "tab-title.sh", "watch-nudge.py", "watch-on-stop.py", "testdata/")),
 )
@@ -695,6 +713,32 @@ def contributor_rule_findings(paths: list[str], excluding: list[str], supplies: 
     return out
 
 
+def _contributors_guard():
+    """guards/contributors.py, this lint's own copy loaded by path: the fence's one decision, never a second one here."""
+    spec = importlib.util.spec_from_file_location(
+        "fabric_contributors", os.path.join(os.path.dirname(os.path.abspath(__file__)), "guards", "contributors.py"))
+    co = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(co)
+    return co
+
+
+def import_shadow_findings(root: str) -> list[str]:
+    """Every tracked bytecode path, and every one Python would import in place of a fenced module (a package or an
+    extension beside a `.py` rule of CONTRIBUTOR_NEVER) or of a standard-library one (a top-level module at a
+    directory fenced code puts first on sys.path), one finding per path, as guards/contributors.py judges a
+    contributor's commit and in its words (review of #941, §2 item 1). From the
+    listing alone: nothing of the judged tree is imported to decide it. An engine rule, whatever the operator: the
+    shapes are the engine's own tree."""
+    co = _contributors_guard()
+    fenced = [n for n in CONTRIBUTOR_NEVER if n.endswith(".py")]
+    out = []
+    for p in _tracked(root):
+        why = co.shadow_reason(fenced, p)
+        if why:
+            out.append(f"{p}: {why}; no contributor commits it (ADR-018 §5 rule 8)")
+    return out
+
+
 def contributor_findings(root: str) -> list[str]:
     """policies/authority.json `contributors`: each entry is whole
     (contributors.py drops a half-written one, which then admits nothing —
@@ -712,10 +756,7 @@ def contributor_findings(root: str) -> list[str]:
     raw = doc.get("contributors", [])
     if not isinstance(raw, list):
         return ["policies/authority.json: `contributors` is not a list"]
-    spec = importlib.util.spec_from_file_location(
-        "fabric_contributors", os.path.join(os.path.dirname(os.path.abspath(__file__)), "guards", "contributors.py"))
-    co = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(co)
+    co = _contributors_guard()
     whole = co.contributors_of(text)
     findings = []
     catalogued: set[str] | None
@@ -1039,6 +1080,7 @@ def _main() -> int:
     # --- a contributor's entry never reaches a definition (ADR-018) ---------
     findings += op.run("the contributors' entries", "policies/authority.json", lambda: contributor_findings(root))
     findings += op.run("the drain holder", "policies/authority.json", drain_holder_findings)
+    findings += import_shadow_findings(root)
 
     # --- the review lenses ---------------------------------------------------
     findings += review_lens_findings(root)

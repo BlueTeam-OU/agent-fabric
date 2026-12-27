@@ -28,7 +28,7 @@ against the PR's head, a summary written for an older range read as the review o
 
 A REPORT WHOSE DISPATCH HEADERS NAME A RANGE IS POSTED AS v2 (agent-fabric ADR-065 §2 C, §5 rule 4): every header
 names the same base_sha, head_sha, card_base and config, or the report is refused, and the first line is
-<!-- agent-fabric-review v2 base=… head=… card=… config=… -->. The report then carries exactly one coverage block
+<!-- agent-fabric-review v2 base=… head=… card=… config=… engine=… -->. The report then carries exactly one coverage block
 (review_coverage.py has its grammar), which is checked against `git diff --name-only base..head` run here, in the
 working copy (the source of a rename may be named, `--name-status` shows it): a path omitted (unless the block has a "default"), a path outside the range, a base that is not an ancestor of the head, a marker-like
 line in the body, a second block, or a block that is not that JSON refuses the report. A block with a path "not read"
@@ -51,6 +51,15 @@ must name a dispatch row of the subagent ledger (the record the SubagentStop hoo
 brief as the reviewer received it) and its purpose, base_sha and head_sha must be that row's, so a header edited after the reviewer wrote
 it cannot turn a judgements-only report into a counted round or the reverse. No row, an unreadable ledger, a header
 with no dispatch_id and a differing purpose or range each refuse, saying which.
+
+A CHANGE TO THE REVIEW MACHINERY IS REVIEWED BY MAIN'S (machinery_refusal, agent-fabric ADR-065 §5 rule 8): the
+headers' engine_commit (the control plane's commit that rendered the brief, review_brief.engine_state) goes into the
+marker as engine=, and every header names the same one or none. For a PR whose changed paths, from GitHub's file
+list, meet review_brief.REVIEW_MACHINERY (a list not read whole counts as meeting it), a report whose engine is
+missing, unknown, dirty or not an ancestor of the default branch on origin, as the engine root holds it (this clone
+only where the engine root's cannot be found), is refused, an adjudication too: render the brief again from a clean
+control plane at main. Only a PR of the engine's own repository, the one the engine root's origin names, is judged
+(review_brief.machinery_applies; an origin that cannot be read judges every one).
 
 THE FINDING LABELS OF ONE PR NEVER COLLIDE (REQUEST 01a25f46): arm's gate tells findings with one label apart only by order,
 and `--defer <head>:F<n>` lifts every twin at once, so a report whose `Finding:` lines raise a label that a review already
@@ -165,7 +174,7 @@ and says so on stdout: the gate counts it for that commit, not for the
 new head.
 
 A report whose headers name the range (base_sha, head_sha, card_base and config) is posted as a v2 review
-(agent-fabric ADR-065): the first line is <!-- agent-fabric-review v2 base=… head=… card=… config=… -->, and the report
+(agent-fabric ADR-065): the first line is <!-- agent-fabric-review v2 base=… head=… card=… config=… engine=… -->, and the report
 carries exactly one fenced block whose info string is `agent-fabric-coverage v1`:
 
   ```agent-fabric-coverage v1
@@ -198,6 +207,10 @@ of an earlier review of the PR that raised findings, and it judges only labels r
 held to the merge-base or the checkpoint, never posted as an adjudication; headers naming different purposes are
 refused. An adjudication posts with a second line that marks it, and `fabric-pr arm`
 applies its judgements to the findings raised on its base and nowhere else; it is never a checkpoint.
+A PR that changes the review machinery (review_brief.REVIEW_MACHINERY; a file list not read whole counts as one) is
+posted only from a brief whose engine_commit is a clean commit the default branch on origin contains, an adjudication
+too (agent-fabric ADR-065 §5 rule 8): otherwise render the brief again from a clean control plane at main. Only a
+PR of the engine's own repository, the one its root's origin names, is held to it.
 
 Exit codes:
   0  posted
@@ -417,7 +430,10 @@ def report_range(body: str) -> tuple[review_coverage.Marker | None, str]:
     """(the v2 marker the dispatch headers name, why the report may not be posted or ""); the marker is None for a
     report whose headers name none of card_base and config (v1). Only after report_head, which has read every header
     as a JSON object with a head_sha. Every header names the same four values or none: the first line of the posted
-    review is one range, and a report with two leaves which one the review read to a pick."""
+    review is one range, and a report with two leaves which one the review read to a pick. The engine
+    (review_brief.ENGINE_COMMIT_KEY) is held the same way, absent counting as a value of its own, so a header
+    without it beside one with it disagrees; when every header lacks it the marker has none (a brief rendered
+    before ADR-065 §5 rule 8), which machinery_refusal judges."""
     lines = body.splitlines()
     line_no = _newline_numbers(body)
     seen: dict[tuple, int] = {}
@@ -433,15 +449,19 @@ def report_range(body: str) -> tuple[review_coverage.Marker | None, str]:
                                         (SHA40, SHA40, SHA40, SHA256)):
             if not isinstance(value, str) or not pattern.fullmatch(value):
                 return None, f"{where} names no usable {name}, which the v2 marker records"
-        seen.setdefault(got, line_no[i])
+        engine = header.get(review_brief.ENGINE_COMMIT_KEY)
+        if engine is not None and not (isinstance(engine, str) and review_brief.ENGINE_RE.fullmatch(engine)):
+            return None, f"{where} names no usable {review_brief.ENGINE_COMMIT_KEY}, which the v2 marker records"
+        seen.setdefault((*got, engine), line_no[i])
     if not seen:
         return None, ""
     if plain:
         return None, "some of its dispatch headers name the range's card_base and config and some do not"
     if len(seen) > 1:
-        return None, f"its {review_brief.DISPATCH_VERSION} headers name different ranges (lines {', '.join(map(str, seen.values()))})"
-    base, head, card, config = next(iter(seen))
-    return review_coverage.Marker(base, head, card, config), ""
+        what = "engines" if len({k[:4] for k in seen}) == 1 else "ranges"
+        return None, f"its {review_brief.DISPATCH_VERSION} headers name different {what} (lines {', '.join(map(str, seen.values()))})"
+    base, head, card, config, engine = next(iter(seen))
+    return review_coverage.Marker(base, head, card, config, engine), ""
 
 
 def v2_report(body: str) -> tuple[str, review_coverage.Coverage]:
@@ -517,6 +537,46 @@ def base_refusal(root: str, repo: str, pr: str, base_branch: str, marker: review
             "review) nor the head of the PR's last checkpoint review "
             + (f"({found[1][:12]})" if found else "(the PR has none a re-review may start from)")
             + ": a narrower range is not the review of the PR, and would count as one")
+
+
+MACHINERY_RULE = "agent-fabric ADR-065 §5 rule 8"
+
+
+def machinery_refusal(root: str, repo: str, pr: str, marker: review_coverage.Marker) -> str:
+    """Why a review of this PR may not be posted with the engine its marker names, or "" (ADR-065 §5 rule 8): for a
+    PR whose changed paths, a rename's old name included, meet review_brief.REVIEW_MACHINERY, the engine must be a
+    clean commit of the default branch on origin, as review_brief.engine_problem reads it in the engine root, `root`
+    (the PR's clone) answering only where the engine root's default branch cannot be found. A change to the
+    review machinery reviewed by its own code would otherwise count. An adjudication is held to it as any review.
+    FAILS CLOSED: a file list not read whole is judged as touching the set, which a clean engine on main still passes.
+    A PR of another repository than the engine's (review_brief.machinery_applies) is not judged, and its file list is
+    never asked for: there the set's paths name nothing that reviews, and GitHub failing must not refuse its posts."""
+    if not review_brief.machinery_applies(repo):
+        return ""
+    try:
+        listed = evidence.PrEvidence(repo, pr).files()
+    except gh.GhError:
+        listed = None
+    if isinstance(listed, list):
+        paths = [f.get("filename") for f in listed] + [f.get("previous_filename") for f in listed]
+        if not review_brief.touches_machinery(paths):
+            return ""
+        why = "changes the review machinery"
+    elif isinstance(listed, evidence.Incomplete) and review_brief.touches_machinery(
+            [f.get(k) for f in listed.partial for k in ("filename", "previous_filename")]):
+        why = "changes the review machinery"
+    else:
+        why = "may change the review machinery (its file list could not be read whole)"
+    problem = review_brief.engine_problem(marker.engine, fallback=root)
+    if not problem:
+        return ""
+    # A list GitHub failed to give may touch nothing of the set, and a retry may read it; one cut at GitHub's cap
+    # stays cut, so there a review from main is the only way.
+    retry = "; if the PR changes none of it, post again once GitHub lists its files" if listed is None else ""
+    return (f"PR #{pr} {why}, and {problem}. Under {MACHINERY_RULE} such a review counts only when a clean commit "
+            "of the default branch rendered it: render the brief again from a clean control plane at main "
+            "(AGENT_FABRIC_ROOT its main checkout, on origin's default branch, no machinery path changed), review "
+            f"that, and post its report{retry}")
 
 
 SAME_HEAD = ("an adjudication's head is the commit it judged the findings at, after the head they were raised on, "
@@ -886,6 +946,9 @@ def run(argv: list[str], stdin) -> int:
         if refusal:
             die(f"not posting this report: {refusal}.")
     refusal = range_refusal(root, marker, coverage)
+    if refusal:
+        die(f"not posting this report: {refusal}.")
+    refusal = machinery_refusal(root, repo, pr, marker)
     if refusal:
         die(f"not posting this report: {refusal}.")
     refusal = label_collision_refusal(repo, pr, body)

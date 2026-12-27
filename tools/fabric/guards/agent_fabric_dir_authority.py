@@ -444,7 +444,13 @@ def run(env: dict[str, str]) -> int:
             say(f"check_agent_fabric_dir_authority: {log1(top, c, '%h')} is Dependabot's and changes only "
                 ".github/workflows/ — the action-pin carve-out.")
             continue
-        bad.append(f"{log1(top, c, '%h %s')}  [Fabric-Role: {declared or 'none'}]")
+        # A contributor's commit refused for an import shadow names those paths and why: the commit's subject and its
+        # paths within the entry would otherwise read as admitted (review of the j1651 branch, F4).
+        entry = contributors.contributors_of(authority).get(declared) if fabric_itself and declared else None
+        shadowed = [p for p in moved if contributors.shadow_reason(entry["excluding"], p)] if entry else []
+        bad.append(f"{log1(top, c, '%h %s')}  [Fabric-Role: {declared or 'none'}]"
+                   + (f"  import shadows: {contributors.shown_with_reasons(entry['excluding'], shadowed[:8])}"
+                      if shadowed else ""))
 
     # Who may open the pull request (ADR-018 §5 rule 8): in a pull request's
     # CI only, where GitHub names the head branch.

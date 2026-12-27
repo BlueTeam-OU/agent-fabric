@@ -552,8 +552,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — `supplies`, the supply tier: for/<holder> only (§5 rule 8).
 - A 2026-12-05 — a pre-move contributor commit is read through the base's
   link; one that replaces the link is not (§5 rule 8).
+- A 2026-12-25 — what Python would import in place of an excluded
+  module, or a stdlib-named one on the fence's `sys.path`, is excluded,
+  and so is tracked bytecode anywhere (§5 rule 8).
 - Keywords: pre-commit, commit-msg, locale carve-out, symlink,
-  never-list.
+  never-list, import shadowing, bytecode.
 
 ### ADR-019 — Work arrives as pull requests: one open PR per agent and repository, the minimum of work commits to arm, the gate read before arming, no machine attribution, repository settings (Accepted)
 
@@ -1865,11 +1868,16 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-23 — a drain writers file (`drain-writers.json`) not read is
   covered where the control plane keeps one and its shape checks at the
   head; failing or unplaced, it is not read (§2 C, §5 rule 4).
+- A 2026-12-27 — a review of a change to agent-fabric's review
+  machinery counts only when its brief's `engine_commit` was a clean
+  commit of the default branch: `post-review` refuses and gate 4d skips any other; past it
+  only on the owner's word (§5 rule 8).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
-  open-code-review, P3, not_reviewed, label collision, parallel reviews.
+  open-code-review, P3, not_reviewed, label collision, parallel reviews,
+  review machinery, engine provenance, gate 4d.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 

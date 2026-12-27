@@ -37,7 +37,6 @@ And the layout rules the split into identities/ and memory/ introduced:
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import json
 import os
@@ -3042,20 +3041,6 @@ def case_the_operator_is_the_fabrics_own_name() -> None:
         assert len(got) == 1 and got[0].startswith("tools/fabric/clone.py:2: names a managed project ('other.proj')"), got
 
 
-def case_the_engine_lists_stay_fenced() -> None:
-    """Step A moved eight checkers' lists to tools/fabric/; each stays in
-    CONTRIBUTOR_NEVER as it was under policies/. bash-allowlist.json does not:
-    the port shrinks it (review of #572, F4)."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
-    lint = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(lint)
-    for n in ("command-names", "context-reads", "evidence-caps", "mechanisms", "process-spawns",
-              "state-writers", "transport-calls", "work-writes"):
-        assert f"tools/fabric/{n}.json" in lint.CONTRIBUTOR_NEVER, n
-    assert "tools/fabric/bash-allowlist.json" not in lint.CONTRIBUTOR_NEVER
-
-
 def case_the_read_tree_of_an_exported_operator_nested_in_the_checkout() -> None:
     """Only the checkout's own operator/ shares its index; any other directory of it that is
     exported as the operator is judged by existence (`tracked` None), not by "nothing tracked"."""
@@ -3083,215 +3068,6 @@ def case_the_read_tree_of_an_exported_operator_nested_in_the_checkout() -> None:
             os.environ.pop("AGENT_FABRIC_OPERATOR", None)
         else:
             os.environ["AGENT_FABRIC_OPERATOR"] = saved
-
-
-def case_a_contributor_entry_never_reaches_a_definition() -> None:
-    """ADR-018 §5 rule 8: a contributor's entry names a catalogued role, is
-    whole, and admits nothing that defines a role — however broad its
-    rules are spelled."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("fabric_lint_under_test", LINT)
-    lint = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(lint)
-    with tempfile.TemporaryDirectory() as root, operator_at(root):
-        write(OP(root, "identities", "roles", "catalog.json"),
-              json.dumps({"roles": [{"id": "fabric-coordinator"}, {"id": "python-dev"}]}))
-
-        def findings(*entries: dict) -> list[str]:
-            write(OP(root, "policies", "authority.json"),
-                  json.dumps({"role_definitions": {"role": "fabric-coordinator"}, "contributors": list(entries)}))
-            return lint.contributor_findings(root)
-
-        excl = [n for n in (*lint.CONTRIBUTOR_NEVER, *lint.CONTRIBUTOR_SUPPLY) if n.startswith(("tools/", "tests/"))]
-        good = {"role": "python-dev", "paths": ["tools/", "tests/"], "excluding": excl}
-        for d in ("tools", "tests"):
-            os.makedirs(os.path.join(root, d))
-        assert findings(good) == [], findings(good)
-        got = findings({**good, "paths": good["paths"] + ["runtime/github/"]})
-        assert got == ["policies/authority.json: contributors[0] (python-dev): path 'runtime/github/' is not in "
-                       "the tree; drop it or say where its files went"], got
-        assert findings() == [], "no contributor, nothing to say"
-        assert findings({**good, "merges": True}) == [], "a boolean merges is whole"
-        got = findings({**good, "merges": "yes"})
-        assert any("contributors[0]: not a whole entry" in f for f in got), got
-        # A malformed entry beside a whole one of the same role is still
-        # judged (review of the merges branch, F4), and a second entry is one.
-        got = findings({**good, "merges": True}, {**good, "merges": "yes"})
-        assert any("contributors[1] (python-dev): a second entry" in f for f in got), got
-        # The order `alone` exists for: the malformed entry first, a whole one
-        # after it, where the role's whole entry would have hidden it.
-        got = findings({**good, "merges": "yes"}, {**good, "merges": True})
-        assert any("contributors[0]: not a whole entry" in f for f in got), got
-        got = findings({**good, "excluding": [e for e in excl if e != "tools/fabric/guards/"]})
-        assert any("rule 'tools/' reaches tools/fabric/guards/" in f for f in got), got
-        # The rule modules lint.py loads are the coordinator's as lint.py is:
-        # a contributor entry that reaches them without excluding them is refused.
-        got = findings({**good, "excluding": [e for e in excl if e != "tools/fabric/lint_rules/"]})
-        assert any("rule 'tools/' reaches tools/fabric/lint_rules/" in f for f in got), got
-        assert "tools/fabric/lint_rules/" in lint.CONTRIBUTOR_NEVER
-        for loaded in ("tools/fabric/layout.py", "tools/fabric/workingcopy.py", "tools/fabric/adr.py",
-                       "tools/fabric/secretstore/lineage.py", "tools/fabric/control/switch_policy.py"):
-            assert loaded in lint.CONTRIBUTOR_NEVER, f"{loaded} is loaded by lint by path: it is fenced like lint.py"
-        # What a guard imports from tools/fabric is fenced as the guard is (roots.py, #575 review §2: the authority
-        # guards took their path from it, unfenced; the mechanism checkers commit_hooks.py imports, j1291), and so is
-        # what those modules import in turn. The guards put tools/fabric on sys.path, so an import is resolved to the
-        # files it executes there: a module, or a package's __init__.py and the submodule a dotted name reaches; a
-        # relative import against its own package. tools/fabric/cli/ is a package the guards load by path
-        # (commit_hooks.py and lint for checks and table, the guard hooks job-copy-guard.py and post-review-shape-guard.py
-        # for canonical()): every module in it but fabric.py, the command only bin/fabric runs, is a root of the walk,
-        # so a new one, or a new import anywhere in the closure, is hard until listed.
-        fabric_dir = os.path.join(ROOT, "tools", "fabric")
-        guards_dir = os.path.join(fabric_dir, "guards")
-        cli_dir = os.path.join(fabric_dir, "cli")
-
-        def executed(base: str, dotted: str) -> list[str]:
-            out, parts = [], dotted.split(".")
-            if base == fabric_dir and parts[0] == "fabric_cli":
-                # The name every loader of cli/ registers for it, with cli/ as the search path (grep fabric_cli).
-                parts = ["cli", *parts[1:]]
-            for i in range(1, len(parts) + 1):
-                stem = os.path.join(base, *parts[:i])
-                out += [f for f in (stem + ".py", os.path.join(stem, "__init__.py")) if os.path.isfile(f)]
-            return out
-
-        todo = [(f"guards/{g}", os.path.join(guards_dir, g)) for g in sorted(os.listdir(guards_dir)) if g.endswith(".py")]
-        todo += [(f"cli/{f} (loaded by path by the guards)", os.path.join(cli_dir, f)) for f in sorted(os.listdir(cli_dir))
-                 if f.endswith(".py") and f != "fabric.py"]
-        walked = {path for _, path in todo}
-        for _, path in todo:
-            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-            assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
-                f"{rel} is a guard, or in the package guards load by path: CONTRIBUTOR_NEVER does not fence it"
-        while todo:
-            who, path = todo.pop()
-            for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
-                if isinstance(node, ast.Import):
-                    reached = [f for a in node.names for f in executed(fabric_dir, a.name)]
-                elif isinstance(node, ast.ImportFrom):
-                    base = fabric_dir
-                    if node.level:
-                        base = os.path.dirname(path)
-                        for _ in range(node.level - 1):
-                            base = os.path.dirname(base)
-                    mod = node.module or ""
-                    reached = executed(base, mod) if mod else []
-                    reached += [f for a in node.names for f in executed(base, f"{mod}.{a.name}" if mod else a.name)]
-                else:
-                    continue
-                for f in reached:
-                    rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
-                    assert any(lint._rule_covers(n, rel) for n in lint.CONTRIBUTOR_NEVER), \
-                        f"{who} imports {rel}, which CONTRIBUTOR_NEVER does not fence"
-                    if f not in walked:
-                        walked.add(f)
-                        todo.append((rel, f))
-        assert os.path.join(cli_dir, "table.py") in walked and os.path.join(fabric_dir, "agent_text.py") in walked, walked
-        assert not any(lint._rule_covers(n, "tools/fabric/cli/fabric.py") for n in lint.CONTRIBUTOR_NEVER), \
-            "no guard loads cli/fabric.py: it stays a contributor's"
-        # And the exception list each fenced checker reads as data, the path its POLICY names (roots_bypass.json was
-        # missed by a hand-kept list). A fenced module that is gone is said, never skipped: its POLICY would drop out.
-        policies = set()
-        for rel in (n for n in lint.CONTRIBUTOR_NEVER if n.startswith("tools/fabric/") and n.endswith(".py")):
-            assert os.path.exists(os.path.join(ROOT, rel)), f"{rel}: CONTRIBUTOR_NEVER names a module the tree lacks"
-            for node in ast.parse(open(os.path.join(ROOT, rel), encoding="utf-8").read()).body:
-                if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "POLICY" for t in node.targets)
-                        and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
-                    policies.add(node.value.value)
-        assert "tools/fabric/roots_bypass.json" in policies and "tools/fabric/command-names.json" in policies, policies
-        for p in sorted(policies):
-            assert any(lint._rule_covers(n, p) for n in lint.CONTRIBUTOR_NEVER), \
-                f"{p} is the exception list a fenced checker reads: CONTRIBUTOR_NEVER does not fence it"
-        # The supply tier carves nothing hard out: no supply rule sits above
-        # a never-rule, and what the guards load or the managed settings run
-        # is in no supply rule (hook_entry.py GUARDS, hook_jq, the seal).
-        for s in lint.CONTRIBUTOR_SUPPLY:
-            assert not (s.endswith("/") and any(n.startswith(s) for n in lint.CONTRIBUTOR_NEVER)), s
-            assert s not in lint.CONTRIBUTOR_NEVER, f"{s} is in both tiers"
-        hooks = os.path.join(ROOT, "runtime", "claude-code", "hooks")
-        entry_spec = importlib.util.spec_from_file_location(
-            "fabric_hook_entry_under_test", os.path.join(ROOT, "runtime", "claude-code", "managed", "hook_entry.py"))
-        hook_entry = importlib.util.module_from_spec(entry_spec)
-        entry_spec.loader.exec_module(hook_entry)
-        hard = [m for m, _, _ in hook_entry.GUARDS.values()] + [
-            "runtime/claude-code/hooks/hook_jq.py", "runtime/claude-code/hooks/session-seal.py"]
-        hard += [f"runtime/claude-code/hooks/{h}" for h in os.listdir(hooks) if "guard" in h or "fence" in h]
-        for h in hard:
-            assert not any(lint._rule_covers(s, h) for s in lint.CONTRIBUTOR_SUPPLY), f"{h} is a guard: hard"
-        for s in lint.CONTRIBUTOR_SUPPLY:
-            assert os.path.exists(os.path.join(ROOT, s)), f"{s}: a supply rule names a path the tree lacks"
-        got = findings({**good, "paths": good["paths"] + ["policies/"]})
-        assert any("rule 'policies/' reaches policies/" in f for f in got), got
-        # Step B's operator/ twin of the never-list: without it a contributor claiming the moved
-        # files passes as reaching nothing fenced.
-        os.makedirs(os.path.join(root, "operator", "policies"), exist_ok=True)
-        got = findings({**good, "paths": good["paths"] + ["operator/policies/"]})
-        assert any("rule 'operator/policies/' reaches operator/policies/" in f for f in got), got
-        # Each never-list instance tree has its operator/ twin since step B (#692 F8): a twin dropped would let a
-        # contributor entry reach the moved definitions with no finding.
-        for moved in ("identities/", "routing/", "policies/", "docs/adr/", "memory/"):
-            assert moved in lint.CONTRIBUTOR_NEVER and "operator/" + moved in lint.CONTRIBUTOR_NEVER, moved
-        # The carrier's pin and roster and GitHub's host keys: held by lint,
-        # not only by the entry's own exclusions (review of #376, §2).
-        host_keys = ("runtime/provisioning/github-host-keys", "runtime/provisioning/github-host-keys.fingerprints")
-        for pinned_set in (lint.CARRIER_FENCE, host_keys):
-            parent = os.path.dirname(pinned_set[0])
-            os.makedirs(os.path.join(root, parent), exist_ok=True)
-            fenced = {**good, "paths": good["paths"] + [parent + "/"], "excluding": excl + list(pinned_set)}
-            assert findings(fenced) == [], findings(fenced)
-            for pinned in pinned_set:
-                got = findings({**fenced, "excluding": [e for e in fenced["excluding"] if e != pinned]})
-                assert got == [f"policies/authority.json: contributors[0] (python-dev): rule '{parent}/' reaches "
-                               f"{pinned}, which defines what a role is or enforces the fence (ADR-018 §5 rule 8)"], got
-        # Review of #75: rules narrower than any sample file, each one a
-        # definition or a guard.
-        for narrow in ("identities/roles/python-dev/", "identities/roles/python-dev/charter.md",
-                       "policies/githooks/commit-msg", "tools/fabric/guards/common.py",
-                       "tools/fabric/lint_rules/", "tools/fabric/lint_rules/docs.py",
-                       "identities/roles/catalog.json", "routing/effort.json",
-                       # Re-review of #75: what registers the hooks, the
-                       # workspace prompt, the suite runner.
-                       "runtime/claude-code/workspace/settings.json", "runtime/claude-code/workspace/CLAUDE.md",
-                       "runtime/claude-code/", "tests/run.py", "tools/fabric/review_brief.py",
-                       "bin/fabric-review"):
-            got = findings({**good, "paths": [narrow]})
-            assert any(f"rule {narrow!r} reaches" in f for f in got), (narrow, got)
-        got = findings({**good, "excluding": excl + ["tools/fabric/guards/x.py"],
-                        "paths": ["tools/"]})
-        assert not any("reaches tools/fabric/guards/" in f for f in got), "an exclusion covering the prefix suffices"
-        got = findings({**good, "excluding": [e for e in excl if e != "tools/fabric/guards/"] + ["tools/fabric/guards/x.py"]})
-        assert any("reaches tools/fabric/guards/" in f for f in got), "an exclusion of one file under it does not"
-        got = findings({**good, "paths": [""]})
-        assert any("not a whole entry" in f for f in got), got
-        # The supply tier (A 2026-11-07): a `paths` rule above a supply path
-        # must exclude it, one inside is told to name it under `supplies`,
-        # and a `supplies` rule outside the tier is refused.
-        got = findings({**good, "excluding": [e for e in excl if e != "tools/fabric/bootstrap.py"]})
-        assert any("rule 'tools/' reaches tools/fabric/bootstrap.py, a supply path" in f for f in got), got
-        # …and is never told it reached the fence (review of #501, F1).
-        assert not any("bootstrap.py" in f and "enforces the fence" in f for f in got), got
-        got = findings({**good, "paths": good["paths"] + ["tools/fabric/bootstrap.py"]})
-        assert any("name it under `supplies`" in f for f in got), got
-        write(os.path.join(root, "tools", "fabric", "bootstrap.py"), "")
-        write(os.path.join(root, "runtime", "claude-code", "hooks", "statusline.sh"), "")
-        supplying = {**good, "supplies": ["tools/fabric/bootstrap.py", "runtime/claude-code/hooks/statusline.sh"]}
-        assert findings(supplying) == [], findings(supplying)
-        for outside_tier in ("tools/fabric/guards/common.py", "runtime/claude-code/hooks/review-fence.py",
-                             "runtime/claude-code/hooks/", "tools/fabric/"):
-            got = findings({**supplying, "supplies": [outside_tier]})
-            assert any(f"supplies rule {outside_tier!r} is outside the supply tier" in f for f in got), (outside_tier, got)
-        got = findings({**good, "supplies": "tools/fabric/bootstrap.py"})
-        assert any("not a whole entry" in f for f in got), got
-        got = findings({**good, "role": ["python-dev"]})
-        assert any("not a whole entry" in f for f in got), got
-        got = findings({**good, "role": "web-dev"})
-        assert any("not in identities/roles/catalog.json" in f for f in got), got
-        got = findings({**good, "role": "fabric-coordinator"})
-        assert any("the owner role needs no entry" in f for f in got), got
-        write(OP(root, "identities", "roles", "catalog.json"), "{")
-        got = findings(good)
-        assert any("catalog.json: unreadable" in f for f in got), got
-        write(OP(root, "policies", "authority.json"), json.dumps({"contributors": {"role": "x"}}))
-        assert lint.contributor_findings(root) == ["policies/authority.json: `contributors` is not a list"]
 
 
 def case_the_drain_holder_is_one_of_the_holders() -> None:
@@ -3747,7 +3523,6 @@ def main() -> int:
         case_every_project_names_a_defined_client,
         case_a_generic_file_names_no_managed_project_but_the_fence,
         case_the_operator_is_the_fabrics_own_name,
-        case_the_engine_lists_stay_fenced,
         case_a_registry_with_projects_and_no_clients_is_a_finding,
         case_the_class_list_a_reader_sees_is_the_real_one,
         case_a_skill_carries_rules_not_occasions,
@@ -3765,7 +3540,6 @@ def main() -> int:
         case_a_dollar_anchored_pattern_through_classes_and_rebinding,
         case_a_dollar_anchored_pattern_follows_source_order,
         case_the_read_tree_of_an_exported_operator_nested_in_the_checkout,
-        case_a_contributor_entry_never_reaches_a_definition,
         case_the_drain_holder_is_one_of_the_holders,
         case_the_fallback_validator_agrees_with_jsonschema,
         case_the_python_pin_is_checkable_and_what_ci_runs,

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import shutil
 import os
 import subprocess
 import tempfile
@@ -210,6 +211,12 @@ def main() -> int:
                 "kill $(pgrep -x zzqx | head -1)"):
         check(f"an unreadable pid is refused: {cmd}", (g.decision(cmd, CLAUDE, shell=False) or ("",))[0] == "deny",
               g.decision(cmd, CLAUDE, shell=False))
+    # j1328: a pid read from a pidfile is refused, never read by the hook, and the refusal gives the session's own
+    # program its way: cat, then the literal pid; a launch whose pidfile names the program, not setsid's wrapper.
+    d = g.decision("kill $(cat /run/user/1/app.pid)", CLAUDE, shell=False)
+    check("j1328: a pidfile kill is refused with the two-call way and the launch that records the program's pid",
+          d is not None and d[0] == "deny" and "cat its pidfile" in d[1] and "in the next call" in d[1]
+          and "echo $$ > F.pid; exec PROG" in d[1], d)
     for cmd in ("sleep 9 & kill $!", "kill -l", "kill -l 9", "echo the word kill, no number", "kill $(pgrep -x zzqx-nothing-qx)", "kill 999999999"):
         check(f"a readable or harmless kill: no decision: {cmd}", g.decision(cmd, CLAUDE, shell=False) is None,
               g.decision(cmd, CLAUDE, shell=False))
@@ -1723,6 +1730,8 @@ def main() -> int:
             os.makedirs(os.path.join(proc, str(pid)))
             open(os.path.join(proc, str(pid), "stat"), "w").write(f"{pid} ({comm}) S {ppid} 0 0\n")
             open(os.path.join(proc, str(pid), "cmdline"), "wb").write(cmd.replace(" ", "\0").encode())
+        # bg-pty-host's title is one string in argv[0], as measured (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md).
+        open(os.path.join(proc, "12", "cmdline"), "wb").write(b"claude bg-pty-host\0")
         found = g.own_claude(proc=proc, pid=30)
         check("bg-pty-host layout: the session is found, not the daemon", found == (15, "2.1.322 --session-id s"), found)
         # The harness above the session ends it too (review of #612, P1): bg-pty-host and the daemon are guarded.
@@ -1733,9 +1742,23 @@ def main() -> int:
             check(f"bg-pty-host layout: a kill of the harness above the session denies: {cmd}",
                   d is not None and d[0] == "deny", d)
         open(os.path.join(proc, "10", "cmdline"), "wb").write(b"claude\0run")
-        check("…and with no daemon above it, nothing above the session is guarded",
+        # No daemon above it (review 6207925488 of #795, j1294): bg-pty-host still ends the session, so it stays
+        # guarded; the comm-`claude` process past it is no helper and is not.
+        check("…and with no daemon above it, bg-pty-host alone is guarded",
+              sorted(g.harness_ancestors(15, proc=proc)) == [12], g.harness_ancestors(15, proc=proc))
+        open(os.path.join(proc, "15", "stat"), "w").write("15 (claude) S 13 0 0\n")
+        os.makedirs(os.path.join(proc, "13"))
+        open(os.path.join(proc, "13", "stat"), "w").write("13 (bash) S 12 0 0\n")
+        open(os.path.join(proc, "13", "cmdline"), "wb").write(b"bash\0")
+        check("…and a process above the session that is no helper ends the run: nothing above it is guarded",
               g.harness_ancestors(15, proc=proc) == {}, g.harness_ancestors(15, proc=proc))
-    # The tree `claude --bg` makes, as measured (docs/live-checks/2026-12-06-bg-pty-host-process-tree.md): every
+        # bg-spare is the other helper title. No measured tree puts one above a session (a claimed spare is the session
+        # itself, under its bg-pty-host): this fixture is synthetic, and holds the title's entry in the helper rule.
+        open(os.path.join(proc, "13", "stat"), "w").write("13 (2.1.322) S 12 0 0\n")
+        open(os.path.join(proc, "13", "cmdline"), "wb").write(b"claude bg-spare\0--bg-spare\0/nonexistent/x.claim.sock\0")
+        check("…and a bg-spare in the helper run, no daemon above it, is guarded with bg-pty-host",
+              sorted(g.harness_ancestors(15, proc=proc)) == [12, 13], g.harness_ancestors(15, proc=proc))
+    # The tree `claude --bg` makes, as measured (operator/docs/live-checks/2026-12-06-bg-pty-host-process-tree.md): every
     # harness process has the version comm, bg-pty-host's argv[0] is the one string `claude bg-pty-host`, and the
     # daemon sits under `systemd --user`. A stop on a comm-`claude` daemon walked past it to pid 1 (j888).
     V = "/home/u/.local/share/claude/versions/2.1.322"
@@ -1757,6 +1780,15 @@ def main() -> int:
             d = g.decision(cmd, f"{V} --session-id s", pid=15, tree=tree, shell=False, comm="2.1.322")
             check(f"claude --bg layout: a kill of the harness above the session denies: {cmd}",
                   d is not None and d[0] == "deny", d)
+        # The daemon stopped (the live check's "The signals" step 2): the session and its bg-pty-host live on under
+        # `systemd --user`. A SIGTERM to bg-pty-host still ends the session, and nothing resumes it now (j1294).
+        shutil.rmtree(os.path.join(proc, "10"))
+        open(os.path.join(proc, "12", "stat"), "w").write("12 (2.1.322) S 9 0 0\n")
+        tree = g.guarded_tree(15, proc=proc, me=30)
+        check("claude --bg layout, daemon gone: bg-pty-host under systemd --user is guarded", sorted(tree) == [12], tree)
+        for cmd in ("kill 12", "kill -TERM 12", "pkill -f '[b]g-pty-host'"):
+            d = g.decision(cmd, f"{V} --session-id s", pid=15, tree=tree, shell=False, comm="2.1.322")
+            check(f"claude --bg layout, daemon gone: a kill of bg-pty-host denies: {cmd}", d is not None and d[0] == "deny", d)
     # The session's own comm (a version under 2.1.322) is judged as a name too, so layer 1 refuses a kill by it
     # without the pgrep ground truth (review of #612, pre-existing A).
     VCMD = "2.1.322 --session-id s --model x"
