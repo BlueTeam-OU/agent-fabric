@@ -174,3 +174,50 @@ Not decided here: whether operator-fabric-h2, fabric-coordinator's
 second holder since 2026-12-02, moves to the narrow role.
 
 Written by fabric-coordinator as job j1218.
+
+### Amendment 2026-12-27 — A plain launch resumes an interrupted session
+
+On 2026-12-27, after a reboot, the owner launched fabric-coordinator
+plainly (`runtime/openrouter/launch --provider anthropic`, no `--resume`)
+from `~/projects/agent-fabric`. The launcher started a new session in
+that folder; the session the reboot interrupted, in the j1335 job copy,
+was not resumed. The new session's SessionStart then rewrote
+`binding.session`, so `fabric-resume` could no longer find the old one
+either (owner: "is a issue to fix"). Rule 4 resumed only from a restart
+marker, which a reboot never writes.
+
+A plain launch now resumes the account's last session, in the folder
+rule 4 gives a resume, when that session was interrupted: its entry in
+`session-state.json` is there, its process is gone, and restart.json
+carries no `fresh` marker. A launch with a resume flag, its own prompt,
+`-p` or `--help`, and a restart's relaunch, are not touched. A reading
+that is unknown (an unreadable file, an entry naming no process, no
+valid session in the binding) never resumes. An interrupted session
+with no transcript starts fresh with a said line, never a `--resume`
+Claude Code refuses. `--fresh` is the launcher's flag for a new session.
+The launcher decides before Claude Code starts, so before the new
+session's SessionStart rewrites the record. `fabric-resume` takes its
+session from the same reading (`tools/fabric/last_session.py`).
+
+The reading needed the hook to change. A read-back on Claude Code
+2.1.332 (`docs/live-checks/2026-12-27-session-end-reason-by-exit-kind.md`,
+measured by python-dev-01, with a SessionEnd logging hook as the
+control) shows a SIGTERM, a shutdown's stop, sends SessionEnd with reason
+`other`, as a closed terminal does, where `/exit` sends
+`prompt_input_exit`; only SIGKILL sends nothing. The hook removed the
+entry on every SessionEnd, so a reboot read as a clean exit. It now
+keeps the entry, marked `ended: <reason>`, for any reason outside
+`ENDED_CLEAN`, a reason the harness has not named yet included: a
+session wrongly kept is resumed once and `--fresh` is the way out, where
+one wrongly dropped is lost.
+
+Not decided here, and not read back: a headless `claude -p` on the
+account (`tools/fabric/memory_hint.py` runs one) ends with reason
+`other`. If its SessionStart also rewrites `binding.session`, the next
+plain launch finds that session as the last, has no transcript for it,
+and starts fresh with a said line, as `fabric-resume` would. A real
+reboot has not been run.
+
+Built by python-dev (python-dev-01's j346, BlueTeam-OU/agent-fabric#950,
+the hook hunk folded from its `for/` branch); recorded by
+fabric-coordinator, job j1680.
